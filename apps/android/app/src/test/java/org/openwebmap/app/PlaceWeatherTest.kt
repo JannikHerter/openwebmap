@@ -191,4 +191,23 @@ class PlaceWeatherTest : ViewModelTestBase() {
         requests(2, 2, 2)
         assertNotNull(vm.ui.value.placeExtras.forecast)
     }
+
+    @Test
+    fun `only places by the water ask for tides, again when the card is of another beach`() {
+        val path = "/api/places/v1/tides"
+        http.on(path) { ok("""{"tides":{"events":[],"station":"Scheveningen","datum":"NAP","source":"Rijkswaterstaat"}}""") }
+        search.complete(Unit)
+        vm.onPoiTapped("Tram Rudolfplatz", stop)
+        idle()
+        assertTrue(http.to(path).isEmpty())
+        val beach = checkNotNull(vm.ui.value.place).copy(id = "N1", category = "natural=beach")
+        vm.showPlace(beach)
+        idle()
+        assertEquals("Scheveningen", vm.ui.value.placeExtras.tides?.station)
+        http.on(path) { ok("{}") }
+        vm.showPlace(beach.copy(id = "N2", lngLat = LngLat(4.5, 52.4)))
+        idle()
+        assertNull(vm.ui.value.placeExtras.tides)
+        assertEquals(2, http.to(path).size)
+    }
 }

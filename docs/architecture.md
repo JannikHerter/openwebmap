@@ -796,6 +796,9 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
   Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
   forecast.
+- **High and low water** at beaches, harbours and ferry piers: official predictions, read ahead by the
+  places service and shown only as far from a station as its neighbours say they hold
+  (`/v1/tides`, `data-sources/tides.md`).
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 

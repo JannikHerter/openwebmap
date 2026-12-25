@@ -1,0 +1,146 @@
+{
+  "Succesvol": true,
+  "AquoMetadataLijst": [
+    {
+      "AquoMetadata_MessageID": 2082,
+      "Compartiment": {
+        "Code": "OW",
+        "Omschrijving": "Oppervlaktewater"
+      },
+      "Groepering": {
+        "Code": "GETETBRKD2",
+        "Omschrijving": "Getijextreem berekend"
+      },
+      "Grootheid": {
+        "Code": "NVT",
+        "Omschrijving": "NVT"
+      },
+      "Hoedanigheid": {
+        "Code": "NVT",
+        "Omschrijving": "NVT"
+      },
+      "Parameter": {
+        "Code": "NVT",
+        "Omschrijving": "NVT"
+      },
+      "Parameter_Wat_Omschrijving": "Getijextreemtype astronomisch in Oppervlaktewater",
+      "ProcesType": "astronomisch"
+    },
+    {
+      "AquoMetadata_MessageID": 2164,
+      "Compartiment": {
+        "Code": "OW",
+        "Omschrijving": "Oppervlaktewater"
+      },
+      "Groepering": {
+        "Code": "GETETBRKD2",
+        "Omschrijving": "Getijextreem berekend"
+      },
+      "Grootheid": {
+        "Code": "WATHTE",
+        "Omschrijving": "Waterhoogte"
+      },
+      "Hoedanigheid": {
+        "Code": "NAP",
+        "Omschrijving": "t.o.v. Normaal Amsterdams Peil"
+      },
+      "Parameter": {
+        "Code": "NVT",
+        "Omschrijving": "NVT"
+      },
+      "Parameter_Wat_Omschrijving": "Waterhoogte astronomisch in Oppervlaktewater t.o.v. Normaal Amsterdams Peil in cm",
+      "ProcesType": "astronomisch"
+    },
+    {
+      "AquoMetadata_MessageID": 2156,
+      "Compartiment": {
+        "Code": "OW",
+        "Omschrijving": "Oppervlaktewater"
+      },
+      "Groepering": {
+        "Code": "",
+        "Omschrijving": ""
+      },
+      "Grootheid": {
+        "Code": "WATHTE",
+        "Omschrijving": "Waterhoogte"
+      },
+      "Hoedanigheid": {
+        "Code": "MSL",
+        "Omschrijving": "t.o.v. Mean Sea Level"
+      },
+      "Parameter": {
+        "Code": "NVT",
+        "Omschrijving": "NVT"
+      },
+      "Parameter_Wat_Omschrijving": "Waterhoogte astronomisch in Oppervlaktewater t.o.v. Mean Sea Level in cm",
+      "ProcesType": "astronomisch"
+    }
+  ],
+  "AquoMetadataLocatieLijst": [
+    {
+      "AquoMetaData_MessageID": 2082,
+      "Locatie_MessageID": 11500
+    },
+    {
+      "AquoMetaData_MessageID": 2164,
+      "Locatie_MessageID": 11500
+    }
+  ],
+  "LocatieLijst": [
+    {
+      "Locatie_MessageID": 10603,
+      "Code": "4epetroleumhaven",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 51.953524,
+      "Lon": 4.140491,
+      "Naam": "4e Petroleumhaven",
+      "Omschrijving": "4e Petroleumhaven"
+    },
+    {
+      "Locatie_MessageID": 12149,
+      "Code": "denhelder.dekooy",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 52.923506,
+      "Lon": 4.786483,
+      "Naam": "Den Helder, De Kooy",
+      "Omschrijving": "Den Helder, De Kooy"
+    },
+    {
+      "Locatie_MessageID": 11500,
+      "Code": "denhelder.marsdiep",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 52.964359,
+      "Lon": 4.74499,
+      "Naam": "Den Helder, Marsdiep",
+      "Omschrijving": "Den Helder, Marsdiep"
+    },
+    {
+      "Locatie_MessageID": 1757,
+      "Code": "denhelder.veersteiger",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 52.963274,
+      "Lon": 4.778047,
+      "Naam": "Den Helder, veersteiger",
+      "Omschrijving": "Den Helder, veersteiger"
+    },
+    {
+      "Locatie_MessageID": 13766,
+      "Code": "denhelder.waddenzee.mondingnieuwehaven",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 52.967226,
+      "Lon": 4.793579,
+      "Naam": "Den Helder Waddenzee Monding Nieuwe Haven",
+      "Omschrijving": "Den Helder Waddenzee Monding Nieuwe Haven"
+    },
+    {
+      "Locatie_MessageID": 17568,
+      "Code": "denhelder.zeewering.nld3038",
+      "Coordinatenstelsel": "ETRS89",
+      "Lat": 52.97477,
+      "Lon": 4.76239,
+      "Naam": "Den Helder, zeewering, NLD3038",
+      "Omschrijving": "Den Helder, zeewering, NLD3038"
+    }
+  ]
+}

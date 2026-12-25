@@ -184,5 +184,7 @@ What the columns mean, and what ◐ stands for:
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
   the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
 
+High and low water needs an open prediction from the coast's own authority: [tides.md](tides.md) has the countries.
+
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.

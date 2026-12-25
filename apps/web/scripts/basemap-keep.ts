@@ -23,6 +23,7 @@ import { convertFilter, isExpression } from "@maplibre/maplibre-gl-style-spec";
 import type { LayerSpecification } from "maplibre-gl";
 import { MAP_MAXZOOM } from "../../places/src/offline-corridor.ts";
 import { PREVIEW_READS } from "../../places/src/preview/map-image.ts";
+import { SEA_ZOOM } from "../../places/src/tides/sea.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
 import { SHIELD_TABLE } from "../src/map/basemap/shield-table.ts";
 import { NEUTRAL, shieldLayers } from "../src/map/basemap/shields.ts";
@@ -120,6 +121,14 @@ const READERS: Rule[] = [
   },
   // apps/places/src/preview/map-image.ts
   ...PREVIEW_READS.map((r) => ({ ...r, by: ["link preview"] })),
+  // apps/places/src/tides/sea.ts: which water is nearest, and whether it is the sea
+  {
+    layer: "water",
+    zooms: [SEA_ZOOM, SEA_ZOOM + 1],
+    filter: ["==", ["geometry-type"], "Polygon"],
+    reads: ["kind"],
+    by: ["tides"],
+  },
 ];
 
 /** Legacy filters (`["in", "kind", …]`) as expressions. */

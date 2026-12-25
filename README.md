@@ -35,7 +35,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Map layers**: aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
 - **Place cards**: photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
-  (Mangrove: read and write, signed on your device, no account), air quality, street-level
+  (Mangrove: read and write, signed on your device, no account), air quality, high and low
+  water at the coast (official predictions; not for navigation), street-level
   pictures from Panoramax and free spaces in car parks.
 - **Weather**: rain radar (DWD; MeteoSwiss and GeoSphere Austria in Switzerland, Liechtenstein
   and Austria; EUMETNET OPERA in the rest of Europe) and official weather warnings (DWD, KNMI,

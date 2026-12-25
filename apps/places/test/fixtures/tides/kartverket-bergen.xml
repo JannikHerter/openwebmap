@@ -1,0 +1,19 @@
+<tide>
+<locationdata>
+<location name="Bergen" code="BGO" latitude="60.390000" longitude="5.320000" delay="0" factor="1.00" obsname="Bergen" obscode="BGO" descr="Tides from Bergen"/>
+<reflevelcode>CD</reflevelcode>
+<data type="prediction" unit="cm" qualityFlag="1" qualityClass="Quality High" qualityDescription="High quality data: It has been verified against measurements that the data represents physical conditions.">
+<waterlevel value="42.0" time="2026-12-25T04:14:00+00:00" flag="low"/>
+<waterlevel value="169.6" time="2026-12-25T10:34:00+00:00" flag="high"/>
+<waterlevel value="32.3" time="2026-12-25T16:49:00+00:00" flag="low"/>
+<waterlevel value="165.9" time="2026-12-25T23:07:00+00:00" flag="high"/>
+<waterlevel value="42.0" time="2026-12-26T05:01:00+00:00" flag="low"/>
+<waterlevel value="170.6" time="2026-12-26T11:23:00+00:00" flag="high"/>
+<waterlevel value="30.4" time="2026-12-26T17:40:00+00:00" flag="low"/>
+<waterlevel value="163.2" time="2026-12-26T23:59:00+00:00" flag="high"/>
+<waterlevel value="44.5" time="2026-12-27T05:48:00+00:00" flag="low"/>
+<waterlevel value="168.7" time="2026-12-27T12:12:00+00:00" flag="high"/>
+<waterlevel value="32.1" time="2026-12-27T18:30:00+00:00" flag="low"/>
+</data>
+</locationdata>
+</tide>

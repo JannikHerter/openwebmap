@@ -704,6 +704,15 @@
     <string name="airPoor">Slecht</string>
     <string name="airVeryPoor">Zeer slecht</string>
     <string name="airStation">Meetstation %1$s, op %2$s</string>
+    <string name="tideHigh">Hoogwater</string>
+    <string name="tideLow">Laagwater</string>
+    <string name="tidesNotForNavigation">Niet voor navigatie</string>
+    <string name="tidesAdjusted">door de uitgever omgerekend naar deze plek</string>
+    <string name="tidesHeights">Hoogtes gemeten vanaf: %1$s.</string>
+    <string name="tidesChartDatum">kaartpeil (ongeveer de laagste waterstand)</string>
+    <string name="tidesLowest">laagste astronomische getij (LAT)</string>
+    <string name="tidesWarning">Alleen uit maan en zon voorspeld: wind en luchtdruk veranderen tijden en hoogtes. Vertrouw er niet op bij het varen of wadlopen.</string>
+    <string name="tidesOff">Hier kunnen de tijden 20 minuten of meer afwijken van die van het meetstation.</string>
     <string name="airAttribution">Umweltbundesamt met gegevens van de meetnetten van de deelstaten en de Bond</string>
     <string name="airAttributionBe">IRCEL-CELINE (Intergewestelijke Cel voor het Leefmilieu)</string>
     <string name="attrAir">Luchtkwaliteit:</string>

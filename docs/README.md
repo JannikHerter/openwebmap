@@ -17,6 +17,7 @@
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
+- [data-sources/tides.md](data-sources/tides.md) — high and low water: publishers, which station is near enough, how far off, coverage
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text

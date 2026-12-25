@@ -1,0 +1,11 @@
+<tide>
+<locationdata>
+<location name="Kabelvåg" code="KAB" latitude="68.150000" longitude="13.750000" delay="0" factor="0.98" obsname="Kabelvåg" obscode="KAB" descr="Tides adjusted with 0 minutes and height factor 0.98 from Kabelvåg"/>
+<reflevelcode>CD</reflevelcode>
+<data type="prediction" unit="cm" qualityFlag="2" qualityClass="Quality OK" qualityDescription="Data with good quality suited for most uses: Either it has been verified against measurements that the data mostly represents the physical conditions, or we assume the data represents the physical conditions, but it has not been verified against measurements.">
+<waterlevel value="64.9" time="2026-12-25T06:06:00+00:00" flag="low"/>
+<waterlevel value="338.9" time="2026-12-25T12:15:00+00:00" flag="high"/>
+<waterlevel value="52.2" time="2026-12-25T18:46:00+00:00" flag="low"/>
+</data>
+</locationdata>
+</tide>

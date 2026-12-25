@@ -25,6 +25,7 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
+import { TidesInfo } from "../weather/Tides.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
@@ -417,6 +418,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
 
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />
+      <TidesInfo place={place} />
       <AirQualityInfo lngLat={place.lngLat} />
       <SunOutside place={place} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}

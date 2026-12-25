@@ -42,6 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.Tides
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -99,6 +100,7 @@ import org.openwebmap.app.core.geo.searchPivot
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.place.OVERTURE_SOURCE
+import org.openwebmap.app.core.place.isTidePlace
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
@@ -819,6 +821,8 @@ data class PlaceExtras(
     val warnings: List<WeatherWarning> = emptyList(),
     /** The air quality at the nearest measuring station. */
     val air: AirQuality? = null,
+    /** High and low water at a beach, harbour or ferry pier. */
+    val tides: Tides? = null,
     /** Live availability of a charging station, free spaces of a car park. */
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
@@ -1937,6 +1941,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
                     showCardMedia(place, server, pendingMedia ?: placeMedia(place, server), ::put)
                 }
+            }
+            if (isTidePlace(place.category) && !c.offlineActive) launch {
+                c.computeForServer(server) { c.placeInfo.tides(place.lngLat) }?.let { tides -> put { it.copy(tides = tides) } }
             }
             if (reviewable(place) && !c.offlineActive) launch {
                 c.computeForServer(server) { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }

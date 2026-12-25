@@ -39,6 +39,8 @@ import { onRegionChange, region, servedCountries, watchRegion } from "./region.t
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
+import { seaFrom } from "./tides/sea.ts";
+import { TideStore } from "./tides/store.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
@@ -190,7 +192,21 @@ const forecast = new ForecastService(
 );
 // asked while someone looks; and by us when nobody has for an hour
 readers.push(radar, forecast);
-const askFeeds = () => void askIdle([...radar.onDemand(), ...forecast.onDemand()]);
+// high and low water at the coast, as official publishers predict them, in the countries we serve;
+// PLACES_TIDES=0 leaves them out
+const tides =
+  process.env.PLACES_TIDES !== "0"
+    ? new TideStore({
+        userAgent: config.userAgent,
+        countries: servedCountries,
+        onSea: seaFrom(config.preview.basemap),
+        file: join(config.cacheDir, "tides.json"),
+      })
+    : undefined;
+tides?.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+if (tides) readers.push(tides);
+const askFeeds = () =>
+  void askIdle([...radar.onDemand(), ...forecast.onDemand(), ...(tides ? tides.onDemand() : [])]);
 setTimeout(askFeeds, 60_000).unref();
 setInterval(askFeeds, 5 * 60_000).unref();
 const app = createApp({
@@ -213,6 +229,7 @@ const app = createApp({
   },
   warnings,
   air: [air, airBe],
+  ...(tides ? { tides } : {}),
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)

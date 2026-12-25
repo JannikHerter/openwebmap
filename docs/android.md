@@ -362,7 +362,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
   and its disclaimer) and the air quality of the nearest
-  measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
+  measuring station (`ui/Weather.kt`, the web app's `weather/`), high and low water at beaches, harbours
+  and ferry piers ([tides.md](data-sources/tides.md)), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
   an account: the phone signs it with its own P-256 key (`data/ReviewKeys.kt`), as an ES256 JWT of
   the same shape as the browser's; the places service checks it as it does the web app's. With the

@@ -3484,6 +3484,33 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
     }
 
+    /** Which station, how far away and "not for navigation" are read without opening it. */
+    @Test
+    fun aBeachShowsHighAndLowWater() {
+        // (far ahead: the test has no clock of its own)
+        fakeHttp().tides = """{"tides":{"events":[
+            {"time":"2099-06-30T12:47:00.000Z","high":true,"heightM":1.38},{"time":"2099-06-30T21:01:00.000Z","high":false,"heightM":-0.54},
+            {"time":"2099-06-30T23:21:00.000Z","high":true,"heightM":1.12},{"time":"2099-07-01T07:30:00.000Z","high":false}],
+            "station":"Scheveningen","distanceM":891,"datum":"CD","source":"Rijkswaterstaat (CC BY 4.0)"}}"""
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val beach = org.openwebmap.app.core.model.Place(
+            id = "beach", name = "Beach", lngLat = org.openwebmap.app.core.geo.LngLat(4.265, 52.107), category = "natural=beach",
+        )
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.showPlace(beach) }
+        waitForTag("tides")
+        waitForText(app.getString(R.string.tidesNotForNavigation))
+        waitForText("Scheveningen")
+        waitForText(app.getString(R.string.tideHigh))
+        assertEquals(0, compose.onAllNodesWithText("1.4 m", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        tap("tides")
+        waitForText("1.4 m")
+        waitForText("-0.5 m")
+        waitForText(app.getString(R.string.tidesChartDatum))
+        waitForText("Rijkswaterstaat")
+    }
+
     /** MeteoAlarm's terms: the service and the time of issue, a link and its disclaimer. */
     @Test
     fun aMeteoAlarmWarningIsCredited() {

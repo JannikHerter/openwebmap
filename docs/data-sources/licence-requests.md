@@ -34,6 +34,7 @@ are not kept here.
 | A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | Not started: query page and "current situation" tables only; the station list is on opendata.swiss | Air quality in Switzerland |
 | Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not needed now: its warnings come through MeteoAlarm since 2026-12-23 ([weather.md](weather.md#meteoalarm)) | Swiss warnings from the source |
 | Using the area outlines (geocodes file) of the Redistribution Hub | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | **To send**, text [below](#meteoalarms-area-outlines). The warnings' own terms are clear and met | Weather warnings in Belgium, and in about 25 other countries whose warnings name their area by a code |
+| Tide predictions: may a free app keep and show them | MDK (Belgium), IHM (Spain), UKHO (United Kingdom), SHOM (France) | Drafted 2026-12-25, not sent, text [below](#tide-predictions) | High and low water on their coasts ([tides.md](tides.md#left-out)) |
 | Licence of the traffic reports as DATEX II v3.7 (`incidencias-dgt-datex2-v3-7`): read the dataset page, ask only if it names none | DGT, `nap.dgt.es` | Not read yet: the portal answered 503 and 504 on 2026-12-23. Search results name CC BY for the DGT's older version of the feed and for its safety messages on datos.gob.es | Spain's traffic reports by default (`dgt`, traffic.md) |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started. Licence checked 2026-12-22: [CC BY 4.0](https://du-portal-ui.dataudveksler.app.vd.dk/data/416/overview) (state roads, every 60 s) | Danish traffic |
 | Nothing any more: the timetable | Rejseplanen Labs, `labs.rejseplan.dk` | Not needed since 2026-12-25: its [guidelines](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) say CC BY 4.0, and the file is a free download without a request | Danish transit, [on](transit.md#denmark-lithuania-sofia-and-cyprus) |
@@ -129,6 +130,34 @@ repository. To send to `meteoalarm@geosphere.at`:
 
 If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
 places. (4 matters because the file's name has its date: `meteoalarm-areas.ts`.)
+
+## Tide predictions
+
+Read on 2026-12-25: Flanders' waterinfo.be and Spain's `api-ihm/getmarea` answer without a key, but both
+allow non-commercial use only. The Admiralty Tidal API needs an account, its free tier forbids keeping
+the answers. SHOM sells its predictions. Belgium first: it closes the gap between two coasts we
+have, and a record "Tide predictions Flemish coast" is said to be CC0 (not confirmed; ask which it is). To
+send to `kust@vlaanderen.be` (MDK), and with the names changed to the IHM and the UKHO:
+
+> **Subject: Showing your tide predictions in a free, open-source map (OpenWebMap)**
+>
+> Dear Sir or Madam,
+>
+> OpenWebMap (https://openwebmap.org) is a free, open-source map of Europe without advertising or
+> tracking. At a beach, harbour or ferry pier it shows the next times of high and low water, with the
+> station, its distance, the publisher, and the words "not for navigation". For Germany, the
+> Netherlands, Ireland, Denmark and Norway we use the official predictions, which are under open licences.
+>
+> We would like to show yours for your coast. The disclaimer of waterinfo.be allows non-commercial
+> use. Since our map is open source, others may run it commercially, so we ask first:
+>
+> 1. Are the astronomical predictions of high and low water available under an open licence (CC0,
+>    CC BY 4.0 or similar)? If so, where, and with which credit?
+> 2. If not, may we show them under written conditions, and does that cover others who run our software?
+> 3. May our server fetch them once a week and keep them until the next time, so that visitors
+>    never connect to you?
+>
+> Kind regards
 
 ## Mobilithek
 
