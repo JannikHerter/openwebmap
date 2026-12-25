@@ -1462,7 +1462,7 @@ fn score(
         /// name + feature class of ways/areas: segments of one feature share its importance
         group: Option<(String, &'static str)>,
         /// the query names the result's city (locality, district): not just its county/state
-        city: bool,
+        city: Option<Named>,
         /// normalized name (documents) or "street number" (houses)
         key: String,
         /// km from the map's centre, and whether it is in another country
@@ -1725,11 +1725,14 @@ fn score(
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
                         let (hloc, hdist) = missing.now(e.house_parts(i))?.unwrap_or_default();
-                        let hcity = city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
-                            || [hloc, hdist]
-                                .iter()
-                                .flatten()
-                                .any(|n| names_in_query(n.values(), q, &street_name));
+                        let own = [hloc, hdist]
+                            .iter()
+                            .flatten()
+                            .any(|n| names_in_query(n.values(), q, &street_name));
+                        let hcity = match own {
+                            true => Some(Named::Town),
+                            false => city_named(e, &missing, &info, q, &street_name, &mut part_cache)?,
+                        };
                         // houses have (almost) no importance of their own, as in Photon: of
                         // many "Schulstraße 29" the nearest wins
                         let himp = w.hn_imp * imp;
@@ -1831,7 +1834,7 @@ fn score(
     // the query names the result's city: Photon's collector weighs city terms three times
     // county or state terms
     for c in &mut cands {
-        if c.city {
+        if c.city.is_some() {
             c.sel += w.sel_city;
         }
     }
@@ -1908,11 +1911,11 @@ fn score(
     // same name in the named city: proximity decides, not importance or class
     if w.city_group > 0.0 {
         let mut best: HashMap<String, f64> = HashMap::new();
-        for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
+        for c in cands.iter().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
             let e = best.entry(c.key.clone()).or_insert(0.0);
             *e = e.max(c.imp);
         }
-        for c in cands.iter_mut().filter(|c| c.city && matches!(c.target, Target::Doc(_))) {
+        for c in cands.iter_mut().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_))) {
             if let Some(&m) = best.get(&c.key) {
                 c.imp = m;
             }
@@ -1953,7 +1956,11 @@ fn score(
             } else {
                 w.addr
             };
-            let city = if c.city { w.city } else { 0.0 };
+            let city = match c.city {
+                Some(Named::Town) => w.city,
+                Some(Named::Around) => w.city_around,
+                None => 0.0,
+            };
             // … unless the name is exactly what was typed ("Kall" the town)
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
@@ -2082,8 +2089,16 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
     })
 }
 
-/// The query names the result's locality, district or city, or another area its address names, such
-/// as the municipality its village belongs to (county, state and country don't count).
+/// What the query names of a result's address.
+#[derive(Clone, Copy, PartialEq)]
+enum Named {
+    /// its locality, district or city
+    Town,
+    /// another town the address names, such as the municipality its village belongs to
+    Around,
+}
+
+/// Which town of the result's address the query names (county, state and country don't count).
 fn city_named(
     e: &dyn Index,
     missing: &Missing,
@@ -2091,13 +2106,13 @@ fn city_named(
     q: &rerank::Query,
     own: &str,
     cache: &mut HashMap<u32, Vec<String>>,
-) -> Answer<bool> {
+) -> Answer<Option<Named>> {
     if !q.norm.contains(' ') {
-        return Ok(false);
+        return Ok(None);
     }
     for id in info.a[..3].iter().filter(|id| **id != 0) {
         if names_in_query(part_names(e, missing, cache, *id)?.iter(), q, own) {
-            return Ok(true);
+            return Ok(Some(Named::Town));
         }
     }
     // the other areas are only among the terms (folded already): those that are no name of
@@ -2126,7 +2141,7 @@ fn city_named(
         let names = part_names(e, missing, cache, *id)?;
         named.retain(|t| !names.iter().any(|n| text::norm_phrase(n) == **t));
     }
-    Ok(!named.is_empty())
+    Ok((!named.is_empty()).then_some(Named::Around))
 }
 
 /// The names of an address part, read once.

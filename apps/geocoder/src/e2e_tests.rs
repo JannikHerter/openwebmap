@@ -736,6 +736,9 @@ fn the_municipality_of_a_village_is_typed() {
         // a road between two towns, and a town with two names
         (9, "Rue Neuve", "2", 0.00001, r#""city":"Dinant","other":["Seraing - Morlanwelz"]"#, 4.94),
         (10, "Rue Neuve", "2", 0.00001, r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#, 3.36),
+        // the same street in the town and in a village of its municipality (more important)
+        (11, "Rue Haute", "1", 0.2, r#""city":"Ougrée","other":["Seraing"]"#, 5.53),
+        (12, "Rue Haute", "1", 0.00001, r#""city":"Seraing""#, 5.5),
     ] {
         dump.push(format!(
             r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":{importance},"housenumber":"{hn}","address":{{"street":"{street}",{address},"state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
@@ -762,6 +765,8 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+du+Pont+3+Namur", 5),
         ("q=Rue+Basse+7+Dinant", 8),
         ("q=Rue+Neuve+2+Espierres-Helchin", 10),
+        ("q=Rue+Haute+1+Seraing", 12),
+        ("q=Rue+Haute+1+Ougr%C3%A9e", 11),
     ] {
         let p = first(&e, q, false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
