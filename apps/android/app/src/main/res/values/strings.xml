@@ -817,7 +817,7 @@
     <string name="yourData">Your data</string>
     <string name="rememberRecent">Remember recent places</string>
     <string name="rememberRecentHint">Keep a list on this device of places you choose in search or navigate to. Turning this off keeps earlier entries.</string>
-    <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
+    <string name="dataHint">Saved places and pinned routes only live on this phone. Export them as a backup or to move them to another device or app. Pinned routes are only in the GeoJSON file.</string>
     <string name="yourReviews">Your reviews</string>
     <string name="reviewKeyHint">Your reviews are signed with a key that only this phone has, and only with it can you edit or delete them. Back it up, or it is lost when you remove the app.</string>
     <string name="reviewKeyBackUp">Back up review key</string>
@@ -1029,6 +1029,12 @@
     <string name="exportRouteGpx">GPX file</string>
     <string name="pinRoute">Add route to home screen</string>
     <string name="pinRouteFailed">Home screen shortcut unavailable.</string>
+    <string name="pinTrip">Pin route</string>
+    <string name="unpinTrip">Unpin route</string>
+    <string name="pinnedRoutes">Pinned routes</string>
+    <string name="pinnedRoutesN">Pinned routes: %1$s.</string>
+    <string name="nameRoute">Name route</string>
+    <string name="nameRouteHint">e.g. My way to work</string>
     <string name="tripTools">Trip tools</string>
     <string name="getRide">Get a ride</string>
     <string name="rideDetails">Pickup · %1$s\n\nDestination · %2$s</string>

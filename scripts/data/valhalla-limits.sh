@@ -33,7 +33,7 @@ sl["bicycle"].update(max_distance=450_000, max_locations=10)
 # bike up to 8 s). Keep apps/web valhalla.ts and the Android Router.kt in step.
 sl["pedestrian"].update(max_distance=300_000, max_locations=10)
 sl["motor_scooter"].update(max_distance=300_000, max_locations=10)
-# Matrices (sources_to_targets, optimized_route): the app needs at most 6×6 stops
+# Matrices (sources_to_targets, optimized_route): the apps need at most 10×10 stops
 for costing in ("auto", "truck", "motorcycle", "motor_scooter", "bicycle", "pedestrian"):
     sl[costing].update(max_matrix_location_pairs=100)
 # trace_attributes is used by the traffic service (map matching) and the app (route labels)

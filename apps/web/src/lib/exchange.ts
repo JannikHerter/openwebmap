@@ -13,7 +13,11 @@ import type { LngLat } from "./geo.ts";
 const OSM_TYPES = { node: "n", way: "w", relation: "r" } as const;
 const osmId = (osm: NonNullable<Place["osm"]>) => `${OSM_TYPES[osm.type]}${osm.id}`;
 
-export function toGeoJSON(places: SavedPlace[]): string {
+/**
+ * All that the user saved, for another device: the places as features, and the pinned trips
+ * (directions/pins.ts `readPins`) beside them, where other apps and older versions pass over them.
+ */
+export function toGeoJSON(places: SavedPlace[], trips: string[] = []): string {
   return JSON.stringify(
     {
       type: "FeatureCollection",
@@ -35,6 +39,7 @@ export function toGeoJSON(places: SavedPlace[]): string {
           ...(p.ownLabel ? { ownLabel: p.ownLabel } : {}),
         },
       })),
+      ...(trips.length ? { trips } : {}),
     },
     null,
     2,

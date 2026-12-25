@@ -19,7 +19,7 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.util.Locale
 
-private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
 /**
  * A link to a place that the web app opens (its `?place=lon,lat&name=…&osm=n123`, see

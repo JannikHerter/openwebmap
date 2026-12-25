@@ -28,8 +28,9 @@ import org.openwebmap.app.core.model.Place
 
 internal const val ROUTE_SHORTCUT = "org.openwebmap.app.ROUTE_SHORTCUT"
 
+/** `name`: the user's for a pinned trip, else the shortcut is called as the destination. */
 @Composable
-internal fun PinRouteButton(link: String?, to: Place?, @DrawableRes icon: Int, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun PinRouteButton(link: String?, to: Place?, name: String?, @DrawableRes icon: Int, modifier: Modifier = Modifier, enabled: Boolean = true) {
     if (link == null || to == null) return
     val context = LocalContext.current
     val launcher = remember(context) {
@@ -39,7 +40,7 @@ internal fun PinRouteButton(link: String?, to: Place?, @DrawableRes icon: Int, m
         onClick = {
             // The launcher asks for confirmation. A successful request can still be cancelled.
             val requested = try {
-                launcher.requestPinShortcut(routeShortcut(context, link, to.name, icon), null)
+                launcher.requestPinShortcut(routeShortcut(context, link, name ?: to.name, icon), null)
             } catch (_: IllegalStateException) {
                 false // activity no longer in the foreground
             }
@@ -54,7 +55,7 @@ internal fun PinRouteButton(link: String?, to: Place?, @DrawableRes icon: Int, m
 }
 
 /** Reopen the same trip directly in the app, including on self-hosted servers without verified links. */
-internal fun routeShortcut(context: Context, link: String, destination: String, @DrawableRes icon: Int): ShortcutInfo {
+internal fun routeShortcut(context: Context, link: String, name: String, @DrawableRes icon: Int): ShortcutInfo {
     // Keep the mode glyph inside the adaptive icon's mask on every launcher.
     val bitmap = createBitmap(216, 216)
     bitmap.eraseColor(context.getColor(R.color.launcherBackground))
@@ -73,7 +74,7 @@ internal fun routeShortcut(context: Context, link: String, destination: String, 
         putString(id, link)
     }
     return ShortcutInfo.Builder(context, id)
-        .setShortLabel(destination.ifBlank { context.getString(R.string.directions) })
+        .setShortLabel(name.ifBlank { context.getString(R.string.directions) })
         .setIcon(Icon.createWithAdaptiveBitmap(bitmap))
         .setIntent(Intent(context, MainActivity::class.java).setAction(ROUTE_SHORTCUT).putExtra("id", id))
         .build()

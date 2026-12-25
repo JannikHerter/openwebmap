@@ -1,7 +1,17 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
-import { box, button, click, openApp, option, screen, waitFor } from "../test/app.tsx";
-import { bodyOf, driveRoutes } from "../test/drive.ts";
+import { expect, test, vi } from "vitest";
+import {
+  box,
+  button,
+  click,
+  fill,
+  openApp,
+  option,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+import { bodyOf, DRIVE, driveRoutes } from "../test/drive.ts";
 
 const PIN = "Pin route";
 const unpin = () => screen.findByRole("button", { name: "Unpin route" });
@@ -62,4 +72,41 @@ test("a pinned bike route reopens from the phone's new location after a reload",
   await click(button("Back"));
   expect($(".home-panel")).not.toBeNull();
   expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("a pinned route gets a name, which stays on the device and out of the address", async () => {
+  // (as pinned before there were names)
+  const old =
+    "dir=9.402225%2C48.234986%3B9.211414%2C48.491951&names=Geisingen%7CReutlingen&mode=auto";
+  await openApp("/", { stored: { "pinned-routes": [old] }, routes: driveRoutes });
+  const name = async (label: string, text: string) => {
+    await click(button(label));
+    const dialog = screen.getByRole("dialog");
+    await fill(within(dialog).getByRole("textbox", { name: "Name" }), text);
+    await click(within(dialog).getByRole("button", { name: "Save" }));
+  };
+  await name("Rename Reutlingen", "My way to work");
+  const row = "My way to work Car · Geisingen – Reutlingen";
+  await click(button(row));
+  // pinned already: it is the same trip, whatever it's called
+  await unpin();
+  expect(location.search).toContain("dir=");
+  expect(location.href).not.toMatch(/work|title/);
+
+  // renamed from the trip itself, and an empty name takes it away
+  await name("Name route", "");
+  await click(button("Back"));
+  button("Reutlingen Car · Geisingen");
+  expect(JSON.parse(localStorage.getItem("owm:pinned-routes") ?? "")).toEqual([old]);
+});
+
+test("a pin the browser can't store isn't shown as pinned", async () => {
+  await openApp(DRIVE, { routes: driveRoutes });
+  await screen.findByRole("button", { name: PIN });
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  await click(button(PIN));
+  await screen.findByText(/Couldn’t update pinned routes/);
+  button(PIN);
 });

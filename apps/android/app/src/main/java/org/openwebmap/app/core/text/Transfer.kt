@@ -9,8 +9,8 @@ import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /*
- * Moving saved places to another device without a server, a port of the web app's
- * lib/transfer.ts: the places travel compressed (raw deflate, as the browser's
+ * Moving saved places and pinned trips to another device without a server, a port of the web app's
+ * lib/transfer.ts: they travel compressed (raw deflate, as the browser's
  * CompressionStream("deflate-raw")) in the link's #fragment (`#import=…`), which is never sent
  * to any server. A link made on the phone opens in a browser and the other way round.
  */
@@ -68,14 +68,19 @@ fun unpackText(value: String): String? {
 }
 
 /** Null for more places than a link can carry (MAX_TRANSFER_LENGTH, or `unpackText` refuses it). */
-fun transferLink(places: List<SavedPlace>, origin: String): String? {
-    val text = toGeoJSON(places)
+fun transferLink(places: List<SavedPlace>, origin: String, trips: List<String> = emptyList()): String? {
+    val text = toGeoJSON(places, trips)
     if (text.toByteArray().size > MAX_UNPACKED) return null
     return "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${packText(text)}".takeIf { it.length <= MAX_TRANSFER_LENGTH }
 }
 
-/** The places in a transfer value; empty for anything broken (it's user input). */
-fun readTransfer(value: String): List<SavedPlace> = unpackText(value)?.let(::parsePlaces) ?: emptyList()
+/** What a transfer link carries: saved places and pinned trips. */
+data class Transfer(val places: List<SavedPlace> = emptyList(), val trips: List<String> = emptyList()) {
+    val isEmpty get() = places.isEmpty() && trips.isEmpty()
+}
+
+/** The places and pinned trips in a transfer value; none for anything broken (it's user input). */
+fun readTransfer(value: String): Transfer = unpackText(value)?.let { Transfer(parsePlaces(it), readPins(it)) } ?: Transfer()
 
 private val IMPORT_IN_LINK = Regex("\\bhttps?://[^\\s#]*#(?:[^\\s]*&)?$TRANSFER_PARAM=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
 

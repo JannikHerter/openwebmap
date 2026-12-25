@@ -50,6 +50,17 @@ class PlaceStoreTest {
     }
 
     @Test
+    fun `keeps the pinned trips, and reads a file from before there were any`() {
+        file.writeText("""{"saved":[{"place":{"id":"n1","name":"P1","lngLat":{"lon":6.9,"lat":50.9}}}]}""")
+        val store = PlaceStore(context, scope)
+        assertEquals("P1", store.places.value.saved.single().place.name)
+        assertEquals(emptyList<String>(), store.places.value.trips)
+        store.update { it.copy(trips = listOf("dir=;7%2C51&title=Work")) }
+        written()
+        assertEquals(store.places.value, PlaceStore(context, scope).places.value)
+    }
+
+    @Test
     fun `a file it can't read is kept aside, not overwritten`() {
         file.writeText("""{"saved":[{"place":{"id":"n1","na""")
         val store = PlaceStore(context, scope)

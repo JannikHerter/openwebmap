@@ -126,3 +126,18 @@ test("removing an empty stop cancels the map click meant for it", async () => {
   await waitFor(() => expect(stop()?.value).toBe("Müggelsee"));
   expect(box("Destination").value).toBe("Destination");
 });
+
+test("a trip takes ten points, as the router does, and then says why there are no more", async () => {
+  const at = Array.from({ length: 9 }, (_, i) => `13.${30 + i},52.5`);
+  const { asked, requests } = await openApp(`/?dir=${at.join(";")}&mode=auto`, {
+    routes: straightRoutes({ speed: 10 }),
+  });
+  const add = () => screen.getByRole<HTMLButtonElement>("button", { name: "Add stop" });
+  await waitFor(() => expect(asked("/api/route/route").length).toBeGreaterThan(0));
+  const [first] = requests.filter((r) => r.url.endsWith("/api/route/route"));
+  expect((await bodyOf(first as Request)).locations).toHaveLength(9);
+  await click(add());
+  expect(screen.getAllByRole("combobox", { name: "Stop" })).toHaveLength(8);
+  expect(add().disabled).toBe(true);
+  expect(add().title).toBe("At most 8 stops between start and destination");
+});

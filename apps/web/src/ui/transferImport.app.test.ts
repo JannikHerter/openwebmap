@@ -34,26 +34,38 @@ test("saved places move to another device with a link", async () => {
 
 test("a transfer link asks once, however late its second answer comes", async () => {
   // StrictMode reads the link twice
-  const answers: ReturnType<typeof later<Place[]>>[] = [];
+  const answers: ReturnType<typeof later<{ places: Place[]; trips: string[] }>>[] = [];
   vi.doMock("../lib/transfer.ts", async (original) => ({
     ...(await original<typeof import("../lib/transfer.ts")>()),
     readTransfer: () => {
-      const answer = later<Place[]>();
+      const answer = later<{ places: Place[]; trips: string[] }>();
       answers.push(answer);
       return answer.promise;
     },
   }));
   onTestFinished(() => void vi.doUnmock("../lib/transfer.ts"));
-  await openApp((await transferLink([DOM], ORIGIN)) ?? "");
+  await openApp((await transferLink([DOM], [], ORIGIN)) ?? "");
   expect(answers).toHaveLength(2);
-  await answers[1]?.resolve([DOM]);
+  await answers[1]?.resolve({ places: [DOM], trips: [] });
   await click(within(await asks()).getByRole("button", { name: "Add" }));
-  await answers[0]?.resolve([DOM]);
+  await answers[0]?.resolve({ places: [DOM], trips: [] });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("a transfer link of pinned routes alone adds them with their names", async () => {
+  const pins = ["dir=6.9%2C50.9%3B6.958%2C50.941&names=Home%7COffice&mode=auto&title=To+work"];
+  await openApp((await transferLink([], pins, ORIGIN)) ?? "");
+  const ask = await asks();
+  expect(ask.textContent).toContain("Pinned routes: 1.");
+  expect(ask.textContent).not.toContain("0 places");
+  await click(within(ask).getByRole("button", { name: "Add" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  button("To work Car · Home – Office");
+  expect(saved()).toEqual([]);
+});
+
 test("a transfer link into a full list says what doesn't fit", async () => {
-  const link = (await transferLink([DOM, STATION], ORIGIN)) ?? "";
+  const link = (await transferLink([DOM, STATION], [], ORIGIN)) ?? "";
   const full = Array.from({ length: MAX_SAVED - 1 }, (_, i) => ({
     id: `x${i}`,
     name: `P${i}`,
@@ -73,7 +85,7 @@ test("a transfer link into a full list says what doesn't fit", async () => {
 });
 
 test("a transfer link shared to the installed app opens as that link", async () => {
-  const link = (await transferLink([DOM], ORIGIN)) ?? "";
+  const link = (await transferLink([DOM], [], ORIGIN)) ?? "";
   await openApp("/");
   // the share target's text, moved into the fragment by the service worker
   history.replaceState(null, "", `/#share_text=${encodeURIComponent(`My places: ${link}`)}`);
