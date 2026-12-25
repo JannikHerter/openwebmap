@@ -1,0 +1,67 @@
+name: Trial - Belgium with its neighbours
+on:
+  push:
+    branches: [t3/transit-belgium-trial]
+    paths: [trial/small.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 30 }
+  small:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # drafts (the kept feeds) can't be read with less
+    permissions: { contents: write, actions: read }
+    env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", TRANSIT_COUNTRIES: "be nl lu eu" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Image and feeds, nothing from a publisher
+        run: |
+          mkdir -p out data/transit/feeds
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+           echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+           zstd -dcq img/motis-image.tar.zst | docker load -q; rm -r img) &
+          python3 -I scripts/data/transit-store.py restore
+          gh release download trial-transit-countries -p be-feeds.tar -O - | tar -x
+          python3 -I - <<'P'
+          import json
+          p = "data/transit/feeds/state.json"; s = json.load(open(p)); s.update(json.load(open("be-state.json"))); json.dump(s, open(p, "w"))
+          P
+          wait; docker images | grep motis; scripts/ci/runner-swap.sh
+      - name: Import
+        run: |
+          s=$SECONDS
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $TRANSIT_COUNTRIES: $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E 'broken|peak|heap' out/import.log || true; } | tee out/summary.txt
+          sed -i '/^      rt:$/,/^      [a-z]/{/^      rt:$/d;/^        - url/d}' $D/config.yml
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/$D:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+      - name: Boards against the publishers' files
+        run: |
+          F=data/transit/feeds; X=trial/rawplaces.json
+          for d in 2026-12-29 2027-01-12; do for f in be-delijn be-stib be-tec; do
+            timeout 1200 python3 -I trial/rawboard.py 8095 $f $F/$f.gtfs.zip $d $X out/raw-$f-$d.json >out/raw-$f-$d.txt 2>&1 & done; wait; done
+          cat out/raw-*.txt | cut -c1-260
+      - name: Doubles, names, trip pages
+        run: |
+          mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
+          timeout 900 node trial/boards.ts 8095 8095 trial/zone-be.json out/boards.json 2026-12-29 2027-01-12 >out/boards.txt 2>&1 &
+          timeout 900 python3 -I trial/look.py 8095 out/look.json be >out/look.txt 2>&1 &
+          timeout 900 python3 -I trial/trippage.py 8095 trial/zone-be.json 2026-12-29 2027-01-12 >out/trips.txt 2>&1 &
+          for l in nl fr de en; do for c in 50.8358,4.3364 50.8506,4.3529 51.2172,4.4211 50.6243,5.5668; do
+            echo "== $l $c"; curl -s "http://127.0.0.1:8095/api/v6/stoptimes?center=$c&radius=200&n=8&time=2027-01-12T08:00:00Z&language=$l" | jq -r '.stopTimes[] | "\(.mode) \(.displayName) > \(.headsign) @ \(.place.name) \(.place.scheduledDeparture) \(.agencyName)"'; done; done >out/names.txt 2>&1
+          wait; cat out/names.txt; cut -c1-400 out/boards.txt; cut -c1-300 out/look.txt; cat out/trips.txt
+      - if: ${{ !cancelled() }}
+        run: cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
+      # logs and a few answers, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: small, path: out, retention-days: 1 }

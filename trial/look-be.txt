@@ -1,0 +1,28 @@
+Brussel Zuid > Brussel Centraal
+Brussel Zuid > Heizel
+Brussel Zuid > Brussels Airport
+Montgomery > Atomium
+Antwerpen Centraal > Antwerpen Zuid
+Antwerpen Centraal > Wijnegem
+Antwerpen Centraal > Brussel Zuid
+Gent Sint-Pieters > Gent Korenmarkt
+Oostende Station > Knokke
+Oostende Station > De Panne
+Brugge Station > Brugge Markt
+Leuven Station > Heverlee
+Hasselt Station > Genk Station
+Hasselt Station > Maastricht Station
+Liège-Guillemins > Liège Saint-Lambert
+Liège-Guillemins > Maastricht Station
+Charleroi Centrale > Charleroi Airport
+Namur Gare > Dinant
+Mons Gare > Borinage
+Verviers > Eupen
+Eupen > Aachen Hbf
+Arlon Gare > Luxembourg Gare
+Brussel Zuid > Amsterdam Centraal
+Brussel Zuid > Paris Nord
+Brussel Zuid > Köln Hbf
+Gent Sint-Pieters > Terneuzen
+Turnhout > Tilburg Station
+Kortrijk Station > Lille Flandres

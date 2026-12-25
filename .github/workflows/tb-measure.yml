@@ -1,0 +1,87 @@
+name: Trial - groups 2 and 3, measure the sets
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/measure2.run]
+  # after an import of the same night
+  workflow_call:
+    inputs: { runs: { type: string, required: true } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 70 }
+  # a third line in measure.run: only these comparisons
+  which:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { runs: "${{ steps.i.outputs.runs }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: i
+        env: { RUNS: "${{ inputs.runs }}" }
+        run: l="${RUNS:-$(cat trial/measure2.run)}"; echo "runs=$(jq -cn --arg l "$l" '$l | split(" ")')" >>"$GITHUB_OUTPUT"
+  ask:
+    needs: [which, slots]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write, actions: read }
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      # step: production's image with today's timetable against the faster one with the new timetable
+      # a run is COUNTRIES:IMAGE:GB, and :mixed with as many questions within the new countries between the others
+      matrix: { run: "${{ fromJSON(needs.which.outputs.runs) }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # this branch's image (faster search, whose copy stays), built by tc-motis.yml
+      # the image that goes live next (main b085befb1), built by t3/transit-motis-image
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+          echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+          zstd -dq img/motis-image.tar.zst -o motis.tar; rm -r img
+      - name: Data and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p w out; IFS=: read -r OLD GA NEW GB <<<"${{ matrix.run }}"
+          docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:faster; docker images | tee out/images.txt
+          get() { mkdir "p-$2" "x-$2"; gh release download trial-transit-countries -p "set-$1.tar.zst.*" -D "p-$2"; cat "p-$2"/*.zst.* | tar -C "x-$2" --zstd -x; rm -r "p-$2"; mv "x-$2/$1" "w/$2"; }
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; get "$OLD" today & get "$NEW" new & wait; ls w/today/tt.bin w/new/tt.bin
+          gh release download trial-transit-countries -p rt-fr.tar -O - | tar -C w -x
+          python3 -I trial/withrt.py w/today; python3 -I trial/withrt.py w/new
+          ls w; sudo swapoff -a; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
+      - name: Ask in turns, then four clients
+        run: |
+          IFS=: read -r OLD GA NEW GB <<<"${{ matrix.run }}"; RT=rt
+          docker network create n >/dev/null
+          docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/rt 8096 >/dev/null
+          args=()
+          serve() { docker run -d --name "$1" --network n --cpus 3 --memory "${5}g" --memory-swap "${5}g" -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:$4" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 300 >/dev/null || docker logs --tail 30 "$1"
+            args+=("x-$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
+          a=faster b=faster
+          # The timetables were just written: their pages are in the file cache and count for nobody. Out with them, so a server that
+          # reads a page has it in its own limit, as on the server after a restart.
+          echo +io | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/system.slice/cgroup.subtree_control >/dev/null
+          f=w/new/tt.bin; ls -l "$f" | tee -a out/summary.txt
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; python3 -I trial/disk.py "$f" | tee -a out/summary.txt
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | tee -a out/summary.txt
+          serve today today 18201 $a $GA; serve new new 18202 $b $GB; docker inspect -f '{{.Name}} {{.HostConfig.Memory}}' today new | tee -a out/summary.txt
+          # whole weeks back, to 5 January at the latest: Prague's metro, trams and buses end there
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' | shuf --random-source=<(yes) >w/q.txt; wc -l w/q.txt
+          # (realtime comes once a minute: two rounds of it before the first question)
+          [[ -z $RT ]] || { sleep 130; for x in today new; do docker logs "$x" 2>&1 | grep -ci 'rt update\|gtfsrt\|trip_resolve' || true; docker logs --tail 12 "$x" 2>&1 | cut -c1-300; done; }
+          LOAD=3 python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
+          for x in today new; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' $c/memory.stat) peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
+          python3 -I trial/cmp.py out/answers.json x-today x-new | tee out/compare.txt
+          python3 -I trial/lost.py w/q.txt 18201 18202 2>&1 | tee out/lost.txt
+          cat out/summary.txt out/compare.txt out/lost.txt >>"$GITHUB_STEP_SUMMARY"
+      # answers to a few hundred questions, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "measure-sets-${{ github.run_id }}-${{ strategy.job-index }}", path: out, retention-days: 1 }
