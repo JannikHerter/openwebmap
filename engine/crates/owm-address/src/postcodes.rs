@@ -1,5 +1,7 @@
 //! The list of a country's postcodes: a search for one finds the middle of the houses that have it, or of its area, and the
 //! town most of them are in.
+//!
+//! [`Postcodes`] counts in memory. Whoever keeps the counts elsewhere counts [`stated`] and [`Home::of`], and asks [`answer`].
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -22,9 +24,16 @@ struct Sum {
 
 /// The town of an answer, and the municipality and the larger places around it.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct Home {
-    town: Option<Named>,
-    parts: Vec<(Role, Named)>,
+pub struct Home {
+    pub town: Option<Named>,
+    pub parts: Vec<(Role, Named)>,
+}
+
+impl Home {
+    pub fn of(answer: &Answer) -> Home {
+        let large = answer.parts.iter().filter(|(role, _)| *role <= Role::Municipality);
+        Home { town: answer.town.as_ref().map(|t| t.0.clone()), parts: large.cloned().collect() }
+    }
 }
 
 /// Which postcodes there are, by country. Counted in whole numbers, so that pieces of the map can be put together in any
@@ -35,18 +44,19 @@ pub struct Postcodes(BTreeMap<(String, String), Sum>);
 impl Postcodes {
     /// Counts an object with its answer, if it states a postcode that can be one in its country.
     pub fn add(&mut self, thing: &Thing, answer: &Answer) {
-        let Some((key, at)) = stated(thing, &answer.country) else { return };
-        let sum = self.0.entry(key).or_default();
+        let Some((code, at)) = stated(thing, &answer.country) else { return };
+        let sum = self.0.entry((answer.country.clone(), code)).or_default();
         (sum.count, sum.x, sum.y) = (sum.count + 1, sum.x + u64::from(at.x), sum.y + u64::from(at.y));
-        *sum.homes.entry(home(answer)).or_default() += 1;
+        *sum.homes.entry(Home::of(answer)).or_default() += 1;
     }
 
     /// Takes out an object as it was when it was added, with the answer it had then. So after an edit not only what was edited
     /// has to be taken out and put in, but every object whose answer is another one now.
     pub fn remove(&mut self, thing: &Thing, answer: &Answer) {
-        let Some((key, at)) = stated(thing, &answer.country) else { return };
+        let Some((code, at)) = stated(thing, &answer.country) else { return };
+        let key = (answer.country.clone(), code);
         let Some(sum) = self.0.get_mut(&key) else { return };
-        let home = home(answer);
+        let home = Home::of(answer);
         debug_assert!(sum.homes.contains_key(&home), "never added: {home:?}");
         if sum.count <= 1 {
             self.0.remove(&key);
@@ -80,37 +90,45 @@ impl Postcodes {
     pub fn iter<'a>(&self, name: impl Fn(Id) -> Option<&'a str>) -> impl Iterator<Item = (Spot, Answer)> {
         self.0.iter().map(move |((country, code), sum)| {
             let at = Spot { x: (sum.x / sum.count) as u32, y: (sum.y / sum.count) as u32 };
-            let home = sum.most(&name);
-            let answer = Answer {
-                country: country.clone(),
-                postcode: Some((code.clone(), "own")),
-                town: home.town.map(|t| (t, "most houses")),
-                parts: home.parts,
-                ..Answer::default()
-            };
-            (at, answer)
+            (at, answer(country, code, &sum.homes, &name))
         })
     }
 }
 
-impl Sum {
-    /// Where most objects are: first the town, however it is written, then what is around most of those in it.
-    fn most<'a>(&self, name: impl Fn(Id) -> Option<&'a str>) -> Home {
-        let place = |home: &Home| {
-            home.town.as_ref().map(|town| match town {
-                Named::Object(id) => name(*id).map(key).ok_or(*id),
-                Named::Text(text) => Ok(key(text)),
-            })
-        };
-        // (one whose town nobody knows has no say, if any other has one)
-        let known = self.homes.keys().any(|home| home.town.is_some());
-        let homes = || self.homes.iter().filter(|(home, _)| home.town.is_some() == known);
-        let its = first(homes().map(|(home, n)| (place(home), *n))).flatten();
-        let there = || homes().filter(|(home, _)| place(home) == its);
-        Home {
-            town: first(there().map(|(home, n)| (home.town.clone(), *n))).flatten(),
-            parts: first(there().map(|(home, n)| (&home.parts, *n))).cloned().unwrap_or_default(),
-        }
+/// The answer for a postcode with houses here and there, as [`Postcodes::iter`] gives it.
+pub fn answer<'a>(
+    country: &str,
+    postcode: &str,
+    homes: &BTreeMap<Home, u64>,
+    name: impl Fn(Id) -> Option<&'a str>,
+) -> Answer {
+    let home = most(homes, name);
+    Answer {
+        country: country.to_string(),
+        postcode: Some((postcode.to_string(), "own")),
+        town: home.town.map(|t| (t, "most houses")),
+        parts: home.parts,
+        ..Answer::default()
+    }
+}
+
+/// Where most objects are: first the town, however it is written, then what is around most of those in it.
+fn most<'a>(homes: &BTreeMap<Home, u64>, name: impl Fn(Id) -> Option<&'a str>) -> Home {
+    let place = |home: &Home| {
+        home.town.as_ref().map(|town| match town {
+            Named::Object(id) => name(*id).map(key).ok_or(*id),
+            Named::Text(text) => Ok(key(text)),
+        })
+    };
+    // (one whose town nobody knows has no say, if any other has one)
+    let counted = || homes.iter().filter(|(_, n)| **n > 0);
+    let known = counted().any(|(home, _)| home.town.is_some());
+    let homes = || counted().filter(|(home, _)| home.town.is_some() == known);
+    let its = first(homes().map(|(home, n)| (place(home), *n))).flatten();
+    let there = || homes().filter(|(home, _)| place(home) == its);
+    Home {
+        town: first(there().map(|(home, n)| (home.town.clone(), *n))).flatten(),
+        parts: first(there().map(|(home, n)| (&home.parts, *n))).cloned().unwrap_or_default(),
     }
 }
 
@@ -123,18 +141,13 @@ fn first<T: Ord>(all: impl Iterator<Item = (T, u64)>) -> Option<T> {
     counts.into_iter().map(|(what, n)| (n, Reverse(what))).max().map(|(_, what)| what.0)
 }
 
-fn home(answer: &Answer) -> Home {
-    let large = answer.parts.iter().filter(|(role, _)| *role <= Role::Municipality);
-    Home { town: answer.town.as_ref().map(|t| t.0.clone()), parts: large.cloned().collect() }
-}
-
 /// The postcode of an object with an address, or of an area that has its own, and where it is: an area counts as much as one
 /// house. (A road's `postal_code` isn't one house's.)
-fn stated(thing: &Thing, country: &str) -> Option<((String, String), Spot)> {
+pub fn stated(thing: &Thing, country: &str) -> Option<(String, Spot)> {
     let area = area_postcode(&thing.tags).filter(|_| matches!(thing.shape, Shape::Area(_)));
     let written = area.or(thing.tags.get("addr:postcode").filter(|_| uses(&thing.tags).witness))?;
     let code = country::postcode(country, written.trim())?;
-    Some(((country.to_string(), code), middle(&thing.shape)?))
+    Some((code, middle(&thing.shape)?))
 }
 
 #[cfg(test)]
@@ -238,6 +251,9 @@ mod tests {
         let nowhere = Answer { country: "dk".into(), ..Answer::default() };
         (0..3).for_each(|_| all.add(&house(10, "8000"), &nowhere));
         assert_eq!(all.iter(|_| None).next().unwrap().1.town, None);
+        // (nor has one that is counted no more)
+        let homes = BTreeMap::from([(Home::of(&nowhere), 3), (Home::of(&within("dk", object(5), 1)), 0)]);
+        assert_eq!(answer("dk", "8000", &homes, |_| None).town, None);
         all.add(&house(10, "8000"), &within("dk", object(5), 1));
         assert_eq!(all.iter(|_| None).next().unwrap().1.town.unwrap().0, object(5));
     }
