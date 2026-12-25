@@ -251,17 +251,19 @@ prepare_feeds() {
     for id in "${ids[@]}"; do
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
       feed_broken "$id" "could not be unpacked" || return 1
-      if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+      again+=("$id")
       # a feed that left out trips because this one has them (not_in): with what is there now
       for line in "${TRANSIT_PREPARE[@]}"; do
-        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" && -s "$T/feeds/${line%%|*}.gtfs.zip" ]]; then
-          again+=("${line%%|*}")
-        fi
+        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" ]]; then again+=("${line%%|*}"); fi
       done
     done
-    # (each once: two at a time would write the same folder)
+    # Each once (two at a time would write the same folder), and those that still have a file
     ids=()
-    if [[ ${#again[@]} -gt 0 ]]; then mapfile -t ids < <(printf '%s\n' "${again[@]}" | sort -u); fi
+    if [[ ${#again[@]} -gt 0 ]]; then
+      while read -r id; do
+        if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); fi
+      done < <(printf '%s\n' "${again[@]}" | sort -u)
+    fi
   done
 }
 

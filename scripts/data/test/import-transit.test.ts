@@ -149,6 +149,14 @@ describe("prepare_feeds", () => {
     expect(calls).toEqual(["long", "long", "short", "short"]);
   });
 
+  it("goes on without both when neither has an older file", () => {
+    files();
+    const calls = prepare(`
+        prepare_feed() { echo "$1" >>"$T/calls"; [[ -s $T/feeds/$1.gtfs.zip ]] || exit 7; return 1; }
+        feed_broken() { echo "broken $1" >>"$T/calls"; rm "$T/feeds/$1.gtfs.zip"; }`);
+    expect(calls).toEqual(["broken long", "broken short", "long", "short"]);
+  });
+
   it("makes the folder anew when the other file has changed", () => {
     files();
     const stub = `
