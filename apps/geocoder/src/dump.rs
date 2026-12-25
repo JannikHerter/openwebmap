@@ -313,7 +313,7 @@ pub struct Place {
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
-    /// those of them that may name an area, folded: a town typed counts in the ranking too ([`areas`])
+    /// those of them that may name an area: a town typed counts in the ranking too ([`areas`])
     pub areas: Vec<String>,
     pub postcode: Option<String>,
     /// lower case
@@ -583,11 +583,10 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
-/// The names of an address's context that may be areas its parts don't say, folded: the municipality
-/// "Seraing" of a house whose city is its village Ougrée. Both halves of "Spiere-Helkijn -
-/// Espierres-Helchin" too, and the Latin spelling. There are also regions' codes ("BE-WAL") and other
-/// streets' names among them (`translations_of_another_street`): the build keeps those that are a
-/// town's name in the dump. Longer names first, as the rescoring takes them out of the query.
+/// The names of an address's context that may be areas its parts don't say: the municipality
+/// "Seraing" of a house whose city is its village Ougrée. Also in Latin letters. There are regions'
+/// codes ("BE-WAL") and other streets' names among them too (`translations_of_another_street`): the
+/// build keeps those that are a town's name in the dump.
 fn areas(others: &[String], parts: &[Names; 6], country: &str) -> Vec<String> {
     let said: HashSet<String> =
         parts[1..].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
@@ -595,13 +594,9 @@ fn areas(others: &[String], parts: &[Names; 6], country: &str) -> Vec<String> {
         .iter()
         .flat_map(|n| [Some(n.clone()), translit::latin(n, country)])
         .flatten()
-        .flat_map(|n| {
-            let halves = n.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase);
-            halves.chain([text::norm_phrase(&n)]).collect::<Vec<_>>()
-        })
-        .filter(|n| n.chars().any(char::is_alphabetic) && !said.contains(n))
+        .filter(|n| n.chars().any(char::is_alphabetic) && !said.contains(&text::norm_phrase(n)))
         .collect();
-    out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    out.sort_unstable();
     out.dedup();
     out
 }
@@ -879,14 +874,9 @@ mod tests {
             p.areas
         };
         // not what the city says already, nor a number
-        assert_eq!(areas("be", r#""city":"Ougrée","other":["Seraing","Ougrée","5"]"#), ["seraing"]);
-        // either name of a municipality with two
-        assert_eq!(
-            areas("be", r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#),
-            ["spiere helkijn espierres helchin", "espierres helchin", "spiere helkijn"]
-        );
+        assert_eq!(areas("be", r#""city":"Ougrée","other":["Seraing","Ougrée","5"]"#), ["Seraing"]);
         // in Latin letters, as the parts are
-        let latin = text::norm_phrase(&translit::latin("Μαραθώνας", "gr").unwrap());
+        let latin = translit::latin("Μαραθώνας", "gr").unwrap();
         assert!(areas("gr", r#""city":"Βαρνάβας","other":["Μαραθώνας"]"#).contains(&latin));
     }
 

@@ -102,12 +102,14 @@ fn is_zero(v: &u32) -> bool {
 }
 
 /// Info.r: the postcode's terms and the address's (`terms.bin`, in their order: the rescoring takes
-/// them out of the query one after another), without duplicates and empty ones.
+/// them out of the query one after another), without duplicates (those of `terms.bin` have none) and
+/// empty ones.
 pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(terms.len() + 2);
     let pc = postcode.map(|pc| [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)]);
     for t in pc.into_iter().flatten().chain(terms) {
-        if !t.is_empty() && !out.contains(&t) {
+        // (the postcode's two are first)
+        if !t.is_empty() && !out.iter().take(2).any(|pc| *pc == t) {
             out.push(t);
         }
     }

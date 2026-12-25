@@ -733,12 +733,16 @@ fn the_municipality_of_a_village_is_typed() {
         // the house is on another street than the one Nominatim put it under ("other")
         (7, "Rue Vieille", "7", 0.2, r#""city":"Dinant","other":["Rue Basse"]"#, 4.92),
         (8, "Rue Basse", "7", 0.00001, r#""city":"Dinant""#, 4.93),
+        // a road between two towns, and a town with two names
+        (9, "Rue Neuve", "2", 0.00001, r#""city":"Dinant","other":["Seraing - Morlanwelz"]"#, 4.94),
+        (10, "Rue Neuve", "2", 0.00001, r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#, 3.36),
     ] {
         dump.push(format!(
             r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":{importance},"housenumber":"{hn}","address":{{"street":"{street}",{address},"state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
         ));
     }
-    for (id, name) in [(20, "Seraing"), (21, "Morlanwelz"), (22, "Namur"), (23, "Dinant")] {
+    let towns = ["Seraing", "Morlanwelz", "Namur", "Dinant", "Spiere-Helkijn - Espierres-Helchin"];
+    for (id, name) in (20..).zip(towns) {
         dump.push(format!(
             r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},"osm_key":"place","osm_value":"town","address_type":"city","importance":0.4,"name":{{"name":"{name}"}},"country_code":"be","centroid":[4.5,50.5]}}]}}"#
         ));
@@ -757,6 +761,7 @@ fn the_municipality_of_a_village_is_typed() {
         // the province isn't the town
         ("q=Rue+du+Pont+3+Namur", 5),
         ("q=Rue+Basse+7+Dinant", 8),
+        ("q=Rue+Neuve+2+Espierres-Helchin", 10),
     ] {
         let p = first(&e, q, false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
@@ -767,6 +772,8 @@ fn the_municipality_of_a_village_is_typed() {
     let has = |end: &str| terms.iter().any(|t| t.ends_with(end));
     assert!(has(r#""morlanwelz mariemont","wallonie","morlanwelz"]"#), "{terms:?}");
     assert!(has(r#""ougree","wallonie","seraing"]"#), "{terms:?}");
+    assert!(has(r#""spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#), "{terms:?}");
+    assert!(!has(r#""seraing","morlanwelz"]"#) && !has(r#""morlanwelz","seraing"]"#), "{terms:?}");
     assert!(!terms.iter().any(|t| t.contains("basse") || t.contains("be wal")), "{terms:?}");
 }
 

@@ -512,6 +512,7 @@ struct Parsed {
 
 /// The names of the dump's towns, villages and districts ([`Towns::hash`] of each): what tells a
 /// village's municipality from the other names in an address's context, such as another street's.
+/// (Not the counties': a municipality of that kind, as in Lithuania, isn't known as one.)
 #[derive(Default)]
 struct Towns(HashSet<u64>);
 
@@ -529,8 +530,22 @@ impl Towns {
         }
     }
 
-    fn has(&self, country: &str, folded: &str) -> bool {
-        self.0.contains(&Towns::hash(country, folded))
+    /// The towns among `names`, folded, the longer ones first, as the rescoring takes them out of the
+    /// query one after another. Of a town with two names ("Spiere-Helkijn - Espierres-Helchin") also
+    /// each of them, but not of a road "Smiltene - Gulbene".
+    fn among(&self, country: &str, names: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for name in names {
+            let whole = text::norm_phrase(name);
+            if self.0.contains(&Towns::hash(country, &whole)) {
+                out.extend(name.split(" - ").flat_map(|s| s.split(" / ")).map(text::norm_phrase));
+                out.push(whole);
+            }
+        }
+        out.retain(|n| !n.is_empty());
+        out.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        out.dedup();
+        out
     }
 }
 
@@ -950,8 +965,7 @@ fn number_addresses(
     let mut besides: HashMap<(u32, u32), Vec<String>> = HashMap::new();
     for a in list.iter().filter(|a| a.areas != 0) {
         besides.entry((a.country, a.areas)).or_insert_with(|| {
-            let names = areas_of(a).into_iter().flatten();
-            names.filter(|n| towns.has(&codes[a.country as usize], n)).cloned().collect()
+            areas_of(a).map(|names| towns.among(&codes[a.country as usize], names)).unwrap_or_default()
         });
     }
     drop(towns);
@@ -2153,7 +2167,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     // of the index, `Rules::rewrites` understands the others)
     let countries: BTreeMap<String, Names> =
         meta.countries.iter().map(|(cc, n)| (cc.clone(), indexed_names(&meta, cc, n))).collect();
-    let (addresses, n_parts, n_terms) = 
+    let (addresses, n_parts, n_terms) =
         number_addresses(parts, codes, areas, towns, addresses, &countries, opts)?;
     log(&start, &format!("{} addresses of {n_parts} names, {n_terms} address terms", addresses.list.len()));
 
