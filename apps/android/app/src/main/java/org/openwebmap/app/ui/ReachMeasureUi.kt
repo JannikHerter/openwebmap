@@ -168,7 +168,7 @@ private fun TransitReach(vm: AppViewModel, reach: ReachUi) {
     if (area != null && outside == null) TransitIncomplete(listOf(at), locale)
     if (why == null) {
         val hour = DateUtils.formatDateRange(
-            context, Formatter(StringBuilder(), Locale.getDefault()), reach.leaving, reach.leaving + 3_600_000,
+            context, Formatter(StringBuilder(), locale), reach.leaving, reach.leaving + 3_600_000,
             DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL, zone.id,
         ).toString()
         ReachNote(stringResource(R.string.reachHintTransit, hour))
