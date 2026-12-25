@@ -11,7 +11,6 @@ import {
   later,
   openApp,
   press,
-  screen,
   waitFor,
 } from "../test/app.tsx";
 import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
@@ -31,11 +30,14 @@ const tap = ({ map }: App, at: LngLat, ...drawn: FakeFeature[]) =>
     map.features = drawn;
     map.pointer("click", at);
   });
+/** The card's own button: the directions beside a small card have one of the same name. */
+const addStop = ({ $ }: App) => $(".place-card .action.primary");
 const pins = ({ $$ }: App) => $$(".marker.start, .marker.via, .marker.end").length;
 
-test("a spot tapped with a trip planned opens over it, and can become a stop", async () => {
+test("on a phone a spot tapped with a trip planned opens over it, and can become a stop", async () => {
   const address = later<object>();
   const app = await openApp(trip("auto"), {
+    mobile: true,
     routes: { ...straightRoutes(), "/api/search/reverse": () => address.promise },
   });
   await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
@@ -44,7 +46,8 @@ test("a spot tapped with a trip planned opens over it, and can become a stop", a
 
   await tap(app, SPOT);
   expect(heading()).toBe("Dropped pin");
-  // the trip stays on the map, which doesn't move
+  // the whole card, in the directions' place: the trip stays on the map, which doesn't move
+  expect(app.$(".route-summary")).toBeNull();
   expect(pins(app)).toBe(3);
   expect(view()).toEqual(before);
 
@@ -58,7 +61,7 @@ test("a spot tapped with a trip planned opens over it, and can become a stop", a
 
   // added where it comes along the route, before its address is known
   await tap(app, SPOT);
-  await click(button("Add stop"));
+  await click(addStop(app));
   await waitFor(async () =>
     expect(stopsOf((await askedRouter(app)).at(-1))).toEqual([START, VIA, SPOT, END]),
   );
@@ -87,12 +90,12 @@ test("a town's name tapped with a trip planned opens over it, also while it is l
   expect(heading()).toBe("Mitte");
   expect(pins(app)).toBe(3);
   await search.resolve({ features: [] });
-  await waitFor(() => expect(button("Add stop")).toBeTruthy());
+  await waitFor(() => expect(addStop(app)).not.toBeNull());
   await press("Escape", document.body);
   expect(names()).toBe("Origin|Via|Destination");
 });
 
-test("Back returns to the trip from a tapped house, and from places around a tapped spot", async () => {
+test("on a phone Back returns to the trip from a tapped house, and from places around a tapped spot", async () => {
   const [w, s, e, n] = [13.4099, 52.5109, 13.4101, 52.5111];
   const house = {
     geometry: { coordinates: SPOT },
@@ -102,6 +105,7 @@ test("Back returns to the trip from a tapped house, and from places around a tap
     },
   };
   const app = await openApp(trip("auto"), {
+    mobile: true,
     routes: { ...straightRoutes(), "/api/search/reverse": { features: [house] } },
   });
   await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
@@ -130,5 +134,72 @@ test("public transport takes no stops: a spot's card doesn't offer it", async ()
   await waitFor(() => expect(app.$(".directions")).not.toBeNull());
   await tap(app, SPOT);
   expect(heading()).toBe("Dropped pin");
-  expect(screen.queryByRole("button", { name: "Add stop" })).toBeNull();
+  expect(addStop(app)).toBeNull();
+});
+
+const OTHER: LngLat = [13.39, 52.511];
+
+test("on a big screen a tapped spot opens beside the directions, and can become a stop", async () => {
+  const app = await openApp(trip("auto"), { routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  const url = location.search;
+  await tap(app, SPOT);
+  expect(app.$(".trip-card h2")?.textContent).toBe("Dropped pin");
+  expect(app.$(".route-summary")).not.toBeNull();
+  expect(pins(app)).toBe(3);
+  // the page is still the trip's
+  expect(location.search).toBe(url);
+
+  // one page in the history, however many places were looked at
+  await tap(app, OTHER);
+  await goBack();
+  expect(app.$(".trip-card")).toBeNull();
+  expect(app.$(".route-summary")).not.toBeNull();
+
+  await tap(app, SPOT);
+  await click(addStop(app));
+  await waitFor(async () =>
+    expect(stopsOf((await askedRouter(app)).at(-1))).toEqual([START, VIA, SPOT, END]),
+  );
+  expect(app.$(".trip-card")).toBeNull();
+});
+
+test("closing the small card keeps what was changed in the directions beside it", async () => {
+  const app = await openApp(trip("auto"), { routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  for (const [close, order] of [
+    [() => press("Escape", document.body), "Destination|Via|Origin"],
+    [() => click(app.$(".trip-card .icon-button")), "Origin|Via|Destination"],
+    [goBack, "Destination|Via|Origin"],
+  ] as const) {
+    await tap(app, SPOT);
+    await click(button("Swap start and destination"));
+    expect(app.$(".trip-card")).not.toBeNull();
+    await close();
+    await waitFor(() => expect(app.$(".trip-card")).toBeNull());
+    expect(names()).toBe(order);
+  }
+});
+
+test("Details opens the whole card, and Back the small one and the directions again", async () => {
+  const app = await openApp(trip("auto"), { routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  await tap(app, SPOT);
+  await click(button("Details"));
+  await waitFor(() => expect(heading()).toBe("Dropped pin"));
+  expect(app.$(".trip-card")).toBeNull();
+  expect(app.$(".route-summary")).toBeNull();
+  await click(button("Back"));
+  await waitFor(() => expect(app.$(".trip-card")).not.toBeNull());
+  expect(app.$(".route-summary")).not.toBeNull();
+  await press("Escape", document.body);
+  await waitFor(() => expect(app.$(".trip-card")).toBeNull());
+  expect(names()).toBe("Origin|Via|Destination");
+
+  // another place tapped from the whole card: the small one again
+  await tap(app, SPOT);
+  await click(button("Details"));
+  await tap(app, OTHER);
+  expect(app.$(".trip-card")).not.toBeNull();
+  expect(app.$(".route-summary")).not.toBeNull();
 });

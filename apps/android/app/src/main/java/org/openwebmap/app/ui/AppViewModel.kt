@@ -583,10 +583,18 @@ data class UiState(
     val street: StreetUi? = null,
     /** The day of the timeline on the screen (its panel). */
     val timeline: TimelineDay? = null,
+    /** The panel is beside the map (`PaneLayout.Side`), not over it. */
+    val sidePanel: Boolean = false,
+    /** The whole card of a place opened over a trip was asked for, not only the small one. */
+    val placeDetails: Boolean = false,
 ) {
     val panel: Panel get() = stack.last()
     /** A card opened over the trip being planned, which stays on the map (web: `overTrip`). */
     val overTrip: Boolean get() = panel == Panel.PLACE && stack.getOrNull(stack.size - 2) in ROUTE_PANELS
+    /** Such a card is a small one on the map where the trip's panel has room beside it (web: `tripCard`). */
+    val tripCard: Boolean get() = sidePanel && overTrip && !placeDetails
+    /** What the panel shows: beside a small card still the trip. */
+    val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
@@ -1099,6 +1107,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A place can open over a rental preview. Starting a new trip there replaces the
         // old directions and their detail panels together, including any pending lookup.
         if (panel == Panel.DIRECTIONS) rentalJob?.cancel()
+        // opened from the panel beside a small card, or by a tap on the map: the card closes
+        if (_ui.value.tripCard) back()
         _ui.update {
             if (panel == Panel.DIRECTIONS) it.copy(
                 stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
@@ -1114,6 +1124,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.panel == Panel.PLACE && directory != null) {
             if (s.place?.id == directory.venue.id) setDirectory(directory.parent)
             else showPlace(directory.venue, directory = directory)
+            return true
+        }
+        // the small card the details were opened from
+        if (s.sidePanel && s.overTrip && s.placeDetails) {
+            designJob?.cancel()
+            _ui.update { it.copy(placeDetails = false, tourDesign = null) }
             return true
         }
         // back from "Search this area" in a place's list: that list again (web: its own history page)
@@ -1730,7 +1746,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.tourDesign?.goal?.id != place.id) designTourTo(null)
         _ui.update {
             val stack = it.stack.filterNot { p -> p == Panel.PLACE || (replaceSearch && p == Panel.SEARCH) }
-            it.copy(stack = stack + Panel.PLACE, place = place, directory = directory, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
+            it.copy(stack = stack + Panel.PLACE, place = place, directory = directory, collapsed = false, following = false, query = if (replaceSearch) "" else it.query,
+                // (a place inside this one, from its whole card, has a whole one too; not one tapped on the map)
+                placeDetails = moveMap && it.panel == Panel.PLACE && it.placeDetails)
         }
         if (moveMap) {
             val box = place.bounds
@@ -1762,6 +1780,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
+
+    /** The window's layout changed (OwmScreen). */
+    fun setSidePanel(beside: Boolean) = _ui.update { it.copy(sidePanel = beside) }
+
+    /** From the small card beside a trip: the place's whole card, in the trip's place. */
+    fun showPlaceDetails() = _ui.update { if (it.tripCard) it.copy(placeDetails = true) else it }
 
     private fun stopPlaceLoading() {
         placeJob?.cancel()
@@ -2928,7 +2952,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The trip's pins can be moved on the map while it is planned (web: Markers.tsx, the directions view). */
-    fun canDragWaypoints(): Boolean = _ui.value.let { it.panel == Panel.DIRECTIONS && it.track == null }
+    fun canDragWaypoints(): Boolean = _ui.value.besideCard.let { it.panel == Panel.DIRECTIONS && it.track == null }
 
     /**
      * A start, stop or destination pin moved on the map (web: Markers.tsx `dragend` → placeAt):
@@ -4038,7 +4062,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val rides = c.computeForServer(server) { c.transit.directRentals(start, to.lngLat) }
                 _ui.update { it.copy(rentals = rides, rentalLoad = Load.DONE) }
-                if (_ui.value.panel == Panel.RENTALS) fitTransit()
+                if (_ui.value.besideCard.panel == Panel.RENTALS) fitTransit()
             } catch (e: TransitException) {
                 _ui.update { it.copy(rentalLoad = if (e.noRoute) Load.DONE else Load.ERROR) }
             }
@@ -4495,7 +4519,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
                     val fastest = routes.fastestRouteIndex()
                     _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
-                    if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
+                    if (fastest != 0 && _ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
                 val bike = if (mode == TravelMode.BIKE) comparison?.takeBike(requestedAt) else null
                 lateinit var bounds: BBox
@@ -4705,7 +4729,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         modeComparison = null
         trafficFeed.reset(serverChanged = false)
         resumeLiveViewer()
-        if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
+        if (_ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 
     // ---- other apps ---------------------------------------------------------------------------

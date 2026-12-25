@@ -12,6 +12,7 @@ import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { fitTrip, useTripRefit } from "../ui/layout.ts";
+import { usePanelView } from "../ui/tripCard.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -279,6 +280,8 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
   const state = useAppState();
   const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = state;
+  // (beside a small card the trip can be changed: the new route is fitted then too)
+  const inDirections = usePanelView() === "directions";
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
   const visible = (tripShown(state) && !rentals) || view === "navigating";
@@ -467,7 +470,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   useEffect(() => {
     if (!map) return;
     const first = routes[0];
-    if (visible && first && view === "directions") {
+    if (visible && first && inDirections) {
       const key = endsKey + routes.map((r) => r.id + r.lengthM).join("|");
       if (fittedFor.current !== key) {
         fittedFor.current = key;
@@ -492,7 +495,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, view, visible, fit, endsKey]);
+  }, [map, routes, inDirections, visible, fit, endsKey]);
 
   useTripRefit(map, view, fittedBounds, fit);
 

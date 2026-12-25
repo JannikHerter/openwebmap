@@ -1098,6 +1098,39 @@ details[open] > summary:not(.plain)::after {
   overflow-x: auto;
 }
 
+/* a place opened beside the directions (place/TripCard.tsx), on big screens: centred at the bottom
+   of the map, between the panel and the map buttons, above the scale and the credits */
+.trip-card {
+  position: absolute;
+  z-index: 2;
+  inset-inline: calc(var(--panel-width) + 28px) calc(var(--controls-space) + 8px);
+  bottom: 64px;
+  max-width: 380px;
+  margin-inline: auto;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+/* the radar's time bar and other notes stand there too: above them (the higher one ends at 160px) */
+.app:has(.radar-bar) .trip-card {
+  bottom: 172px;
+}
+
+.trip-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.trip-card h2 {
+  font-size: 1.15em;
+}
+
+.trip-card .place-actions {
+  margin: 12px 0 0;
+}
+
 .chips-wrap:has(> .place-actions) .chips-more {
   top: 3px;
 }

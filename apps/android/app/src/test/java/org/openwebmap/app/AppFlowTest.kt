@@ -2793,9 +2793,31 @@ open class AppFlowTest : AppTest() {
         // the trip is still there under the card, and after it
         assertTrue(vm.ui.value.routes.isNotEmpty())
         saveScreen("card-over-trip")
+        // beside a side panel it is a small card: the trip stays in the panel, until its details are asked for
+        val beside = app.resources.configuration.screenWidthDp >= org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+        assertEquals(beside, compose.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty())
+        if (beside) {
+            tap("placeDetails")
+            waitForTag("placePanel")
+            assertTrue(compose.onAllNodesWithTag("route-0").fetchSemanticsNodes().isEmpty())
+            pressBack()
+            waitForTag("tripCard")
+            waitForTag("route-0")
+        }
         pressBack()
+        assertEquals(null, vm.ui.value.place)
         waitForTag("route-0")
         assertEquals(planned.to, vm.ui.value.to)
+        if (beside) {
+            // what is opened from the trip's panel closes the card
+            compose.runOnIdle { vm.onMapTapped(spot) }
+            waitForTag("tripCard")
+            compose.runOnIdle { vm.showSteps() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("tripCard").fetchSemanticsNodes().isEmpty() }
+            pressBack()
+            waitForTag("route-0")
+            assertEquals(null, vm.ui.value.place)
+        }
         compose.runOnIdle { vm.onMapTapped(spot) }
         tap("addCardStop")
         waitForTag("stopField-0")

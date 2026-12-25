@@ -6,6 +6,7 @@ import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { tripShown, useAppState } from "../state.tsx";
 import { fitTrip, useTripRefit } from "../ui/layout.ts";
+import { usePanelView } from "../ui/tripCard.ts";
 import type { TransitItinerary } from "./motis.ts";
 
 const SOURCE = "owm-transit";
@@ -152,6 +153,7 @@ export function TransitLayer() {
   const map = useMap();
   const state = useAppState();
   const { view } = state;
+  const inDirections = usePanelView() === "directions";
   const { itineraries, selectedRoute } = state.rentals ?? state;
   const itinerary =
     tripShown(state) && (state.rentals || state.mode === "transit")
@@ -197,11 +199,11 @@ export function TransitLayer() {
       bounds.current = undefined;
       return;
     }
-    if (view !== "directions" || fittedFor.current === itinerary.id) return;
+    if (!inDirections || fittedFor.current === itinerary.id) return;
     fittedFor.current = itinerary.id;
     bounds.current = bboxOf(itinerary.legs.flatMap((l) => l.shape));
     fit(600);
-  }, [map, itinerary, view, fit]);
+  }, [map, itinerary, inDirections, fit]);
 
   useTripRefit(map, view, bounds, fit);
 

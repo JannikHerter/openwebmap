@@ -1,7 +1,7 @@
 import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
-import { MAX_WAYPOINTS, withStop } from "../directions/alongRoute.ts";
+import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
@@ -178,7 +178,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const website = tags.website ?? tags["contact:website"];
   const overture = overtureSource(place);
   // A shared link has no public hours until its OSM lookup finishes.
-  const { lookedUp, overTrip, waypoints, mode, rentals, routes, selectedRoute } = useAppState();
+  const { lookedUp } = useAppState();
   const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
 
   useEffect(() => {
@@ -200,15 +200,8 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
     };
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
-  // Opened while a trip is planned: a stop of it. Public transport goes from start to
-  // destination only.
-  const canAddStop = overTrip && mode !== "transit" && !rentals && !waypoints.includes(null);
-  const tripFull = waypoints.length >= MAX_WAYPOINTS;
-  function addStop() {
-    const next = withStop(waypoints, place, routes[selectedRoute]?.shape);
-    dispatch({ type: "setWaypoints", waypoints: next });
-    dispatch({ type: "closePlace" });
-  }
+  // opened while a trip is planned
+  const stop = useAddStop(place);
 
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
@@ -307,21 +300,10 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       </header>
 
       <ScrollRow className="place-actions">
-        {canAddStop ? (
-          <button
-            type="button"
-            className="action primary"
-            disabled={tripFull}
-            title={tripFull ? t("maxStops") : undefined}
-            onClick={addStop}
-          >
-            <Icon name="plus" />
-            <span>{t("addStop")}</span>
-          </button>
-        ) : null}
+        {stop ? <AddStopButton {...stop} /> : null}
         <button
           type="button"
-          className={`action${canAddStop ? "" : " primary"}`}
+          className={`action${stop ? "" : " primary"}`}
           onClick={() => dispatch({ type: "openDirections", to: place })}
         >
           <Icon name="directions" />

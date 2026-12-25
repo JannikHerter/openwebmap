@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -53,6 +53,7 @@ import { MapControls } from "./ui/MapControls.tsx";
 import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
+import { asTripCard, TRIP_CARD, useClosePlace, usePanelView, useTripCard } from "./ui/tripCard.ts";
 import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
 
@@ -63,6 +64,7 @@ const DirectionsPanel = lazyNamed(
   "DirectionsPanel",
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
+const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
@@ -102,6 +104,9 @@ function PreloadViews() {
   return null;
 }
 
+/** `pageKey`, with one page for the small card beside the directions. */
+const pageOf = (state: AppState) => (asTripCard(state) ? TRIP_CARD : pageKey(state));
+
 /**
  * Keeps URL and browser history in sync with the app state: a new history entry per
  * "page" (place, directions, category, …) so the back button works inside the app, the URL
@@ -112,6 +117,11 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  // beside a small card the page is still the trip's, for the address and the title
+  const small = useTripCard();
+  const shownView = small ? "directions" : state.view;
   const pending = labelPending(state);
   /** The newest entry is a copy of the page under a tapped town's name (below). */
   const onCopy = useRef(false);
@@ -120,9 +130,9 @@ function UrlSync() {
 
   // a title per page, so history entries and tabs say what they are
   const title =
-    state.view === "place" && state.place
+    shownView === "place" && state.place
       ? state.place.name
-      : state.view === "directions" || state.view === "navigating"
+      : shownView === "directions" || shownView === "navigating"
         ? state.waypoints
             .flatMap((w) => (w ? [w.name] : []))
             .filter((_, i, all) => i === 0 || i === all.length - 1)
@@ -143,8 +153,9 @@ function UrlSync() {
       onCopy.current = true;
       return;
     }
-    const url = urlFromState(state);
-    const page = pageKey(state);
+    const small = asTripCard(state);
+    const url = urlFromState(small ? { ...state, view: "directions" } : state);
+    const page = pageOf(state);
     const replacesCopy = onCopy.current;
     onCopy.current = false;
     if (replacesCopy && lastPage.current === page) {
@@ -153,7 +164,6 @@ function UrlSync() {
       window.history.back();
       return;
     }
-    const entry = { owm: snapshotOf(state) };
     // A map POI opens at once under a provisional id and is replaced by its search entry
     // (OSM id, address, hours) a moment later: the same place, so the same history entry. A
     // pin on a building becomes its house likewise (another pin nearby is a page of its own).
@@ -165,7 +175,14 @@ function UrlSync() {
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    if (newPage && !sameSpot && !replacesCopy) {
+    const pushes = newPage && !sameSpot && !replacesCopy;
+    // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
+    const under =
+      pushes || replacesCopy
+        ? lastPage.current
+        : lastPage.current && (window.history.state as { under?: string } | null)?.under;
+    const entry = { owm: snapshotOf(state), ...(under ? { under } : {}) };
+    if (pushes) {
       window.history.pushState(entry, "", url);
     } else {
       window.history.replaceState(entry, "", url);
@@ -180,16 +197,32 @@ function UrlSync() {
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      const now = stateRef.current;
       if (leftCopy.current !== undefined) {
         // The app shows this page already. Keep the map where it was moved to meanwhile.
-        window.history.replaceState(e.state, "", leftCopy.current || window.location.href);
+        // (a small card's page is the same for the place found for the name)
+        const entry = asTripCard(now) ? { ...e.state, owm: snapshotOf(now) } : e.state;
+        window.history.replaceState(entry, "", leftCopy.current || window.location.href);
         leftCopy.current = undefined;
         return;
       }
       onCopy.current = false;
       const snapshot = (e.state as { owm?: HistorySnapshot } | null)?.owm;
       const restored = snapshot ?? snapshotOf(stateFromUrl(window.location.search));
-      lastPage.current = pageKey({ ...initialState, ...restored } as AppState);
+      const before = { ...initialState, ...restored } as AppState;
+      // Between the directions and a small card beside them, only the card comes or goes: the
+      // trip may have been changed in the panel since that entry was made.
+      if (asTripCard(before) && before.place && (now.view === "directions" || asTripCard(now))) {
+        lastPage.current = TRIP_CARD;
+        dispatch({ type: "showPlace", place: before.place, tapped: true });
+        return;
+      }
+      if (before.view === "directions" && asTripCard(now)) {
+        lastPage.current = pageKey({ ...now, view: "directions" });
+        dispatch({ type: "closePlace" });
+        return;
+      }
+      lastPage.current = pageOf(before);
       dispatch({ type: "restore", snapshot: restored });
     };
     window.addEventListener("popstate", onPop);
@@ -213,17 +246,7 @@ function SearchBar({ opening }: { opening: boolean }) {
     return incoming && "query" in incoming ? incoming.query : undefined;
   });
 
-  // Use the list's existing entry so browser Back doesn't reopen the card we just left. Over
-  // direct rentals too: their own back arrow goes back in history, to the trip.
-  const inHistory = !!(
-    state.nearbyList ||
-    state.fromDirectory ||
-    (state.overTrip && state.rentals)
-  );
-  const closePlace = useCallback(() => {
-    if (inHistory) window.history.back();
-    else dispatch({ type: "closePlace" });
-  }, [inHistory, dispatch]);
+  const closePlace = useClosePlace();
 
   function goBack() {
     if (view === "place") return closePlace();
@@ -235,22 +258,6 @@ function SearchBar({ opening }: { opening: boolean }) {
     if (view === "addPlace") return dispatch({ type: "closeAddPlace" });
     dispatch({ type: "home" });
   }
-
-  // Escape closes a place card, like its back button (not while typing or in a panel/popup)
-  useEffect(() => {
-    if (view !== "place") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const target = e.target as Element | null;
-      if (target?.closest("input, textarea, select, dialog, [role=dialog], .maplibregl-popup"))
-        return;
-      // a native dialog closes on Escape itself; the card behind it stays
-      if (document.querySelector("dialog[open]")) return;
-      closePlace();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [view, closePlace]);
 
   return (
     <div
@@ -497,7 +504,9 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { view, place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals } = useAppState();
+  const view = usePanelView();
+  const small = useTripCard();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
@@ -508,42 +517,55 @@ function Panel({
     opened.current = true;
   }, []);
 
+  // (a small card beside the directions leaves them as they are)
+  const shownPlace = small ? undefined : place;
+  const shownLabel = small ? undefined : pendingLabel;
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
   useEffect(() => {
     setExpanded(true);
     // a new panel body starts at the top
     setScrolled(false);
-  }, [view, place, pendingLabel]);
+  }, [view, shownPlace, shownLabel]);
+  useEffect(() => {
+    if (view === "directions") void TripCard.preload();
+  }, [view]);
 
   if (view === "navigating") return null;
 
   if (view === "directions") {
     return (
-      <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
-        <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("back")}
-            onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
-          >
-            <Icon name="back" />
-          </button>
-          <h1>{t(rentals ? "directRentals" : "directions")}</h1>
-          <RefreshRoute />
-          <button
-            type="button"
-            className="sheet-toggle"
-            aria-label={t("options")}
-            {...sheetSwipe}
-          />
-        </header>
-        <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
-          <ErrorBoundary inline>
-            <DirectionsPanel />
+      <>
+        <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+          <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("back")}
+              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+            >
+              <Icon name="back" />
+            </button>
+            <h1>{t(rentals ? "directRentals" : "directions")}</h1>
+            <RefreshRoute />
+            <button
+              type="button"
+              className="sheet-toggle"
+              aria-label={t("options")}
+              {...sheetSwipe}
+            />
+          </header>
+          <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+            <ErrorBoundary inline>
+              <DirectionsPanel />
+            </ErrorBoundary>
+          </div>
+        </main>
+        {small ? (
+          <ErrorBoundary>
+            <TripCard />
           </ErrorBoundary>
-        </div>
-      </main>
+        ) : null}
+      </>
     );
   }
 
@@ -594,6 +616,7 @@ export function App() {
   const state = useAppState();
   const { view, trafficVisible, measure, report, mode, tripImport } = state;
   const onTrip = tripShown(state);
+  const panelView = usePanelView();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
@@ -634,7 +657,7 @@ export function App() {
         {t("skipToSearch")}
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
-      {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
+      {panelView !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView directions={onTrip} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>

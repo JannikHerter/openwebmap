@@ -1813,6 +1813,19 @@ class MapController(
         go(true)
     }
 
+    /** Moves the map up by as much as a card over it (pixels of the map) hides of a place's pin. */
+    fun uncover(at: LngLat, left: Float, top: Float, right: Float, bottom: Float) {
+        val density = context.resources.displayMetrics.density
+        val pin = 16 * density
+        val p = map.projection.toScreenLocation(LatLng(at.lat, at.lon))
+        if (p.x < left - pin || p.x > right + pin || p.y < top - pin || p.y > bottom + pin) return
+        val target = map.cameraPosition.target ?: return
+        val centre = map.projection.toScreenLocation(target)
+        val to = map.projection.fromScreenLocation(PointF(centre.x, centre.y + p.y - top + 2 * pin))
+        intent = null
+        move(CameraPosition.Builder().target(to), 300)
+    }
+
     /** Return to the ordinary map at the last viewpoint in the terrain viewer. */
     fun leaveTerrain(at: LngLat, zoom: Double, bearing: Double) {
         intent = null
