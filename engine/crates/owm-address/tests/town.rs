@@ -3,7 +3,6 @@
 use owm_address::answer::{Answer, Kind, Rules};
 use owm_address::country::Role;
 use owm_address::geo::{Spot, units};
-use owm_address::postcodes::Postcode;
 use owm_address::thing::{Group, Id, Shape, Tags, Thing};
 use owm_address::{Evidence, Named};
 
@@ -354,8 +353,7 @@ fn a_pond_or_a_postcode_in_a_yard_has_no_house_number() {
     let house = "building=yes, addr:housenumber=7, addr:street=Ring";
     let town = [area(Id::Way(1), (0.0, 0.0), (40.0, 40.0), house)];
     let pond = area(Id::Way(2), (10.0, 10.0), (20.0, 20.0), "natural=water, name=Teich");
-    let postcode = Postcode { country: "de", code: "12345", at: at(20.0, 20.0), town: None };
-    for asked in [pond, postcode.place()] {
+    for asked in [pond, point(9, (20.0, 20.0), "place=postcode, postal_code=12345")] {
         let answer = ask("de", &town, &[], &asked);
         assert_eq!((answer.kind, street(&answer), answer.numbers.len()), (Kind::Other, None, 0));
     }

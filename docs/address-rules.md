@@ -238,10 +238,18 @@ more house, at its middle. Mappers leave the postcode out at the houses where su
 1081. Of the register's postcodes the list has, without → with the areas: Brussels 18 → 25 of 26, Liège 92 → 95 of 95, Namur 61 of 61.
 
 A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
-village Ucimont. Compared with the municipality or village that most of the register's houses with the postcode are in (ten samples in Belgium,
-Austria, Czechia and Brandenburg, postcodes with 20 houses or more): right for 89.5 → 96.3 % of 325, in the third nobody looks at for 93.2 → 94.7 %
-of 207. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages
-say it (82.9 instead of 100 %).
+village Ucimont. The municipality, county and state are those most objects in that town have, and no smaller place is named: a postcode is seldom that of
+one village. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages say it.
+
+`address-lab postcodes <store> <country> <register>` compares the town with the municipality and the village that most of the register's houses with the
+postcode are in, for postcodes with 20 houses or more. In ten samples (Namur, Liège, Brussels, Tirol, Vienna, the Waldviertel, Vysočina, Prague, the Mark, Cottbus):
+
+| | Postcodes | Town at the middle | Town of most |
+|---|---|---|---|
+| seen | 325 | 89.5 % | 96.3 % |
+| in the third nobody looks at | 207 | 93.2 % | 94.7 %, 3 postcodes more |
+
+Both columns were compared letter by letter. The command also knows that "St." is Sankt, and says 96.6 and 95.7 % for the town of most.
 
 ### Importance
 

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use address_lab::judge::{ASKED, Register, Score, Table, count, held_back};
+use address_lab::judge::{ASKED, Register, Score, Table, count, held_back, same_place};
 use address_lab::osm;
 use address_lab::row::{self, CITY, FIELDS, Row, Sort};
 use owm_address::answer::{Rules, numbers};
@@ -16,7 +16,7 @@ use owm_address::evidence::{Size, centre, middle};
 use owm_address::geo::{Bounds, Spot, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
-use owm_address::postcodes::{Postcode, Postcodes};
+use owm_address::postcodes::Postcodes;
 use owm_address::thing::{Id, Shape, Tags, Thing, uses};
 use owm_address::{Evidence, Named};
 use serde_json::Value;
@@ -40,7 +40,8 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   twins <store> <country>                      borders and settlements that are the same place
   towns <store> <country>                      whether addresses name the municipality or the place in it
   spelled <store>                              streets that houses and roads spell differently
-  postcodes <store> <country>                  the list of postcodes, each at the middle of its houses, with its town
+  postcodes <store> <country> [<register.tsv>]   the list of postcodes, each at the middle of its houses, with its town;
+                                               with a register: how often is that right?
   roads <store>                                which kinds of road houses name as their street";
 
 fn main() -> ExitCode {
@@ -56,7 +57,8 @@ fn main() -> ExitCode {
         ["twins", store, country] => twins(store, country),
         ["towns", store, country] => towns(store, country),
         ["spelled", store] => spelled(store),
-        ["postcodes", store, country] => list_postcodes(store, country),
+        ["postcodes", store, country] => list_postcodes(store, country, None),
+        ["postcodes", store, country, register] => list_postcodes(store, country, Some(register)),
         ["tag", store, key] => tag(store, key),
         ["lines", store, country] => lines(store, country),
         ["pieces", store, country, metres] => pieces(store, country, metres),
@@ -261,44 +263,46 @@ fn spelled(store: &str) -> io::Result<()> {
     out.flush()
 }
 
-/// The list of postcodes: country, postcode, x, y, whether it is held back, the names of its town, and those of the town that
-/// its place alone would say.
-fn list_postcodes(store: &str, country: &str) -> io::Result<()> {
+/// The list of postcodes: country, postcode, x, y, the names of its town and of what is around. With a register: how often the
+/// town is the municipality or the village most of the register's addresses with the postcode are in.
+fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
     let by_id: HashMap<Id, &Tags> = things.iter().map(|t| (t.id, &t.tags)).collect();
     let asked: Vec<_> = things.iter().filter(|t| uses(&t.tags).witness || uses(&t.tags).area).collect();
-    let towns = in_parallel(&asked, |t| {
-        let answer = evidence.ask(&rules, t, country).filter(|_| uses(&t.tags).witness);
-        match answer?.town?.0 {
-            Named::Object(id) => by_id[&id].get("name").map(str::to_string),
-            Named::Text(text) => Some(text),
-        }
-    });
+    let answers = in_parallel(&asked, |t| evidence.ask(&rules, t, country));
     let mut all = Postcodes::default();
-    for (t, town) in asked.into_iter().zip(towns) {
-        let Some(at) = middle(&t.shape) else { continue };
-        let there = evidence.country(&evidence.around(at));
-        all.add(t, there.as_deref().unwrap_or(country), town.as_deref());
+    for (t, answer) in asked.into_iter().zip(answers) {
+        answer.iter().for_each(|a| all.add(t, a));
     }
     let names = |n: &Named| match n {
-        Named::Object(id) => {
-            let tags = by_id[id];
-            let all = tags.iter().filter(|(k, _)| *k == "name" || k.starts_with("name:"));
-            all.map(|(_, v)| v.to_string()).chain(tags.full_name()).collect::<Vec<_>>().join("|")
-        }
-        Named::Text(text) => text.clone(),
+        Named::Object(id) => row::shown(by_id[id]),
+        Named::Text(text) => vec![text.clone()],
     };
     let mut out = BufWriter::new(io::stdout().lock());
-    for p in all.iter() {
-        let town = |p: Postcode| {
-            let answer = evidence.ask(&rules, &p.place(), country);
-            answer.and_then(|a| a.town).map_or(String::new(), |t| names(&t.0))
+    let register = register.map(|r| Register::read(open(r)?)).transpose()?;
+    let truth = register.as_ref().map(Register::postcode_towns);
+    let mut counts = [(0, 0); 2];
+    for (at, answer) in all.iter() {
+        let code = answer.postcode.map_or(String::new(), |p| p.0);
+        let town = answer.town.map_or(Vec::new(), |t| names(&t.0));
+        let Some(truth) = &truth else {
+            let around: Vec<_> = answer.parts.iter().map(|p| names(&p.1).join("|")).collect();
+            let (country, Spot { x, y }) = (answer.country, at);
+            writeln!(out, "{country}\t{code}\t{x}\t{y}\t{}\t{}", town.join("|"), around.join("\t"))?;
+            continue;
         };
-        let (its, alone) = (town(p), town(Postcode { town: None, ..p }));
-        let held = if held_back(p.at) { "held back" } else { "seen" };
-        let (country, code, Spot { x, y }) = (p.country, p.code, p.at);
-        writeln!(out, "{country}\t{code}\t{x}\t{y}\t{held}\t{its}\t{alone}")?;
+        let Some(right) = truth.get(&*code.replace(' ', "")) else { continue };
+        let (held, right) = (held_back(at), same_place(&town, right));
+        let (of, n) = &mut counts[usize::from(held)];
+        (*of, *n) = (*of + 1, *n + u32::from(right));
+        if !right && !held {
+            writeln!(out, "{code}\t{}", town.join("|"))?;
+        }
+    }
+    if truth.is_some() {
+        let [(seen, right), (held, held_right)] = counts;
+        writeln!(out, "town right: {right} of {seen} seen, {held_right} of {held} held back")?;
     }
     out.flush()
 }

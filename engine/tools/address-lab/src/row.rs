@@ -5,7 +5,7 @@ use std::io::{self, BufRead};
 
 use owm_address::country::Role;
 use owm_address::geo::Spot;
-use owm_address::thing::{Id, Thing};
+use owm_address::thing::{Id, Tags, Thing};
 use owm_address::{Answer, Named};
 use owm_living::cell::World;
 use owm_living::model::Pos;
@@ -116,12 +116,7 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
 /// Our answer in the same form: the names of each object in all languages, as the dump has them. It has no old or short
 /// ones, so those don't count here either.
 pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &Thing>) -> Row {
-    let names = |id: &Id| -> Vec<String> {
-        let Some(Thing { tags, .. }) = by_id.get(id) else { return Vec::new() };
-        let shown = tags.iter().filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string());
-        // (of a road the suffix is no part of its name)
-        shown.chain(tags.full_name().filter(|_| tags.get("highway").is_none())).collect()
-    };
+    let names = |id: &Id| by_id.get(id).map_or(Vec::new(), |t| shown(&t.tags));
     let named = |n: &Named| match n {
         Named::Object(id) => names(id),
         Named::Text(text) => vec![text.clone()],
@@ -163,6 +158,13 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
 }
 
 /// `name` and `name:<language>`.
+/// The names an object is shown with.
+pub fn shown(tags: &Tags) -> Vec<String> {
+    let names = tags.iter().filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string());
+    // (of a road the suffix is no part of its name)
+    names.chain(tags.full_name().filter(|_| tags.get("highway").is_none())).collect()
+}
+
 fn is_shown(tag: &str) -> bool {
     tag == "name" || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3)
 }

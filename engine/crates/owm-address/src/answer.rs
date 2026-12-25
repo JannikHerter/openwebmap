@@ -13,7 +13,7 @@ use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, area_postcode, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Named {
     Object(Id),
     Text(String),
