@@ -460,6 +460,11 @@ fn the_same_data_gives_the_same_files() {
     let before = ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read);
     build(9, PARTS);
     assert!(before == ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read));
+    // and from the finished graph
+    let copy = format!("{a}-copy");
+    std::fs::create_dir_all(&copy).unwrap();
+    graph::copy(&format!("{a}/graph.pack"), &copy, "6,49.5,6.05,49.55");
+    assert!(std::fs::read(format!("{copy}/graph.pack")).unwrap() == before[0]);
 }
 
 /// Writes a pack again with some bytes of one block changed. The checksums are right: this is what a faulty

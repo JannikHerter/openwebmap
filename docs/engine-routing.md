@@ -61,6 +61,9 @@ target/release/route-ask out --routes 100 --valhalla localhost:8002    # against
 
 Luxembourg takes 0.2 GB of memory and seconds, Belgium 1.2 GB and, for a new order, some minutes. From Paris to Berlin it is 15 GB: a larger graph needs `--part`.
 
+Instead of Valhalla's file it also takes a finished pack of `graph-pack` (`<file>.pack`) and adds what is missing (0.7 GB of memory from Paris to Berlin instead of 14): all of its roads, the box is only noted
+in the manifest.
+
 **Building in parts.** `--part 3000000` divides the junctions into parts of at most so many (without dead ends and those with two roads), with few roads between them (`split.rs`),
 and works on one part after the other. Roads with their ends in two parts are at the top of the hierarchy. Each part is read twice:
 
