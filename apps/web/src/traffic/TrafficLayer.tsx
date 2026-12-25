@@ -78,6 +78,9 @@ const SOURCE_NAMES: Record<string, string> = {
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
   sct: "Servei Català de Trànsit",
+  saxony: "Baustelleninformationssystem Sachsen",
+  brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
