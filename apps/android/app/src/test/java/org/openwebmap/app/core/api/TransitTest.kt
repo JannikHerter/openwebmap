@@ -64,6 +64,25 @@ class TransitTest {
     }
 
     @Test
+    fun `notices of a ride and its stops, else the headlines an older service sends`() {
+        val here = """{"title":"Tram 26 stopt hier niet.","text":"Stroomstoring","from":"2026-12-24T19:57:00.000Z","until":"2026-12-24T21:57:00.000Z"}"""
+        val ride = lenientJson.decodeFromString<MotisLeg>(
+            """{"mode":"TRAM","from":{"notices":[$here]},"notices":[{"title":"Staking","general":true}],"alerts":[{"headerText":"for released apps"}]}""",
+        )
+        val leg = parseLeg(ride)
+        val notice = TransitNotice("Tram 26 stopt hier niet.", "Stroomstoring", ms("2026-12-24T19:57:00Z"), ms("2026-12-24T21:57:00Z"))
+        assertEquals(listOf(notice), leg.from.notices)
+        assertEquals(emptyList<TransitNotice>(), leg.to.notices)
+        assertEquals(listOf(TransitNotice("Staking", general = true)), leg.notices)
+        assertEquals(emptyList<TransitNotice>(), parseLeg(ride.copy(notices = emptyList())).notices)
+        val old = ride.copy(notices = null, alerts = listOf(MotisAlert("Umleitung"), MotisAlert("Umleitung"), MotisAlert("", "Ohne Titel"), MotisAlert()))
+        assertEquals(listOf(TransitNotice("Umleitung"), TransitNotice("Ohne Titel")), parseLeg(old).notices)
+
+        val board = lenientJson.decodeFromString<MotisStopTimesResponse>("""{"stopTimes":[{"notices":[$here]},{}]}""")
+        assertEquals(listOf(listOf(notice), emptyList()), parseDepartures(board).map { it.notices })
+    }
+
+    @Test
     fun `only known second class forecasts on running rides`() {
         val ride = lenientJson.decodeFromString<MotisLeg>(
             """{"mode":"LONG_DISTANCE","secondClassDepartureForecast":"manySeatsAvailable"}""",
