@@ -333,6 +333,35 @@ The table shows the most telling of 93 numbers. The dump is better in six of the
 In the other two thirds of the maps it is also better in Austria for the place of houses (92.58 → 92.43), and in Bretagne for the town
 shown of houses (99.70 → 99.61) and the municipality and the place of roads (99.76 → 99.73).
 
+### Countries nobody had looked at
+
+The countries held back, measured blind in the night to 25 December 2026 with the rules of commit 874f6d6be: 20.8 million houses, only the sums looked
+at. The dump is better in 33 of 183 numbers.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Liechtenstein | 83.3 → 95.2 | 96.1 → 96.8 | **99.9 → 95.6** | 99.9 → 99.9 | 85.1 → 99.5 | **99.9 → 99.9** | 89.0 → 99.9 |
+| Switzerland | 77.7 → 93.4 | **94.4 → 93.2** | **99.6 → 98.7** | 98.3 → 99.2 | 83.6 → 98.3 | **99.7 → 99.5** | 88.4 → 98.3 |
+| Netherlands | 74.5 → 94.7 | 94.4 → 99.8 | **100 → 99.8** | 99.8 → 99.9 | 57.6 → 97.6 | **100 → 99.8** | 98.7 → 99.9 |
+| Denmark | 80.8 → 98.7 | **70.3 → 62.5** | **100 → 98.1** | 100 → 100 | 75.1 → 99.9 | **100 → 70.0** | 66.2 → 97.2 |
+| Slovenia | 77.4 → 92.3 | 91.5 → 92.4 | **87.3 → 73.3** | 99.2 → 99.2 | 84.8 → 97.5 | **92.0 → 78.1** | 64.5 → 70.6 |
+| Flanders | 88.5 → 95.4 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 94.7 → 99.7 |
+| Berlin | 91.0 → 96.0 | 98.2 → 99.6 | 99.8 → 99.9 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 | 58.3 → 59.0 |
+| Sachsen | 88.4 → 97.3 | **93.2 → 83.5** | **95.5 → 88.6** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.5** | 77.2 → 90.6 |
+| Baden-Württemberg | 81.9 → 94.1 | | | | | | |
+| Alsace | 78.8 → 89.7 | 99.5 → 99.9 | 99.8 → 99.9 | 99.6 → 99.7 | **99.3 → 99.3** | 99.8 → 99.9 | 53.8 → 99.9 |
+| Auvergne | 78.2 → 85.5 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.6** | 99.2 → 99.5 | 35.6 → 99.3 |
+
+What this found that the other countries couldn't show:
+
+- **Denmark, Slovenia, Switzerland, Liechtenstein**: the town is the post's, not the municipality (POIs, town shown: Denmark 64.8 → 3.6).
+  See [Town](#town).
+- **Sachsen**, also Slovenia: the village is missing or another one. Neither German state in the table above has villages in its register.
+- The rest is small: up to 0.3 points for the town in Flanders and the Netherlands, less than 0.05 for roads in Alsace and Auvergne, 0.9 for
+  the places of roads in Berlin.
+
+The rules changed after this. What is measured in these countries from then on is no longer blind.
+
 ### Samples
 
 24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
