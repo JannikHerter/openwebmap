@@ -7,6 +7,7 @@ import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
 import { liveFeeds } from "./charging/live-feed.ts";
+import { NdwDetails } from "./charging/ndw-details.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
@@ -51,8 +52,11 @@ const readers: FeedReader[] = [];
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
-const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
+const ndwDetails = new NdwDetails(config.userAgent, fetch, config.cacheDir);
+const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir, ndwDetails);
 if (process.env.PLACES_CHARGING !== "0") {
+  ndwDetails.start();
+  readers.push(ndwDetails);
   charging.start();
   readers.push(charging);
   const startFeed = (feed: FeedReader & { start(): void }) => {

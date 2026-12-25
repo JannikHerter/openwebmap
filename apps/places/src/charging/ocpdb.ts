@@ -1,4 +1,5 @@
 import type { ChargeConnectors, ChargeLocation, ChargePrice, PlugType } from "@openwebmap/shared";
+import { type OcpiDetails, ocpiDetails } from "./details.ts";
 import { evseKey } from "./parse.ts";
 
 /**
@@ -160,6 +161,7 @@ export interface RawEvse {
   last_updated?: string;
   modified_at?: string;
   connectors?: RawConnector[];
+  capabilities?: string[] | null;
 }
 
 /** The state of a charge point record as the OCPDB has it now. */
@@ -195,6 +197,7 @@ export interface RawLocation {
   coordinates?: { lat?: number | string; lon?: number | string };
   operator?: { name?: string };
   evses?: RawEvse[];
+  opening_times?: OcpiDetails["opening_times"];
 }
 
 /**
@@ -282,6 +285,7 @@ export function parseOcpdbLocation(
   const place = [clean(raw.postal_code), clean(raw.city)].filter(Boolean).join(" ");
   const address = [street, place].filter(Boolean).join(", ");
   if (address) loc.address = address;
+  Object.assign(loc, ocpiDetails({ ...raw, evses: [...latest.values()] }));
   return { loc, evses };
 }
 

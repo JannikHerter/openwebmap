@@ -1,4 +1,5 @@
 import type { ChargeConnectors, ChargeLocation, PlugType } from "@openwebmap/shared";
+import { mergeDetails, type SiteDetails, weekHours } from "./details.ts";
 import { KeyIndex, Texts } from "./packed.ts";
 
 /**
@@ -565,8 +566,37 @@ function bnetzaRow(row: string[]): (FeedLocation & { postcode?: string }) | unde
     loc.name = name;
   const address = [street, place].filter(Boolean).join(", ");
   if (address) loc.address = address;
+  Object.assign(loc, bnetzaDetails(row));
   const postcode = row[11]?.trim();
   return postcode ? { ...loc, postcode } : loc;
+}
+
+const GERMAN_DAYS = "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag".split(" ");
+
+/**
+ * Columns 18 (who may park), 19 (payment), 20 to 22 (hours: whether they are limited, the days, and a
+ * time for each). "Onlinezahlungsverfahren" (a website) is no card payment, "RFID-Karte" is the card of
+ * a charging contract.
+ */
+function bnetzaDetails(row: string[]): SiteDetails {
+  const list = (i: number) => (row[i] ?? "").split(";").map((s) => s.trim());
+  const out: SiteDetails = {};
+  if (list(19).some((way) => /^(Kredit|Debit)karte/.test(way))) out.card = "reader";
+  if (row[18]?.trim() === "Nur für Kunden/Besucher") out.customers = true;
+  if (row[20]?.trim() === "Eingeschränkt") {
+    const times = list(22);
+    const days = list(21);
+    const hours =
+      days.length === times.length &&
+      weekHours(
+        days.map((day, i) => {
+          const [from = "", to = ""] = times[i]?.split("-") ?? [];
+          return { day: GERMAN_DAYS.indexOf(day), from, to };
+        }),
+      );
+    if (hours) out.hours = hours;
+  }
+  return out;
 }
 
 const streetOf = (address: string | undefined) =>
@@ -637,6 +667,7 @@ export function mergeSameSite<T extends FeedLocation>(list: T[]): T[] {
     else delete near.evseIds;
     // "Wallbox 1", "Wallbox 3" name devices, not the site: keep a name only if all agree
     if (near.name !== l.name) delete near.name;
+    mergeDetails(near, l);
   }
   return out;
 }

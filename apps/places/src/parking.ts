@@ -47,6 +47,8 @@ interface MobiDataSite {
   public_url?: string;
   purpose?: string;
   source_id?: number;
+  /** In centimetres. */
+  max_height?: number | null;
 }
 
 interface MobiDataSource {
@@ -101,6 +103,14 @@ export function dedupeSites(sites: ParkingSite[]): ParkingSite[] {
   return kept;
 }
 
+/**
+ * A car park's clearance in metres. 0 stands for "not known" at the RDW (116 of 323 car parks), and one
+ * has 1.1 m: what no car park has is left out rather than shown.
+ */
+function clearance(metres: number | null | undefined): number | undefined {
+  return metres && metres >= 1.5 && metres <= 6 ? Math.floor(metres * 100 + 1e-6) / 100 : undefined;
+}
+
 export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
   const out: ParkingSite[] = [];
   for (const s of items) {
@@ -117,6 +127,8 @@ export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
     if (s.realtime_data_updated_at) site.updated = s.realtime_data_updated_at;
     if (s.realtime_opening_status === "CLOSED") site.open = false;
     if (s.public_url?.startsWith("https://")) site.url = s.public_url;
+    const height = clearance((s.max_height ?? 0) / 100);
+    if (height) site.maxHeightM = height;
     out.push(site);
   }
   return out;
@@ -168,7 +180,11 @@ interface RdwStatic {
       isVehicleEntrance?: boolean;
       accessPointLocation?: Array<{ latitude?: number; longitude?: number }>;
     }>;
-    specifications?: Array<{ capacity?: number; chargingPointCapacity?: number }>;
+    specifications?: Array<{
+      capacity?: number;
+      chargingPointCapacity?: number;
+      minimumHeightInMeters?: number;
+    }>;
   };
 }
 
@@ -191,6 +207,9 @@ export function parseRdwStatic(
   };
   const capacity = info?.specifications?.find((s) => s.capacity)?.capacity;
   if (capacity) site.capacity = capacity;
+  // the lowest, should a car park have several parts
+  const heights = info?.specifications?.flatMap((s) => clearance(s.minimumHeightInMeters) ?? []);
+  if (heights?.length) site.maxHeightM = Math.min(...heights);
   return site;
 }
 
