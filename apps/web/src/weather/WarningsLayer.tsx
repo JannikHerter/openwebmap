@@ -40,6 +40,7 @@ import {
   warningsGeoJson,
 } from "./warningsMap.ts";
 import { onTapWarnings } from "./warningsTap.ts";
+import "./warningsLayer.css";
 
 const SOURCE = "owm-warnings";
 const GAPS = "owm-warnings-gaps";

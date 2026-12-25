@@ -5,6 +5,7 @@ import fixture from "../../../../packages/shared/src/fixtures/warnings-map.json"
   type: "json",
 };
 import { act, button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 
 const MAP = "/api/places/v1/warnings/map";
 const AREAS = "/api/places/v1/warnings/areas";
@@ -83,6 +84,25 @@ test("draws the warnings of the chosen time, and a tap shows their texts and exa
   expect($(".warnings-popup")?.textContent).toContain("Belgium: there are warnings we can't show");
   expect($(".warnings-popup")?.textContent).toContain("doesn't mean that there is no warning");
   expect(map.data("owm-warnings-exact")).toEqual([]);
+});
+
+test("a tap shows them while a trip is planned too, which stays as it is", async () => {
+  const trip = "/?dir=11.2,50.2;12.8,50.8&names=Origin|Destination&mode=auto";
+  const { map, $ } = await open(`${trip}#map=6/50.5/11.5`, straightRoutes());
+  await waitFor(() => expect($(".route-summary")).toBeTruthy());
+  await waitFor(() => expect(map.data("owm-warnings")).toHaveLength(3));
+  await act(async () => map.jumpTo({ center: [11.5, 50.5], zoom: 6 }));
+  await tap(map, [12.5, 50.2]);
+  await waitFor(() => expect($(".warnings-popup")).toBeTruthy());
+  expect($(".place-card")).toBeNull();
+
+  // closer in: the small card, whose details have the warnings, and the exact area
+  await act(async () => map.jumpTo({ center: [12.5, 50.2], zoom: 10 }));
+  await tap(map, [12.5, 50.2]);
+  await waitFor(() => expect($(".trip-card")).toBeTruthy());
+  expect($(".warnings-popup")).toBeNull();
+  await waitFor(() => expect(map.data("owm-warnings-exact")).toHaveLength(1));
+  expect($(".route-summary")).toBeTruthy();
 });
 
 test("a country without areas is hatched and named, and never looks like no warning", async () => {

@@ -1368,6 +1368,8 @@ class MapController(
                         get("role"), literal("#dc2626"),
                         stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"), stop("along", "#7c3aed"),
                         stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"), stop("shared", "#7c3aed"),
+                        // not the destination's red beside it (web: .marker.pin.over-trip)
+                        stop("overTrip", "#2563eb"),
                     ),
                 ),
                 circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f))),
@@ -1722,7 +1724,7 @@ class MapController(
         if (end !== traveled.end) overlays[SRC_ROUTE_TRAVELED]?.setGeoJson(traveledFeatures(traveled.end))
     }
 
-    /** Places to mark, each with its role: "selected", "destination", "start", "stop" or "result". */
+    /** Places to mark, each with its role: "selected" ("overTrip" beside a trip's), "destination", "start", "stop" or "result". */
     fun setMarkers(list: List<Pair<Place, String>>) {
         if (dragged == null && list == markers) return
         markers = list
@@ -2001,6 +2003,19 @@ class MapController(
         }
         intent = go
         go(true)
+    }
+
+    /** Moves the map up by as much as a card over it (pixels of the map) hides of a place's pin. */
+    fun uncover(at: LngLat, left: Float, top: Float, right: Float, bottom: Float) {
+        val density = context.resources.displayMetrics.density
+        val pin = 16 * density
+        val p = map.projection.toScreenLocation(LatLng(at.lat, at.lon))
+        if (p.x < left - pin || p.x > right + pin || p.y < top - pin || p.y > bottom + pin) return
+        val target = map.cameraPosition.target ?: return
+        val centre = map.projection.toScreenLocation(target)
+        val to = map.projection.fromScreenLocation(PointF(centre.x, centre.y + p.y - top + 2 * pin))
+        intent = null
+        move(CameraPosition.Builder().target(to), 300)
     }
 
     /** Return to the ordinary map at the last viewpoint in the terrain viewer. */
