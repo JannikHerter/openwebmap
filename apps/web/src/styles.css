@@ -828,59 +828,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.saved-details fieldset,
-.saved-icons {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-/* the field a chip turns into */
-.name-chip {
-  width: 11em;
-  max-width: 100%;
-  border-radius: 999px;
-}
-
 .list-emoji {
   flex: none;
   line-height: 1.1;
   text-align: center;
-}
-
-.saved-panel {
-  display: grid;
-  gap: 8px;
-}
-
-.saved-panel h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.saved-panel p {
-  margin: 0;
-}
-
-.saved-actions,
-.saved-icons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.saved-form {
-  display: grid;
-  gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.saved-form > .action {
-  justify-content: center;
-  white-space: normal;
 }
 
 .place-list {

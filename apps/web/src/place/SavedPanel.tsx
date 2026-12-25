@@ -15,6 +15,7 @@ import { PlaceRows } from "./PlaceList.tsx";
 import { removePlace } from "./removePlace.ts";
 import { ShareListDialog } from "./SharedList.tsx";
 import { changeSaved, changeWithUndo, readSaved, useSaved } from "./savedStore.ts";
+import "./savedPanel.css";
 
 /** The saved places by list: all the lists, or the one that is open (`savedList`). */
 export function SavedPanel() {
