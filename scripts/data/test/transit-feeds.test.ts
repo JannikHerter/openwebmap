@@ -108,7 +108,7 @@ describe("transit-feeds.jsonl", () => {
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
-      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk".split(" "),
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
       ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
       ..."es-euskadi-errenteria es-euskadi-euskotren es-euskadi-euskotren-bus".split(" "),
@@ -133,8 +133,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 328",
-      "prepare 386",
+      "merged 327",
+      "prepare 385",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
