@@ -53,11 +53,15 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
+import org.openwebmap.app.core.importer.ImportReview
+import org.openwebmap.app.core.importer.PickedFile
+import org.openwebmap.app.core.importer.cellCenter
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.TravelMode
@@ -2393,6 +2397,125 @@ open class AppFlowTest : AppTest() {
         waitForTag("placeNote")
         enterText("placeNote", "Tower closes at 5", replace = true)
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
+    fun aGoogleTakeoutListIsReviewedLookedUpAndSaved() {
+        // (made up: a cell near Cologne's cathedral, 0x47bf259169cc9da1)
+        val list = """
+            Title,Note,URL,Tags,Comment
+            Café Beispiel,Window seat,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x1,,
+            Nirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2,,
+            Ohne Ort,,https://maps.app.goo.gl/abcdefgh,,
+        """.trimIndent()
+        val exact = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[6.95,50.93]},"properties":{"name":"Aussicht"}}]}"""
+        val near = checkNotNull(cellCenter("47bf259169cc9da1"))
+        fun feature(name: String, id: Int, at: LngLat) =
+            """{"geometry":{"coordinates":[${at.lon},${at.lat}]},"properties":{"name":"$name","osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"cafe","extra":{"opening_hours":"24/7"}}}"""
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+                if (path != "/api/search/api") return recorded.get(path, query)
+                val name = query.first { it.first == "q" }.second.also(asked::add)
+                val found = when (name) {
+                    "Café Beispiel" -> feature(name, 11, near)
+                    "Aussicht" -> feature(name, 12, LngLat(6.95, 50.93))
+                    else -> ""
+                }
+                return HttpResponse(200, """{"type":"FeatureCollection","features":[$found]}""")
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, httpOverride = server, locationOverride = FakeLocation(COLOGNE), onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        fun saved() = app.container.places.places.value.saved
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("importPlaces")
+        // the system's file picker is not part of the app: what it hands over
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles { listOf(PickedFile("Köln.csv") { list.byteInputStream() }, PickedFile("a.geojson") { exact.byteInputStream() }) }
+        }
+        waitForTag("importDialog")
+        // nothing is asked or saved before the user says so, and rough places are not ticked
+        waitForText(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
+        saveScreen("import-review", "importDialog")
+        assertEquals(emptyList<String>(), asked)
+        compose.onNodeWithTag("importLookup").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(app.resources.getQuantityString(R.plurals.importSave, 2, 2)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(setOf("Café Beispiel", "Nirgendwo"), asked.toSet())
+        saveScreen("import-looked-up", "importDialog")
+        assertEquals(emptyList<SavedPlace>(), saved())
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { saved().size == 2 }
+        waitForText(app.resources.getQuantityString(R.plurals.importedN, 2, 2))
+        val cafe = saved().first { it.place.name == "Café Beispiel" }
+        assertEquals("N11", cafe.place.id)
+        assertEquals("Köln" to "Window seat", cafe.list to cafe.note)
+
+        // the one with a position in the file: the search is asked for it when its card opens
+        val bare = saved().first { it.place.name == "Aussicht" }
+        assertTrue(bare.place.id.startsWith("pin:"))
+        assertFalse("Aussicht" in asked)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.showPlace(bare.place) }
+        compose.waitUntil(10_000) { saved().any { it.place.id == "N12" } }
+        assertEquals("N12", vm.ui.value.place?.id)
+        assertEquals(2, saved().size)
+    }
+
+    @Test
+    fun placesOfAHalfReadZipCanBeSavedWhenTheLookupFindsNothing() {
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
+                if (path == "/api/search/api") HttpResponse(200, """{"type":"FeatureCollection","features":[]}""") else recorded.get(path, query)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, httpOverride = server, locationOverride = FakeLocation(COLOGNE), onlineOverride = true,
+                offlineDirOverride = File(app.cacheDir, "offline-test"),
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        val list = "Title,Note,URL\nNirgendwo,,https://www.google.com/maps/place/x/data=!4m2!3m1!1s0x47bf259169cc9da1:0x2"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles {
+                listOf(
+                    PickedFile("Köln.csv") { list.byteInputStream() },
+                    PickedFile("Trip.csv") { "name,lat,lon\nAussicht,50.93,6.95".byteInputStream() },
+                    PickedFile("gone.zip") { throw java.io.IOException() },
+                )
+            }
+        }
+        waitForTag("importDialog")
+        waitForText(app.getString(R.string.importDamaged))
+        compose.onNodeWithTag("importLookup").performClick()
+        // looked up: the offer to do so is gone, and what was ready still is
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("importLookup").fetchSemanticsNodes().isEmpty() && vm.fileImport.value.let { it is AppViewModel.FileImport.Review && it.review.lookup == ImportReview.Lookup.Done } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("importSave") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        saveScreen("import-damaged", "importDialog")
+        compose.onNodeWithTag("importSave").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.map { it.place.name } == listOf("Aussicht") }
+    }
+
+    @Test
+    fun aFileWithoutPlacesSaysSo() {
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("holiday.jpg") { byteArrayOf(1, 2, 3).inputStream() }) } }
+        waitForTag("importOutcome")
+        scrollToInSheet("importOutcome").assertTextContains(app.getString(R.string.importNone))
     }
 
     @Test
