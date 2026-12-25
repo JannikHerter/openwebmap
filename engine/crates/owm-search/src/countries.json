@@ -11,6 +11,12 @@
     "omit": ["rruga"],
     "same": ["rruga rr", "bulevardi blv blvd"]
   },
+  "am": {
+    "postcodes": ["9999"],
+    "languages": ["hy", "ru"],
+    "omit": ["փողոց", "poghots"],
+    "same": ["փողոց փ փող", "պողոտա պող", "улица ул", "проспект пр просп"]
+  },
   "at": {
     "postcodes": ["9999"],
     "same": ["sankt st"],
@@ -154,7 +160,10 @@
     ]
   },
   "ge": {
-    "postcodes": ["9999"]
+    "postcodes": ["9999"],
+    "languages": ["ka", "ru"],
+    "omit": ["ქუჩა", "kucha"],
+    "same": ["ქუჩა ქ", "გამზირი გამზ", "შესახვევი შეს", "улица ул", "проспект пр просп"]
   },
   "gg": {
     "postcodes": ["gy9 9aa", "gy99 9aa"],
