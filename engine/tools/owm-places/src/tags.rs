@@ -20,6 +20,23 @@ pub struct Row {
     pub extra: Tags,
 }
 
+impl Row {
+    pub fn is_place(&self) -> bool {
+        self.key == "place" || self.key == "boundary"
+    }
+
+    /// Adds a name to search for, if it isn't there.
+    pub fn also_called(&mut self, name: &str) {
+        let there = |(k, v): (&String, &String)| {
+            (k.starts_with("name") || k == "alt_name") && v.split(';').any(|n| n.trim() == name)
+        };
+        if !self.name.iter().any(there) {
+            let other = self.name.entry("alt_name".into()).or_default();
+            *other = if other.is_empty() { name.into() } else { format!("{other};{name}") };
+        }
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct Found {
     pub admin_level: i16,

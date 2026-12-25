@@ -11,7 +11,7 @@ use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
 use crate::extract::{is_ring, is_whole, joined, line, rings};
-use crate::postcodes::is_area;
+use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
 fn spot(p: &Pos) -> Spot {
@@ -83,8 +83,12 @@ impl Raw {
         // an open way is only a piece of a border, the border is the relation; a closed one can be a whole park
         rows.retain(|r| relation || self.area || r.key != "boundary");
         let tags = thing::Tags::new(self.tags.iter());
-        if rows.is_empty() && !thing::uses(&tags).any() {
+        if rows.is_empty() && !thing::uses(&tags).any() && !has_houses(&tags) {
             return None;
+        }
+        // "Blankenburg (Harz)" is on the map in two tags; people search for both together
+        if let Some(full) = tags.full_name() {
+            rows.iter_mut().filter(|r| r.is_place()).for_each(|row| row.also_called(&full));
         }
         let lines = &self.lines;
         let bounds = middle::bounds(lines)?;
@@ -120,11 +124,23 @@ pub struct Object {
 }
 
 impl Object {
-    /// Whether anything is written about it: a record of its own, or that its postcode exists.
+    /// A house that is on the map only as a number on a line between two others.
+    pub fn between(thing: Thing, at: Spot) -> Object {
+        let tags::Found { admin_level, rows, .. } = tags::read(thing.tags.iter(), false, false);
+        let center = position(at);
+        Object { thing, center, bounds: (center, center), admin_level, rows }
+    }
+
+    /// Whether anything is written about it: a record of its own, of houses along it, or that its postcode exists.
     pub fn is_asked(&self) -> bool {
         let tags = &self.thing.tags;
-        !self.rows.is_empty() || tags.get("addr:postcode").is_some() || is_area(tags)
+        !self.rows.is_empty() || tags.get("addr:postcode").is_some() || is_area(tags) || has_houses(tags)
     }
+}
+
+/// Whether it is a line from one house to another, with more houses between them.
+fn has_houses(tags: &thing::Tags) -> bool {
+    tags.get("addr:interpolation").is_some()
 }
 
 /// What a relation says about its members, if it is about a street.
@@ -139,6 +155,26 @@ pub fn group(r: &Relation) -> Option<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_in_two_tags_can_be_searched_for_as_one() {
+        let alt = |tags: &[(&str, &str)]| {
+            let raw = Raw {
+                id: ObjId { kind: Kind::Node, id: 1 },
+                tags: Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()),
+                lines: vec![vec![Pos { lon: 0, lat: 0 }]],
+                area: false,
+            };
+            raw.object().unwrap().rows[0].name.get("alt_name").cloned()
+        };
+        let town = [("place", "town"), ("name", "Blankenburg"), ("name:suffix", "(Harz)")];
+        assert_eq!(alt(&town).unwrap(), "Blankenburg (Harz)");
+        let other = [&town[..], &[("alt_name", "Blankenburg am Harz")]].concat();
+        assert_eq!(alt(&other).unwrap(), "Blankenburg am Harz;Blankenburg (Harz)");
+        let same = [&town[..], &[("alt_name", "Blankenburg (Harz)")]].concat();
+        assert_eq!(alt(&same).unwrap(), "Blankenburg (Harz)");
+        assert_eq!(alt(&[("shop", "bakery"), ("name", "Krone"), ("name:suffix", "am Markt")]), None);
+    }
 
     #[test]
     fn a_closed_way_with_a_boundary_is_an_area_an_open_one_a_piece() {
