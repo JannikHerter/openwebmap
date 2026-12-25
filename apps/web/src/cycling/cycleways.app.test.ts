@@ -51,6 +51,24 @@ test("the map of the cycle routes has the tracks and lanes, and says what a miss
   expect(app.map.layers.filter((l) => l.source === SOURCE)).toEqual([]);
 });
 
+test("the signed routes stay above them, whatever else is switched on", async () => {
+  const { map } = await open();
+  await waitFor(() => expect(map.getLayer("owm-cycleways-none")).toBeDefined());
+  const at = (id: string) => map.layers.findIndex((l) => l.id === id);
+  const under = () =>
+    expect(at("owm-cycleways-none")).toBe(
+      map.layers.findIndex((l) => l.id.startsWith("owm-routes-")) - 1,
+    );
+  under();
+  await click(button("Map layers"));
+  await click(button("Terrain"));
+  await waitFor(() => expect(at("owm-hillshade")).toBeGreaterThan(0));
+  under();
+  await click(button("Hiking routes"));
+  await waitFor(() => expect(at("owm-routes-hiking")).toBeGreaterThan(0));
+  under();
+});
+
 test("nobody loads them who hasn't switched the cycling map on", async () => {
   const { map, requests } = await openApp("/#map=14/52.37/4.9", { routes: here });
   await act(async () => map.settle());

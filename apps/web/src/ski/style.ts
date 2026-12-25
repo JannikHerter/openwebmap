@@ -90,7 +90,7 @@ const layer = (
     type,
     source: PISTES.source,
     "source-layer": sourceLayer,
-    metadata: { "owm:below-labels": true },
+    metadata: { "owm:theme": true },
     ...rest,
   }) as LayerSpecification;
 

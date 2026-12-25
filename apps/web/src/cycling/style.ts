@@ -81,7 +81,7 @@ const layer = (id: string, rest: object, sourceLayer = "cycleways") =>
     type: "line",
     source: CYCLEWAYS.source,
     "source-layer": sourceLayer,
-    metadata: { "owm:below-labels": true },
+    metadata: { "owm:theme": true },
     ...rest,
   }) as LayerSpecification;
 
