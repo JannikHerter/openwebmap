@@ -6,7 +6,7 @@
                             [--rail-class TYPE|sncf|numbers] [--rail-name NAME]
                             [--rail-lines LINE=TYPE[ NAME],…]
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
-                            [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip]
+                            [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip [--not-in-m METRES]]
                             [--same-trips merge]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
@@ -23,6 +23,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    Calendars, stops and routes stay complete, and so does transfers.txt but for 4.
    With --not-in (`not_in`) neither are the trips that another file of the same publisher has
    for all their passengers: some of Renfe's regional trains are in its file of the suburban ones too.
+   With --not-in-m (`not_in_m`) the other file is another publisher's, whose stops have other ids: a
+   station is the same one at most that far away. Only trains are compared then, a bus may leave two
+   stations at a train's minutes by chance.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
@@ -43,7 +46,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
      the class, on a line of its own without a short name, and MOTIS names it "RJX 662".
    Names that mean something in one country only are in the list (--rail-lines, `rail_lines`):
    "F4=102" for Norway's long-distance line F4 (elsewhere F4 may be a suburban train), and with
-   another name behind it "rail=2 Irish Rail", for a file that names its lines "rail".
+   another name behind it "rail=2 Irish Rail", for a file that names its lines "rail". "Ex #=102" is
+   for all lines that are a class and a train's number ("Ex 44"), and also where the file has a class of
+   its own for them: Slovakia's expresses are "interregional" (103) in it, regional for MOTIS.
    **Coaches coded as plain buses** (route_type 3, local transport too) likewise: an operator's file
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
@@ -128,6 +133,7 @@ import shutil
 import sys
 import zipfile
 import zlib
+import zoneinfo
 
 # route_short_name (lower case) → GTFS route_type: 101 high-speed, 102 long-distance, 105 sleeper
 CLASS = {
@@ -387,11 +393,51 @@ def last_days(z, names):
     return last
 
 
-def trips_in(z, other, keep, lo, hi):
-    """The trips of `keep` that another file of the same publisher has too, for everybody who takes them:
+def is_rail(route_type):
+    ty = trim(route_type or "")
+    return ty == "2" or len(ty) == 3 and "100" <= ty <= "117"
+
+
+def trains_of(z):
+    """The trips on rail lines."""
+    lines = {r["route_id"] for r in read_rows(z, "routes.txt") if "route_id" in r and is_rail(r.get("route_type"))}
+    return {r["trip_id"] for r in read_rows(z, "trips.txt") if "trip_id" in r and r.get("route_id") in lines}
+
+
+def stops_near(z, other, metres):
+    """{stop of z: the ids of the other file's stops at most `metres` away}. Their times must be of one zone."""
+    zones = [{trim(r.get("agency_timezone", "")) for r in read_rows(f, "agency.txt")} for f in (z, other)]
+    # (Prague's, Bratislava's and Vienna's clocks have been the same since 1979)
+    offsets = [{tuple(zoneinfo.ZoneInfo(name).utcoffset(dt.datetime(dt.date.today().year, m, 1)) for m in (1, 7))
+                for name in names} for names in zones]
+    if offsets[0] != offsets[1] or len(offsets[0]) != 1:
+        raise ValueError(f"times of other zones: {zones}")
+
+    def points(f):
+        for r in read_rows(f, "stops.txt"):
+            if trim(r.get("stop_lat", "")) and trim(r.get("stop_lon", "")):
+                yield r["stop_id"], float(r["stop_lat"]), float(r["stop_lon"])
+
+    size = metres / 111_200  # (a cell is that high, and at least as wide with the columns looked at below)
+    cells = collections.defaultdict(list)
+    for stop, lat, lon in points(other):
+        cells[math.floor(lat / size), math.floor(lon / size)].append((stop, lat, lon))
+    near = {}
+    for stop, lat, lon in points(z):
+        wide = math.cos(math.radians(lat))
+        i, j, columns = math.floor(lat / size), math.floor(lon / size), math.ceil(1 / max(wide, 0.1))
+        near[stop] = [o for a in range(i - 1, i + 2) for b in range(j - columns, j + columns + 1)
+                      for o, y, x in cells.get((a, b), ())
+                      if math.hypot(y - lat, (x - lon) * wide) * 111_200 <= metres]
+    return near
+
+
+def trips_in(z, other, keep, lo, hi, metres=None):
+    """The trips of `keep` that another file has too, for everybody who takes them:
     with every stop (by its id) at the same minute in one of its trips, on each of their days in [lo, hi],
     and boarding and leaving allowed wherever they allow it. (Renfe's regional trains often don't between
-    a city's stations: the suburban file has those rides.)"""
+    a city's stations: the suburban file has those rides.) With `metres` the other file is another
+    publisher's: only trains, and its stops at most that far away instead of those with the same id."""
 
     def times(r):
         return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
@@ -399,10 +445,13 @@ def trips_in(z, other, keep, lo, hi):
     def allows(r):
         return tuple(trim(r.get(c, "")) != "1" for c in ("pickup_type", "drop_off_type"))
 
+    near = None
+    if metres is not None:
+        near, trains, keep = stops_near(z, other, metres), trains_of(other), keep & trains_of(z)
     names = {i.filename for i in other.infolist()}
     theirs, running = service_days(other, names, lo, hi), {}
     for r in read_rows(other, "trips.txt"):
-        if r.get("trip_id") and theirs.get(r.get("service_id")):
+        if r.get("trip_id") and theirs.get(r.get("service_id")) and (near is None or r["trip_id"] in trains):
             running[r["trip_id"]] = theirs[r["service_id"]]
     # (at the last stop of the one trip the other one may wait: the arrival counts as well)
     at = {}  # (stop, minute) → {trip: (boarding, leaving)}
@@ -410,11 +459,22 @@ def trips_in(z, other, keep, lo, hi):
         if r.get("trip_id") in running:
             for t in times(r):
                 at.setdefault((r["stop_id"], t), {})[r["trip_id"]] = allows(r)
+
+    def there(stop, minutes):
+        """The other file's trips at this stop in one of these minutes: {trip: (boarding, leaving)}."""
+        found = {}
+        for s in [stop] if near is None else near.get(stop, ()):
+            for t in minutes:
+                for u, can in at.get((s, t), {}).items():
+                    # (two platforms near this one: whatever one of them allows)
+                    found[u] = tuple(map(any, zip(can, found.get(u, can)))) if near is not None else found.get(u, can)
+        return found
+
     same = {}
     for r in read_rows(z, "stop_times.txt"):
         trip = r.get("trip_id")
         if trip in keep and same.get(trip) != set():
-            here = {u for t in times(r) for u in at.get((r["stop_id"], t), ())}
+            here = set(there(r["stop_id"], times(r)))
             same[trip] = here & same[trip] if trip in same else here
     same = {t: us for t, us in same.items() if us}
     calls = {t: [] for t in same}
@@ -426,8 +486,9 @@ def trips_in(z, other, keep, lo, hi):
         for i, (_, stop, minutes, ours) in enumerate(stops):
             # nobody leaves at the first stop or boards at the last
             need = ours[0] and i < len(stops) - 1, ours[1] and i > 0
+            found = there(stop, minutes)
             for u in list(same[trip]):
-                can = next(at[stop, t][u] for t in minutes if u in at.get((stop, t), ()))
+                can = found[u]
                 if any(n and not c for n, c in zip(need, can)):
                     same[trip].discard(u)
     ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
@@ -709,7 +770,7 @@ def class_of(name):
 
 
 def rail_lines_of(text):
-    """{line: (route_type, its new name or None)} of --rail-lines."""
+    """{line: (route_type, its new name or None)} of --rail-lines. "Ex #": a class with a train's number."""
     lines = {}
     for part in text.split(","):
         line, _, to = part.partition("=")
@@ -755,10 +816,12 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
             changed.append(r[name])
             dst.write(csv_line(r, line))
             continue
-        if len(r) != len(head) or r[rt] != "2":
+        of_class = rail_lines and len(r) == len(head) and re.fullmatch(r"(\D+ )\d+", trim(r[name]))
+        line_of = (rail_lines or {}).get(of_class[1] + "#") if of_class and is_rail(r[rt]) else None
+        if not line_of and (len(r) != len(head) or r[rt] != "2"):
             dst.write(line)
             continue
-        if line_of := (rail_lines or {}).get(trim(r[name])):
+        if line_of := line_of or (rail_lines or {}).get(trim(r[name])):
             r[rt], r[name] = line_of[0], line_of[1] or r[name]
             changed.append(r[name].strip())
             dst.write(csv_line(r, line))
@@ -1079,7 +1142,7 @@ def without_empty_lines(path):
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
             rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=(),
-            filler=None, rail_lines=None, not_in=None, same_trips=None):
+            filler=None, rail_lines=None, not_in=None, same_trips=None, not_in_m=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -1130,7 +1193,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 twice = None
                 try:
                     with zipfile.ZipFile(not_in) as other:
-                        twice = trips_in(z, other, keep - seated, lo, hi)
+                        twice = trips_in(z, other, keep - seated, lo, hi, not_in_m)
                 except (zipfile.BadZipFile, zlib.error, OSError, EOFError, KeyError, ValueError, csv.Error) as e:
                     # (better twice than not at all)
                     print(f"    all trips kept, {os.path.basename(not_in)} can't be compared: {e!r}")
@@ -1227,7 +1290,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 os.remove(os.path.join(part, name))
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips}".encode()) % 100_000
+                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips} {not_in_m}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -1238,7 +1301,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
     bus_class, no_headsigns, trip_transfers, lines, filler, rail_lines, not_in = None, False, None, [], None, None, None
-    same_trips = None
+    same_trips = not_in_m = None
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -1267,6 +1330,8 @@ def main(argv):
             filler = int(next(it))
         elif a == "--not-in":
             not_in = next(it)
+        elif a == "--not-in-m":
+            not_in_m = int(next(it))
         elif a == "--same-trips":
             same_trips = next(it)
         else:
@@ -1276,7 +1341,7 @@ def main(argv):
         return 2
     try:
         prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns,
-                trip_transfers, lines, filler, rail_lines, not_in, same_trips)
+                trip_transfers, lines, filler, rail_lines, not_in, same_trips, not_in_m)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)

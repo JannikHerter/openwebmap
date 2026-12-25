@@ -39,7 +39,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   route_type for all of it ("101": high-speed), "sncf": by the product in
                   SNCF's stop ids, or "numbers": by the trains' numbers, "RJX 662"
                   (transit-prepare-feed.py, 3.)
-    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail"
+    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail", or of
+                  all that are a class and a train's number: "Ex #=102"
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
     bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
@@ -52,6 +53,8 @@ The list is transit-feeds.jsonl, one feed per line:
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
+    not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
+                  station is the same one at most this many metres away. Only its trains are compared
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -103,6 +106,7 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # one stays off until someone has read it (scripts/data/test/transit-feeds.test.ts).
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "CC-BY-1.0": ("CC BY 1.0", "https://creativecommons.org/licenses/by/1.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
@@ -244,6 +248,8 @@ def shell():
         other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
+            if f.get("not_in_m"):
+                print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if not f.get("rt"):
             print("prepare", f"{f['id']}|--same-trips|merge")
@@ -301,8 +307,8 @@ def timetable_year(day):
     return day.year + 1 if day > second_saturday else day.year
 
 
-def get(url):
-    r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, url],
+def get(url, accept="*/*"):
+    r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, "-H", f"Accept: {accept}", url],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
         raise Bad(f"address: {r.stderr.decode(errors='replace').strip()[-200:]}")
@@ -311,7 +317,7 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved|ro-xml):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
 
 
 def resolve(url):
@@ -322,6 +328,8 @@ def resolve(url):
     udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    dcat:https://…/sparql#DATASET       the zip of a dataset by its address in a catalogue that answers
+                                        SPARQL (Slovakia's: each upload has another address)
     ro-xml:https://PORTAL#DATASET,…     Romania's railway timetables: this timetable year's XML file of
                                         each dataset and when it was changed, "missing:DATASET" without
                                         one (only the first has to be there; romania makes GTFS of them)
@@ -338,6 +346,15 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+        elif url.startswith("dcat:"):
+            base, dataset = url[5:].split("#", 1)
+            query = ("PREFIX dcat: <http://www.w3.org/ns/dcat#> PREFIX dct: <http://purl.org/dc/terms/> SELECT DISTINCT ?url WHERE "
+                     f"{{ <{dataset}> dcat:distribution ?d . ?d dcat:downloadURL ?url ; dct:format ?f . FILTER(STRENDS(STR(?f), '/ZIP')) }}")
+            answer = json.loads(get(f"{base}?{urllib.parse.urlencode({'query': query})}", "application/sparql-results+json"))
+            files = [b["url"]["value"] for b in answer["results"]["bindings"]]
+            if len(files) != 1:  # (nothing there says which one is newer)
+                raise Bad(f"address: {len(files)} zips in {dataset}, not one")
+            return files[0]
         elif url.startswith("ro-xml:"):
             base, datasets = url[7:].split("#", 1)
             years, found = f"{timetable_year(now) - 1}-{timetable_year(now)}", []

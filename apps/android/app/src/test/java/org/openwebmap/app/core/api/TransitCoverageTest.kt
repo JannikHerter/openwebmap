@@ -44,7 +44,7 @@ class TransitCoverageTest {
         val paris = LngLat(2.3522, 48.8566)
         assertEquals(null, outsideTransitCoverage(listOf(paris)))
         assertEquals("fr", partialTransitCoverage(listOf(paris))?.first)
-        assertEquals("sk" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(LngLat(21.2611, 48.7164)))) // Košice
+        assertEquals("sk" to TransitGap.NO_CITIES, partialTransitCoverage(listOf(LngLat(21.2611, 48.7164)))) // Košice
         assertEquals("si", partialTransitCoverage(listOf(LngLat(14.5058, 46.0569)))?.first) // Ljubljana: not its own buses
         val reykjavik = LngLat(-21.9426, 64.1466)
         assertEquals(null, outsideTransitCoverage(listOf(reykjavik)))

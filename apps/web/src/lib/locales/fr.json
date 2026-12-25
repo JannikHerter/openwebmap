@@ -85,7 +85,7 @@
   "transitPartlyIn": "{country} : les bus, trams et trains du pays ne sont pas encore inclus. Ici ne sont affichés que les lignes transfrontalières et quelques cars longue distance.",
   "transitIncomplete": "{country} : seuls certains horaires sont inclus pour l'instant, souvent ceux de quelques régions et villes ou des trains seulement, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.",
   "transitNoTrains": "{country} : la plupart des trains manquent ici, car nous n'avons pas leurs horaires. Il peut y avoir un train même si aucun n'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l'instant, parfois seulement pour les prochains jours.",
-  "transitNoCities": "{country} : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.",
+  "transitNoCities": "{country} : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes et régions manquent encore. Il peut exister de meilleurs trajets que ceux affichés.",
   "routeError": "Le calcul d'itinéraire n'est pas disponible pour le moment.",
   "transitError": "La planification en transports en commun n'est pas disponible pour le moment.",
   "fastest": "Le plus rapide",

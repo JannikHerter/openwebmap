@@ -1262,6 +1262,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     licence: "CC BY 4.0",
     url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
+  {
+    name: "Železnice Slovenskej republiky",
+    licence: "CC BY 1.0",
+    url: "https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888",
+  },
 ];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */

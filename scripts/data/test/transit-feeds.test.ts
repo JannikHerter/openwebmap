@@ -41,6 +41,9 @@ interface Feed {
   replaces_lines?: Record<string, string[]>;
   rail_class?: string;
   rail_name?: string;
+  rail_lines?: string;
+  not_in?: string;
+  not_in_m?: number;
   trip_transfers?: "drop";
   filler_transfer?: number;
   bus_class?: string;
@@ -121,12 +124,12 @@ describe("transit-feeds.jsonl", () => {
       ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
       ..."pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
       ..."pl-szczecin pt-carris-metropolitana pt-cascais ro-ferotrafic ro-rail".split(" "),
-      ..."rs-beograd rs-beograd-suburban rs-nis se si-nap sk-bratislava".split(" "),
+      ..."rs-beograd rs-beograd-suburban rs-nis se si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 291",
-      "prepare 349",
+      "merged 292",
+      "prepare 354",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -198,6 +201,11 @@ it("leaves out trips that another file has only while that file is good", async 
   expect(await on({ last_day: "2027-06-01" })).toBe(true);
   expect(await on({ last_day: "2027-01-06" })).toBe(false);
   expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
+  // another publisher's file: how far apart its stops may be
+  list({ id: "a", not_in: "b", not_in_m: 300 }, { id: "b" });
+  writeFileSync(join(feedDir(), "state.json"), JSON.stringify({ b: { last_day: "2027-06-01" } }));
+  const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+  expect(out).toContain(`prepare a|--not-in|${zip}\nprepare a|--not-in-m|300\n`);
 });
 
 it("merges trips that are the same on other days, but not of a feed with realtime data", async () => {
@@ -495,6 +503,28 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
     expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
+
+    // a catalogue asked with SPARQL (its question is part of the address)
+    const sparql = `dcat:${host}/sparql#https://data.example/set/1`;
+    const zips = (...urls: string[]) => ({
+      body: Buffer.from(
+        JSON.stringify({ results: { bindings: urls.map((value) => ({ url: { value } })) } }),
+      ),
+    });
+    const asks = async () => {
+      asked.length = 0;
+      await run(["download"]);
+      return asked.find((a) => a.path.startsWith("/sparql?"))?.path ?? "";
+    };
+    list({ id: "e", url: sparql });
+    const question = await asks();
+    expect(decodeURIComponent(question.replaceAll("+", " "))).toContain("<https://data.example/set/1>");
+    files[question] = zips(`${host}/new.zip`);
+    expect((await run(["download"])).out).toContain("1 up to date, 0 failed");
+    files[question] = zips(`${host}/new.zip`, `${host}/newer.zip`);
+    expect((await run(["download"])).out).toContain(
+      "2 zips in https://data.example/set/1, not one",
+    );
   });
 });
 

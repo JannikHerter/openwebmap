@@ -660,6 +660,18 @@ describe("transit-prepare-feed.py", () => {
     expect(() => run(zip, "--rail-lines", "F4=3")).toThrow();
   });
 
+  it("classes all lines that are a class and a train's number, whatever class the file has", () => {
+    const head = "route_id,agency_id,route_short_name,route_type\n";
+    const zip = feed({
+      ...FILES,
+      "routes.txt": `${head}r1,A,Ex 44,103\nr2,A,Ex 7,2\nr3,A,Ex 8,3\nr4,A,REX 44,106\nr5,A,Ex,103\n`,
+    });
+    run(zip, "--rail-lines", "Ex #=102");
+    expect(out("routes.txt")).toBe(
+      `${head}r1,A,Ex 44,102\nr2,A,Ex 7,102\nr3,A,Ex 8,3\nr4,A,REX 44,106\nr5,A,Ex,103\n`,
+    );
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",
@@ -831,6 +843,60 @@ describe("transit-prepare-feed.py", () => {
     const log = run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
     expect(log).toContain("3 trips left out");
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,all\n");
+  });
+
+  it("leaves out the trains that another publisher's file has whole, by where they stop", () => {
+    const calendar = FILES["calendar.txt"];
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const at = (trip: string, minute: number, ...stops: string[]) =>
+      stops.map((s, i) => `${trip},8:${minute + i}0:00,8:${minute + i}0:00,${s},${i}\n`).join("");
+    const agency = (zone: string) =>
+      `agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,${zone}\n`;
+    const routes = (id: string) =>
+      `route_id,agency_id,route_short_name,route_type\n${id},A,S91,106\n${id}bus,A,1,3\n`;
+    const stops = "stop_id,stop_name,stop_lat,stop_lon\n";
+    const theirs = {
+      "agency.txt": agency("Europe/Bratislava"),
+      "calendar.txt": calendar,
+      "routes.txt": routes("x"),
+      // (its train goes on to z; a's platforms are two stops; "far" is one of our ids, elsewhere)
+      "stops.txt": `${stops}a1,A,48.7,17.1\na2,A,48.7005,17.1\nb,B,48.8,17.2\nz,Z,48.9,17.3\nfar,Far,40,10\n`,
+      "trips.txt": "route_id,service_id,trip_id\nx,now,1\nxbus,now,2\n",
+      "stop_times.txt": head + at("1", 0, "a1", "b", "z") + at("2", 3, "a1", "b"),
+    };
+    const other = feed(theirs, "other");
+    const zip = feed({
+      "agency.txt": agency("Europe/Prague"),
+      "calendar.txt": calendar,
+      "routes.txt": routes("r"),
+      "stops.txt": `${stops}A,A,48.7015,17.1\nB,B,48.8,17.203\nfar,C,48.9,17.31\n`, // 167, 220 and 731 m
+      "trips.txt":
+        "route_id,service_id,trip_id\nr,now,same\nrbus,now,bus\nr,now,further\nr,now,likeBus\n",
+      "stop_times.txt":
+        head +
+        at("same", 0, "A", "B") +
+        at("bus", 0, "A", "B") + // a bus at the train's minutes
+        at("further", 0, "A", "B", "far") +
+        at("likeBus", 3, "A", "B"), // a train at the bus's
+    });
+    const args = ["--first-day", "2026-12-10", "--days", "10", "--not-in", other];
+    const kept = () =>
+      out("trips.txt")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((l) => l.split(",")[2]);
+    expect(run(zip, ...args, "--not-in-m", "300")).toContain("1 trips left out");
+    expect(kept()).toEqual(["bus", "further", "likeBus"]);
+    run(zip, ...args, "--not-in-m", "100");
+    expect(kept()).toHaveLength(4);
+    // without the metres only the same ids are the same stops
+    run(zip, ...args);
+    expect(kept()).toHaveLength(4);
+    rmSync(join(dir, "other"), { recursive: true });
+    feed({ ...theirs, "agency.txt": agency("Europe/London") }, "other");
+    expect(run(zip, ...args, "--not-in-m", "300")).toContain("all trips kept");
+    expect(kept()).toHaveLength(4);
   });
 
   it("keeps all trips when the other file can't be read", () => {

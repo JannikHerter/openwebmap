@@ -14,14 +14,14 @@ private val TIMETABLES = setOf(
 
 /**
  * What the open timetables of a country lack: most trains (a trip by bus must not look as if there
- * were no train), many cities' buses, trams and metros, or a bit of all (only single regions,
+ * were no train), many cities' and regions' buses, trams and metros, or a bit of all (only single regions,
  * cities or operators).
  */
 enum class TransitGap { NO_TRAINS, NO_CITIES, SOME }
 
 private val GAPS = mapOf(
-    TransitGap.NO_TRAINS to setOf("pt", "it", "pl", "sk", "hr", "rs", "bg"),
-    TransitGap.NO_CITIES to setOf("at", "es", "ro"),
+    TransitGap.NO_TRAINS to setOf("pt", "it", "pl", "hr", "rs", "bg"),
+    TransitGap.NO_CITIES to setOf("at", "es", "ro", "sk"),
     TransitGap.SOME to setOf("cz", "fr", "si", "al", "lv", "is"),
 ).flatMap { (gap, countries) -> countries.map { it to gap } }.toMap()
 
