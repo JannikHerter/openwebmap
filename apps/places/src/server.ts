@@ -45,10 +45,11 @@ import type { OccupancyStore } from "./occupancy/store.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
-import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
+import { allowedSource, type ImageCache, proxyUrl, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
 import { inBounds, region } from "./region.ts";
 import {
+  isReviewId,
   type ReviewMirror,
   type ReviewQuery,
   Reviews,
@@ -149,7 +150,7 @@ export function createApp(
     parking?: ParkingStore;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
-    /** Fuel prices: official caps (BE, LU) and station prices (FR, IT, PT; DE: MTS-K). */
+    /** Fuel prices: official caps (BE, LU) and station prices (ES, FR, IT, PT; DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
@@ -246,6 +247,7 @@ export function createApp(
   for (const path of [
     "/v1/reviews",
     "/v1/reviews/summary",
+    "/v1/reviews/original/*",
     "/v1/street",
     "/v1/street/viewpoints",
     "/v1/street/:collection/:id",
@@ -277,7 +279,9 @@ export function createApp(
   app.use("/v1/street/*", compress());
   const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
   const streetTiles = new StreetTiles(deps.userAgent);
-  const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror);
+  const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror, (src) =>
+    proxyUrl(deps.publicPrefix, deps.secret, src),
+  );
   app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -473,9 +477,9 @@ export function createApp(
     new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
 
   /**
-   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH: BFE, whose file
-   * has only a couple of sites in LI) in a bbox `?bbox=w,s,e,n` — at most 0.25 square degrees
-   * (a city), so it's no bulk download. `?sources=`: see `chargingSources`.
+   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH and LI: BFE, …) in a
+   * bbox `?bbox=w,s,e,n` — at most 0.25 square degrees (a city), so it's no bulk download.
+   * `?sources=`: see `chargingSources`.
    */
   app.get("/v1/charging", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -718,9 +722,23 @@ export function createApp(
     return c.json({ summaries: qs.map((q) => (q ? (found[i++] ?? null) : null)) });
   });
 
+  /** A review as its author signed it, for the author's device to edit (`id`: PlaceReview's). */
+  app.get("/v1/reviews/original/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!isReviewId(id)) return c.json({ error: "bad id" }, 400);
+    try {
+      const original = await reviews.original(id);
+      c.header("cache-control", "no-store");
+      return original ? c.json(original) : c.json({ error: "no such review" }, 404);
+    } catch (err) {
+      logUpstream("review to edit", err);
+      return c.json({ error: "reviews unavailable" }, 502);
+    }
+  });
+
   /**
-   * Publishes a review the app signed on the device (Mangrove, CC BY 4.0): checked here, then
-   * passed on, so browsers don't contact Mangrove. `{ jwt }`.
+   * Publishes a review the app signed on the device (Mangrove, CC BY 4.0), or the edit or the
+   * deletion of one: checked here, then passed on, so browsers don't contact Mangrove. `{ jwt }`.
    */
   app.post("/v1/reviews", async (c) => {
     if (!deps.reviewWrites) return c.json({ error: "reviews disabled" }, 503);
@@ -731,7 +749,10 @@ export function createApp(
       return c.json({ error: "too many reviews, try later" }, 429);
     try {
       await submitToMangrove(review, deps.userAgent, deps.reviewWrites.fetch);
-      reviews.written(review);
+      const gone = reviews.written(review);
+      await Promise.all(gone.map((src) => deps.images.forget(src))).catch((err: unknown) =>
+        logUpstream("review photo", err),
+      );
       return c.json({ ok: true });
     } catch (err) {
       logUpstream("review submit", err);

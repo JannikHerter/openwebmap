@@ -19,8 +19,7 @@ From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-upd
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
 The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
 (~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
-[10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
-basemap stays on the disk. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
+[10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists each new region when it is built. The previous basemap stays on the disk until the last one. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
 whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
 (a few hours _(estimate)_). It stops if a region would have clearly fewer texts than the one the app offers now. The cache can be filled
 meanwhile: `offline-wiki-texts.py` on search files cut for it alone (`geocoder offline`, outside `data/tiles/offline`). The new regions
@@ -280,7 +279,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    - *Timetables:* none, until the country is also in `TIMETABLES` in `scripts/data/regions.sh`
      ([in which order](#timetables)).
    - *Traffic:* its feeds start with the next deploy.
-   - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
+   - *Fuel prices:* those of France, Italy, Portugal and Spain start with the country, without a deploy (#747).
    - *Search:* a name alone can now find a namesake there. #748 keeps the own country's places in front: with all 53 countries of
      Europe the first result was right for 75.2 % of 13,978 queries, today 74.8 %. Short beginnings of a name got slightly worse.
      For one more country this wasn't measured.
@@ -333,7 +332,7 @@ For the 48, box −24.6,34.5,34.7,71.2:
 | Terrain, before → after | 5.5 → ~4.3 GB e | 20 → ~16 GB e |
 
 - **Disk and memory:** the column "All of Europe" in [section 3](#3-what-fits-on-the-server), +3 GB for the wider box: ~180 GB in use,
-  ~255 GB at an update's peak, of 323.
+  ~240 GB at an update's peak, of 323.
 - **The processor** is probably fast enough, but could be full at five times today's requests e ([below](#processor)). Most of that is public transport,
   and with today's `TIMETABLES` that part stays as it is.
 - **Traffic:** Finland's, Lithuania's and Iceland's feeds start with the deploy. Spain's stays off until its licence is confirmed.
@@ -399,15 +398,15 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 | 424 feeds, at most 19.7 GB |
-| 1, what is left | CY 7, 44 (its access point's logo, an open question) · BG 1, 62 · LT 1, 87 (licence not readable at the publisher) · LV 1 (buses: refuses GitHub's runners), 6 | 10 feeds, 0.2 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 · DK 1, 204 · LT 1, 87 · BG 1, 62 (Sofia) · CY 7, 44 | 434 feeds, at most 20.1 GB |
+| 1, what is left | LV 1 (buses: refuses GitHub's runners), 6 | 1 feed |
 | 2 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
 - **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   A trial import together with today's four: [France](data-sources/transit.md#feeds).
-- **Nothing usable yet**, because of the licence or an account: AT but ÖBB's trains, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Nothing usable yet**, because of the licence or an account: AT but ÖBB's trains, BE, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
@@ -443,8 +442,8 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | System and images | 16 m | 20 e | 20 e | 20 e | |
 | Left over ([step 5](#step-5-clean-up)) | 9.6 m, and the kept upload 2.3 | – | – | – | |
 | **In use** | **78 m** | **~70 e** | **~110 e** | **~175 e** | |
-| **Room for the swaps** (`region-update.sh`) | | ~21 e | ~48 e | ~73 e | see below |
-| **Peak during an update** | | **~91 e** | **~158 e** | **~250 e** | of 323 |
+| **Room for the swaps** (`region-update.sh`) | | ~18 e | ~39 e | ~59 e | see below |
+| **Peak during an update** | | **~88 e** | **~149 e** | **~235 e** | of 323 |
 
 - **Measured for the 48** (2026-12-24, the column "All of Europe" is for 53): search index 16.6, our layers 3.4, graph and bounds packed 26.6 and `traffic.tar`
   2.8. `region-update.sh disk` asks for 20.4 GB of room for the index, 9.7 for the layers and 38.3 for the graph.
@@ -456,24 +455,24 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
   |---|---|---|
   | `search` | the index | 17 |
   | `terrain`, every 90 days | whole and smaller for a while (18.0 + 14.2 m) | 32 |
-  | `map`, the basemap | slim from the start (36.7 m), overview and shields 2 | 39 |
-  | **`map`, the graph** | the slim basemap 37, overview 2, the packed graph 15 and its bounds 12, `traffic.tar` 3, two chunks of the download 4 | **73** |
-  | `offline` | the new regions 22, and until it is done the previous basemap | 59 |
+  | `graph` | the packed graph 15 and its bounds 12, `traffic.tar` 3, two chunks of the download 4 | 34 |
+  | `basemap`, after the previous graph is deleted | slim from the start (36.7 m), overview and shields 2 | 39 |
+  | `offline` | the packed routing tiles 13.6 m, a region's search file and its copy 1.4, and until it is done the previous basemap | 53 |
 
 - **Nothing lies there twice but terrain.** The graph is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
   35 + 20 GB of plain files lay next to its image: the peak was ~295 GB. The basemap is slimmed while it downloads: before that, the whole one
   (43.5 GB) lay next to the slim one, and the peak was ~260 GB. Whether a server can: `scripts/data/packed-files.sh can data/valhalla-next`
   prints nothing.
 - **A plain graph fits too** (`PACK_GRAPH=0` in `infra/.env`, faster where memory is short). The 48's graph, bounds and `traffic.tar` then take 55.8 GB
-  instead of 29.4, and the graph's moment in `map` 99 GB instead of 73 _(estimate, the graph's part measured)_. With the 10 GB that every step
-  keeps free, the step needs **110 GB free**. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
+  instead of 29.4, and the step `graph` 60 GB instead of 34. With the 10 GB that every step keeps free, it needs **70 GB free**. `offline` needs 65 before the whole update, that is 25 right before the step: the previous basemap is already counted as used then _(estimates)_. Until 25 December 2026 the graph
+  waited next to the new basemap and needed 110 GB: the numbers that follow are from then. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
   43 stay free at the tightest moment, 57 once the 48 are in service. That is too little for the next monthly update: delete
   `data/keep` (69 GB by then) before it, and it has 127, 27 of them left at the tightest moment.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
-  ~220 GB. In the same minutes as the update's peak it would be ~295 of 323: it fits, but the `map` step shouldn't run around 05:05 UTC.
-- **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
+  ~220 GB. In the same minutes as the update's peak it would be ~280 of 323: it fits, but the steps `graph` and `offline` shouldn't run around 05:05 UTC.
+- **More room, if it gets tight:** delete the offline regions before the update (−24 GB while it runs, for Europe), don't keep the
   search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again).
 
 ### Memory

@@ -12,6 +12,8 @@ mod e2e_tests;
 pub mod engine;
 pub mod extsort;
 pub mod index;
+pub mod keep;
+pub mod limits;
 pub mod names;
 pub mod offline;
 pub mod query;
@@ -21,5 +23,6 @@ pub mod store;
 pub mod streets;
 pub mod venues;
 pub mod wire;
+pub mod words;
 
 pub(crate) use owm_search::{countries, format, search, text, translit};

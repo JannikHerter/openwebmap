@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FuelMaxPrices, FuelResponse, FuelSource, FuelStation } from "@openwebmap/shared";
 import type { Feed } from "@openwebmap/shared/feeds";
-import { feedOf, type PlacesFeedId } from "../feeds.ts";
+import { feedOf } from "../feeds.ts";
 import { FUEL_FEEDS, type FuelFeed } from "./feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "./mtsk.ts";
 import {
@@ -55,7 +55,7 @@ export class FuelStore {
     this.fetchImpl = fetchImpl;
     this.served = served;
     this.openFeeds = feeds;
-    this.openStatus = new Map(feeds.map((f) => [f.id, feedOf(`fuel-${f.id}` as PlacesFeedId)]));
+    this.openStatus = new Map(feeds.map((f) => [f.id, feedOf(`fuel-${f.id}`)]));
   }
 
   private async get(url: string, accept: string, timeoutMs = 30_000): Promise<Response> {

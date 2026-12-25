@@ -45,6 +45,46 @@ const BFE = {
   homepage: "https://opendata.swiss/en/dataset/ladestationen-fuer-elektroautos",
   provides: ["charging"],
 };
+const IRVE = {
+  country: "FR",
+  publisher: "transport.data.gouv.fr and the operators",
+  license: "Licence Ouverte 2.0",
+  attribution: "transport.data.gouv.fr, Base nationale des IRVE",
+  homepage: "https://transport.data.gouv.fr/",
+  provides: ["charging"],
+};
+const FINTRAFFIC = {
+  country: "FI",
+  publisher: "Fintraffic and the operators",
+  license: "CC BY 4.0",
+  attribution: "Fintraffic / digitraffic.fi",
+  homepage: "https://www.digitraffic.fi/en/",
+  provides: ["charging"],
+};
+const VIA_LIETUVA = {
+  country: "LT",
+  publisher: "Via Lietuva and the operators",
+  license: "CC BY 4.0",
+  attribution: "Via Lietuva",
+  homepage: "https://ev.vialietuva.lt/",
+  provides: ["charging"],
+};
+const TII = {
+  country: "IE",
+  publisher: "Transport Infrastructure Ireland and the operators",
+  license: "CC BY 4.0",
+  attribution: "Transport Infrastructure Ireland",
+  homepage: "https://dxp.tii.ie/",
+  provides: ["charging"],
+};
+const YME = {
+  country: "GR",
+  publisher: "Greek Ministry of Infrastructure and Transport and the operators",
+  license: "CC BY 4.0",
+  attribution: "Hellenic Ministry of Infrastructure and Transport",
+  homepage: "https://electrokinisi.yme.gov.gr/",
+  provides: ["charging"],
+};
 const RDW = {
   country: "NL",
   publisher: "RDW",
@@ -103,6 +143,57 @@ const INFO = {
     maxAgeS: 2 * DAY,
   },
   "bfe-live": { ...BFE, name: "ich-tanke-strom.ch live states", pollIntervalS: 2 * MINUTE },
+  irve: {
+    ...IRVE,
+    name: "Base nationale des IRVE",
+    pollIntervalS: DAY,
+    maxAgeS: 3 * DAY,
+  },
+  "irve-live": { ...IRVE, name: "Base nationale des IRVE, live states", pollIntervalS: 5 * MINUTE },
+  fintraffic: {
+    ...FINTRAFFIC,
+    name: "Digitraffic charge points and prices",
+    pollIntervalS: 6 * HOUR,
+    maxAgeS: 2 * DAY,
+  },
+  "fintraffic-live": {
+    ...FINTRAFFIC,
+    name: "Digitraffic charge points, live states",
+    pollIntervalS: 5 * MINUTE,
+  },
+  vialietuva: {
+    ...VIA_LIETUVA,
+    name: "Via Lietuva charge points and prices",
+    pollIntervalS: 6 * HOUR,
+    maxAgeS: 2 * DAY,
+  },
+  "vialietuva-live": {
+    ...VIA_LIETUVA,
+    name: "Via Lietuva charge points, live states",
+    pollIntervalS: 5 * MINUTE,
+  },
+  tii: {
+    ...TII,
+    name: "TII Data Exchange Platform charge points and prices",
+    pollIntervalS: 6 * HOUR,
+    maxAgeS: 2 * DAY,
+  },
+  "tii-live": {
+    ...TII,
+    name: "TII Data Exchange Platform charge points, live states",
+    pollIntervalS: 5 * MINUTE,
+  },
+  yme: {
+    ...YME,
+    name: "Electrokinisi charge points and prices",
+    pollIntervalS: DAY,
+    maxAgeS: 3 * DAY,
+  },
+  "yme-live": {
+    ...YME,
+    name: "Electrokinisi charge points, live states",
+    pollIntervalS: 10 * MINUTE,
+  },
   ecomovement: {
     name: "Eco-Movement charge points",
     country: "BE",
@@ -203,6 +294,19 @@ const INFO = {
     provides: ["fuel"],
     pollIntervalS: 3 * HOUR,
     maxAgeS: 3 * DAY,
+  },
+  "fuel-es": {
+    name: "Precios de carburantes",
+    country: "ES",
+    publisher: "Ministerio para la Transición Ecológica y el Reto Demográfico",
+    license: "CC BY 4.0",
+    attribution: "Ministerio para la Transición Ecológica y el Reto Demográfico",
+    homepage:
+      "https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4",
+    provides: ["fuel"],
+    pollIntervalS: 3 * HOUR,
+    // (it answered 503 for a while in December 2026)
+    maxAgeS: 2 * DAY,
   },
   uba: {
     name: "Luftdaten",

@@ -39,7 +39,7 @@
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
-  France, Italy and Portugal, once these countries are in the region (2026-12-23)
+  France, Italy and Portugal, once these countries are in the region (2026-12-23), and in Spain (2026-12-25)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
@@ -70,7 +70,7 @@
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for Slovenia's trains and regional buses, none of their own yet for the others
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for all of Denmark, for Slovenia's trains and regional buses
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
 - The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
@@ -106,7 +106,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   feed once the new year's file is out (until the change, days after the old file's end have
   no Swiss trips: from mid-October in the 60-day window; data-sources/transit.md#opentransportdataswiss-ch)
 - Offline routing and search for saved areas
-- E2E tests (Playwright) in CI against a tiny test region
+- E2E tests (Playwright) in CI against a tiny test region (`quickstart.yml` sets one up every week, no e2e tests run on it yet)
 
 ## Later
 - Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
