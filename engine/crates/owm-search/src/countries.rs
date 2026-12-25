@@ -25,7 +25,8 @@
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
 //!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
-//!   village's municipality counts as its address's town.
+//!   village's municipality counts as its address's town. (Not Denmark's: "Roskilde Kommune" is no name
+//!   people type. Towns that are a district of their own, such as Linz, have a lower level: not known here.)
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.

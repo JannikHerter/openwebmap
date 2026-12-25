@@ -808,7 +808,7 @@ fn the_municipality_of_a_village_is_typed() {
         (14, "Rue Longue", "2", 0.00001, r#""city":"Seraing""#, 5.5),
         // a municipality called like its province: a house there, and one elsewhere in the province
         (15, "Rue de Dave", "4", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
-        (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant"]"#, 4.91),
+        (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant","Rue Basse"]"#, 4.91),
         // a village called like a town of another province, and a name that is a town's only in France
         (18, "Rue Large", "8", 0.00001, r#""city":"Recogne","suburb":"Morlanwelz","other":["Seraing"]"#, 4.6),
         (17, "Rue Large", "6", 0.00001, r#""city":"Halle","county":"Antwerpen","other":["Zoersel","Givet"]"#, 4.6),

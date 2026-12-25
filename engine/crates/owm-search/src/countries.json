@@ -85,7 +85,6 @@
     "glued": ["strasse", "weg", "platz", "allee", "gasse", "ring"]
   },
   "dk": {
-    "municipality": 7,
     "postcodes": ["9999"],
     "same": ["gammel gl", "sondre sdr", "nordre ndr", "sankt sct skt"],
     "glued": ["vej", "gade", "alle", "straede", "plads", "torv", "vaenget"]
