@@ -20,8 +20,7 @@ jobs:
           use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
           use "origin/$(cat trial/new)"
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
-          (cd engine && cargo fmt -p owm-search --check) || bad=1
-          (cd engine/tools/search-pack && cargo fmt --check) || bad=1
+          { (cd engine && cargo fmt -p owm-search --check) && (cd engine/tools/search-pack && cargo fmt --check); } || touch unformatted
           (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || bad=1
           (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || bad=1
           (cd engine && cargo test -p owm-search --all-features 2>&1 | tail -60) || bad=1
@@ -72,3 +71,4 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\n*.log" }
+      - run: "[ ! -e unformatted ]"
