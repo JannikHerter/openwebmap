@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import org.openwebmap.app.core.outing.outingLegs
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,7 +98,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
-import org.openwebmap.app.core.api.ImageryNote
+import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
@@ -136,6 +138,9 @@ import org.openwebmap.app.map.WaypointHit
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
+
+/** Whom the credit line has named already: turning the phone doesn't bring it back. */
+private val CreditLineSaver = Saver<CreditLine, ArrayList<String>>(save = { ArrayList(it.named) }, restore = { CreditLine(it.toSet()) })
 
 /**
  * The keyboard can reopen after search has gone, including when guidance changes
@@ -204,9 +209,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
-    // The photos' credit stands on the map for a moment when the satellite map comes on, then only
-    // behind the ⓘ button (it covered much of a phone's map).
-    var imageryCreditDone by rememberSaveable(prefs.baseLayer) { mutableStateOf(false) }
+    // The photos' credit stands on the map for a moment when a new publisher comes into view, then
+    // only behind the ⓘ button (it covered much of a phone's map).
+    var creditLine by rememberSaveable(prefs.baseLayer, stateSaver = CreditLineSaver) { mutableStateOf(CreditLine()) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
@@ -625,9 +630,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         coverageHintDone = true
                     }
                 }
-                val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
+                // (navigating and previewing a turn the credit is behind ⓘ only, and isn't counted as seen)
+                val line = creditLine.inView(imagery)
+                if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, imageryCredit)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -671,9 +678,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
-                    imageryCredit = imageryCredit,
-                    onImageryCreditSeen = { imageryCreditDone = true },
-                    imageryNote = imageryText(imagery).takeUnless { imageryCredit != null && imageryCreditDone },
+                    imagery = imagery,
+                    imageryCreditShown = line.shown,
+                    onImageryCreditSeen = { creditLine = line.stood(imagery) },
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.
                         if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {

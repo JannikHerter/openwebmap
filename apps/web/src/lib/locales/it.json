@@ -814,7 +814,6 @@
   "evStopsN": "Soste di ricarica: {n}",
   "evAfter": "dopo {distance}",
   "evAddStops": "Aggiungile al percorso",
-  "evNote": "Le stime di ricarica presuppongono una batteria piena alla partenza e, a ogni sosta, una carica sufficiente per il tratto successivo. Verifica la disponibilità prima di partire.",
   "evRange": "Auto elettrica: autonomia ({unit})",
   "motorwaySpeed": "Velocità sulle autostrade senza limite (km/h)",
   "cyclingSpeed": "Velocità in bici (km/h)",
