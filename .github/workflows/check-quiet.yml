@@ -1,0 +1,35 @@
+# Trial, not for main: the update's steps with a memory limit, a real release of Europe.
+name: Trial - the update with a memory limit
+on: { push: { branches: [t3/check-49-quiet] } }
+permissions: { contents: read, actions: read, packages: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  ways:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      GH_REPO: "${{ github.repository }}"
+      RUN_A: "51751915809"
+      RUN_B: "51752338047"
+      OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+      OWM_VERSION: 66698897046c840186b56022247320fcc275e88e
+      BASEMAP: 20261224.pmtiles
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf 'OWM_IMAGES=%s\nOWM_VERSION=%s\nPLACES_UPSTREAM=places:8091\nUID=%s\nGID=%s\n' "$OWM_IMAGES" "$OWM_VERSION" "$(id -u)" "$(id -g)" >infra/.env
+      - run: set -o pipefail; .github/trial/quiet.sh 2>&1 | tee quiet.txt
+      - if: always()
+        run: docker ps -a; docker logs openwebmap-valhalla-1 2>&1 | tail -20 || true; df -h .
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: quiet, path: quiet.txt, retention-days: 14, if-no-files-found: ignore }
