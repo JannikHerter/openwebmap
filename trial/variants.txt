@@ -1,5 +1,4 @@
 new
-city-only --wide-areas 0
-none --wide-areas 0 --city-areas 0
-city-32 --wide-areas 0 --city-areas 32
-near-towns --wide-areas 0 --named-areas 12 --city-areas 32
+one-town --towns 1
+more-work --work 4000000
+more-streets --streets 200
