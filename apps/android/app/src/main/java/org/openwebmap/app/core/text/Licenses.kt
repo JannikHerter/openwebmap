@@ -63,6 +63,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // the Italian state's (its fuel prices)
     Regex("""\bIODL 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.dati.gov.it/iodl/2.0/") },
+    // the Catalan government's (its traffic reports)
+    Regex("""\bLlicència oberta d['’]ús d['’]informació [-–] Catalunya\b""", I) to { m ->
+        LicensePart.Licence(m.value, "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies")
+    },
     // opendata.swiss's terms (the Swiss charging data, BFE)
     Regex("""\bOpendata BY ASK\b""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by_ask") },
     // not a licence: a dataset whose terms ask for its title linked (BFE)

@@ -8,9 +8,9 @@ prices. Browsers never contact the publishers.
 
 | Country | What | Source | Licence | Status |
 |---|---|---|---|---|
-| FR | every station's SP95, SP95-E10, SP98, Gazole, E85, GPLc | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/), "flux instantané" | Licence Ouverte 2.0 | ✅ once France is in the region ([below](#france-italy-portugal-station-prices)) |
-| IT | every station's Benzina, Gasolio, GPL, as of 8 in the morning the day before | [MIMIT](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti), two CSV files | IODL 2.0 | ✅ once Italy is in the region |
-| PT | every station's Gasolina simples 95, Gasolina 98, Gasóleo simples, GPL Auto | [DGEG](https://precoscombustiveis.dgeg.gov.pt/), the JSON its own site loads | free reuse with source and time | ✅ once Portugal is in the region |
+| FR | every station's SP95, SP95-E10, SP98, Gazole, E85, GPLc | [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr/rubrique/opendata/), "flux instantané" | Licence Ouverte 2.0 | ✅ ([below](#france-italy-portugal-station-prices)) |
+| IT | every station's Benzina, Gasolio, GPL, as of 8 in the morning the day before | [MIMIT](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti), two CSV files | IODL 2.0 | ✅ |
+| PT | every station's Gasolina simples 95, Gasolina 98, Gasóleo simples, GPL Auto | [DGEG](https://precoscombustiveis.dgeg.gov.pt/), the JSON its own site loads | free reuse with source and time | ✅ |
 | AT | — | E-Control's Spritpreisrechner | reuse refused ([below](#left-out)) | ❌ |
 | DE | every station's E5, E10, diesel, minutes after a change | [Markttransparenzstelle für Kraftstoffe (MTS-K)](https://www.bundeskartellamt.de/DE/Aufgaben/MarkttransparenzstelleFuerKraftstoffe/mtsk_node.html), via the Mobilithek | only for approved consumer information services (§ 47k GWB, §§ 6–7 MTSKraftV) | parser and UI ready, **approval needed** (see below); a hand-written example in the data model's structure for development |
 | BE | official maximum prices, daily | FPS Economy ([official rates](https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum), PDF) via [Statbel be.STAT](https://bestat.statbel.fgov.be/bestat/api/views/772cef7e-f9c5-4f88-b7bd-6b514bed4800/result/JSON) (JSON) | Statbel open data CC BY 4.0; FPS site CC0 | ✅ shown as "maximum prices" on Belgian stations |

@@ -14,6 +14,7 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
   type Coords,
@@ -194,14 +195,16 @@ export function plannedAt(
   return Number.isFinite(start) ? at >= start : e.active;
 }
 
-/** The same report apart from its update time (as JSON would tell them apart). */
+/**
+ * The same report apart from its update time (as JSON would tell them apart). Where we placed it
+ * says nothing about the report: that changes with a new routing graph.
+ */
 function sameReport(a: StoredEvent, b: StoredEvent): boolean {
-  return (
-    a.point === b.point &&
-    sameCoords(a.coords, b.coords) &&
-    JSON.stringify({ ...a.props, updatedAt: "" }) === JSON.stringify({ ...b.props, updatedAt: "" })
-  );
+  return a.point === b.point && sameCoords(a.coords, b.coords) && reportText(a) === reportText(b);
 }
+
+const reportText = ({ props }: StoredEvent) =>
+  JSON.stringify({ ...props, updatedAt: "", closedRoads: undefined });
 
 /** Whether two polls measured the same roads, in the same order (what `flowShapes` sends). */
 function sameShapes(a: readonly SnapshotFlow[], b: readonly SnapshotFlow[]): boolean {
@@ -287,9 +290,9 @@ export class TrafficState {
     if (s) s.status.lastAttemptAt = new Date(at).toISOString();
   }
 
-  markError(id: string, error: Error): void {
+  markError(id: string, error: unknown): void {
     const s = this.sources.get(id);
-    if (s) s.status.lastError = error.message;
+    if (s) s.status.lastError = describeError(error);
   }
 
   update(id: string, snapshot: SourceSnapshot, at: number): void {

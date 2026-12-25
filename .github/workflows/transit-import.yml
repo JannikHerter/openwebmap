@@ -13,7 +13,8 @@ name: Transit import
 # (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
 # TRANSIT_UPLOAD_KEY in the environment transit-upload (deployments from main only). Until
 # TRANSIT_UPLOAD_TARGET is set, the schedule doesn't run (the box still imports itself).
-# A pull request that changes the import runs it too, without the upload.
+# A pull request that changes the import runs it too, without the upload, once it has the
+# `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either).
 
 on:
   schedule:
@@ -36,6 +37,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/transit-import.yml
       - scripts/ci/runner-swap.sh
@@ -69,7 +71,13 @@ defaults:
 
 # (for the whole run, so a backup's "due" asks only once the run before it has finished)
 concurrency:
-  group: transit-import-${{ github.ref }}
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    transit-import-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && github.ref || github.run_id }}
   # (a new push to a pull request replaces its running import; the daily runs wait)
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -78,7 +86,11 @@ jobs:
   # uploaded since 05:00 UTC (the monitor's day); a run from the Actions tab or a pull request
   # always does
   due:
-    if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
+    if: >-
+      (github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != '') &&
+      (github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

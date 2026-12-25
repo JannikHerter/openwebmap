@@ -5,6 +5,8 @@ import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
+import { nameTrains } from "./names.ts";
+import { readableNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import { type RtAnswer, readCopy } from "./realtime.ts";
 import { tourStarts } from "./tourstarts.ts";
@@ -88,9 +90,11 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/stoptimes", async (c) => {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
+      const stopTimes = departures(board.stopTimes);
+      nameTrains(stopTimes);
       return c.json({
         ...board,
-        stopTimes: departures(board.stopTimes),
+        stopTimes,
         credits: TRANSIT_CREDITS,
       });
     } catch (e) {
@@ -115,6 +119,10 @@ export function createApp(deps: AppDeps): Hono {
     try {
       const res = await plan(deps, params, c.req.raw.signal);
       deps.addOccupancy?.(res);
+      for (const { legs } of res.itineraries) {
+        nameTrains(legs);
+        readableNotices(legs);
+      }
       return c.json({ ...res, credits: TRANSIT_CREDITS });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
