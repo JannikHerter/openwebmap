@@ -216,6 +216,9 @@ data class IfMissed(
 /** Not before midnight any more; planned for the night (0:00 to 5:00) and an hour later or more. */
 enum class Stranded { MIDNIGHT, NIGHT }
 
+/** The run of a ride and the planned times on it (epoch ms), to ask how it goes now (LiveTrip.kt). */
+data class Run(val id: String, val start: Long, val end: Long)
+
 data class TransitLeg(
     val kind: LegKind,
     val from: TransitStop,
@@ -240,6 +243,7 @@ data class TransitLeg(
     val vehicle: VehicleKind? = null,
     /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
     val mode: String? = null,
+    val run: Run? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
     /** "RE 1", "S 6", "ICE 104", "132". */
@@ -516,6 +520,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
+            run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },
@@ -800,7 +805,13 @@ data class TransitSearch(
     val arriveBy: Boolean,
     val fewerTransfers: Boolean,
     val preferredModes: Set<VehicleKind> = emptySet(),
+    /** When it was searched for, epoch ms. */
+    val foundAt: Long = time,
+    /** How the connections that were opened go now, by id. [plan] stays as it was found. */
+    val live: Map<String, LiveTrip> = emptyMap(),
 ) {
+    fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
+
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
 
@@ -1029,6 +1040,16 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
         keep(res.credits)
         return parseDepartures(res, query.arrivals)
+    }
+
+    /** The trip as it goes now, one small request for each ride still to come. */
+    suspend fun refresh(live: LiveTrip, now: Long): LiveTrip = refreshTrip(live, now) { id ->
+        try {
+            // (without its line on the map: 1 kB instead of 3)
+            get<MotisItinerary>("/api/transit/v6/trip", listOf("tripId" to id, "detailedLegs" to "false", "language" to language()))
+        } catch (_: TransitException) {
+            null
+        }
     }
 
     suspend fun trip(departure: Departure): TripStops? {
