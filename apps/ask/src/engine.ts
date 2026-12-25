@@ -287,6 +287,9 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
 }
 
 const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|aussi)$/i;
+/** "auch vegan möglich", "vegan, vegetarisch oder klassisch": about the dish before it. */
+const ONLY_DIET =
+  /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|möglich|erhältlich|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|option|optie|(vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
 const DIET = { vegan: /^vegan/i, vegetarian: /^(vegan|vegetar|veggie)/i };
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
@@ -314,9 +317,14 @@ function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Da
   // not in a list
   const text = check.detail?.dish ? "" : (check.evidence?.quote ?? "");
   const plain = text
-    // ("Pizza (vegan möglich)", "Blumenkohl-Steak – vegan", but "Pasta - Vegetarisch - Burger")
-    .replace(/\s\((?=(auch )?(vegan|vegetar|veggie))/giu, " ")
-    .replace(/^([^–|,;-]+|\S+)\s[–-]\s(?=(vegan|vegetar|veggie)\p{L}*\W*$)/iu, "$1 ");
+    // ("Pizza (vegan möglich)", "Burger – auch vegan", but "Burger (vegane Mayo)" and
+    // "Pasta - Vegetarisch - Burger")
+    .replace(/\s\(([^()]*)\)/gu, (all, inside) => (ONLY_DIET.test(inside) ? ` ${inside}` : all))
+    .replace(/^([^–|,;-]+|\S+)\s[–-]\s([^–]+)$/u, (all, dish, rest) =>
+      ONLY_DIET.test(rest) ? `${dish} ${rest}` : all,
+    )
+    // ("Pizza-Pasta-Vegan-Burger")
+    .replace(/\p{L}+(-\p{L}+){3,}/gu, (list) => list.replaceAll("-", ", "));
   const one = plain.split(/[^\p{L}\s–-]+|\s[–-]+\s/u).some((part) => {
     const said = part.split(/[^\p{L}]+/u).filter((w) => w && !BETWEEN.test(w));
     return said.some(

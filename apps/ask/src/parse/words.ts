@@ -158,7 +158,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "amenity=atm",
     "geldautomat|geldautomaten|bankomat|geld abheben|bankautomat|bankautomaten|atm|atms|cash machine|cashpoint|pinautomaat|geldautomaat|distributeur|distributeur de billets",
   ],
-  ["amenity=bank", "banken|bankfiliale|sparkasse|banque"],
+  ["amenity=bank", "banken|bankfiliale|banque"],
   ["amenity=post_office", "post|postfiliale|post office|postkantoor|bureau de poste|la poste"],
   ["amenity=post_box", "briefkasten|post box|mailbox|brievenbus|boîte aux lettres"],
   [

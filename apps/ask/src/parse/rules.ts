@@ -1351,7 +1351,8 @@ function readStop(
         ) &&
         kind.find.some((f) => IN_HOUSE.test(f)) &&
         !has(parts[kindNext + 1], "nearMe");
-      if (inHouse) {
+      // ("Restaurant mit Raucherbereich")
+      if (inHouse || (WITH.test(word) && kind.find.includes("amenity=smoking_area"))) {
         // ("mit Schwimmbad und Sauna")
         let to = kindNext;
         for (let j = to + 1; j < parts.length; j++) {
@@ -2216,8 +2217,14 @@ function readSpoken(
   const talk = foldWords(spoken.text).join(" ");
   // "gibt es in der Nähe einen Supermarkt, der sonntags offen hat?" asks for the supermarket, and
   // not for a museum near one
-  // ("in der Nähe eines Parks" is near one)
-  if (IS_THERE.test(talk) && !/ nahe (eines|einer) /.test(talk))
+  // ("in der Nähe eines Parks" is near one, and so is "ein Café, das in der Nähe einen Park hat")
+  const nearAt = all.findIndex((p) => has(p, "nearMe"));
+  const nearIt = all.slice(0, Math.max(0, nearAt));
+  if (
+    IS_THERE.test(talk) &&
+    !/ nahe (eines|einer|meines|meiner|unseres|unserer) /.test(talk) &&
+    !nearIt.some((p) => has(p, "kind") || HAS.test(rawOf([p])))
+  )
     for (const p of all)
       if (has(p, "nearMe")) p.meanings = p.meanings.filter((m) => m.is !== "beside");
   // ("for lunch" after a museum is something new)
@@ -2380,6 +2387,9 @@ function readSpoken(
     !/(^| )(mit|with|met|avec|there|dort|daar)( |$)/.test(talk);
   // "vegan" after a café is about the café, what it says to look for is only our guess
   const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
+  // "what can we do there?" after a hotel wants no hotels
+  if (!named && (DO_WHAT.test(talk) || (before.some((f) => STAYS.test(f)) && ANY_NEAR.test(talk))))
+    left.push(question);
   const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
@@ -2514,6 +2524,13 @@ const RIGHT_THERE =
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
   /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist)|where (can|could|do|is|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
+const HAS = /(^| )(hat|haben|has|have|heeft|hebben)( |$)/i;
+/** "was können wir danach machen?", "what is there to do nearby?" */
+const DO_WHAT =
+  /(^| )(was (.* )?(machen|mache|unternehmen)|what (.* )?(to|can|could|should|shall|we|i|you|one) do)( |$)/;
+/** "what's nearby?", "is there anything nearby?" */
+const ANY_NEAR =
+  /^((und|and|en) )?(was|what|wat|is there any|is there some|are there any|gibt es (et)?was)(?!.* (essen|trinken|eat|drink|eten|drinken)( |$)).* (nahe|nearby|close by|around here|buurt)$/;
 /** "is there a playground nearby?" */
 const IS_THERE = folded(
   /^((und|and|en|et) )?(gibt|gibts|was|wo|welche[rs]?|ist|sind|kann|konnen|is|are|can|could|what|which|where|zijn|waar|wat|welke|kan|kunnen|y a|il y a|est ce qu|ou|que|quels?|quelles?|peut|puis) /,

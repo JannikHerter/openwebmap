@@ -354,6 +354,18 @@ Gutschein 50,00 €`,
     { url: "https://gasthof.example/speisekarte" },
   );
 
+  it("takes a litre of beer for a drink", () => {
+    const lines =
+      "Speisekarte\nHauptgerichte\nKäsespätzle 12,90 €\nMaß 10,00 €\nSchnitzel 15,90 €\nRostbraten 24,50 €";
+    const dishes = extractMenu(doc(lines, { url: "https://gasthof.example/speisekarte" }));
+    expect(dishes.map((d) => [d.name, d.course])).toEqual([
+      ["Käsespätzle", "main"],
+      ["Maß", "drink"],
+      ["Schnitzel", "main"],
+      ["Rostbraten", "main"],
+    ]);
+  });
+
   it("finds dishes, prices and courses, not vouchers", () => {
     const dishes = extractMenu(menu);
     expect(dishes.map((d) => [d.name, d.price, d.course])).toEqual([
@@ -394,7 +406,14 @@ Gutschein 50,00 €`,
       expect(traits(`${name} mit Bad`), name).not.toContain("cozy");
     expect(traits("Cosy Twin")).not.toContain("cozy");
     expect(traits("Our cosy pub has a fireplace.")).toContain("cozy");
-    expect(traits("Cosy single malt bar")).toContain("cozy");
+    for (const text of [
+      "Cosy single malt bar",
+      "Unser cosy Restaurant, Zimmer ab 80 €",
+      "A cosy pub, twin rooms upstairs",
+      "Cosy Nebenzimmer für Feiern",
+    ])
+      expect(traits(text), text).toContain("cozy");
+    expect(traits("Hier geht es zur Kinderkarte, Reservierung auf Anfrage")).toContain("kidsMenu");
     expect(traits("Fragen zur Kinderkarte beantworten wir gern.")).not.toContain("kidsMenu");
     expect(
       traits("Bei Fragen, etwa zu Kinderportionen, lohnt sich eine kurze Rückfrage."),

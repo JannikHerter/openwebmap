@@ -567,12 +567,21 @@ describe("answers come from stored facts only", () => {
       ["Salate vegetarisch - Burger mit Rind", "vegetarian", "burger"],
       ["Burger – Vegetarisch – Salate", "vegetarian", "burger"],
       ["Pizza, Pasta (vegan)", "vegan", "pizza"],
+      ["Pizza-Pasta-Vegan-Burger", "vegan", "burger"],
+      ["Burger (vegane Mayo)", "vegan", "burger"],
+      ["Döner (vegane Soße möglich)", "vegan", "döner"],
+      ["Steak (vegetarische Beilage)", "vegetarian", "steak"],
+      ["Burger – vegane Soße", "vegan", "burger"],
     ] as const)
       expect(verdict(quote, id, food), quote).toBe("unknown");
     for (const [quote, id, food] of [
       ["Blumenkohl Steak – vegan", "vegan", "steak"],
       ["Pizza (vegan möglich)", "vegan", "pizza"],
       ["Burger auch vegetarisch", "vegetarian", "burger"],
+      ["Burger – auch vegan", "vegan", "burger"],
+      ["Burger - vegan möglich", "vegan", "burger"],
+      ["Pizza – vegan und glutenfrei", "vegan", "pizza"],
+      ["Unsere Burger – vegan, vegetarisch oder klassisch", "vegan", "burger"],
       ["Wir haben vegane Burger - und Salate", "vegan", "burger"],
     ] as const)
       expect(verdict(quote, id, food), quote).toBe("yes");

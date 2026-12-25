@@ -1724,9 +1724,60 @@ it("means the evening by 'still open after ten'", () => {
     ["Restaurant nach 22 Uhr noch offen", "22:00"],
     ["Restaurant nach 14 Uhr noch offen", "14:00"],
     ["Restaurant nach 10 Uhr morgens noch offen", "10:00"],
+    ["wo kann man nach 10 Uhr noch offen essen?", "22:00"],
+    ["Bar, die heute Abend nach 11 Uhr noch offen hat", "23:00"],
     ["bakery still open after 11 am", "11:00"],
     ["Frühstück, das nach 11 Uhr noch offen ist", "11:00"],
     ["Bäckerei nach 8 Uhr offen", "08:00"],
   ] as const)
     expect(sure(question)?.time?.at, question).toBe(at);
+  // (a bakery on Sunday or a club at six: nobody knows)
+  for (const question of [
+    "Bäckerei, die sonntags nach 11 Uhr noch offen hat",
+    "bakery still open after 11 o'clock on Sunday",
+    "bakker die zondag na 11 uur nog open is",
+    "boulangerie encore ouverte après 11h le dimanche",
+    "Club, der nach 6 Uhr noch offen ist",
+  ])
+    expect(sure(question), question).toBeUndefined();
+});
+
+it("takes 'what can we do there?' for no question about the same places", () => {
+  for (const [question, before] of [
+    ["was können wir danach machen?", "Museum in Ulm"],
+    ["was kann man dort machen?", "Hotel in Ulm"],
+    ["what can we do there?", "hotel in Ulm"],
+    ["what is there to do nearby?", "hotel in Ulm"],
+    ["what is there to do afterwards?", "zoo in Ulm"],
+    ["was kann man morgen machen?", "Restaurant heute Abend"],
+    ["what's nearby?", "hotel in Ulm"],
+    ["was gibt es in der Nähe?", "Hotel in Ulm"],
+  ] as const)
+    expect(sure(question, before), question).toBeUndefined();
+  expect(sure("was gibt es in der Nähe?", "Café in Ulm")?.find).toEqual(["amenity=cafe"]);
+});
+
+it("looks for a place that has something nearby, too", () => {
+  for (const [question, find, near] of [
+    [
+      "Gibt es ein Café, das in der Nähe einen Spielplatz hat?",
+      "amenity=cafe",
+      "leisure=playground",
+    ],
+    ["Welches Café hat in der Nähe einen Spielplatz?", "amenity=cafe", "leisure=playground"],
+    ["Wo ist ein Spielplatz und in der Nähe ein Café?", "leisure=playground", "amenity=cafe"],
+  ] as const) {
+    const stop = sure(question);
+    expect([stop?.find, stop?.nearby[0]?.find], question).toEqual([[find], [near]]);
+  }
+  // (a smoking area is in the house, and we don't know which have one)
+  expect(sure("Restaurant mit Raucherbereich")).toBeUndefined();
+  // a brand, and not any bank
+  const banks: Lexicon = {
+    isDish: () => false,
+    brand: (w) => (w === "sparkasse" ? { name: "Sparkasse", find: ["amenity=bank"] } : undefined),
+  };
+  const { query } = parseRules("Sparkasse in der Nähe", undefined, banks);
+  expect(query?.stops[0]?.name).toBe("Sparkasse");
+  expect(sure("Sparkasse in der Nähe")).toBeUndefined();
 });

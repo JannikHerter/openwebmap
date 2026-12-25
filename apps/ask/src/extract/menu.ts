@@ -52,7 +52,7 @@ const COURSES: Array<[RegExp, Course]> = [
 
 /** Drinks and extras under a wrong or missing heading. */
 const DRINK =
-  /\b0[.,]\d{1,2}\s?(l|cl|ltr)?\b|\b\d{1,2}\s?cl\b|\bflasche\b|\bglas\b|\bcola\b|fanta|sprite|mineralwasser|apfelsaft|schorle|\bpils\b|weizen(bier)?\b|\bhelles\b|radler|spezi\b|red ?bull|spritz|\bgin\b|prosecco|riesling|chardonnay|merlot|primitivo|limonade|ayran|\beistee\b|\btee\b|\btea\b|hugo\b|aperol|\bma(ß|ss)\b|\brum\b|\bsoda(wasser)?\b|schaumwein|martini|campari/i;
+  /\b0[.,]\d{1,2}\s?(l|cl|ltr)?\b|\b\d{1,2}\s?cl\b|\bflasche\b|\bglas\b|\bcola\b|fanta|sprite|mineralwasser|apfelsaft|schorle|\bpils\b|weizen(bier)?\b|\bhelles\b|radler|spezi\b|red ?bull|spritz|\bgin\b|prosecco|riesling|chardonnay|merlot|primitivo|limonade|ayran|\beistee\b|\btee\b|\btea\b|hugo\b|aperol|\bma(ß(?![a-zäöü])|ss\b)|\brum\b|\bsoda(wasser)?\b|schaumwein|martini|campari/i;
 const COFFEE =
   /cappuccino|latte|espresso|caf[eé] cr[eè]me|milchkaffee|americano|flat white|\bkaffee\b(?! (und|&))|filterkaffee|\bkoffie\b/i;
 const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
