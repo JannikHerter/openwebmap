@@ -179,6 +179,7 @@ import would never run.
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | Szczecin's |
 | `pl-warszawa`, `pl-lodz`, `pl-gdynia` | [ZTM](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/), [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#warsaw-łódź-gdynia-budapest-and-estonia), Warsaw's without its metro | [Warsaw's](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) and [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
 | `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#warsaw-łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
+| `hu-mor` | [M-BUSSAL](https://helyi.morikozlekedes.hu/fejlesztoknek.html) | The town of [Mór](#warsaw-łódź-gdynia-budapest-and-estonia): buses | CC BY 4.0 | every two months | alerts |
 | `ee` | [Ministry of Regional Affairs and Agriculture](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed) | [Estonia](#warsaw-łódź-gdynia-budapest-and-estonia): everything | [CC BY-SA 3.0](https://andmed.eesti.ee/datasets/uhistranspordiregistri-avaandmed) | daily | none |
 | `es-euskadi-…` (25) | [Basque Government](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/) (Moveuskadi) | [Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): Euskotren, city and regional buses, Vitoria's and Bilbao's included | CC BY 4.0 | weekly to monthly | not used |
 | `it-lombardia-trenord` | [Trenord](https://www.dati.lombardia.it/d/3z4k-mxz9) | [Lombardy's regional trains](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) with Malpensa Express | CC BY 4.0 | when it changes | none open |
@@ -670,6 +671,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
 | Łódź | 9,900 | buses and trams | end of 2027 |
 | Gdynia | 4,900 | buses and trolleybuses | 22 February 2027 |
 | Budapest | 39,500 | metro, HÉV, trams, trolleybuses, buses, boats | 1 February 2027 |
+| Mór (HU) | 37 | the town's buses | 28 February 2027 |
 | EE | 16,100 | everything: buses, Tallinn's trams, Elron's 219 trains, ferries, the flights to the islands | 2032, new daily |
 
 - **The note** for Poland, Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`). Estonia has none.
@@ -694,6 +696,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
   - **Łódź:** [the city's portal](https://otwarte.miasto.lodz.pl/) on commercial use: "Tak, dane udostępniane na portalu są objęte licencją otwartą, która pozwala na ich wykorzystanie, także do celów
     komercyjnych, pod warunkiem przestrzegania zasad licencji, takich jak podanie źródła danych." (Yes, the portal's data is under an open licence that allows its use, for commercial purposes too, if the
     licence's rules are kept, such as naming the source.) It names no standard licence. **Gdynia:** "Creative Commons Attribution".
+  - **Mór:** "Creative Commons Nevezd meg! 4.0 Nemzetközi (CC BY 4.0)", credited as "Mór helyi járat – M-BUSSAL Kft."
   - **Budapest:** CC BY 4.0, with "Data source: BKK Zrt., CC BY 4.0". Its live data needs a key, so there are no delays.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 

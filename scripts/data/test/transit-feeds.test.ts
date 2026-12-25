@@ -120,7 +120,9 @@ describe("transit-feeds.jsonl", () => {
       ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-madrid-bus".split(" "),
       ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
       ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
-      ..."gr-thessaloniki hr-zagreb hu-bkk ie ie-ferries is it-bologna it-calabria".split(" "),
+      ..."gr-thessaloniki hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
+        " ",
+      ),
       ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
       ..."it-sardegna-arst it-sardegna-aspo-olbia it-sardegna-atp-nuoro".split(" "),
       ..."it-sardegna-atp-sassari it-sardegna-contributate it-sardegna-ctm".split(" "),
@@ -132,7 +134,7 @@ describe("transit-feeds.jsonl", () => {
       ..."si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
-      ..."pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
       "merged 328",
       "prepare 386",
     ]);
