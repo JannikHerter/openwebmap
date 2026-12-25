@@ -232,6 +232,10 @@ narrower ranges the days are those of the sealed test (read since; nothing is tu
 - Only `asks30` or `asks100` does: the same, with a patch for the changes that look too short.
 - None does: a search of its own is needed for the start too. (To follow a trip it is needed already, see above.)
 
+One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
+a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. The three days run again (129 questions)
+have the same rows as before, for every traveller, so the days already done stay.
+
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
 | | connections one can catch, median | of them those that arrive in time, median / 90 % / most | their trips, median | time to look at all of the first column, median / 90 % |
