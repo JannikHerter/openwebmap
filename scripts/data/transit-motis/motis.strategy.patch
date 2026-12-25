@@ -1,5 +1,5 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 1136df2..9d714eb 100644
+index 1136df2..37a4ef9 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
 @@ -1075,6 +1075,9 @@ paths:
@@ -108,9 +108,9 @@ index 1136df2..9d714eb 100644
 +            type: integer
 +        regions:
 +          description: |
-+            The one in which a vehicle leaves or arrives counts, wherever it
-+            comes from. A guess is used elsewhere and for kinds that a region
-+            doesn't have.
++            The one in which a vehicle was an hour before counts, or started,
++            if it was measured there, otherwise the one in which it is. A
++            guess is used elsewhere and for kinds that a region doesn't have.
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/DelayRegion'

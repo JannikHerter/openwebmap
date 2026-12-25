@@ -2,17 +2,19 @@ import type { FeedsResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
+import { TtlCache } from "./cache.ts";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
-import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
+import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Reach, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import { transitSources } from "./sources.ts";
+import { askForChances, type ChancesToAsk } from "./strategy/chances.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -76,6 +78,8 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
+  /** By the plan's `chancesId`: the apps ask as soon as the plan is there. */
+  const chances = new TtlCache<ChancesToAsk & { reach: Reach }>(200, 5 * 60_000);
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
@@ -114,7 +118,11 @@ export function createApp(deps: AppDeps): Hono {
     try {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
-      const res = await plan({ ...deps, turn }, params, signal);
+      const res = await plan(
+        { ...deps, turn, chances: { set: (id, of) => chances.set(id, { ...of, reach }) } },
+        params,
+        signal,
+      );
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
@@ -131,6 +139,30 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "plan failed" }, status);
     } finally {
       leave?.();
+    }
+  });
+
+  // When one gets there with each trip of a plan that was asked for with `chances=true`, by its
+  // `chancesId`, in the same order
+  app.get("/api/v6/chances", async (c) => {
+    if (!limits.plans.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const of = chances.get(c.req.query("id") ?? "");
+    if (!of) return c.json({ error: "unknown plan" }, 404);
+    const ended = AbortSignal.timeout(MAX_WAIT_MS);
+    const signal = AbortSignal.any([c.req.raw.signal, ended]);
+    const turn = turnsIn(searches, of.reach, Date.now() + MAX_WAIT_MS);
+    try {
+      const trips = await askForChances(of, Date.now(), (query, question) =>
+        deps.motis.strategy(query, question, of.fromOffsets, of.toOffsets, signal, turn),
+      );
+      return trips ? c.json({ trips }) : c.json({ error: "no chances" }, 501);
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      if (ended.aborted || (e instanceof PlanError && e.status === 503))
+        return c.json({ error: "busy" }, 503);
+      console.error(`${new Date().toISOString()} chances failed:`, e);
+      return c.json({ error: "chances failed" }, 502);
     }
   });
 

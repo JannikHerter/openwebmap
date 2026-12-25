@@ -224,10 +224,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..5de8f941
+index 00000000..f62673d2
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1005 @@
+@@ -0,0 +1,1024 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -264,6 +264,9 @@ index 00000000..5de8f941
 +constexpr auto const kNoSlot = std::numeric_limits<std::uint32_t>::max();
 +constexpr auto const kNoLocation = std::numeric_limits<std::uint32_t>::max();
 +constexpr auto const kNoRegion = std::numeric_limits<std::uint8_t>::max();
++constexpr auto const kUnknownRegion = std::uint8_t{kNoRegion - 1U};
++// Behind a border a vehicle is as late as where it comes from for that long.
++constexpr auto const kBehindBorder = minutes_t{60};
 +constexpr auto const kNoTrip = std::numeric_limits<std::uint32_t>::max();
 +// What is less likely than this isn't followed any further: it arrives when it
 +// can be expected to.
@@ -412,6 +415,7 @@ index 00000000..5de8f941
 +  std::uint32_t on_, off_;
 +  stop_idx_t from_;
 +  stop_idx_t exit_;  // where one gets off, if one sits in it here
++  std::uint8_t region_;  // whose delays it has
 +};
 +
 +// What most hops need to know of a stop, and most of them no more: whether
@@ -422,7 +426,6 @@ index 00000000..5de8f941
 +  float rest_{std::numeric_limits<float>::max()};
 +  float least_{std::numeric_limits<float>::max()};  // no take has less value_
 +  std::uint32_t slot_{kNoSlot};  // its takes
-+  std::uint8_t region_{kNoRegion};  // whose delays it has
 +};
 +
 +// One vehicle to take at a stop, or after a walk from it.
@@ -520,17 +523,30 @@ index 00000000..5de8f941
 +    }
 +  }
 +
-+  // Delays are those of the place, wherever the vehicle comes from: they were
-+  // measured at stops.
-+  bool is_measured(std::uint32_t const l, std::uint8_t const kind) const {
-+    auto const r = spots_[l].region_;
-+    return r != kNoRegion && !curves_.regions_[r].kinds_[kind].curves_.empty();
++  // Where a stop is, as an index of curves_.regions_.
++  std::uint8_t region_of(location_idx_t const l) {
++    auto& r = regions_[to_idx(l)];
++    if (r == kUnknownRegion) {
++      auto const& pos = tt_.locations_.coordinates_[l];
++      auto const it = std::ranges::find_if(
++          curves_.regions_, [&](auto&& x) { return x.contains(pos); });
++      r = it == end(curves_.regions_)
++              ? kNoRegion
++              : static_cast<std::uint8_t>(
++                    std::distance(begin(curves_.regions_), it));
++    }
++    return r;
 +  }
 +
-+  delay_curves::kind const& delays(std::uint32_t const l,
-+                                   std::uint8_t const kind) const {
-+    return is_measured(l, kind) ? curves_.regions_[spots_[l].region_].kinds_[kind]
-+                                : curves_.elsewhere_[kind];
++  bool is_measured(std::uint8_t const region, std::uint8_t const kind) const {
++    return region != kNoRegion &&
++           !curves_.regions_[region].kinds_[kind].curves_.empty();
++  }
++
++  delay_curves::kind const& delays(hop const& h) const {
++    auto const kind = trips_[h.trip_].kind_;
++    return h.region_ == kNoRegion ? curves_.elsewhere_[kind]
++                                  : curves_.regions_[h.region_].kinds_[kind];
 +  }
 +
 +  // The part of a trip in which one can sit and still get there; several if
@@ -539,6 +555,7 @@ index 00000000..5de8f941
 +    auto first = hops_.size();
 +    auto useful = first;
 +    auto aboard = false;
++    auto before = stop_idx_t{0U};  // where it was kBehindBorder before
 +    auto const finish = [&]() {
 +      hops_.resize(useful);
 +      if (useful != first) {
@@ -561,6 +578,14 @@ index 00000000..5de8f941
 +      if (!aboard) {
 +        continue;
 +      }
++      while (before < i && dep(static_cast<stop_idx_t>(before + 1U)) <=
++                               d - kBehindBorder) {
++        ++before;
++      }
++      auto region = region_of(stop{t.seq_[before]}.location_idx());
++      if (!is_measured(region, t.kind_)) {
++        region = region_of(l);
++      }
 +      auto const to = stop{t.seq_[i + 1U]};
 +      auto const a = std::max(d, arr(static_cast<stop_idx_t>(i + 1U)));
 +      auto const can_leave =
@@ -574,7 +599,9 @@ index 00000000..5de8f941
 +                       .off_ = can_leave ? to_idx(to.location_idx())
 +                                         : kNoLocation,
 +                       .from_ = i,
-+                       .exit_ = 0U});
++                       .exit_ = 0U,
++                       .region_ = is_measured(region, t.kind_) ? region
++                                                               : kNoRegion});
 +      if (can_leave) {
 +        useful = hops_.size();
 +      }
@@ -583,6 +610,7 @@ index 00000000..5de8f941
 +  }
 +
 +  void collect() {
++    regions_.resize(tt_.n_locations(), kUnknownRegion);
 +    constexpr auto const kBikes = route_flag::kBikesAllowed;
 +    auto routes = bitvec{tt_.n_routes()};
 +    for (auto l = location_idx_t{0U}; l != tt_.n_locations(); ++l) {
@@ -697,7 +725,7 @@ index 00000000..5de8f941
 +    auto const ev = arrival ? event_type::kArr : event_type::kDep;
 +    auto const s = static_cast<stop_idx_t>(h.from_ + (arrival ? 1U : 0U));
 +    auto const at = arrival ? h.arr_ : h.dep_;
-+    auto const& kind = delays(arrival ? h.off_ : h.on_, t.kind_);
++    auto const& kind = delays(h);
 +    if (t.rt_ == rt_transport_idx_t::invalid() || !t.t_.is_valid()) {
 +      return {at, &kind.get(curves_, std::nullopt, at - t.starts_, arrival)};
 +    }
@@ -846,18 +874,8 @@ index 00000000..5de8f941
 +
 +    auto const n = tt_.n_locations();
 +    spots_.resize(n + 1U);  // (the last one: at home)
-+    for (auto l = location_idx_t{0U}; l != n; ++l) {
-+      auto& s = spots_[to_idx(l)];
-+      s.earliest_ = earliest_[to_idx(l)];
-+      if (is_between(l)) {
-+        auto const r = std::ranges::find_if(curves_.regions_, [&](auto&& x) {
-+          return x.contains(tt_.locations_.coordinates_[l]);
-+        });
-+        if (r != end(curves_.regions_)) {
-+          s.region_ =
-+              static_cast<std::uint8_t>(std::distance(begin(curves_.regions_), r));
-+        }
-+      }
++    for (auto l = 0U; l != n; ++l) {
++      spots_[l].earliest_ = earliest_[l];
 +    }
 +    spots_[n].earliest_ = 0;
 +    for (auto const& x : q_.destination_) {
@@ -1046,8 +1064,8 @@ index 00000000..5de8f941
 +          rides.back().off_->off_ == kNoLocation) {
 +        return std::nullopt;
 +      }
-+      guessed |= !is_measured(rides.back().on_->on_, it->kind_) ||
-+                 !is_measured(rides.back().off_->off_, it->kind_);
++      guessed |= rides.back().on_->region_ == kNoRegion ||
++                 rides.back().off_->region_ == kNoRegion;
 +    }
 +    if (rides.empty()) {
 +      return std::nullopt;
@@ -1163,7 +1181,7 @@ index 00000000..5de8f941
 +  // The chance that it runs at all.
 +  float runs(hop const& h) const {
 +    auto const& t = trips_[h.trip_];
-+    return t.rt_ == rt_transport_idx_t::invalid() ? delays(h.on_, t.kind_).runs_ : 1.F;
++    return t.rt_ == rt_transport_idx_t::invalid() ? delays(h).runs_ : 1.F;
 +  }
 +
 +  timetable const& tt_;
@@ -1176,6 +1194,7 @@ index 00000000..5de8f941
 +  std::vector<trip> trips_;
 +  std::vector<hop> hops_;
 +  hash_map<std::uint32_t, offset> egress_;
++  std::vector<std::uint8_t> regions_;  // by location, as far as known
 +  std::vector<spot> spots_;  // by location, and home
 +  std::vector<std::vector<take>> takes_;
 +};
@@ -1198,7 +1217,7 @@ index 00000000..5de8f941
 +                       strategy_query const& q) {
 +  utl::verify(q.now_ <= q.time_ && q.time_ < q.until_,
 +              "strategy: now {}, time {}, until {}", q.now_, q.time_, q.until_);
-+  utl::verify(curves.regions_.size() < kNoRegion, "too many delay regions");
++  utl::verify(curves.regions_.size() < kUnknownRegion, "too many delay regions");
 +  auto result = strategy{};
 +  auto began = std::chrono::steady_clock::now();
 +  auto const lap = [&](char const* name) {
@@ -1235,10 +1254,10 @@ index 00000000..5de8f941
 +}  // namespace nigiri::routing
 diff --git a/test/routing/strategy_test.cc b/test/routing/strategy_test.cc
 new file mode 100644
-index 00000000..db938025
+index 00000000..590a2f6d
 --- /dev/null
 +++ b/test/routing/strategy_test.cc
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,372 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -1466,28 +1485,42 @@ index 00000000..db938025
 +  EXPECT_EQ("581:0.64 601:0.13 621:0.03 lost:0.21", arrivals(f.trips_.at(0)));
 +}
 +
-+// The delays are those of the stop, not of where a train comes from.
++// Behind a border a train is as late as where it was an hour before.
 +TEST(strategy, delays_by_place) {
-+  // (the stops are at latitude 0, 1, 2, longitude 1)
-+  auto const tt = load({"0 0:480-480 1:510-510 2:540-540"}, 3);
++  // (the stops are at latitude 0, 1, 2, 3, longitude 1)
++  auto const tt =
++      load({"0 0:480-480 1:510-510 2:530-530 3:595-595", "0 2:600-600 3:660-660"},
++           4);
 +  auto curves = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
-+  auto& there = curves.regions_.emplace_back();
-+  there.min_ = {1.5, .5};
-+  there.step_ = 1.;
-+  there.width_ = 1U;
-+  there.cells_.push_back(true);
-+  there.kinds_[0].curves_ = {
-+      delay_curves::curve::from({{0, 1}, {1, 0}}),
-+      delay_curves::curve::from({{0, 1}, {9.9F, 1}, {10, 0}})};
-+  auto const by = [&](int const to) {
-+    auto q = ask(tt, 0, to, 470, 700);
-+    q.trips_ = {{{ride(tt, "ICE0", 0, static_cast<stop_idx_t>(to))}, 0min}};
-+    auto const s = find_strategy(tt, nullptr, curves, q);
-+    EXPECT_TRUE(s.trips_.at(0)->guessed_);  // where it leaves
-+    return arrivals(s.trips_.at(0));
++  auto const late = [&](double const lat, float const min) {
++    auto& there = curves.regions_.emplace_back();
++    there.min_ = {lat, .5};
++    there.step_ = 1.;
++    there.width_ = 1U;
++    there.cells_.push_back(true);
++    there.cells_.push_back(true);
++    there.kinds_[0].curves_ = {
++        delay_curves::curve::from({{0, 1}, {1, 0}}),
++        delay_curves::curve::from({{0, 1}, {min - .1F, 1}, {min, 0}})};
 +  };
-+  EXPECT_EQ("511:1.00", by(1));
-+  EXPECT_EQ("550:1.00", by(2));
++  auto const by = [&](std::string_view const train, stop_idx_t const from,
++                      stop_idx_t const to, int const stop) {
++    auto q = ask(tt, train == "ICE0" ? 0 : 2, stop, 470, 700);
++    q.trips_ = {{{ride(tt, train, from, to)}, 0min}};
++    auto const s = find_strategy(tt, nullptr, curves, q);
++    return arrivals(s.trips_.at(0)) +
++           (s.trips_.at(0)->guessed_ ? " guessed" : "");
++  };
++  EXPECT_EQ("596:1.00 guessed", by("ICE0", 0, 3, 3));
++  late(1.5, 10);  // stops 2 and 3
++  EXPECT_EQ("511:1.00 guessed", by("ICE0", 0, 1, 1));
++  EXPECT_EQ("605:1.00 guessed", by("ICE0", 0, 3, 3));  // where it leaves
++  EXPECT_EQ("670:1.00", by("ICE1", 0, 1, 3));
++  late(-.5, 20);  // stops 0 and 1
++  EXPECT_EQ("530:1.00", by("ICE0", 0, 1, 1));
++  EXPECT_EQ("550:1.00", by("ICE0", 0, 2, 2));
++  EXPECT_EQ("615:1.00", by("ICE0", 0, 3, 3));  // (50 minutes after it started)
++  EXPECT_EQ("670:1.00", by("ICE1", 0, 1, 3));
 +}
 +
 +// Trips that aren't there.

@@ -371,13 +371,14 @@ http://:8080 {$OWM_SITE} {
 	# (scripts/data/import-transit.sh) and, for plans, by the transit service's limits.
 	#   v6/plan        itineraries          v6/stoptimes   departures at a stop
 	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
+	#   v6/chances     when one gets there with a plan's trips
 	# Plans go through the transit service (apps/transit): it computes the walks and shared
 	# vehicles to and from the stops with Valhalla and gives them to MOTIS (same API).
 	# Departure boards go through it too, to remove duplicate DELFI trains for both clients.
 	# GET only: offsets in a POST body would let a client skip our limits (with
 	# TRANSIT_PLAN_UPSTREAM=motis:8080 they would reach MOTIS)
 	@planOrBoard {
-		path /api/transit/v6/plan /api/transit/v6/stoptimes
+		path /api/transit/v6/plan /api/transit/v6/chances /api/transit/v6/stoptimes
 		method GET HEAD
 	}
 	handle @planOrBoard {

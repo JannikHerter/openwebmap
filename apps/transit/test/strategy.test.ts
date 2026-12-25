@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArrivalChances, MotisItinerary, MotisLeg, StrategyQuestion } from "../src/motis.ts";
-import { type Chances, withChances } from "../src/strategy/chances.ts";
+import { askForChances, chancesOf } from "../src/strategy/chances.ts";
 import { delaysForMotis } from "../src/strategy/delays.ts";
 
 const T0 = Date.parse("2026-12-28T08:00:00Z");
@@ -51,17 +51,18 @@ async function run(
   o: { deadline?: number; now?: number } = {},
 ) {
   const asked: Array<StrategyQuestion & { time: string | null }> = [];
-  const out = await withChances(trips, {
+  const of = chancesOf(trips, {
     query: new URLSearchParams(),
-    now: T0 + (o.now ?? -60) * 60_000,
     deadline: o.deadline === undefined ? undefined : T0 + o.deadline * 60_000,
-    ask: async (query, question) => {
+  });
+  const out =
+    of &&
+    (await askForChances(of, T0 + (o.now ?? -60) * 60_000, async (query, question) => {
       asked.push({ ...question, time: query.get("time") });
       return answer;
-    },
-  });
-  const chances = out.map((it) => it.chances as Chances | undefined);
-  return { out, asked, chances, top: out.findIndex((it) => it.recommended) };
+    }));
+  const chances = (out ?? []).map((it) => it.chances);
+  return { of, out, asked, chances, top: (out ?? []).findIndex((it) => it.recommended) };
 }
 
 describe("the delays for MOTIS", () => {
@@ -158,8 +159,7 @@ describe("chances", () => {
     const evening = trip(["5", "A", 300, "B", 420]);
     const { asked, out } = await run([evening, tight], [there({ 120: 1 })]);
     expect(asked[0]?.trips.map((t) => t.rides[0]?.tripId)).toEqual(["1"]);
-    expect(out[0]).toEqual(evening);
-    expect(out[1]?.chances).toEqual({ likely: at(120), sure: at(120) });
+    expect(out).toEqual([{}, { chances: { likely: at(120), sure: at(120) }, recommended: true }]);
   });
 
   it("suggest the train without a change when the change is what goes wrong", async () => {
@@ -187,9 +187,17 @@ describe("chances", () => {
     expect(none.chances.map((c) => c?.inTime)).toEqual([0, 0]);
   });
 
-  it("change nothing when there are none", async () => {
-    expect((await run([tight, direct], undefined)).out).toEqual([tight, direct]);
+  it("suggest nothing on a page without a suggestion", async () => {
+    const { recommended: _, ...plain } = tight;
+    expect((await run([plain], [there({ 120: 1 })])).top).toBe(-1);
+  });
+
+  it("aren't there for what MOTIS can't say", async () => {
+    expect((await run([tight, direct], undefined)).out).toBeUndefined();
     const nothing = { arrivals: [], never: 1, guessed: false };
-    expect((await run([tight, direct], [nothing, nothing])).out).toEqual([tight, direct]);
+    expect((await run([tight, direct], [nothing, nothing])).out).toEqual([{}, {}]);
+    // and only walks aren't a question
+    const walk = { ...direct, legs: direct.legs.map((l) => ({ ...l, tripId: undefined })) };
+    expect((await run([walk], [])).of).toBeUndefined();
   });
 });

@@ -1,5 +1,11 @@
 import { changeWorth, queryOn } from "../changes.ts";
-import type { ArrivalChances, MotisItinerary, MotisLeg, StrategyQuestion } from "../motis.ts";
+import type {
+  ArrivalChances,
+  MotisItinerary,
+  MotisLeg,
+  PlanOffset,
+  StrategyQuestion,
+} from "../motis.ts";
 
 /**
  * When one gets there, with its chances, on every connection of a plan: following it for as long as
@@ -17,12 +23,45 @@ export interface Chances {
   guessed?: true;
 }
 
+/** What the chances add to a trip of a plan. */
+export interface TripChances {
+  chances?: Chances;
+  /** The trip to suggest, when one gets there with all that may go wrong. */
+  recommended?: true;
+}
+
 /** Asks MOTIS for the chances of the question's trips; undefined: it can't do that. */
 export type AskForChances = (
   query: URLSearchParams,
   question: StrategyQuestion,
 ) => Promise<ArrivalChances[] | undefined>;
 
+/** A plan's trips, as far as the chances need them: some KB, where the whole plan can be a MB. */
+export interface ChancesOf {
+  query: string;
+  /** Epoch ms: the first trip's start, and until when a vehicle can be of use. */
+  time: number;
+  until: number;
+  /** In the plan's order; without `ask`: no chances. */
+  trips: Array<{
+    ask?: StrategyQuestion["trips"][number];
+    leaves: number;
+    minutes: number;
+    transfers: number;
+  }>;
+  /** Minutes a change is worth. */
+  worth: number;
+  /** With "arrive by": then (ms since 1970). */
+  deadline?: number;
+  /** One of them is to be suggested. */
+  suggesting: boolean;
+}
+
+/** One question for the chances of a plan, asked after it: a plan doesn't wait for them. */
+export type ChancesToAsk = ChancesOf & {
+  fromOffsets: PlanOffset[];
+  toOffsets: PlanOffset[];
+};
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -101,7 +140,7 @@ const inTime = ({ arrivals }: ArrivalChances, deadline: number) =>
   percent(arrivals.reduce((sum, a) => sum + (ms(a.time) <= deadline ? a.chance : 0), 0));
 
 interface Rated {
-  it: MotisItinerary;
+  trip: ChancesOf["trips"][number];
   arrival: ArrivalChances;
 }
 
@@ -109,77 +148,91 @@ interface Rated {
  * The one to suggest. To be there by a time: the last one to leave that is there in time in 95 of 100
  * cases, or the surest. Else as `weigh` in changes.ts, with the arrival one can expect.
  */
-function best(rated: Rated[], until: number, deadline?: number): MotisItinerary | undefined {
+function best(rated: Rated[], { until, worth, deadline }: ChancesOf): Rated["trip"] | undefined {
   if (deadline !== undefined) {
     const chance = ({ arrival }: Rated) => inTime(arrival, deadline);
     const sure = rated.filter((r) => chance(r) >= SURE);
-    const leaves = ({ it }: Rated) => ms(it.startTime);
+    const leaves = ({ trip }: Rated) => trip.leaves;
     return sure.length
-      ? sure.reduce((a, b) => (leaves(b) > leaves(a) ? b : a)).it
-      : rated.toSorted((a, b) => chance(b) - chance(a) || leaves(b) - leaves(a))[0]?.it;
+      ? sure.reduce((a, b) => (leaves(b) > leaves(a) ? b : a)).trip
+      : rated.toSorted((a, b) => chance(b) - chance(a) || leaves(b) - leaves(a))[0]?.trip;
   }
-  const worth = changeWorth(rated.map((r) => r.it));
-  const cost = ({ it, arrival: { arrivals, never } }: Rated) => {
+  const cost = ({ trip, arrival: { arrivals, never } }: Rated) => {
     const expected = arrivals.reduce((sum, a) => sum + a.chance * (ms(a.time) - until), 0);
     // (not to be there counts as an hour later than the last that was looked at)
-    return (expected + never * HOUR) / MIN + 0.25 * (it.duration / 60) + it.transfers * worth;
+    return (expected + never * HOUR) / MIN + 0.25 * trip.minutes + trip.transfers * worth;
   };
-  return rated.toSorted((a, b) => cost(a) - cost(b))[0]?.it;
+  return rated.toSorted((a, b) => cost(a) - cost(b))[0]?.trip;
 }
 
-/**
- * `trips` with their chances, and with another one `recommended` if they say so. Unchanged when
- * MOTIS can't say them.
- */
-export async function withChances(
+/** What to ask for the chances of a plan's trips; undefined: nothing, there is no vehicle in them. */
+export function chancesOf(
   trips: MotisItinerary[],
-  o: {
-    query: URLSearchParams;
-    ask: AskForChances;
-    now: number;
-    /** With "arrive by": then (ms since 1970). */
-    deadline?: number | undefined;
-  },
-): Promise<MotisItinerary[]> {
+  plan: { query: URLSearchParams; deadline?: number | undefined },
+): ChancesOf | undefined {
   const first = Math.min(...trips.map((it) => ms(it.endTime)));
-  const known = trips.flatMap((it) => {
-    const trip = ms(it.endTime) <= first + MUCH_LATER ? asked(it) : undefined;
-    return trip ? [{ it, trip }] : [];
-  });
-  if (!known.length) return trips;
-  const time = Math.min(...known.map(({ it }) => ms(it.startTime)));
-  const query = queryOn(o.query, undefined);
+  const asking = trips.map((it) => (ms(it.endTime) <= first + MUCH_LATER ? asked(it) : undefined));
+  const known = trips.filter((_, i) => asking[i]);
+  if (!known.length) return undefined;
+  const time = Math.min(...known.map((it) => ms(it.startTime)));
+  const query = queryOn(plan.query, undefined);
   query.set("time", iso(time));
   // (the way on the map isn't needed)
   query.set("detailedLegs", "false");
   query.set("detailedTransfers", "false");
-  const until = Math.min(untilOf(known.map((k) => k.it)), time + LONGEST);
-  const question = {
-    now: iso(Math.min(o.now, time)),
-    until: iso(until),
-    trips: known.map((k) => k.trip),
+  return {
+    query: query.toString(),
+    time,
+    until: Math.min(untilOf(known), time + LONGEST),
+    trips: trips.map((it, i) => {
+      const ask = asking[i];
+      return {
+        ...(ask ? { ask } : {}),
+        leaves: ms(it.startTime),
+        minutes: it.duration / 60,
+        transfers: it.transfers,
+      };
+    }),
+    worth: changeWorth(known),
+    ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
+    suggesting: trips.some((it) => it.recommended === true),
   };
-  const found = await o.ask(query, question).catch(() => undefined);
-  const rated = known.flatMap(({ it }, i) => {
-    const arrival = found?.[i];
-    return arrival?.arrivals.length ? [{ it, arrival }] : [];
+}
+
+/** The chances of each trip, in the plan's order; undefined: MOTIS can't say them. */
+export async function askForChances(
+  of: ChancesOf,
+  now: number,
+  ask: AskForChances,
+): Promise<TripChances[] | undefined> {
+  const known = of.trips.flatMap((trip) => (trip.ask ? [{ trip, ask: trip.ask }] : []));
+  const found = await ask(new URLSearchParams(of.query), {
+    now: iso(Math.min(now, of.time)),
+    until: iso(of.until),
+    trips: known.map((k) => k.ask),
   });
-  if (!rated.length) return trips;
-  const suggesting = trips.some((it) => it.recommended === true);
-  const top = suggesting ? best(rated, until, o.deadline) : undefined;
-  return trips.map((it) => {
-    const { recommended: _, ...rest } = it;
-    const kept = top ? { ...rest, ...(it === top ? { recommended: true } : {}) } : it;
-    const arrival = rated.find((r) => r.it === it)?.arrival;
+  if (!found) return undefined;
+  const rated = known.flatMap(({ trip }, i) => {
+    const arrival = found[i];
+    return arrival?.arrivals.length ? [{ trip, arrival }] : [];
+  });
+  const top = of.suggesting ? best(rated, of) : undefined;
+  return of.trips.map((trip) => {
+    const arrival = rated.find((r) => r.trip === trip)?.arrival;
     const likely = arrival && by(arrival, 0.5);
-    if (!likely) return kept;
-    const sure = by(arrival, SURE);
-    const chances: Chances = {
-      likely,
-      ...(sure ? { sure } : {}),
-      ...(o.deadline === undefined ? {} : { inTime: inTime(arrival, o.deadline) }),
-      ...(arrival.guessed ? { guessed: true } : {}),
+    const sure = arrival && by(arrival, SURE);
+    return {
+      ...(likely
+        ? {
+            chances: {
+              likely,
+              ...(sure ? { sure } : {}),
+              ...(of.deadline === undefined ? {} : { inTime: inTime(arrival, of.deadline) }),
+              ...(arrival.guessed ? { guessed: true as const } : {}),
+            },
+          }
+        : {}),
+      ...(trip === top ? { recommended: true as const } : {}),
     };
-    return { ...kept, chances };
   });
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import { TtlCache } from "./cache.ts";
@@ -30,7 +31,7 @@ import type {
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
-import { withChances } from "./strategy/chances.ts";
+import { type ChancesToAsk, chancesOf } from "./strategy/chances.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -71,6 +72,8 @@ export interface PlanDeps {
   maxPrePostS: number;
   maxDirectS: number;
   now?: () => Date;
+  /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
+  chances?: { set: (id: string, question: ChancesToAsk) => void };
 }
 
 export class PlanError extends Error {
@@ -543,7 +546,7 @@ async function cachedRental(
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
-  // (ours: when one gets there, with its chances, strategy/chances.ts)
+  // (ours: whether somebody will ask for the chances, strategy/chances.ts)
   "chances",
   "preTransitModes",
   "postTransitModes",
@@ -743,22 +746,19 @@ export async function plan(
     const suggesting = firstPage && !quickestOnFoot(res);
     const { search, stop } = ways;
     const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
-    let itineraries = await suggest(res.itineraries, o);
-    const left = began + CHANCES_UNTIL_MS - Date.now();
-    if (params.get("chances") === "true" && left > 0)
-      itineraries = await withChances(itineraries, {
-        query: routed,
-        ask: (q, question) => {
-          const ended = AbortSignal.timeout(left);
-          const stop = signal ? AbortSignal.any([signal, ended]) : ended;
-          const { motis, turn } = deps;
-          return motis.strategy(q, question, fromOffsets, toOffsets, stop, turn);
-        },
-        now: Date.now(),
-        deadline: arriveBy ? time.getTime() : undefined,
-      }).catch(() => itineraries);
+    const itineraries = await suggest(res.itineraries, o);
     signal?.throwIfAborted();
     return { ...res, itineraries };
+  };
+  /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
+  const withChancesId = (res: MotisPlan): MotisPlan => {
+    if (params.get("chances") !== "true" || !deps.chances) return res;
+    const deadline = arriveBy ? time.getTime() : undefined;
+    const of = chancesOf(res.itineraries, { query: routed, deadline });
+    if (!of) return res;
+    const id = randomUUID();
+    deps.chances.set(id, { ...of, fromOffsets, toOffsets });
+    return { ...res, chancesId: id };
   };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
@@ -799,7 +799,7 @@ export async function plan(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return weighed({ ...res, itineraries });
+    return withChancesId(await weighed({ ...res, itineraries }));
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
@@ -835,7 +835,7 @@ export async function plan(
       ...it,
       legs: it.legs.map((leg) => walks.get(leg) ?? leg),
     }));
-    return { ...chosen, itineraries };
+    return withChancesId({ ...chosen, itineraries });
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
@@ -931,7 +931,6 @@ const MISSED_CHANGES_MS = 2500;
  * changes (transfers.ts) come after it. A slow first search leaves less time, or none.
  */
 const MISSED_CHANGES_UNTIL_MS = 12_000;
-const CHANCES_UNTIL_MS = MISSED_CHANGES_UNTIL_MS;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {

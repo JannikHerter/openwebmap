@@ -401,6 +401,8 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
 - **Request:** `strategy: {now, until, trips, delays}` next to `fromOffsets` and `toOffsets`, with `timetableView=false`, `directModes=` empty, and no `arriveBy`.
   A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
   (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess.
+  A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
+  more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips, best}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`),
   `caught` (the chance of each change) and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`.
   `best` is the same for who does what is best at every moment.
@@ -421,7 +423,18 @@ How it works (`src/routing/strategy.cc`):
 The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
 questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.
 
-COST_TABLE
+What it costs, for a plan's five connections with the timetables of Germany with buses, the Netherlands, Luxembourg, Switzerland, Czechia and France of 24 December 2026 (random trips between
+big stops, without live delays, one core of a busy laptop, so read it as a comparison):
+
+| | Plan, median / 90 % / most | Chances, median / 90 % / most | Rides from stop to stop looked at, median / most |
+| --- | --- | --- | --- |
+| Across town (2 to 15 km) | 0.04 / 0.09 / 0.16 s | 0.09 / 0.2 / 0.6 s | 48,000 / 420,000 |
+| 30 to 300 km | 0.3 / 0.4 / 0.6 s | 0.7 / 2.0 / 3.0 s | 500,000 / 1.8 million |
+| 300 to 900 km | 0.4 / 1.3 / 1.5 s | 0.9 / 3.9 / 5.5 s | 630,000 / 5.8 million |
+
+So the chances cost two to three times a plan. Not measured: the timetables of all our countries, which have more walks between stops.
+nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
 
 ## Optional build: compact import
 
