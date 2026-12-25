@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { button, click, goBack, openApp, waitFor } from "../test/app.tsx";
+import { act, button, click, goBack, openApp, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 
@@ -109,4 +109,16 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
   await goBack();
   await waitFor(() => expect($(".start-button")).not.toBeNull());
   await waitFor(() => expect(drawn()).toEqual([1, 0, 0]));
+
+  // opened beside a small card: back to the trip and that card
+  await act(async () => {
+    map.jumpTo({ center: [13.39, 52.525], zoom: 14 });
+    map.pointer("click", [13.39, 52.525]);
+  });
+  expect($(".trip-card")).not.toBeNull();
+  await rent();
+  expect($(".trip-card")).toBeNull();
+  await click(button("Back"));
+  await waitFor(() => expect($(".start-button")).not.toBeNull());
+  expect($(".trip-card")).not.toBeNull();
 });
