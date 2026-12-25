@@ -8,11 +8,14 @@ each region's box, file size and SHA-256.
     offline-search-files.py texts <dir> <offline-wiki cache> [<jobs>]
         adds Wikipedia's texts out of the cache to every file of the list (asks nobody, and fails
         if the cache lacks some), and writes the list anew
+    offline-search-files.py merge <cache> <other cache> …
+        adds what the others have and <cache> lacks or has from an earlier request (no <cache>: a new one)
 """
 
 import hashlib
 import json
 import os
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -67,8 +70,26 @@ def add_texts(folder, cache, jobs="4"):
     save(folder, listed["index"], [(r["id"], r["bbox"]) for r in listed["regions"]])
 
 
+def merge(cache, *others):
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "offline-wiki-texts.py")
+    with closing(runpy.run_path(script)["open_cache"](cache)) as db:
+        for other in others:
+            with closing(sqlite3.connect(f"file:{other}?mode=ro", uri=True)) as source:
+                if source.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    sys.exit(f"{other} is damaged")
+            db.execute("ATTACH ? AS other", (other,))
+            for table, key, columns in (("entity", "qid", "sitelinks, fetched, sites"), ("extract", "key", "text, title, fetched")):
+                new = ", ".join(f"{c} = excluded.{c}" for c in columns.split(", "))
+                db.execute(f"INSERT INTO {table}({key}, {columns}) SELECT {key}, {columns} FROM other.{table} WHERE true "
+                           f"ON CONFLICT({key}) DO UPDATE SET {new} WHERE excluded.fetched > {table}.fetched")
+            db.commit()
+            db.execute("DETACH other")
+        n = [db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("entity", "extract")]
+    print(f"==> {cache}: {n[0]} items, {n[1]} articles")
+
+
 if __name__ == "__main__":
-    commands = {"list": (list_files, (3,)), "texts": (add_texts, (2, 3))}
+    commands = {"list": (list_files, (3,)), "texts": (add_texts, (2, 3)), "merge": (merge, range(2, 9))}
     command, arguments = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, ()))
     if not command or len(sys.argv) - 2 not in arguments:
         sys.exit(__doc__)

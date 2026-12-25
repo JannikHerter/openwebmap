@@ -96,7 +96,9 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 `,
   );
-  const files = readdirSync(at("out")).filter((f) => f.endsWith(".sqlite"));
+  const files = readdirSync(at("out"))
+    .filter((f) => f.endsWith(".sqlite"))
+    .sort();
   return run("python3", [
     ...["-I", at("fill.py"), join(SCRIPTS, "offline-wiki-texts.py"), "--fill", ...args],
     ...["--cache", at("cache.sqlite"), ...files.map((f) => at("out", f))],
@@ -163,15 +165,145 @@ it("stops asking when the time is up and goes on there", () => {
   expect(region.sha256).toBe(createHash("sha256").update(file).digest("hex"));
 });
 
-it("gives up when Wikipedia refuses again and again, not for a single refusal", () => {
+it("stops for good when Wikipedia refuses one in three requests, not for one in ten", () => {
   expect(cut({}, "luxembourg").code).toBe(0);
-  const once = fill("if n == 1: refuse(url, 429)");
-  expect(once.code, once.out).toBe(0);
+  // a place per item, so that there is a lot to ask for
+  const many = `
+import json, sqlite3, sys, zlib
+db = sqlite3.connect(sys.argv[1])
+docs = [{"cc": "gb", "x": {"wikidata": f"Q{i}"}} for i in range(1, 4001)]
+db.execute("UPDATE meta SET v = '4000' WHERE k = 'doc_block'")
+db.execute("UPDATE doc SET z = ?", [zlib.compress("\\n".join(map(json.dumps, docs)).encode())])
+db.commit()`;
+  expect(run("python3", ["-Ic", many, at("out/luxembourg.search.sqlite")]).code).toBe(0);
+  const seldom = fill("if n % 10 == 0: refuse(url, 503)");
+  expect(seldom.code, seldom.out).toBe(0);
   rmSync(at("cache.sqlite"));
-  for (const code of [429, 503, 500]) {
-    const always = fill(`refuse(url, ${code})`);
-    expect(always.code).toBe(1);
-    expect(always.out).toMatch(/no answer from|keeps refusing/);
-    expect(asked(always.out)).toEqual([]);
-  }
+  const often = fill("if n % 3 == 0: refuse(url, 503)");
+  expect(often.code).toBe(1);
+  expect(often.out).toContain("keeps refusing (HTTP 503)");
+});
+
+it("keeps its time limit when Wikipedia asks to wait longer", () => {
+  expect(cut({}, "luxembourg").code).toBe(0);
+  const r = fill(
+    `if n == 2: raise urllib.error.HTTPError(url, 429, "no", {"Retry-After": "7200"}, None)`,
+    "--minutes",
+    "50",
+  );
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("asks to wait 7200 s: stopped");
+  expect(asked(r.out)).toEqual(["asked Q1|Q2"]);
+});
+
+it("asks until all regions have their texts, also when an article was renamed meanwhile", () => {
+  expect(cut().code).toBe(0);
+  // Q1 was asked for in German and English long ago. The second region wants Danish: the
+  // answer has a new German title, whose text the first one needs
+  const old = `
+import runpy, sys
+db = runpy.run_path(sys.argv[1])["open_cache"](sys.argv[2])
+db.execute("INSERT INTO entity VALUES ('Q1', '{\\"de\\": \\"Alt\\"}', 1, 'de en fr')")
+db.execute("INSERT INTO extract VALUES ('de:Alt', 'Alter Text.', 'Alt', 1)")
+db.commit()
+other = __import__("sqlite3").connect(sys.argv[3])
+import json, zlib
+other.execute("UPDATE doc SET z = ?", [zlib.compress(json.dumps({"cc": "dk", "x": {"wikidata": "Q1"}}).encode())])
+other.commit()`;
+  const made = run("python3", [
+    "-Ic",
+    old,
+    join(SCRIPTS, "offline-wiki-texts.py"),
+    at("cache.sqlite"),
+    at("out/luxembourg.search.sqlite"),
+  ]);
+  expect(made.code, made.out).toBe(0);
+  const r = fill("");
+  expect(r.code, r.out).toBe(0);
+  const texts = addTexts();
+  expect(texts.code, texts.out).toBe(0);
+});
+
+it("asks for missing texts first and for old ones in the time left", () => {
+  expect(cut({}, "luxembourg").code).toBe(0);
+  expect(fill("").code).toBe(0);
+  const later = fill(
+    'clock[0] += 60 if "ids" in q else 3000',
+    "--minutes",
+    "60",
+    "--max-age-days",
+    "-1",
+  );
+  // the time went on an old text: all are there, so that is no reason to come again
+  expect(later.code, later.out).toBe(0);
+  expect(later.out).toContain("the other old texts next time");
+  expect(addTexts().code).toBe(0);
+});
+
+// a release with files, as folders; gh as the scripts use it
+function wiki(command: string, env: Record<string, string> = {}) {
+  writeFileSync(
+    at("bin/gh"),
+    `#!/bin/bash
+release="${root}/release"
+case "$1 $2" in
+  "api "*) [[ -z $DOWN ]] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+    [[ -d $release ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    ls "$release" | jq -Rn '{assets: [inputs | {name: ., state: "uploaded", created_at: .}]}' ;;
+  "release download") cp "$release/$5" "$7/" ;;
+  "release create") mkdir "$release"; cp "$4" "$release/" ;;
+  "release upload") [[ -z $FULL ]] || exit 1; cp "$4" "$release/" ;;
+  "release delete-asset") rm "$release/$4" ;;
+esac`,
+    { mode: 0o755 },
+  );
+  return run("bash", [join(SCRIPTS, "offline-wiki-release.sh"), command, at("work/cache.sqlite")], {
+    GH_REPO: "owner/map",
+    ...env,
+  });
+}
+const sql = (file: string, statement: string) => {
+  const r = run("python3", [
+    "-Ic",
+    `import runpy, sys
+db = runpy.run_path(sys.argv[1])["open_cache"](sys.argv[2])
+print(db.execute(sys.argv[3]).fetchall())
+db.commit()`,
+    join(SCRIPTS, "offline-wiki-texts.py"),
+    file,
+    statement,
+  ]);
+  expect(r.code, r.out).toBe(0);
+  return r.out.trim();
+};
+const put = (key: string, text: string, time: number) =>
+  `INSERT OR REPLACE INTO extract VALUES ('${key}', '${text}', 'T', ${time})`;
+
+it("never loses texts of the release: newer ones win, and an error is not an empty release", () => {
+  mkdirSync(at("work"));
+  sql(at("work/cache.sqlite"), put("de:A", "neu", 20));
+  sql(at("work/cache.sqlite"), put("de:B", "b", 10));
+  const first = wiki("put");
+  expect(first.code, first.out).toBe(0);
+  rmSync(at("work/cache.sqlite"));
+
+  // GitHub doesn't answer
+  for (const command of ["get", "put"]) expect(wiki(command, { DOWN: "1" }).code).not.toBe(0);
+  expect(existsSync(at("work/cache.sqlite"))).toBe(false);
+
+  // the artifact of an earlier attempt: an older A, a new C
+  mkdirSync(at("work/parts/wiki-texts-1"), { recursive: true });
+  sql(at("part.sqlite"), put("de:A", "alt", 5));
+  sql(at("part.sqlite"), put("de:C", "c", 30));
+  run("zstd", ["-q", at("part.sqlite"), "-o", at("work/parts/wiki-texts-1/cache.sqlite.zst")]);
+  const got = wiki("get");
+  expect(got.code, got.out).toBe(0);
+  const all = "[('de:A', 'neu'), ('de:B', 'b'), ('de:C', 'c')]";
+  const texts = "SELECT key, text FROM extract ORDER BY key";
+  expect(sql(at("work/cache.sqlite"), texts)).toBe(all);
+
+  // an upload that fails leaves the release's file
+  const before = readdirSync(at("release"));
+  expect(wiki("put", { FULL: "1" }).code).not.toBe(0);
+  expect(readdirSync(at("release"))).toEqual(before);
 });

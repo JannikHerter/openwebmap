@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       regions:
-        description: "Only these regions of offline-regions.tsv; empty: all of the release's countries"
+        description: "Only these regions of offline-regions.tsv, to try it: never published; empty: all of the release's countries"
         type: string
         default: ""
       geocoder_image:
@@ -48,6 +48,8 @@ concurrency:
 
 env:
   GENERATION: ${{ inputs.generation }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   slots:
@@ -69,8 +71,16 @@ jobs:
             /usr/share/swift /opt/hostedtoolcache/CodeQL
           df -h /
       - name: Fetch the search index
+        env:
+          PUBLISH: ${{ inputs.publish && !inputs.regions }}
         run: |
           [[ $GENERATION =~ ^data-[a-z0-9-]{1,80}$ ]] || { echo "::error::not a release of map data: $GENERATION"; exit 1; }
+          # (before hours of work: a published file never changes, a server may be downloading it)
+          if [[ $PUBLISH == true ]] && gh release list --limit 200 --json tagName,isDraft |
+            jq -e --arg tag "offline-$GENERATION" 'any(.[]; .tagName == $tag and (.isDraft | not))' >/dev/null; then
+            echo "::error::offline-$GENERATION is published already"
+            exit 1
+          fi
           mkdir -p data
           scripts/data/region-release.py wait "$GITHUB_REPOSITORY" "$GENERATION" data/state.json data/generation.json
           scripts/ci/measure.sh "fetch the index" scripts/data/region-release.py fetch data/generation.json search data/search
@@ -105,28 +115,18 @@ jobs:
         with:
           name: offline-cut
           path: data/cut
-      # (the job before this one's; the first takes the last run's from the release)
-      - if: github.job != 'texts-1'
-        uses: actions/download-artifact@v8
+      # (of the jobs before this one, and of this one's earlier attempt; none is no error)
+      - uses: actions/download-artifact@v8
         with:
-          name: wiki-texts-${{ github.job == 'texts-2' && 1 || 2 }}
-          path: data
-      - if: github.job == 'texts-1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view offline-wiki-texts --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
-            gh release download offline-wiki-texts --repo "$GITHUB_REPOSITORY" --pattern cache.sqlite.zst --dir data
-          else
-            echo "::notice::no texts of an earlier run (release offline-wiki-texts): asks for all of them, which takes days"
-          fi
+          pattern: wiki-texts-*
+          path: data/parts
+      - run: scripts/data/offline-wiki-release.sh get data/cache.sqlite
       - id: ask
         env:
           # (a fork needs a name of its own: without one it asks ten times a minute)
           AGENT: ${{ github.repository == 'JannikHerter/openwebmap' && 'OpenWebMap offline-region-builder (https://openwebmap.org)' || vars.WIKI_USER_AGENT }}
         run: |
           [[ -z $AGENT ]] || export WIKI_USER_AGENT="$AGENT"
-          [[ ! -e data/cache.sqlite.zst ]] || zstd -dq --rm data/cache.sqlite.zst
           code=0
           scripts/data/offline-wiki-texts.py --fill --minutes 320 --cache data/cache.sqlite data/cut/*.search.sqlite \
             2> >(stdbuf -oL tr '\r' '\n' | awk '!/^ +[a-z.]+ [0-9]+\// || ++n % 100 == 0 { print; fflush() }') || code=$?
@@ -138,7 +138,7 @@ jobs:
           [[ $code == 0 || $code == 75 ]] || echo "refused=1" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: wiki-texts-${{ github.job == 'texts-1' && 1 || github.job == 'texts-2' && 2 || 3 }}
+          name: wiki-${{ github.job }} # (wiki-texts-1)
           path: data/cache.sqlite.zst
           compression-level: 0
           if-no-files-found: error
@@ -184,10 +184,10 @@ jobs:
           path: data/cut
       - uses: actions/download-artifact@v8
         with:
-          name: wiki-texts-${{ needs.texts-3.result == 'success' && 3 || needs.texts-2.result == 'success' && 2 || 1 }}
-          path: data
+          pattern: wiki-texts-*
+          path: data/parts
       - run: |
-          zstd -dq --rm data/cache.sqlite.zst
+          scripts/data/offline-wiki-release.sh get data/cache.sqlite
           scripts/ci/measure.sh "add the texts" scripts/data/offline-search-files.py texts data/cut data/cache.sqlite
       - uses: actions/upload-artifact@v7
         with:
@@ -207,40 +207,46 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
+      PUBLISH: ${{ inputs.publish && !inputs.regions && needs.finish.result == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wiki-texts-*
+          path: data/parts
+      # (merged with what the release has: a run started again can't bring older texts back)
       - name: Keep the texts for the next run
         run: |
-          for n in 3 2 1; do
-            if gh run download "$GITHUB_RUN_ID" --name "wiki-texts-$n" --dir texts 2>/dev/null; then break; fi
-          done
-          [[ -s texts/cache.sqlite.zst ]] || { echo "no texts of this run"; exit 0; }
-          gh release view offline-wiki-texts --json tagName >/dev/null 2>&1 ||
-            gh release create offline-wiki-texts --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "Wikipedia texts for the offline regions" --notes-file scripts/data/offline-wiki-release-notes.md
-          gh release upload offline-wiki-texts texts/cache.sqlite.zst --clobber
+          scripts/data/offline-wiki-release.sh get data/cache.sqlite
+          scripts/data/offline-wiki-release.sh put data/cache.sqlite
+      - if: needs.finish.result == 'skipped' && !failure()
+        run: echo "::warning::Wikipedia wasn't asked for all texts yet, so no files. The next run goes on from here"
+      - if: env.PUBLISH == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-search
+          path: files
       - name: Publish the files
-        if: ${{ inputs.publish && needs.finish.result == 'success' }}
+        if: env.PUBLISH == 'true'
         run: |
           release="offline-$GENERATION"
-          gh run download "$GITHUB_RUN_ID" --name offline-search --dir files
           jq -r '.regions[] | "\(.sha256)  \(.id).search.sqlite"' files/offline-search.json >files.sha256
           (cd files && sha256sum -c --quiet ../files.sha256)
-          state="$(gh release view "$release" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
-          # (never another file under a name that a server may be downloading)
+          state="$(gh release list --limit 200 --json tagName,isDraft |
+            jq -r --arg tag "$release" '[.[] | select(.tagName == $tag) | .isDraft] | first')"
           [[ $state != false ]] || { echo "::error::$release is published already"; exit 1; }
-          [[ $state == true ]] || gh release create "$release" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+          # (a draft of an attempt that failed can have files that this one doesn't list)
+          [[ $state != true ]] || gh release delete "$release" --yes
+          gh release create "$release" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Offline search files $GENERATION" --notes-file scripts/data/offline-search-release-notes.md
-          gh release upload "$release" files/*.search.sqlite --clobber
-          # (last: with it the release is complete)
-          gh release upload "$release" files/offline-search.json --clobber
+          mapfile -t files < <(jq -r '.regions[] | "files/\(.id).search.sqlite"' files/offline-search.json)
+          gh release upload "$release" "${files[@]}" files/offline-search.json
           gh release edit "$release" --draft=false --prerelease --latest=false
-      # as many as there may be generations to go back to; only this workflow's own releases
+      # one more than region-data.yml keeps generations: only this workflow's own releases
       - name: Delete old files
-        if: ${{ inputs.publish && needs.finish.result == 'success' }}
+        if: env.PUBLISH == 'true'
         run: |
           gh release list --limit 200 --json tagName,isDraft,publishedAt |
             jq -r '[.[] | select((.tagName | startswith("offline-data-")) and (.isDraft | not))]
