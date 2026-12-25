@@ -1,4 +1,4 @@
-# 1: earlier and later pages, against main's image (run 51679232202)
+# 1: one search per line, against the image with the pages (run 51683638485)
 name: Trial - search from both ends
 on:
   push:
@@ -12,7 +12,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 4, minutes: 60 }
+    with: { jobs: 5, minutes: 60 }
   build:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: { contents: write, actions: read } # (write: drafts are only visible with it)
-    strategy: { fail-fast: false, matrix: { include: [{ part: pages, slot: 0 }, { part: hard, slot: 1 }, { part: live, slot: 2 }, { part: reask, slot: 3 }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: all, slot: 0 }, { part: usual, slot: 1 }, { part: hard, slot: 2 }, { part: live, slot: 3 }, { part: pages, slot: 4 }] } }
     env: { PART: "${{ matrix.part }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,19 +56,19 @@ jobs:
         run: |
           W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
-          gh run download 51679232202 -R "$GITHUB_REPOSITORY" -n image-main -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
+          gh run download 51683638485 -R "$GITHUB_REPOSITORY" -n image-new -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-new -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
           for i in prod new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done | tee "$W/logs/binaries.txt"
-          gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p with-fr.tar.zst -p today-fr.tar.zst -p rt-fr.tar -D "$W/dl"
-          for x in with-fr today-fr; do mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; done; tar -C "$W" -xf "$W/dl/rt-fr.tar"; rm -r "$W/dl"; find "$W" -maxdepth 3 | head -40; df -h / | tail -1; lscpu | grep Model
+          if [[ $PART == all ]]; then sets="set-all2 set-now"; else sets="with-fr today-fr"; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p rt-fr.tar -D "$W/dl"; tar -C "$W" -xf "$W/dl/rt-fr.tar"; fi
+          for x in $sets; do mkdir "$W/$x"; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p "$x.tar.zst*" -D "$W/dl/$x"; cat "$W/dl/$x"/* | tar -C "$W/$x" --zstd -x; rm -r "$W/dl/$x"; done; echo "SETS='$sets'" | sed "s/'//g" >>"$GITHUB_ENV"; rm -r "$W/dl"; find "$W" -maxdepth 3 | head -40; df -h / | tail -1; lscpu | grep Model
       - name: Ask
         run: |
           sudo apt-get install -y -q python3-yaml >/dev/null 2>&1 || true
-          for x in with-fr today-fr; do t=$(dirname "$(find "$W/$x" -name tt.bin | head -1)"); [[ $t == "$W/$x" ]] || { mv "$t" "$W/$x.d"; rm -rf "${W:?}/$x"; mv "$W/$x.d" "$W/$x"; }; done
-          python3 - "$W" "$PART" <<'P'
+          for x in $SETS; do t=$(dirname "$(find "$W/$x" -name tt.bin | head -1)"); [[ $t == "$W/$x" ]] || { mv "$t" "$W/$x.d"; rm -rf "${W:?}/$x"; mv "$W/$x.d" "$W/$x"; }; done
+          python3 - "$W" "$PART" $SETS <<'P'
           import os, sys, yaml
-          w, part = sys.argv[1:]; n = 0
-          for t in ("with-fr", "today-fr"):
+          w, part, *sets = sys.argv[1:]; n = 0
+          for t in sets:
               c = yaml.safe_load(open(f"{w}/{t}/config.yml")); c.pop("gbfs", None); c.setdefault("limits", {});
               for name, d in c["timetable"]["datasets"].items():
                   d.pop("rt", None); rt = [f"{name}-{i}" for i in range(1, 9) if os.path.exists(f"{w}/rt/{name}-{i}")]
@@ -76,22 +76,24 @@ jobs:
               yaml.safe_dump(c, open(f"{w}/{t}/config.yml", "w"), sort_keys=False)
           print(n, "live feeds")
           P
-          grep -n "timeout_seconds" "$W/with-fr/config.yml" || true
           [[ $PART != live && $PART != reask ]] || (cd "$W/rt" && exec nohup python3 -m http.server 18300 >"$W/logs/http.log" 2>&1) &
           echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
           args=()
           serve() { docker run -d --name "$1" --cpus 3 --memory "$5" --memory-swap "$5" -v "$W/$3:/data" -p "127.0.0.1:$4:8080" "$2" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$4/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$1"
             args+=("$1=$4=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
-          serve fr-prod localhost/motis:prod with-fr 18203 4g; serve fr-new localhost/motis:new with-fr 18204 4g
+          if [[ $PART == all ]]; then serve all-prod localhost/motis:prod set-all2 18203 3g; serve all-new localhost/motis:new set-all2 18204 3g; serve now-prod localhost/motis:prod set-now 18201 3g
+          else serve fr-prod localhost/motis:prod with-fr 18203 4g; serve fr-new localhost/motis:new with-fr 18204 4g; fi
           case $PART in
+            all) cat trial/q60.txt trial/q-in-fr.txt trial/q-sets.txt trial/q-g23.txt >trial/q.txt; q=q.txt ;;
+            usual) serve today-prod localhost/motis:prod today-fr 18201 3g; serve today-new localhost/motis:new today-fr 18202 3g; cat trial/q60.txt trial/q40slow.txt >trial/q.txt; q=q.txt ;;
             pages) export PAGES=1; serve today-prod localhost/motis:prod today-fr 18201 3g; serve today-new localhost/motis:new today-fr 18202 3g; q=q40slow.txt ;;
             hard) q=q-hard.txt; export WARM=0 LOAD=0 ;;
-            live|reask) q=q40slow.txt; export PAGES=1 BASE=1798099200; [[ $PART != reask ]] || export REASK=mid-23/2,mid-23/1,long-05/1
+            live|reask) q=q40slow.txt; export BASE=1798099200; [[ $PART != reask ]] || export REASK=mid-23/2,mid-23/1,long-05/1
               timeout 600 bash -c "until (( \$(grep -c GET '$W/logs/http.log') > 5 * $(ls "$W/rt" | wc -l) )); do sleep 2; done"; sleep 30
               for x in fr-prod fr-new; do docker logs $x 2>&1 | grep -iE "rt update|gtfs-rt|updated" | tail -3; done ;;
           esac
-          python3 -I trial/europe.py "$W/logs" "trial/$q" 40 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          python3 -I trial/europe.py "$W/logs" "trial/$q" 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
           for x in $(docker ps --format '{{.Names}}'); do echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope/memory.stat)"; done | tee -a "$W/logs/$PART.txt"
       - if: always()
         run: tar -C "$W" --zstd -cf "$W/logs.tar.zst" logs
