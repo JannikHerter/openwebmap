@@ -560,7 +560,7 @@ Gutschein 50,00 €`,
   it("never takes a lunch menu's price for the evening's, nor the other way round", () => {
     const noon = [
       ...["Mittagstisch", "Mittagskarte Mo - Fr 11:30 - 14:30 Uhr", "Lunch 12:00 - 14:00"],
-      ...["Lunchmenü", "Lunchangebote"],
+      ...["Lunchmenü", "Lunchangebote", "Quick Lunch", "Formule déjeuner"],
       ...["Unser Mittagstisch\nMo - Fr 11:30 - 14:00 Uhr", "Mittags 11:30 - 14:00 Uhr"],
       ...["Mo - Fr 11:30 - 14:00 Uhr", "Di - Fr 11.30 - 14.30", "Service midi 12h - 14h"],
       ...["Mittags", "Mittags:", "Am Mittag", "Le midi", "’s Middags", "Lunchtime", "At lunch"],
@@ -569,7 +569,8 @@ Gutschein 50,00 €`,
       ...["Abends", "Abends 17:30 - 22:00 Uhr.", "Abends Di - Sa 17:30 - 22:00 Uhr", "Dinner"],
       ...["Abends à la carte", "Di - Sa abends 17:30 - 22:00 Uhr", "In the evening", "Le soir"],
       ...["Abendkarte", "Unsere Abendkarte ab 17:30 Uhr", "Abendessen", "Dinner 17:30 - 22:00"],
-      ...["Dinnermenü", "Soir : 19h00 - 22h00"],
+      ...["Dinnermenü", "Soir : 19h00 - 22h00", "Abendspeisekarte", "Dinergerechten"],
+      ...["Speisen am Abend", "Unsere wechselnden Abendgerichte", "Suggestions du soir"],
     ];
     const print = [
       (name: string, price: string) => `${name} ${price} €`,

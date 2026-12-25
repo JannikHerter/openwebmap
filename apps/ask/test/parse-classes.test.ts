@@ -388,6 +388,7 @@ it("hands back what no query can say, in every order", () => {
     ...["Restaurant am Muttertag", "Restaurant am Valentinstag", "Café am Neujahrstag"],
     // the parking is to be free, not the hotel
     ...["Hotel mit kostenlosem Parkplatz", "Hôtel avec parking gratuit", "Bank am See"],
+    ...["musée avec toilettes gratuites", "bar avec concert gratuit"],
   ];
   for (const question of all) {
     const { query, left } = parseRules(question, undefined, lexicon);
@@ -436,6 +437,31 @@ it("knows the park one walks in from the one one drives to", () => {
     traits: [{ id: "wifi" }, { id: "parking" }],
     nearby: [],
   });
+});
+
+it("wants a house's own car park and toilets, with an article too", () => {
+  for (const [said, id] of [
+    ...["Hotel mit einem Parkplatz", "hotel with a car park", "hôtel avec un parking"].map(
+      (said) => [said, "parking"],
+    ),
+    ...["Restaurant mit einer Toilette", "restaurant met een toilet", "café avec un WC"].map(
+      (said) => [said, "toilets"],
+    ),
+  ] as Array<[string, string]>)
+    expect(sure(said), said).toMatchObject({ traits: [{ id }], nearby: [] });
+  expect(sure("hotel with a car park if possible")?.traits).toEqual([
+    { id: "parking", optional: true },
+  ]);
+  // a playground has none
+  for (const said of [
+    ...["Spielplatz mit einer Toilette", "restaurant with a car park close by"],
+    ...["Restaurant mit einem Parkplatz in der Nähe", "restaurant with a car park next to it"],
+  ])
+    expect(sure(said), said).toMatchObject({ traits: [], nearby: [{ withinM: 300 }] });
+  expect(sure("Museum mit Parkplatz Eintritt frei")?.traits).toEqual([
+    { id: "parking" },
+    { id: "free" },
+  ]);
 });
 
 it("doesn't take the restaurant next door for the hotel's own", () => {

@@ -710,8 +710,13 @@ const EATEN = new Set<TraitId>([
   ...(["kidsMenu", "cake"] as const),
 ]);
 
-/** What a place may take money for beside itself: "Hôtel avec petit déjeuner gratuit". */
-const COSTS = new Set<TraitId>([...EATEN, "parking"]);
+/** What a house has of its own when it comes "with a car park", and not somewhere close by. */
+const ITS_OWN: Partial<Record<string, TraitId>> = {
+  "amenity=parking": "parking",
+  "amenity=toilets": "toilets",
+};
+/** "Eintritt frei", "entrée gratuite": the place itself, whatever stands in front. */
+const ADMISSION = /eintritt|entr[ée]e|entry|admission/;
 
 /** Things without a door: nobody asks for a playground's wifi. */
 const OUTSIDE =
@@ -1398,6 +1403,29 @@ function readStop(
         i = kindNext;
         continue;
       }
+      // "Hotel mit einem Parkplatz", "restaurant met een toilet": the house's own. (A playground
+      // has none, and "in der Nähe" says that another one will do.)
+      const own = ITS_OWN[kind.find.join()];
+      const [then, last] = parts.slice(kindNext + 1);
+      const nextToIt =
+        has(then, "beside") && (!last || /^(it|them)$/.test(last.words[0]?.text ?? ""));
+      if (
+        own &&
+        WITH.test(word) &&
+        !wares.every((f) => OUTSIDE.test(f)) &&
+        !has(then, "nearMe") &&
+        !nextToIt
+      ) {
+        if (!stop.traits.some((t) => t.id === own)) {
+          const wish: AskTrait = { id: own, ...(optional ? { optional } : {}) };
+          stop.traits.push(wish);
+          ease = () => {
+            wish.optional = true;
+          };
+        }
+        i = kindNext;
+        continue;
+      }
       const pool = poolOf(parts[kindNext]?.words.map((w) => w.text).join(" ") ?? "");
       const nearby: AskNearby = {
         ...{ find: kind.find, traits: pool ? [{ id: pool }] : [], withinM: 300 },
@@ -1604,8 +1632,10 @@ function readStop(
         continue;
       }
       // "Hôtel avec parking gratuit": the same with the word behind it
-      const its = !p.words[0]?.comma && parts[i - 1] && has(parts[i - 1] as Piece, "trait")?.id;
-      if (trait.id === "free" && its && stop.find.length && COSTS.has(its)) {
+      const front = p.words[0]?.comma || ADMISSION.test(word) ? undefined : parts[i - 1];
+      const its = has(front, "trait")?.id ?? ITS_OWN[has(front, "kind")?.find.join() ?? ""];
+      const here = front && has(front, "kind")?.find.some((f) => stop.find.includes(f));
+      if (trait.id === "free" && its && !here && stop.find.length && !ADJECTIVES.has(its)) {
         left.push(rawOf([p]));
         continue;
       }

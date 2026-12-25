@@ -792,9 +792,11 @@ describe("answers come from stored facts only", () => {
       ["Traditionsgasthaus Lamm", "lamm"],
       ["Burgerrestaurant. Kein Döner", "döner"],
       ["Imbiss neben der Pizza Bude", "pizza"],
+      ["Closed. Was a burger place", "burger"],
     ] as Array<[string, string]>)
       expect(proves({ description }, wanted), description).toBe(false);
     expect(proves({ description: "Burgerrestaurant. Kein Döner" }, "burger")).toBe(true);
+    expect(proves({ description: "Döner, Pizza - kein Alkohol" }, "döner")).toBe(true);
     expect(proves({ cuisine: "kebab" }, "döner")).toBe(true);
     expect(proves({ cuisine: "soup;crepe" }, "crepe")).toBe(true);
   });

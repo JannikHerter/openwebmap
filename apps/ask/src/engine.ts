@@ -335,10 +335,13 @@ const ON_THE_SIGN =
   /^(forellen?|lachs|salmon|oysters?|austern?|hirsch|lamm|enten?|g[äa]nse?|gans|krebse?|hechte?|ochsen?|hasen?|reh|karpfen|hahn|huhn|fasan|aal|schwan|trout|duck|lamb|deer|goose|swan|truite|canard|agneau|cerf|eend|hert|forel)$/iu;
 /** "Hamburger Stube", but not "Best Hamburger Ulm" or "Hamburger Union". */
 const FROM_HAMBURG =
-  /(?<!\p{L})(?<!([Bb]e(st|ste|sten|ster)|[Tt]he|[Yy]our|[Oo]ur) )H(amburger|AMBURGER)(?=[ -]\p{Lu})(?![ -]([Hh]aus|HAUS|[Hh]ouse|HOUSE|Union|UNION|Bar|BAR|Grill|GRILL|Company|Restaurant|Manufaktur|Laden|Imbiss|Station|Factory|Bude|Menü|Variationen|Spezialitäten)(?!\p{L}))/gu;
-/** "Neben der Pizzeria Roma", "Kein Fisch": a description may speak of what isn't there. */
+  /(?<!\p{L})(?<!([Bb]e(st|ste|sten|ster)|[Tt]he|[Yy]our|[Oo]ur) )H(amburger|AMBURGER)(?=[ -]\p{Lu})(?![ -]([Hh]aus|HAUS|[Hh]ouse|HOUSE|Union|UNION|Bar|BAR|Grill|GRILL|Company|Restaurant|Manufaktur|Laden|Imbiss|Station|Factory|Bude|Menü|Variationen|Spezialitäten|Pizza|Pommes|Döner|Kebab|Kebap|Currywurst|Schnitzel|Pasta|Sushi|Steaks?)(?!\p{L}))/gu;
+/** "Ehemals Pizza Roma", "Was a burger place" */
+const NO_MORE =
+  /(?<!\p{L})(ehemal(s|ig\p{L}*)|fr[üu]here?[rsn]?|vormals|was|war|former(ly)?|voormalig\p{L}*|vroeger|ancien(ne)?(ment)?)(?!\p{L}).*$/iu;
+/** "Neben der Pizzeria Roma", "keine Kartenzahlung": a description may speak of what isn't there. */
 const ELSEWHERE =
-  /(?<!\p{L})(neben|gegen[üu]ber|nahe|bei der|hinter|oberhalb|unterhalb|ehemalig\p{L}*|fr[üu]here?[rsn]?|vormals|next to|opposite|near|behind|above|former(ly)?|naast|tegenover|voormalig\p{L}*|vroeger|à c[ôo]t[ée]|en face|pr[èe]s|ancien(ne)?)(?!\p{L}).*$/iu;
+  /(?<!\p{L})(neben|gegen[üu]ber|nahe|bei der|hinter|oberhalb|unterhalb|(links|rechts) (von|neben|vom)|alternative (zu|to|à|voor)|next to|opposite|near|behind|above|(left|right) of|naast|tegenover|à c[ôo]t[ée]|en face|pr[èe]s|kein(e[nmrs]?)?|ohne|no|without|geen|zonder|pas de|sans)(?!\p{L}).*$/iu;
 function promises(key: string, tag: string, dish: string): boolean {
   // ("Peking Ente" is no inn)
   if (ON_THE_SIGN.test(dish.trim()) && !/peking|beijing/iu.test(tag)) return false;
@@ -347,10 +350,10 @@ function promises(key: string, tag: string, dish: string): boolean {
     key === "description"
       ? tag
           .split(/(?<=[.!?;])\s+/)
+          .map((s) => s.replace(ELSEWHERE, "").replace(NO_MORE, ""))
           .filter((s) => !NEGATED.test(s))
-          .map((s) => s.replace(ELSEWHERE, ""))
           .join(" | ")
-      : tag;
+      : tag.replace(NO_MORE, "");
   // ("Hamburger Hof", and a pizzeria has pizza)
   const text = said
     .replace(FROM_HAMBURG, " ")
