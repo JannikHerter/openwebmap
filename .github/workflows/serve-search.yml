@@ -64,6 +64,7 @@ jobs:
           image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
           [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
           echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          echo "MOTIS $(docker image inspect -f '{{.Id}} {{.Created}}' "$image")" | tee -a out/host.txt
           get 51558580708/twelve "$in/twelve"; get 51575832412/lasts "$in/europe"
           cp "$(find "$in/twelve" -name "${TWELVE// /-}.json" | head -1)" "$(find "$in/europe" -name "${EUROPE// /-}.json" | head -1)" requests/
           python3 -I .github/trial/mix.py "requests/${TWELVE// /-}.json" "requests/${EUROPE// /-}.json" requests/mix.json "$DAY"
