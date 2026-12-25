@@ -1802,7 +1802,6 @@ the connection between the ways to and from the stop. [Live times](#an-open-conn
 late train moves the next section only when the stay doesn't take the delay in. A price is said when all
 sections have the same kind: free, the Deutschlandticket, or the Dutch estimates added up. The Transit
 tab has no time for a trip with stops until it is opened, so that a drive with four stops doesn't cost five plans.
-The Android app hides the stops in this tab and plans from the start to the destination.
 
 ### Why not MOTIS' `via`
 
