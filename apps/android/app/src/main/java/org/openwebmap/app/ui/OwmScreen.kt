@@ -360,6 +360,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating || picking)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
+        val windowWidth = maxWidth
         val windowWidthPx = constraints.maxWidth
         val windowHeightPx = constraints.maxHeight
         var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -626,6 +627,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         layout is PaneLayout.Side -> windowHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - 32.dp
                         else -> null
                     },
+                    narrow = windowWidth < 480.dp,
                     // the layers: a menu at the button beside a side panel, a sheet kept in the
                     // lower half in tabletop, a sheet from below on the phone
                     layersMaxHeight = when (layout) {

@@ -355,6 +355,8 @@ fun MapButtons(
     layersMaxHeight: Dp? = Dp.Infinity,
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
+    /** Too narrow for a legend beside the buttons. */
+    narrow: Boolean = false,
 ) {
     var layersOpen by remember(exploring) { mutableStateOf(false) }
     // (not while the layers' sheet covers it: it stays open when the satellite map is switched on)
@@ -380,9 +382,9 @@ fun MapButtons(
     }
     val details: @Composable ColumnScope.() -> Unit = {
         if (compact) imagery()
-        // (above the radar's bar, as the web app's)
-        legends()
+        // (first: it is for use, and the legends below may need scrolling)
         if (prefs.radar) radarBar()
+        legends()
         if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
@@ -477,7 +479,7 @@ fun MapButtons(
         )
     }
     // Reserve the buttons first. A stack of layer legends scrolls independently of them.
-    if (compact && !showZoom) {
+    if (compact && !showZoom && !narrow) {
         Row(modifier, horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), spacing, Alignment.End, details)
             controls()

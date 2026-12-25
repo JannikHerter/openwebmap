@@ -264,4 +264,5 @@ lists the cards: a new layer adds one `LegendCard` there. The keys of the style'
 from the web app: `export-native-style` writes `LEGEND_LAYERS` to `assets/style/legend.json`
 next to the styles, and a new text needs a line in `legendLabel`. What differs: `DrawnState`
 learns from MapLibre's tile events whether tiles failed (`MapController.onTileAction`), and
-there is no "Try again" for tiles, because MapLibre Native asks for them again itself.
+there is no "Try again" for tiles, because MapLibre Native asks for them again itself. It doesn't
+say when it can't read an archive's index: that shows as no tile asked for within ten seconds.

@@ -41,7 +41,7 @@ class DrawnState(val layer: DrawnLayer) {
 
     private val failedTiles = HashSet<String>()
 
-    /** The archive's index couldn't be read: no tile was ever asked for. */
+    /** The archive's index couldn't be read, it seems: [onNoAnswer]. */
     private var noIndex = false
     private var asked = false
 
@@ -50,6 +50,9 @@ class DrawnState(val layer: DrawnLayer) {
 
     private val failed get() = noIndex || failedTiles.isNotEmpty()
 
+    /** For the first tile to be asked for, which takes the archive's index. */
+    val waiting get() = !asked && state == LayerState.Loading
+
     fun onMove() {
         stale = true
     }
@@ -57,7 +60,7 @@ class DrawnState(val layer: DrawnLayer) {
     fun onTileAsked() {
         asked = true
         noIndex = false
-        if (state == LayerState.Empty || state == LayerState.NotHere) state = LayerState.Loading
+        if (state == LayerState.Empty || state == LayerState.NotHere || state == LayerState.Failed && !failed) state = LayerState.Loading
     }
 
     fun onTileLoaded(tile: String) {
@@ -75,11 +78,14 @@ class DrawnState(val layer: DrawnLayer) {
         if (state != LayerState.Zoom) state = LayerState.Failed
     }
 
-    /** The map couldn't load something of the style: ours, if nothing of it ever came. */
-    fun onMapFailed() {
-        if (asked) return
+    /**
+     * [waiting] for [NO_ANSWER_MS]. MapLibre Native tells nobody that it couldn't read an archive's
+     * index (it logs it and tries again): that no tile is asked for is all there is to see.
+     */
+    fun onNoAnswer() {
+        if (!waiting) return
         noIndex = true
-        if (state != LayerState.Zoom) state = LayerState.Failed
+        state = LayerState.Failed
     }
 
     /**
@@ -103,6 +109,9 @@ class DrawnState(val layer: DrawnLayer) {
         }
     }
 }
+
+/** Longer than a slow connection takes for an archive's index. */
+const val NO_ANSWER_MS = 10_000L
 
 /** DWD measures every five minutes: a newest frame older than this says so. */
 private const val RADAR_OLD_MS = 30 * 60_000L

@@ -106,7 +106,7 @@ internal fun LayerLegends(cards: List<LegendCard>, folded: Set<String>, onFold: 
 internal fun LegendSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Surface(
     modifier.widthIn(max = 340.dp),
     shape = MaterialTheme.shapes.medium,
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+    color = MaterialTheme.colorScheme.surface,
     contentColor = MaterialTheme.colorScheme.onSurface,
     shadowElevation = 2.dp,
     content = content,

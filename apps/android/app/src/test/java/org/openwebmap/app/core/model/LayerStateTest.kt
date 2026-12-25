@@ -70,12 +70,18 @@ class LayerStateTest {
     @Test
     fun `an archive whose index fails is not an empty place`() {
         val layer = DrawnState(hiking)
-        layer.onMapFailed()
-        assertEquals(LayerState.Failed, layer.rest())
+        // zoomed out nothing is asked for, and nothing has failed
+        layer.look(3.0, rested = false, { false }, { true })
+        layer.onNoAnswer()
+        assertEquals(LayerState.Zoom, layer.state)
+        layer.look(14.0, rested = false, { false }, { true })
+        layer.onNoAnswer()
+        assertEquals(LayerState.Failed, layer.state)
+        // MapLibre asked again, and it was there
         layer.onTileAsked()
-        assertEquals(LayerState.Empty, layer.rest())
-        // something else of the style, later
-        layer.onMapFailed()
+        assertEquals(LayerState.Loading, layer.state)
+        layer.onNoAnswer()
+        assertEquals(LayerState.Loading, layer.state)
         assertEquals(LayerState.Empty, layer.rest())
     }
 

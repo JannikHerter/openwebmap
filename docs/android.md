@@ -379,7 +379,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
   Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
-  legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again
+  legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
 - **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
   `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the

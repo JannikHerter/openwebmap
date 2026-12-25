@@ -142,6 +142,7 @@ import org.openwebmap.app.core.model.DrawnState
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.LegendLayer
+import org.openwebmap.app.core.model.NO_ANSWER_MS
 import org.openwebmap.app.core.model.STREET_COLOR
 import org.openwebmap.app.core.model.parseLegends
 import org.openwebmap.app.core.model.Place
@@ -470,6 +471,8 @@ class MapController(
     private val drawnStates = LinkedHashMap<String, DrawnState>()
     @Volatile private var watchedSources: Set<String> = emptySet()
     private var lookPending = false
+    /** Those whose first tile is waited for. */
+    private val timed = HashSet<DrawnState>()
     private val _layerStates = MutableStateFlow<Map<String, LayerState?>>(emptyMap())
     /** The layers of tiles that are on, each with its state (null: drawn in view). */
     val layerStates: StateFlow<Map<String, LayerState?>> = _layerStates.asStateFlow()
@@ -501,6 +504,13 @@ class MapController(
 
     private fun publishLayerStates() {
         _layerStates.value = drawnStates.mapValues { it.value.state }
+        for (layer in drawnStates.values) if (layer.waiting && timed.add(layer)) {
+            mainHandler.postDelayed({
+                timed -= layer
+                layer.onNoAnswer()
+                if (layer in drawnStates.values) publishLayerStates()
+            }, NO_ANSWER_MS)
+        }
     }
 
     /** The middle first: a town at zoom 12 has thousands of transit lines, each made an object. */
@@ -516,12 +526,6 @@ class MapController(
     /** The camera sets off. */
     fun onMoveStarted() {
         for (layer in drawnStates.values) layer.onMove()
-    }
-
-    /** The MapView's "did fail loading map": also an archive whose index can't be read. */
-    fun onMapFailed() {
-        for (layer in drawnStates.values) layer.onMapFailed()
-        publishLayerStates()
     }
 
     /** The MapView's tile actions, on MapLibre's own threads. */
