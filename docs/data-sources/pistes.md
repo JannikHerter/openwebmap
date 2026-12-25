@@ -58,7 +58,38 @@ its popup says to ask the operator.
 
 ## Measured
 
-NUMBERS
+All 49 countries, OSM of 24 December 2026 (Türkiye: the newest of 25 December), `pistes.ts` prints the table:
+
+| Country | Downhill km | with difficulty | Cross-country km | Off-piste and tours km | Lifts | for walkers |
+|---|---:|---:|---:|---:|---:|---:|
+| **All** | 27,741 | 97 % | 82,730 | 9,135 | 19,614 | 7,083 |
+| France | 6,373 | 99 % | 4,428 | 1,144 | 3,304 | 1,207 |
+| Austria | 5,656 | 98 % | 3,533 | 3,110 | 2,756 | 1,229 |
+| Switzerland | 4,019 | 100 % | 2,726 | 1,510 | 2,488 | 1,352 |
+| Italy | 3,946 | 97 % | 1,563 | 734 | 2,255 | 1,350 |
+| Norway | 1,202 | 88 % | 36,511 | 905 | 739 | 106 |
+| Sweden | 1,193 | 95 % | 6,931 | 192 | 936 | 99 |
+| Germany | 1,029 | 98 % | 9,268 | 554 | 1,674 | 339 |
+| Spain | 888 | 100 % | 125 | 520 | 514 | 278 |
+| Czechia | 558 | 98 % | 4,933 | 120 | 1,026 | 138 |
+| Finland | 375 | 87 % | 8,854 | 19 | 397 | 33 |
+| Slovakia | 371 | 96 % | 1,613 | 142 | 640 | 62 |
+| Poland | 370 | 94 % | 841 | 78 | 796 | 147 |
+| Türkiye | 226 | 89 % | 3 | 4 | 178 | 128 |
+
+Also 1,986 km of sledge runs, 4,817 km of winter walks and 181 km of links between pistes. Clearly
+worse than the rest is Bulgaria (192 km, 78 % with a difficulty). These are the kilometres that OSM
+has: how many of the real ones that is, nobody can say without the operators' lists.
+
+- **Archive**: 54.4 MB, 121,758 tiles of zoom 9 to 14. The fullest one (zoom 9) has 45 kB, the
+  average 0.4 kB.
+- **Build**: 43 s on four cores, on top of the filtering that all map layers share. Most memory:
+  osmium's filter with 2.4 GB (page cache included), then `pistes.ts` with 0.7 GB. The filtered
+  extract of all layers grows by 45 MB.
+- **Offline regions**: Austria 11.2 MB, Østlandet 10.3 MB, Switzerland with Liechtenstein 9.0 MB,
+  Bavaria 7.2 MB (next to 978 MB of its map and 1,864 MB of its routing). Half of the 123 regions
+  grow by less than 0.1 MB, and 5 have none. On the server they are recipes of the main archive
+  (ADR 0018), not copies.
 
 ## Getting them onto a server
 

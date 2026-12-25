@@ -205,7 +205,7 @@ build_pistes() {
     rm -f "$DATA/tiles/pistes.pmtiles"
     return
   fi
-  # (nothing dropped: a gap in a piste would be wrong, and the fullest tile has 30 kB)
+  # (nothing dropped: a gap in a piste would be wrong, and the fullest tile has 45 kB)
   tiles -o pistes.mbtiles -Z9 -z14 --simplification=4 --force -L pistes:pistes.geojsonl \
     -L areas:areas.geojsonl -L lifts:lifts.geojsonl
   publish pistes
