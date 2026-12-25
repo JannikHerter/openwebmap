@@ -27,14 +27,14 @@ overture() { # a country's addresses as Overture hands them on (https://docs.ove
       FROM read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')
       WHERE country = '$1' AND street <> '' AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
 }
-hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone, the postcode, the municipality
+hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone, the postcode, the municipality, the village
   local f="read_csv('$1', delim=';', header=false, all_varchar=true, quote='', ignore_errors=true, null_padding=true)"
   sql "WITH a AS (SELECT *, replace(column18, ',', '.')::DOUBLE e, replace(column19, ',', '.')::DOUBLE n FROM $f
       WHERE column02 IN ('A', 'B') AND column14 <> 'Pseudostraße' AND regexp_matches(trim(column15), '^[0-9]{1,5}\$')),
     p AS (SELECT *, $(wgs "CASE WHEN e > 1e7 THEN e % 1e6 ELSE e END, n" "EPSG:$2") g FROM a)
     SELECT ST_X(g), ST_Y(g), ltrim(trim(column15), '0') || lower(trim(coalesce(column16, ''))),
       $(names column14 "regexp_replace(column14, '\s*\([^)]*\)\$', '')"),
-      $(names "regexp_replace(column12, '\s*\([^)]*\)\$', '')"),
+      $(names "${5:-regexp_replace(column12, '\s*\([^)]*\)\$', '')}"),
       $(names "${4:-column10}" "regexp_replace(${4:-column10}, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"),
       $3 FROM p"
 }
@@ -68,6 +68,10 @@ case $region in
     get https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip rp.zip
     unzip -qo "$raw/rp.zip" -d "$raw"
     hauskoordinaten "$raw/HAUSKOORDINATEN_RP_hk.csv" 25832 "''" ;;
+  de-st) # says the village only behind a street that its municipality has twice: "Bergstraße (Rübeland)"
+    get https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip st.zip
+    unzip -p "$raw/st.zip" '*adressen-st*.txt' > "$raw/st.txt"
+    hauskoordinaten "$raw/st.txt" 25832 "''" column10 "regexp_extract(column14, '\(([^)]*[a-z][^)]*)\)\$', 1)" ;;
   de-bw)
     get https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip bw.zip
     unzip -qo "$raw/bw.zip" adressen-bw.txt -d "$raw"
