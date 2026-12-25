@@ -127,6 +127,12 @@ try {
       "GET /archive bytes=0-9",
     ],
     [
+      "a slice, by the bytes it gets and not those it asks for",
+      () => get("/tiles/basemap.pmtiles?s=0-9999999&b=x", { range: "bytes=0-9", "if-range": "9" }),
+      "GET /archive bytes=0-9999999",
+    ],
+    ["all of the map as a slice", () => get("/tiles/basemap.pmtiles?s=0-&b=x"), "GET /archive"],
+    [
       "all of the map in disguise",
       () => get("/tiles/basemap.pmtiles", { range: "bytes=0-", "if-range": "9" }),
       "GET /archive bytes=0- 9",

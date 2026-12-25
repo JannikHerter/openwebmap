@@ -17,6 +17,8 @@ export interface CreditedFeed {
   updated?: string;
   /** Not the timetable but its delays and alerts. */
   realtime?: boolean;
+  /** Not the timetable but where its stops are. */
+  positions?: boolean;
 }
 
 const TEXTS = {
@@ -35,6 +37,7 @@ const TEXTS = {
     licence: "Licence",
     updated: "File of",
     realtime: "Delays and alerts",
+    positions: "station positions, some corrected by us",
     europe: "Across borders",
     legal: "Legal notice",
     legalPath: "/legal-notice",
@@ -53,6 +56,7 @@ const TEXTS = {
     licence: "Lizenz",
     updated: "Datei vom",
     realtime: "Verspätungen und Meldungen",
+    positions: "Lage der Bahnhöfe, teils von uns korrigiert",
     europe: "Grenzüberschreitend",
     legal: "Impressum",
     legalPath: "/impressum",
@@ -71,6 +75,7 @@ const TEXTS = {
     licence: "Licentie",
     updated: "Bestand van",
     realtime: "Vertragingen en meldingen",
+    positions: "ligging van de stations, deels door ons gecorrigeerd",
     europe: "Grensoverschrijdend",
     legal: "Juridische kennisgeving",
     legalPath: "/nl/legal-notice",
@@ -89,6 +94,7 @@ const TEXTS = {
     licence: "Licence",
     updated: "Fichier du",
     realtime: "Retards et alertes",
+    positions: "position des gares, en partie corrigée par nous",
     europe: "Transfrontalier",
     legal: "Mentions légales",
     legalPath: "/fr/legal-notice",
@@ -107,6 +113,7 @@ const TEXTS = {
     licence: "Lisans",
     updated: "Dosya tarihi",
     realtime: "Gecikmeler ve uyarılar",
+    positions: "istasyonların konumları, bir kısmını düzelttik",
     europe: "Sınır ötesi",
     legal: "Yasal bilgiler",
     legalPath: "/tr/legal-notice",
@@ -124,6 +131,7 @@ const TEXTS = {
     licence: "الترخيص",
     updated: "تاريخ الملف",
     realtime: "التأخيرات والتنبيهات",
+    positions: "مواقع المحطات، صحّحنا بعضها",
     europe: "عبر الحدود",
     legal: "إشعار قانوني",
     legalPath: "/ar/legal-notice",
@@ -203,6 +211,8 @@ export function creditsPage(
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
     groups.set(name, [...(groups.get(name) ?? []), f]);
   }
+  const note = (f: CreditedFeed) =>
+    f.realtime ? ` (${t.realtime})` : f.positions ? ` (${t.positions})` : "";
   const odbl = feeds.some((f) => f.licence?.startsWith("ODbL"));
   // CC BY-SA asks it of who shares a database made from theirs, so not for alerts, which aren't in it
   const shareAlike = feeds.some((f) => !f.realtime && f.licence?.startsWith("CC BY-SA"));
@@ -215,7 +225,7 @@ export function creditsPage(
         .map((f) => {
           const when = f.updated && !Number.isNaN(Date.parse(f.updated));
           return (
-            `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
+            `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${note(f)}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
             `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
           );
         }),
