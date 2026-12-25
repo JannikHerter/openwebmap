@@ -785,8 +785,8 @@ is due, a frame is drawn, a key is pressed. After each of these the tool waits u
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
 clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day and shared by all worktrees, so
-both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
+take longer. The answers of the backend are recorded for a day, as compressed as the gateway
+sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
@@ -860,6 +860,8 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 - when exactly a request left. One of the page's `fetch` counts from the instruction that sent
   it. One from a worker counts from when that worker got its work, one of the HTML parser or an
   `import()` from the start of the task.
+- a worker's own timers: they run in real time. The tool knows the one that matters, the first
+  tiles' worker telling the page that it is alive, and lets the page's clock do that (`page.ts`).
 - a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
   asks for the app's files before it runs, so it falls into the wait for the network. It shows in
   `reload`.
