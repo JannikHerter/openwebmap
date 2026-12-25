@@ -61,6 +61,11 @@ export class OcpdbSites extends PackedLocations {
     return this.byKey?.size ?? 0;
   }
 
+  /** All charge points, numbered from 0. */
+  get pointCount(): number {
+    return this.siteOf.length;
+  }
+
   addSite({ loc, evses, stopped }: OcpdbSite): void {
     const row = this.added;
     // the counts and the time come from the states, also for a site from the cache
@@ -159,6 +164,15 @@ export class OcpdbSites extends PackedLocations {
     this.times.array[point] = plain ? seconds : 0;
     if (state.at && !plain) this.otherTimes.set(point, state.at);
     return changed;
+  }
+
+  /** `setState` for a feed that sends all states each time (`at` in ms); whether it has one now. */
+  setStatus(point: number, status: string | undefined, at: number): boolean {
+    const value = STATUSES.indexOf(status ?? "") + 1;
+    this.statuses.array[point] = value;
+    this.times.array[point] = value ? Math.floor(at / 1000) : 0;
+    if (this.otherTimes.size) this.otherTimes.delete(point);
+    return value > 0;
   }
 
   modified(point: number): number {
