@@ -77,9 +77,10 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
    time, or for certain lines or trips, stay.
 
-Everything else is copied byte for byte, but without empty lines: at the first one MOTIS stops
-reading a file, without a word, and whatever comes after it is missing. Exit status 1 when the feed can't be read: the
-caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
+Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
+at the first one, without a word (one that ends in CRLF it takes for a row without values).
+
+Exit status 1 when the feed can't be read: the caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
 MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
 of whose trips would be kept (not started yet, ended, or read differently here than by MOTIS)
 is unpacked whole.
@@ -611,23 +612,23 @@ def without_white(path):
 
 
 def without_empty_lines(path):
-    """Takes the empty lines out of a file: MOTIS stops reading at the first one (utl's line_range).
-    Returns how many rows came after it."""
+    """Takes the empty lines out of a file: MOTIS stops reading at the first one (utl's line_range),
+    but takes one that ends in CRLF for a row. Returns how many rows it would not have read."""
     if not os.path.getsize(path):
         return 0
     with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as text:
         if text[:1] not in b"\r\n" and text.find(b"\n\n") < 0 and text.find(b"\n\r") < 0:
             return 0
-    empty, after = False, 0
+    stopped, unread = False, 0
     with open(path, "rb") as src, open(path + ".new", "wb") as dst:
         for line in src:
             if line.strip(b"\r\n"):
                 dst.write(line)
-                after += empty
-            else:
-                empty = True
+                unread += stopped
+            elif line == b"\n":
+                stopped = True
     os.replace(path + ".new", path)
-    return after
+    return unread
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
@@ -753,7 +754,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
     for name in sorted(os.listdir(part)):
         if name.endswith(".txt") and (n := without_empty_lines(os.path.join(part, name))):
-            print(f"    {name}: MOTIS would not have read the {n} rows after an empty line")
+            print(f"    {name}: empty lines left out, MOTIS would not read the {n} rows after the first")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
                           f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler}".encode()) % 100_000

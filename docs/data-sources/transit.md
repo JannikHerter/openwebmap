@@ -628,13 +628,16 @@ stay complete (but for the stay-seated groups nigiri can't unroll, see
 [CH](#opentransportdataswiss-ch), DELFI's filler times to change, see [DE](#delfi-de), and the
 stops of a collection's other networks, `only_agencies`),
 and the rows that are kept are copied byte for byte, but for the class and name of trains
-([what we change](transit-timetable.md#what-we-change)). Empty lines are left out of every file:
-MOTIS stops reading a file at the first one, without a word, so the rows after it would be
-missing (the import's log says how many a feed has). Two exceptions, each
+([what we change](transit-timetable.md#what-we-change)). Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is
 unpacked whole.
+
+Empty lines are left out too: MOTIS stops reading a file at the first one, without a word, and
+the rows after it are missing (that way Troyes had its weekday timetable on Christmas Day 2026).
+One that ends in CRLF it takes for a row without values. The import's log says how many rows
+MOTIS would not have read.
 
 Measured 2026-12-10 with the feeds of that day (DE 636 MB zip, NL 274 MB, LU 20 MB; 60 days)
 and the upstream image, 4 cores like the GitHub runner. Each import ran in a container with

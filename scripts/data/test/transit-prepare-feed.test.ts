@@ -685,7 +685,11 @@ describe("transit-prepare-feed.py", () => {
     expect(log).toContain(`${codes.length} trips have a code as headsign`);
   });
 
-  it.each(["\n", "\r\n"])("leaves out empty lines (%j), where MOTIS stops reading", (end) => {
+  it.each([
+    ["\n", "stops.txt: empty lines left out, MOTIS would not read the 4 rows after the first"],
+    // MOTIS reads on there, with a row without values
+    ["\r\n", undefined],
+  ])("leaves out empty lines (%j)", (end, message) => {
     const rows = [
       "stop_id,stop_name,stop_lat,stop_lon",
       "s1,One,50,7",
@@ -705,7 +709,8 @@ describe("transit-prepare-feed.py", () => {
     );
     expect(out("stops.txt")).toBe(file(...rows));
     expect(out("agency.txt")).toBe(file("agency_id,agency_name", "A,Bus"));
-    expect(log).toContain("stops.txt: MOTIS would not have read the 4 rows after an empty line");
-    expect(log).not.toContain("agency.txt");
+    expect(log.match(/^.*empty line.*$/gm)?.map((line) => line.trim())).toEqual(
+      message && [message],
+    );
   });
 });
