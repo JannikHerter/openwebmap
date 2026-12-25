@@ -759,6 +759,7 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 | How smooth is it, how long does the GPU take, what does a real clock say? | [`bench`](#in-real-time-bench), on a quiet machine |
 | Frame times in a Firefox engine | `perf` |
 | Did a bundle or the map style grow? | [`pnpm budgets`](#performance-budgets) |
+| Do people wait longer for search, routes, trips, weather or tiles than before? | [`waits.ts`](#what-do-users-wait-for) |
 
 ### Is my build slower?
 
@@ -1083,6 +1084,44 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 
 First results, and why the rates are what they are:
 [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
+
+### What do users wait for
+
+`scripts/bench/waits.ts` asks what the apps ask, one question at a time, and says how long each answer takes:
+letters typed, addresses with and without a mistake, places, categories, routes of all lengths, trips
+and "Later" pages, departure boards, weather, air, charging, fuel, traffic and map tiles. The questions are
+always the same (`waits-questions.ts`: about 660 for all of Europe, 540 for the seven countries of a small
+setup), so two runs can be compared. Run it before and after the region grows, the server moves or a
+service gets new code.
+
+```bash
+# the live site, about 25 min: before and after a change, then side by side
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/before.json
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/after.json
+node scripts/bench/waits.ts --compare data/bench/before.json --compare data/bench/after.json
+
+# old and new code on the same data: containers of your own from CI's images, asked in turns
+node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,route \
+  --to old=search=http://localhost:23601,route=http://localhost:23701 \
+  --to new=search=http://localhost:23604,route=http://localhost:23704
+```
+
+- **The live site has real users.** The script asks one thing at a time with pauses and refuses to run
+  while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
+  agree on a time first.
+- **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
+  slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
+  `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
+- **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
+  hides what a cache does, so look at the middle too when a service remembers its last answers.
+- **The first round is what matters for search on the server.** Its index is much bigger than its memory. The same
+  question again finds everything in memory, a user's question often doesn't.
+- `--only` takes services (`search,route,transit,places,traffic,tiles`) or one row's name
+  (`--only "car, over 900 km"`), several times if needed.
+- **Copy the server's settings** to a container you compare: `thor.lower_bounds` in `valhalla.json` makes routes without
+  an alternative 2 to 3 times faster, and without it the files are ignored silently.
+
+Results and what they were compared with: [research/2026-12-europe-speed.md](research/2026-12-europe-speed.md).
 
 ### Performance budgets
 
