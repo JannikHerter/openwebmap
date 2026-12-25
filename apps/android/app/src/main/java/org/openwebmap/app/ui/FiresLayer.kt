@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -265,7 +266,7 @@ private fun FiresDialog(tapped: TappedFires, nowMs: Long, onClose: () -> Unit) {
                     Text(stringResource(if (spot.usual) R.string.firesUsualHere else R.string.firesSeenNote))
                 }
                 tapped.found.burnt?.let { burnt ->
-                    val locale = context.resources.configuration.locales[0]
+                    val locale = LocalConfiguration.current.locales[0]
                     Text(stringResource(R.string.firesBurntArea, NumberFormat.getIntegerInstance(locale).format(burnt.hectares)), style = bold)
                     val days = listOf(burnt.from, burnt.to).distinct().joinToString(" – ") { dayOf(context, it) }
                     Text(stringResource(R.string.firesBurntDays, days, dayOf(context, burnt.mapped)))
