@@ -33,21 +33,28 @@ private const val ZIP_START = "PK\u0003\u0004"
 class PickedFile(val name: String, val open: () -> InputStream?)
 
 /**
- * What is in the files. `tooBig`: something was left out because it was too big. `damaged`: a file
- * couldn't be read, or a ZIP only up to somewhere.
+ * What is in the files: places, and lines and areas to look at (`drawing`). `tooBig`: something was
+ * left out because it was too big. `damaged`: a file couldn't be read, or only up to somewhere.
  */
-data class Imported(val items: List<ImportItem>, val shapes: Boolean = false, val tooBig: Boolean = false, val damaged: Boolean = false)
+data class Imported(
+    val items: List<ImportItem>,
+    val shapes: Boolean = false,
+    val tooBig: Boolean = false,
+    val damaged: Boolean = false,
+    val drawing: List<Shape> = emptyList(),
+)
 
 internal enum class Format { GEOJSON, GPX, KML, CSV }
 
-private val FEATURE = Regex("\"Feature(?:Collection)?\"")
+private val GEOJSON =
+    Regex("\"(?:Feature(?:Collection)?|(?:Multi)?(?:Point|LineString|Polygon)|GeometryCollection)\"")
 private val ROOT = Regex("<(?:\\w+:)?(gpx|kml)\\b", RegexOption.IGNORE_CASE)
 
 /** What a text is, by how it begins: names and types of files say little, or nothing on a phone. */
 internal fun formatOf(head: String): Format? {
     val start = head.removePrefix("\uFEFF").trimStart()
     return when {
-        start.startsWith("{") -> if (FEATURE.containsMatchIn(start)) Format.GEOJSON else null
+        start.startsWith("{") -> if (GEOJSON.containsMatchIn(start)) Format.GEOJSON else null
         start.startsWith("<") -> when (ROOT.find(start)?.groupValues?.get(1)?.lowercase()) {
             "gpx" -> Format.GPX
             "kml" -> Format.KML
@@ -107,6 +114,8 @@ fun readFiles(files: List<PickedFile>, maxFile: Int = MAX_FILE_BYTES, maxTotal: 
 
 private class FileReader(private val maxFile: Int, maxTotal: Int, private val proceed: () -> Unit) {
     private val items = ArrayList<ImportItem>()
+    private val drawing = ArrayList<Shape>()
+    private val space = Room()
     private var shapes = false
     private var tooBig = false
     private var damaged = false
@@ -126,7 +135,7 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
                 tooBig = true
             }
         }
-        return Imported(joinGoogle(items), shapes, tooBig, damaged)
+        return Imported(joinGoogle(items), shapes, tooBig, damaged, drawing)
     }
 
     private fun read(name: String, input: BufferedInputStream) {
@@ -168,6 +177,8 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
         val room = MAX_ITEMS - items.size
         if (read.items.size > room) tooBig = true
         items += read.items.take(room)
+        drawing += fitting(read.drawing, space)
+        tooBig = tooBig || space.cut
         shapes = shapes || read.shapes
         damaged = damaged || read.damaged
     }

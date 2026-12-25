@@ -386,8 +386,12 @@ class FakeHttp(private val context: Context) : Http {
     /** The OpenStreetMap notes sent, in order (the JSON bodies): answered here, never sent to OSM. */
     val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** The tracks asked for as routes, in order (the JSON bodies). */
+    val trackRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
+        if (path == "/api/route/trace_route") trackRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
         if (path == "/api/places/v1/notes") notes += body
         // long enough to see the screen while routes load

@@ -596,6 +596,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved. A ZIP
   is read as a stream, from the start to the end, since a file from the picker may have no
   other access: one with many photos takes a while and can be cancelled.
+- **Looking at a file** (`core/file`, `ui/FileUi.kt`, `map/FileFeatures.kt`; the web app's `src/file`, whose
+  fixtures its tests read; docs/architecture.md "Looking at a file" has the rules): a GPX,
+  KML/KMZ or GeoJSON file from "Saved places" → "Open a GPX, KML or GeoJSON file", or from
+  another app ([Links](#links)), is drawn as it is, with length, climb and heights. It is read on
+  the phone and sent nowhere. It stays on the map in every view until it is closed (its panel's
+  or the home card's ×) or Android ends the app; nothing of it is saved without "Save places…".
+  While a trip runs, no file is opened: a notice says so.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
@@ -845,6 +852,22 @@ For each name, pick a match in the usual search or edit the words. Back cancels 
 Directions opens in the requested mode (driving by default, walking, bicycling or transit).
 Transit only supports two endpoints. The app does not register for Google domains, follow
 links or send the URL to search. Only the place names go through the normal search path.
+
+**Files** (GPX, KML, KMZ, GeoJSON) come in as `VIEW` or `SEND` from another app
+(`filesFrom` in `MainActivity.kt`), and only as `content:` addresses, which the other app has
+to have granted. Many apps don't know these types and call them `application/octet-stream` or
+`text/xml`. So the app is offered
+
+- to open and to share files of these types,
+- to open `application/octet-stream`: Android has no type for GPX, and its Files app opens one as that,
+  by an address without its name (`content://…/document/53`). So the app is also offered for other
+  files of an unknown type, and says that there is nothing to show in them; and
+- to open a file of any type if its address ends like one (`…/hike.gpx`).
+
+It isn't offered for `text/xml` without such an address, nor when a file is shared under a general
+type. Android decides from the type and the address alone, so a filter for those would offer the app
+for every XML file, or in every share sheet. "Open a GPX, KML or GeoJSON file" in the app reads them: it
+looks at the content, not at the name.
 
 ## Building and running
 

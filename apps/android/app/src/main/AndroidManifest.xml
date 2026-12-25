@@ -110,6 +110,68 @@
                 <data android:host="${linkHost}" />
                 <data android:path="/" />
             </intent-filter>
+            <!--
+              GPX, KML and GeoJSON files, by their type: opened from a file manager or a mail, or
+              shared to the app. Android itself has no type for GPX: its Files app opens one as
+              application/octet-stream, by a number instead of the name. That is every file of an
+              unknown type, and the app says so when it can't show one. (Not to share: files of any
+              type are shared as that.)
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/x-gpx+xml" />
+                <data android:mimeType="application/vnd.google-earth.kml+xml" />
+                <data android:mimeType="application/vnd.google-earth.kmz" />
+                <data android:mimeType="application/geo+json" />
+                <data android:mimeType="application/vnd.geo+json" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/x-gpx+xml" />
+                <data android:mimeType="application/vnd.google-earth.kml+xml" />
+                <data android:mimeType="application/vnd.google-earth.kmz" />
+                <data android:mimeType="application/geo+json" />
+                <data android:mimeType="application/vnd.geo+json" />
+            </intent-filter>
+            <!--
+              The same files under another type (text/xml), by the name at the end of their address. (Before
+              Android 12 a pattern stops at the first dot of a name: one for each number of dots.)
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".gpx" tools:targetApi="31" />
+                <data android:pathSuffix=".kml" tools:targetApi="31" />
+                <data android:pathSuffix=".kmz" tools:targetApi="31" />
+                <data android:pathSuffix=".geojson" tools:targetApi="31" />
+                <data android:pathSuffix=".GPX" tools:targetApi="31" />
+                <data android:pathSuffix=".KML" tools:targetApi="31" />
+                <data android:pathSuffix=".KMZ" tools:targetApi="31" />
+                <data android:pathPattern=".*\\.gpx" />
+                <data android:pathPattern=".*\\..*\\.gpx" />
+                <data android:pathPattern=".*\\..*\\..*\\.gpx" />
+                <data android:pathPattern=".*\\.kml" />
+                <data android:pathPattern=".*\\..*\\.kml" />
+                <data android:pathPattern=".*\\..*\\..*\\.kml" />
+                <data android:pathPattern=".*\\.kmz" />
+                <data android:pathPattern=".*\\..*\\.kmz" />
+                <data android:pathPattern=".*\\..*\\..*\\.kmz" />
+                <data android:pathPattern=".*\\.geojson" />
+                <data android:pathPattern=".*\\..*\\.geojson" />
+                <data android:pathPattern=".*\\..*\\..*\\.geojson" />
+            </intent-filter>
             <!-- a place or address shared as text (a map link, coordinates, a name) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -2,8 +2,10 @@ package org.openwebmap.app
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -50,6 +53,7 @@ import org.openwebmap.app.core.text.sharedListIn
 import org.openwebmap.app.core.text.transferIn
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.resolvesToLan
+import org.openwebmap.app.ui.pickedFile
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
@@ -371,6 +375,13 @@ class MainActivity : ComponentActivity() {
             if (updates.isOwnTap(intent)) updates.update()
             return
         }
+        val files = filesFrom(intent)
+        if (files.isNotEmpty()) {
+            // (the application's: the file is read on after a change of language has replaced this activity)
+            val resolver = applicationContext.contentResolver
+            vm.openFiles(incoming = true) { files.map { pickedFile(resolver, it) } }
+            return
+        }
         incomingFrom(intent, (application as OwmApp).container.settings.serverUrl)?.let(vm::onIncoming)
     }
 }
@@ -410,6 +421,19 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
         }
         else -> null
     }
+}
+
+/** Files another app opened with this one (`VIEW`) or shared to it. Only what it handed over by a content provider. */
+fun filesFrom(intent: Intent?): List<Uri> {
+    val uris = when (intent?.action) {
+        Intent.ACTION_VIEW -> listOf(intent.data)
+        // (a text with something attached is about the text)
+        Intent.ACTION_SEND -> if (intent.hasExtra(Intent.EXTRA_TEXT) && intent.type == "text/plain") emptyList()
+        else listOf(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        else -> emptyList()
+    }
+    return uris.filterNotNull().filter { it.scheme == ContentResolver.SCHEME_CONTENT }
 }
 
 private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)

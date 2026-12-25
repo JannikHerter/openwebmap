@@ -50,8 +50,16 @@ data class ImportItem(
     val found: Place? = null,
 )
 
-/** A file's places, whether it has lines or areas too, which can't be saved as places, and whether it is broken. */
-data class Contents(val items: List<ImportItem> = emptyList(), val shapes: Boolean = false, val damaged: Boolean = false)
+/**
+ * A file's places, whether it has lines or areas too, which can't be saved as places, those lines and
+ * areas to look at (`drawing`, not of a CSV file), and whether it is broken or ends in the middle.
+ */
+data class Contents(
+    val items: List<ImportItem> = emptyList(),
+    val shapes: Boolean = false,
+    val drawing: List<Shape> = emptyList(),
+    val damaged: Boolean = false,
+)
 
 private val OSM_LETTERS = mapOf("node" to "n", "way" to "w", "relation" to "r")
 private val OSM_TYPES = mapOf("n" to "node", "w" to "way", "r" to "relation")
@@ -61,11 +69,8 @@ private val OSM_REF = Regex("^([nwr])(\\d{1,15})$")
 fun osmRef(type: String?, id: Long?): String? = if (id == null) null else OSM_LETTERS[type]?.let { "$it$id" }
 
 /** A plain decimal ("50.94", "-1e-3"); not Kotlin's "1d", "0x1p3", "NaN" or "Infinity". */
-private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
-
-/** (the pattern takes ages for a megabyte of digits) */
 internal fun number(text: String?): Double? =
-    text?.trim()?.takeIf { it.length <= 40 && DECIMAL_NUMBER.matches(it) }?.toDoubleOrNull()
+    text?.trim()?.takeIf { it.length <= 40 && it.all { c -> c in '0'..'9' || c in "+-.eE" } }?.toDoubleOrNull()
 
 /** Coordinates that can be a place's. 0, 0 is what apps write when they don't know them. */
 internal fun validLngLat(lon: Double?, lat: Double?): LngLat? =

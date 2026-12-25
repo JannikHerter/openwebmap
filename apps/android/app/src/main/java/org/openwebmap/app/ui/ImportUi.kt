@@ -105,6 +105,7 @@ private fun Outcome(text: String) = Text(
 @Composable
 private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
     val places by vm.places.collectAsStateWithLifecycle()
+    val file by vm.file.collectAsStateWithLifecycle()
     val saved = places.saved
     val roughAddress = stringResource(R.string.importRoughAddress)
     val choice by produceState<ImportChoice?>(null, review.items, review.leftOut, review.wanted, saved) {
@@ -166,6 +167,9 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
                 }
                 item {
                     if (review.read.shapes) Hint(stringResource(R.string.importShapes))
+                    if (review.read.drawing.isNotEmpty() && file?.file?.read !== review.read) {
+                        TextButton(onClick = { vm.showImported(review.read) }, Modifier.testTag("importShow")) { Text(stringResource(R.string.fileShow)) }
+                    }
                     if (skipped > 0) Hint(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()))
                 }
             }

@@ -343,6 +343,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             ?: shared.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(vm.ownOr(it), moveMap = false) }
                     }
                     is MapTap.Saved -> vm.onSavedTapped(tap.placeId)
+                    is MapTap.FilePlace -> if (!navigating) vm.showFilePlace(tap.index, moveMap = false)
+                    is MapTap.FileShape -> if (!navigating) vm.selectInFile(tap.index, fromMap = true)
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
                     is MapTap.Routes -> if (!navigating) tappedRoutes = tap
@@ -446,6 +448,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
+        FileOnMap(controller, vm)
         MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
@@ -833,6 +836,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         ImportOfferDialog(vm)
+        FileOpeningDialog(vm)
         ui.street?.let { StreetViewer(vm, it) }
         if (exploring && prefs.layers.terrain) controller?.let { map ->
             TerrainViewer(

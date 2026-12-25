@@ -118,6 +118,7 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            item(key = "openFile") { OpenFileButton(vm) }
             if (saved.recent.isNotEmpty()) {
                 item {
                     // "Clear" on the title's line (the title has room above it, the button doesn't)

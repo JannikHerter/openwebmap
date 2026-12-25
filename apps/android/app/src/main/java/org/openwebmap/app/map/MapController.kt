@@ -250,6 +250,14 @@ private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SAVED = "owm-saved"
 private const val SRC_SKETCH = "owm-sketch"
+/** An opened GPX, KML or GeoJSON file (web: file/FileLayer.tsx). */
+private const val SRC_FILE = "owm-file"
+const val LAYER_FILE_LINE = "owm-file-line"
+const val LAYER_FILE_POINTS = "owm-file-points"
+private const val LAYER_FILE_CASING = "owm-file-casing"
+private const val LAYER_FILE_ENDS = "owm-file-ends"
+/** No colour of ours: routes are blue, transit has its lines' colours, hikes are red. */
+private const val FILE_COLOR = "#c026d3"
 private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
 private const val LAYER_ME_CONE = "owm-me-cone"
@@ -338,6 +346,10 @@ sealed interface MapTap {
     data class Marker(val placeId: String) : MapTap
     /** One of the user's saved places. */
     data class Saved(val placeId: String) : MapTap
+    /** A track or an area of the opened file, by its number in it. */
+    data class FileShape(val index: Int) : MapTap
+    /** A place of the opened file, by its number in it. */
+    data class FilePlace(val index: Int) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
     /** A sequence line searches nearby. A dot already has the exact picture and its gateway. */
@@ -433,6 +445,8 @@ class MapController(
     /** A pin being moved by a finger, where it is now (until the trip says where it is). */
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
+    private var file: FeatureCollection = FeatureCollection.fromFeatures(emptyList())
+    private var fileShape: Int? = null
     private var me: MePuck? = null
     private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
@@ -1204,6 +1218,25 @@ class MapController(
             ).apply { minZoom = 9f },
         )
 
+        // under the routes: a trip along a track lies over it
+        val opened = overlay(SRC_FILE, file)
+        val isLine = eq(Expression.geometryType(), literal("LineString"))
+        opened.below(
+            FillLayer("owm-file-fill", SRC_FILE).withProperties(
+                PropertyFactory.fillColor(FILE_COLOR),
+                PropertyFactory.fillOpacity(0.15f),
+            ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
+        )
+        for (id in listOf(LAYER_FILE_CASING, LAYER_FILE_LINE)) {
+            opened.below(
+                LineLayer(id, SRC_FILE).withProperties(
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineJoin(Property.LINE_JOIN_ROUND),
+                    lineColor(if (id == LAYER_FILE_LINE) FILE_COLOR else "#ffffff"),
+                ).withFilter(Expression.neq(Expression.geometryType(), literal("Point"))),
+            )
+        }
+
         val route = overlay(SRC_ROUTES, routeFeatures())
         route.below(
             LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
@@ -1298,6 +1331,42 @@ class MapController(
         // only for points: a circle layer draws one at every vertex of a line, and a line has its
         // own dot where it starts (eventFeatures)
         val isPoint = eq(Expression.geometryType(), literal("Point"))
+        opened.above(
+            CircleLayer(LAYER_FILE_POINTS, SRC_FILE).withProperties(
+                circleColor(FILE_COLOR),
+                circleRadius(6f),
+                circleStrokeColor("#ffffff"),
+                circleStrokeWidth(2f),
+            ).withFilter(Expression.all(isPoint, Expression.not(Expression.has("end")))),
+        )
+        // where the selected track starts (a ring) and ends (a dot)
+        val isStart = eq(get("end"), literal("start"))
+        opened.above(
+            CircleLayer(LAYER_FILE_ENDS, SRC_FILE).withProperties(
+                circleRadius(5f),
+                circleColor(Expression.switchCase(isStart, literal("#ffffff"), literal(FILE_COLOR))),
+                circleStrokeColor(Expression.switchCase(isStart, literal(FILE_COLOR), literal("#ffffff"))),
+                circleStrokeWidth(Expression.switchCase(isStart, literal(3f), literal(2f))),
+            ),
+        )
+        val onDark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        for (alongLine in listOf(false, true)) {
+            opened.above(
+                SymbolLayer(if (alongLine) "owm-file-line-names" else "owm-file-names", SRC_FILE).withProperties(
+                    PropertyFactory.textField(get("name")),
+                    PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                    PropertyFactory.textSize(12f),
+                    PropertyFactory.textMaxWidth(9f),
+                    PropertyFactory.symbolPlacement(if (alongLine) Property.SYMBOL_PLACEMENT_LINE else Property.SYMBOL_PLACEMENT_POINT),
+                    PropertyFactory.textAnchor(if (alongLine) Property.TEXT_ANCHOR_CENTER else Property.TEXT_ANCHOR_TOP),
+                    PropertyFactory.textOffset(arrayOf(0f, if (alongLine) 1f else 0.8f)),
+                    PropertyFactory.textColor(if (onDark) "#f5d0fe" else "#86198f"),
+                    PropertyFactory.textHaloColor(if (onDark) "#111827" else "#ffffff"),
+                    PropertyFactory.textHaloWidth(1.5f),
+                ).withFilter(if (alongLine) isLine else Expression.not(isLine)),
+            )
+        }
+        selectInFile(style)
         savedIcons.clear()
         addSaved(style, overlay(SRC_SAVED, savedFeatures(style)))
         val eventDotOpacity = Expression.switchCase(eq(get("active"), literal(true)), literal(1f), literal(0.55f))
@@ -1846,6 +1915,28 @@ class MapController(
         overlays[SRC_SKETCH]?.setGeoJson(sketchFeatures())
     }
 
+    /** The opened file's features (`fileFeatures`), and the number of the track that is selected in it. */
+    fun setFile(features: FeatureCollection, selected: Int?) {
+        if (features !== file) {
+            file = features
+            overlays[SRC_FILE]?.setGeoJson(features)
+        }
+        if (selected != fileShape) {
+            fileShape = selected
+            style?.let(::selectInFile)
+        }
+    }
+
+    /** The selected track is wider and stands out; the others stay where they are, paler. */
+    private fun selectInFile(style: Style) {
+        val selected = eq(get("shape"), literal(fileShape ?: -1))
+        fun either(yes: Float, no: Float) = Expression.switchCase(selected, literal(yes), literal(no))
+        val opacity = lineOpacity(either(1f, if (fileShape == null) 1f else 0.6f))
+        style.getLayer(LAYER_FILE_LINE)?.setProperties(lineWidth(either(5f, 3f)), opacity)
+        style.getLayer(LAYER_FILE_CASING)?.setProperties(lineWidth(either(9f, 6f)), opacity)
+        (style.getLayer(LAYER_FILE_ENDS) as? CircleLayer)?.setFilter(Expression.all(Expression.has("end"), selected))
+    }
+
     fun setMe(puck: MePuck?) {
         if (puck == me) return
         val before = me
@@ -2316,6 +2407,10 @@ class MapController(
                 hypot(p.x - point.x, p.y - point.y).toDouble()
             }?.getStringProperty("id")?.let { return MapTap.Saved(it) }
         }
+        val opened = !file.features().isNullOrEmpty()
+        if (opened) {
+            map.queryRenderedFeatures(box, LAYER_FILE_POINTS).firstOrNull()?.let { return fileTap(it) }
+        }
         if (routes.size > 1) {
             map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
                 ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
@@ -2344,6 +2439,8 @@ class MapController(
                 name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"), poiText(f.properties(), "overture"),
             )
         }
+        // (a place on its track, or a name beside it, was meant before the track)
+        if (opened) map.queryRenderedFeatures(box, LAYER_FILE_LINE).firstOrNull()?.let { return fileTap(it) }
         // the waymarked routes and transit lines there (their layers are only in the style
         // while switched on); transit lines only right under the finger: buses run along most
         // streets, a tap next to one means the spot
@@ -2371,6 +2468,10 @@ class MapController(
         return MapTap.Nothing
     }
 }
+
+private fun fileTap(feature: Feature): MapTap =
+    if (feature.hasProperty("item")) MapTap.FilePlace(feature.getNumberProperty("item").toInt())
+    else MapTap.FileShape(feature.getNumberProperty("shape").toInt())
 
 private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "id", "g", "m", "refs")
 

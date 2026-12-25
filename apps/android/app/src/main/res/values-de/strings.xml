@@ -1382,4 +1382,35 @@
     <string name="offlineBoxUnavailable">Gebiet nicht verfügbar. Prüfe die Verbindung oder verschiebe den Rahmen.</string>
     <string name="offlineBoxSaved">Dieses Gebiet ist bereits auf dem Gerät.</string>
     <string name="offlineBoxStored">%1$s · Karte und Routen, ohne Suche</string>
+    <!-- a GPX, KML or GeoJSON file that is looked at (FileUi.kt) -->
+    <string name="openFile">GPX-, KML- oder GeoJSON-Datei öffnen</string>
+    <string name="fileHint">Die Datei wird nicht hochgeladen. Sie bleibt auf der Karte, bis Sie sie schließen oder die App neu starten.</string>
+    <string name="fileClose">Datei schließen</string>
+    <string name="fileNothing">In dieser Datei ist nichts, was sich auf der Karte zeigen lässt. Es gehen GPX-, KML-, KMZ- und GeoJSON-Dateien.</string>
+    <string name="fileTooBig">Diese Datei ist zu groß: Gezeigt werden bis zu %1$s MB und %2$s Punkte.</string>
+    <string name="fileDamaged">Diese Datei ist beschädigt und ließ sich nicht vollständig lesen.</string>
+    <string name="fileTrackN">Track %1$s</string>
+    <string name="fileAreaN">Fläche %1$s</string>
+    <string name="fileContents">In dieser Datei</string>
+    <string name="fileMore">Und %1$s weitere: Tippen Sie sie auf der Karte an.</string>
+    <string name="fileHeightsTerrain">Höhen: Geländemodell</string>
+    <string name="fileHeightsFile">Höhen: Datei</string>
+    <string name="fileHeightsFailed">Die Höhen lassen sich gerade nicht laden.</string>
+    <string name="fileHeightsNone">Für diesen Track sind keine Höhen bekannt.</string>
+    <string name="fileFollow">Auf Straßen und Wegen folgen</string>
+    <string name="fileFollowHint">Die Route nimmt die Straßen und Wege, die dem Track am nächsten sind; wo es keine gibt, weicht sie von ihm ab. Dafür gehen die Punkte des Tracks an unseren Server.</string>
+    <string name="fileSavePlaces">Orte speichern …</string>
+    <string name="fileShow">Auf der Karte zeigen</string>
+    <plurals name="fileTracks">
+        <item quantity="one">%1$d Track</item>
+        <item quantity="other">%1$d Tracks</item>
+    </plurals>
+    <plurals name="fileAreas">
+        <item quantity="one">%1$d Fläche</item>
+        <item quantity="other">%1$d Flächen</item>
+    </plurals>
+    <plurals name="fileGaps">
+        <item quantity="one">Mit %1$d Lücke, in der Länge nicht mitgezählt</item>
+        <item quantity="other">Mit %1$d Lücken, in der Länge nicht mitgezählt</item>
+    </plurals>
 </resources>
