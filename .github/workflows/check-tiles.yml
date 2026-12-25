@@ -1,0 +1,43 @@
+# Trial, not for main: the basemap and the terrain of the 49 countries, as the server's update makes them. Sizes, and what is left out.
+name: Trial - map and terrain of the 49
+on: { push: { branches: [t3/check-49-tiles] } }
+permissions: { contents: read, actions: read, packages: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 100 }
+  tiles:
+    needs: slots
+    strategy: { fail-fast: false, matrix: { include: [{ what: basemap, slot: 0 }, { what: terrain, slot: 1 }] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter @openwebmap/web...
+      - run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL; df -B1 .
+          # what the web app of this version answers
+          python3 -m http.server 8080 -d apps/web/public >/dev/null 2>&1 &
+          scripts/dev/wait-http.sh http://127.0.0.1:8080/coarser-tile.txt
+          (. scripts/data/regions.sh; echo "${#COUNTRY_CODES[@]} countries, $TILES_BBOX, left out: $COARSE_OUTSIDE")
+      - name: Make it
+        env: { WHAT: "${{ matrix.what }}", EXTRACT_RESERVE_GB: 10 }
+        run: |
+          mkdir -p data/tiles
+          (while sleep 5; do du -sB1 data/tiles | cut -f1; done >disk.txt) & w=$!
+          if [[ $WHAT == basemap ]]; then time scripts/data/download.sh tiles 2>&1 | tr '\r' '\n' | grep -v '^fetching chunks'
+          else time scripts/data/download-terrain.sh 2>&1 | tr '\r' '\n' | grep -v '^fetching chunks'; fi
+          kill $w
+          { echo "### $WHAT"; ls -l data/tiles; echo "most disk at once: $(sort -n disk.txt | tail -1)"; cat data/tiles/region.json || true; } | tee result.md
+          for f in data/tiles/*.pmtiles; do data/bin/pmtiles show "$f" | grep -v -i "pgf\|vector_layers" | cut -c1-300; done
+      - if: always()
+        run: python3 -I .github/trial/tiles.py data/tiles data/bin/pmtiles 2>&1 | tee -a result.md; cat result.md >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "tiles-${{ matrix.what }}", path: "result.md\ndata/tiles/shields.pmtiles\ndata/tiles/region.json", retention-days: 7, if-no-files-found: ignore }
