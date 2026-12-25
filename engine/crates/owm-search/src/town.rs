@@ -122,7 +122,7 @@ pub struct Found {
 /// The streets that come before houses in other towns.
 #[derive(Default, Debug)]
 pub struct Before {
-    pub streets: Vec<u32>,
+    pub streets: HashSet<u32>,
     pub houses: HashSet<Target>,
 }
 
@@ -216,6 +216,8 @@ impl Found {
         }
         missing.check()?;
         let mut in_town = false;
+        // the streets that come before houses, and the houses that are on a street of the town after all
+        let (mut pairs, mut on_street) = (Vec::new(), HashSet::new());
         for (street, doc, info) in streets {
             let name = word_set(info.n.values());
             let whole = whole_name(&info.n, &format!(" {} ", q.norm));
@@ -233,7 +235,6 @@ impl Found {
             };
             let levels: Vec<Vec<Level>> = self.words.iter().map(|words| explained(words)).collect();
             let (lon, lat) = (model::dec_coord(doc.lon), model::dec_coord(doc.lat));
-            let mut before = false;
             for h in &self.houses {
                 let (words, levels) = (&self.words[h.reading], &levels[h.reading]);
                 let contested: Vec<&String> = (words.iter().zip(levels).zip(&h.levels))
@@ -270,19 +271,21 @@ impl Found {
                 let mut points = info.pts.iter().map(|p| (p[0] as f64, p[1] as f64)).chain([(lon, lat)]);
                 let near = near_extent(info.e, h.lon, h.lat)
                     || points.any(|(x, y)| dist_km(x, y, h.lon, h.lat) < 0.3);
+                if near {
+                    on_street.insert(h.target);
+                }
                 if (has_postcode(&h.postcode) && !has_postcode(&info.pc))
-                    || near
                     || !may_have(street.highest, &h.number)
                     || self.district_typed(e, h, &contested, own)?
                 {
                     continue;
                 }
-                out.houses.insert(h.target);
-                before = true;
+                pairs.push((street.id, h.target));
             }
-            if before {
-                out.streets.push(street.id);
-            }
+        }
+        for (street, house) in pairs.into_iter().filter(|(_, house)| !on_street.contains(house)) {
+            out.streets.insert(street);
+            out.houses.insert(house);
         }
         if in_town {
             return Ok((out, None));

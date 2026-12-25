@@ -964,6 +964,11 @@ fn a_street_without_the_number_in_the_town_typed() {
         house(71, "Tübingenstraße", "9", village),
         street(72, "Tor nach Tübingen", town),
         house(73, "Tor nach Tübingen", "8", town),
+        // two streets of one name in the town, the second goes on into the village, where its number 6 is
+        street(80, "Talweg", (town.0, town.1, (9.01, 48.50))),
+        street(81, "Talweg", (town.0, town.1, (8.97, 48.55))),
+        street(82, "Talweg", (village.0, village.1, (8.9695, 48.55))),
+        house(83, "Talweg", "6", (village.0, village.1, (8.9705, 48.55))),
     ]
     .join("\n")
         + "\n";
@@ -986,6 +991,8 @@ fn a_street_without_the_number_in_the_town_typed() {
         ("St. Georgen 7 Tübingen", 61),
         // no street typed: the one that begins like the town, not any street there
         ("9 Tübingen", 71),
+        // the house is on a street of the town that goes on into the village
+        ("Talweg 6 Tübingen", 83),
         // the town has no such street, or it ends long before that number
         ("Mühlgasse 4 Tübingen", 51),
         ("Gartenstraße 300 Tübingen", 23),

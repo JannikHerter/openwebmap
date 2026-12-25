@@ -128,8 +128,9 @@ internal class TypedTown(
      */
     fun before(q: RerankQuery, best: Target?): Pair<Before, Look?> {
         if (there || houses.isEmpty()) return Before() to null
-        val streets = HashSet<Int>()
-        val after = HashSet<Target>()
+        // the streets that come before houses, and the houses that are on a street of the town after all
+        val pairs = ArrayList<Pair<Int, Target>>()
+        val onStreet = HashSet<Target>()
         var inTown = false
         for ((id, highest) in lacks) {
             val flags = index.flags(id)
@@ -175,18 +176,19 @@ internal class TypedTown(
                 // the postcode typed is the house's; the street goes on into the house's town
                 val points = (info.points.toList().chunked(2) { it[0] to it[1] } + (lon to lat))
                 val near = nearExtent(info.extent, h.lon, h.lat) || points.any { (x, y) -> distKm(x, y, h.lon, h.lat) < 0.3 }
-                if (typedPostcode(h.postcode) && !typedPostcode(info.postcode) || near ||
+                if (near) onStreet += h.target
+                if (typedPostcode(h.postcode) && !typedPostcode(info.postcode) ||
                     !mayHave(highest, h.number) || districtTyped(h, hinfo, contested, own)
                 ) {
                     continue
                 }
-                after += h.target
-                streets += id
+                pairs += id to h.target
             }
         }
         // a house with the postcode typed is the one meant
         val done = inTown || houses.any { typedPostcode(it.postcode) }
-        return Before(streets, after) to if (done) null else houses.find { it.target == best }?.let(::look)
+        val (streets, after) = pairs.filter { it.second !in onStreet }.unzip()
+        return Before(streets.toSet(), after.toSet()) to if (done) null else houses.find { it.target == best }?.let(::look)
     }
 
     /**

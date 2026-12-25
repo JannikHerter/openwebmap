@@ -152,6 +152,8 @@ class OfflineSearchTest {
             "St. Georgen 7 Tübingen" to "61",
             // no street typed: the one that begins like the town, not any street there
             "9 Tübingen" to "71",
+            // the house is on a street of the town that goes on into the village
+            "Talweg 6 Tübingen" to "83",
             // the town has no such street, or it ends long before that number
             "Mühlgasse 4 Tübingen" to "51",
             "Gartenstraße 300 Tübingen" to "23",
