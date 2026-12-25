@@ -183,6 +183,8 @@ export interface AppState {
   tooManyRequests?: boolean;
   /** With "too-far": the router's limit in metres, if it named one. */
   tooFarM?: number;
+  /** With "error": the transit service has too many plans to make, everyone's together. */
+  transitBusy?: boolean;
   /** Index of the waypoint the next map click will set. */
   picking?: number;
   /**
@@ -338,7 +340,14 @@ export type Action =
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
   | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
-  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean; limitM?: number; tooMany?: boolean }
+  | {
+      type: "routesFailed";
+      noRoute: boolean;
+      tooFar?: boolean;
+      limitM?: number;
+      tooMany?: boolean;
+      busy?: boolean;
+    }
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
@@ -361,8 +370,11 @@ export type Action =
 
 const OPTIONS_KEY = "route-options";
 
-/** Route options (vehicle, bike type, avoid …) are remembered on this device. */
-export function storeRouteOptions(options: RouteOptions): void {
+/**
+ * Route options (vehicle, bike type, avoid …) are remembered on this device, but not how full
+ * the battery is: tomorrow's trips start with another charge.
+ */
+export function storeRouteOptions({ evStartPct: _, ...options }: RouteOptions): void {
   writeStored(OPTIONS_KEY, options);
 }
 
@@ -477,8 +489,14 @@ export function tripKey(state: AppState): string {
  */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
-  // Fuel and battery range only change estimates and charging stops along the current route.
-  const { evRangeKm: _range, carFuel: _fuel, ...street } = options;
+  // Fuel and battery only change estimates and charging stops along the current route.
+  const {
+    evRangeKm: _range,
+    evStartPct: _start,
+    evReservePct: _reserve,
+    carFuel: _fuel,
+    ...street
+  } = options;
   // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
   const points = waypoints.map((w) => w?.lngLat ?? null);
   const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);
@@ -1083,6 +1101,7 @@ export function reducer(state: AppState, action: Action): AppState {
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
         tooFarM: action.limitM,
         tooManyRequests: action.tooMany,
+        transitBusy: action.busy,
       };
     case "reroute":
       return { ...state, waypoints: action.waypoints, routeStatus: "loading" };

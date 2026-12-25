@@ -121,6 +121,13 @@ test("changing the engine or typing an electric car's range keeps the route", as
   await fill(range(), "300");
   await waitFor(() => expect(location.search).toMatch(/[?&]ev=300\b/));
   expect(energy()).toContain("kWh");
+  // today's charge is in the link and gone tomorrow, the reserve stays on the device
+  await change(screen.getByLabelText<HTMLSelectElement>("Charge at departure"), "45%");
+  await change(screen.getByLabelText<HTMLSelectElement>("Keep at least"), "10%");
+  await waitFor(() => expect(location.search).toContain("ev=300&evs=45&evr=10"));
+  expect($(".ev-note")?.textContent).toMatch(/without charging\. Arrive with ≈ 35% charge\./);
+  expect(localStorage.getItem("owm:route-options")).toContain('"evReservePct":10');
+  expect(localStorage.getItem("owm:route-options")).not.toContain("evStartPct");
   await fill(range(), "");
   await waitFor(() => expect(location.search).not.toContain("ev="));
   expect(energy()).toContain("petrol (hybrid)");
