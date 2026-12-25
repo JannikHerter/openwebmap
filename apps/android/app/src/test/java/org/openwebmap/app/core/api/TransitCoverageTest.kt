@@ -16,7 +16,7 @@ class TransitCoverageTest {
             LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.6842, 47.5459), LngLat(12.9, 47.72),
         )
         for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
-        assertEquals("dk", outsideTransitCoverage(listOf(LngLat(12.5683, 55.6761)))) // Copenhagen
+        assertEquals("hu", outsideTransitCoverage(listOf(LngLat(19.0402, 47.4979)))) // Budapest
         assertEquals(null, outsideTransitCoverage(listOf(LngLat(4.0, 56.0)))) // the North Sea
         // a trip from Aachen to Brussels starts outside, ends inside
         assertEquals("be", outsideTransitCoverage(listOf(others[0], belgian[0])))
@@ -49,10 +49,14 @@ class TransitCoverageTest {
         val reykjavik = LngLat(-21.9426, 64.1466)
         assertEquals(null, outsideTransitCoverage(listOf(reykjavik)))
         assertEquals("is", partialTransitCoverage(listOf(reykjavik))?.first) // Strætó's buses only
-        assertEquals("cy", outsideTransitCoverage(listOf(LngLat(33.3823, 35.1856)))) // Nicosia: waits for an answer
-        assertEquals("lt", outsideTransitCoverage(listOf(LngLat(25.2797, 54.6872)))) // Vilnius
-        // Helsinki, Oslo, Stockholm, Dublin: the whole country
-        val whole = listOf(LngLat(24.9414, 60.1713), LngLat(10.7523, 59.9109), LngLat(18.0581, 59.3301), LngLat(-6.2471, 53.3532))
+        val sofia = LngLat(23.3219, 42.6977)
+        assertEquals(null, outsideTransitCoverage(listOf(sofia)))
+        assertEquals("bg" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(sofia)))
+        // Helsinki, Oslo, Stockholm, Dublin, Copenhagen, Vilnius, Nicosia (Cyprus has no trains): the whole country
+        val whole = listOf(
+            LngLat(24.9414, 60.1713), LngLat(10.7523, 59.9109), LngLat(18.0581, 59.3301), LngLat(-6.2471, 53.3532),
+            LngLat(12.5683, 55.6761), LngLat(25.2797, 54.6872), LngLat(33.3823, 35.1656),
+        )
         assertEquals(null, outsideTransitCoverage(whole))
         assertEquals(null, partialTransitCoverage(whole))
     }

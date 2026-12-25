@@ -67,6 +67,8 @@ else
   echo "FAIL /nl/privacy may be cached"; fail=1
 fi
 check /legal.css
+# on the page with the timetables' publishers (apps/transit/src/credits.ts)
+check /cynap-logo.png
 # the licences of the libraries in the bundle (apps/web/third-party-licenses.ts), not the app
 if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party-licenses.txt"; then
   echo "ok   /third-party-licenses.txt"

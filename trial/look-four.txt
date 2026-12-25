@@ -1,0 +1,25 @@
+København H > Malmö C
+København H > Aarhus H
+København H > Hamburg Hbf
+Hamburg Hbf > København H
+Odense > Flensburg
+Flensburg > Aarhus H
+Aarhus H > Aalborg
+København H > Esbjerg
+København H > Rønne
+Lufthavn > Roskilde
+Nørreport > Lufthavn
+Göteborg C > København H
+Berlin Hbf > København H
+Vilnius > Kaunas
+Vilnius > Klaipėda
+Vilnius > Riga
+Vilnius > Vilnius Santariškės
+Klaipėda > Palanga
+Kaunas > Šiauliai
+Sofia centre > Sofia airport
+Sofia Lyulin > Sofia Studentski
+Nicosia Solomou > Limassol
+Larnaca airport > Nicosia Solomou
+Limassol > Pafos
+Larnaca > Ayia Napa
