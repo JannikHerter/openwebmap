@@ -558,7 +558,12 @@ Gutschein 50,00 €`,
   });
 
   it("doesn't take a closed noon for a lunch menu", () => {
-    for (const shut of ["Mittag geschlossen", "Mittag Mo Ruhetag", "Mittagstisch (geschlossen)"]) {
+    for (const shut of [
+      "Mittag geschlossen",
+      "Mittag Mo Ruhetag",
+      "Mittagstisch (geschlossen)",
+      "Mittagstisch zur Zeit geschlossen",
+    ]) {
       const text = `Karte\n${shut}\nRostbraten 24,50 €\nZanderfilet 21,50 €\nLammhaxe 23,50 €\nRumpsteak 26,50 €\nGulasch 18,50 €`;
       const courses = extractMenu(doc(text, { url: "https://gasthof.example/karte" }));
       expect(courses.length, shut).toBeGreaterThan(0);
@@ -579,6 +584,8 @@ Gutschein 50,00 €`,
       ...["Mo - Fr 11:30 - 14:00 Uhr", "Di - Fr 11.30 - 14.30", "Service midi 12h - 14h"],
       ...["Mittags", "Mittags:", "Am Mittag", "Le midi", "’s Middags", "Lunchtime", "At lunch"],
       ...["Mittagstisch (Montag Ruhetag)", "Lunch menu (closed Mondays)"],
+      ...["Mittagskarte (an Feiertagen geschlossen)", "Menu du midi (fermé jours fériés)"],
+      ...["Mittagstisch (Küche ab 14 Uhr geschlossen)", "Lunchkaart (gesloten op feestdagen)"],
     ];
     const evening = [
       ...["Abends", "Abends 17:30 - 22:00 Uhr.", "Abends Di - Sa 17:30 - 22:00 Uhr", "Dinner"],

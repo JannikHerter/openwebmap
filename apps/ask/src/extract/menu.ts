@@ -288,11 +288,16 @@ const ADD_ONS =
 const AT_LUNCH =
   /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü](e|es|s|karte)?|specials?|angebote?|gerichte?|speisen?|speisekarte|essen|empfehlung(en)?|auswahl)|(business|quick|express)[- ]lunch|lunch[- ]?(men[uü](e|es|s|karte|kaart)?|specials?|deals?|time|karte|kaart|gerechten|angebote?|gerichte?|speisen|speisekarte|tisch)?|(menus?|cartes?|formules?|plats?|suggestions?) ((du |de )?midi|(du |de )?d[ée]jeuner)|(mittag|middag|noon|(le )?d[ée]jeuner)(?=\s*(\W*$|:|\(|\d|(ab|von|van|vanaf|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|täglich|montag|dienstag)(?!\p{L})))|(speise|menü)?karte[\s(:–-]+(mittags?|f[üu]r den mittag)(?=\W*$)|la carte du midi|middag(menu|kaart|gerechten)|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
 const NOT_OPEN = /geschlossen|ruhetag|closed|gesloten|ferm[ée]/iu;
-/** "Mittag geschlossen", "Mittag Mo Ruhetag": hours. "Mittagstisch (Montag Ruhetag)" is a heading. */
+/**
+ * "Mittagstisch (zur Zeit geschlossen)": there is none. But "Mittagskarte (an Feiertagen
+ * geschlossen)", "Mittagstisch (Montag Ruhetag)" are headings, and "Mittag Mo Ruhetag" is hours.
+ */
 const isShut = (line: string) =>
   NOT_OPEN.test(line) &&
-  (line.search(DAY_NAME) < 0 ||
-    (NOON_FIRST.test(line) && !new RegExp(`\\([^)]*(${NOT_OPEN.source})`, "iu").test(line)));
+  (!/\p{L}{2}/u.test(line.replace(NO_LUNCH, " ")) ||
+    (NOON_FIRST.test(line) && !/\([^)]*\p{L}[^)]*\)/u.test(line)));
+const NO_LUNCH =
+  /(?<!\p{L})(\p{L}*mittag\p{L}*|\p{L}*lunch\p{L}*|\p{L}*middag\p{L}*|midi|d[ée]jeuner|noon|time|men[uü]s?|carte|kaart|karte|tisch|formule|plats?|the|le|la|du|de|den|der|am|zu|unser|business|quick|express|specials?|ist|is|est|bleibt|zur ?zeit|derzeit|momentan|aktuell|leider|vor[üu]bergehend|noch|bis auf weiteres|currently|temporarily|now|until further notice|nog|momenteel|tijdelijk|actuellement|temporairement|geschlossen|closed|gesloten|ferm[ée]e?s?)(?!\p{L})/giu;
 const NOON_FIRST =
   /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =

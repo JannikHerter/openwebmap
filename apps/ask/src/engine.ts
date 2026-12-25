@@ -377,17 +377,25 @@ const isDoner = (word: string) => /^d(ö|oe?)ner$/iu.test(word);
 /** "/mittagstisch/", "/wochenkarte.pdf": the page has other dishes every day or week. */
 const CHANGES =
   /mittag|lunch|midi(?![a-z])|wochen|tages(karte|men|gericht|angebot|essen)|weekly|daily|speiseplan|[-_/]kw[-_ ]?\d/i;
-/** Never a no: a dish that isn't on the menu we read may be on another one. */
-function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
-  const { now } = clock;
-  const known = place.dishes.filter((d) => fresh(d.seen, now));
+/** "/Lunchkarte.pdf": lunch, and the same every day. */
+const LUNCH_CARD = /(mittags?|lunch)[-_ ]?(karte|card|kaart)|karte[-_ ]?(mittag|lunch)/i;
+/** Whether a dish is for another time than the question's. */
+function elsewhen(place: Known, stop: AskStop, clock: Clock): (d: Dish) => boolean {
   // ("Ravioli am Samstagabend": what there is for lunch says nothing about that)
   const late = isLunchtime(place, stop, clock) === false;
   // (nor the evening's about noon)
   const early = isEarly(place, stop, clock);
   // (nor Monday's lunch about a Tuesday: whose day a dish is, we don't know)
   const some = (d: Dish) => !!stop.time && (d.course === "special" || ON_DAYS.test(d.name));
-  const other = (d: Dish) => (late && isLunch(d)) || (early && d.course === "dinner") || some(d);
+  return (d) => (late && isLunch(d)) || (early && d.course === "dinner") || some(d);
+}
+/** Never a no: a dish that isn't on the menu we read may be on another one. */
+function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
+  const { now } = clock;
+  const known = place.dishes.filter((d) => fresh(d.seen, now));
+  const other = elsewhen(place, stop, clock);
+  const noon = isLunchtime(place, stop, clock) === true;
+  const page = (url: string) => url.replace(/^\w+:\/\/[^/]*/, "");
   const menu = known.filter((d) => !other(d));
   const only = withDish(known, dish).filter(other);
   const found = withDish(menu, dish)[0];
@@ -399,7 +407,7 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
     (f) =>
       f.type === "mention" &&
       !only.some((d) => d.url === f.url) &&
-      !(stop.time && CHANGES.test(f.url)) &&
+      !(stop.time && CHANGES.test(page(f.url)) && !(noon && LUNCH_CARD.test(page(f.url)))) &&
       // (of "Mango-Curry-Dip" the page's word alone is "curry")
       dish.some((w) => serves(f.value, w) && (serves(f.quote, w) || !speaks(words(f.quote), w))),
   );
@@ -421,24 +429,36 @@ const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|auss
 /** "auch vegan möglich", "vegan, vegetarisch oder klassisch": about the dish before it. */
 const ONLY_DIET =
   /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|auf|on|op|sur|möglich|erhältlich|verfügbar|bestellbar|lieferbar|wunsch|anfrage|request|demande|aanvraag|verkrijgbaar|disponible|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|scharf|spicy|(variant|version|versie|option|optie|vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
-const DIET = { vegan: /^vegan/i, vegetarian: /^(vegan|vegetar|veggie)/i };
+const DIET = {
+  vegan: /^vegan/i,
+  vegetarian: /^(vegan|vegetar|veggie)/i,
+  glutenFree: /^gluten(fre|vrij)/i,
+};
+const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|gluten[- ]?vrij)/giu;
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
  * say both, unless there is nothing else at that place.
  */
-function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Date): AskCheck {
+function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskCheck {
+  const { dish, traits } = stop;
   const { wish } = check;
   if (wish.type !== "trait" || check.verdict !== "yes" || wish.not) return check;
-  if (wish.id !== "vegan" && wish.id !== "vegetarian") return check;
+  if (wish.id !== "vegan" && wish.id !== "vegetarian" && wish.id !== "glutenFree") return check;
   const cake = traits.some((t) => t.id === "cake" && !t.not && !t.optional);
-  if (!(dish?.length || cake) || place.tags[`diet:${wish.id}`] === "only") return check;
+  if (
+    !(dish?.length || cake) ||
+    place.tags[`diet:${wish.id === "glutenFree" ? "gluten_free" : wish.id}`] === "only"
+  )
+    return check;
   const isIt = (text: string) => (dish?.length ? dish.some((w) => serves(text, w)) : isCake(text));
   const diet = wish.id;
+  const other = elsewhen(place, stop, clock);
   // (it has to be called that: a soup with a salad on the side is no vegan salad)
   const called = place.dishes.filter(
     (d) =>
-      fresh(d.seen, now) &&
-      d[diet] &&
+      fresh(d.seen, clock.now) &&
+      !other(d) &&
+      (diet === "glutenFree" ? d.quote.search(GLUTEN_FREE) >= 0 : d[diet]) &&
       isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) &&
       isIt(d.quote),
   );
@@ -448,6 +468,7 @@ function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Da
   // not in a list
   const text = check.detail?.dish ? "" : (check.evidence?.quote ?? "");
   const plain = text
+    .replace(GLUTEN_FREE, "glutenfree")
     // ("Pizza (vegan möglich)", "Burger – auch vegan", but "Burger (vegane Mayo)" and
     // "Pasta - Vegetarisch - Burger")
     .replace(/\s\(([^()]*)\)/gu, (all, inside) => (ONLY_DIET.test(inside) ? ` ${inside}` : all))
@@ -1042,7 +1063,7 @@ export class Engine {
         ...checkDish(place, stop.dish, stop, clock),
       });
     for (const trait of this.traits(place, stop.traits, clock, look, stop.time)) {
-      const check = inOne(trait, place, stop, clock.now);
+      const check = inOne(trait, place, stop, clock);
       out.push(check);
       // (and the döner's proof is that line, too)
       const food = out.find((c) => c.wish.type === "dish");

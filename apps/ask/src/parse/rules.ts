@@ -1042,9 +1042,11 @@ function goesWith(parts: Piece[], i: number): boolean {
     j--;
   const link = parts[j]?.words[0];
   const between = parts.slice(led + 1, i);
-  // ("mit Kindern, ein Museum?" is another place, "mit WLAN, Museum?" isn't)
+  // ("mit Kindern, ein Museum?" is another place, "mit WLAN, Museum?" isn't. "mit Terrasse" is
+  // one piece)
   const kind = has(parts[i], "kind")?.find.join();
-  const comma = !!link?.comma && (!kind || !!ITS_OWN[kind] || between.some(speaks));
+  const said = parts.slice(led, i).some(speaks);
+  const comma = !!link?.comma && (!kind || !!ITS_OWN[kind] || said);
   const joined =
     comma ||
     link?.sign ||
@@ -1782,7 +1784,11 @@ function readStop(
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
       if (!dog && !target.traits.some((t) => t.id === trait.id)) {
         // "Schwimmbad draußen": the water, not the tables
-        const open = trait.id === "outdoorSeating" && target.find.includes("sport=swimming");
+        const swims = (find: string[]) => find.includes("sport=swimming");
+        const open =
+          trait.id === "outdoorSeating" &&
+          // ("zwembad", "liever buiten?")
+          (target.find.length ? swims(target.find) : swims(before) && IN_THE_OPEN.test(word));
         const wish: AskTrait = {
           id: open ? "outdoor" : trait.id,
           ...(optional ? { optional } : {}),

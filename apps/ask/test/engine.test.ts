@@ -668,12 +668,58 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("wants one dish of that time to be vegan, and the gluten-free one to say so", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const veggie = { vegan: true, vegetarian: true };
+    for (const [id, tags, dishes] of [
+      [
+        "monday",
+        { "diet:vegan": "yes" },
+        [
+          dish("Classic Burger", 12),
+          dish("Veganer Burger", 11.9, { ...veggie, course: "special" }),
+        ],
+      ],
+      [
+        "noon",
+        { "diet:vegan": "yes" },
+        [dish("Classic Burger", 12), dish("Veganer Burger", 9.9, { ...veggie, course: "lunch" })],
+      ],
+      ["always", {}, [dish("Classic Burger", 12), dish("Veganer Burger", 13, veggie)]],
+      ["pizzeria", { cuisine: "pizza", "diet:gluten_free": "yes" }, []],
+      ["free", { "diet:gluten_free": "yes" }, [dish("Pizza glutenfrei", 13)]],
+    ] as Array<[string, Record<string, string>, Dish[]]>)
+      db.add(
+        {
+          ...{ id, lon: 10, lat: 48.4 },
+          tags: { amenity: "restaurant", name: id, opening_hours: "10:00-23:00", ...tags },
+        },
+        [],
+        dishes,
+      );
+    const fits = (dish: string, id: string, time?: object) => {
+      const stop = { find: ["amenity=restaurant"], traits: [{ id }], nearby: [], dish: [dish] };
+      const query = { stops: [{ ...stop, time }], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id).sort();
+    };
+    expect(fits("burger", "vegan")).toEqual(["always", "monday", "noon"]);
+    expect(fits("burger", "vegan", { day: "su", at: "19:00" })).toEqual(["always"]);
+    expect(fits("pizza", "glutenFree")).toEqual(["free"]);
+    db.close();
+  });
+
   it("doesn't take a dish on a page that changes every day for that of a day", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[9.9,48.3,10.1,48.5]");
     for (const [id, page] of [
       ["weekly", "https://weekly.example/mittagstisch/"],
-      ["always", "https://always.example/speisekarte/"],
+      ["always", "https://mittagstisch.example/speisekarte/"],
+      ["card", "https://card.example/lunchkarte.pdf"],
     ] as Array<[string, string]>)
       db.add(
         {
@@ -691,8 +737,9 @@ describe("answers come from stored facts only", () => {
       );
       return stops[0]?.fits.map((p) => p.id).sort();
     };
-    expect(fits()).toEqual(["always", "weekly"]);
-    expect(fits({ day: "we", at: "12:30" })).toEqual(["always"]);
+    expect(fits()).toEqual(["always", "card", "weekly"]);
+    expect(fits({ day: "we", at: "12:30" })).toEqual(["always", "card"]);
+    expect(fits({ day: "we", at: "19:00" })).toEqual(["always"]);
     db.close();
   });
 

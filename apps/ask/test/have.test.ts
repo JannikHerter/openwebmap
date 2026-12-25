@@ -238,3 +238,25 @@ it("forgets what it didn't understand about another kind of place", () => {
   expect(after("Zoo mit Rutsche", "und ein Café?").query?.notUnderstood).toEqual([]);
   expect(after("Restaurant mit Rutsche", "mit WLAN?").query?.notUnderstood).toEqual(["Rutsche"]);
 });
+
+it("doesn't look for the second thing of a list with a comma", () => {
+  for (const [first, then, find] of [
+    ["Restaurant", "mit Terrasse, Spielplatz?", "amenity=restaurant"],
+    ["Hotel", "mit Parkplatz, Restaurant?", "tourism=hotel"],
+    ["museum", "with toilets, a cafe", "tourism=museum"],
+    ["hôtel", "avec parking, restaurant", "tourism=hotel"],
+    ["hotel", "met parkeerplaats, restaurant", "tourism=hotel"],
+  ] as Array<[string, string, string]>) {
+    const { query, left } = after(first, then);
+    expect(left, then).toHaveLength(1);
+    expect(query?.stops[0]?.find, then).toEqual([find]);
+  }
+});
+
+it("means the water when a pool is to be outside", () => {
+  for (const [first, then] of [
+    ["zwembad", "liever buiten?"],
+    ["swimming pool", "rather outside"],
+  ] as Array<[string, string]>)
+    expect(after(first, then).query?.stops[0]?.traits, then).toEqual([{ id: "outdoor" }]);
+});
