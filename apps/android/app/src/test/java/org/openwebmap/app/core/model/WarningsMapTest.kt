@@ -3,6 +3,7 @@ package org.openwebmap.app.core.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.api.WarningsMapAnswer
 import org.openwebmap.app.core.geo.BBox
@@ -13,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 @Serializable
-private class Look(val name: String, val bounds: List<Double>, val span: String, val state: String?, val gaps: List<String>)
+private class Look(val name: String, val bounds: List<Double>, val span: String, val state: String?, val known: Boolean = true, val gaps: List<String>)
 
 @Serializable
 private class Tap(val at: List<Double>, val span: String, val warnings: List<String>, val gap: String?)
@@ -35,7 +36,7 @@ class WarningsMapTest {
         val states = mapOf(null to null, "empty" to LayerState.Empty, "notHere" to LayerState.NotHere)
         for (v in cases.views) {
             val (w, s, e, n) = v.bounds
-            val seen = data.lookAt(BBox(w, s, e, n), LngLat((w + e) / 2, (s + n) / 2), span(v.span))
+            val seen = data.lookAt(BBox(w, s, e, n), LngLat((w + e) / 2, (s + n) / 2), span(v.span)) { v.known }
             assertEquals(v.name, WarningsLook(states.getValue(v.state), v.gaps), seen)
         }
     }
@@ -46,6 +47,19 @@ class WarningsMapTest {
             val found = data.at(LngLat(tap.at[0], tap.at[1]), span(tap.span))
             assertEquals("${tap.at}, ${tap.span}", tap.warnings to tap.gap, found.warnings.map { it.id } to found.gap?.country)
         }
+    }
+
+    @Test
+    fun `is too old after ten minutes, ours or what the server had of MeteoAlarm`() {
+        val now = Instant.parse("2026-12-25T12:00:00Z")
+        fun ago(min: Long) = now.minusSeconds(60 * min)
+        fun since(checked: Map<String, String>, at: Long) = oldSince(checked, ago(at).toEpochMilli(), now.toEpochMilli())
+        assertNull(since(emptyMap(), 9))
+        assertEquals(ago(11).toEpochMilli(), since(emptyMap(), 11))
+        assertNull(since(mapOf("meteoalarm" to "${ago(9)}"), 0))
+        assertEquals(ago(11).toEpochMilli(), since(mapOf("meteoalarm" to "${ago(11)}"), 2))
+        // the others are asked less often
+        assertNull(since(mapOf("knmi" to "${ago(30)}"), 0))
     }
 
     @Test

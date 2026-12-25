@@ -93,10 +93,11 @@ private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.pars
  * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux), elsewhere from
  * the national services through MeteoAlarm; each opens to the publisher's texts when they are in
  * the UI language, else only the translated type shows ([WeatherWarning.textIn]; web:
- * WeatherWarnings.tsx). At most `max`.
+ * WeatherWarnings.tsx). At most `max`. `inDialog`: a dialog sizes itself to its content, which must
+ * not grow step by step.
  */
 @Composable
-internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null, max: Int = 3) {
+internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null, max: Int = 3, inDialog: Boolean = false) {
     if (warnings.isEmpty()) return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("weatherWarnings")) {
@@ -104,7 +105,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
             var open by remember(w.id) { mutableStateOf(false) }
             val color = if (w.severity == "moderate") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             Column(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.animateContentSize()
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.then(if (inDialog) Modifier else Modifier.animateContentSize())
                     .padding(horizontal = 16.dp, vertical = 6.dp).testTag("weatherWarning"),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

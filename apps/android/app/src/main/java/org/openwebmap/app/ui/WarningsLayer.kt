@@ -59,6 +59,7 @@ import org.openwebmap.app.core.model.WarningsData
 import org.openwebmap.app.core.model.WarningsLook
 import org.openwebmap.app.core.model.at
 import org.openwebmap.app.core.model.lookAt
+import org.openwebmap.app.core.model.oldSince
 import org.openwebmap.app.core.model.readWarnings
 import org.openwebmap.app.core.model.warningSpansAt
 import org.openwebmap.app.map.MapController
@@ -76,7 +77,6 @@ import java.util.Locale
  * asks every four, and its answer may be a minute old.
  */
 private const val REFRESH_MS = 4 * 60_000L
-private const val OLD_MS = 10 * 60_000L
 
 /** How often "now" moves on. */
 private const val TICK_MS = 30_000L
@@ -165,14 +165,17 @@ class WarningsFeed(
 
     fun pick(span: Int) = _ui.update { it.copy(picked = span) }
 
-    /** A tap on an empty spot of the map: the warnings there, or why there are none to show. */
-    fun tap(at: LngLat) {
+    /**
+     * A tap on an empty spot of the map: the warnings there, or why there are none to show.
+     * `open`: false where the place's card tells it all, then only their exact areas are drawn.
+     */
+    fun tap(at: LngLat, open: Boolean = true) {
         val data = _ui.value.data
         if (watching == null || data == null) return
         clearTap()
         val found = data.at(at, _ui.value.span)
         if (found.warnings.isEmpty() && found.gap == null) return
-        _tapped.value = TappedWarnings(at, found.warnings.map { it.withoutTexts() }, found.gap)
+        _tapped.value = TappedWarnings(at, found.warnings.map { it.withoutTexts() }, found.gap, open = open)
         if (found.warnings.isEmpty()) return
         texts = scope.launch {
             val full = withContext(compute) {
@@ -221,9 +224,10 @@ internal fun WarningsOnMap(controller: MapController?, feed: WarningsFeed, on: B
 /** The layer's card, with its state for the view: it has the times to choose from, so it always shows. */
 internal fun warningsCard(ui: WarningsUi, view: BBox?, center: LngLat, language: String, onPick: (Int) -> Unit, onRetry: () -> Unit): LegendCard {
     val look = if (ui.data != null && view != null) ui.data.lookAt(view, center, ui.span) else WarningsLook(null, emptyList())
+    val since = ui.data?.let { oldSince(it.checked, ui.atMs, ui.nowMs) }
     val state = when {
         ui.data == null -> if (ui.failed) LayerState.Failed else LayerState.Loading
-        ui.nowMs - ui.atMs > OLD_MS -> LayerState.Old(Instant.ofEpochMilli(ui.atMs).toString())
+        since != null -> LayerState.Old(Instant.ofEpochMilli(since).toString())
         else -> look.state
     }
     return LegendCard("warnings", R.drawable.ic_warning, R.string.wxWarnings, state, onRetry, always = ui.data != null) {
@@ -292,7 +296,7 @@ private fun WarningsDialog(tapped: TappedWarnings, language: String, onClose: ()
     title = { Text(stringResource(R.string.wxWarnings)) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("warningsAt"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WeatherWarnings(tapped.warnings, language, remember(tapped.at) { zoneAt(tapped.at) }, max = tapped.warnings.size)
+            WeatherWarnings(tapped.warnings, language, remember(tapped.at) { zoneAt(tapped.at) }, max = tapped.warnings.size, inDialog = true)
             if (tapped.failed) Text(stringResource(R.string.wxMapTextsFailed))
             tapped.gap?.let { gap ->
                 val country = countryName(gap.country, Locale.forLanguageTag(language))

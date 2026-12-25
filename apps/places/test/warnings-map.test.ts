@@ -203,6 +203,32 @@ describe("GET /v1/warnings/map and /areas", async () => {
     );
   });
 
+  it("has every area of an id that DWD gives to several", async () => {
+    const at = (x: number) => ({
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [x, 50],
+            [x + 1, 50],
+            [x + 1, 51],
+            [x, 50],
+          ],
+        ],
+      },
+      properties: { IDENTIFIER: "one", SEVERITY: "Moderate", STATUS: "Actual", HEADLINE: "Wind" },
+    });
+    const dwd = new WarningStore("test", (async () =>
+      Response.json({ features: [at(8), at(12)] })) as typeof fetch);
+    await dwd.refresh();
+    const { warnings: texts, areas } = dwd.areasOf(["one"], NOW);
+    expect(texts).toHaveLength(1);
+    expect(areas.map((polygons) => polygons[0]?.[0]?.[0])).toEqual([
+      [8, 50],
+      [12, 50],
+    ]);
+  });
+
   it("answers over HTTP, for a short time only", async () => {
     const app = createApp({ warnings } as Parameters<typeof createApp>[0]);
     const res = await app.request("/v1/warnings/map?sources=dwd,meteoalarm");

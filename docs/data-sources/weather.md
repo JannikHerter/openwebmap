@@ -143,8 +143,8 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   time and 0.35 s after a poll. An answer is kept for 30 s for all users.
 - **`GET /api/places/v1/warnings/areas?id=…`** (1 to 50 ids): the full texts and the areas as
   published. A tap on the map asks for them, shows the texts uncut and draws the exact area as a
-  dashed line. A tap closer in than zoom 9 opens the place there instead, whose card has its
-  warnings.
+  dashed line. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
+  exact areas the same way.
 - **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
   show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
   why, and the layer doesn't say "nothing here" while one is in view:
@@ -157,10 +157,10 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
 
   A country whose warnings name their area by a code only is no gap on a day without warnings:
   then the empty map is right. On 2026-12-25 16 countries had some without an area. A neighbour
-  whose outline `countryAt` doesn't know (Russia with Kaliningrad) isn't hatched.
+  whose outline `countryAt` doesn't know (Russia with Kaliningrad) isn't hatched, but the legend says "no data" there.
 - **Age:** "Sources and age" in the legend says when each publisher was last asked with success
-  (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes
-  marks the whole layer as old.
+  (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes,
+  or MeteoAlarm warnings the server had read more than 10 minutes ago, mark the layer as old.
 
 **May we show the areas?** Read again on 2026-12-25:
 

@@ -358,17 +358,16 @@ export class WarningStore {
     credited: readonly string[],
     now = Date.now(),
   ): WarningsMapResponse {
-    const own = (source: MapFeed["source"], country: keyof typeof this.checked): MapFeed => ({
-      source,
-      country,
-      checked: this.checked[country],
-      missing: false,
-    });
+    const own = (
+      source: MapFeed["source"],
+      country: keyof typeof this.checked,
+      missing = false,
+    ): MapFeed => ({ source, country, checked: this.checked[country], missing });
     const feeds = [
       own("dwd", "de"),
       own("knmi", "nl"),
       own("geosphere", "at"),
-      own("meteolux", "lu"),
+      own("meteolux", "lu", this.meteoluxUnknown > 0),
       ...(this.neighbours?.store.feeds(now) ?? []),
     ].filter((f) => credited.includes(f.source));
     const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
@@ -377,13 +376,14 @@ export class WarningStore {
 
   /** Some of the map's warnings with their texts, and their areas as published. */
   areasOf(ids: readonly string[], now = Date.now()): WarningAreasResponse {
-    const found = new Map<string, DrawnWarning>();
-    for (const w of this.drawn(now)) if (ids.includes(w.warning.id)) found.set(w.warning.id, w);
+    // (DWD has several areas with one id)
+    const found = [...this.drawn(now)].filter((w) => ids.includes(w.warning.id));
+    const texts = new Map(found.map(({ warning }) => [warning.id, warning]));
     return {
-      warnings: mergeChains([...found.values()].map((w) => w.warning)).sort(
+      warnings: mergeChains([...texts.values()]).sort(
         (a, b) => ORDER[a.severity] - ORDER[b.severity],
       ),
-      areas: [...found.values()].map((w) => w.polygons()),
+      areas: found.map((w) => w.polygons()),
     };
   }
 

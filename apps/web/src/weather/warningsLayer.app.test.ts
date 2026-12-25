@@ -70,6 +70,14 @@ test("draws the warnings of the chosen time, and a tap shows their texts and exa
   // no pin so far out
   expect($(".place-card")).toBeNull();
 
+  // closer in the tap opens the place there, with the exact area around it
+  await act(async () => map.jumpTo({ center: [11.5, 50.5], zoom: 10 }));
+  await tap(map, [11.6, 50.5]);
+  await waitFor(() => expect($(".place-card")).toBeTruthy());
+  expect($(".warnings-popup")).toBeNull();
+  await waitFor(() => expect(map.data("owm-warnings-exact")).toHaveLength(1));
+  await act(async () => map.jumpTo({ center: [11.5, 50.5], zoom: 6 }));
+
   // another tap replaces it, one beside everything closes it
   await tap(map, [5, 50]);
   expect($(".warnings-popup")?.textContent).toContain("Belgium: there are warnings we can't show");

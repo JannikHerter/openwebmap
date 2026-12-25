@@ -89,6 +89,14 @@
       "gaps": []
     },
     {
+      "name": "in a country whose borders we don't have",
+      "bounds": [20, 54, 21, 55],
+      "known": false,
+      "span": "now",
+      "state": "notHere",
+      "gaps": []
+    },
+    {
       "name": "in a country without areas",
       "bounds": [4.4, 50, 5.4, 50.5],
       "span": "now",

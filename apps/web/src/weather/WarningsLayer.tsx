@@ -7,6 +7,7 @@ import { formatAgo } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
 import { isDark } from "../lib/theme.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -29,6 +30,7 @@ import {
   gapsGeoJson,
   hatch,
   lookAt,
+  oldSince,
   readWarnings,
   type Span,
   spansAt,
@@ -50,7 +52,6 @@ const EDGES = "owm-warnings-edges";
  * asks every four, and its answer may be a minute old.
  */
 const REFRESH_MS = 4 * 60_000;
-const OLD_MS = 10 * 60_000;
 
 const METEOALARM = "www.meteoalarm.org";
 const LEVELS: MessageKey[] = ["wxMapModerate", "wxMapSevere", "wxMapExtreme"];
@@ -194,6 +195,8 @@ interface Tapped {
   at: LngLat;
   warnings: WeatherWarning[];
   gap: WarningGap | undefined;
+  /** The place's card tells it all: only the exact areas are drawn. */
+  quiet: boolean;
   /** The texts couldn't be loaded. */
   failed?: boolean;
 }
@@ -259,17 +262,18 @@ export function WarningsLayer() {
   latest.current = { data, span };
   useEffect(() => {
     if (!on) return;
-    const stop = onTapWarnings((at) => {
+    const stop = onTapWarnings((at, quiet) => {
       const { data, span } = latest.current;
       if (!data) return;
       const found = warningsAt(data.read, at, span);
       setTapped(
-        found.warnings.length || found.gap
+        found.warnings.length || (found.gap && !quiet)
           ? // (their texts follow)
             {
               id: ++taps.current,
               at,
               gap: found.gap,
+              quiet,
               warnings: found.warnings.map((w) => ({ ...w, headline: "" })),
             }
           : undefined,
@@ -282,20 +286,23 @@ export function WarningsLayer() {
   }, [on]);
 
   const view = useSettledView(map, on);
+  const countryAt = useCountryAt(on);
   if (!on) return null;
-  const seen = data && view ? lookAt(data.read, view, span) : undefined;
+  const known = Boolean(view && countryAt?.(view.center));
+  const seen = data && view ? lookAt(data.read, view, span, known) : undefined;
+  const since = data && oldSince(data.read.checked, data.at, now);
   const state: LayerState | undefined = !data
     ? failed
       ? "failed"
       : "loading"
-    : now - data.at > OLD_MS
-      ? { old: new Date(data.at).toISOString() }
+    : since
+      ? { old: new Date(since).toISOString() }
       : seen?.state;
   const names = [...new Set(seen?.gaps.map((g) => countryName(g.country) ?? g.country))];
   return (
     <>
       {/* (a tap's popup says it all itself, and needs the room) */}
-      {tapped ? null : (
+      {tapped && !tapped.quiet ? null : (
         <LayerLegend
           id="warnings"
           icon="warning"
@@ -367,8 +374,10 @@ function WarningsPopup({
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once for each tap (its key)
   useEffect(() => {
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
-    keepPopupInView(popup, map);
-    popup.setLngLat(tapped.at).setDOMContent(root).addTo(map);
+    if (!tapped.quiet) {
+      keepPopupInView(popup, map);
+      popup.setLngLat(tapped.at).setDOMContent(root).addTo(map);
+    }
     // (a tap elsewhere closes it when the next one is there already)
     const change = (next: Partial<Tapped> | undefined) =>
       onChange((now) => (now?.id === tapped.id ? next && { ...now, ...next } : now));

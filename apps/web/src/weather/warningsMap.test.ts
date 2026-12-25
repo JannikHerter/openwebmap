@@ -7,6 +7,7 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   hatch,
   lookAt,
+  oldSince,
   readWarnings,
   type Span,
   spansAt,
@@ -28,6 +29,7 @@ it.each(fixture.views)("says what a view shows: $name", (v) => {
     data,
     { bounds: [w, s, e, n], center: [(w + e) / 2, (s + n) / 2] },
     span(v.span),
+    v.known ?? true,
   );
   expect(seen.state ?? null).toBe(v.state);
   expect(seen.gaps.map((g) => g.country)).toEqual(v.gaps);
@@ -37,6 +39,18 @@ it.each(fixture.taps)("finds the warnings at $at, $span", (tap) => {
   const found = warningsAt(data, tap.at as LngLat, span(tap.span));
   expect(found.warnings.map((w) => w.id)).toEqual(tap.warnings);
   expect(found.gap?.country ?? null).toBe(tap.gap);
+});
+
+it("is too old after ten minutes, ours or what the server had of MeteoAlarm", () => {
+  const now = Date.parse(fixture.now);
+  const min = 60_000;
+  const checked = (ago: number) => ({ meteoalarm: new Date(now - ago * min).toISOString() });
+  expect(oldSince({}, now - 9 * min, now)).toBeUndefined();
+  expect(oldSince({}, now - 11 * min, now)).toBe(now - 11 * min);
+  expect(oldSince(checked(9), now, now)).toBeUndefined();
+  expect(oldSince(checked(11), now - 2 * min, now)).toBe(now - 11 * min);
+  // the others are asked less often
+  expect(oldSince({ knmi: checked(30).meteoalarm }, now, now)).toBeUndefined();
 });
 
 it("offers now, the rest of today and the next two days", () => {

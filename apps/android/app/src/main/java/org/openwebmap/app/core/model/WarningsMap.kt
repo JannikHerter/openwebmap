@@ -7,6 +7,7 @@ import org.openwebmap.app.core.api.WarningShape
 import org.openwebmap.app.core.api.WarningsMapAnswer
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.decodePolyline
 import java.time.Instant
 import java.time.ZoneId
@@ -116,18 +117,30 @@ data class WarningsLook(val state: LayerState?, val gaps: List<String>)
 
 /**
  * What a view shows at a time. With one of the `gaps` in view, "nothing here" would be a claim we
- * can't make.
+ * can't make, nor where the `center` is not in a country we know.
  */
-fun WarningsData.lookAt(view: BBox, center: LngLat, span: WarningSpan): WarningsLook {
+fun WarningsData.lookAt(
+    view: BBox,
+    center: LngLat,
+    span: WarningSpan,
+    known: (LngLat) -> Boolean = { countryAt(it) != null },
+): WarningsLook {
     val missing = gaps.filter { it.area.inView(view) }
     val state = when {
         warnings.any { it.holdsIn(span) && it.area.inView(view) } -> null
         missing.any { it.area.contains(center) } -> LayerState.NotHere
         missing.isNotEmpty() -> null
-        else -> LayerState.Empty
+        else -> if (known(center)) LayerState.Empty else LayerState.NotHere
     }
     return WarningsLook(state, missing.map { it.gap.country })
 }
+
+/** MeteoAlarm's terms: at most ten minutes from its feeds to the user. */
+private const val OLD_MS = 10 * 60_000L
+
+/** Since when the data is too old: our copy (`atMs`), or what the server had of MeteoAlarm by then. */
+fun oldSince(checked: Map<String, String>, atMs: Long, nowMs: Long): Long? =
+    min(atMs, epochMs(checked["meteoalarm"]) ?: atMs).takeIf { nowMs - it > OLD_MS }
 
 /** The warnings at a point in a time, the most severe first, and the gap it is in. */
 data class WarningsAt(val warnings: List<MapWarning>, val gap: WarningGap?)

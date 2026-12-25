@@ -2144,6 +2144,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (zoomed out: the weather warnings there, when their layer is on)
         if (nav.value == null && viewZoom < 9.0) return warnings.tap(at)
         if (nav.value != null || _ui.value.panel in ROUTE_PANELS) return
+        warnings.tap(at, open = false)
         showPlace(pin(at), moveMap = false)
     }
 

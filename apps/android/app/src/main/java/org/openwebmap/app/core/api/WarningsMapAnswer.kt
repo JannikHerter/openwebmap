@@ -50,6 +50,6 @@ data class WarningsMapAnswer(
 @Serializable
 data class WarningAreas(
     val warnings: List<WeatherWarning>,
-    /** GeoJSON `MultiPolygon` coordinates, one per warning that was asked for. */
+    /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
     val areas: List<List<List<List<List<Double>>>>>,
 )

@@ -850,7 +850,7 @@ export interface WarningsMapResponse {
 /** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
 export interface WarningAreasResponse {
   warnings: WeatherWarning[];
-  /** GeoJSON `MultiPolygon` coordinates, one per warning that was asked for. */
+  /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
   areas: Position[][][][];
 }
 

@@ -406,6 +406,7 @@ export function MapInteractions() {
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
+        tapWarnings(lngLat, true);
         await showPin(lngLat, buildingAt(map, e.point));
         return;
       }

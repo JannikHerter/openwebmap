@@ -146,12 +146,14 @@ function inView(area: Area, view: Box): boolean {
 
 /**
  * What a view shows at a time. `gaps`: the countries in it whose warnings aren't all there.
- * With one of them in view, "nothing here" would be a claim we can't make.
+ * With one of them in view, "nothing here" would be a claim we can't make, nor where the centre is
+ * not in a country we know (`known`).
  */
 export function lookAt(
   { warnings, gaps }: WarningsData,
   { bounds, center }: Pick<View, "bounds" | "center">,
   span: Span,
+  known: boolean,
 ): { state: LayerState | undefined; gaps: WarningGap[] } {
   const missing = gaps.filter((g) => inView(g, bounds));
   const some = warnings.some((w) => holdsIn(w, span) && inView(w, bounds));
@@ -161,8 +163,19 @@ export function lookAt(
       ? "notHere"
       : missing.length
         ? undefined
-        : "empty";
+        : known
+          ? "empty"
+          : "notHere";
   return { state, gaps: missing.map((g) => g.gap) };
+}
+
+/** MeteoAlarm's terms: at most ten minutes from its feeds to the user. */
+const OLD_MS = 10 * 60_000;
+
+/** Since when the data is too old: our copy (`at`), or what the server had of MeteoAlarm by then. */
+export function oldSince(checked: WarningsData["checked"], at: number, now: number) {
+  const since = Math.min(at, Date.parse(checked.meteoalarm ?? "") || at);
+  return now - since > OLD_MS ? since : undefined;
 }
 
 /** The warnings at a point in that time, the most severe first, and the gap it is in. */
