@@ -2,7 +2,7 @@ import type { FeedsResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
-import { type CreditedFeed, creditsPage } from "./credits.ts";
+import { type CreditedFeed, creditsPage, timetableFiles } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
@@ -152,17 +152,22 @@ export function createApp(deps: AppDeps): Hono {
     );
   });
 
-  // Whose timetables these are, for people (credits.ts)
-  app.get("/api/v1/credits", (c) =>
-    c.html(
+  // Whose timetables these are, for people (credits.ts). `format=json`: which countries have some
+  // and of which day the files are, for the web app's /coverage
+  app.get("/api/v1/credits", (c) => {
+    if (c.req.query("format") === "json")
+      return c.json({ files: timetableFiles(deps.credits ?? []) }, 200, {
+        "cache-control": "public, max-age=3600",
+      });
+    return c.html(
       creditsPage(
         deps.credits ?? [],
         `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
       ),
       200,
       { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
-    ),
-  );
+    );
+  });
 
   // How the live feeds are doing (sources.ts): the monitor reports the ones that are too old
   app.get("/api/v1/sources", (c) =>

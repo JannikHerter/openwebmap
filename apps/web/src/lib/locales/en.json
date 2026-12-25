@@ -697,6 +697,8 @@
   "nearbyPhotoCredit": "Photos: Wikimedia Commons · authors and licences",
   "attribution": "Map data © OpenStreetMap contributors",
   "about": "About",
+  "whatWorksWhere": "What works where",
+  "mapDataFrom": "Map data from {date}",
   "legalNotice": "Legal notice",
   "privacyPolicy": "Privacy",
   "sourceCode": "Source code",

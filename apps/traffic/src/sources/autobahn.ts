@@ -192,7 +192,8 @@ export function createAutobahnSource(includeInrix = INRIX_ALLOWED): TrafficSourc
       "Public road authority information (verkehr.autobahn.de), no formal licence; INRIX warnings left out (ADR 0010)",
     attribution: "© Die Autobahn GmbH des Bundes",
     homepage: "https://verkehr.autobahn.de",
-    provides: ["events", "closures", "flow"],
+    // the only jams with a speed are INRIX's
+    provides: includeInrix ? ["events", "closures", "flow"] : ["events", "closures"],
     pollIntervalS: 180,
   };
 

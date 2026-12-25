@@ -103,7 +103,7 @@ test("a full list imports only the places that fit", async () => {
   expect(saved()).toHaveLength(MAX_SAVED);
 });
 
-test("the settings link to the legal pages in the language of the app", async () => {
+test("the settings link to the coverage and legal pages in the language of the app", async () => {
   const links = (name: string) =>
     within(screen.getByRole("navigation", { name }))
       .getAllByRole("link")
@@ -111,6 +111,7 @@ test("the settings link to the legal pages in the language of the app", async ()
   await openApp("/");
   await click(button("Settings"));
   expect(links("About")).toEqual([
+    ["What works where", "/coverage"],
     ["Legal notice", "/legal-notice"],
     ["Privacy", "/privacy"],
     ["Source code", "https://github.com/JannikHerter/openwebmap"],
@@ -119,10 +120,23 @@ test("the settings link to the legal pages in the language of the app", async ()
   ]);
   await openApp("/", { stored: { language: "de" } });
   await click(button("Einstellungen"));
-  expect(links("Über").slice(0, 2)).toEqual([
+  expect(links("Über").slice(0, 3)).toEqual([
+    ["Was funktioniert wo?", "/de/coverage"],
     ["Impressum", "/impressum"],
     ["Datenschutz", "/datenschutz"],
   ]);
+});
+
+test("the settings show the date of the map's data, if the server tells it", async () => {
+  const region = { countries: ["de"], bounds: [5, 47, 16, 56], roadLimitM: 1_000_000 };
+  const about = () => screen.getByRole("navigation", { name: "About" }).textContent;
+  await openApp("/", { routes: { "/tiles/region.json": region } });
+  await click(button("Settings"));
+  expect(about()).not.toContain("Map data");
+  await openApp("/", { routes: { "/tiles/region.json": { ...region, version: "20261223" } } });
+  await waitFor(() => expect(localStorage.getItem("owm:region")).toContain("2026-12-23"));
+  await click(button("Settings"));
+  expect(about()).toMatch(/Map data from (23 December|December 23,) 2026/);
 });
 
 test("the settings show the Android app's version and link to that exact APK", async () => {

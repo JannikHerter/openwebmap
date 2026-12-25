@@ -37,6 +37,22 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("tells the web app's /coverage which countries have timetables, and of which day", async () => {
+  const app = createApp({ credits: FEEDS } as AppDeps);
+  const res = await app.request("/api/v1/credits?format=json");
+  expect(await res.json()).toEqual({
+    files: [
+      { country: "fr", updated: "2026-12-20" },
+      { country: "de" },
+      { country: "de" },
+      { country: "eu" },
+    ],
+  });
+  // nothing loaded: only what the build knows
+  const none = await createApp({} as AppDeps).request("/api/v1/credits?format=json");
+  expect(await none.json()).toEqual({ files: [] });
+});
+
 it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
   const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
   for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {

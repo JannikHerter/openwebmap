@@ -1,7 +1,9 @@
 /**
- * Writes the table of docs/data-sources/coverage.md: which served country has which data beyond
- * the map itself. From the lists the code runs with, and from the notes below, which say what a
- * list doesn't: whether a source is for a whole country. After a new source or country:
+ * Which served country has which data beyond the map itself. From the lists the code runs with, and
+ * from the notes below, which say what a list doesn't: whether a source is for a whole country.
+ * The web app's build makes its page /coverage from it (apps/web/coverage-page.ts), and this
+ * writes the tables of docs/data-sources/coverage.md and of the README. After a new source or
+ * country:
  *
  *   node scripts/data/coverage.ts
  *
@@ -17,17 +19,20 @@ import { FUEL_FEEDS } from "../../apps/places/src/fuel/feeds.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "../../apps/places/src/imagery.ts";
 import { METEOALARM_MEMBERS, OWN_FEEDS } from "../../apps/places/src/weather/meteoalarm.ts";
 import { createSources } from "../../apps/traffic/src/sources/all.ts";
+import type { Cell, CountryCoverage, Note, Topic } from "../../apps/web/coverage-page.ts";
 import { GAPS } from "../../apps/web/src/transit/coverage.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 export const DOC = join(ROOT, "docs/data-sources/coverage.md");
-
-/** `part`: some regions, cities, roads or operators only, or not everything the column says. */
-type Cell = "whole" | "part" | undefined;
+export const README = join(ROOT, "README.md");
 
 // The lists below: one entry per line, sorted, so that two pull requests rarely add at the same place.
 
-/** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
+/**
+ * The traffic sources that aren't for (nearly) all main roads of their country, and where they are.
+ * People read these names on /coverage: apps/web/coverage-texts.ts can translate one (`places`),
+ * without that it shows as it is here.
+ */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   autobahn: "motorways",
@@ -147,6 +152,9 @@ function regionLists(): { served: string[]; timetables: string[] } {
 /** Realtime feeds with the operators' notices only, no delays. */
 const ALERTS_ONLY = new Set(["de"]);
 
+/** Charging stations with plugs and prices only: none says whether it is free. */
+const NO_CHARGING_STATES = new Set(["be"]);
+
 interface Feed {
   country: string;
   off?: string;
@@ -162,6 +170,10 @@ function answered(): Set<string | undefined> {
   return new Set([...script.matchAll(/^ {4}"([\w-]+)": True\b/gm)].map((m) => m[1]));
 }
 
+/** What the traffic sources call it (`provides`). */
+const CLOSURES = ["events", "closures"];
+const FLOW = ["flow"];
+
 const COLUMNS = [
   "Timetables",
   "Delays",
@@ -175,9 +187,19 @@ const COLUMNS = [
   "Air",
   "Warnings",
   "Rain radar",
-] as const;
+] as const satisfies readonly Topic[];
+/** The README's: what people ask first. */
+const README_COLUMNS: readonly Topic[] = [
+  "Timetables",
+  "Delays",
+  "Closures",
+  "Speeds",
+  "Charging",
+  "Fuel prices",
+  "Warnings",
+];
 
-export function coverage(): { country: string; cells: Cell[] }[] {
+export function coverage(): { country: string; cells: Cell[]; notes: (Note | undefined)[] }[] {
   const { served, timetables } = regionLists();
   const yes = answered();
   const feeds = readFileSync(join(import.meta.dirname, "transit-feeds.jsonl"), "utf8")
@@ -199,12 +221,17 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
-  const traffic = (c: string, ...kinds: string[]): Cell => {
-    const own = sources.filter(
-      (s) => s.info.country.toLowerCase() === c && s.info.provides.some((p) => kinds.includes(p)),
-    );
-    if (!own.length) return undefined;
-    return own.some((s) => !TRAFFIC_PARTS[s.info.id]) ? "whole" : "part";
+  /** The places of a country's sources, `undefined` for one that is for all of it. */
+  const trafficPlaces = (c: string, kinds: string[]) =>
+    sources
+      .filter(
+        (s) => s.info.country.toLowerCase() === c && s.info.provides.some((p) => kinds.includes(p)),
+      )
+      .map((s) => TRAFFIC_PARTS[s.info.id]);
+  const traffic = (c: string, kinds: string[]): Cell => {
+    const places = trafficPlaces(c, kinds);
+    if (!places.length) return undefined;
+    return places.includes(undefined) ? "whole" : "part";
   };
   const outlines = JSON.parse(
     readFileSync(join(ROOT, "apps/places/src/imagery-coverage.json"), "utf8"),
@@ -218,43 +245,70 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
   };
-  return served.map((c) => ({
-    country: c,
-    cells: [
-      timetable(c),
-      delays(c),
-      NOTED.sharing[c],
-      traffic(c, "events", "closures"),
-      traffic(c, "flow"),
-      photos(c),
-      NOTED.charging[c],
-      FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
-      NOTED.parking[c],
-      NOTED.air[c],
-      OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],
-      c in RADAR_GAPS ? RADAR_GAPS[c] : "whole",
-    ],
-  }));
+  /** Why a cell is `part`, where that isn't the same for every country. */
+  const note = (c: string, topic: Topic): Note | undefined => {
+    if (topic === "Timetables") return GAPS.get(c);
+    if (topic === "Delays" && ALERTS_ONLY.has(c)) return "noticesOnly";
+    if (topic === "Charging" && NO_CHARGING_STATES.has(c)) return "noStates";
+    const kinds = topic === "Closures" ? CLOSURES : topic === "Speeds" ? FLOW : [];
+    const places = trafficPlaces(c, kinds).filter((p) => p !== undefined);
+    return places.length ? { places: [...new Set(places)].sort() } : undefined;
+  };
+  const cells = (c: string): Cell[] => [
+    timetable(c),
+    delays(c),
+    NOTED.sharing[c],
+    traffic(c, CLOSURES),
+    traffic(c, FLOW),
+    photos(c),
+    NOTED.charging[c],
+    FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
+    NOTED.parking[c],
+    NOTED.air[c],
+    OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],
+    c in RADAR_GAPS ? RADAR_GAPS[c] : "whole",
+  ];
+  return served.map((country) => {
+    const row = cells(country);
+    return {
+      country,
+      cells: row,
+      notes: COLUMNS.map((topic, i) => (row[i] === "part" ? note(country, topic) : undefined)),
+    };
+  });
 }
+
+/** The same for the page /coverage. */
+export const pageCoverage = (): CountryCoverage[] =>
+  coverage().map(({ country, cells, notes }) => ({
+    country,
+    // whose feeds have its data
+    feedsOf: country === "li" ? "ch" : country,
+    topics: COLUMNS.map((topic, i) => ({ topic, cell: cells[i], note: notes[i] })),
+  }));
 
 const SIGN = { whole: "✅", part: "◐" } as const;
 const START = "<!-- table: node scripts/data/coverage.ts -->";
 const END = "<!-- /table -->";
 
-export function table(rows = coverage()): string {
+export function table(rows = coverage(), columns: readonly Topic[] = COLUMNS): string {
+  const shown = COLUMNS.flatMap((c, i) => (columns.includes(c) ? [i] : []));
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   // The <tr> and </tr> lines never change: git merges changes in two rows only with such lines between them.
   const row = (cells: string[]) => ["<tr>", cells.join(""), "</tr>"];
   return [
     "<table>",
-    ...row(["Country", ...COLUMNS].map((c) => `<th>${c}</th>`)),
+    ...row(["Country", ...shown.map((i) => COLUMNS[i])].map((c) => `<th>${c}</th>`)),
     ...rows
       .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
       .sort((a, b) => a.name.localeCompare(b.name, "en"))
       .flatMap((r) =>
         row([
           `<td>${r.name.replace("&", "&amp;")}</td>`,
-          ...r.cells.map((c) => `<td align="center">${c ? SIGN[c] : "–"}</td>`),
+          ...shown.map((i) => {
+            const cell = r.cells[i];
+            return `<td align="center">${cell ? SIGN[cell] : "–"}</td>`;
+          }),
         ]),
       ),
     "</table>",
@@ -271,15 +325,17 @@ function sum(): string {
   ].join("\n");
 }
 
-export function withTable(doc: string): string {
-  const [before, rest] = doc.split(START);
+/** The text of `file` (DOC or README) with its table as the code has it now. */
+export function withTable(file: string): string {
+  const [before, rest] = readFileSync(file, "utf8").split(START);
   const after = rest?.split(END)[1];
   if (before === undefined || after === undefined)
-    throw new Error(`${DOC}: no place for the table`);
-  return `${before}${START}\n\n${table()}\n\n${END}${after}`;
+    throw new Error(`${file}: no place for the table`);
+  const rows = file === README ? table(coverage(), README_COLUMNS) : table();
+  return `${before}${START}\n\n${rows}\n\n${END}${after}`;
 }
 
 if (import.meta.main) {
-  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+  for (const file of [DOC, README]) writeFileSync(file, withTable(file));
   console.log(sum());
 }

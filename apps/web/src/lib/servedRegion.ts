@@ -59,8 +59,9 @@ export function refreshRegion({ keep = true } = {}): Promise<void> {
       if (!region && !none) return;
       if (keep) store(region);
       const next = region ?? BUILT_IN_REGION;
-      if (sameRegion(next, current)) return;
+      const same = sameRegion(next, current);
       current = next;
+      if (same) return;
       for (const listener of listeners) listener();
     })
     .catch(() => {});

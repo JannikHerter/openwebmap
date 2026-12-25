@@ -13,6 +13,8 @@
     "playwright.config.ts",
     "dev-server.ts",
     "dev-server.test.ts",
+    "coverage-page.ts",
+    "coverage-texts.ts",
     "dictionaries.ts",
     "dictionaries.test.ts",
     "security-txt.ts",

@@ -12,6 +12,8 @@ export interface ServedRegion {
   bounds: readonly [number, number, number, number];
   /** The longest car trip the router accepts: the sum of the straight lines between the stops. */
   roadLimitM: number;
+  /** The day of the map's data, YYYY-MM-DD; an older server may not say it. */
+  mapDate?: string;
 }
 
 export const REGION_PATH = "/tiles/region.json";
@@ -25,7 +27,7 @@ export const BUILT_IN_REGION: ServedRegion = {
 /** The file's content, if it makes sense. Fields it has beyond these are for later versions. */
 export function parseRegion(json: unknown): ServedRegion | undefined {
   if (typeof json !== "object" || json === null) return undefined;
-  const { countries, bounds, roadLimitM } = json as Record<string, unknown>;
+  const { countries, bounds, roadLimitM, version, mapDate } = json as Record<string, unknown>;
   if (
     !Array.isArray(countries) ||
     !countries.length ||
@@ -39,9 +41,19 @@ export function parseRegion(json: unknown): ServedRegion | undefined {
     return undefined;
   const [w, s, e, n] = bounds as [number, number, number, number];
   if (!(-180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90)) return undefined;
-  return { countries: countries as string[], bounds: [w, s, e, n], roadLimitM };
+  // `version` is the Protomaps build, named after the day of its OpenStreetMap data. (`mapDate`: as
+  // the web app stores it)
+  const day = String(mapDate ?? version).match(/^(\d{4})-?(\d\d)-?(\d\d)$/);
+  const date = day?.slice(1).join("-");
+  return {
+    countries: countries as string[],
+    bounds: [w, s, e, n],
+    roadLimitM,
+    ...(date && !Number.isNaN(Date.parse(date)) && { mapDate: date }),
+  };
 }
 
+/** Whether they are the same area; the map's date may differ. */
 export const sameRegion = (a: ServedRegion, b: ServedRegion) =>
   a.countries.join() === b.countries.join() &&
   a.bounds.join() === b.bounds.join() &&
