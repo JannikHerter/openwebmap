@@ -759,6 +759,7 @@
   "importSave_other": "{n} yeri içe aktar",
   "importShapes": "Dosyadaki çizgiler, izler ve alanlar yer olarak kaydedilemez.",
   "importTooBig": "Bir dosya okunamayacak kadar büyük. Google Takeout’ta yalnızca “Kaydedilenler” ve “Haritalar (yerleriniz)” öğelerini seçin.",
+  "importDamaged": "Bir dosyanın bir bölümü okunamadı, bu yüzden bazı yerler eksik olabilir. ZIP dosyasıysa açın ve içindeki dosyaları seçin.",
   "importedN_one": "{n} yer içe aktarıldı.",
   "importedN_other": "{n} yer içe aktarıldı.",
   "importNone": "Bu dosyada yeni yer bulunamadı.",

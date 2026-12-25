@@ -37,8 +37,13 @@ export function readXml(xml: string, reader: XmlReader): void {
       at = end + 3;
       continue;
     }
-    const end = xml.startsWith("<!--", tag) ? xml.indexOf("-->", tag) + 2 : tagEnd(xml, tag + 1);
-    if (end < tag) break;
+    const comment = xml.startsWith("<!--", tag);
+    const end = comment ? xml.indexOf("-->", tag) : tagEnd(xml, tag + 1);
+    if (end < 0) break;
+    if (comment) {
+      at = end + 3;
+      continue;
+    }
     at = end + 1;
     const body = xml.slice(tag + 1, end);
     if (body.startsWith("!") || body.startsWith("?")) continue;

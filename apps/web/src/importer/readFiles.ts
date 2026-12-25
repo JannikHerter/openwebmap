@@ -17,6 +17,8 @@ const HEAD_BYTES = 4096;
 export interface Imported extends Contents {
   /** Something was left out because it was too big. */
   tooBig?: boolean;
+  /** A file, or one in a ZIP, couldn't be read. */
+  damaged?: boolean;
 }
 
 type Format = "geojson" | "gpx" | "kml" | "csv";
@@ -80,6 +82,7 @@ export async function readFiles(
   const items: ImportItem[] = [];
   let shapes = false;
   let tooBig = false;
+  let damaged = false;
   let left = limits.total;
 
   /** The whole of a file, if it begins like one of ours (`wanted`) and isn't too big. */
@@ -130,7 +133,8 @@ export async function readFiles(
           if (bytes) await unzip(new Blob([bytes]), true);
         }
       } catch {
-        // one damaged file: the others still count
+        // the others still count
+        damaged = true;
       }
     }
   };
@@ -138,13 +142,14 @@ export async function readFiles(
   for (const { name, blob } of files) {
     try {
       const start = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
-      if (start[0] === 0x50 && start[1] === 0x4b) await unzip(blob, false);
+      // (a table can begin with "PK" too)
+      if (start.join() === "80,75,3,4") await unzip(blob, false);
       else await add(name, chunksOf(blob.stream()));
     } catch {
-      // not readable: says so by having no places
+      damaged = true;
     }
   }
-  return { items: joinGoogle(items), shapes, tooBig };
+  return { items: joinGoogle(items), shapes, tooBig, damaged };
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

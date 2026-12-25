@@ -1,5 +1,5 @@
 import { osmId, ownProps } from "../importer/item.ts";
-import { listNamed, listNames, listsOf, withLists } from "../place/lists.ts";
+import { listFinder, listNames, listsOf, withLists } from "../place/lists.ts";
 import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 
@@ -74,7 +74,7 @@ export function mergePlaces(
   // Search uses "N123" where GeoJSON uses "n123". Compare the OSM type and number
   // without changing the saved id or treating nearby pins as the same place.
   const key = (p: Place) => (p.osm ? osmId(p.osm) : p.id);
-  const names = listNames(saved);
+  const named = listFinder(listNames(saved));
   /** The lists each place comes with (a file may have it twice), as the user calls them. */
   const lists = new Map<string, string[]>();
   const fresh = new Map<string, SavedPlace>();
@@ -84,11 +84,7 @@ export function mergePlaces(
     if (!ids.has(id)) fresh.set(id, withMissing(fresh.get(id) ?? p, p));
     const into = lists.get(id) ?? [];
     lists.set(id, into);
-    for (const typed of listsOf(p)) {
-      const name = listNamed(names, typed) ?? typed;
-      if (!names.includes(name)) names.push(name);
-      into.push(name);
-    }
+    for (const typed of listsOf(p)) into.push(named(typed) ?? typed);
   }
   const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
   const room = Math.max(0, MAX_SAVED - saved.length);

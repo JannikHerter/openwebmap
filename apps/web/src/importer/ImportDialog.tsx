@@ -30,7 +30,15 @@ export function ImportDialog({
       if (found.items.length) setRead(found);
       else
         done.current(
-          t(found.tooBig ? "importTooBig" : found.shapes ? "importShapes" : "importNone"),
+          t(
+            found.tooBig
+              ? "importTooBig"
+              : found.damaged
+                ? "importDamaged"
+                : found.shapes
+                  ? "importShapes"
+                  : "importNone",
+          ),
         );
     });
     return () => {
@@ -180,6 +188,7 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
       {read.tooBig ? <p className="hint">{t("importTooBig")}</p> : null}
+      {read.damaged ? <p className="hint">{t("importDamaged")}</p> : null}
       {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
         <button

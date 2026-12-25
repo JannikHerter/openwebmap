@@ -759,6 +759,7 @@
   "importSave_other": "{n} plaatsen importeren",
   "importShapes": "Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.",
   "importTooBig": "Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.",
+  "importDamaged": "Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.",
   "importedN_one": "{n} plaats geïmporteerd.",
   "importedN_other": "{n} plaatsen geïmporteerd.",
   "importNone": "Geen nieuwe plaatsen gevonden in dit bestand.",

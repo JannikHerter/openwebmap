@@ -49,7 +49,9 @@ function called(name: string, p: Place): boolean {
 }
 
 const isPartOfTown = (p: Place): boolean =>
-  /^place=(?:borough|suburb|quarter|neighbourhood|city_block)$/.test(p.category ?? "");
+  /^(?:place=(?:borough|suburb|quarter|neighbourhood|city_block)|boundary=statistical)$/.test(
+    p.category ?? "",
+  );
 
 /** Zero inside a place's own area: a town is where its name is, and everywhere around it. */
 function awayFrom(at: LngLat, p: Place): number {

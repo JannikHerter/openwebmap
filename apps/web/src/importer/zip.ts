@@ -4,7 +4,7 @@
  * export of a whole Google account has gigabytes of photos next to the saved places.
  */
 
-/** A file in a ZIP. `chunks` unpacks it piece by piece, so that the reader can stop. */
+/** A file in a ZIP. `chunks` unpacks it piece by piece, so that the reader can stop; throws if it can't. */
 export interface ZipEntry {
   name: string;
   chunks(): AsyncGenerator<Uint8Array>;
@@ -41,19 +41,19 @@ export async function zipEntries(file: Blob): Promise<ZipEntry[]> {
     const method = list.getUint16(at + 10, true);
     const name = new TextDecoder().decode(new Uint8Array(list.buffer, at + 46, nameLength));
     at += 46 + nameLength + list.getUint16(at + 30, true) + list.getUint16(at + 32, true);
-    if (encrypted || (method !== 0 && method !== 8)) continue;
-    entries.push({ name, chunks: () => unpack(file, local, packed, method === 8) });
+    entries.push({ name, chunks: () => unpack(file, local, packed, encrypted ? -1 : method) });
   }
   return entries;
 }
 
-async function* unpack(file: Blob, local: number, packed: number, deflated: boolean) {
+async function* unpack(file: Blob, local: number, packed: number, method: number) {
+  if (method !== 0 && method !== 8) throw new Error("ZIP: encrypted, or packed another way");
   const head = await slice(file, local, local + 30);
   if (head.byteLength < 30 || head.getUint32(0, true) !== 0x04034b50)
     throw new Error("ZIP: damaged");
   const from = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
   const data = file.slice(from, from + packed).stream();
-  yield* chunksOf(deflated ? data.pipeThrough(new DecompressionStream("deflate-raw")) : data);
+  yield* chunksOf(method === 8 ? data.pipeThrough(new DecompressionStream("deflate-raw")) : data);
 }
 
 /** A stream piece by piece. (Safari can't `for await` over the stream itself before version 27.) */

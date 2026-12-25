@@ -4,6 +4,7 @@ import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
   groupByList,
+  listFinder,
   listNamed,
   listsOf,
   splitEmoji,
@@ -46,6 +47,13 @@ describe("a list's name", () => {
     expect(listNamed(["🍕"], "🍕")).toBe("🍕");
     expect(listNamed(["🍕"], "🍷")).toBe("🍷");
     expect(listNamed(names, "  ")).toBeUndefined();
+    const find = listFinder(names);
+    expect(["Trip", "🎿 trip", "holiday", "🍷 Trip"].map(find)).toEqual([
+      "Trip",
+      "Trip",
+      "🏖️ Holiday",
+      "Trip",
+    ]);
   });
 });
 
