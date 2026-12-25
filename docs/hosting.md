@@ -1002,12 +1002,14 @@ needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-
 gh workflow run offline-search.yml -f generation=data-…
 ```
 
-It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
-as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
-size and SHA-256. The step `offline` takes the files of its generation from there (`OFFLINE_SEARCH` in
-`build-offline.sh`), one region at a time, and lists each region when its files are complete. Start the
-workflow when the release `data-…` is there; all other steps can go ahead meanwhile. The step stops before
-it changes anything when the files aren't there, or belong to another search index than the live one.
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files as
+the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's size and
+SHA-256. The step `offline` takes the files of the generation whose search index is live from there
+(`OFFLINE_SEARCH` in `build-offline.sh`), one region at a time, and lists each region when its files are
+complete. Start the workflow for the release `data-…` that brings the search index, as soon as it is there
+(it only needs the part `search`: a release of that part alone will do, and the map and the graph can be of
+another one); all other steps can go ahead meanwhile. The step stops before it changes anything when the
+files aren't there, or belong to another search index than the live one.
 
 - **After going back to an older generation** with its search index: `GENERATION=data-<the older one> scripts/data/region-update.sh wait offline`.
 - **Without the workflow**: `OFFLINE_SEARCH= scripts/data/region-update.sh offline` cuts them on the box, as before,

@@ -42,7 +42,8 @@
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
 #      OFFLINE_SEARCH (where the offline regions' search files are; default: the release
-#      offline-<generation> of offline-search.yml; empty: cut here, slow and at the live search's cost),
+#      offline-<the live search index's generation> of offline-search.yml; empty: cut here, slow and at
+#      the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
 #      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
@@ -435,11 +436,14 @@ basemap() {
   drop_previous_graph # (still there if the basemap was staged before)
 }
 
+# The regions' search files are made on GitHub (offline-search.yml): cutting them here pushes the live
+# search out of memory. They belong to the search index that is live. It can be of another generation
+# than the map and the graph, and than the one under way: a release of the part "search" alone.
 offline() {
-  local site
+  local site from=$generation
   site="$(setting OWM_SITE)"
-  # (their search files are made on GitHub: cutting them here pushes the live search out of memory)
-  OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$generation}" \
+  if ours geocoder/index.next geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index.next)")"; fi
+  OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
     WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
     OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"

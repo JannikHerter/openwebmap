@@ -72,7 +72,11 @@ function tarEntry(name: string, content: Buffer) {
 }
 
 /** Publishes a generation; `change` replaces files in it. */
-function publish(name = GENERATION, change: Record<string, string> = {}) {
+function publish(
+  name = GENERATION,
+  change: Record<string, string> = {},
+  only = ["layers", "routing", "search"],
+) {
   const parts: Record<string, Record<string, string>> = {
     layers: {
       "tiles/overlays.pmtiles": "new overlays",
@@ -94,6 +98,7 @@ function publish(name = GENERATION, change: Record<string, string> = {}) {
   const described: Record<string, unknown> = {};
   mkdirSync(join(root, "web", name), { recursive: true });
   for (const [part, files] of Object.entries(parts)) {
+    if (!only.includes(part)) continue;
     const list = [];
     const tar = [];
     for (const [path, original] of Object.entries(files)) {
@@ -371,6 +376,33 @@ it("stops with the new graph live and the previous one kept, until the basemap's
   const cut = await run(["wait", "offline"], { ...wait, OFFLINE_SEARCH: "" });
   expect(cut.code, cut.out).toBe(0);
   expect(readFileSync(join(root, "search-files"), "utf8")).toBe("\n");
+});
+
+it("takes the regions' search files of the generation whose search index is live", async () => {
+  const later = "data-search-20261224";
+  const from = () => readFileSync(join(root, "search-files"), "utf8").trim().split("/").at(-1);
+  publish();
+  publish(later, { "geocoder/index/data": "newer index" }, ["search"]);
+  const steps = ["search", "layers", "terrain", "graph", "basemap"];
+  expect((await run(["wait", ...steps], { GENERATION })).code).toBe(0);
+  const search = await run(["wait", "search"], { GENERATION: later });
+  expect(search.code, search.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  // the map and the graph are still those of the whole release
+  for (const [args, env] of [
+    [["offline"], {}],
+    [["wait", "offline"], { GENERATION }],
+  ] as const) {
+    const r = await run([...args], env);
+    expect(r.code, r.out).toBe(0);
+    expect(from()).toBe(`offline-${later}`);
+  }
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+  // back to the index of the whole release
+  expect((await run(["wait", "search"], { GENERATION })).code).toBe(0);
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect((await run(["offline"])).code).toBe(0);
+  expect(from()).toBe(`offline-${GENERATION}`);
 });
 
 it("counts no room for a previous graph that has a copy of links", async () => {
