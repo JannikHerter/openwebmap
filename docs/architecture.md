@@ -204,7 +204,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
   GTFS colours, platforms, realtime delays), `TransitLayer` draws the selected one, and place
-  cards of stations show the next departures.
+  cards of stations show the next departures or arrivals (`Departures.tsx`,
+  [Stop boards](data-sources/transit.md#stop-boards)).
 - **Traffic overlay** fetches `/v1/flow/speeds` and `/v1/events` for the visible bbox every
   60 s. The road shapes (`/v1/flow/shapes`, most of the bytes) are fetched once per view and
   kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds
@@ -910,6 +911,11 @@ and the offline regions follow from it. The apps learn it from the server:
   (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
+
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
+(`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
+instead of a request to the router.
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
 (`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52

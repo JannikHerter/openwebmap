@@ -39,6 +39,8 @@ export type SourceId =
   | "bordeaux-flow"
   | "rennes-flow"
   | "strasbourg-flow"
+  | "charente-maritime"
+  | "zagreb"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"

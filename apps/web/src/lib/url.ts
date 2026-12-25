@@ -13,6 +13,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "../directions/valhalla.ts";
+import { anyVehicle } from "../directions/vehicles.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
@@ -160,7 +161,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       const powerKw = Number(kw);
       charging.set(
         Number(index),
-        source && isChargingSource(source) && Number.isFinite(powerKw) && powerKw >= 50
+        source && isChargingSource(source) && Number.isFinite(powerKw) && powerKw >= 11
           ? { source, powerKw }
           : undefined,
       );
@@ -182,12 +183,19 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
     });
     const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
     if (waypoints.length >= 2) {
+      const linked = routeOptionsFrom(params, mode);
+      // a link with another range is about another car: ours says nothing about its battery
+      // (a truck's link has no range to compare)
+      const other =
+        linked.vehicle &&
+        (linked.vehicle !== options.vehicle ||
+          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm));
       return {
         ...initialState,
         view: "directions",
         waypoints,
         mode,
-        options: { ...options, ...routeOptionsFrom(params, mode) },
+        options: { ...options, ...(other ? anyVehicle(options.vehicle) : {}), ...linked },
         transitTime: transitTimeFrom(params),
         ...outingFrom(params, mode),
       };

@@ -26,7 +26,8 @@
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole et Eurométropole de Strasbourg</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg et Département de la Charente-Maritime</item>
+        <item>Croatie – Grad Zagreb</item>
         <item>Finlande – Fintraffic</item>
         <item>Lituanie – Via Lietuva</item>
         <item>Islande – Vegagerðin</item>
@@ -136,6 +137,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dép. %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
+    <string name="arrivals">Arrivées</string>
+    <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
+    <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
+    <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
+    <string name="chooseTime">Choisir l’heure</string>
+    <string name="allLines">Toutes les lignes</string>
+    <string name="showMore">Afficher plus</string>
+    <string name="fromPlace">depuis %1$s</string>
+    <string name="arrivalStop">Arrêt d’arrivée</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
@@ -563,6 +574,16 @@
     <string name="alongSome">%1$d sur %2$d, répartis sur tout l\'itinéraire.</string>
     <string name="alongPartial">La recherche n\'a pas pu couvrir tout l\'itinéraire.</string>
     <string name="addAsStop">Ajouter comme étape</string>
+    <string name="ownVehicle">Votre véhicule</string>
+    <string name="addVehicle">Ajouter votre véhicule</string>
+    <string name="changeVehicle">Modifier %1$s</string>
+    <string name="deleteVehicle">Supprimer le véhicule</string>
+    <string name="vehicleName">Nom</string>
+    <string name="vehicleOnDevice">Reste sur ce téléphone. Vos liens ne contiennent que l’autonomie ou les dimensions.</string>
+    <string name="evBattery">Batterie utilisable (kWh)</string>
+    <string name="evMaxKw">Puissance de recharge maximale (kW)</string>
+    <string name="evPlugs">Prises</string>
+    <string name="chargerFits">Compatible avec %1$s</string>
     <string name="vehicleCar">Voiture</string>
     <string name="vehicleMotorcycle">Moto</string>
     <string name="vehicleScooter">Cyclomoteur / scooter (45 km/h)</string>
@@ -923,6 +944,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Téléphérique</string>
+    <string name="ptPlane">Avion</string>
     <string name="layerHiking">Itinéraires de randonnée</string>
     <string name="layerCycling">Itinéraires cyclables</string>
     <string name="layerIndoor">Plans intérieurs</string>

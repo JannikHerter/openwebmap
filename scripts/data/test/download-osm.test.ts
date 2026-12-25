@@ -29,6 +29,8 @@ function run(env: Record<string, string> = {}, countries = "a b", target = "osm"
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
     `GEOFABRIK_EXTRACTS=(${countries})\nCOUNTRY_RELATIONS=()
+CLOSED_LINES=(\${LINES_OF:-}) CLOSED_STAMP="\${PAIRS:-}\${LINES_OF:-}"
+country_extract() { [[ $1 == zz ]] || echo "europe/\${1:1}"; }
 CLOSED_FERRY_PAIRS=(\${PAIRS:-}) CLOSED_FERRY_EXTRACTS=(\${PAIRS:+\${PAIR_IN:-europe/a europe/b}})\n`,
   );
   return spawnSync("bash", [join(root, "scripts/data/download.sh"), target], {
@@ -80,15 +82,20 @@ if [[ $* == *"osmium export"* ]]; then
   echo "ferry of \${@: -1}" >"$out/ferries.geojsonl"
   exit
 fi
+if [[ $* == *"osmium cat"* ]]; then
+  for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
+  echo "lines of \${@: -1}" >"$out/lines.opl"; touch "$out/lines.osm.pbf"
+  exit
+fi
 if [[ $* == *"osmium removeid"* ]]; then
   for arg in "$@"; do
     case $arg in
       *:/osm:ro) dir=\${arg%:/osm:ro} ;;
       *:/out) out=\${arg%:/out} ;;
       /osm/*) name=\${arg#/osm/} ;;
-      w[0-9]*) ids="\${ids:-} $arg" ;;
     esac
   done
+  ids=" $(sort -u "$out/ids" | xargs)"
   echo "$(<"$dir/$name") without$ids" >"$out/$name"
   exit
 fi
@@ -136,6 +143,40 @@ describe("download.sh osm", () => {
     const one = run({ PAIRS: "a-b", PAIR_IN: "europe/a europe/a" }, "a");
     expect(one.status, one.stderr).toBe(0);
     expect(contents(region)).toBe(`${first} without w1 w2\n`);
+  });
+
+  it("leaves closed lines out of every extract that has them, and stops if they can't be found", () => {
+    // (in the extract of "xa", and its neighbours are "xb" and one that isn't served)
+    const node = `#!/bin/bash
+[[ $2 == xa:2 && $(cat) == "lines of ${first}" ]] && printf 'way 7\\nway 8\\ncountry xa\\ncountry xb\\ncountry zz\\n'
+`;
+    writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
+    const r = run({ LINES_OF: "xa:2" }, "a b c");
+    expect(r.status, r.stderr).toBe(0);
+    expect(contents(region)).toBe(
+      `${first} without w7 w8\n${second} without w7 w8\nc-latest.osm.pbf\n`,
+    );
+    expect(contents("valhalla/region.closed-ferries")).toBe("xa:2\n");
+    expect(run({ LINES_OF: "xa:2" }, "a b c", "merge").stdout).toContain("up to date");
+    const wrong = run({ LINES_OF: "xa:3" }, "a b c");
+    expect(wrong.status).not.toBe(0);
+    expect(contents(region)).toContain("without w7 w8");
+  });
+
+  it("leaves out ferries and closed lines together", () => {
+    const node = `#!/bin/bash
+cat >/dev/null
+case $2 in
+  a-b) printf 'w1\\n' ;;
+  xa:2) printf 'way 7\\ncountry xa\\n' ;;
+esac
+`;
+    writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
+    const r = run({ PAIRS: "a-b", LINES_OF: "xa:2" }, "a b c");
+    expect(r.status, r.stderr).toBe(0);
+    expect(contents(region)).toBe(
+      `${first} without w1 w7\n${second} without w1 w7\nc-latest.osm.pbf\n`,
+    );
   });
 
   it("fails when it finds no ferry of a closed pair", () => {

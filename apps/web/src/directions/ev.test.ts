@@ -11,6 +11,7 @@ import {
   planChargingStops,
   rangeCovers,
 } from "./ev.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./valhalla.ts";
 
 // a straight 100 km route east from Cologne
 const shape: LngLat[] = Array.from({ length: 101 }, (_, i) => [6.96 + i * 0.0142, 50.94]);
@@ -107,10 +108,28 @@ describe("pickCharger: plugs and occupancy", () => {
     // a full one is still better than nothing
     expect(pickCharger([chademo, full], shape, cum, 30_000, 70_000)?.location.id).toBe("full");
   });
+
+  it("takes only chargers with a plug of the car", () => {
+    const at = (plug: "type2" | "ccs" | "chademo", powerKw: number, km: number) => ({
+      ...charger(plug, 6.96 + km * 0.0142, powerKw),
+      connectors: [{ plug, powerKw, dc: plug !== "type2", total: 2 }],
+    });
+    const all = [at("ccs", 300, 60), at("chademo", 50, 50), at("type2", 22, 40)];
+    const pick = (...plugs: RouteOptions["evPlugs"]) =>
+      pickCharger(all, shape, cum, 30_000, 70_000, "far", plugs)?.location.id;
+    expect(pick("ccs")).toBe("ccs");
+    expect(pick("chademo", "type2")).toBe("chademo");
+    // slow charging only for a car that can't do better
+    expect(pick("type2")).toBe("type2");
+  });
 });
 
-const battery = (evRangeKm: number, evStartPct = 100, evReservePct = 20) =>
-  batteryOf({ evRangeKm, evStartPct, evReservePct });
+const battery = (
+  evRangeKm: number,
+  evStartPct = 100,
+  evReservePct = 20,
+  own: Partial<RouteOptions> = {},
+) => batteryOf({ ...DEFAULT_ROUTE_OPTIONS, evRangeKm, evStartPct, evReservePct, ...own });
 /** Shares as percent, as the plan shows them. */
 const percent = ({ stops, arrive }: ReturnType<typeof chargePlan>) => ({
   stops: stops.map((s) => [Math.round(s.arrive * 100), Math.round(s.leave * 100), s.minutes]),
@@ -159,6 +178,21 @@ describe("chargePlan", () => {
   it("starts with the charge the car has and keeps the reserve asked for", () => {
     const plan = chargePlan([{ alongM: 100_000, powerKw: 150 }], 200_000, battery(250, 50, 10));
     expect(percent(plan)).toEqual({ stops: [[10, 50, 9]], arrive: 10 });
+  });
+
+  it("counts with an own vehicle's battery and charging", () => {
+    const stops = [{ alongM: 200_000, powerKw: 150 }];
+    const minutes = (own: Partial<RouteOptions>) =>
+      chargePlan(stops, 350_000, battery(250, 100, 20, own)).stops[0]?.minutes;
+    // from 20 to 80 %: 30 kWh without knowing the car, at 127.5 kW
+    expect(minutes({})).toBe(14);
+    // 0.6 of 77 kWh, at 0.7 of 100 kW and 85 % of that
+    expect(minutes({ evBatteryKwh: 77, evMaxKw: 100 })).toBe(47);
+    // a car faster than the charger: the charger decides
+    expect(minutes({ evBatteryKwh: 77, evMaxKw: 250 })).toBe(22);
+    // only alternating current: 11 kW unless the car's own is known
+    expect(minutes({ evPlugs: ["type2"] })).toBe(193);
+    expect(minutes({ evPlugs: ["type2"], evMaxKw: 22 })).toBe(96);
   });
 
   it("never shows less than an empty battery", () => {

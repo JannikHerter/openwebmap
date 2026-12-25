@@ -26,7 +26,8 @@
         <item>Nederland – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
-        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole en Eurométropole de Strasbourg</item>
+        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg en Département de la Charente-Maritime</item>
+        <item>Kroatië – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Litouwen – Via Lietuva</item>
         <item>IJsland – Vegagerðin</item>
@@ -136,6 +137,16 @@
     <string name="tripArrival">Aank. %1$s</string>
     <string name="tripDeparture">Vert. %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
+    <string name="arrivals">Aankomsttijden</string>
+    <string name="noArrivals">Geen aankomsten in de komende uren.</string>
+    <string name="noDepartures">Geen vertrekken in de komende uren.</string>
+    <string name="departuresError">Vertrektijden zijn nu niet beschikbaar.</string>
+    <string name="arrivalsError">Aankomsttijden zijn nu niet beschikbaar.</string>
+    <string name="chooseTime">Tijd kiezen</string>
+    <string name="allLines">Alle lijnen</string>
+    <string name="showMore">Meer tonen</string>
+    <string name="fromPlace">van %1$s</string>
+    <string name="arrivalStop">Aankomsthalte</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -563,6 +574,16 @@
     <string name="alongSome">%1$d van %2$d, verspreid over de hele route.</string>
     <string name="alongPartial">Niet de hele route kon worden doorzocht.</string>
     <string name="addAsStop">Als stop toevoegen</string>
+    <string name="ownVehicle">Je voertuig</string>
+    <string name="addVehicle">Je voertuig toevoegen</string>
+    <string name="changeVehicle">%1$s wijzigen</string>
+    <string name="deleteVehicle">Voertuig verwijderen</string>
+    <string name="vehicleName">Naam</string>
+    <string name="vehicleOnDevice">Blijft op deze telefoon. Je links bevatten alleen het bereik of de afmetingen.</string>
+    <string name="evBattery">Bruikbare accu (kWh)</string>
+    <string name="evMaxKw">Hoogste laadvermogen (kW)</string>
+    <string name="evPlugs">Stekkers</string>
+    <string name="chargerFits">Past bij %1$s</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motor</string>
     <string name="vehicleScooter">Bromfiets / scooter (45 km/u)</string>
@@ -917,6 +938,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Veerboot</string>
+    <string name="ptCable">Kabelbaan</string>
+    <string name="ptPlane">Vliegtuig</string>
     <string name="layerHiking">Wandelroutes</string>
     <string name="layerCycling">Fietsroutes</string>
     <string name="layerIndoor">Binnenkaarten</string>

@@ -28,7 +28,8 @@
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole and Eurométropole de Strasbourg</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg and Département de la Charente-Maritime</item>
+        <item>Croatia – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Lithuania – Via Lietuva</item>
         <item>Iceland – Vegagerðin</item>
@@ -150,6 +151,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dep. %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
+    <string name="arrivals">Arrivals</string>
+    <string name="noArrivals">No arrivals in the next hours.</string>
+    <string name="noDepartures">No departures in the next hours.</string>
+    <string name="departuresError">Departures are not available right now.</string>
+    <string name="arrivalsError">Arrivals are not available right now.</string>
+    <string name="chooseTime">Choose a time</string>
+    <string name="allLines">All lines</string>
+    <string name="showMore">Show more</string>
+    <string name="fromPlace">from %1$s</string>
+    <string name="arrivalStop">Arrival stop</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
@@ -577,6 +588,16 @@
     <string name="alongSome">%1$d of %2$d, spread over the whole route.</string>
     <string name="alongPartial">Not all of the route could be searched.</string>
     <string name="addAsStop">Add as stop</string>
+    <string name="ownVehicle">Your vehicle</string>
+    <string name="addVehicle">Add your vehicle</string>
+    <string name="changeVehicle">Change %1$s</string>
+    <string name="deleteVehicle">Delete vehicle</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Stays on this phone. Your links carry only the range or the size.</string>
+    <string name="evBattery">Usable battery (kWh)</string>
+    <string name="evMaxKw">Fastest charging (kW)</string>
+    <string name="evPlugs">Plugs</string>
+    <string name="chargerFits">Fits %1$s</string>
     <string name="vehicleCar">Car</string>
     <string name="vehicleMotorcycle">Motorcycle</string>
     <string name="vehicleScooter">Moped / scooter (45 km/h)</string>
@@ -932,6 +953,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Cable car</string>
+    <string name="ptPlane">Plane</string>
     <string name="layerHiking">Hiking routes</string>
     <string name="layerCycling">Cycle routes</string>
     <string name="layerIndoor">Indoor maps</string>
