@@ -78,9 +78,11 @@ test("on a phone a spot tapped with a trip planned opens over it, and can become
 });
 
 test("Forward from a card over the trip goes to the directions asked for there", async () => {
-  const app = await openApp(trip("auto"), { mobile: true, routes: straightRoutes() });
+  const app = await openApp(trip("auto"), { routes: straightRoutes() });
   await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
   await tap(app, SPOT);
+  await click(button("Details"));
+  await waitFor(() => expect(app.$(".trip-card")).toBeNull());
   // (the search bar has one of the same name)
   await click(app.$$(".place-card button").find((b) => b.textContent === "Directions"));
   const there = new URL(location.href).searchParams.get("dir");
@@ -89,6 +91,18 @@ test("Forward from a card over the trip goes to the directions asked for there",
   expect(heading()).toBe("Dropped pin");
   await goForward();
   expect(new URL(location.href).searchParams.get("dir")).toBe(there);
+});
+
+test("on a phone a card opened again by Forward doesn't bring back the trip of then", async () => {
+  const app = await openApp(trip("auto"), { mobile: true, routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  await tap(app, SPOT);
+  await goBack();
+  await click(button("Swap start and destination"));
+  await goForward();
+  expect(heading()).toBe("Dropped pin");
+  await goBack();
+  expect(names()).toBe("Destination|Via|Origin");
 });
 
 test("a town's name tapped with a trip planned opens over it, also while it is looked up", async () => {

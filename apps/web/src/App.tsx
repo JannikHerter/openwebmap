@@ -48,7 +48,7 @@ import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
-import { SheetExpanded } from "./ui/layout.ts";
+import { isMobile, SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
@@ -229,11 +229,13 @@ function UrlSync() {
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
-      // is now comes along. Not forward to other directions, asked for from the page left now.
+      // is now comes along. Not forward to other directions, asked for from the page left now. On
+      // a phone the trip can't be changed beside a card: there the entry's own is the newer one.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
       const sameTrip =
         restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
-      if (overTrip && sameTrip) restored = { ...restored, waypoints, mode, options, transitTime };
+      if (overTrip && sameTrip && !isMobile())
+        restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
       dispatch({ type: "restore", snapshot: restored });
     };
