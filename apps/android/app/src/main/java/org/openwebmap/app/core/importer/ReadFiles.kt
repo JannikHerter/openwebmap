@@ -1,9 +1,9 @@
 package org.openwebmap.app.core.importer
 
+import kotlinx.coroutines.CancellationException
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -27,12 +27,16 @@ const val MAX_ITEMS = 10_000
 
 /** What a file is shows at its beginning: so much is read of the others in a ZIP. */
 private const val HEAD_BYTES = 4096
+private const val ZIP_START = "PK\u0003\u0004"
 
 /** A file the user picked. */
 class PickedFile(val name: String, val open: () -> InputStream?)
 
-/** What is in the files. `tooBig`: something was left out because it was too big. */
-data class Imported(val items: List<ImportItem>, val shapes: Boolean = false, val tooBig: Boolean = false)
+/**
+ * What is in the files. `tooBig`: something was left out because it was too big. `damaged`: a file
+ * couldn't be read, or a ZIP only up to somewhere.
+ */
+data class Imported(val items: List<ImportItem>, val shapes: Boolean = false, val tooBig: Boolean = false, val damaged: Boolean = false)
 
 internal enum class Format { GEOJSON, GPX, KML, CSV }
 
@@ -70,8 +74,11 @@ internal fun readText(text: String, path: String): Contents {
             Format.CSV -> readCsv(content, titleOf(path))
             null -> Contents()
         }
-    } catch (_: IllegalArgumentException) {
+    } catch (_: Exception) {
         // broken JSON, or XML that is none
+        Contents()
+    } catch (_: StackOverflowError) {
+        // (Android's regular expressions, for a megabyte of the same character)
         Contents()
     }
 }
@@ -102,27 +109,30 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
     private val items = ArrayList<ImportItem>()
     private var shapes = false
     private var tooBig = false
+    private var damaged = false
     private var left = maxTotal
     private val buffer = ByteArray(64 * 1024)
 
     fun read(files: List<PickedFile>): Imported {
         for (file in files) {
             try {
-                file.open()?.use { read(file.name, BufferedInputStream(it)) }
-            } catch (_: IOException) {
-                // not readable: says so by having no places
-            } catch (_: SecurityException) {
-                // the other app took the permission back
+                file.open()?.use { read(file.name, BufferedInputStream(it)) } ?: run { damaged = true }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // (a damaged file, or whatever the app does that the file is from)
+                damaged = true
             } catch (_: OutOfMemoryError) {
                 tooBig = true
             }
         }
-        return Imported(joinGoogle(items), shapes, tooBig)
+        return Imported(joinGoogle(items), shapes, tooBig, damaged)
     }
 
     private fun read(name: String, input: BufferedInputStream) {
-        input.mark(2)
-        val zip = input.read() == 'P'.code && input.read() == 'K'.code
+        // (a table can begin with "PK" too)
+        input.mark(ZIP_START.length)
+        val zip = ZIP_START.all { input.read() == it.code }
         input.reset()
         if (zip) unzip(input, inside = false) else add(name, input)
     }
@@ -173,8 +183,11 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
                     collect(zip) { true }?.let { bytes ->
                         try {
                             unzip(ByteArrayInputStream(bytes), inside = true)
-                        } catch (_: IOException) {
-                            // one damaged file: the others still count
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // the others still count
+                            damaged = true
                         }
                     }
                 }

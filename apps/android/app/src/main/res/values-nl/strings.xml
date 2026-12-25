@@ -792,6 +792,7 @@
     </plurals>
     <string name="importShapes">Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.</string>
     <string name="importTooBig">Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.</string>
+    <string name="importDamaged">Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.</string>
     <plurals name="importedN">
         <item quantity="one">%d plaats geïmporteerd.</item>
         <item quantity="other">%d plaatsen geïmporteerd.</item>

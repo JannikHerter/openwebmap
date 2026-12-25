@@ -91,6 +91,7 @@ class LocateTest {
         val quarter = at(100, "Volksgarten", "place=quarter", famous)
         val stop = at(100, "Volksgarten", "highway=bus_stop")
         assertNull(named("Volksgarten", quarter))
+        assertNull(named("Volksgarten", at(100, "Volksgarten", "boundary=statistical")))
         assertNull(named("Volksgarten", quarter, stop))
         val park = at(500, "Volksgarten", "leisure=park", famous)
         assertNull(named("Volksgarten", quarter, park))

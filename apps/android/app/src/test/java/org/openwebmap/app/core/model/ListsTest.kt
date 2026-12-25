@@ -46,6 +46,8 @@ class ListsTest {
         assertEquals("🍕", listNamed(listOf("🍕"), "🍕"))
         assertEquals("🍷", listNamed(listOf("🍕"), "🍷"))
         assertNull(listNamed(names, "  "))
+        val finder = ListFinder(names)
+        assertEquals(listOf("Trip", "Trip", "🏖️ Holiday", "Trip"), listOf("Trip", "🎿 trip", "holiday", "🍷 Trip").map(finder::find))
     }
 
     @Test

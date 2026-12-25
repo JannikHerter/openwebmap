@@ -43,3 +43,10 @@ data class ImportReview(
         return toSaved(lists.filterKeys { it !in leftOut }.values.flatten() + near, saved)
     }
 }
+
+/** The places a review would save, and how many of them don't fit. */
+class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>, val places: List<SavedPlace>, val skipped: Int) {
+    /** Whether it still is what the review shows: it is worked out in the background. */
+    fun isOf(now: ImportReview, nowSaved: List<SavedPlace>): Boolean =
+        now.items === review.items && now.leftOut == review.leftOut && now.wanted == review.wanted && nowSaved === saved
+}

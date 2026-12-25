@@ -243,6 +243,7 @@ import org.openwebmap.app.core.api.osmRef
 import org.openwebmap.app.core.api.reviewName
 import org.openwebmap.app.core.api.reviewable
 import org.openwebmap.app.core.api.signReview
+import org.openwebmap.app.core.importer.ImportChoice
 import org.openwebmap.app.core.importer.ImportItem
 import org.openwebmap.app.core.importer.ImportReview
 import org.openwebmap.app.core.importer.Imported
@@ -251,6 +252,7 @@ import org.openwebmap.app.core.importer.indexed
 import org.openwebmap.app.core.importer.isBareImport
 import org.openwebmap.app.core.importer.locate
 import org.openwebmap.app.core.importer.readFiles
+import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.readTransfer
 import org.openwebmap.app.core.text.SavedCopy
@@ -2832,6 +2834,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         /** Nothing to import: `read` says why. */
         data class Empty(val read: Imported) : FileImport
 
+        data object Saving : FileImport
+
         /** `n`: added, or put on a list. */
         data class Saved(val n: Int, val skipped: Int) : FileImport
     }
@@ -2841,11 +2845,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var importJob: Job? = null
 
     /** Reads the files the user picked; nothing is saved before `saveImport`. */
-    fun importFiles(files: List<PickedFile>) {
+    fun importFiles(files: () -> List<PickedFile>) {
         importJob?.cancel()
         _fileImport.value = FileImport.Reading
         importJob = viewModelScope.launch {
-            val read = withContext(Dispatchers.IO) { readFiles(files) { ensureActive() } }
+            val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
             _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
         }
     }
@@ -2864,13 +2868,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             fun show(lookup: ImportReview.Lookup) {
                 val found = news.toMap()
                 news.clear()
-                changeImport { r -> r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
+                // (not in the review of other files, opened since)
+                changeImport { r -> if (r.read !== review.read) r else r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
             }
             val end = try {
                 c.geocoder.locate(review.items) { i, item ->
                     news[i] = item
                     val lookup = ImportReview.Lookup.Running(++done, review.open)
-                    // (thousands of rows are not sorted anew for every answer)
+                    // (the rows, and what would be saved, are worked out anew only for every 20th answer)
                     if (news.size >= 20) show(lookup) else changeImport { it.copy(lookup = lookup) }
                 }
                 ImportReview.Lookup.Done
@@ -2890,10 +2895,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the places chosen in the review, as many as fit. */
     fun saveImport(chosen: List<SavedPlace>) {
+        if (_fileImport.value !is FileImport.Review) return
         importJob?.cancel()
-        val merged = mergePlaces(c.places.places.value.saved, chosen)
-        if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, chosen).saved) }
-        _fileImport.value = FileImport.Saved(merged.added + merged.updated, merged.skipped)
+        _fileImport.value = FileImport.Saving
+        viewModelScope.launch {
+            val merged = withContext(c.compute) {
+                var last: MergedPlaces? = null
+                c.places.update { now ->
+                    val next = mergePlaces(now.saved, chosen).also { last = it }
+                    if (next.saved === now.saved) now else now.copy(saved = next.saved)
+                }
+                checkNotNull(last)
+            }
+            _fileImport.update { if (it == FileImport.Saving) FileImport.Saved(merged.added + merged.updated, merged.skipped) else it }
+        }
+    }
+
+    /** What saving the review would save. Not on the main thread: that can be thousands of places. */
+    suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>, roughAddress: String): ImportChoice = withContext(c.compute) {
+        val chosen = review.chosen(saved, roughAddress)
+        ImportChoice(review, saved, chosen, mergePlaces(saved, chosen).skipped)
     }
 
     fun closeImport() {
@@ -2945,7 +2966,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
 
     fun openSaved() = push(Panel.SAVED)
-    fun openSettings() = push(Panel.SETTINGS)
+    fun openSettings() {
+        // what became of the last import is no news any more
+        _fileImport.update { if (it is FileImport.Empty || it is FileImport.Saved) null else it }
+        push(Panel.SETTINGS)
+    }
 
     /** Where the traffic data comes from and how fresh it is (web: traffic/TrafficPanel.tsx). */
     fun openTrafficSources() = push(Panel.TRAFFIC)

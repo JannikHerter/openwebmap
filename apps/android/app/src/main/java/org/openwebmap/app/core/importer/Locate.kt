@@ -54,7 +54,7 @@ private fun called(name: String, p: Place): Boolean {
 }
 
 private val PART_OF_TOWN =
-    setOf("place=borough", "place=suburb", "place=quarter", "place=neighbourhood", "place=city_block")
+    setOf("place=borough", "place=suburb", "place=quarter", "place=neighbourhood", "place=city_block", "boundary=statistical")
 
 /** Zero inside a place's own area: a town is where its name is, and everywhere around it. */
 private fun awayFrom(at: LngLat, p: Place): Double {

@@ -46,8 +46,13 @@ internal fun readXml(xml: String, reader: XmlReader) {
             at = end + 3
             continue
         }
-        val end = if (xml.startsWith("<!--", tag)) xml.indexOf("-->", tag) + 2 else tagEnd(xml, tag + 1)
-        if (end < tag) break
+        val comment = xml.startsWith("<!--", tag)
+        val end = if (comment) xml.indexOf("-->", tag) else tagEnd(xml, tag + 1)
+        if (end < 0) break
+        if (comment) {
+            at = end + 3
+            continue
+        }
         at = end + 1
         val body = xml.substring(tag + 1, end)
         if (body.startsWith("!") || body.startsWith("?")) continue

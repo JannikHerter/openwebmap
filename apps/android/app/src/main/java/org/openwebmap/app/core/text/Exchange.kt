@@ -13,7 +13,7 @@ import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
-import org.openwebmap.app.core.model.listNamed
+import org.openwebmap.app.core.model.ListFinder
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.model.withLists
@@ -123,7 +123,7 @@ private fun importKey(p: Place) = if (p.osmType != null && p.osmId != null) "${p
  * nothing to do.
  */
 fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): MergedPlaces {
-    val names = listNames(saved).toMutableList()
+    val names = ListFinder(listNames(saved))
     // the lists each place comes with (a file may have it twice), as the user calls them
     val into = HashMap<String, MutableList<String>>()
     val fresh = LinkedHashMap<String, SavedPlace>()
@@ -132,11 +132,7 @@ fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): MergedPlac
         val id = importKey(p.place)
         if (id !in ids) fresh[id] = withMissing(fresh[id] ?: p, p)
         val lists = into.getOrPut(id) { mutableListOf() }
-        for (typed in p.lists) {
-            val name = listNamed(names, typed) ?: typed
-            if (name !in names) names += name
-            lists += name
-        }
+        for (typed in p.lists) lists += names.find(typed) ?: typed
     }
     val labels = saved.mapNotNull { it.label }.toMutableSet()
     val room = (MAX_SAVED - saved.size).coerceAtLeast(0)

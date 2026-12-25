@@ -797,6 +797,7 @@
     </plurals>
     <string name="importShapes">Les lignes, traces et surfaces du fichier ne peuvent pas être enregistrées comme lieux.</string>
     <string name="importTooBig">Un fichier est trop volumineux. Dans Google Takeout, choisissez seulement « Enregistré » et « Maps (vos adresses) ».</string>
+    <string name="importDamaged">Une partie d’un fichier n’a pas pu être lue : il peut manquer des lieux. Si c’est un fichier ZIP, décompressez-le et choisissez les fichiers qu’il contient.</string>
     <plurals name="importedN">
         <item quantity="one">%d lieu importé.</item>
         <item quantity="many">%d lieux importés.</item>

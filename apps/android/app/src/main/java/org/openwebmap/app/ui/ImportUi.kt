@@ -23,31 +23,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
+import org.openwebmap.app.core.importer.ImportChoice
 import org.openwebmap.app.core.importer.ImportItem
 import org.openwebmap.app.core.importer.ImportReview
 import org.openwebmap.app.core.importer.ImportReview.Lookup
 import org.openwebmap.app.core.importer.PickedFile
 import org.openwebmap.app.core.model.MAX_SAVED
-import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.ui.AppViewModel.FileImport
 
-/** A file from the system's picker: its name can be that of a list. */
+/** A file from the system's picker: its name can be that of a list. Asks the app it is from: not on the main thread. */
 internal fun pickedFile(resolver: ContentResolver, uri: Uri): PickedFile {
     val name = try {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -63,14 +68,21 @@ internal fun pickedFile(resolver: ContentResolver, uri: Uri): PickedFile {
 internal fun FileImportStatus(vm: AppViewModel) {
     val state by vm.fileImport.collectAsStateWithLifecycle()
     when (val now = state) {
-        null -> {}
+        null, FileImport.Saving -> {}
         FileImport.Reading -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.importReading), Modifier.weight(1f))
+            Text(stringResource(R.string.importReading), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
             TextButton(onClick = vm::closeImport) { Text(stringResource(R.string.cancel)) }
         }
         is FileImport.Review -> ImportReviewDialog(vm, now.review)
         is FileImport.Empty -> Outcome(
-            stringResource(if (now.read.tooBig) R.string.importTooBig else if (now.read.shapes) R.string.importShapes else R.string.importNone),
+            stringResource(
+                when {
+                    now.read.tooBig -> R.string.importTooBig
+                    now.read.damaged -> R.string.importDamaged
+                    now.read.shapes -> R.string.importShapes
+                    else -> R.string.importNone
+                },
+            ),
         )
         is FileImport.Saved -> Outcome(
             when {
@@ -83,7 +95,11 @@ internal fun FileImportStatus(vm: AppViewModel) {
 }
 
 @Composable
-private fun Outcome(text: String) = Text(text, Modifier.padding(vertical = 8.dp).testTag("importOutcome"), style = MaterialTheme.typography.bodyMedium)
+private fun Outcome(text: String) = Text(
+    text,
+    Modifier.padding(vertical = 8.dp).testTag("importOutcome").semantics { liveRegion = LiveRegionMode.Polite },
+    style = MaterialTheme.typography.bodyMedium,
+)
 
 /** What is in the files, before anything is saved: the places that are ready, those only roughly known, those without a position. */
 @Composable
@@ -91,8 +107,11 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
     val places by vm.places.collectAsStateWithLifecycle()
     val saved = places.saved
     val roughAddress = stringResource(R.string.importRoughAddress)
-    val chosen = remember(review.items, review.leftOut, review.wanted, saved) { review.chosen(saved, roughAddress) }
-    val skipped = remember(chosen, saved) { mergePlaces(saved, chosen).skipped }
+    val choice by produceState<ImportChoice?>(null, review.items, review.leftOut, review.wanted, saved) {
+        value = vm.importChoice(review, saved, roughAddress)
+    }
+    val chosen = choice?.places.orEmpty()
+    val skipped = choice?.skipped ?: 0
     // the groups whose places are shown, by their key below
     var open by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(key: String) {
@@ -145,12 +164,13 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
                 item {
                     if (review.read.shapes) Hint(stringResource(R.string.importShapes))
                     if (review.read.tooBig) Hint(stringResource(R.string.importTooBig))
+                    if (review.read.damaged) Hint(stringResource(R.string.importDamaged))
                     if (skipped > 0) Hint(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()))
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { vm.saveImport(chosen) }, enabled = chosen.isNotEmpty(), modifier = Modifier.testTag("importSave")) {
+            Button(onClick = { vm.saveImport(chosen) }, enabled = chosen.isNotEmpty() && choice?.isOf(review, saved) == true, modifier = Modifier.testTag("importSave")) {
                 Text(pluralStringResource(R.plurals.importSave, chosen.size, chosen.size))
             }
         },
@@ -167,8 +187,12 @@ private fun LookupCard(vm: AppViewModel, review: ImportReview) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             if (lookup is Lookup.Running) {
-                Text(stringResource(R.string.importLookingUp, lookup.done.toString(), lookup.of.toString()))
-                LinearProgressIndicator(progress = { lookup.done.toFloat() / lookup.of }, Modifier.fillMaxWidth().padding(vertical = 12.dp))
+                val text = stringResource(R.string.importLookingUp, lookup.done.toString(), lookup.of.toString())
+                Text(text)
+                LinearProgressIndicator(
+                    progress = { lookup.done.toFloat() / lookup.of },
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = text },
+                )
                 TextButton(onClick = vm::stopImportLookup) { Text(stringResource(R.string.importLookupStop)) }
             } else {
                 Text(pluralStringResource(R.plurals.importLookupHint, review.open, review.open), style = MaterialTheme.typography.bodyMedium)
@@ -193,9 +217,15 @@ private fun Hint(text: String) = Text(text, Modifier.padding(top = 4.dp), style 
 /** A checkbox for all of a group's places, and how many they are: that opens the list of them. */
 @Composable
 private fun Group(name: String, count: Int, open: Boolean, onOpen: () -> Unit, checked: Boolean, onCheck: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Tick(name, checked, Modifier.weight(1f), onCheck)
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        // (the name would have no room beside it)
+        Tick(name, checked, onCheck = onCheck)
         Count(count, open, onOpen)
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tick(name, checked, Modifier.weight(1f), onCheck)
+            Count(count, open, onOpen)
+        }
     }
 }
 

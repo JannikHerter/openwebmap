@@ -70,7 +70,7 @@ fun DataSettings(vm: AppViewModel) {
     val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it, toGeoJSON(vm.places.value.saved)) }
     val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it, toGPX(vm.places.value.saved)) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) vm.importFiles(uris.map { pickedFile(context.contentResolver, it) })
+        if (uris.isNotEmpty()) vm.importFiles { uris.map { pickedFile(context.applicationContext.contentResolver, it) } }
     }
     Column(Modifier.padding(horizontal = 16.dp).testTag("dataSettings")) {
         Text(stringResource(R.string.dataHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

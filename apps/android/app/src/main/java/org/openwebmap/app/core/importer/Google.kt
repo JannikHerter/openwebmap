@@ -31,6 +31,9 @@ private val FEATURE = Regex("(?:!1s|[?&]ftid=)0x([0-9a-f]{1,16}):0x([0-9a-f]{1,1
 private val CID = Regex("[?&]cid=(\\d+)")
 private val QUERY = Regex("[?&](?:q|query)=([^&]*)")
 private val PLACE_NAME = Regex("/maps/place/([^/?@]+)")
+
+/** Longer than any real one: Android's regular expressions give up on a megabyte of digits. */
+private const val MAX_LINK = 8000
 private val WORDS = Regex("[a-z]|[^\\x20-\\x7f]", RegexOption.IGNORE_CASE)
 
 private fun decoded(url: String): String = try {
@@ -45,7 +48,7 @@ private val MAPS_LINKS = listOf(
 )
 
 /** A link to a place on Google Maps, not to a film or a web page saved on the same list. */
-internal fun isMapsLink(url: String): Boolean = MAPS_LINKS.any { it.containsMatchIn(url) }
+internal fun isMapsLink(url: String): Boolean = url.take(MAX_LINK).let { link -> MAPS_LINKS.any { it.containsMatchIn(link) } }
 
 internal data class Linked(
     val lngLat: LngLat? = null,
@@ -57,7 +60,7 @@ internal data class Linked(
 
 /** What a Google Maps link says by itself. */
 internal fun readLink(link: String): Linked {
-    val url = decoded(link)
+    val url = decoded(link.take(MAX_LINK))
     val feature = FEATURE.find(url)?.groupValues
     val query = QUERY.find(url)?.groupValues?.get(1)?.trim().orEmpty()
     val said = Linked(

@@ -88,7 +88,9 @@ fun parseTrack(xml: String): List<LngLat> {
                 }
             },
         )
-    } catch (_: IllegalArgumentException) {
+    } catch (_: Exception) {
+        return emptyList()
+    } catch (_: StackOverflowError) {
         return emptyList()
     }
     return if (track.size >= 2) track else route

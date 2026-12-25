@@ -807,6 +807,7 @@
     </plurals>
     <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
     <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
+    <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
     <plurals name="importedN">
         <item quantity="one">%d place imported.</item>
         <item quantity="other">%d places imported.</item>

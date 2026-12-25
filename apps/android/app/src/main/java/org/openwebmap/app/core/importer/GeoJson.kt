@@ -46,6 +46,8 @@ internal fun readGeoJson(json: String, labelled: Boolean = false): Contents {
 /** The places of a file that we wrote ourselves; none for anything broken. */
 fun parsePlaces(json: String): List<SavedPlace> = try {
     toSaved(readGeoJson(json).items)
-} catch (_: IllegalArgumentException) {
+} catch (_: Exception) {
+    emptyList()
+} catch (_: StackOverflowError) {
     emptyList()
 }

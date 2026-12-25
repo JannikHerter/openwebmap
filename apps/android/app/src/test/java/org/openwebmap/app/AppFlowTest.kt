@@ -2282,11 +2282,11 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("importPlaces")
         // the system's file picker is not part of the app: what it hands over
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            vm.importFiles(listOf(PickedFile("Köln.csv") { list.byteInputStream() }, PickedFile("a.geojson") { exact.byteInputStream() }))
+            vm.importFiles { listOf(PickedFile("Köln.csv") { list.byteInputStream() }, PickedFile("a.geojson") { exact.byteInputStream() }) }
         }
         waitForTag("importDialog")
         // nothing is asked or saved before the user says so, and rough places are not ticked
-        compose.onNodeWithTag("importSave").assertTextContains(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
+        waitForText(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
         saveScreen("import-review", "importDialog")
         assertEquals(emptyList<String>(), asked)
         compose.onNodeWithTag("importLookup").performClick()
@@ -2317,7 +2317,7 @@ open class AppFlowTest : AppTest() {
         val vm = vm()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         waitForTag("settingsPanel")
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles(listOf(PickedFile("holiday.jpg") { byteArrayOf(1, 2, 3).inputStream() })) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.importFiles { listOf(PickedFile("holiday.jpg") { byteArrayOf(1, 2, 3).inputStream() }) } }
         waitForTag("importOutcome")
         scrollToInSheet("importOutcome").assertTextContains(app.getString(R.string.importNone))
     }

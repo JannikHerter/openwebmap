@@ -60,16 +60,32 @@ fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
  * Null for an empty name.
  */
-fun listNamed(names: List<String>, typed: String): String? {
-    val name = cleanName(typed)
-    if (name.isEmpty()) return null
-    if (name in names) return name
-    val (emoji, text) = splitEmoji(name)
-    if (text.isEmpty()) return name
-    return names.firstOrNull { n ->
-        val other = splitEmoji(n)
-        other.text.lowercase() == text.lowercase() && (emoji == null || other.emoji == null || emoji == other.emoji)
-    } ?: name
+fun listNamed(names: List<String>, typed: String): String? = ListFinder(names).find(typed)
+
+/** `listNamed` for the names of a whole file: each new one is known to the next. */
+class ListFinder(names: List<String>) {
+    private val known = HashSet<String>()
+    private val byText = HashMap<String, MutableList<Pair<String?, String>>>()
+
+    init {
+        names.forEach(::add)
+    }
+
+    private fun add(name: String) {
+        if (!known.add(name)) return
+        val (emoji, text) = splitEmoji(name)
+        byText.getOrPut(text.lowercase()) { mutableListOf() } += emoji to name
+    }
+
+    fun find(typed: String): String? {
+        val name = cleanName(typed)
+        if (name.isEmpty()) return null
+        if (name in known) return name
+        val (emoji, text) = splitEmoji(name)
+        val same = if (text.isEmpty()) null else byText[text.lowercase()]?.firstOrNull { (other) -> emoji == null || other == null || emoji == other }
+        if (same == null) add(name)
+        return same?.second ?: name
+    }
 }
 
 /** So many of the user's places with a label like what is typed. */

@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.importer
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
@@ -147,7 +149,41 @@ class ImporterTest {
         for (write in listOf(::toGPX, ::toGeoJSON)) assertEquals(places, toSaved(readText(write(places), "backup").items))
     }
 
+    @Test
+    fun `isn't confused by a table that begins like a ZIP, numbers of lists, or an open comment`() {
+        val trip = read("Trip.csv", "PK,Name,Lat,Lon,Listing ID,Group_ID\n1,A,50,6,77,8".toByteArray())
+        assertEquals(listOf("A" to listOf("Trip")), trip.items.map { it.name to it.extra.lists })
+        assertEquals(emptyList<ImportItem>(), read("x.kml", " <!-- <kml>".toByteArray()).items)
+        assertEquals(emptyList<LngLat>(), parseTrack(" <!-- <gpx>"))
+    }
+
+    @Test
+    fun `says when a file can't be read, and reads the others`() {
+        val good = PickedFile("Good.csv") { "name,lat,lon\nA,50,6".byteInputStream() }
+        // (the app a file is from can do anything)
+        for (bad in listOf<() -> java.io.InputStream?>({ null }, { error("gone") }, { throw SecurityException() }, { throw java.io.IOException() })) {
+            val result = readFiles(listOf(PickedFile("x", bad), good))
+            assertEquals(listOf("A") to true, names(result) to result.damaged)
+        }
+        assertFalse(readFiles(listOf(good)).damaged)
+        assertThrows(CancellationException::class.java) { readFiles(listOf(good)) { throw CancellationException() } }
+    }
+
     // ---- ZIP files ----
+
+    /** A ZIP is read from front to back here: what is behind such a file can't be found. */
+    @Test
+    fun `says when a ZIP can't be read to its end`() {
+        val row = "name,lat,lon\nA,50,6".toByteArray()
+        val whole = zip("Good.csv" to row, "Bad.csv" to row, "Lost.csv" to row)
+        assertFalse(read("x.zip", whole).damaged)
+        val second = String(whole, Charsets.ISO_8859_1).indexOf("PK\u0003\u0004", 4)
+        // encrypted, and packed in a way not known here
+        for ((at, value) in listOf(6 to 1, 8 to 99)) {
+            val result = read("x.zip", whole.copyOf().also { it[second + at] = value.toByte() })
+            assertEquals(1 to true, result.items.size to result.damaged)
+        }
+    }
 
     @Test
     fun `finds the places among everything else in Google Takeout`() {
