@@ -1,0 +1,30 @@
+name: Trial - trains that two files have
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/railtwins.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  twins:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write } # (the draft releases)
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out; python3 -I scripts/data/transit-store.py restore
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/* | tar -x; rm -r k; rm -f data/transit/feeds/gb-*
+          time python3 -I trial/railtwins.py data/transit/feeds out/twins.json 2027-01-12 2>&1 | tee out/twins.txt | cut -c1-260
+      - run: | # names and numbers of the trains, for the class rules
+          cd data/transit/feeds; for f in at-oebb es-renfe-cercanias fi es-mallorca it-genova; do python3 -I ../../../trial/trainnames.py $f.gtfs.zip | cut -c1-260; done | tee ../../../out/names.txt | head -5
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: railtwins, path: out, retention-days: 1 }
