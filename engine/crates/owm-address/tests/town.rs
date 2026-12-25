@@ -467,6 +467,41 @@ fn beside_a_hamlet_the_village_is_named_too_but_not_beside_a_suburb() {
 }
 
 #[test]
+fn a_section_with_several_villages_does_not_say_which_one_it_is() {
+    let border = "boundary=administrative, admin_level";
+    let town = [
+        area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), &format!("{border}=8, name=Stadt")),
+        area(Id::Relation(2), (-3000.0, -3000.0), (3000.0, 3000.0), &format!("{border}=9, name=Dorf")),
+        point(1, (2000.0, 0.0), "place=village, name=Dorf"),
+        point(2, (100.0, 0.0), "place=village, name=Nachbardorf"),
+    ];
+    for own in ["", ", addr:suburb=Dorf"] {
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
+        let parts = ask("de", &town, &[], &shop).parts;
+        assert!(parts.iter().any(|p| p.1 == Named::Object(Id::Node(2))), "{own}: {parts:?}");
+    }
+    let shop = point(9, (1900.0, 0.0), "shop=bakery, addr:city=Stadt");
+    assert!(ask("de", &town, &[], &shop).parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))));
+}
+
+#[test]
+fn a_part_of_the_name_can_be_mapped_apart() {
+    let border = "boundary=administrative, admin_level=8, name=Blankenburg, name:suffix=(Harz)";
+    let border = area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), border);
+    assert_eq!(border.tags.full_name().as_deref(), Some("Blankenburg (Harz)"));
+    assert_eq!(tags("name=Berlin").full_name(), None);
+    // (a village elsewhere has the whole name)
+    let far = point(1, (9000.0, 0.0), "place=village, name=Blankenburg (Harz)");
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Blankenburg (Harz)");
+    let town = ask("de", &[border.clone(), far], &[], &shop).town.map(|t| t.0);
+    assert_eq!(town, Some(Named::Object(border.id)));
+    // whoever answers for the neighbours has to ask again when it changes
+    let mut plain = border.clone();
+    plain.tags = Tags::new(border.tags.iter().filter(|(k, _)| *k != "name:suffix"));
+    assert_ne!(border.evidence(), plain.evidence());
+}
+
+#[test]
 fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
     let border = |id: i64, half: f64, level: u8, name: &str| {
         let what = format!("boundary=administrative, admin_level={level}, name={name}");

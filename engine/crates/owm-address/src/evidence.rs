@@ -441,8 +441,9 @@ impl Evidence {
     fn keys(&mut self, tags: &Tags) -> [Vec<Word>; 2] {
         let names =
             |shown: bool| tags.iter().filter(move |(k, _)| is_name(k) && (!shown || k.starts_with("name")));
-        let all: Vec<String> = names(false).flat_map(|(_, v)| spellings(v)).map(key).collect();
-        let shown: Vec<String> = names(true).map(|(_, v)| key(v)).collect();
+        let full = || tags.full_name().map(|n| key(&n));
+        let all: Vec<String> = names(false).flat_map(|(_, v)| spellings(v)).map(key).chain(full()).collect();
+        let shown: Vec<String> = names(true).map(|(_, v)| key(v)).chain(full()).collect();
         [all, shown].map(|names| {
             let names = names.iter().filter(|k| !k.is_empty());
             let mut keys: Vec<Word> = names.map(|k| self.words.number(k)).collect();

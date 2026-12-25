@@ -47,6 +47,12 @@ impl Tags {
     pub fn first(&self, keys: &[&str]) -> Option<&str> {
         keys.iter().find_map(|k| self.get(k).map(str::trim).filter(|v| !v.is_empty()))
     }
+
+    /// The name with the part of it that is mapped apart: "Blankenburg (Harz)" of "Blankenburg" and "(Harz)"
+    /// (https://wiki.openstreetmap.org/wiki/Key:name:prefix). `None`: there is no such part.
+    pub fn full_name(&self) -> Option<String> {
+        Some(format!("{} {}", self.first(&["name"])?, self.first(&["name:suffix"])?))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

@@ -650,7 +650,6 @@ impl<'a> Case<'a> {
         // the village a section is called after: "Sart-lez-Spa" of "Sart"
         let seat = self.section.and_then(|a| self.seat(a));
         hamlet &= seat.is_none_or(|s| s.size == Size::Hamlet);
-        found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
         // the one the houses name
         let known = |k: Word| {
             borders
@@ -668,6 +667,8 @@ impl<'a> Case<'a> {
                 found.push((Role::Suburb, Named::Text(name)));
             }
         }
+        // "Hohenlepte" is a section with four villages: that somebody names it too says nothing about which of them this is
+        let unknown = !found.iter().any(|(_, name)| seat.is_none_or(|s| *name != Named::Object(s.id)));
         // and the nearest, where the town is only as exact as the municipality
         if vague {
             let part = borders.iter().rfind(|(r, _)| *r > Role::Municipality).map(|(_, a)| *a);
@@ -676,11 +677,12 @@ impl<'a> Case<'a> {
             // a hamlet belongs to a village, and people write either; if the hamlet is known, the village has to be in the same
             // part of the municipality
             let village = || self.nearest_settlement(|s| s.size <= Size::Village && here(s));
-            let nearest = if found.is_empty() { self.nearest_settlement(here) } else { None };
-            let village = if found.is_empty() || (part.is_some() && hamlet) { village() } else { None };
+            let nearest = if unknown { self.nearest_settlement(here) } else { None };
+            let village = if unknown || (part.is_some() && hamlet) { village() } else { None };
             let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
         }
+        found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
         // "Gmünd", if the town is now Gmünd in Kärnten
         found.extend(written.map(|s| (Role::Suburb, Named::Object(s.id))));
         let town = answer.town.as_ref().map(|t| t.0.clone());
