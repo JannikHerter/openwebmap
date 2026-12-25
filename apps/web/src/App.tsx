@@ -293,8 +293,10 @@ function SearchBar({ opening }: { opening: boolean }) {
 
   function goBack() {
     if (view === "place") return closePlace();
-    // (only opened from inside the app: from the home screen, or a list from all the lists)
-    if (view === "saved" || view === "file") return window.history.back();
+    // (only opened from inside the app: from the home screen, or a list from all the lists. And
+    // the form for a missing place over one of them: AddPlacePanel's `close`)
+    const page = view === "addPlace" ? state.addPlace?.from : view;
+    if (page === "saved" || page === "file") return window.history.back();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
       return dispatch({ type: "showPlace", place: anchor, searched });

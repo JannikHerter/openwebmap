@@ -249,6 +249,21 @@ test("it is there until it is closed, or the app is opened again", async () => {
   expect(made).not.toHaveBeenCalled();
 });
 
+test("a missing place added over it leads back to it, and from there on", async () => {
+  const { map } = await openWith(recording());
+  await panel("recording");
+  for (const leave of ["Cancel", "Back"]) {
+    await act(async () => map.pointer("contextmenu", [6.5, 50.5]));
+    await click(button("Add a missing place here"));
+    await screen.findByRole("heading", { name: "Add a missing place" });
+    await click(button(leave));
+    await panel("recording");
+  }
+  await click(button("Close file"));
+  await screen.findByRole("button", { name: "Saved places" });
+  expect(screen.queryByRole("heading", { name: "Add a missing place" })).toBeNull();
+});
+
 test("a file that can't be shown says why, and what was open stays", async () => {
   const app = await openWith(recording());
   await panel("recording");
