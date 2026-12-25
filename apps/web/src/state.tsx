@@ -646,7 +646,9 @@ function afterWalk(state: AppState): AppState {
   if (!state.walk) return state;
   const { leg, before } = state.walk;
   const { trafficVisible } = state;
-  return { ...before, trafficVisible, takenRoute: routeRequestKey(before), showLeg: leg };
+  // (a search that was still running then was given up: it starts again)
+  const taken = before.routeStatus === "ready" ? { takenRoute: routeRequestKey(before) } : {};
+  return { ...before, trafficVisible, ...taken, showLeg: leg };
 }
 
 /** The form of "Add a missing place" (ui/AddPlacePanel.tsx). */
@@ -674,6 +676,14 @@ export interface AddPlace {
 }
 
 export function reducer(state: AppState, action: Action): AppState {
+  const next = reduce(state, action);
+  if (!next.walk || next.view === "navigating") return next;
+  // something else was opened meanwhile ("Directions to here" on the map): the walk is over
+  const { walk: _walk, ...rest } = next;
+  return rest;
+}
+
+function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "home":
       return home(afterTour(state));

@@ -3685,6 +3685,10 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("itinerary-1")
         assertNull(vm().ui.value.walk)
+        // below it the place the directions were opened from
+        pressBack()
+        waitForTag("placePanel")
+        waitForText("Rudolfplatz")
     }
 
     @Test

@@ -939,7 +939,7 @@ private fun BoxScope.TripOverlay(
                 Text(stringResource(R.string.backToConnection))
             }
             // asked once per arrival: rating it mustn't make the question vanish before the thanks
-            else currentNav.destination?.let { dest ->
+            currentNav.destination?.let { dest ->
                 key(dest.id) {
                     val ask = remember { vm.askAfterArrival(dest) }
                     if (ask) {

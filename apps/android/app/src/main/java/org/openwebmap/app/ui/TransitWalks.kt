@@ -42,6 +42,7 @@ import org.openwebmap.app.core.api.rideToCatch
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
 import java.util.Locale
 
 /** Shorter than this, it isn't worth saying that the map ends before the stop. */
@@ -132,7 +133,9 @@ internal fun NextRide(vm: AppViewModel, walk: WalkedLeg, nav: NavState) {
     }
     // who got there in time is not late any more while they wait
     val there = remember(walk.trip.id, walk.leg, nav.arrived) { vm.now().takeIf { nav.arrived } }
-    val at = there ?: nav.progress?.let { now + (it.remainingS * 1000).toLong() }
+    // beside the way, or while a new one is asked for, how long it takes from there isn't known
+    val progress = nav.progress?.takeIf { it.onRoute && nav.status == RouteStatus.READY && nav.gps == null }
+    val at = there ?: progress?.let { now + (it.remainingS * 1000).toLong() }
     val trip = walk.before.transitSearch?.live(walk.trip)?.trip ?: walk.trip
     val ride = rideToCatch(trip, walk.leg, at ?: 0) ?: return
     val leg = ride.leg

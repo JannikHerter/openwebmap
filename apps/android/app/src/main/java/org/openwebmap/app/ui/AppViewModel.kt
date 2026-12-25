@@ -4520,7 +4520,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else s.from ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = walk.from.lngLat, isMyLocation = true)
         val to = s.to?.takeIf { leg == trip.legs.lastIndex } ?: stop(walk.to)
         val options = walkOptions(routing)
-        val before = s.besideCard.copy(place = null, placeExtras = PlaceExtras(), transitPaging = false)
+        // (without a small card beside the trip)
+        val before = (if (s.tripCard) s.besideCard.copy(place = null, placeExtras = PlaceExtras()) else s).copy(transitPaging = false)
         home()
         _ui.update { it.copy(walk = WalkedLeg(trip, leg, to, before)) }
         c.navigation.start(route, listOf(from, to), options, simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null)

@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
+import type { Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
+import { queryFromState } from "../lib/url.ts";
+import type { Place } from "../search/photon.ts";
+import { type AppState, initialState, reducer } from "../state.tsx";
 import plans from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import {
   type MotisItinerary,
@@ -67,6 +71,23 @@ test("a ride that is cancelled or leaves out the stop can't be caught, however e
 test("a change of platform has no way to describe, a walk has", () => {
   const { legs } = trip();
   expect(legs.map(hasWay)).toEqual([true, false, false, false, true]);
+});
+
+test("another trip opened while walking is not the walk's connection any more", () => {
+  const from: Place = { id: "a", name: "Cathedral", lngLat: [6.9583, 50.943] };
+  const to: Place = { id: "b", name: "Museum", lngLat: [6.94, 50.93] };
+  const open: AppState = {
+    ...initialState,
+    ...{ view: "directions", mode: "transit", waypoints: [from, from] },
+    ...{ itineraries: [trip()], selectedRoute: 0, routeStatus: "ready" },
+  };
+  const route = { shape: LINE, lengthM: 106 } as Route;
+  const walking = reducer(open, { type: "startWalk", leg: 0, route, options: open.options });
+  // the address stays the connection's
+  expect(queryFromState(walking)).toBe(queryFromState(open));
+  const next = reducer(walking, { type: "openDirections", to });
+  expect(queryFromState(next)).toContain("Museum");
+  expect(next.walk).toBeUndefined();
 });
 
 /** About 100 m east, then the straight bit to a platform, 71 m north. */
