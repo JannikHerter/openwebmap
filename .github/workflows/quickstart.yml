@@ -1,0 +1,92 @@
+name: Quickstart
+
+# Does scripts/quickstart.sh still set up OpenWebMap for one country on a machine that has nothing?
+# From a clean checkout to a map in a browser, once a week: what it downloads changes without a
+# commit of ours (Geofabrik, Photon, Protomaps, Mapterhorn). GitHub mails a failed scheduled run to
+# whoever last changed the schedule. Also when a pull request that changes the script has the
+# `ready-to-merge` label, and by hand:
+#
+#   gh workflow run quickstart.yml -f country=si
+
+on:
+  schedule:
+    - cron: "17 3 * * 3" # when few other jobs run
+  workflow_dispatch:
+    inputs:
+      country:
+        description: "ISO code of the country (scripts/data/regions.sh)"
+        type: string
+        default: lu
+      build:
+        description: "Build the services' images instead of taking CI's"
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - .github/workflows/quickstart.yml
+      - scripts/quickstart.sh
+      - scripts/data/health-places.py
+
+permissions:
+  contents: read
+
+concurrency:
+  # (a pull request's run that skips its job has a group of its own, as in web-e2e.yml)
+  group: >-
+    quickstart-${{ github.event_name == 'pull_request'
+    && ((github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  quickstart:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      COUNTRY: ${{ inputs.country || 'lu' }}
+      BUILD: ${{ inputs.build && '--build' || '' }}
+    steps:
+      # (enough commits to find the newest that has images)
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 100
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # shellcheck disable=SC2086
+      - run: scripts/ci/measure.sh "Quickstart $COUNTRY" scripts/quickstart.sh "$COUNTRY" --yes $BUILD
+      - name: A second run only starts and checks
+        run: |
+          scripts/quickstart.sh "$COUNTRY" --yes | tee second.log
+          test "$(grep -c 'done already' second.log)" = 7
+      - name: The map in a browser
+        run: |
+          pnpm --filter @openwebmap/web exec playwright install --only-shell chromium
+          url="$(grep -o 'http://localhost:8080/#[^ ]*' second.log)"
+          pnpm --filter @openwebmap/web screenshot "$url" "$PWD/map.png" | tee browser.log
+          # (what this setup leaves out answers 404 or 502, and the app goes on without it)
+          ! grep '^\[pageerror\]' browser.log
+      - if: always()
+        run: |
+          df -h /
+          du -shc data/* | sort -h
+          docker system df
+          free -m
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quickstart-${{ env.COUNTRY }}${{ env.BUILD }}
+          path: |
+            data/logs
+            map.png
+            browser.log
+          retention-days: 7
