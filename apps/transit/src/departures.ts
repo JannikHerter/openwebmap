@@ -135,18 +135,21 @@ function reach({ row, at }: Listing): number {
   return lat === undefined || lon === undefined ? 0 : distanceM(at, { lat, lon });
 }
 
+/** Ends this far from each other aren't one city's two stations. */
+const APART_M = 50_000;
+
 /**
- * How much further b goes than a. Ends about as far away as each other say nothing: from Berlin the border at
- * Padborg is further than København behind it. There the file that knows more of the way counts.
+ * How much further b goes than a. Two ends far from each other, but about as far from here, say nothing: from
+ * Berlin the border at Padborg is further than København behind it. There the file that knows more of the way counts.
  */
 function beyond(a: Listing, b: Listing): number {
   const [near, far] = [reach(a), reach(b)];
   const [aFrom, aTo, bFrom, bTo] = [a.row.tripFrom, a.row.tripTo, b.row.tripFrom, b.row.tripTo].map(
     point,
   );
-  const alike = Math.abs(far - near) <= Math.max(far, near) / 10;
-  if (!alike || !aFrom || !aTo || !bFrom || !bTo || distanceM(aTo, bTo) <= SAME_END_M)
-    return far - near;
+  if (!aFrom || !aTo || !bFrom || !bTo) return far - near;
+  const apart = distanceM(aTo, bTo);
+  if (apart < APART_M || apart < 4 * Math.abs(far - near)) return far - near;
   return distanceM(bFrom, bTo) - distanceM(aFrom, aTo);
 }
 

@@ -340,6 +340,21 @@ describe("station departures", () => {
       expect(await board(rj, dsb, next)).toEqual([once, next]);
     });
 
+    it("goes to the last station, not to the one before that the other file ends at", async () => {
+      // the Dutch file knows more of the way, but not its end
+      const airport = {
+        ...dutch,
+        headsign: "Frankfurt Flughafen",
+        tripTo: { stopId: "nl_9", lat: 50.0525, lon: 8.5698 },
+      };
+      expect(await board(airport, german, other)).toEqual([german, other]);
+      const sameTime = {
+        ...airport,
+        place: { ...airport.place, scheduledDeparture: german.place.scheduledDeparture },
+      };
+      expect(await board(sameTime, german, other)).toEqual([german, other]);
+    });
+
     it("is joined with a third file's that has one of the times", async () => {
       const third = { ...dutch, tripId: "x", place: at("at_2", "08:17") };
       expect(await board(dutch, third, german, other)).toEqual([german, other]);
