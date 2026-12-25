@@ -84,6 +84,16 @@ const PART: usize = 10_000;
 /// Blocks of about so many bytes wait for the commit in memory, more are written before it.
 const WAITING: usize = 256 << 20;
 
+/// For a trial: gives memory that is free back to the system (glibc).
+pub fn trim() {
+    unsafe extern "C" {
+        fn malloc_trim(pad: usize) -> i32;
+    }
+    if std::env::var("OWM_TRIM").is_ok() {
+        unsafe { malloc_trim(0) };
+    }
+}
+
 /// Takes changes into a store and everything that is made from it, all or nothing.
 pub fn take(
     store: &mut Store,
@@ -123,7 +133,8 @@ pub fn take_with(
     let mut touched = BTreeSet::new();
     let mut first = true;
     while !changes.is_empty() {
-        let rest = changes.split_off(changes.len().min(PART));
+        let part = std::env::var("OWM_PART").ok().and_then(|n| n.parse().ok()).unwrap_or(PART);
+        let rest = changes.split_off(changes.len().min(part));
         let delta = apply(store, std::mem::replace(&mut changes, rest))?;
         places::update(store, &delta)?;
         taken.objects += delta.before.len();
@@ -135,6 +146,7 @@ pub fn take_with(
         }
         first = false;
         store.kv.relieve(WAITING)?;
+        trim();
     }
     if let Some(first_zoom) = first_zoom {
         let drawn = tiles::update(store, base, touched, first_zoom, WAITING)?;

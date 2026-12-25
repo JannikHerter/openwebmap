@@ -910,10 +910,19 @@ pub fn update(
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
+    let start = std::time::Instant::now();
+    let say = |what: &str| {
+        let ram = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let ram = ram.lines().filter(|l| l.starts_with("VmHWM") || l.starts_with("VmRSS"));
+        let ram: Vec<String> = ram.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+        eprintln!("STEP\t{:>7} ms\t{}\t{what}", start.elapsed().as_millis(), ram.join("\t"));
+    };
+    say("stored");
     if part.first {
         *all = Touched::default();
     }
     touch(all, store, delta)?.put(store)?;
+    say("touched");
     if !part.last {
         return Ok(());
     }
@@ -941,6 +950,10 @@ pub fn update(
         }
     }
     let pieces: Vec<Cell> = pieces.into_iter().collect();
+    let changed: usize = objects.values().map(BTreeSet::len).sum();
+    say(&format!("{} pieces, {changed} objects in {}, {} felt", pieces.len(), objects.len(), felt.len()));
+    owm_living::follow::trim();
+    say("before the records");
     let none = BTreeSet::new();
     let ask = |near: &mut Near, piece: &Cell| {
         let own = objects.get(piece).unwrap_or(&none);
@@ -977,10 +990,14 @@ pub fn update(
         }
         Ok(())
     })?;
+    let size: usize = blocks.iter().map(|b| b.1.len()).sum();
+    say(&format!("records: {} blocks, {} MB", blocks.len(), size >> 20));
     for (piece, block) in blocks {
         store.kv.put((Section::Records, piece.0), block)?;
     }
-    put_postcodes(store, settings, counted, &felt)
+    let done = put_postcodes(store, settings, counted, &felt);
+    say("postcodes");
+    done
 }
 
 /// Calls `each` with what isn't the same in both, and the side: 0 old, 1 new.
