@@ -302,6 +302,15 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await add.click();
   await expect(page.locator(".measure-aim")).toBeHidden();
   await expect(total).toHaveText(preview);
+  if (!isMobile) {
+    // a few pixels on, the target still over the new point: it doesn't count as in the way
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + 8, { steps: 4 });
+    await page.mouse.up();
+    await expect(add).toBeEnabled();
+    await mapIdle(page);
+  }
 
   // The new point lies under the target: a drag there still moves the map (above, from the
   // first one). Tapped, it is dragged itself. The finger carries it above itself.
@@ -342,6 +351,17 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   const dropped = await middleOf();
   expect(Math.abs(dropped.x - (held.x - 60))).toBeLessThan(3);
   expect(Math.abs(dropped.y - (held.y + 60 - (isMobile ? 48 : 0)))).toBeLessThan(3);
+  if (!isMobile) {
+    // let go over the bar, where the map hears no "mouseup": the point stays there
+    const over = await bar.boundingBox();
+    if (!over) throw new Error("no bar");
+    await page.mouse.move(dropped.x, dropped.y);
+    await page.mouse.down();
+    await page.mouse.move(over.x + 20, over.y + 20, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(x, y, { steps: 3 });
+    await expect.poll(async () => Math.abs((await middleOf()).y - over.y - 20)).toBeLessThan(3);
+  }
   expect(await centre()).toBe(still);
 });
 

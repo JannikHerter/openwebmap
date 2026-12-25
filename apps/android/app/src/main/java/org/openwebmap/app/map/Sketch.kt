@@ -9,7 +9,7 @@ sealed interface Sketch {
     val kind: String
     val color: String
 
-    /** `chosen`: the one a panel's buttons are about, bigger and with a thick rim. */
+    /** `chosen`: the one a panel's buttons are about, bigger and in the colours the other way round. */
     data class Dot(val at: LngLat, override val kind: String, override val color: String = "#2563eb", val chosen: Boolean = false) : Sketch
 
     /** The length of a piece, written along it where it has room. */

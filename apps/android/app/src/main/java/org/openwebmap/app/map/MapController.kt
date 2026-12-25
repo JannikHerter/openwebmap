@@ -1154,10 +1154,11 @@ class MapController(
         )
         drawing.above(
             CircleLayer("owm-sketch-dots", SRC_SKETCH).withProperties(
-                circleColor("#ffffff"),
-                circleRadius(Expression.switchCase(Expression.has("chosen"), literal(5f), literal(6f))),
-                circleStrokeColor(get("color")),
-                circleStrokeWidth(Expression.switchCase(Expression.has("chosen"), literal(7f), literal(3f))),
+                // the chosen one the other way round: seen as such on the dark map too
+                circleColor(Expression.switchCase(Expression.has("chosen"), get("color"), literal("#ffffff"))),
+                circleRadius(Expression.switchCase(Expression.has("chosen"), literal(9f), literal(6f))),
+                circleStrokeColor(Expression.switchCase(Expression.has("chosen"), literal("#ffffff"), get("color"))),
+                circleStrokeWidth(3f),
             ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
         )
         drawing.above(

@@ -162,11 +162,17 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                         drag.moved = false
                     }
                     drag.grip?.let { grip ->
-                        val start = drag.from ?: p
+                        // dropped, another finger is still down: the rest of the touch is nobody's
+                        val start = drag.from ?: return@setOnTouchListener true
                         val far = drag.moved || hypot(p.x - start.x, p.y - start.y) > slop
                         when (e.actionMasked) {
                             MotionEvent.ACTION_UP -> if (drag.moved) grip.drop(p) else grip.tap()
                             MotionEvent.ACTION_CANCEL -> grip.drop(null)
+                            // its finger lifts before another one, which would carry it on
+                            MotionEvent.ACTION_POINTER_UP -> if (drag.moved && e.actionIndex == 0) {
+                                grip.drop(p)
+                                drag.from = null
+                            }
                             // a pinch, or a drag that isn't the grip's: the map's from where the finger landed
                             else -> if (!drag.moved && (e.pointerCount > 1 || far && !grip.movable)) {
                                 drag.grip = null

@@ -61,6 +61,7 @@ interface HandleProps {
   onPress: () => void;
   onDrag: (at: LngLat) => void;
   onDrop: (at: LngLat) => void;
+  onCancel: () => void;
   onFocus?: () => void;
   onKey?: (e: KeyboardEvent) => void;
 }
@@ -91,7 +92,16 @@ function Handle(props: HandleProps) {
     let pinch = false;
     el.onpointerdown = (e) => {
       lift = e.pointerType === "touch" ? LIFT_PX : 0;
+      moved = pinch = false;
+      // let go over a panel or outside the window too: the map wouldn't hear of it, and the point
+      // would follow the mouse from then on
+      el.setPointerCapture(e.pointerId);
+    };
+    // the system took the finger. The marker only knows the map's "touchend"
+    el.ontouchcancel = () => {
       moved = false;
+      map.fire("touchend");
+      now.current.onCancel();
     };
     // a second finger zooms the map: the first one doesn't take the point along
     const onTouch = (e: MapTouchEvent) => {
@@ -101,7 +111,8 @@ function Handle(props: HandleProps) {
     // none of these is the map's: no new point, no menu, no panning by the arrow keys
     el.onclick = (e) => {
       e.stopPropagation();
-      now.current.onPress();
+      // the click that ends a drag (`detail` 0: a key)
+      if (!moved || !e.detail) now.current.onPress();
     };
     el.oncontextmenu = (e) => {
       e.preventDefault();
@@ -157,12 +168,11 @@ function Piece({
   via,
   onDrag,
   onDrop,
+  onCancel,
 }: {
   ends: [LngLat, LngLat];
   via: LngLat | undefined;
-  onDrag: (at: LngLat) => void;
-  onDrop: (at: LngLat) => void;
-}) {
+} & Pick<HandleProps, "onDrag" | "onDrop" | "onCancel">) {
   const { formatMeasuredDistance } = useDistances();
   const [a, b] = ends;
   const at = middle(a, b);
@@ -177,6 +187,7 @@ function Piece({
       onPress={() => onDrop(at)}
       onDrag={onDrag}
       onDrop={onDrop}
+      onCancel={onCancel}
     />
   );
 }
@@ -426,6 +437,7 @@ export function MeasureTool({ start }: { start: LngLat }) {
                 onFocus={() => choose(i)}
                 onDrag={(to) => move(i, to)}
                 onDrop={(to) => drop(i, to)}
+                onCancel={() => setMoving(undefined)}
                 onKey={(e) => onKey(i, e)}
               />
             ) : null}
@@ -435,6 +447,7 @@ export function MeasureTool({ start }: { start: LngLat }) {
                 via={moving?.added && moving.i === i + 1 ? moving.at : undefined}
                 onDrag={(to) => move(i + 1, to, true)}
                 onDrop={(to) => drop(i + 1, to, true)}
+                onCancel={() => setMoving(undefined)}
               />
             ) : null}
           </Fragment>
