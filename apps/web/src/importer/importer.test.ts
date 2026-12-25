@@ -208,7 +208,7 @@ describe("ZIP files", () => {
   });
 
   it("isn't confused by a table that begins like a ZIP, numbers of lists, or an open comment", async () => {
-    const csv = "PK,Name,Lat,Lon,Listing ID,Group_ID\n1,A,50,6,77,8";
+    const csv = "PK,Name,Lat,Lon,Listing ID,Group_ID,ListId\n1,A,50,6,77,8,9";
     const { items } = await read("Trip.csv", new Blob([csv]));
     expect(items.map((i) => [i.name, i.extra.list])).toEqual([["A", "Trip"]]);
     expect((await read("x.kml", new Blob([" <!-- <kml>"]))).items).toEqual([]);
