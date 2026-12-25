@@ -8,7 +8,7 @@ import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
-import { MotisError, type MotisPlan } from "./motis.ts";
+import { MotisError, type MotisPlan, STRATEGY_S } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
@@ -79,7 +79,7 @@ export function createApp(deps: AppDeps): Hono {
   );
   const limits = deps.limits ?? defaultLimits();
   // One at a time, and not in the line of the plans, which never wait for them: a search looks at
-  // everything that runs between two places, up to some 100 MB
+  // everything that runs between two places, with up to some 350 MB
   const chanceSearches = new Line(1, 1);
   /** By the plan's `chancesId`: the apps ask as soon as the plan is there. */
   const chances = new TtlCache<{ of: ChancesOf; trips?: Promise<TripChances[] | undefined> }>(
@@ -159,7 +159,8 @@ export function createApp(deps: AppDeps): Hono {
     // (one search a plan, however often it is asked for, also when who asked first has gone)
     plan.trips ??= askForChances(of, Date.now(), (query, question) => {
       const signal = AbortSignal.timeout(MAX_WAIT_MS);
-      const turn = turnsIn(chanceSearches, "near", Date.now() + MAX_WAIT_MS);
+      // (one that starts still has the time MOTIS may take)
+      const turn = turnsIn(chanceSearches, "near", Date.now() + MAX_WAIT_MS - STRATEGY_S * 1000);
       return deps.motis.strategy(query, question, of.fromOffsets, of.toOffsets, signal, turn);
     });
     try {

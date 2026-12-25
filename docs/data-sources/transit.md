@@ -1341,7 +1341,8 @@ MOTIS runs one search per core at once. Without a limit a few long trips take al
 city, departure boards and live delays wait behind them. So the transit service asks for at most
 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
 (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
-that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+that leaves two for everything else (one while it works out [chances](#chances), one plan at a time and
+in a line of their own), and two of the 6 for trips in a city. More at once hardly get
 more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
 
 - **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
@@ -1777,7 +1778,7 @@ one gets there on each connection of that plan, in its order:
 { "trips": [{ "chances": { "likely": "2026-12-28T15:37:00.000Z", "sure": "2026-12-28T16:39:00.000Z", "inTime": 0.97, "guessed": true }, "recommended": true }, {}] }
 ```
 
-It is a question of its own, so that a plan doesn't wait for it: across town it takes a tenth of a second, across Germany one to five. The service keeps what it needs for it for five
+It is a question of its own, so that a plan doesn't wait for it: across town it takes a tenth of a second, across Germany mostly less than one and at most three. The service keeps what it needs for it for five
 minutes, in memory only. After that the answer is 404, and the app does without.
 
 - `likely`: there by then in half of the cases, `sure`: in 95 of 100. No `sure`: too much would have to go right to name a time.
