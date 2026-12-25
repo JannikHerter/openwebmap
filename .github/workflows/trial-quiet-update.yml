@@ -34,8 +34,8 @@ jobs:
         run: |
           mkdir -p data
           T=.github/trial
-          # what the server's other services hold: about 5 GB are left for the search, the files and the update
-          sudo mount -o remount,size=12G /dev/shm; head -c 9G /dev/zero >/dev/shm/other-services
+          # what the server's other services hold: on the live server about 12 of 16 GB are left as page cache, and its map and router use some of them
+          sudo mount -o remount,size=12G /dev/shm; head -c 4G /dev/zero >/dev/shm/other-services
           python3 -I $T/fetch-new.py wait "$GITHUB_REPOSITORY" data-europe48-20261224 data/state.json data/generation.json
           python3 -I $T/fetch-new.py fetch data/generation.json search data/search
           docker run -d --name geo --user "$(id -u)" -m 1280m --memory-swap 1280m -p 2322:2322 -v "$PWD/data/search/geocoder:/data:ro" "$GEOCODER"

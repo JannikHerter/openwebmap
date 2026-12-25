@@ -73,7 +73,7 @@ def passing(f, blocks):
     def drop():
         if f.writable():
             f.flush()
-        os.fdatasync(f.fileno())  # (only what is on the disk can go)
+        os.fsync(f.fileno())  # (only what is on the disk can go)
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
 
     for block in blocks:
@@ -525,9 +525,7 @@ def fetch(generation_path, name, target, inside="", *patterns):
                         for block in passing(f, blocks_of(source)):
                             digest.update(block)
                             f.write(block)
-                        # (on the disk before <dir> gets its name: complete after a power cut too)
-                        f.flush()
-                        os.fsync(f.fileno())
+                    # (on the disk now, before <dir> gets its name: complete after a power cut too)
                     os.utime(path, (member.mtime, member.mtime))
                 if digest.hexdigest() != want["sha256"]:
                     raise ValueError(f"{member.name} differs from its checksum")
