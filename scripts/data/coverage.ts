@@ -51,7 +51,19 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  */
 const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
   sharing: { de: "part", be: "part", lu: "part" },
-  charging: { nl: "whole", lu: "whole", de: "part", ch: "whole", li: "whole", be: "part" },
+  charging: {
+    nl: "whole",
+    lu: "whole",
+    ch: "whole",
+    li: "whole",
+    fi: "whole",
+    lt: "whole",
+    ie: "whole",
+    gr: "whole",
+    de: "part",
+    fr: "part",
+    be: "part",
+  },
   fuel: { be: "part", lu: "part" },
   parking: { de: "part", nl: "part", be: "part" },
   air: { de: "whole", be: "whole" },
