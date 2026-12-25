@@ -986,7 +986,7 @@ makes of it.
 | Operator | Systems | Countries |
 | --- | ---: | --- |
 | nextbike | 136 | DE 41, HR 21, CZ 16, ES 11, AT 8, RO 6, SI 6, GR 4, SK 4, BA 3, FR 3, CH 2, IT 2, PL 2, SE 2, BE, CY, LV, PT, XK 1 each |
-| Donkey Republic | 52 | GB 14, FI 11, DE 8, CH 6, NL 6, BE 3, DK 3, FR 1 |
+| Donkey Republic | 37 | FI 11, CH 6, DE 6, NL 5, BE 3, DK 3, GB 2, FR 1 |
 | MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
 | Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
 | Ecovelo | 27 | FR |
@@ -996,7 +996,9 @@ makes of it.
 | other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
 | esel.ac (Aachen) | 1 | DE |
 
-355 systems in 28 countries, 319 of them without Entur (2026-12-25).
+340 systems in 28 countries, 304 of them without Entur (2026-12-25). Donkey Republic's systems are
+accounts, not places: several can list the same bikes, one of them with the stations (the Oxford one and eleven
+others). Check a new one against those we have by its vehicles.
 
 Systems of one operator are alike, so a sample of each family is a fixture
 (`apps/transit/test/fixtures/gbfs`, `gbfs-families.test.ts`).
