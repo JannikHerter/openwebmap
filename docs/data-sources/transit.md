@@ -1771,7 +1771,7 @@ trip in 1 of 30 regional plans.
 
 ## Chances
 
-`chances=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+`chances=true` (ours, `apps/transit/src/strategy`; the apps ask for it with the option "Show how sure the arrival is", which is off by default) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
 one gets there on each connection of that plan, in its order:
 
 ```json
@@ -1800,6 +1800,10 @@ It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/
 timetables. MOTIS' ordinary searches don't do: made of 60 of them, the chances kept 77 % (64 to 91) of what looking at all vehicles wins in the replay of
 real days in Germany, and we had asked for 80. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 99). The opened trip says it in
+a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
+away and the connections stay.
 
 What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
