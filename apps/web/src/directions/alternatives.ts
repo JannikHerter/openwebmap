@@ -162,6 +162,13 @@ const kx = (lat: number) => 111_320 * Math.cos((lat * Math.PI) / 180);
 /** Grid cell of the route index, in metres (larger than SAME_ROAD_M: neighbours suffice). */
 const CELL_M = 250;
 
+/** Where the line from `w` east to `e` is at `x`, or its nearer end. */
+function yAt(w: readonly [number, number], e: readonly [number, number], x: number): number {
+  if (x <= w[0]) return w[1];
+  if (x >= e[0]) return e[1];
+  return w[1] + ((e[1] - w[1]) * (x - w[0])) / (e[0] - w[0]);
+}
+
 /**
  * Nearest-point lookups on a long route shape: a grid of its segments, so comparing two
  * 800 km routes doesn't snap every sample against every segment.
@@ -175,15 +182,21 @@ export function routeIndex(shape: LngLat[], metres: number[]) {
     const b = xy[i + 1] as readonly [number, number];
     const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_M);
     const x1 = Math.floor(Math.max(a[0], b[0]) / CELL_M);
-    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL_M);
-    const y1 = Math.floor(Math.max(a[1], b[1]) / CELL_M);
-    for (let cx = x0; cx <= x1; cx++)
-      for (let cy = y0; cy <= y1; cy++) {
+    const slanted = Math.floor(a[1] / CELL_M) !== Math.floor(b[1] / CELL_M) && x1 > x0;
+    // Of the box around it only the cells the line runs through: around a ferry of 180 km it
+    // has half a million. West to east, so a road driven back gets the same ones.
+    const [w, e] = a[0] <= b[0] ? [a, b] : [b, a];
+    for (let cx = x0; cx <= x1; cx++) {
+      const from = slanted ? yAt(w, e, cx * CELL_M) : a[1];
+      const to = slanted ? yAt(w, e, (cx + 1) * CELL_M) : b[1];
+      const top = Math.floor(Math.max(from, to) / CELL_M);
+      for (let cy = Math.floor(Math.min(from, to) / CELL_M); cy <= top; cy++) {
         const k = key(cx, cy);
         const list = cells.get(k);
         if (list) list.push(i);
         else cells.set(k, [i]);
       }
+    }
   }
   /** The nearest point within `maxM`: its distance and how far along the route it is. */
   return (p: LngLat, maxM = SAME_ROAD_M): { distanceM: number; alongM: number } | undefined => {
