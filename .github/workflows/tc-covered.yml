@@ -1,0 +1,25 @@
+name: Trial - Trenord's trains in the Swiss file
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/covered.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  covered:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # a draft can't be read with less
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir out
+          TRANSIT_COUNTRIES=ch python3 -I scripts/data/transit-store.py restore >/dev/null
+          gh release download trial-transit-countries -p cities-feeds.tar -O - | tar -x
+          F=data/transit/feeds; ls $F | wc -l
+          python3 -I trial/covered.py $F/it-lombardia-trenord.gtfs.zip $F/ch.gtfs.zip "$(cat trial/covered.run)" 2026-12-28 2027-01-05 2027-01-09 2027-01-10 2027-01-22 2027-02-06 2027-02-15 2027-02-21 2>&1 | tee out/covered.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: covered, path: out, retention-days: 1 }
