@@ -1,5 +1,6 @@
 import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { feedOf } from "../feeds.ts";
 
 /**
  * Air quality in Germany from the Umweltbundesamt (Luftdaten API v4), licence
@@ -127,6 +128,7 @@ export function airQualityUrl(now: number): string {
 }
 
 export class AirQualityStore {
+  private readonly feed = feedOf("uba");
   private stations: Station[] = [];
   private stationsAt = 0;
   private readings = new Map<string, Reading>();
@@ -169,12 +171,20 @@ export class AirQualityStore {
         data?: Record<string, Record<string, unknown[]>>;
       },
     );
-    if (readings.size) this.readings = readings;
+    if (!readings.size) return this.feed.fail("no current values");
+    this.readings = readings;
+    const measured = [...readings.values()].map((r) => Date.parse(r.measuredAt));
+    this.feed.ok(readings.size, { dataAt: Math.max(...measured) });
+  }
+
+  feeds() {
+    return [this.feed];
   }
 
   start(log: (msg: string) => void): void {
     const run = () =>
-      this.refresh()
+      this.feed
+        .watch(() => this.refresh())
         .then(() => log(`air quality: ${this.readings.size} stations`))
         .catch((err: unknown) => log(`air quality failed: ${String(err)}`));
     void run();
