@@ -217,6 +217,39 @@ class GeocoderTest {
     }
 
     @Test
+    fun `in the country, a word every town has is the next one, a word of a sight's name the sight`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>, native: List<Place> = emptyList()) =
+            mergeResults(biased, global, q, 8, view, native)[0].id
+        val near = at("saulgau", "Kino Saulgau", 9.5, 48.01, "amenity=cinema")
+        val berlin = at("berlin", "Kino International", 13.42, 52.52, "amenity=cinema", "Q315578")
+        assertEquals("saulgau", first("kino", listOf(near), listOf(berlin)))
+        assertEquals("saulgau", first("kino", listOf(near, berlin), listOf(berlin)))
+        // … unless the geocoder knows it to be what is meant, or it is called just that in its language
+        assertEquals("berlin", first("kino", listOf(berlin, near), listOf(berlin)))
+        assertEquals("berlin", first("kino", listOf(near), listOf(berlin), listOf(berlin.copy(name = "Kino"))))
+
+        // no reason to put another far one first
+        val company = at("company", "SAP SE", 8.64, 49.29, "office=company", "Q552581")
+        val farm = at("farm", "Sap", 12.6, 49.6, "place=farm")
+        val dealer = at("dealer", "SAP Partner", 9.9, 48.4, "office=it")
+        assertEquals("company", first("sap", listOf(farm, dealer), listOf(company)))
+        // … nor a street, or what isn't called so at all
+        val street = at("street", "SAP-Allee", 9.48, 48.15, "highway=residential")
+        assertEquals("company", first("sap", listOf(street, dealer), listOf(company)))
+        val mill = at("mill", "Sappi", 9.75, 48.28, "man_made=works")
+        val parking = at("parking", "SAP Parkplatz", 9.9, 48.4, "amenity=parking")
+        assertEquals("company", first("sap", listOf(mill, parking), listOf(company)))
+        val centre = at("centre", "Congress Center", 10.0, 48.4, "amenity=conference_centre", "Q1")
+        val arts = at("arts", "Congress", 16.3, 48.2, "amenity=arts_centre", "Q2")
+        assertEquals("centre", first("congress", listOf(centre), listOf(centre, arts)))
+
+        val optician = at("optician", "Eiffel Optic", 9.9, 48.4, "shop=optician")
+        val tower = at("tower", "Eiffel Tower", 2.294, 48.858, "man_made=tower", "Q243")
+        assertEquals("tower", first("eiffel", listOf(optician), listOf(tower)))
+    }
+
+    @Test
     fun `finds a landmark by its own-language name when the UI language names it otherwise`() {
         val cathedral = at("W4532022", "Cologne Cathedral", 6.958, 50.941, "amenity=place_of_worship", "Q4176")
         val ticket = at("N1", "Kölner Dom - Zentralkasse", 6.958, 50.942, "shop=ticket")
