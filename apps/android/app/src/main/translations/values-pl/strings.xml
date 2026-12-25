@@ -598,10 +598,7 @@
     <string name="airMeasuredAt">Pomiar: %1$s</string>
     <string name="airLatest">Najnowszy pomiar: %1$s</string>
     <string name="airOld">Wyblakłe kropki: pomiar starszy niż 2 godziny</string>
-    <string name="airUnavailable">Dane o jakości powietrza są teraz niedostępne.</string>
     <string name="layerRadar">Radar opadów</string>
-    <string name="radarUnavailable">Nie można teraz wczytać radaru opadów.</string>
-    <string name="radarFramesLoading">Ładowanie radaru opadów…</string>
     <string name="radarNow">Teraz</string>
     <string name="radarForecast">prognoza</string>
     <string name="radarForecastArea">tylko Europa Środkowa</string>
@@ -957,8 +954,6 @@
     <string name="previousPhoto">Poprzednie zdjęcie</string>
     <string name="nextPhoto">Następne zdjęcie</string>
     <string name="layerStreetPhotos">Zdjęcia ulic</string>
-    <string name="streetPhotosZoomIn">Powiększ mapę, aby zobaczyć, gdzie są zdjęcia ulic.</string>
-    <string name="streetPhotosHint">Kliknij niebieską linię, aby zobaczyć zdjęcia ulic. Powiększ mapę i kliknij kropkę, aby zobaczyć zdjęcie, lub pierścień, aby zobaczyć panoramę.</string>
     <string name="layerContours">Poziomice</string>
     <string name="noTrafficDelay">Dane o ruchu na żywo nie wskazują opóźnień</string>
     <string name="avoidsAClosure">Omija zamkniętą drogę</string>

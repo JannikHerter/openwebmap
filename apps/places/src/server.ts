@@ -48,7 +48,7 @@ import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, proxyUrl, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
-import { inBounds, region } from "./region.ts";
+import { inBounds, region, servedCountries } from "./region.ts";
 import {
   isReviewId,
   type ReviewMirror,
@@ -61,7 +61,7 @@ import { parseWikipediaTag } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { TideStore } from "./tides/store.ts";
-import type { WarningStore } from "./weather/dwd.ts";
+import { WARNING_SOURCES, type WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
 
 const num = (v: string | undefined) => {
@@ -278,6 +278,7 @@ export function createApp(
   app.use("/v1/occupancy", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
+  app.use("/v1/warnings/*", compress());
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
@@ -639,6 +640,38 @@ export function createApp(
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
+  });
+
+  /**
+   * The map layer: every warning with its simplified area, and the countries whose warnings
+   * can't be shown (weather/map.ts). `&sources=`: the publishers the client credits.
+   */
+  const warningsMaps = new Map<string, { at: number; body: string }>();
+  app.get("/v1/warnings/map", (c) => {
+    if (!deps.warnings) return c.json({ error: "warnings disabled" }, 503);
+    const asked = (c.req.query("sources") ?? "").split(",");
+    const credited = WARNING_SOURCES.filter((s) => asked.includes(s));
+    const key = credited.join();
+    let made = warningsMaps.get(key);
+    if (!made || Date.now() - made.at > 30_000) {
+      const map = deps.warnings.onMap(servedCountries(), credited);
+      made = { at: Date.now(), body: JSON.stringify(map) };
+      warningsMaps.set(key, made);
+    }
+    // (short, as MeteoAlarm's ten minutes also count its poll and the client's own)
+    return c.body(made.body, 200, {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=30",
+    });
+  });
+
+  /** Some of those warnings (`?id=…&id=…`) with their texts, and their areas as published. */
+  app.get("/v1/warnings/areas", (c) => {
+    const ids = c.req.queries("id") ?? [];
+    if (!ids.length || ids.length > 50) return c.json({ error: "1–50 ids required" }, 400);
+    if (!deps.warnings) return c.json({ error: "warnings disabled" }, 503);
+    c.header("cache-control", "public, max-age=60");
+    return c.json(deps.warnings.areasOf(ids));
   });
 
   /**
