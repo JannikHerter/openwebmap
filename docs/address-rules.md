@@ -175,7 +175,7 @@ of a town: it isn't in the village at its middle. Source: data.
 Around Liège, Namur and in the Eifel, 29 of 31 such objects with the kind "other" lie mostly outside the municipality of their middle, of
 those between 5 and 10 km 17 of 38, of those under 1 km 1 in 94. In a city that is a state or county itself it keeps the
 town: the Havel stays in Berlin (**assumed**). The border of a part of a municipality stays in it,
-however long; a single line of a border doesn't, it runs between two. A large island is treated like a forest (**assumed**: these
+however long, and so does a postcode's area; a single line of a border doesn't, it runs between two. A large island is treated like a forest (**assumed**: these
 regions have none, and an island that is one municipality, like Texel, loses it if it is mapped apart from the border).
 
 ### One place, twice on the map
@@ -239,7 +239,8 @@ more house, at its middle. Mappers leave the postcode out at the houses where su
 
 A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
 village Ucimont. The municipality, county and state are those most objects in that town have, and no smaller place is named: a postcode is seldom that of
-one village. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages say it.
+one village. A town's point and its border (`same_as`) count as one: near the point houses have the one as their town, more than 15 km away the
+other. Counting only what houses say themselves in `addr:city` is worse: in Vysočina often just those in the villages say it.
 
 `address-lab postcodes <store> <country> <register>` compares the town with the municipality and the village that most of the register's houses with the
 postcode are in, for postcodes with 20 houses or more. In ten samples (Namur, Liège, Brussels, Tirol, Vienna, the Waldviertel, Vysočina, Prague, the Mark, Cottbus):

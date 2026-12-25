@@ -157,7 +157,6 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
     }
 }
 
-/// `name` and `name:<language>`.
 /// The names an object is shown with.
 pub fn shown(tags: &Tags) -> Vec<String> {
     let names = tags.iter().filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string());
@@ -165,6 +164,7 @@ pub fn shown(tags: &Tags) -> Vec<String> {
     names.chain(tags.full_name().filter(|_| tags.get("highway").is_none())).collect()
 }
 
+/// `name` and `name:<language>`.
 fn is_shown(tag: &str) -> bool {
     tag == "name" || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3)
 }

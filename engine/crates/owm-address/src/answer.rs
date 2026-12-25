@@ -244,7 +244,8 @@ impl Evidence {
             answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
         }
         let size = thing.bounds().map_or(0, Bounds::size);
-        if answer.kind == Kind::Other && f64::from(size) * metres > LONG && !case.is_local_border() {
+        let has_town = case.is_local_border() || area_postcode(&thing.tags).is_some();
+        if answer.kind == Kind::Other && f64::from(size) * metres > LONG && !has_town {
             answer.town = answer.town.filter(|(_, why)| OWN.contains(why) || case.is_city_state(&parts));
             answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
             answer.parts.retain(|(role, _)| *role < Role::Municipality);

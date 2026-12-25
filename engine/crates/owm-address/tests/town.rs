@@ -3,6 +3,7 @@
 use owm_address::answer::{Answer, Kind, Rules};
 use owm_address::country::Role;
 use owm_address::geo::{Spot, units};
+use owm_address::postcodes::Postcodes;
 use owm_address::thing::{Group, Id, Shape, Tags, Thing};
 use owm_address::{Evidence, Named};
 
@@ -648,4 +649,52 @@ fn a_city_that_is_a_state_is_one_place_and_a_county_of_its_name_is_another() {
     let what = "boundary=administrative, admin_level=8, name=Berlin";
     let municipality = area(Id::Relation(2), (-4000.0, -4000.0), (4000.0, 4000.0), what);
     assert_eq!(city(6, &[municipality]), (Kind::County, Some(Id::Relation(2))));
+}
+
+/// The postcodes that things state, with the town of each.
+fn postcodes(things: &[Thing]) -> Vec<(String, Option<Named>)> {
+    let evidence = Evidence::new(things, &[]);
+    let ask = |t: &Thing| evidence.ask(&Rules::default(), t, "de");
+    let mut all = Postcodes::default();
+    things.iter().for_each(|t| all.add(t, &ask(t).unwrap()));
+    let same = |id| ask(things.iter().find(|t| t.id == id)?)?.same_as;
+    all.iter(same).map(|(_, a)| (a.postcode.unwrap().0, a.town.map(|t| t.0))).collect()
+}
+
+#[test]
+fn a_postcodes_town_is_one_town_near_its_point_and_far_from_it() {
+    let municipality = |id, west, east, name: &str| {
+        let what = format!("boundary=administrative, admin_level=8, name={name}");
+        area(Id::Relation(id), (west, -20_000.0), (east, 20_000.0), &what)
+    };
+    let house = |id, east, city: &str| {
+        let what = format!("addr:housenumber={id}, addr:street=Weg, addr:postcode=12345, addr:city={city}");
+        point(id, (east, 0.0), &what)
+    };
+    let mut things = vec![
+        municipality(1, -20_000.0, 20_000.0, "Weitstadt"),
+        municipality(2, 20_000.0, 30_000.0, "Nabo"),
+        point(100, (0.0, 0.0), "place=town, name=Weitstadt"),
+        point(101, (25_000.0, 0.0), "place=town, name=Nabo"),
+    ];
+    things.extend((1..=4).map(|n| house(n, 14_000.0 + n as f64, "Weitstadt")));
+    things.extend((5..=8).map(|n| house(n, 17_000.0 + n as f64, "Weitstadt")));
+    things.extend((9..=13).map(|n| house(n, 21_000.0 + n as f64, "Nabo")));
+    // the town as its point and as its border, 4 each, against 5
+    let town = |n: usize| ask("de", &things, &[], &things[n]).town.unwrap().0;
+    assert_ne!(town(4), town(8));
+    assert_eq!(postcodes(&things), [("12345".to_string(), Some(town(4)))]);
+}
+
+#[test]
+fn a_large_area_of_a_postcode_has_a_town() {
+    let municipality = "boundary=administrative, admin_level=8, name=Stadt";
+    for wide in [4_000.0, 6_000.0] {
+        let things = [
+            area(Id::Relation(1), (-9_000.0, -9_000.0), (9_000.0, 9_000.0), municipality),
+            area(Id::Relation(2), (-wide, -900.0), (wide, 900.0), "boundary=postal_code, postal_code=12345"),
+        ];
+        let stadt = Some(Named::Object(Id::Relation(1)));
+        assert_eq!(postcodes(&things), [("12345".to_string(), stadt)]);
+    }
 }
