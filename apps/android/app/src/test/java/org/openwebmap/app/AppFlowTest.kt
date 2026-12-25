@@ -3623,6 +3623,17 @@ open class AppFlowTest : AppTest() {
         assertEquals(0, shown("stopTimes"))
         tap("removeStop-0")
         compose.waitUntil(10_000) { asked()["stops"] == null }
+        // a place tapped over an open connection becomes a stop: back to the list with the new ones
+        tap("itinerary-0")
+        waitForText("RB 48")
+        val spot = vm().ui.value.itinerary!!.legs.first().shape.first()
+        compose.runOnIdle {
+            vm().onViewChanged(spot, 15.0, org.openwebmap.app.core.geo.BBox(spot.lon - 0.01, spot.lat - 0.01, spot.lon + 0.01, spot.lat + 0.01))
+            vm().onMapTapped(spot)
+        }
+        tap("addCardStop")
+        compose.waitUntil(10_000) { asked()["stops"] != null }
+        waitForTag("itinerary-0")
         app.container.settings.update { it.copy(transit = false) }
     }
 

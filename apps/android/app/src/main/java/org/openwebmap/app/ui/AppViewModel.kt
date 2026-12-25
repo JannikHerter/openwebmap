@@ -4371,7 +4371,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         if (index !in s.via.indices || s.via[index].visit == visit) return
         // (an order being looked up is of the trip before)
-        _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
+        _ui.update {
+            // (nor does the Transit tab's time stay: it is asked for again when that tab is opened)
+            val times = if (prefs.value.transit) it.modeTimes else it.modeTimes - TRANSIT_TAB
+            it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE, modeTimes = times)
+        }
         // the walk and the ride take as long whenever they go, and a time to be there by moves a
         // departure only on the way to an arrival: nothing to ask the router
         fun asked(v: Visit?) = if (s.arriveBy) v ?: Visit() else (v ?: Visit()).copy(arriveBy = null)
@@ -4729,8 +4733,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         designJob?.cancel()
         stopPlaceLoading()
         _ui.update {
-            // (the steps under the card are the old route's)
-            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS }
+            // (the steps or the connection under the card are the old route's)
+            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS || p == Panel.TRANSIT_TRIP }
             it.copy(stack = stack, place = null, placeExtras = PlaceExtras(), tourDesign = null, directory = null, collapsed = false)
         }
         val shape = shownShape(_ui.value)
