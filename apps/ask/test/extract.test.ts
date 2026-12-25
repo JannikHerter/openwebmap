@@ -444,6 +444,21 @@ Gutschein 50,00 €`,
     // (the menu's tabs, and then its first part)
     const tabs = `Karte\nMittagsmenü\nVorspeisen\nHauptspeisen\nDesserts\nGetränke\nDienstag bis Freitag 11:30-14:30 (nur werktags)\nDazu gibt es eine Tagessuppe\nBeilage: Reis\n${four}`;
     expect(read(tabs)).toEqual(all("lunch"));
+    // (when the kitchen or the house is open says nothing about lunch)
+    for (const hours of [
+      "Warme Küche 11:30 - 14:00 Uhr",
+      "Dienstag bis Sonntag\n11:30 - 14:30 Uhr\nund\n17:30 - 22:00 Uhr",
+      "Öffnungszeiten\nDi - Fr 11:00 - 14:00 Uhr\nSpeisekarte",
+      "Mittagsmenü\nÖffnungszeiten\nDi - Fr 11:00 - 14:00 Uhr\nSpeisekarte",
+      "Sonntag 10 - 14 Uhr",
+      "Open 11am - 3pm\nMonday closed\nMenu",
+    ])
+      expect(read(`Gasthof\n${hours}\n${four}`), hours).not.toContain("lunch");
+    const midi = `Carte\nMidi du lundi au vendredi 11h30 - 14h\nLasagne 9,90 €\nPoulet 10,90 €\nPlats\nRisotto 19,00 €\nBavette 24,00 €`;
+    expect(read(midi)).toEqual(["lunch", "lunch", "main", "main"]);
+    // (soups in front are the lunch menu's own)
+    const soups = `Karte\nMittagskarte 11:30 - 14:00 Uhr\nSuppen\nBrühe 4,90 €\nGulaschsuppe 5,90 €\nTomatensuppe 5,50 €\nHauptgerichte\nLinsen 8,50 €`;
+    expect(read(soups).at(-1)).toBe("lunch");
     for (const usual of ["Hauptgerichte", "Unsere Speisekarte", "Diner", "Nos plats"])
       expect(
         read(`Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\n${usual}\nRostbraten 24,50 €`).at(-1),
@@ -460,6 +475,66 @@ Gutschein 50,00 €`,
     expect(read(far)).not.toContain("lunch");
   });
 
+  it("gives a price to the dish it is printed for", () => {
+    const read = (text: string) =>
+      extractMenu(doc(text, { url: "https://gasthof.example/speisekarte" })).map(
+        (d) => `${d.name} ${d.price}`,
+      );
+    // (what is in a dish stands below its price)
+    const behind = [
+      ...["Karte", "17 - Crunchy Squid", "€7,90", "Frittierter Tintenfisch mit Chili-Dip"],
+      ...["18 - CRISPY PRAWN", "€8,50", "Garnelen paniert mit Reisflocken", "19 - Kimchi"],
+      ...["€5,50", "Pikant eingelegter Kohl", "20 - Yakitori", "€6,50", "Huhn mit Teriyaki"],
+    ].join("\n");
+    expect(read(behind)).toEqual([
+      ...["17 - Crunchy Squid 7.9", "18 - CRISPY PRAWN 8.5", "19 - Kimchi 5.5"],
+      "20 - Yakitori 6.5",
+    ]);
+    const plain = [
+      ...["Karte", "Linsen", "9,50 €", "Mit Butter | Ingwer | Reis", "Seelachs", "10,50 €"],
+      ...["In Currysoße, mit Reis, scharf", "Fladenbrot", "2,50 €", "Mit Knoblauch", "Huhn Masala"],
+      ...["11,50 €", "Mit Reis", "Lammspieß", "14,50 €"],
+    ].join("\n");
+    expect(read(plain)).toEqual([
+      ...["Linsen 9.5", "Seelachs 10.5", "Fladenbrot 2.5", "Huhn Masala 11.5", "Lammspieß 14.5"],
+    ]);
+    // (or above it)
+    const front = [
+      ...["Karte", "Pizza Salami", "mit Oregano", "8,50 €", "Pizza Funghi", "mit Pilzen"],
+      ...["9,50 €", "Garnelen", "in Knoblauch", "12,90 €", "Lammspieß", "mit Reis", "14,50 €"],
+    ].join("\n");
+    expect(read(front)).toEqual([
+      ...["Pizza Salami 8.5", "Pizza Funghi 9.5", "Garnelen 12.9", "Lammspieß 14.5"],
+    ]);
+    // (nobody can say whose price that is)
+    const either = `Karte\nGarnelencurry\n19,90 €\nRiesengarnelen in Kokosmilch\nMangosaft\n3,50 €\nTee 2,50 €\nWasser 2,50 €\nKaffee 2,50 €`;
+    expect(read(either).join()).not.toMatch(/Riesengarnelen/);
+    // ("Produktinfo" beside every dish is none)
+    const label = [1, 2, 3, 4, 5, 6, 7].map(
+      (i) => `mit Käse\nPizza ${"ABCDEFG"[i]}ona\nProduktinfo\n${i + 7},50 €`,
+    );
+    expect(read(`Karte\n${label.join("\n")}`).join()).not.toMatch(/Produktinfo|Käse/);
+  });
+
+  it("knows a part for children by its heading", () => {
+    for (const heading of [
+      ...["Für unsere Kleinen", "Für unsere kleinen\nGäste", "Für die Kleinen!", "Kleine Gäste"],
+      ...["Für kleine Gäste", "For the little ones", "Menu enfant", "Pour les petits"],
+      ...["Voor de kleintjes", "Kinderkarte"],
+    ]) {
+      const text = `Karte\nHauptgerichte\nRostbraten 24,90 €\nZander 21,90 €\n${heading}\nSchnitzel mit Pommes 8,90 €\nSpaghetti 6,90 €`;
+      const courses = extractMenu(doc(text)).map((d) => d.course);
+      expect(courses, heading).toEqual(["main", "main", "kids", "kids"]);
+    }
+    for (const heading of ["Für den kleinen Hunger", "Petits déjeuners"]) {
+      const text = `Karte\n${heading}\nToast 8,90 €\nRührei 6,90 €\nLinsen 6,90 €\nOmelett 6,90 €`;
+      expect(
+        extractMenu(doc(text)).map((d) => d.course),
+        heading,
+      ).not.toContain("kids");
+    }
+  });
+
   it("knows a meal by its name, and by nothing else", () => {
     const meal = (name: string) => isMeal({ name } as Dish);
     for (const name of [
@@ -471,10 +546,12 @@ Gutschein 50,00 €`,
         "Steak frites",
       ],
       ...["Käsespätzle", "Penne10,12 Amatriciana (Tomatensauce17)", "Gemüse-Maultaschen", "Döner"],
+      ...["Chili con Carne", "Fish and Chips", "Fish & Chips", "Spareribs"],
       ...["Rinderroulade", "Zanderfilet | Salbeibutter", "Flammkuchen", "Rigatoni ai 4 Formaggi"],
     ])
       expect(meal(name), name).toBe(true);
     for (const name of [
+      ...["Pizzabrötchen", "Beef consommé with Maultaschen", "Pizza Pane (Pizzabrot mit Öl)"],
       ...["Wodka, Holunder, Mango, Ananas & Zitrone", "vegetarisch", "#10 Krabben Cocktail"],
       ...["Salsa Norcina Trüffelsoße mit scharfer Salami", "Ponzu-Sauce", "Obstsalat", "Pizzabrot"],
       ...[

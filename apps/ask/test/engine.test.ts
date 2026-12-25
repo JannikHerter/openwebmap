@@ -608,6 +608,10 @@ describe("answers come from stored facts only", () => {
         "noon",
         [...dear, ...["Korma", "Masala", "Curry"].map((w) => dish(w, 9, { course: "lunch" }))],
       ],
+      // (what lunch costs says no starter, and no garlic bread)
+      ["snacks", [...dear, dish("Bruschetta", 6.5, { course: "lunch" })]],
+      // (nor is it a no, when there are pizzas in another part of the menu)
+      ["pizzas", [...dear, dish("Pizza Salami", 9.5, { course: "other" })]],
     ] as Array<[string, Dish[]]>)
       db.add(
         {
@@ -633,7 +637,7 @@ describe("answers come from stored facts only", () => {
     expect(says({ traits: [{ id: "lunchMenu", optional: true }] })[0]).toEqual(["lunch", "noon"]);
     expect(says({ time: { day: "we", at: "12:30" } })[0]).toEqual(["lunch", "noon"]);
     expect(says({ time: { day: "we", at: "19:00" }, dish: ["curry"] })[0]).toEqual([]);
-    expect(says({})).toEqual([[], ["lunch", "monday", "noon"]]);
+    expect(says({})).toEqual([[], ["lunch", "monday", "noon", "pizzas", "snacks"]]);
     expect(says({ dish: ["schnitzel"] })).toEqual([[], ["monday"]]);
     expect(says({ dish: ["kässpätzle"] })[0]).toEqual([]);
     // (what is for lunch on workdays, nobody gets on a Saturday or a holiday, nor the dish itself)

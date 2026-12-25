@@ -1976,5 +1976,6 @@ it("goes on beside and near what was asked before", () => {
     expect(query?.stops[1]?.where, question).toEqual(where);
     expect(query?.where.kind, question).toBe("map");
   }
-  expect(sure("a bar for cocktails")?.find).toContain("amenity=bar");
+  for (const question of ["a bar for cocktails", "un bar pour des cocktails"])
+    expect(sure(question)?.find, question).toContain("amenity=bar");
 });

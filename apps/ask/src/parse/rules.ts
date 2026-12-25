@@ -1648,7 +1648,12 @@ function readStop(
       // (but "a bar for cocktails")
       else if (
         COCKTAILS.test(word) &&
-        !/^(for|fur|pour|voor)$/.test(parts[i - 1]?.words.at(-1)?.text ?? "")
+        !/(^| )(for|fur|pour|voor)( (des|some|a|einen))?$/.test(
+          parts
+            .slice(Math.max(0, i - 2), i)
+            .flatMap((part) => part.words.map((w) => w.text))
+            .join(" "),
+        )
       )
         left.push(rawOf([p]));
       else if (kind.find.some((f) => stop.find.includes(f))) continue;

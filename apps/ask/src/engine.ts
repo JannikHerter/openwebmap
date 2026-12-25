@@ -19,7 +19,7 @@ import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
-import { isMeal, mains } from "./extract/menu.ts";
+import { isMeal, isSnack, mains } from "./extract/menu.ts";
 import { type Dish, namesPerson, type Place, quote, type Source } from "./facts.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
@@ -437,7 +437,7 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
     };
   }
   // the price of what was asked for: a vegan dish, a burger
-  let list = mains(menu).filter((d) => lunches.has(d) || isMeal(d));
+  let list = mains(menu).filter((d) => (lunches.has(d) ? !isSnack(d) : isMeal(d)));
   let named = false;
   const only = (keep: (d: Dish) => boolean, from: Dish[]) => {
     const some = from.filter(keep);
@@ -482,8 +482,11 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
   const some = known.some(
     (d) => !holds(d) && d.price <= price.max && d.price >= 5 && (!dish?.length || hasDish(d, dish)),
   );
-  // (nor what we don't know for a meal)
-  const other = !named && mains(menu).some((d) => d.price <= price.max);
+  // (nor what we don't know for a meal, or a pizza in a part that isn't called main courses)
+  const other =
+    !named &&
+    (mains(menu).some((d) => d.price <= price.max) ||
+      menu.some((d) => d.course === "other" && d.price <= price.max && d.price >= 5 && isMeal(d)));
   if (!cheap.length && (some || other)) return { verdict: "unknown" };
   const verdict: Verdict = !cheap.length
     ? "no"
