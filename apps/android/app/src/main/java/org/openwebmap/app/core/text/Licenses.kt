@@ -57,6 +57,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
     Regex("""\bOGL 3\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/") },
     Regex("""\bNLOD 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://data.norge.no/nlod/en/2.0") },
+    // Romania's open licence (its train timetable)
+    Regex("""\bOGL-ROU-1\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf") },
     // the Estonian land board's (its aerial photos)
     Regex("""\bEstonian open data licence\b""", I) to { m -> LicensePart.Licence(m.value, "https://geoportaal.maaruum.ee/opendata-licence") },
     // the Faroese Environment Agency's (its aerial photos), which ask for a link to them
@@ -66,7 +68,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     // Croatia's open licence: its address register
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // Serbia's and Strætó's in Iceland (their timetables)
-    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/pages/legal/terms/") },
+    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
     // Madrid's (its timetables)
     Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
     // Warsaw's (its timetables)

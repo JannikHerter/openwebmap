@@ -1,5 +1,6 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
+import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -28,6 +29,8 @@ export interface Place {
   hiking?: boolean;
   /** Fast charger selected by the EV planner. Time depends on the route and range. */
   charger?: { source: ChargeLocation["source"]; powerKw: number };
+  /** As a stop of the trip: how long to stay there, and its times. */
+  visit?: Visit;
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];
@@ -168,6 +171,8 @@ export const photonLang: string = language;
 /** Photon types of places people search for by name from far away. */
 const MAJOR_KINDS = new Set(["city", "state", "country"]);
 const SETTLEMENT_KINDS = new Set([...MAJOR_KINDS, "county", "district", "locality"]);
+
+export const isSettlement = (place: Place) => SETTLEMENT_KINDS.has(place.kind ?? "");
 
 /** The first city, town or district among search results, else the first result: the town a short plus code names. */
 export const firstSettlement = (places: Place[]): Place | undefined =>
@@ -338,6 +343,16 @@ function besideStore(p: Place, chain: string[]): boolean {
 /** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 const STORE_SPREAD = 3;
 
+/** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
+const AROUND_KM = 100;
+
+/**
+ * Villages, mountains, stations and sights: whoever types a word of their name often means one far
+ * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
+ */
+const GEOGRAPHIC =
+  /^(place|boundary|natural|water|waterway|mountain_pass|railway|aeroway|tourism|historic|man_made)=/;
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 const NEAR_STORE_KM = 15;
 
@@ -411,6 +426,49 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
   return `/api/search/brand?${params}`;
 }
 
+/** The geocoder's `/along`: what to look for close to a line. */
+export interface AlongQuery {
+  osmTags?: string[];
+  /** Filters on extra tags (`osm_extra`): "cuisine:pizza". */
+  extra?: string[];
+  /** A chain, or words of a name. */
+  name?: string;
+}
+
+/**
+ * Places within `withinM` of an encoded line (5 decimals), spread over all of it, and how many
+ * there are. Undefined when the search server doesn't know `/along` (an older one, or Photon).
+ */
+export async function placesAlong(
+  line: string,
+  withinM: number,
+  query: AlongQuery,
+  signal?: AbortSignal,
+): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
+  const params = new URLSearchParams({
+    line,
+    within: String(withinM),
+    limit: "40",
+    lang: photonLang,
+  });
+  for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);
+  for (const extra of query.extra ?? []) params.append("osm_extra", extra);
+  if (query.name) params.set("q", query.name);
+  const res = await fetch(`/api/search/along?${params}`, { signal: withTimeout(signal) });
+  if (res.status === 404) return undefined;
+  checkShare(res);
+  if (!res.ok) throw new Error(`search along the route failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse & { total: number; complete: boolean };
+  // (what somebody typed may begin with a number: "7-Eleven")
+  const places = data.features.map(placeFromPhoton).filter((p) => query.name || hasName(p));
+  return { places, total: data.total, complete: data.complete };
+}
+
+/** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
+const hasName = (p: Place) =>
+  !!p.name &&
+  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 
 /**
@@ -471,8 +529,15 @@ export function mergeResults(
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
+  const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
-    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q)
+    .filter(
+      (p) =>
+        MAJOR_KINDS.has(p.kind ?? "") &&
+        normalize(p.name) === q &&
+        (accents(p.name) || !accents(query.trim())),
+    )
     .slice(0, 2);
   const others = global
     .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
@@ -515,9 +580,16 @@ export function mergeResults(
       : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
   // Hauptbahnhof before Cologne's), then Photon's order
-  const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
+  const around = (p: Place) =>
+    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
+  // A well-known place far away stays behind those around the map the geocoder ranked before it:
+  // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
+  const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
+  const wellKnownHere = (p: Place, i: number) =>
+    wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
+  const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
   const ranked = biased
-    .map((p, i) => ({ p, i, s: score(p) - part(p) * 2, far: near(p) ? 0 : 1 }))
+    .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
@@ -526,7 +598,16 @@ export function mergeResults(
   // Cathedral", which our word match can't see)
   const top = global[0] && wellKnown(global[0]) && free(global[0]) ? global[0] : undefined;
   const exactFar = global.find((p) => normalize(p.name) === q && wellKnown(p) && free(p));
-  const nearWord = biased.filter((p) => hasWord(p) && !isStreet(p) && near(p));
+  const nearWord = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
+  // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
+  // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
+  // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
+  const next = brand[0] ?? ranked.slice(0, 1).find(hasWord);
+  const nextAround = !!next && !isStreet(next) && around(next);
+  const givesWay = (p: Place) =>
+    nextAround && p.id !== next.id && p.id !== nativeHit?.id && !GEOGRAPHIC.test(p.category ?? "");
+  const localWord = (p: Place) =>
+    nearWord || (firstAround >= 0 && normalize(p.name).includes(q) && (!hasWord(p) || givesWay(p)));
   // the well-known place named exactly so in its own language, as the UI names it if we can
   const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
   const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);
@@ -534,9 +615,9 @@ export function mergeResults(
   const strong = nativeLandmark ?? top;
   const landmark =
     // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !nearWord.length)
+    strong && ((!!view && near(strong)) || !localWord(strong))
       ? strong
-      : exactFar && !nearWord.length
+      : exactFar && !nearWord
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
@@ -720,17 +801,27 @@ async function findOsm(
   osm: NonNullable<Place["osm"]>,
   lang: string,
 ): Promise<Place | undefined> {
+  const found = await placesNamed(place.name, place.lngLat, undefined, lang);
+  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+}
+
+/** What the index has under a name near a point: one request, for a place whose name is known. */
+export async function placesNamed(
+  name: string,
+  near: LngLat,
+  signal?: AbortSignal,
+  lang: string = photonLang,
+): Promise<Place[]> {
   const params = new URLSearchParams({
-    q: place.name,
+    q: name,
     limit: "15",
     lang,
-    lon: place.lngLat[0].toFixed(5),
-    lat: place.lngLat[1].toFixed(5),
+    lon: near[0].toFixed(5),
+    lat: near[1].toFixed(5),
     zoom: "16",
     location_bias_scale: "0.1",
   });
-  const found = await recentPlaces(photonUrl(params));
-  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+  return recentPlaces(photonUrl(params), signal);
 }
 
 /**
@@ -1059,12 +1150,7 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    // (a place without a name is called by its address, "12 Rue Haute")
-    answer: places.filter(
-      (p) =>
-        p.name &&
-        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
-    ),
+    answer: places.filter(hasName),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

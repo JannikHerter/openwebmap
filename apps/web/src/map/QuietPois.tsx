@@ -1,7 +1,7 @@
 import type { FilterSpecification } from "maplibre-gl";
 import { useEffect } from "react";
 import { type AppState, useAppState } from "../state.tsx";
-import { CATEGORIES } from "../ui/categories.ts";
+import { CATEGORIES, isKind } from "../ui/categories.ts";
 import { kindsUpTo, POI_LAYERS } from "./basemap/pois.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
@@ -21,7 +21,10 @@ function quietPois(state: AppState, transit: boolean): unknown {
   const kinds = transit ? [...LANDMARKS, ...TRANSIT_POIS] : LANDMARKS;
   if (view === "category" && (categories.length || brand)) {
     // the list has its own pins with names: not the same place twice
-    const listed = CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds);
+    const listed = [
+      ...CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds),
+      ...categories.filter(isKind).map((id) => id.split("=")[1]),
+    ];
     return ["in", ["get", "kind"], ["literal", kinds.filter((k) => !listed.includes(k))]];
   }
   // A result of a list, or a single place or address of the search ("house"; Overture's places

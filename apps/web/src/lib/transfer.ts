@@ -1,5 +1,6 @@
+import { parsePlaces } from "../importer/geojson.ts";
 import type { Place } from "../search/photon.ts";
-import { parsePlaces, toGeoJSON } from "./exchange.ts";
+import { toGeoJSON } from "./exchange.ts";
 
 /**
  * Moving saved places to another device without a server: the places travel compressed in

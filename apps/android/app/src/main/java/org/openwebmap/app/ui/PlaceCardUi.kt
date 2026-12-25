@@ -277,25 +277,25 @@ private fun reviewMeta(r: PlaceReview, locale: Locale): String {
     return listOfNotNull(r.nickname?.takeIf { it.isNotBlank() }, date).joinToString(", ")
 }
 
-/** Open reviews of a place, and writing one (web: PlaceReviews). The texts are plain text. */
+/**
+ * Open reviews of a place, and writing one (web: PlaceReviews). The texts are plain text.
+ * `done`: what was just done here (a string resource); without `data` it stands alone.
+ */
 @Composable
-fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse, server: String) {
+fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse?, done: Int?, server: String) {
     val locale = LocalConfiguration.current.locales[0]
     // null: not writing; 0: writing; 1–5: started by tapping that many stars
     var writing by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
     // the review of this phone in the form instead (a ReviewEdit as JSON: it survives turning the phone)
     var editing by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
     val edit = remember(editing) { editing?.let { Json.decodeFromString<ReviewEdit>(it) } }
-    // what was just done here (a string resource)
-    var done by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
     val ownKeys by produceState(emptySet<String>(), data) { value = vm.ownReviewKeys().kids }
-    fun changed(what: Int) {
+    fun closeForms() {
         writing = null
         editing = null
-        done = what
     }
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("placeReviews")) {
-        if (data.count > 0) {
+        if (data != null && data.count > 0) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.reviews), style = MaterialTheme.typography.titleSmall)
                 data.average?.let { avg ->
@@ -360,14 +360,14 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse, s
                     if (edit != null && edit.review.id == id) {
                         ReviewForm("${place.id} $id", initialStars = null, edit.original, vm.reviewNickname, onCancel = { editing = null }) { change ->
                             when (vm.editReview(place, edit, change)) {
-                                EditResult.PUBLISHED -> changed(R.string.reviewChanged)
+                                EditResult.PUBLISHED -> closeForms()
                                 EditResult.UNCHANGED -> editing = null
                                 EditResult.FAILED -> return@ReviewForm false
                             }
                             true
                         }
                     } else if (id != null && kid != null && kid in ownKeys) {
-                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = Json.encodeToString(it) }) { changed(R.string.reviewDeleted) }
+                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = Json.encodeToString(it) }) { closeForms() }
                     }
                 }
             }
@@ -376,9 +376,10 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse, s
             Text(stringResource(it), Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("reviewDone"))
         }
         when {
+            data == null -> Unit
             writing != null -> ReviewForm(place.id, writing?.takeIf { it > 0 }, original = null, vm.reviewNickname, onCancel = { writing = null }) { (stars, opinion, nickname) ->
                 vm.reviewNickname = nickname.trim()
-                vm.publishReview(place, stars, opinion, nickname).also { if (it) changed(R.string.reviewThanks) }
+                vm.publishReview(place, stars, opinion, nickname).also { if (it) closeForms() }
             }
             done == R.string.reviewThanks -> Unit
             data.count > 0 -> TextButton(onClick = { writing = 0 }, Modifier.testTag("writeReview")) {

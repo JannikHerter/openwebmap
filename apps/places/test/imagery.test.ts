@@ -41,6 +41,21 @@ const coverage = JSON.parse(
 ) as Coverage;
 const sources = resolveSources(IMAGERY_SOURCES, coverage);
 
+it("the page the apps link to when they can't say whose photos show credits every publisher", () => {
+  const page = readFileSync(
+    join(import.meta.dirname, "../../../docs/data-sources/imagery.md"),
+    "utf8",
+  );
+  // | id | Area | Publisher | Service | Licence | Attribution | Resolution |
+  const rows = page.split("\n").map((line) => line.split("|").map((cell) => cell.trim()));
+  const incomplete = sources.filter(({ source: { id, attribution } }) => {
+    const row = rows.find((cells) => cells[1] === `\`${id}\``);
+    return !row?.[3] || !row[5] || !row[6]?.includes(attribution);
+  });
+  expect(incomplete.map(({ source }) => source.id)).toEqual([]);
+  expect(page).toContain("European Union, contains modified Copernicus Sentinel data");
+});
+
 /** Tile containing a point. */
 function tileAt(lon: number, lat: number, z: number): [number, number, number] {
   const n = 2 ** z;
