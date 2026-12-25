@@ -164,7 +164,7 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# options of its own (TRANSIT_PREPARE). Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# options of its own (TRANSIT_PREPARE), but for --same-trips, which only makes it smaller. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
 # when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
@@ -227,7 +227,7 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
+# Unpacks the feeds, as many at once as there are cores (a core and up to 2 GB each, for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.

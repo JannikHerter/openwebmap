@@ -7,6 +7,7 @@
                             [--rail-lines LINE=TYPE[ NAME],…]
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
                             [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip]
+                            [--same-trips merge]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
 what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
@@ -19,7 +20,7 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    stop_times and frequencies rows), except the trips a stay-seated transfer names. MOTIS
    reads every trip into memory and keeps its id in tt.bin even when it never runs in the
    window (DELFI: a quarter of its trips).
-   Calendars, stops, routes and shapes stay complete, and so does transfers.txt but for 4.
+   Calendars, stops and routes stay complete, and so does transfers.txt but for 4.
    With --not-in (`not_in`) neither are the trips that another file of the same publisher has
    for all their passengers: some of Renfe's regional trains are in its file of the suburban ones too.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
@@ -857,6 +858,10 @@ def slim_shapes(folder):
     z = Folder(folder)
     if not {"trips.txt", "shapes.txt"} <= set(os.listdir(folder)):
         return None
+    for name in ("trips.txt", "shapes.txt"):
+        with z.open(name) as src:
+            if "shape_id" not in header(src.readline()):
+                return None
     used = {r["shape_id"] for r in read_rows(z, "trips.txt") if r.get("shape_id")}
     # (all points of a shape as a number, as in merge_days)
     points = {}
@@ -875,14 +880,11 @@ def slim_shapes(folder):
     kept = set(first.values())
     if len(kept) == len(points):
         return None
-    for name, column in (("shapes.txt", "shape_id"), ("trips.txt", "shape_id")):
+    for name in ("shapes.txt", "trips.txt"):
         with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
             line = src.readline()
             dst.write(line)
-            head = header(line)
-            if column not in head:
-                raise ValueError(f"no {column} in {name}")
-            col = head.index(column)
+            col = header(line).index("shape_id")
             for line in src:
                 i = cell(line, col)
                 if name == "shapes.txt":
@@ -911,7 +913,7 @@ def merge_days(folder, lo, hi):
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
     last = last_days(z, names)
     for r in read_rows(z, "trips.txt"):
-        trip, block = r.get("trip_id"), r.get("block_id")
+        trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
         if block:
             blocks.setdefault(block, []).append(trip)
@@ -932,6 +934,7 @@ def merge_days(folder, lo, hi):
     if not calls:
         return 0
     ends, odd = {}, set()
+    stops = {r["stop_id"].encode() for r in read_rows(z, "stops.txt")} if in_chain and "stops.txt" in names else set()
     with z.open("stop_times.txt") as raw:
         head = header(raw.readline())
         col, (dep, stop, seq) = head.index("trip_id"), map(head.index, ("departure_time", "stop_id", "stop_sequence"))
@@ -952,6 +955,9 @@ def merge_days(folder, lo, hi):
                     was[2:] = c[stop], at
                 else:
                     odd.add(tid)  # (not in the order of its stops)
+                # MOTIS leaves out a call at an unknown stop, and takes the arrival for a departure that is missing
+                if c[stop] not in stops or was is None and not c[dep].strip():
+                    odd.add(tid)
     # what is merged as a whole: the trips on their own, and the chains whose trips all run on the same days
     single = [t for t in calls if t not in in_chain]
     whole = [[t] for t in single if calls[t]]
@@ -1013,17 +1019,19 @@ def merge_days(folder, lo, hi):
                 dst.write(line)
     dates = os.path.join(folder, "calendar_dates.txt")
     with open(dates + ".new", "wb") as dst:
-        head = ["service_id", "date", "exception_type"]
+        head, first = ["service_id", "date", "exception_type"], b""
         if "calendar_dates.txt" in names:
             with z.open("calendar_dates.txt") as src:
                 first = src.readline()
-                head = header(first)
-                # (a last line without a line break)
-                dst.write(first.rstrip(b"\r\n") + b"\n")
-                for line in src:
-                    dst.write(line if line.endswith(b"\n") else line + b"\n")
-        else:
-            dst.write(b"service_id,date,exception_type\n")
+                if set(head) <= set(header(first)):
+                    head = header(first)
+                    for line in (first, *src):
+                        # (a last line without a line break)
+                        dst.write(line if line.endswith(b"\n") else line + b"\n")
+                else:
+                    first = b""  # (an empty file)
+        if not first:
+            dst.write(",".join(head).encode() + b"\n")
         for k, bits in new.items():
             for i in range(bits.bit_length()):
                 if bits >> i & 1:
@@ -1195,7 +1203,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         try:
             if shapes := slim_shapes(part):
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
-            if same_trips and (n := merge_days(part, lo, hi)):
+            if same_trips and first_day and (n := merge_days(part, lo, hi)):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
         except (KeyError, ValueError, IndexError, csv.Error) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
