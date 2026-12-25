@@ -9,7 +9,7 @@ jobs:
     with: { jobs: 1, minutes: 90 }
   ask:
     needs: slots
-    strategy: { fail-fast: false, matrix: { include: [{ n: 48, slot: 0, rel: data-europe48-20261224, run: "0" }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ n: 49, slot: 0, rel: data-europe49-20261225, run: "51753090603" }] } }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -47,3 +47,19 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: "routes-${{ matrix.n }}", path: "routes-*.json\nvalhalla-*.json\nsize.md", retention-days: 14, if-no-files-found: ignore }
+  compare:
+    needs: ask
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: routes-49 }
+      - uses: actions/download-artifact@v8
+        with: { name: routes-48, run-id: "51812739916", github-token: "${{ github.token }}" }
+      - run: node .github/trial/routes.mjs compare routes-48.json routes-49.json; cat routes.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: compared, path: routes.md, retention-days: 14 }
