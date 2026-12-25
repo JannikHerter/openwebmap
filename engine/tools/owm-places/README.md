@@ -58,7 +58,10 @@ What differs from a downloaded dump:
 - `importance` is our own number, see below
 - a postcode is in the middle of the houses that have it, and its box is two standard deviations of theirs to each side. An area of
   its own (`boundary=postal_code`) counts like one house
-- there are no records for the houses along an `addr:interpolation`
+- houses that are on the map only as a line from one number to another (`addr:interpolation`) have the line's id. Which numbers
+  there are and where decide the address rules (`Evidence::houses_along`)
+- a place with a `name:suffix` has the whole name as another one: "Blankenburg (Harz)"
+- if a town's border and its point spell a name in two ways, it has both
 - the header says how old the data is only if `records` was told
 - a position is a point on the place near its middle; a town isn't shown at its label
 

@@ -12,10 +12,11 @@ use owm_address::{Answer, Evidence, Named};
 use owm_living::model::{Pos, Relation, Tags};
 use serde_json::{Value, json};
 
+use crate::dump;
 use crate::extract::Region;
 use crate::importance::{self, Views};
 use crate::objects::{Object, Raw, group};
-use crate::postcodes::{self, Sum, position};
+use crate::postcodes::{self, Place, Sum, position};
 use crate::records::{self, Head, Parts, country};
 use crate::{middle, tags};
 
@@ -94,14 +95,10 @@ fn object_id(id: Id) -> (&'static str, i64) {
     }
 }
 
-fn is_place(row: &tags::Row) -> bool {
-    row.key == "place" || row.key == "boundary"
-}
-
 /// The row of a town that is on the map as a border and as a point: what the border says, and what only the point says.
 fn town(border: &tags::Row, admin_level: i16, seat: &Thing) -> tags::Row {
     let (way, relation) = (matches!(seat.id, Id::Way(_)), matches!(seat.id, Id::Relation(_)));
-    let seat_row = tags::read(seat.tags.iter(), way, relation).rows.into_iter().find(is_place);
+    let seat_row = tags::read(seat.tags.iter(), way, relation).rows.into_iter().find(tags::Row::is_place);
     let seat_row = seat_row.unwrap_or_default();
     let mut row = border.clone();
     if (&*row.key, &*row.value) == ("boundary", "administrative") {
@@ -109,10 +106,15 @@ fn town(border: &tags::Row, admin_level: i16, seat: &Thing) -> tags::Row {
     }
     row.extra.remove("place");
     (row.key, row.value) = ("place".into(), seat.tags.get("place").unwrap_or("yes").into());
-    for (all, more) in [(&mut row.name, seat_row.name), (&mut row.extra, seat_row.extra)] {
+    for (all, more) in [(&mut row.name, &seat_row.name), (&mut row.extra, &seat_row.extra)] {
         for (k, v) in more {
-            all.entry(k).or_insert(v);
+            all.entry(k.clone()).or_insert_with(|| v.clone());
         }
+    }
+    // (they can be spelled in two ways, most often in a language of somewhere else)
+    let names = seat_row.name.iter().filter(|(k, _)| *k == "name" || k.starts_with("name:"));
+    for (_, other) in names.filter(|(k, v)| border.name.get(*k).is_some_and(|own| own != *v)) {
+        row.also_called(other);
     }
     row
 }
@@ -140,23 +142,41 @@ pub struct Knowledge<'a> {
 }
 
 impl Knowledge<'_> {
-    pub fn answer(&self, o: &Object) -> Option<Answer> {
-        self.evidence.ask(&self.rules, &o.thing, self.home)
+    /// All that is written about an object: its lines, those of the houses along it, and the postcode it counts for.
+    pub fn all(&self, o: &Object) -> io::Result<(Vec<Value>, Option<(postcodes::Key, Place)>)> {
+        let answer = |o: &Object| self.evidence.ask(&self.rules, &o.thing, self.home);
+        let (mut lines, mut stated) = (vec![], None);
+        if let Some(answer) = answer(o) {
+            lines = self.lines(o, &answer)?;
+            stated = postcodes::stated(&o.thing, &answer.country);
+        }
+        let mut houses = vec![];
+        for house in self.evidence.houses_along(&o.thing) {
+            let Shape::Point(at) = house.shape else { continue };
+            let house = Object::between(house, at);
+            if let Some(answer) = answer(&house) {
+                houses.extend(self.lines(&house, &answer)?.iter().flat_map(dump::records).cloned());
+            }
+        }
+        if !houses.is_empty() {
+            lines.push(json!({"type": "Place", "content": houses}));
+        }
+        Ok((lines, stated))
     }
 
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
-    pub fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
+    fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
         let parts = parts(answer, o.thing.id, &self.by_id);
         let own = self.views.importance(&o.thing.tags)?;
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
         if answer.same_as.is_some() {
-            rows.retain(|r| !is_place(&r.0));
+            rows.retain(|r| !r.0.is_place());
         }
         if let Some(seat) = answer.seat.and_then(|id| self.by_id.get(&id)) {
             // (an island's border can have a row for the island too; the border comes first)
             let mut first = true;
-            rows.retain(|r| !is_place(&r.0) || std::mem::take(&mut first));
-            for (row, at, known) in rows.iter_mut().filter(|r| is_place(&r.0)) {
+            rows.retain(|r| !r.0.is_place() || std::mem::take(&mut first));
+            for (row, at, known) in rows.iter_mut().filter(|r| r.0.is_place()) {
                 *row = Cow::Owned(town(row, o.admin_level, seat));
                 *at = center(seat).unwrap_or(*at);
                 *known = known.max(self.views.importance(&seat.tags)?);
@@ -244,18 +264,16 @@ pub fn run(
     // some thousand at a time, so that they don't pile up; each thread's part is written in turn: always the same order
     for some in asked.chunks(4096 * cores) {
         let records = std::thread::scope(|threads| {
-            let ask = |o: &&Object| {
-                let answer = know.answer(o)?;
-                Some((know.lines(o, &answer), postcodes::stated(&o.thing, &answer.country)))
-            };
+            let know = &know;
             let parts = some
                 .chunks(some.len().div_ceil(cores))
-                .map(|part| threads.spawn(move || part.iter().filter_map(ask).collect::<Vec<_>>()));
+                .map(|part| threads.spawn(move || part.iter().map(|o| know.all(o)).collect::<Vec<_>>()));
             let parts: Vec<_> = parts.collect();
             parts.into_iter().flat_map(|p| p.join().expect("a thread stopped")).collect::<Vec<_>>()
         });
-        for (lines, stated) in records {
-            lines?.into_iter().try_for_each(&mut each)?;
+        for record in records {
+            let (lines, stated) = record?;
+            lines.into_iter().try_for_each(&mut each)?;
             if let Some((key, at)) = stated {
                 sums.entry(key).or_default().add(at);
             }
@@ -265,4 +283,36 @@ pub fn run(
     sums.iter().filter_map(|(key, houses)| know.postcode(key, houses)).try_for_each(&mut each)?;
     took("postcodes");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_town_can_be_found_by_the_names_of_its_border_and_of_its_point() {
+        let border = [("name", "Boechout"), ("name:ru", "Бухаут"), ("alt_name", "Boekhout")];
+        let border = [&border[..], &[("boundary", "administrative"), ("admin_level", "8")]].concat();
+        let border = tags::read(border.into_iter(), false, true).rows.remove(0);
+        let point =
+            [("place", "town"), ("name", "Boechout"), ("name:ru", "Букхаут"), ("name:fr", "Boechout")];
+        let shape = Shape::Point(Spot { x: 0, y: 0 });
+        let seat = Thing { id: Id::Node(1), tags: thing::Tags::new(point), shape };
+        let names = town(&border, 8, &seat).name;
+        let names: Vec<_> = names.iter().map(|(k, v)| (&**k, &**v)).collect();
+        let expected = [
+            ("alt_name", "Boekhout;Букхаут"),
+            ("name", "Boechout"),
+            ("name:fr", "Boechout"),
+            ("name:ru", "Бухаут"),
+        ];
+        assert_eq!(names, expected);
+
+        // (what only the point has stays too)
+        let point = [("place", "suburb"), ("name", "Ville Haute"), ("alt_name", "Centre")];
+        let seat = Thing { tags: thing::Tags::new(point), ..seat };
+        let border = [("name", "Ville-Haute"), ("boundary", "administrative"), ("admin_level", "9")];
+        let border = tags::read(border.into_iter(), false, true).rows.remove(0);
+        assert_eq!(town(&border, 9, &seat).name["alt_name"], "Centre;Ville Haute");
+    }
 }

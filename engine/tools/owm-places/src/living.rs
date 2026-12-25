@@ -35,14 +35,14 @@ use crate::dump;
 use crate::importance::Views;
 use crate::middle;
 use crate::objects::{Object, Raw, group, id_of};
-use crate::postcodes::{Key, Place, Sum, stated};
+use crate::postcodes::{Key, Place, Sum};
 
 /// The cells the records are kept and made in: about 6 km wide in Luxembourg. Smaller ones read more around them for
 /// each object, larger ones have more to go through for each change.
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -514,10 +514,8 @@ impl<'a> Near<'a> {
             let Some(b) = objects.iter().map(|o| o.0).reduce(both) else { continue };
             self.know(b, settings, |know| {
                 for (_, object) in objects {
-                    let written = know.answer(&object).map(|answer| {
-                        Written::new(&know.lines(&object, &answer)?, stated(&object.thing, &answer.country))
-                    });
-                    all.insert(obj_id(object.thing.id), written.transpose()?.unwrap_or_default());
+                    let (lines, stated) = know.all(&object)?;
+                    all.insert(obj_id(object.thing.id), Written::new(&lines, stated)?);
                 }
                 Ok(())
             })?;
@@ -1086,7 +1084,7 @@ mod tests {
     use owm_living::store::compare;
 
     // (names that differ: a change that is missed has to be seen)
-    const NODES: [&[(&str, &str)]; 10] = [
+    const NODES: [&[(&str, &str)]; 11] = [
         &[("addr:housenumber", "7"), ("addr:street", "Weg"), ("addr:postcode", "4790")],
         &[("addr:housenumber", "8"), ("addr:street", "Gasse"), ("addr:postcode", "4791"), ("shop", "bakery")],
         &[("addr:housenumber", "9")],
@@ -1096,9 +1094,10 @@ mod tests {
         &[("place", "village"), ("name", "Ort"), ("name:fr", "Lieu")],
         &[("place", "hamlet"), ("name", "Weiler")],
         &[("amenity", "restaurant"), ("name", "Zur Post")],
+        &[("addr:housenumber", "11"), ("addr:street", "Weg")],
         &[],
     ];
-    const WAYS: [&[(&str, &str)]; 8] = [
+    const WAYS: [&[(&str, &str)]; 9] = [
         &[("highway", "residential"), ("name", "Weg")],
         &[("highway", "residential"), ("name", "Gasse"), ("name:fr", "Ruelle")],
         &[("building", "yes"), ("addr:housenumber", "3"), ("addr:postcode", "4790")],
@@ -1106,6 +1105,7 @@ mod tests {
         &[("place", "village"), ("name", "Neudorf")],
         &[("waterway", "river"), ("name", "Bach")],
         &[("amenity", "school"), ("name", "Schule")],
+        &[("addr:interpolation", "odd")],
         &[],
     ];
     const RELATIONS: [&[(&str, &str)]; 7] = [
@@ -1510,6 +1510,64 @@ mod tests {
         change(&mut store, parts, &settings);
         let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
         assert!(difference.different.is_empty(), "{:?}", difference.different);
+        let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
+    /// Houses that are on the map only as a line from one number to another.
+    #[test]
+    fn the_houses_along_a_line_are_those_that_are_missing_now() {
+        let house = |id, x: i32, y: i32, number: &str, street: &str| {
+            let tags = [("addr:housenumber", number), ("addr:street", street)];
+            let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            Osm::Node(Node { id, version: 1, pos: Pos { lon: 61_000_000 + x, lat: 496_000_000 + y }, tags })
+        };
+        let tags = Tags::new(vec![("addr:interpolation".into(), "odd".into())]);
+        let line = Osm::Way(Way { id: 1, version: 1, tags, nodes: vec![(1, None), (2, None)] });
+        let settings = Settings { home: "lu" };
+        let (at, clean) = (folder("line".into()), folder("line-clean".into()));
+        // 580 m long, longer than a house is felt
+        let state = [line, house(1, 0, 0, "1", "Weg"), house(2, 80_000, 0, "9", "Weg")];
+        let mut state: BTreeMap<_, _> = state.into_iter().map(|o| (o.id(), o)).collect();
+        let mut store = built(&state, &at, &settings);
+        let along = |store: &Store| {
+            let mut out = vec![];
+            export(store, "", &mut out).unwrap();
+            let lines = String::from_utf8(out).unwrap();
+            let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+            let records = lines.flat_map(|l| dump::records(&l).cloned().collect::<Vec<_>>());
+            let ours = records.filter(|r| dump::id(r) == "W1").map(|r| {
+                assert_eq!([&r["osm_key"], &r["osm_value"]], ["place", "house"]);
+                let text = |v: &Value| v.as_str().unwrap().to_string();
+                let house = text(&r["address"]["street"]) + " " + &text(&r["housenumber"]);
+                (house, r["centroid"][0].as_f64().unwrap())
+            });
+            ours.collect::<Vec<_>>()
+        };
+        let places = along(&store);
+        for ((number, lon), (n, east)) in
+            places.iter().zip([("Weg 3", 6.102), ("Weg 5", 6.104), ("Weg 7", 6.106)])
+        {
+            assert!(number == n && (lon - east).abs() < 1e-6, "{places:?}");
+        }
+        assert_eq!(places.len(), 3);
+        let changes: [(Change, &[&str]); 5] = [
+            // one of them gets a point of its own, 300 m from the line
+            (Change::Set(house(3, 40_000, 27_000, "5", "Weg")), &["Weg 3", "Weg 7"]),
+            (Change::Set(house(2, 80_000, 0, "11", "Weg")), &["Weg 3", "Weg 7", "Weg 9"]),
+            (Change::Delete(ObjId { kind: Kind::Node, id: 3 }), &["Weg 3", "Weg 5", "Weg 7", "Weg 9"]),
+            (Change::Set(house(2, 80_000, 0, "11", "Gasse")), &[]),
+            (Change::Set(house(1, 0, 0, "7", "Gasse")), &["Gasse 9"]),
+        ];
+        for (n, (one, houses)) in changes.into_iter().enumerate() {
+            match &one {
+                Change::Set(o) => drop(state.insert(o.id(), o.clone())),
+                Change::Delete(id) => drop(state.remove(id)),
+            }
+            change(&mut store, vec![vec![one]], &settings);
+            let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
+            assert!(difference.different.is_empty(), "change {n}: {:?}", difference.different);
+            assert_eq!(along(&store).into_iter().map(|h| h.0).collect::<Vec<_>>(), houses, "change {n}");
+        }
         let _ = [at, clean].map(std::fs::remove_dir_all);
     }
 
