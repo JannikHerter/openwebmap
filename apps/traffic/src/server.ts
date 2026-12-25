@@ -1,6 +1,11 @@
 import { getHeapStatistics, type HeapInfo } from "node:v8";
 import { gunzipSync } from "node:zlib";
-import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
+import {
+  type BBox,
+  type EventsResponse,
+  parseBBox,
+  type SourcesResponse,
+} from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline, packFlowShapes } from "@openwebmap/shared/polyline";
@@ -85,6 +90,25 @@ export function createApp(deps: {
   app.use("/v1/events/*", etag({ weak: true }));
   app.use("/v1/flow/*", etag({ weak: true }));
 
+  /**
+   * While some of a view's sources are still loading (`TrafficState.loading`), what is there
+   * already goes out, but nobody may keep it. An empty answer would say that there is no
+   * traffic, so it is an error instead: the apps keep what they show and ask again.
+   */
+  const cacheFor = (c: Context, seconds: number, loading: boolean) =>
+    c.header("cache-control", loading ? "no-store" : `public, max-age=${seconds}`);
+  const stillLoading = (c: Context) =>
+    c.json({ error: "still loading, try again in a moment" }, 503, {
+      "cache-control": "no-store",
+      "retry-after": "5",
+    });
+  const sendEvents = (c: Context, bbox: BBox | undefined, body: EventsResponse) => {
+    const loading = state.loading("events", bbox);
+    if (loading && !body.features.length) return stillLoading(c);
+    cacheFor(c, 60, loading);
+    return c.json(body);
+  };
+
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.get("/v1/sources", (c) => {
@@ -121,7 +145,6 @@ export function createApp(deps: {
     const bbox = parseBBox(c.req.query("bbox"));
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     const activeOnly = c.req.query("active") === "1";
-    c.header("cache-control", "public, max-age=60");
     // `?at=<ISO time>`: what is scheduled then, in full detail, for a trip planned ahead
     const at = Date.parse(c.req.query("at") ?? "");
     if (Number.isFinite(at)) {
@@ -129,7 +152,7 @@ export function createApp(deps: {
       if (!bbox) return c.json({ error: "at= needs a bbox" }, 400);
       if ((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > MAX_PLANNED_AREA)
         return c.json({ error: "bbox too large for at=" }, 400);
-      return c.json(state.events(bbox, { plannedAt: at }));
+      return sendEvents(c, bbox, state.events(bbox, { plannedAt: at }));
     }
     // Zoomed out, the whole country is in view: only send what affects routes (a few hundred
     // instead of ~4,000 events incl. every roadworks site).
@@ -139,7 +162,9 @@ export function createApp(deps: {
     // map's layer; the popup asks /v1/events/:id). A view over the Netherlands at zoom 9 is
     // 0.8 MB gzipped in full, mostly description texts.
     const brief = c.req.query("brief") === "1";
-    return c.json(
+    return sendEvents(
+      c,
+      bbox,
       state.events(bbox, {
         activeOnly,
         routingRelevantOnly: zoomedOut,
@@ -164,8 +189,13 @@ export function createApp(deps: {
     const center = at?.split(",").map(Number);
     if (at !== undefined && (center?.length !== 2 || !center.every(Number.isFinite)))
       return c.json({ error: "bad center" }, 400);
-    c.header("cache-control", "public, max-age=60");
-    return c.json(state.summary(bbox, center as [number, number] | undefined));
+    const summary = state.summary(bbox, center as [number, number] | undefined);
+    const { flow, jams, accidents, closures, roadworks } = summary;
+    const loading = state.loading("flow", bbox) || state.loading("events", bbox);
+    if (loading && !(flow.segments + jams + accidents + closures + roadworks))
+      return stillLoading(c);
+    cacheFor(c, 60, loading);
+    return c.json(summary);
   });
 
   /**
@@ -199,9 +229,11 @@ export function createApp(deps: {
       Math.min(closing ? MAX_CLOSING_WITHIN_M : 500, Number(c.req.query("within") ?? 100) || 100),
     );
     const at = Date.parse(c.req.query("at") ?? "");
-    c.header("cache-control", "public, max-age=60");
-    return c.json(
-      state.eventsAlong(new LineIndex(line, within), {
+    const index = new LineIndex(line, within);
+    return sendEvents(
+      c,
+      index.bbox,
+      state.eventsAlong(index, {
         activeOnly: c.req.query("active") === "1",
         closingOnly: closing,
         ...(Number.isFinite(at) ? { plannedAt: at } : {}),
@@ -211,6 +243,7 @@ export function createApp(deps: {
 
   app.get("/v1/events/:id", (c) => {
     const event = state.event(c.req.param("id"));
+    if (!event && state.loading("events")) return stillLoading(c);
     if (!event) return c.json({ error: "no such event (it may have ended)" }, 404);
     c.header("cache-control", "public, max-age=60");
     return c.json(event);
@@ -234,8 +267,8 @@ export function createApp(deps: {
   // a view over the Randstad and 18 ms for its speeds (55-70 ms and 10 ms when the answer
   // was a 304), on the one thread, for every viewer; from the cache it is under 1 ms.
   const cache = deps.cache ?? new ResponseCache();
-  const sendCached = (c: Context, body: CachedBody, maxAgeS: number) => {
-    c.header("cache-control", `public, max-age=${maxAgeS}`);
+  const sendCached = (c: Context, body: CachedBody, maxAgeS: number, loading: boolean) => {
+    cacheFor(c, maxAgeS, loading);
     c.header("content-type", "application/json");
     c.header("vary", "Accept-Encoding");
     // the ETag middleware above answers 304 from this one instead of hashing the body
@@ -257,6 +290,8 @@ export function createApp(deps: {
       const none = { type: "FeatureCollection" as const, epoch: state.epoch, features: [] };
       return c.json(packed ? packFlowShapes(none, flowPrecision(opts.simplifyM)) : none);
     }
+    const loading = state.loading("flow", bbox);
+    if (loading && !state.hasFlow(bbox, opts)) return stillLoading(c);
     const body = await cache.get(
       `shapes|${packed ? "p" : "g"}|${viewKey(bbox, opts)}`,
       state.shapesVersion,
@@ -265,7 +300,7 @@ export function createApp(deps: {
         return packed ? packFlowShapes(shapes, flowPrecision(opts.simplifyM)) : shapes;
       },
     );
-    return sendCached(c, body, 300);
+    return sendCached(c, body, 300, loading);
   });
 
   app.get("/v1/flow/speeds", async (c) => {
@@ -275,10 +310,12 @@ export function createApp(deps: {
       c.header("cache-control", "public, max-age=30");
       return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
     }
+    const loading = state.loading("flow", bbox);
+    if (loading && !state.hasFlow(bbox, opts)) return stillLoading(c);
     const body = await cache.get(`speeds|${viewKey(bbox, opts)}`, state.flowVersion, () =>
       state.flowSpeeds(bbox, opts),
     );
-    return sendCached(c, body, 30);
+    return sendCached(c, body, 30, loading);
   });
 
   return app;

@@ -364,7 +364,11 @@ A small Node process, designed to run as a **single instance per routing graph**
    flow answers are kept per view, compressed, until a poll changes the data
    (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
-   included. Places and transit answer `/v1/sources` in the same shape for their feeds; the
+   included. After a start it takes until the first polls are over (~45 s) before the service
+   knows what is on the roads. Until then a view without data yet is a 503, not an empty
+   answer: the apps keep what they show and ask again. Data of one feed goes out while others
+   of that country are still loading, with `no-store`. A feed whose first poll fails doesn't
+   count as loading any more. Places and transit answer `/v1/sources` in the same shape for their feeds; the
    monitor reads all three and reports a feed that is too old
    ([hosting.md](hosting.md#feeds-that-are-too-old)).
 
