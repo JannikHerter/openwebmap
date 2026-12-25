@@ -5,6 +5,7 @@ import type { CountryAt } from "../lib/region.ts";
 const TIMETABLES: ReadonlySet<string> = new Set([
   "de",
   "nl",
+  "be",
   "lu",
   "ch",
   "li",
@@ -37,17 +38,20 @@ const TIMETABLES: ReadonlySet<string> = new Set([
 
 /**
  * What the open timetables of a country lack: most trains (`noTrains`: a trip by bus must not look
- * as if there were no train; `noTrainsOrMetros`: some cities' metros too; `noTrainsOrWarsawMetro`
- * names the one that Warsaw's file lacks), many cities' buses, trams and metros (`noCities`), or a bit of all
+ * as if there were no train; `noTrainsButLocal`: all the local transport is there;
+ * `noTrainsOrMetros`: some cities' metros are missing too; `noTrainsOrWarsawMetro` names the one
+ * that Warsaw's file lacks), many cities' buses, trams and metros (`noCities`), or a bit of all
  * (`some`: only single regions, cities or operators).
  */
 export type TransitGap =
   | "noTrains"
+  | "noTrainsButLocal"
   | "noTrainsOrMetros"
   | "noTrainsOrWarsawMetro"
   | "noCities"
   | "some";
 export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
+  ["be", "noTrainsButLocal"],
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
   ["pl", "noTrainsOrWarsawMetro"],

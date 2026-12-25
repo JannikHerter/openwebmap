@@ -3529,7 +3529,7 @@ open class AppFlowTest : AppTest() {
         compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
-        waitForTag("transitPartlyUncovered")
+        waitForText(app.getString(R.string.transitNoTrainsButLocal, "Belgium"))
 
         // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
@@ -3537,7 +3537,7 @@ open class AppFlowTest : AppTest() {
         waitForText("Schloss Vaduz")
         waitForTag("itinerary-0")
         assertEquals("47.166600,9.509100", fakeHttp().planQueries.last()["fromPlace"])
-        assertEquals(0, shown("transitPartlyUncovered"))
+        assertEquals(0, shown("transitIncomplete"))
 
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
@@ -3545,6 +3545,11 @@ open class AppFlowTest : AppTest() {
         runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
         refresh.performClick()
         waitForText(app.getString(R.string.transitNotIn, "Romania"))
+        // With a connection from a neighbour's timetable it says that the local ones are missing.
+        fakeHttp().noTransitRoute = false
+        refresh.performClick()
+        waitForTag("transitPartlyUncovered")
+        fakeHttp().noTransitRoute = true
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague

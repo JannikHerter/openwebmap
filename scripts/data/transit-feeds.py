@@ -58,8 +58,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
-at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
-shared among the server's feeds, see apps/transit/src/realtime.ts).
+at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests
+(without it a minute shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")

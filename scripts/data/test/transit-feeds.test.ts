@@ -107,7 +107,8 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."de nl lu ch al-tirana at-oebb be-delijn be-stib be-tec bg-sofia cy-famagusta".split(" "),
+      ..."cy-intercity cy-larnaca".split(" "),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
       ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
@@ -135,8 +136,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 328",
-      "prepare 388",
+      "merged 331",
+      "prepare 391",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -291,7 +292,7 @@ let root = "";
 let server: Server;
 let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
-let files: Record<string, { body: Buffer; date?: string; etag?: string }> = {};
+let files: Record<string, { body: Buffer; date?: string; etag?: string; status?: number }> = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
 let gate: Promise<void> | undefined;
@@ -349,6 +350,7 @@ beforeEach(async () => {
     open--;
     const f = files[path];
     if (!f) return res.writeHead(404).end();
+    if (f.status) return res.writeHead(f.status).end();
     if (f.etag && req.headers["if-none-match"] === f.etag) return res.writeHead(304).end();
     res.writeHead(200, {
       "content-length": f.body.length,
@@ -389,6 +391,19 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     list({ id: "a", url: `${host}/a2.zip` });
     expect((await run(["download"])).out).toContain("a: new");
     expect(asked.at(-1)).toEqual({ path: "/a2.zip", ims: undefined, etag: undefined });
+  });
+
+  it("asks a server that allows few requests no more often than its entry says", async () => {
+    // (Belgium's portal: 100 requests a day)
+    const known = JSON.parse(readFileSync(join(SCRIPTS, "transit-hosts.json"), "utf8"));
+    expect(known["api-management-discovery-production.azure-api.net"].retries).toBe(1);
+    list({ id: "a" });
+    files["/a.zip"] = { body: Buffer.from(""), status: 503 };
+    // (none: curl waits 10 s before each)
+    const limits = { [new URL(host).host]: { downloads: 1, retries: 0 } };
+    writeFileSync(join(root, "scripts/data/transit-hosts.json"), JSON.stringify(limits));
+    expect((await run(["download"])).out).toContain("a: FAILED: download: curl: (22)");
+    expect(asked).toHaveLength(1);
   });
 
   it("keeps the older file when the new one is damaged, expired or collapsed", async () => {
