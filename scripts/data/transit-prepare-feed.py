@@ -9,7 +9,7 @@
                             [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -95,11 +95,13 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
-Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
-caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
-MOTIS would get the groups that can't be unrolled too: the import stops instead). A feed none
-of whose trips would be kept (not started yet, ended, or read differently here than by MOTIS)
-is unpacked whole.
+Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
+at the first one, without a word (one that ends in CRLF it takes for a row without values).
+
+Exit status 1 when the feed can't be read: the caller then imports the zip as it is, unless the
+zip has stay-seated transfers (from the zip MOTIS would get the groups that can't be unrolled too:
+the import stops instead). A feed none of whose trips would be kept (not started yet, ended, or
+read differently here than by MOTIS) is unpacked whole.
 
 The files are read as MOTIS reads them (nigiri's GTFS loader at the commit MOTIS 2.11.4
 pins): a row is a line (a quote never joins lines), header names are trimmed, ids are
@@ -117,6 +119,7 @@ import datetime as dt
 import errno
 import io
 import math
+import mmap
 import os
 import re
 import shutil
@@ -1016,6 +1019,26 @@ def merge_days(folder, lo, hi):
     return len(gone)
 
 
+def without_empty_lines(path):
+    """Takes the empty lines out of a file: MOTIS stops reading at the first one (utl's line_range),
+    but takes one that ends in CRLF for a row. Returns how many rows it would not have read."""
+    if not os.path.getsize(path):
+        return 0
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as text:
+        if text[:1] not in b"\r\n" and text.find(b"\n\n") < 0 and text.find(b"\n\r") < 0:
+            return 0
+    stopped, unread = False, 0
+    with open(path, "rb") as src, open(path + ".new", "wb") as dst:
+        for line in src:
+            if line.strip(b"\r\n"):
+                dst.write(line)
+                unread += stopped
+            elif line == b"\n":
+                stopped = True
+    os.replace(path + ".new", path)
+    return unread
+
+
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
             rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=(),
             filler=None, rail_lines=None, not_in=None, same_trips=None):
@@ -1149,6 +1172,9 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
+    for name in sorted(os.listdir(part)):
+        if name.endswith(".txt") and (n := without_empty_lines(os.path.join(part, name))):
+            print(f"    {name}: empty lines left out, MOTIS would not read the {n} rows after the first")
     if keep:
         # (only to make it smaller: whatever can't be read stays as it is)
         try:

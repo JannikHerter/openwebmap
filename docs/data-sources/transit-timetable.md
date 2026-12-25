@@ -52,7 +52,8 @@ Before the import, per file
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 
-Everything else is copied byte for byte: stops, their names and coordinates, times.
+Everything else is copied byte for byte (stops, their names and coordinates, times), only empty lines
+are left out: MOTIS can stop reading the file there.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is

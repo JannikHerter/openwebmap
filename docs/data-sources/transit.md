@@ -743,6 +743,11 @@ whenever they run (MOTIS joins a vehicle's trips differently without them), and 
 none of whose trips runs in those days (next year's timetable as a feed of its own) is
 unpacked whole.
 
+Empty lines are left out too: MOTIS stops reading a file at the first one, without a word, and
+the rows after it are missing (that way Troyes had its weekday timetable on Christmas Day 2026).
+One that ends in CRLF it takes for a row without values. The import's log says how many rows
+MOTIS would not have read.
+
 Measured 2026-12-10 with the feeds of that day (DE 636 MB zip, NL 274 MB, LU 20 MB; 60 days)
 and the upstream image, 4 cores like the GitHub runner. Each import ran in a container with
 a memory limit and no swap. The heap is the cgroup's anonymous memory, sampled every
