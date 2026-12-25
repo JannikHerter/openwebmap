@@ -17,6 +17,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.api.MotisItinerary
+import org.openwebmap.app.core.api.MotisLeg
+import org.openwebmap.app.core.api.SavedConnection
 import org.openwebmap.app.core.model.SavedPlace
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -50,12 +53,14 @@ class PlaceStoreTest {
     }
 
     @Test
-    fun `keeps the pinned trips, and reads a file from before there were any`() {
+    fun `keeps the pinned trips and saved connections, and reads a file from before there were any`() {
         file.writeText("""{"saved":[{"place":{"id":"n1","name":"P1","lngLat":{"lon":6.9,"lat":50.9}}}]}""")
         val store = PlaceStore(context, scope)
         assertEquals("P1", store.places.value.saved.single().place.name)
         assertEquals(emptyList<String>(), store.places.value.trips)
-        store.update { it.copy(trips = listOf("dir=;7%2C51&title=Work")) }
+        assertEquals(emptyList<SavedConnection>(), store.places.value.connections)
+        val connection = SavedConnection("Friday", "dir=;7%2C51&mode=transit", MotisItinerary(legs = listOf(MotisLeg(tripId = "a", gone = true))), 1)
+        store.update { it.copy(trips = listOf("dir=;7%2C51&title=Work"), connections = listOf(connection)) }
         written()
         assertEquals(store.places.value, PlaceStore(context, scope).places.value)
     }

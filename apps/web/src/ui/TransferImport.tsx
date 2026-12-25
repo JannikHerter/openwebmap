@@ -3,9 +3,10 @@ import { changePinned, usePinned } from "../directions/PinnedRoutes.tsx";
 import { mergePins } from "../directions/pins.ts";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
-import { readTransfer, TRANSFER_PARAM } from "../lib/transfer.ts";
+import { readTransfer, TRANSFER_PARAM, type Transfer } from "../lib/transfer.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
+import { changeConnections, mergeConnections, useConnections } from "../transit/connections.ts";
 
 /** `#import=…` from a "send to another device" link, taken out of the URL at startup. */
 const incoming = (() => {
@@ -22,14 +23,15 @@ const incoming = (() => {
   return value;
 })();
 
-const NOTHING: Awaited<ReturnType<typeof readTransfer>> = { places: [], trips: [] };
+const NOTHING: Transfer = { places: [], trips: [], connections: [] };
 
 /** Asks before adding places and pinned trips from a transfer link to the saved ones. */
 export function TransferImport() {
   const [read, setRead] = useState(NOTHING);
-  const { places, trips } = read;
+  const { places, trips, connections } = read;
   const pins = usePinned();
-  const [failed, setFailed] = useState(false);
+  const kept = useConnections();
+  const [failed, setFailed] = useState<"routePinFailed" | "connectionsFailed">();
   const [saved, setSaved] = useSaved();
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -49,7 +51,7 @@ export function TransferImport() {
     if (read !== NOTHING && ref.current && !ref.current.open) ref.current.showModal();
   }, [read]);
 
-  if (!places.length && !trips.length) return null;
+  if (!places.length && !trips.length && !connections.length) return null;
   // what doesn't fit into the saved places stays out
   const { added, updated, skipped } = mergePlaces(saved, places);
   const close = () => {
@@ -72,21 +74,33 @@ export function TransferImport() {
         ))}
         {places.length > 5 ? <li className="muted">…</li> : null}
         {trips.length ? <li>{t("pinnedRoutesN", { n: trips.length })}</li> : null}
+        {connections.length ? <li>{t("savedConnectionsN", { n: connections.length })}</li> : null}
       </ul>
       {failed ? (
         <p role="alert" className="error">
-          {t("routePinFailed")}
+          {t(failed)}
         </p>
       ) : null}
       <div className="settings-actions">
         <button
           type="button"
           className="action primary"
-          disabled={added === 0 && updated === 0 && skipped > 0 && !mergePins(pins, trips).changed}
+          disabled={
+            added === 0 &&
+            updated === 0 &&
+            skipped > 0 &&
+            !mergePins(pins, trips).changed &&
+            !mergeConnections(kept, connections).changed
+          }
           onClick={() => {
             setSaved((prev) => mergePlaces(prev, places).saved);
             if (trips.length && !changePinned((prev) => mergePins(prev, trips).pins))
-              setFailed(true);
+              setFailed("routePinFailed");
+            else if (
+              connections.length &&
+              !changeConnections((prev) => mergeConnections(prev, connections).connections)
+            )
+              setFailed("connectionsFailed");
             else close();
           }}
         >

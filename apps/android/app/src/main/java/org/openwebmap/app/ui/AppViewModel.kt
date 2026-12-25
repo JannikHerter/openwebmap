@@ -42,6 +42,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.unkept
+import org.openwebmap.app.core.api.mergeConnections
+import org.openwebmap.app.core.api.keyOf
+import org.openwebmap.app.core.api.kept
+import org.openwebmap.app.core.api.connectionsIn
+import org.openwebmap.app.core.api.SavedConnection
+import org.openwebmap.app.core.api.LiveTrip
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -2243,6 +2250,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
                 it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
             }
+            keepLive(found, live)
         }
     }
 
@@ -2961,40 +2969,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _importOffer = MutableStateFlow(Transfer())
 
-    /** Places and pinned trips of a transfer link, waiting for "Add" (web: TransferImport's dialog). */
+    /** Places, pinned trips and saved connections of a transfer link, waiting for "Add" (web: TransferImport's dialog). */
     val importOffer: StateFlow<Transfer> = _importOffer.asStateFlow()
 
     fun acceptImport() {
         val offered = _importOffer.value
         _importOffer.value = Transfer()
         // what doesn't fit into the saved places stays out
-        c.places.update { it.copy(saved = mergePlaces(it.saved, offered.places).saved, trips = mergePins(it.trips, offered.trips).pins) }
+        c.places.update {
+            it.copy(
+                saved = mergePlaces(it.saved, offered.places).saved,
+                trips = mergePins(it.trips, offered.trips).pins,
+                connections = mergeConnections(it.connections, offered.connections).connections,
+            )
+        }
     }
 
     fun dismissImport() {
         _importOffer.value = Transfer()
     }
 
+    /** How many places were added or put on a list, and how many didn't fit; how many trips and connections were added or named. */
+    data class Imported(val places: MergedPlaces, val trips: Int, val connections: Int)
+
     /**
      * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit, and a
-     * backup's pinned trips; how many places were added or put on a list, and how many didn't fit;
-     * how many trips were added or named.
+     * backup's pinned trips and saved connections.
      */
-    suspend fun importPlaces(text: String): Pair<MergedPlaces, Int> {
-        val (imported, trips) = withContext(Dispatchers.Default) { parsePlaces(text) to readPins(text) }
+    suspend fun importPlaces(text: String): Imported {
+        val (imported, trips, connections) = withContext(Dispatchers.Default) { Transfer(parsePlaces(text), readPins(text), connectionsIn(text)) }
+        val kept = mergeConnections(c.places.places.value.connections, connections).changed
+        if (kept > 0) c.places.update { it.copy(connections = mergeConnections(it.connections, connections).connections) }
         val pinned = mergePins(c.places.places.value.trips, trips).changed
         if (pinned > 0) c.places.update { it.copy(trips = mergePins(it.trips, trips).pins) }
         val merged = mergePlaces(c.places.places.value.saved, imported)
         if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
-        return merged to pinned
+        return Imported(merged, pinned, kept)
     }
 
     private fun offerTransfer(value: String) {
         viewModelScope.launch {
-            val (places, trips) = withContext(Dispatchers.Default) { readTransfer(value) }
+            val (places, trips, connections) = withContext(Dispatchers.Default) { readTransfer(value) }
             // only what would change something: "Add 3 places" that adds none would be odd
             val now = c.places.places.value
-            val new = Transfer(newPlaces(now.saved, places), trips.filter { mergePins(now.trips, listOf(it)).changed > 0 })
+            val new = Transfer(
+                newPlaces(now.saved, places),
+                trips.filter { mergePins(now.trips, listOf(it)).changed > 0 },
+                connections.filter { mergeConnections(now.connections, listOf(it)).changed > 0 },
+            )
             if (new.isEmpty) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
         }
     }
@@ -3049,6 +3071,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a pinned trip: from now, and from here if it starts at "Your location". */
     fun openPin(pin: String) {
         pinnedTrip(pin)?.let(::onIncoming)
+    }
+
+    // ---- saved connections (web: transit/SavedConnections.tsx, SaveConnection.tsx) ----------------
+
+    /** Keeps exactly this connection of the search, on this phone. */
+    fun saveConnection(found: TransitItinerary) {
+        val query = tripPin() ?: return
+        val foundAt = _ui.value.transitSearch?.foundAt ?: return
+        val new = SavedConnection(query = query, found = kept(found), foundAt = foundAt)
+        c.places.update { now -> if (now.connections.any { it.key == new.key }) now else now.copy(connections = now.connections + new) }
+    }
+
+    fun removeConnection(key: String) = c.places.update { now -> now.copy(connections = now.connections.filterNot { it.key == key }) }
+
+    fun nameConnection(key: String, name: String) = changeConnection(key) { it.renamed(name) }
+
+    private fun changeConnection(key: String, change: (SavedConnection) -> SavedConnection) = c.places.update { now ->
+        if (now.connections.none { it.key == key }) now else now.copy(connections = now.connections.map { if (it.key == key) change(it) else it })
+    }
+
+    /** Without a connection to the internet it is good to know how it stood, and when that was. */
+    private fun keepLive(found: TransitItinerary, live: LiveTrip) {
+        if (live.failed) return
+        changeConnection(keyOf(found)) { if (live.at > (it.nowAt ?: it.foundAt)) it.copy(now = kept(live.trip), nowAt = live.at) else it }
+    }
+
+    /** Opens exactly these trains, as they were found: nothing is searched for, [followTrip] asks how they go now. */
+    fun openConnection(saved: SavedConnection) {
+        val trip = pinnedTrip(saved.query) ?: return
+        if (nav.value != null) {
+            _notices.trySend(Notice.TRIP_RUNNING)
+            return
+        }
+        val found = unkept(saved.found)
+        val start = found.legs.first().from.lngLat
+        home()
+        // (it left from where the user was then, wherever that is now)
+        val from = trip.stops.first() ?: Place(id = "start", name = getApplication<Application>().getString(org.openwebmap.app.R.string.connectionStart), lngLat = start)
+        setTrip(trip.copy(stops = listOf(from) + trip.stops.drop(1), timeMs = found.start, arriveBy = false))
+        routeJob?.cancel()
+        transitFrom = start
+        val known = LiveTrip(saved.now?.let(::unkept) ?: found, saved.nowAt ?: saved.foundAt, askedAt = 0)
+        _ui.update {
+            it.copy(
+                transitSearch = TransitSearch(
+                    TransitPlan(listOf(found)), found.start, arriveBy = false, fewerTransfers = false,
+                    foundAt = saved.foundAt, live = mapOf(found.id to known), saved = true,
+                ),
+                routeServer = c.settings.serverUrl, routeLoad = RouteLoad.READY, outsideCountry = null,
+            )
+        }
+        push(Panel.DIRECTIONS)
+        showItinerary(found)
+    }
+
+    /** Other connections than the open one; from now on, if that has left by now. */
+    fun searchOthers() {
+        val s = _ui.value
+        if (!s.arriveBy && s.tripTime != null && s.tripTime < now()) setTripTime(null, arriveBy = false)
+        else loadRoutes(keepShown = true, refreshLocation = true)
     }
 
     fun openSaved() = push(Panel.SAVED)
@@ -3326,6 +3408,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Only links from the web app specify routing options (e.g. step-free walks). */
     private fun openTrip(trip: Incoming.Directions, useOwnOptions: Boolean = false) {
+        val to = trip.stops.last() ?: return
+        setTrip(trip, useOwnOptions)
+        push(Panel.DIRECTIONS)
+        _camera.trySend(CameraCommand.FlyTo(to.lngLat, max(viewZoom, 13.0)))
+        loadRoutes()
+    }
+
+    private fun setTrip(trip: Incoming.Directions, useOwnOptions: Boolean = false) {
         val transit = trip.mode == "transit"
         val mode = when (trip.mode) {
             "bicycle" -> TravelMode.BIKE
@@ -3345,9 +3435,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
-        push(Panel.DIRECTIONS)
-        _camera.trySend(CameraCommand.FlyTo(to.lngLat, max(viewZoom, 13.0)))
-        loadRoutes()
     }
 
     // ---- trip tools (web: trip/TripTools.tsx) --------------------------------------------------

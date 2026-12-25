@@ -826,7 +826,7 @@
     <string name="yourData">Vos données</string>
     <string name="rememberRecent">Mémoriser les lieux récents</string>
     <string name="rememberRecentHint">Conserver sur cet appareil les lieux choisis dans les résultats de recherche et les destinations de navigation. Désactiver cette option conserve les entrées précédentes.</string>
-    <string name="dataHint">Les lieux enregistrés et les itinéraires épinglés ne sont stockés que sur ce téléphone. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application. Seul le fichier GeoJSON contient les itinéraires épinglés.</string>
+    <string name="dataHint">Les lieux enregistrés, les itinéraires épinglés et les trajets enregistrés ne sont stockés que sur ce téléphone. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application. Seul le fichier GeoJSON contient les itinéraires et les trajets.</string>
     <string name="yourReviews">Vos avis</string>
     <string name="reviewKeyHint">Vos avis sont signés avec une clé que seul ce téléphone possède, et elle seule permet de les modifier ou de les supprimer. Sauvegardez-la, sinon elle est perdue quand vous supprimez l\'application.</string>
     <string name="reviewKeyBackUp">Sauvegarder la clé des avis</string>
@@ -1044,6 +1044,17 @@
     <string name="unpinTrip">Désépingler l’itinéraire</string>
     <string name="pinnedRoutes">Itinéraires épinglés</string>
     <string name="pinnedRoutesN">Itinéraires épinglés : %1$s.</string>
+    <string name="pinTripNow">Épingler l’itinéraire (départ toujours immédiat)</string>
+    <string name="saveConnection">Enregistrer ce trajet</string>
+    <string name="unsaveConnection">Supprimer le trajet enregistré</string>
+    <string name="savedConnections">Trajets enregistrés</string>
+    <string name="savedConnectionsN">Trajets enregistrés : %1$s.</string>
+    <string name="nameConnection">Nommer le trajet</string>
+    <string name="connectionGone">n’est plus dans les horaires</string>
+    <string name="connectionPast">terminé</string>
+    <string name="connectionOver">Ce trajet est terminé.</string>
+    <string name="connectionStart">Départ</string>
+    <string name="tripRideGone">%1$s de %2$s au départ de %3$s est introuvable dans les horaires actuels. Il a peut-être été déplacé ou supprimé.</string>
     <string name="nameRoute">Nommer l’itinéraire</string>
     <string name="nameRouteHint">p. ex. Mon trajet pour le travail</string>
     <string name="tripTools">Outils de trajet</string>

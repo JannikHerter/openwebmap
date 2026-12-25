@@ -100,6 +100,8 @@ import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.splitEmoji
+import org.openwebmap.app.core.api.inOrder
+import org.openwebmap.app.core.api.unkept
 import org.openwebmap.app.core.text.pinnedTrip
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.BaseLayer
@@ -261,7 +263,9 @@ fun ShortcutChips(
     val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
     val homePlaces = if (atHome) saved.saved else emptyList()
     val trips = if (atHome) saved.trips else emptyList()
-    val chips = remember(vm, context, resources, parked, homePlaces, trips, atHome, withSearch) {
+    // (the next one alone: it is for its day)
+    val connection = if (atHome) saved.connections.filterNot { it.isOver(vm.now()) }.let { inOrder(it, vm.now()) }.firstOrNull() else null
+    val chips = remember(vm, context, resources, parked, homePlaces, trips, connection, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
@@ -276,6 +280,10 @@ fun ShortcutChips(
             }
             for (s in homePlaces.filter { it.ownLabel != null }.take(OWN_SHORTCUTS)) {
                 add(Shortcut(R.drawable.ic_star, R.string.ownLabel, own = s.ownLabel) { vm.directionsTo(s.place) })
+            }
+            if (connection != null) {
+                val text = "${connectionTitle(connection)} · ${daySpan(context, unkept(connection.latest), withEnd = false)}"
+                add(Shortcut(R.drawable.ic_calendar, R.string.savedConnections, "connectionChip", own = text) { vm.openConnection(connection) })
             }
             for (pin in trips.take(PINNED_SHORTCUTS)) {
                 val trip = pinnedTrip(pin) ?: continue

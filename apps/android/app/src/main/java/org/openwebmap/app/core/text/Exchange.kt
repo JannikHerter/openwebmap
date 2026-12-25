@@ -10,6 +10,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
+import org.openwebmap.app.core.api.SavedConnection
+import org.openwebmap.app.core.api.connectionJson
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.MAX_NOTE
 import org.openwebmap.app.core.model.MAX_OWN_LABEL
@@ -48,9 +50,9 @@ private fun labelText(label: PlaceLabel) = label.name.lowercase(Locale.ROOT)
 
 /**
  * All that the user saved, for another device: the places as features, and the pinned trips
- * (`readPins`) beside them, where other apps and older versions pass over them.
+ * (`readPins`) and saved connections (`connectionsIn`) beside them, where other apps and older versions pass over them.
  */
-fun toGeoJSON(places: List<SavedPlace>, trips: List<String> = emptyList()): String = pretty.encodeToString(
+fun toGeoJSON(places: List<SavedPlace>, trips: List<String> = emptyList(), connections: List<SavedConnection> = emptyList()): String = pretty.encodeToString(
     JsonObject.serializer(),
     buildJsonObject {
         put("type", "FeatureCollection")
@@ -93,6 +95,7 @@ fun toGeoJSON(places: List<SavedPlace>, trips: List<String> = emptyList()): Stri
             },
         )
         if (trips.isNotEmpty()) put("trips", buildJsonArray { trips.forEach { add(JsonPrimitive(it)) } })
+        if (connections.isNotEmpty()) put("connections", buildJsonArray { connections.forEach { add(connectionJson(it)) } })
     },
 )
 

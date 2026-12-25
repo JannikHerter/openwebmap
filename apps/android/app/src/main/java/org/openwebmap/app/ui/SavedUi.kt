@@ -60,6 +60,7 @@ import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.model.splitEmoji
+import org.openwebmap.app.core.api.inOrder
 import org.openwebmap.app.core.text.renamedPin
 import org.openwebmap.app.data.Places
 
@@ -95,9 +96,11 @@ fun SavedPanel(vm: AppViewModel, saved: Places, serverUrl: String) {
     Column {
         PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() }, actions = { if (lists.isEmpty()) share() })
         LazyColumn(Modifier.testTag("savedList")) {
+            if (saved.connections.isNotEmpty()) item(key = "savedConnections") { SectionTitle(stringResource(R.string.savedConnections)) }
+            items(inOrder(saved.connections, vm.now()), key = { "connection-${it.key}" }) { c -> Box(Modifier.animateItem()) { SavedConnectionRow(vm, c) } }
             if (saved.trips.isNotEmpty()) item(key = "pinnedRoutes") { SectionTitle(stringResource(R.string.pinnedRoutes)) }
             items(saved.trips, key = { "trip-${renamedPin(it, "")}" }) { pin -> Box(Modifier.animateItem()) { PinnedRow(vm, pin) } }
-            if (saved.trips.isNotEmpty() && lists.isNotEmpty()) item(key = "lists") { SectionTitle(stringResource(R.string.placeLists)) }
+            if ((saved.trips.isNotEmpty() || saved.connections.isNotEmpty()) && lists.isNotEmpty()) item(key = "lists") { SectionTitle(stringResource(R.string.placeLists)) }
             if (groups.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
             items(lists, key = { "list-${it.list}" }) { group -> ListRow(vm, group, shown = group.list !in saved.hiddenLists) }
             if (general != null) {

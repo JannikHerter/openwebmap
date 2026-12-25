@@ -27,6 +27,12 @@ import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
 import { downloadBackup } from "../place/SavedNotice.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
+import {
+  changeConnections,
+  connectionsIn,
+  mergeConnections,
+  useConnections,
+} from "../transit/connections.ts";
 import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
 
@@ -38,7 +44,8 @@ function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
   const [saved, setSaved] = useSaved();
   const pins = usePinned();
-  const nothing = !saved.length && !pins.length;
+  const connections = useConnections();
+  const nothing = !saved.length && !pins.length && !connections.length;
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -56,6 +63,15 @@ function DataSettings() {
         const merged = mergePins(prev, trips);
         pinned = merged.changed;
         return merged.pins;
+      });
+    const rides = connectionsIn(text);
+    let added = 0;
+    const ridesKept =
+      !rides.length ||
+      changeConnections((prev) => {
+        const merged = mergeConnections(prev, rides);
+        added = merged.changed;
+        return merged.connections;
       });
     let n = 0;
     let skipped = 0;
@@ -78,8 +94,15 @@ function DataSettings() {
       : pinned > 0
         ? t("pinnedRoutesN", { n: pinned })
         : undefined;
+    const connected = !ridesKept
+      ? t("connectionsFailed")
+      : added > 0
+        ? t("savedConnectionsN", { n: added })
+        : undefined;
     // (what couldn't be kept of the places is said on its own)
-    setMessage([places, routes].filter(Boolean).join(" ") || (kept ? t("importNone") : undefined));
+    setMessage(
+      [places, routes, connected].filter(Boolean).join(" ") || (kept ? t("importNone") : undefined),
+    );
     if (input.current) input.current.value = "";
   };
 
@@ -106,7 +129,7 @@ function DataSettings() {
           className="link-button"
           disabled={nothing}
           onClick={() => {
-            void transferLink(saved, pins).then((link) => {
+            void transferLink(saved, pins, connections).then((link) => {
               if (!link) setMessage(t("transferTooLong"));
               else if (link.length <= MAX_QR_LENGTH) setTransfer(link);
               else

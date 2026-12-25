@@ -48,6 +48,7 @@ import {
   type TransitGap,
 } from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
+import { SaveConnection } from "../transit/SaveConnection.tsx";
 import {
   RentalResults,
   TransitDateTime,
@@ -1058,8 +1059,10 @@ export function DirectionsPanel() {
   const { itineraries } = state;
   const shape = route?.shape;
   const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
+  // (a saved connection, opened: only its trains are asked about, transit/SavedConnections.tsx)
+  const opened = mode === "transit" && state.takenRoute === routeRequestKey(state);
   const durations = useModeDurations(
-    following ? undefined : waypoints,
+    following || opened ? undefined : waypoints,
     options,
     transitTime,
     mode,
@@ -1256,6 +1259,7 @@ export function DirectionsPanel() {
         <TransitResults
           actions={
             <>
+              <SaveConnection />
               <PinRoute />
               <LiveShareSection />
             </>

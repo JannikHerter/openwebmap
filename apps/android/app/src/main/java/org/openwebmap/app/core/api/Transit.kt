@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 // ---- MOTIS' answer -----------------------------------------------------------------------
 
 @Serializable
-internal data class MotisPlace(
+data class MotisPlace(
     val name: String = "",
     val stopId: String? = null,
     val parentId: String? = null,
@@ -48,11 +48,11 @@ internal data class MotisPlace(
 )
 
 @Serializable
-internal data class MotisAlert(val headerText: String? = null, val descriptionText: String? = null)
+data class MotisAlert(val headerText: String? = null, val descriptionText: String? = null)
 
 /** MOTIS' alerts that apply then, each once, as plain text: set by our transit service (apps/transit/src/notices.ts). */
 @Serializable
-internal data class MotisNotice(
+data class MotisNotice(
     val title: String = "",
     val text: String? = null,
     val from: String? = null,
@@ -61,10 +61,10 @@ internal data class MotisNotice(
 )
 
 @Serializable
-internal data class MotisGeometry(val points: String = "", val precision: Int = 6)
+data class MotisGeometry(val points: String = "", val precision: Int = 6)
 
 @Serializable
-internal data class MotisRental(
+data class MotisRental(
     val providerId: String? = null,
     val systemName: String? = null,
     val formFactor: String? = null,
@@ -75,10 +75,10 @@ internal data class MotisRental(
 )
 
 @Serializable
-internal data class MotisName(val name: String = "")
+data class MotisName(val name: String = "")
 
 @Serializable
-internal data class MotisLeg(
+data class MotisLeg(
     val mode: String = "",
     val from: MotisPlace = MotisPlace(),
     val to: MotisPlace = MotisPlace(),
@@ -102,6 +102,8 @@ internal data class MotisLeg(
     /** Second-class forecast for the section leaving the boarding stop. */
     val secondClassDepartureForecast: String? = null,
     val cancelled: Boolean? = null,
+    /** Only of a saved connection (Keep.kt): [TransitLeg.gone]. */
+    val gone: Boolean? = null,
     val intermediateStops: List<MotisPlace>? = null,
     val legGeometry: MotisGeometry = MotisGeometry(),
     val notices: List<MotisNotice>? = null,
@@ -117,10 +119,10 @@ internal data class MotisLeg(
 
 /** Set by our transit service (`missedChanges`, apps/transit/src/changes.ts). */
 @Serializable
-internal data class MotisIfMissed(val risky: Boolean = false, val stranded: String? = null, val itinerary: MotisItinerary? = null)
+data class MotisIfMissed(val risky: Boolean = false, val stranded: String? = null, val itinerary: MotisItinerary? = null)
 
 @Serializable
-internal data class MotisItinerary(
+data class MotisItinerary(
     val duration: Double = 0.0,
     val startTime: String = "",
     val endTime: String = "",
@@ -216,7 +218,15 @@ data class IfMissed(
 enum class Stranded { MIDNIGHT, NIGHT }
 
 /** The run of a ride and the planned times on it (epoch ms), to ask how it goes now (LiveTrip.kt). */
-data class Run(val id: String, val start: Long, val end: Long)
+data class Run(
+    val id: String,
+    val start: Long,
+    val end: Long,
+    /** A train's: "104" of the ICE 104. */
+    val number: String? = null,
+    /** Of a timetable that may have been replaced since: the id can be another run's by now. */
+    val old: Boolean = false,
+)
 
 data class TransitLeg(
     val kind: LegKind,
@@ -254,6 +264,8 @@ data class TransitLeg(
     val stayOn: Boolean = false,
     val intermediateStops: List<TransitStop> = emptyList(),
     val cancelled: Boolean = false,
+    /** The timetable doesn't have it any more. */
+    val gone: Boolean = false,
     val notices: List<TransitNotice> = emptyList(),
     /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
     val steps: Boolean = false,
@@ -301,6 +313,8 @@ data class Departure(
     val delayMin: Int? = null,
     val realTime: Boolean,
     val line: String,
+    /** A train's number ([Run.number]). */
+    val number: String? = null,
     /** What the board can be filtered by: the line, or "ICE" for the ICE 104. */
     val service: String = line,
     val headsign: String,
@@ -405,6 +419,12 @@ fun lineLabel(displayName: String?, routeShortName: String?, tripShortName: Stri
     val code = SHORT_CODE.matchEntire(raw) ?: return raw
     return "${code.groupValues[1]} ${code.groupValues[2]}"
 }
+
+private val TRAIN_NUMBER = Regex("^0*([1-9]\\d*)$")
+
+/** "104" of a trip named "000104". */
+private fun trainNumber(tripShortName: String?, mode: String): String? =
+    tripShortName?.takeIf { vehicleKind(mode) == VehicleKind.TRAIN }?.let(TRAIN_NUMBER::matchEntire)?.groupValues?.get(1)
 
 private val GLEIS = Regex("\\bGleis\\s+(\\d+[a-z]?(?:\\s*[+/]\\s*\\d+[a-z]?)*)", RegexOption.IGNORE_CASE)
 private val GLEIS_SPLIT = Regex("\\s*[+/]\\s*")
@@ -516,7 +536,9 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
-            run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
+            run = leg.tripId?.takeIf { it.isNotEmpty() }?.let {
+                Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0, trainNumber(leg.tripShortName, leg.mode))
+            },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },
@@ -618,6 +640,7 @@ internal fun parseDepartures(res: MotisStopTimesResponse, arrival: Boolean = fal
         delayMin = if (st.realTime) delayMin(current, planned) else null,
         realTime = st.realTime,
         line = line,
+        number = trainNumber(st.tripShortName, st.mode),
         service = serviceOf(line, st.tripShortName),
         headsign = headsignOf(st.headsign, st.tripTo?.name),
         origin = st.tripFrom?.name.orEmpty(),
@@ -797,6 +820,8 @@ data class TransitSearch(
     val foundAt: Long = time,
     /** How the connections that were opened go now, by id. [plan] stays as it was found. */
     val live: Map<String, LiveTrip> = emptyMap(),
+    /** A saved connection, opened as it was found: there are no others beside it. */
+    val saved: Boolean = false,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
 
@@ -1015,6 +1040,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 add("n" to query.n.toString())
                 add("language" to language())
                 query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
+                query.windowS?.let { add("window" to it.toString()) }
                 query.kind?.let { add("mode" to MODES_OF.getValue(it)) }
                 if (query.arrivals) {
                     add("arriveBy" to "true")
@@ -1028,13 +1054,15 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** The trip as it goes now, one small request for each ride still to come. */
-    suspend fun refresh(live: LiveTrip, now: Long): LiveTrip = refreshTrip(live, now) { id ->
-        try {
-            // (without its line on the map: 1 kB instead of 3)
-            get<MotisItinerary>("/api/transit/v6/trip", listOf("tripId" to id, "detailedLegs" to "false", "language" to language()))
-        } catch (_: TransitException) {
-            null
-        }
+    suspend fun refresh(live: LiveTrip, now: Long): LiveTrip = refreshTrip(live, now, board = { at, query -> answer { board(at, query) } }) { id ->
+        // (without its line on the map: 1 kB instead of 3)
+        answer { get<MotisItinerary>("/api/transit/v6/trip", listOf("tripId" to id, "detailedLegs" to "false", "language" to language())) }
+    }
+
+    private suspend fun <T> answer(ask: suspend () -> T): Answer<T>? = try {
+        Answer(ask())
+    } catch (e: TransitException) {
+        if (e.noRoute) Answer(null) else null
     }
 
     suspend fun trip(departure: Departure): TripStops? {

@@ -11,7 +11,7 @@ const places: Place[] = [
 describe("place transfer links", () => {
   it("round-trips saved places through the link", async () => {
     const trips = ["dir=6.9%2C50.9%3B7%2C51&mode=auto&title=My+way+to+work"];
-    const link = (await transferLink(places, trips, "https://owm.test")) ?? "";
+    const link = (await transferLink(places, trips, [], "https://owm.test")) ?? "";
     expect(link.startsWith("https://owm.test/#import=")).toBe(true);
     const back = await readTransfer(link.split("#import=")[1] ?? "");
     expect(back.trips).toEqual(trips);
@@ -25,7 +25,7 @@ describe("place transfer links", () => {
       name: `Place ${i}`,
       lngLat: [6.9 + i / 100, 50.9] as [number, number],
     }));
-    expect((await transferLink(many, [], "https://owm.test"))?.length).toBeLessThan(1800);
+    expect((await transferLink(many, [], [], "https://owm.test"))?.length).toBeLessThan(1800);
   });
 
   it("makes no link of more places than one can carry", async () => {
@@ -39,16 +39,20 @@ describe("place transfer links", () => {
         ],
         osm: { type: "way" as const, id: (i * 104729) % 1e9 },
       }));
-    const link = (await transferLink(many(1000), [], "https://owm.test")) ?? "";
+    const link = (await transferLink(many(1000), [], [], "https://owm.test")) ?? "";
     const { places } = await readTransfer(link.split("#import=")[1] ?? "");
     expect(places).toHaveLength(1000);
     // (few bytes packed, but more than a reader unpacks)
     const notes = many(MAX_SAVED).map((p) => ({ ...p, note: "x".repeat(1000) }));
-    expect(await transferLink(notes, [], "https://owm.test")).toBeUndefined();
+    expect(await transferLink(notes, [], [], "https://owm.test")).toBeUndefined();
   });
 
   it("ignores broken input", async () => {
-    expect(await readTransfer("not base64!")).toEqual({ places: [], trips: [] });
-    expect(await readTransfer("AAAAAAAAAAAAAAAA")).toEqual({ places: [], trips: [] });
+    expect(await readTransfer("not base64!")).toEqual({ places: [], trips: [], connections: [] });
+    expect(await readTransfer("AAAAAAAAAAAAAAAA")).toEqual({
+      places: [],
+      trips: [],
+      connections: [],
+    });
   });
 });
