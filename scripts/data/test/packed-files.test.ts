@@ -385,10 +385,15 @@ describe("swap-staged.sh transit", () => {
       join(root, "bin/docker"),
       `#!/bin/bash
 case "$*" in
-  "up "*) 
+  "up "*)
+    rm -f "${root}/stopped"
+    if [[ $MOTIS_IMAGE == broken || $STUB_CUT == up ]]; then touch "${root}/stopped"; fi
+    [[ $STUB_CUT != up ]] || kill -9 "$(cat "${root}/swap.pid")"
+    [[ $MOTIS_IMAGE != broken ]] || exit 1 
     if [[ $MOTIS_IMAGE == *:before-switch ]]; then cp "${root}/tagged" "${root}/image"
     else echo "\${MOTIS_IMAGE:-of infra/.env}" >"${root}/image"; fi ;;
   "image inspect gone") exit 1 ;;
+  "ps -q motis") [[ ! -e "${root}/stopped" ]] || exit 0 ;;&
   "inspect -f {{.Image}} id") cat "${root}/image"; exit ;;
   "tag "*) cp "${root}/image" "${root}/tagged"; exit ;;
   "restart "*) ;;
@@ -402,7 +407,8 @@ echo "docker $*" >>"${root}/calls"
       join(root, "bin/curl"),
       `#!/bin/bash
 case $(cat "${root}/image") in ${cases.join(" ")} esac
-[[ -z $STUB_CUT ]] || kill -9 "$(cat "${root}/swap.pid")"
+[[ ! -e "${root}/stopped" ]] || exit 7
+[[ $STUB_CUT != check ]] || kill -9 "$(cat "${root}/swap.pid")"
 [[ $(head -c 8 "${live()}/tt.bin") == "$want" ]] && echo '"itineraries":[{'
 `,
     );
@@ -457,27 +463,44 @@ case $(cat "${root}/image") in ${cases.join(" ")} esac
     ]);
   });
 
-  it("puts the image back after a switch that was cut off, also in the next day's run", () => {
-    imagesThatRead({ old: "format 1", new: "format 2" });
+  it("starts the previous image when the new one can't start", () => {
+    imagesThatRead({ old: "format 1" });
     stage("one");
     expect(swap().code).toBe(0);
     stage("two", "format 2");
-    const script = resolve(SCRIPT, "../swap-staged.sh");
-    const cut = spawnSync(
-      "bash",
-      ["-c", `echo $$ >"${root}/swap.pid"; exec bash "${script}" "${root}" transit`],
-      { env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: "1" } },
-    );
-    expect(cut.signal).toBe("SIGKILL");
-    expect([image(), text()]).toEqual(["new", "two"]);
-    const repair = spawnSync("bash", [script, root, "transit-repair"], { env, encoding: "utf8" });
-    expect(repair.status, repair.stdout + repair.stderr).toBe(0);
-    expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
+    const r = switching("broken");
+    expect(r.code).toBe(1);
+    expect(existsSync(join(root, "stopped")), r.out).toBe(false);
+    expect([image(), text(), text(`${live()}.failed`)]).toEqual(["old", "one", "two"]);
     expect(existsSync(`${live()}.image`)).toBe(false);
-    // and the switch can be done again
-    expect(switching("new").code).toBe(0);
-    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
   });
+
+  it.each(["check", "up"])(
+    "puts the image back in the next day's run after a cut in the switch's %s",
+    (at) => {
+      imagesThatRead({ old: "format 1", new: "format 2" });
+      stage("one");
+      expect(swap().code).toBe(0);
+      stage("two", "format 2");
+      const script = resolve(SCRIPT, "../swap-staged.sh");
+      const cut = spawnSync(
+        "bash",
+        ["-c", `echo $$ >"${root}/swap.pid"; exec bash "${script}" "${root}" transit`],
+        { env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: at } },
+      );
+      expect(cut.signal).toBe("SIGKILL");
+      expect(text()).toBe("two");
+      expect(existsSync(join(root, "stopped"))).toBe(at === "up");
+      const repair = spawnSync("bash", [script, root, "transit-repair"], { env, encoding: "utf8" });
+      expect(repair.status, repair.stdout + repair.stderr).toBe(0);
+      expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
+      expect(existsSync(join(root, "stopped"))).toBe(false);
+      expect(existsSync(`${live()}.image`)).toBe(false);
+      // and the switch can be done again
+      expect(switching("new").code).toBe(0);
+      expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+    },
+  );
 
   it("finishes a switch that was cut off after its check, and keeps the way back", () => {
     imagesThatRead({ old: "format 1", new: "format 2" });
@@ -497,6 +520,17 @@ case $(cat "${root}/image") in ${cases.join(" ")} esac
     // a way back that fails doesn't lose it either
     expect(switching("wrong", { STAGED: ".before" }).code).toBe(1);
     expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "six", "one"]);
+  });
+
+  it("notes the image anew when the note is from an earlier switch", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("new").code).toBe(0);
+    writeFileSync(`${live()}.image`, "666f726d61742031|gone|docker\n");
+    expect(switching("wrong", { STAGED: ".before" }).code).toBe(1);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
   });
 
   it("doesn't start a switch it couldn't finish", () => {

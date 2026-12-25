@@ -129,14 +129,17 @@ healthy() {
   log "$1 is healthy"
 }
 
-# running_of <services>: those of them that run (a stopped one stays stopped: e.g. transit
-# while pnpm dev:transit has its port). Fails if compose can't tell.
+# running_of <services> [live]: those of them that run (a stopped one stays stopped: e.g. transit
+# while pnpm dev:transit has its port). Fails if compose can't tell. MOTIS counts as running
+# after a switch to another image that didn't finish (X.image): its old container is gone, and
+# the new one may never have started.
 running_of() {
-  local s state up=()
+  local s state up=() live=${2:-}
   for s in $1; do
     state=0
     running "$s" || state=$?
     [[ $state == 2 ]] && return 1
+    if [[ $s == motis && -n $live ]] && { note_is_for "$live" "$live" || note_is_for "$live" "$live.old"; }; then state=0; fi
     [[ $state == 0 ]] && up+=("$s")
   done
   echo "${up[*]}"
@@ -191,10 +194,16 @@ check_image() {
 # also the next day's run after a cut, starts that image again. It counts only while data/X has
 # that format, so one left over after a switch that worked does nothing.
 PREVIOUS_IMAGE=localhost/openwebmap-motis:before-switch
+note_is_for() { # <live> <folder>: whether X.image is for the timetable in that folder
+  local format
+  [[ -s $1.image ]] || return 1
+  IFS='|' read -r format _ <"$1.image"
+  [[ -n $format && $format == "$(timetable_format "$2")" ]]
+}
 remember_image() { # <live>
   local id
-  # (from a switch that was cut off: MOTIS may run the new image by now)
-  [[ ! -s $1.image ]] || return 0
+  # (from a switch that was cut off: MOTIS may run the new image by now, or not at all)
+  ! note_is_for "$1" "$1" || return 0
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] $1.image: the image MOTIS runs"; return 0; fi
   id="$("${COMPOSE[@]}" ps -q motis)" && id="$(docker inspect -f '{{.Image}}' "$id")" && [[ -n $id ]] &&
     docker tag "$id" "$PREVIOUS_IMAGE" &&
@@ -204,11 +213,11 @@ remember_image() { # <live>
 # restart_on <live> <image> <services>: a restart keeps a container's image, so MOTIS gets a new
 # container for <image>, or ("") for the one that X.image names. Otherwise a restart.
 restart_on() {
-  local live=$1 image=$2 format compose=("${COMPOSE[@]}") others=() s
+  local live=$1 image=$2 compose=("${COMPOSE[@]}") others=() s
   shift 2
-  if [[ -z $image && -s $live.image ]]; then
-    IFS='|' read -r format image s <"$live.image"
-    if [[ $format == "$(timetable_format "$live")" ]]; then read -r -a compose <<<"$s"; else image=""; fi
+  if [[ -z $image ]] && note_is_for "$live" "$live"; then
+    IFS='|' read -r _ image s <"$live.image"
+    read -r -a compose <<<"$s"
   fi
   if [[ -z $image || " $* " != *" motis "* ]]; then run "${COMPOSE[@]}" restart "$@"; return; fi
   for s in "$@"; do [[ $s == motis ]] || others+=("$s"); done
@@ -237,7 +246,7 @@ restart_pending() {
   # without data there is nothing to restart on (a first swap that failed): a later swap
   # brings some
   if [[ ! -d $live || -z $listed ]]; then run rm -f "$live.restore"; return 0; fi
-  up="$(running_of "$listed")" || return 2
+  up="$(running_of "$listed" "$live")" || return 2
   if [[ -n $up ]]; then
     # the check of the first service, if that runs (else, as a swap would: none)
     if [[ " $up " != *" ${listed%% *} "* ]]; then
@@ -252,7 +261,7 @@ restart_pending() {
       return 3
     fi
   fi
-  if [[ $up == "$listed" && $check != none ]]; then run rm -f "$live.image"; fi
+  if [[ $up == "$listed" && " $up " == *" motis "* && $check != none ]]; then run rm -f "$live.image"; fi
   if [[ $up != "$listed" ]]; then
     echo "WARNING: data/$1.restore: of $listed only ${up:-none} run (stopped, or failed to" \
       "start?): not started; the next swap with the services as they are then ends this" >&2
@@ -323,7 +332,7 @@ keep_previous() {
 repair_dir() {
   local live="$DATA/$1" services=$2 resume=${3:-} service=${2%% *} up back check
   if [[ -f $live.swapping ]]; then
-    up="$(running_of "$services")" || return 1
+    up="$(running_of "$services" "$live")" || return 1
     back="$(staged_path "$1")"
     check="$(check_for "$service" "$up")"
     if [[ -d $live.old ]]; then
@@ -348,7 +357,7 @@ repair_dir() {
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv -T "$live.old" "$live" || return 1
-  elif [[ -d $live.old && -s $live.image ]]; then
+  elif [[ -d $live.old && -s $live.image ]] && ! note_is_for "$live" "$live"; then
     # a switch to another image that had passed its check: its last steps
     keep_previous "$live" || return 1
   fi
@@ -430,7 +439,7 @@ swap_dir() {
     fi
     check_search_size "$next" "$live" || { restart_pending "$1" || true; return 1; }
   fi
-  up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
+  up="$(running_of "$services" "$live")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
   if [[ ${REQUIRE_SEARCH:-0} == 1 && $service == "${SEARCH_SERVICE:-photon}" && " $up " != *" $service "* ]]; then
     echo "cannot check the new index with $service stopped. Start it before the serial swap" >&2
     return 1
