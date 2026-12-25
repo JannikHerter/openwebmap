@@ -1,0 +1,63 @@
+name: Trial - the records of a very large city
+# Paris and around it: do its records fit into the store's blocks, and what do they need?
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-paris.yml]
+permissions:
+  contents: read
+env:
+  asked: 1
+  DATE: 261219
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  paris:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: The extract
+        run: |
+          mkdir -p ~/in; cd ~/in
+          curl -fsSL -A osm-replication-client --retry 6 --retry-delay 60 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/europe/france/ile-de-france-$DATE.osm.pbf"; ls -l
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-postcode-areas
+          path: old
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-short-records
+          path: new
+          persist-credentials: false
+      - name: Both programs
+        run: |
+          for v in old new; do (cd $v/engine; cargo build --release --locked -p owm-places -p owm-living); done
+      - name: The records, before and now
+        run: |
+          mkdir -p out; nproc; free -g
+          for v in old new; do
+            b=$v/engine/target/release
+            timed() { /usr/bin/time -f "$v: %E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+            $b/owm-living build ~/in/map.osm.pbf store-$v 1024 > /dev/null
+            timed "all records" $b/owm-places records store-$v 2>&1 | tee "out/records-$v.txt"
+            $b/owm-living info store-$v | grep -i records | tee -a out/store.txt
+            timed "writing them out" $b/owm-places records store-$v - 2>&1 > "$v.jsonl" | tee -a out/errors.txt
+            ls -l "$v.jsonl" | tee -a out/store.txt
+          done
+          cat out/times.txt
+          # what the old one could write has to be the same
+          cmp old.jsonl new.jsonl 2>&1 | tee out/same.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/store.txt out/errors.txt out/same.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-paris
+          path: out/
+          retention-days: 30
