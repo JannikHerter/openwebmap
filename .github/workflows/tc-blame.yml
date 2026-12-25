@@ -1,0 +1,33 @@
+name: Trial - timetables of groups 2 and 3, what keeps trips apart
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/blame.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  NOW: de nl be lu at ch li cz fr eu sk si hr rs al lv is
+  NEW: fi no se ie gb pt es it pl
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  blame:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out w k; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k
+          one() { i=$1; python3 -I scripts/data/transit-prepare-feed.py data/transit/feeds/$i.gtfs.zip w/$i --first-day 2026-12-25 --days 60 >/dev/null 2>&1; python3 -I trial/blame.py w/$i; rm -rf w/$i; }
+          export -f one; printf '%s\n' gb-west-midlands gb-scotland gb-yorkshire gb-london gb-wales gb-east-anglia fi no se | xargs -P2 -I{} bash -c 'one {} >out/{}.txt 2>&1'; cat out/*.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: blame, path: out, retention-days: 1 }
