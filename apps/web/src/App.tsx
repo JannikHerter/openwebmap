@@ -21,7 +21,7 @@ import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
-import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
+import { currentView, MapFailure, MapView, TILT_3D, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
@@ -84,6 +84,7 @@ const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDia
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const PisteLayer = lazyNamed(() => import("./ski/PisteLayer.tsx"), "PisteLayer");
+const TreeLayer = lazyNamed(() => import("./map/TreeLayer.tsx"), "TreeLayer");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -684,6 +685,31 @@ function Pistes() {
   ) : null;
 }
 
+/**
+ * The mapped trees, only on a tilted map from this zoom on, not over aerial photos (they show the
+ * real ones) nor on a trip. Everywhere else the map asks for nothing of them, not even their code.
+ */
+const TREES_FROM = 17;
+function Trees({ hidden }: { hidden: boolean }) {
+  const map = useMap();
+  const [{ base }] = useMapLayers();
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!map) return;
+    const look = () => setNear(map.getPitch() > TILT_3D && map.getZoom() >= TREES_FROM);
+    look();
+    map.on("moveend", look);
+    return () => {
+      map.off("moveend", look);
+    };
+  }, [map]);
+  return near && !hidden && base === "map" ? (
+    <ErrorBoundary>
+      <TreeLayer from={TREES_FROM} />
+    </ErrorBoundary>
+  ) : null;
+}
+
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
 function StreetSky() {
   const [{ sky }] = useMapLayers();
@@ -766,6 +792,7 @@ export function App() {
           <WeatherLayers />
           <StreetSky />
           <Pistes />
+          <Trees hidden={view === "navigating"} />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
