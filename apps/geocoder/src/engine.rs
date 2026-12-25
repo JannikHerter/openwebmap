@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use memmap2::Mmap;
 use tantivy::directory::error::{DeleteError, LockError, OpenReadError, OpenWriteError};
@@ -20,6 +21,7 @@ use crate::build::{Fields, register_tokenizer};
 use crate::countries::{Rules, country_words};
 use crate::dump::Names;
 use crate::store::{self, Doc, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
+use crate::words::WordLists;
 
 /// Record sizes of a version 2 index (still read, see Engine::open).
 const V2_HN_SIZE: usize = 32;
@@ -40,6 +42,8 @@ pub struct Engine {
     /// documents of the index, which was most of the work of a search on a large one (it reads
     /// candidates with 8 to 25 queries).
     ids: Vec<Column<u64>>,
+    /// the words of names and addresses, for those with a typo
+    pub words: Arc<WordLists>,
     docs: Mmap,
     info: Mmap,
     /// info.bin's dictionary (None: compressed without one, e.g. a tiny index)
@@ -161,6 +165,8 @@ impl Engine {
             .try_into()
             .map_err(io::Error::other)?;
         let fields = Fields::new(&index.schema());
+        let words = WordLists::open(&index, &[fields.nf, fields.cf]).map_err(io::Error::other)?;
+        let words = Arc::new(words);
         let docs = store::map_file(&dir.join("docs.bin"))?.ok_or_else(|| io::Error::other("empty index"))?;
         let info = store::map_file(&dir.join("info.bin"))?.ok_or_else(|| io::Error::other("empty index"))?;
         let bad = |what: String| io::Error::other(format!("index in {} is damaged: {what}", dir.display()));
@@ -250,6 +256,7 @@ impl Engine {
             fields,
             reader,
             ids,
+            words,
             hn,
             hn_blocks,
             hn_streets,

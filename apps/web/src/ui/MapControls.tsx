@@ -10,7 +10,8 @@ import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { useAppState } from "../state.tsx";
+import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { LocationDialog } from "./LocationDialog.tsx";
@@ -31,12 +32,12 @@ export function MapControls({
 }) {
   const { formatDistance } = useDistances();
   const map = useMap();
-  const { trafficVisible, view, measure, picking } = useAppState();
+  const { view, measure, picking } = useAppState();
+  const traffic = useTraffic();
   const navigating = !!navigation;
   const [accuracy, setAccuracy] = useState<number>();
   const [dot, setDot] = useState<HTMLElement | null>(null);
   const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
-  const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [mapTilted, setMapTilted] = useState(false);
   const tilted = navigation?.following ? navigation.follow3d : mapTilted;
@@ -223,11 +224,11 @@ export function MapControls({
       </button>
       <button
         type="button"
-        className={`map-button traffic${trafficVisible ? " active" : ""}`}
+        className={`map-button traffic${traffic.on ? " active" : ""}`}
         title={t("trafficLayer")}
         aria-label={t("trafficLayer")}
-        aria-pressed={trafficVisible}
-        onClick={() => dispatch({ type: "setTrafficVisible", visible: !trafficVisible })}
+        aria-pressed={traffic.on}
+        onClick={() => traffic.show(!traffic.on)}
       >
         <Icon name="traffic" />
       </button>

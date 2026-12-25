@@ -92,6 +92,9 @@ const SAME_STATION_M = 500;
 /** Last stops this near each other are one station. */
 const SAME_END_M = 1000;
 
+/** One file ends a train at the last station before the border, another at the first one after it. */
+const BORDER_M = 10_000;
+
 interface Listing {
   row: StopTime;
   /** The timetable file it is from: MOTIS puts the feed's id before the stop's. */
@@ -132,6 +135,19 @@ function furthest(group: Listing[], size: Map<string, number>): Listing {
     if (Math.abs(further) > SAME_END_M) return further > 0 ? b : a;
     return (size.get(b.feed) ?? 0) > (size.get(a.feed) ?? 0) ? b : a;
   });
+}
+
+/**
+ * One file has the number twice, as DELFI RJX 260 "to Salzburg" and "to München": which of the two the
+ * other file's train is, nobody knows, or whether they are one. Both stay. But it is one of them, so
+ * its own row would be a third: without a report of its own it goes, if theirs go as far, and they
+ * get its platform and alerts.
+ */
+function covered(group: Listing[]): Listing[] {
+  const twice = group.filter((l) => group.some((o) => o !== l && o.feed === l.feed));
+  if (new Set(twice.map((l) => l.feed)).size > 1) return [];
+  const far = Math.max(...twice.map(reach));
+  return group.filter((l) => !twice.includes(l) && !reported(l.row) && reach(l) - far <= BORDER_M);
 }
 
 /** One row of a train's listings: `kept` with what only the others say. */
@@ -194,8 +210,14 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
   }
   const instead = new Map<StopTime, StopTime | undefined>();
   for (const group of [...trains.values()].flat()) {
-    // (a file with the number twice: which of its two trains the other file's is, nobody knows)
-    if (group.length < 2 || new Set(group.map((l) => l.feed)).size < group.length) continue;
+    if (group.length < 2) continue;
+    if (new Set(group.map((l) => l.feed)).size < group.length) {
+      const third = covered(group);
+      if (third.length)
+        for (const l of group)
+          instead.set(l.row, third.includes(l) ? undefined : merged(l, l, [l, ...third]));
+      continue;
+    }
     const live = group.filter((l) => reported(l.row));
     if (live.length > 1) continue;
     const goal = furthest(group, size);

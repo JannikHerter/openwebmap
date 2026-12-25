@@ -1,6 +1,7 @@
 import { createPublicKey, verify, type webcrypto } from "node:crypto";
 import type { PlaceReview, ReviewSummary, ReviewsResponse } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { feedOf } from "./feeds.ts";
 import { type Bounds, inBounds, regionWithMargin } from "./region.ts";
 
 /**
@@ -221,6 +222,7 @@ const cellKey = (lat: number, lon: number) => `${Math.floor(lat / CELL)}|${Math.
  * nothing. The daily reload brings in deletions, edits and imported old reviews.
  */
 export class ReviewMirror {
+  private readonly feed = feedOf("mangrove");
   private bySignature = new Map<string, MangroveReview>();
   private grid = new Map<string, MangroveReview[]>();
   private newestIat = 0;
@@ -285,6 +287,7 @@ export class ReviewMirror {
     this.grid = grid;
     this.newestIat = newest;
     this.loadedAt = Date.now();
+    this.feed.ok(this.size);
   }
 
   /** Adds the reviews signed since the newest one we have. */
@@ -308,6 +311,7 @@ export class ReviewMirror {
       this.newestIat = Math.max(this.newestIat, iat);
       if (iat) added++;
     }
+    this.feed.ok(this.size);
     return added;
   }
 
@@ -356,6 +360,10 @@ export class ReviewMirror {
     return at ? cellKey(at.lat, at.lon) : undefined;
   }
 
+  feeds() {
+    return [this.feed];
+  }
+
   /** Reviews within a cell of the position (each cell is about 1 × 0.7 km). */
   near(lat: number, lon: number): MangroveReview[] {
     const out: MangroveReview[] = [];
@@ -372,7 +380,8 @@ export class ReviewMirror {
    */
   start(log: (msg: string) => void, everyS = 600): void {
     const full = () =>
-      this.refresh()
+      this.feed
+        .watch(() => this.refresh())
         .then(() => log(`reviews: ${this.size} Mangrove reviews in the region`))
         .catch((err) => log(`reviews: loading failed: ${(err as Error).message}`));
     void full();
@@ -380,7 +389,9 @@ export class ReviewMirror {
       const old = Date.now() - this.loadedAt > 24 * 3600_000;
       if (!this.ready || old || !sameBounds(this.bounds, reviewBounds())) void full();
       else
-        void this.update().catch((err) => log(`reviews: update failed: ${(err as Error).message}`));
+        void this.feed
+          .watch(() => this.update())
+          .catch((err) => log(`reviews: update failed: ${(err as Error).message}`));
     }, everyS * 1000).unref();
   }
 }

@@ -82,6 +82,7 @@ export function LayerLegend({
   onRetry,
   className = "",
   alert = false,
+  note,
   children,
 }: {
   id?: string;
@@ -93,6 +94,8 @@ export function LayerLegend({
   className?: string;
   /** Before all other cards. */
   alert?: boolean;
+  /** What to know in every state: below the legend, and without one. */
+  note?: ReactNode;
   children?: ReactNode;
 }) {
   const [folded, setFolded] = useFolded();
@@ -144,7 +147,12 @@ export function LayerLegend({
             <Icon name="close" size={16} />
           </button>
         ) : null}
-        {body ? <div className="legend-body">{body}</div> : null}
+        {body || note ? (
+          <div className="legend-body">
+            {body}
+            {note}
+          </div>
+        ) : null}
       </section>
     </InLayerStack>
   );
