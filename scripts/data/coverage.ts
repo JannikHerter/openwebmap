@@ -90,6 +90,15 @@ const RADAR_GAPS: Record<string, Cell> = {
   va: undefined,
 };
 
+/**
+ * Served countries whose aerial photos `imagery-coverage.json` alone would get wrong: it only has
+ * outlines of areas with photos, and a source's area can take in a neighbour.
+ */
+const PHOTO_NOTES: Record<string, Cell> = {
+  it: "part", // not Emilia-Romagna and Calabria
+  va: "whole", // in Lazio's
+};
+
 function regionLists(): { served: string[]; timetables: string[] } {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: bash's
   const print = 'source "$1"; echo "${COUNTRY_CODES[@]}"; echo "$TRANSIT_COUNTRIES"';
@@ -169,6 +178,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
   );
   const photos = (c: string): Cell => {
+    if (c in PHOTO_NOTES) return PHOTO_NOTES[c];
     const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
