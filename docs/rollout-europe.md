@@ -371,11 +371,10 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
 - **Most of it is the rectangle, not Türkiye.** It reaches north to 71° N, so it also gets western Russia with Moscow, eastern Ukraine, Georgia, Armenia, Syria and
   parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
   with 0.5° around it only 0.8 and 1.1 m.
-- **Smaller, not built:** beyond Türkiye and a margin only the zooms up to 10. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
-  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. The apps enlarge the
-  coarser tile there once [#920](https://github.com/JannikHerter/openwebmap/pull/920) is live; released Android apps already do. What is missing is
-  the part of `owm-tiles` that leaves the tiles out. Until then Türkiye needs the room for the whole map.
-- **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 6.2 h; Plovdiv–Istanbul 419 km, 4.1 h; Burgas–Kırklareli 121 km, 2.0 h.
+- **Smaller with [#958](https://github.com/JannikHerter/openwebmap/pull/958):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
+  coarser tile there. It switches on together with `tr`. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. Without #958 Türkiye needs the room for the whole map.
+- **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
   Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
   line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
 - **Nothing leads through a neighbour we don't serve.** Of 1,032 drives between places near the borders with Syria, Iraq, Iran, Armenia and Georgia none leaves
@@ -384,7 +383,9 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
 - **Ferries from Türkiye to Cyprus are left out** (`CLOSED_FERRIES="cy-tr"` in `regions.sh`). All five in OSM go to ports in the north (Kyrenia, Famagusta), and
   Cyprus' government counts entering there as illegal. With them the router also sent Athens – Limassol that way, 23 h instead of the 32 h with the ferry
   from Piraeus. The checkpoints on the Green Line stay open to routes, as today. The rule is by country pair, for any pair of served countries. To
-  open the ferries: an empty list, then a new graph.
+  open the ferries: an empty list, then a new graph. The owner decided on 2026-12-25 that they stay out. In a graph without them (2026-12-25, same four
+  countries) Athens – Limassol takes the ferry from Piraeus again (32.6 h). From Türkiye's south coast to Cyprus there is only that way round:
+  Taşucu – Kyrenia is 2,416 km and 54 h.
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
   weather warnings (not in MeteoAlarm), and Turkish in the Android app.
