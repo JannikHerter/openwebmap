@@ -23,6 +23,10 @@ tantivy = { version = "0.27", default-features = false, features = ["mmap"], opt
 owm-search = { path = "../../crates/owm-search", features = ["write"] }
 owm-store = { path = "../../crates/owm-store", features = ["write"] }
 serde_json = "1"
+mini = { package = "miniz_oxide", version = "0.8" }
+libdeflater = "1"
+zopfli = { version = "0.8", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
 
 [profile.release]
 opt-level = 3

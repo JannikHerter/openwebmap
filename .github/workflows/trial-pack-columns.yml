@@ -18,7 +18,7 @@ jobs:
           rustup show active-toolchain
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
           mkdir -p data
-          (cd engine/tools/search-pack && cargo build --release --locked) 2>&1 | tail -40; test -x engine/tools/search-pack/target/release/search-pack -o -x target/release/search-pack
+          (cd engine/tools/search-pack && cargo build --release) 2>&1 | tail -40; test -x engine/tools/search-pack/target/release/search-pack -o -x target/release/search-pack
           for i in 0 1 2 3 4 5; do
             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
           done | zstd -dc --long=31 | tar -x -C data

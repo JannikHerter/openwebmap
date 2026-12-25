@@ -1193,96 +1193,103 @@ fn write_area(
     }
 }
 
-/// One set of blocks: how many, places, bytes as they are and packed, and of each column
-/// (or set of columns) bytes and how much smaller the packed block is without it.
-#[derive(Default)]
-struct Shares {
-    seen: usize,
-    blocks: usize,
-    places: usize,
-    raw: usize,
-    packed: usize,
-    of: BTreeMap<&'static str, (usize, i64)>,
-}
+static SEEN: AtomicUsize = AtomicUsize::new(0);
 
-static SHARES: std::sync::Mutex<BTreeMap<&'static str, Shares>> = std::sync::Mutex::new(BTreeMap::new());
-
-const SETS: [(&str, fn(&str) -> bool); 5] = [
-    ("SET all extras", |c| c.starts_with("x ") || c == "extras"),
-    ("SET overture", |c| c.starts_with("x overture")),
-    ("SET all but what filters ask (cuisine, diet, wheelchair, seats, payment, smoking, internet, takeaway, delivery, sockets)", |c| {
-        c.starts_with("x ")
-            && !["cuisine", "diet", "wheelchair", "outdoor", "indoor", "payment", "smoking", "internet", "takeaway", "delivery", "socket", "toilets"]
-                .iter()
-                .any(|k| c[2..].starts_with(k))
-    }),
-    ("SET contacts, texts, links, hours", |c| {
-        ["opening", "phone", "contact", "website", "email", "reservation", "description", "wiki", "image", "panoramax", "mapillary"]
-            .iter()
-            .any(|k| c.strip_prefix("x ").is_some_and(|c| c.starts_with(k)))
-    }),
-    ("SET all extras, houses, OSM id, extent", |c| {
-        c.starts_with("x ") || ["extras", "houses", "OSM id", "extent"].contains(&c)
-    }),
-];
 
 /// Every 20th block is packed again without each of its columns.
 fn columns(set: &'static str, block: &[u8], places: usize) {
     let marks = COLUMNS.take();
-    {
-        let mut all = SHARES.lock().unwrap();
-        let s = all.entry(set).or_default();
-        s.seen += 1;
-        if s.seen % 20 != 1 {
-            return;
-        }
+    if SEEN.fetch_add(1, Ordering::Relaxed) % 20 != 0 {
+        return;
     }
-    let packed = Packer.pack(block).len();
-    let without = |leave: &dyn Fn(&str) -> bool| {
-        let mut less = Vec::with_capacity(block.len());
-        let mut at = 0;
-        for (_, from, to) in marks.iter().filter(|m| leave(m.0)) {
+    let mut less = Vec::with_capacity(block.len());
+    let mut at = 0;
+    for (what, from, to) in &marks {
+        let stays = ["x name", "x brand", "x wikidata", "x iata", "x icao"].contains(what)
+            || ["cuisine", "diet", "wheelchair", "toilets", "outdoor", "indoor", "internet", "takeaway", "delivery", "smoking", "payment", "socket"]
+                .iter()
+                .any(|k| what.strip_prefix("x ").is_some_and(|c| c.starts_with(k)));
+        if what.starts_with("x ") && !stays {
             less.extend(&block[at..*from]);
             at = *to;
         }
-        less.extend(&block[at..]);
-        (block.len() - less.len(), packed as i64 - Packer.pack(&less).len() as i64)
-    };
-    let mut names: Vec<&'static str> = marks.iter().map(|m| m.0).collect();
-    names.sort_unstable();
-    names.dedup();
-    let mut found: Vec<_> = names.iter().map(|n| (*n, without(&|c| c == *n))).collect();
-    found.extend(SETS.iter().map(|(n, leave)| (*n, without(leave))));
-    let mut all = SHARES.lock().unwrap();
-    let s = all.entry(set).or_default();
-    s.blocks += 1;
-    s.places += places;
-    s.raw += block.len();
-    s.packed += packed;
-    for (name, (raw, less)) in found {
-        let of = s.of.entry(name).or_default();
-        of.0 += raw;
-        of.1 += less;
     }
+    less.extend(&block[at..]);
+    SAMPLES.lock().unwrap().push((set, block.to_vec(), less, places));
 }
 
-/// The table of `columns`, as Markdown.
-pub fn shares() {
-    for (set, s) in SHARES.lock().unwrap().iter() {
-        println!(
-            "\n{set}: {} of {} blocks looked at, {} places, {} bytes, {} packed ({:.1} a place)\n",
-            s.blocks, s.seen, s.places, s.raw, s.packed, s.packed as f64 / s.places as f64
-        );
-        println!("| column | share of the bytes | packed smaller without it by | packed bytes a place |\n|---|---:|---:|---:|");
-        let mut of: Vec<_> = s.of.iter().collect();
-        of.sort_by_key(|(name, x)| (name.starts_with("SET"), -x.1));
-        for (name, (raw, less)) in of {
-            println!(
-                "| {name} | {:.1} % | {:.1} % | {:.1} |",
-                *raw as f64 * 100.0 / s.raw as f64,
-                *less as f64 * 100.0 / s.packed as f64,
-                *less as f64 / s.places as f64
-            );
+type Sample = (&'static str, Vec<u8>, Vec<u8>, usize);
+static SAMPLES: std::sync::Mutex<Vec<Sample>> = std::sync::Mutex::new(Vec::new());
+
+fn with_dictionary(data: &[u8], dictionary: &[u8]) -> usize {
+    let mut c = flate2::Compress::new(flate2::Compression::new(9), false);
+    c.set_dictionary(dictionary).unwrap();
+    let mut out = Vec::with_capacity(data.len() + 1000);
+    assert_eq!(c.compress_vec(data, &mut out, flate2::FlushCompress::Finish).unwrap(), flate2::Status::StreamEnd);
+    let mut d = flate2::Decompress::new(false);
+    d.set_dictionary(dictionary).unwrap();
+    let mut back = Vec::with_capacity(data.len() + 1000);
+    d.decompress_vec(&out, &mut back, flate2::FlushDecompress::Finish).unwrap();
+    assert!(back == data);
+    out.len()
+}
+
+fn checked(data: &[u8], out: Vec<u8>) -> usize {
+    assert!(mini::inflate::decompress_to_vec(&out).unwrap() == data);
+    out.len()
+}
+
+/// How small other packers make the same blocks, as Markdown.
+pub fn packers() {
+    let samples = std::mem::take(&mut *SAMPLES.lock().unwrap());
+    for set in ["areas", "tree"] {
+        for (what, all) in [("all details", true), ("without the large details", false)] {
+            let blocks: Vec<(&[u8], usize)> = samples
+                .iter()
+                .filter(|s| s.0 == set)
+                .map(|s| (if all { &s.1[..] } else { &s.2[..] }, s.3))
+                .collect();
+            // what blocks all over the map have, none of them measured (every 100th gives a piece)
+            let piece = |i: usize, most: usize| {
+                let b = blocks[i].0;
+                let from = (b.len() / 2).min(b.len().saturating_sub(most));
+                &b[from..(from + most).min(b.len())]
+            };
+            let ten = blocks.len() / 10;
+            let dictionary: Vec<u8> = (0..10).flat_map(|i| piece(i * ten, 3200)).copied().collect();
+            let of: Vec<&[u8]> = (0..blocks.len()).filter(|i| i % ten != 0).map(|i| blocks[i].0).collect();
+            let names = ["miniz 9 (now)", "miniz 10", "libdeflate 9", "libdeflate 12", "zopfli", "zlib 9", "zlib 9, a dictionary of 32 kB"];
+            let next = AtomicUsize::new(0);
+            let sums: Vec<[usize; 7]> = std::thread::scope(|s| {
+                let work = || {
+                    let mut sum = [0; 7];
+                    let mut lib = [9, 12].map(|l| libdeflater::Compressor::new(libdeflater::CompressionLvl::new(l).unwrap()));
+                    while let Some(b) = of.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        sum[0] += Packer.pack(b).len();
+                        sum[1] += checked(b, mini::deflate::compress_to_vec(b, 10));
+                        for (i, c) in lib.iter_mut().enumerate() {
+                            let mut out = vec![0; c.deflate_compress_bound(b.len())];
+                            let n = c.deflate_compress(b, &mut out).unwrap();
+                            out.truncate(n);
+                            sum[2 + i] += checked(b, out);
+                        }
+                        let mut out = Vec::new();
+                        zopfli::compress(zopfli::Options::default(), zopfli::Format::Deflate, *b, &mut out).unwrap();
+                        sum[4] += checked(b, out);
+                        sum[5] += with_dictionary(b, &[]);
+                        sum[6] += with_dictionary(b, &dictionary);
+                    }
+                    sum
+                };
+                let all: Vec<_> = (0..4).map(|_| s.spawn(work)).collect();
+                all.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let sum = |i: usize| sums.iter().map(|s| s[i]).sum::<usize>();
+            let raw: usize = of.iter().map(|b| b.len()).sum();
+            println!("\n{set}, {what}: {} blocks, {raw} bytes\n\n| packer | bytes | of now |\n|---|---:|---:|", of.len());
+            for (i, name) in names.iter().enumerate() {
+                println!("| {name} | {} | {:.1} % |", sum(i), sum(i) as f64 * 100.0 / sum(0) as f64);
+            }
         }
     }
 }
