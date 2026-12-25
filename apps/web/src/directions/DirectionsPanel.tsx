@@ -68,6 +68,7 @@ import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, rangeCovers } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
@@ -98,6 +99,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
+import { chosenVehicle, useVehicles } from "./vehicles.ts";
 import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 
@@ -194,7 +196,6 @@ function CarEngineField({ options }: { options: RouteOptions }) {
           />
         </label>
       ) : null}
-      {options.evRangeKm > 0 ? <ChargeFields options={options} /> : null}
     </>
   );
 }
@@ -291,24 +292,17 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
   const avoid = avoidKeys(mode, options);
+  const own = chosenVehicle(useVehicles()[0], options);
   return (
     <div className="route-options">
-      {mode === "auto" ? (
-        <label className="select-row">
-          {t("vehicle")}
-          <select
-            value={options.vehicle}
-            onChange={(e) => set({ vehicle: e.target.value as Vehicle })}
-          >
-            {VEHICLES.map((v) => (
-              <option key={v.id} value={v.id}>
-                {t(v.label)}
-              </option>
-            ))}
-          </select>
-        </label>
+      {mode === "auto" ? <VehicleField options={options} own={own} kinds={VEHICLES} /> : null}
+      {/* an own vehicle knows its engine, range and size */}
+      {mode === "auto" && options.vehicle === "car" && !own ? (
+        <CarEngineField options={options} />
       ) : null}
-      {mode === "auto" && options.vehicle === "car" ? <CarEngineField options={options} /> : null}
+      {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
+        <ChargeFields options={options} />
+      ) : null}
       {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
@@ -319,7 +313,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t("ecoRoute")}
         </label>
       ) : null}
-      {mode === "auto" && options.vehicle === "truck" ? (
+      {mode === "auto" && options.vehicle === "truck" && !own ? (
         <div className="truck-dimensions">
           <TruckField
             label={t("truckHeight")}

@@ -137,6 +137,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dép. %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
+    <string name="arrivals">Arrivées</string>
+    <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
+    <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
+    <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
+    <string name="chooseTime">Choisir l’heure</string>
+    <string name="allLines">Toutes les lignes</string>
+    <string name="showMore">Afficher plus</string>
+    <string name="fromPlace">depuis %1$s</string>
+    <string name="arrivalStop">Arrêt d’arrivée</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
@@ -564,6 +574,16 @@
     <string name="alongSome">%1$d sur %2$d, répartis sur tout l\'itinéraire.</string>
     <string name="alongPartial">La recherche n\'a pas pu couvrir tout l\'itinéraire.</string>
     <string name="addAsStop">Ajouter comme étape</string>
+    <string name="ownVehicle">Votre véhicule</string>
+    <string name="addVehicle">Ajouter votre véhicule</string>
+    <string name="changeVehicle">Modifier %1$s</string>
+    <string name="deleteVehicle">Supprimer le véhicule</string>
+    <string name="vehicleName">Nom</string>
+    <string name="vehicleOnDevice">Reste sur ce téléphone. Vos liens ne contiennent que l’autonomie ou les dimensions.</string>
+    <string name="evBattery">Batterie utilisable (kWh)</string>
+    <string name="evMaxKw">Puissance de recharge maximale (kW)</string>
+    <string name="evPlugs">Prises</string>
+    <string name="chargerFits">Compatible avec %1$s</string>
     <string name="vehicleCar">Voiture</string>
     <string name="vehicleMotorcycle">Moto</string>
     <string name="vehicleScooter">Cyclomoteur / scooter (45 km/h)</string>
@@ -817,8 +837,50 @@
     <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
     <string name="transferSend">Envoyer vers un autre appareil</string>
     <string name="transferTooLong">Trop de lieux pour un lien. Utilisez plutôt l\'exportation dans un fichier.</string>
-    <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s lieux importés.</string>
+    <string name="importPlaces">Importer des lieux</string>
+    <string name="importHint">Depuis Google Maps : sur takeout.google.com, choisissez « Enregistré » et « Maps (vos adresses) », puis ouvrez le fichier ZIP ici. Les fichiers d’autres applications fonctionnent aussi : KML, KMZ, GPX, GeoJSON ou CSV avec coordonnées.</string>
+    <string name="importReading">Lecture du fichier…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d lieu prêt</item>
+        <item quantity="many">%d lieux prêts</item>
+        <item quantity="other">%d lieux prêts</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d lieu connu seulement à peu près</item>
+        <item quantity="many">%d lieux connus seulement à peu près</item>
+        <item quantity="other">%d lieux connus seulement à peu près</item>
+    </plurals>
+    <string name="importRoughHint">Le fichier n’indique que la zone. Ces lieux peuvent être décalés de quelques kilomètres et ne sont importés que si vous les cochez.</string>
+    <string name="importRoughAddress">Position approximative</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d lieu sans position</item>
+        <item quantity="many">%d lieux sans position</item>
+        <item quantity="other">%d lieux sans position</item>
+    </plurals>
+    <string name="importMissingHint">Ils ne sont pas importés. Vous pouvez les rechercher et les enregistrer vous-même.</string>
+    <string name="importAll">Tout sélectionner</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Le fichier ne donne pas la position exacte de %d lieu. La recherche d’OpenWebMap peut le trouver. Pour cela, son nom, son adresse et sa zone approximative sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+        <item quantity="many">Le fichier ne donne pas la position exacte de %d lieux. La recherche d’OpenWebMap peut les trouver. Pour cela, leurs noms, adresses et zones approximatives sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+        <item quantity="other">Le fichier ne donne pas la position exacte de %d lieux. La recherche d’OpenWebMap peut les trouver. Pour cela, leurs noms, adresses et zones approximatives sont envoyés à notre serveur, mais pas vos notes ni vos listes. Google n’est pas interrogé.</item>
+    </plurals>
+    <string name="importLookup">Rechercher les positions</string>
+    <string name="importLookingUp">%1$s sur %2$s recherchés…</string>
+    <string name="importLookupStop">Arrêter</string>
+    <string name="importLookupFailed">La recherche est injoignable pour le moment.</string>
+    <plurals name="importSave">
+        <item quantity="one">Importer %d lieu</item>
+        <item quantity="many">Importer %d lieux</item>
+        <item quantity="other">Importer %d lieux</item>
+    </plurals>
+    <string name="importShapes">Les lignes, traces et surfaces du fichier ne peuvent pas être enregistrées comme lieux.</string>
+    <string name="importTooBig">Un fichier est trop volumineux. Dans Google Takeout, choisissez seulement « Enregistré » et « Maps (vos adresses) ».</string>
+    <string name="importDamaged">Une partie d’un fichier n’a pas pu être lue : il peut manquer des lieux. Si c’est un fichier ZIP, décompressez-le et choisissez les fichiers qu’il contient.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d lieu importé.</item>
+        <item quantity="many">%d lieux importés.</item>
+        <item quantity="other">%d lieux importés.</item>
+    </plurals>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
     <string name="importFull">Vos lieux enregistrés sont pleins (%1$s au maximum) : %2$s importés, %3$s n\'ont plus de place.</string>
     <string name="transferTitle">Lieux d\'un autre appareil</string>
@@ -882,6 +944,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Téléphérique</string>
+    <string name="ptPlane">Avion</string>
     <string name="layerHiking">Itinéraires de randonnée</string>
     <string name="layerCycling">Itinéraires cyclables</string>
     <string name="layerIndoor">Plans intérieurs</string>

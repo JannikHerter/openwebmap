@@ -108,6 +108,17 @@ function placesService(rows: MangroveReview[] = []) {
 }
 
 const region = async () => within(await screen.findByRole("region", { name: "Reviews" }));
+/**
+ * The list's reviews, once they are what `check` expects: a change's message is there one render
+ * before the old list goes to be loaded again.
+ */
+const listed = (check: (items: HTMLElement[]) => void) =>
+  waitFor(() => {
+    const list = within(screen.getByRole("region", { name: "Reviews" }));
+    const items = list.getAllByRole("listitem");
+    check(items);
+    return items;
+  });
 const pick = async (label: string, content: string) => {
   const input = screen.getByLabelText<HTMLInputElement>(label);
   const file = new File([content], "key.json");
@@ -138,12 +149,13 @@ test("a review written here can be edited and deleted, also with the key's backu
   await screen.findByText(/review is published/);
 
   // someone else's has its photo, but nothing to change; mine is first, though it is older
-  let items = (await region()).getAllByRole("listitem");
-  expect(items.map((li) => li.textContent?.match(/Wort the climb|Not mine/)?.[0])).toEqual([
-    "Wort the climb",
-    "Not mine",
-  ]);
-  const [mine, other] = items.map((li) => within(li as HTMLElement));
+  const items = await listed((all) =>
+    expect(all.map((li) => li.textContent?.match(/Wort the climb|Not mine/)?.[0])).toEqual([
+      "Wort the climb",
+      "Not mine",
+    ]),
+  );
+  const [mine, other] = items.map((li) => within(li));
   expect(other?.getByRole("img", { name: "The nave" }).getAttribute("src")).toBe(`/photo?${src}`);
   expect(other?.queryByRole("button")).toBeNull();
 
@@ -165,8 +177,7 @@ test("a review written here can be edited and deleted, also with the key's backu
     rating: 75,
     opinion: "Worth\nthe climb.",
   });
-  items = (await region()).getAllByRole("listitem");
-  expect(items[0]?.textContent).toContain("Worth the climb.");
+  await listed(([first]) => expect(first?.textContent).toContain("Worth the climb."));
 
   // the key in a file, after a warning
   await openApp("/", { keepStorage: true });
@@ -211,9 +222,9 @@ test("a review written here can be edited and deleted, also with the key's backu
   );
   await screen.findByText("Your review is deleted.");
   expect(submitted.at(-1)).toMatchObject({ sub: `urn:maresi:${id}`, action: "delete" });
-  expect((await region()).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    expect.stringContaining("Not mine."),
-  ]);
+  await listed((all) =>
+    expect(all.map((li) => li.textContent)).toEqual([expect.stringContaining("Not mine.")]),
+  );
 });
 
 test("a review that can't be changed right now says so and stays", async () => {

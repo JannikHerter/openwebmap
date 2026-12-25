@@ -61,7 +61,7 @@ import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
-import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
@@ -180,7 +180,9 @@ import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withSaved
@@ -210,7 +212,7 @@ import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
-import org.openwebmap.app.core.text.parseTrack
+import org.openwebmap.app.core.importer.parseTrack
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
@@ -261,9 +263,17 @@ import org.openwebmap.app.core.api.osmRef
 import org.openwebmap.app.core.api.reviewName
 import org.openwebmap.app.core.api.reviewable
 import org.openwebmap.app.core.api.signReview
+import org.openwebmap.app.core.importer.ImportChoice
+import org.openwebmap.app.core.importer.ImportItem
+import org.openwebmap.app.core.importer.ImportReview
+import org.openwebmap.app.core.importer.Imported
+import org.openwebmap.app.core.importer.PickedFile
+import org.openwebmap.app.core.importer.indexed
+import org.openwebmap.app.core.importer.isBareImport
+import org.openwebmap.app.core.importer.locate
+import org.openwebmap.app.core.importer.readFiles
 import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
-import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
 import org.openwebmap.app.core.text.SavedCopy
 import org.openwebmap.app.core.text.SharedList
@@ -861,9 +871,6 @@ data class PlaceExtras(
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
     val reviews: ReviewsResponse? = null,
-    val departures: DepartureBoard? = null,
-    /** The board could not be asked for again: its times are of a while ago. */
-    val departuresStale: Boolean = false,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
 ) {
@@ -1827,21 +1834,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         loadPlaceExtras(place)
         placeJob?.cancel()
+        // imported from another app's file, which has no more than a name and a position: the place
+        // of the index that it is, with its opening hours, takes the bookmark over
+        if (isBareImport(place) && c.places.places.value.saved.any { it.place.id == place.id }) {
+            resolveCard(place, updateSaved = true) { c.geocoder.indexed(place) ?: if (place.address == null) addressed(place) else null }
+            return
+        }
         // a POI tapped on the map or a pin: fill in what the search index knows about it
         if (lookupAddress && place.address == null && place.osmId == null && !place.id.startsWith("poi:")) {
             placeJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForServer(c.settings.serverUrl) { c.geocoder.reverse(place.lngLat) }
+                    c.computeForServer(c.settings.serverUrl) { addressed(place) }
                 } catch (_: ApiException) {
                     null
                 } ?: return@launch
-                _ui.update {
-                    if (it.place?.id != place.id) it
-                    // (a house's name is its street and number, which the address begins with)
-                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" && n != place.name && found.address?.contains(n) != true }, found.address).joinToString(", ")))
-                }
+                _ui.update { if (it.place?.id != place.id) it else it.copy(place = found) }
             }
         }
+    }
+
+    /** The place with the address of where it is. */
+    private suspend fun addressed(place: Place): Place? {
+        val found = c.geocoder.reverse(place.lngLat) ?: return null
+        // (a house's name is its street and number, which the address begins with)
+        val name = found.name.takeIf { it != "?" && it != place.name && found.address?.contains(it) != true }
+        return place.copy(address = listOfNotNull(name, found.address).joinToString(", "))
     }
 
     private var extrasJob: Job? = null
@@ -2208,21 +2225,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /**
-     * The departures of a stop's card. The card asks while it is on the screen, again every
-     * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
-     * have left.
-     */
-    suspend fun refreshDepartures(place: Place, server: String) {
-        val board = try {
-            c.computeForServer(server) { c.transit.departures(place.lngLat) }
-        } catch (_: TransitException) {
-            // the board that is there (or none) rather than an error on a place card; what is
-            // still shown of it is said to be of a while ago
-            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departuresStale = it.placeExtras.departures != null)) else it }
-            return
-        }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
+    /** The rows of a stop's board; null: no answer. */
+    suspend fun board(at: LngLat, server: String, query: BoardQuery): List<Departure>? = try {
+        c.computeForServer(server) { c.transit.board(at, query) }
+    } catch (_: TransitException) {
+        null
     }
 
     suspend fun tripStops(departure: Departure, server: String): TripStops? = try {
@@ -2563,6 +2570,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleChargerFilter(filter: ChargerFilter) = _ui.update {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
+
+    fun setChargerFilters(filters: Set<ChargerFilter>) = _ui.update { it.copy(chargerFilters = filters) }
 
     /** Ask again: the radius may change when the user changes or clears the time. */
     fun setNearbyHours(hours: NearbyHours?) {
@@ -2954,15 +2963,101 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _importOffer.value = emptyList()
     }
 
-    /**
-     * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit; how many
-     * were added or put on a list, and how many didn't fit.
-     */
-    suspend fun importPlaces(text: String): MergedPlaces {
-        val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
-        val merged = mergePlaces(c.places.places.value.saved, imported)
-        if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
-        return merged
+    /** The import of files, from the picked files to what became of them (web: importer/ImportDialog.tsx). */
+    sealed interface FileImport {
+        data object Reading : FileImport
+        data class Review(val review: ImportReview) : FileImport
+
+        /** Nothing to import: `read` says why. */
+        data class Empty(val read: Imported) : FileImport
+
+        data object Saving : FileImport
+
+        /** `n`: added, or put on a list. */
+        data class Saved(val n: Int, val skipped: Int) : FileImport
+    }
+
+    private val _fileImport = MutableStateFlow<FileImport?>(null)
+    val fileImport: StateFlow<FileImport?> = _fileImport.asStateFlow()
+    private var importJob: Job? = null
+
+    /** Reads the files the user picked; nothing is saved before `saveImport`. */
+    fun importFiles(files: () -> List<PickedFile>) {
+        importJob?.cancel()
+        _fileImport.value = FileImport.Reading
+        importJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
+            _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+        }
+    }
+
+    fun changeImport(change: (ImportReview) -> ImportReview) =
+        _fileImport.update { if (it is FileImport.Review) FileImport.Review(change(it.review)) else it }
+
+    /** Asks our search for the places the file has no exact position for: the user agreed to that. */
+    fun lookUpImport() {
+        val review = (_fileImport.value as? FileImport.Review)?.review ?: return
+        importJob?.cancel()
+        changeImport { it.copy(lookup = ImportReview.Lookup.Running(0, review.open)) }
+        importJob = viewModelScope.launch {
+            var done = 0
+            val news = HashMap<Int, ImportItem>()
+            // (not the review of other files, opened since)
+            fun change(to: (ImportReview) -> ImportReview) = changeImport { if (it.read === review.read) to(it) else it }
+            fun show(lookup: ImportReview.Lookup) {
+                val found = news.toMap()
+                news.clear()
+                change { r -> r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
+            }
+            val end = try {
+                c.geocoder.locate(review.items) { i, item ->
+                    news[i] = item
+                    val lookup = ImportReview.Lookup.Running(++done, review.open)
+                    // (the rows, and what would be saved, are worked out anew only for every 20th answer)
+                    if (news.size >= 20) show(lookup) else change { it.copy(lookup = lookup) }
+                }
+                ImportReview.Lookup.Done
+            } catch (_: CancellationException) {
+                ImportReview.Lookup.Offered
+            } catch (_: Exception) {
+                ImportReview.Lookup.Failed
+            }
+            show(end)
+        }
+    }
+
+    /** What was found until now stays. */
+    fun stopImportLookup() {
+        importJob?.cancel()
+    }
+
+    /** Saves the places chosen in the review, as many as fit. */
+    fun saveImport(chosen: List<SavedPlace>) {
+        if (_fileImport.value !is FileImport.Review) return
+        importJob?.cancel()
+        _fileImport.value = FileImport.Saving
+        viewModelScope.launch {
+            val merged = withContext(c.compute) {
+                var last: MergedPlaces? = null
+                c.places.update { now ->
+                    val next = mergePlaces(now.saved, chosen).also { last = it }
+                    if (next.saved === now.saved) now else now.copy(saved = next.saved)
+                }
+                checkNotNull(last)
+            }
+            _fileImport.update { if (it == FileImport.Saving) FileImport.Saved(merged.added + merged.updated, merged.skipped) else it }
+        }
+    }
+
+    /** What saving the review would save. Not on the main thread: that can be thousands of places. */
+    suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>, roughAddress: String): ImportChoice = withContext(c.compute) {
+        val chosen = review.chosen(saved, roughAddress)
+        ImportChoice(review, saved, chosen, mergePlaces(saved, chosen).skipped)
+    }
+
+    fun closeImport() {
+        importJob?.cancel()
+        _fileImport.value = null
     }
 
     private fun offerTransfer(value: String) {
@@ -3009,7 +3104,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
 
     fun openSaved() = push(Panel.SAVED)
-    fun openSettings() = push(Panel.SETTINGS)
+    fun openSettings() {
+        // what became of the last import is no news any more
+        _fileImport.update { if (it is FileImport.Empty || it is FileImport.Saved) null else it }
+        push(Panel.SETTINGS)
+    }
 
     /** Where the traffic data comes from and how fresh it is (web: traffic/TrafficPanel.tsx). */
     fun openTrafficSources() = push(Panel.TRAFFIC)
@@ -3242,6 +3341,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(carFuel = fuel) }
         val options = _ui.value.linkOptions ?: prefs.value.routeOptions
         if (options.electric) setOptions(options.copy(evRangeKm = 0))
+    }
+
+    /** One of the user's own vehicles drives the trip that `options` belong to. */
+    fun chooseVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        val fuel = vehicle.fuel?.takeIf { vehicle.kind == Vehicle.CAR }
+        if (fuel != null) c.settings.update { it.copy(carFuel = fuel) }
+        setOptions(vehicle.applyTo(options))
+    }
+
+    /** Keeps a new or changed vehicle on this phone and chooses it. */
+    fun saveVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p ->
+            val known = p.vehicles.any { it.id == vehicle.id }
+            p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
+        }
+        changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
+        chooseVehicle(vehicle, options)
+    }
+
+    fun deleteVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
+        changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
+        setOptions(options.anyVehicle(vehicle.kind))
+    }
+
+    /**
+     * A trip with options of its own (a Tour) leaves the phone's alone. But when those have the
+     * vehicle just changed or deleted, it is so after the trip too (web: state.tsx `edited`).
+     */
+    private fun changeAfterThisTrip(vehicle: OwnVehicle, change: (RouteOptions) -> RouteOptions) {
+        if (!_ui.value.tripOnly) return
+        c.settings.update { if (it.routeOptions.ownVehicle == vehicle.id) it.copy(routeOptions = change(it.routeOptions)) else it }
     }
 
     fun setWheelchair(on: Boolean) {

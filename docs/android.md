@@ -358,10 +358,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
-  dependency. And what our servers know: departures at stops
-  (asked again every minute while the card is on the screen, only those still to come, and
-  marked when they could not be updated; which places are stops follows the web app's
-  `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
+  dependency. And what our servers know: departures and arrivals at stops
+  (`ui/DepartureBoard.kt`, by time, kind and line as on the web,
+  [Stop boards](data-sources/transit.md#stop-boards); asked again every minute while the card is on the screen,
+  only those still to come, and marked when they could not be updated; which places are stops follows
+  the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
   `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
@@ -583,14 +584,18 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   server only) and say so.
 - **Exchanging saved places** (`core/text/Exchange.kt`, `Transfer.kt`; the web app's
   `lib/exchange.ts` and `lib/transfer.ts`): Settings → "Your data" saves them as GeoJSON or GPX
-  through the system's file picker, imports GeoJSON, GPX and KML files (only names, coordinates
-  and the few fields the web app writes), and "Send to another device" shares a link with the
+  through the system's file picker, and "Send to another device" shares a link with the
   places in its `#import=` part (compressed, never sent to a server). A link of that kind, from
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
   The web app's QR code for it is left out: the phone shares the link instead. A saved place's
   lists, label and private note go along in the files and links. A full list takes no new place, and a full disk
   is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
   `places-unreadable.json`.
+- **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
+  fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
+  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved. A ZIP
+  is read as a stream, from the start to the end, since a file from the picker may have no
+  other access: one with many photos takes a while and can be cancelled.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
@@ -652,6 +657,7 @@ What to know before changing it:
 
 ### Car energy estimates
 
+[Own vehicles](data-sources/charging.md#own-vehicles) (`core/model/OwnVehicle.kt`) fill these options in.
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
 locally. Changing between fuels, or an electric car's range and charge, updates the estimates without requesting a new route,
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`

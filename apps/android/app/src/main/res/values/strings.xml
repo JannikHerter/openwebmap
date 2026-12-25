@@ -151,6 +151,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dep. %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
+    <string name="arrivals">Arrivals</string>
+    <string name="noArrivals">No arrivals in the next hours.</string>
+    <string name="noDepartures">No departures in the next hours.</string>
+    <string name="departuresError">Departures are not available right now.</string>
+    <string name="arrivalsError">Arrivals are not available right now.</string>
+    <string name="chooseTime">Choose a time</string>
+    <string name="allLines">All lines</string>
+    <string name="showMore">Show more</string>
+    <string name="fromPlace">from %1$s</string>
+    <string name="arrivalStop">Arrival stop</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
@@ -578,6 +588,16 @@
     <string name="alongSome">%1$d of %2$d, spread over the whole route.</string>
     <string name="alongPartial">Not all of the route could be searched.</string>
     <string name="addAsStop">Add as stop</string>
+    <string name="ownVehicle">Your vehicle</string>
+    <string name="addVehicle">Add your vehicle</string>
+    <string name="changeVehicle">Change %1$s</string>
+    <string name="deleteVehicle">Delete vehicle</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Stays on this phone. Your links carry only the range or the size.</string>
+    <string name="evBattery">Usable battery (kWh)</string>
+    <string name="evMaxKw">Fastest charging (kW)</string>
+    <string name="evPlugs">Plugs</string>
+    <string name="chargerFits">Fits %1$s</string>
     <string name="vehicleCar">Car</string>
     <string name="vehicleMotorcycle">Motorcycle</string>
     <string name="vehicleScooter">Moped / scooter (45 km/h)</string>
@@ -832,8 +852,44 @@
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
     <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
-    <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s places imported.</string>
+    <string name="importPlaces">Import places</string>
+    <string name="importHint">From Google Maps, choose “Saved” and “Maps (your places)” at takeout.google.com, then pick the ZIP file here. Files from other apps work too: KML, KMZ, GPX, GeoJSON, or CSV with coordinates.</string>
+    <string name="importReading">Reading the file…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d place ready</item>
+        <item quantity="other">%d places ready</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d place only roughly known</item>
+        <item quantity="other">%d places only roughly known</item>
+    </plurals>
+    <string name="importRoughHint">The file only says which area they are in. They can be a few kilometres off, so they are imported only if you tick them.</string>
+    <string name="importRoughAddress">Approximate position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d place without a position</item>
+        <item quantity="other">%d places without a position</item>
+    </plurals>
+    <string name="importMissingHint">They are not imported. You can search for them and save them yourself.</string>
+    <string name="importAll">Select all</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">The file has no exact position for %d place. OpenWebMap’s own search can look for it. For that, its name, address and rough area are sent to our server, but not your notes or lists. Google is not asked.</item>
+        <item quantity="other">The file has no exact position for %d places. OpenWebMap’s own search can look for them. For that, their names, addresses and rough areas are sent to our server, but not your notes or lists. Google is not asked.</item>
+    </plurals>
+    <string name="importLookup">Look up positions</string>
+    <string name="importLookingUp">Looking up %1$s of %2$s…</string>
+    <string name="importLookupStop">Stop</string>
+    <string name="importLookupFailed">The search can’t be reached at the moment.</string>
+    <plurals name="importSave">
+        <item quantity="one">Import %d place</item>
+        <item quantity="other">Import %d places</item>
+    </plurals>
+    <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
+    <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
+    <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d place imported.</item>
+        <item quantity="other">%d places imported.</item>
+    </plurals>
     <string name="importNone">No new places found in this file.</string>
     <string name="importFull">Your saved places are full (%1$s at most): %2$s imported, %3$s didn\'t fit.</string>
     <string name="transferTitle">Places from another device</string>
@@ -897,6 +953,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Cable car</string>
+    <string name="ptPlane">Plane</string>
     <string name="layerHiking">Hiking routes</string>
     <string name="layerCycling">Cycle routes</string>
     <string name="layerIndoor">Indoor maps</string>

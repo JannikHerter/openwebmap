@@ -137,6 +137,16 @@
     <string name="tripArrival">An %1$s</string>
     <string name="tripDeparture">Ab %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
+    <string name="arrivals">Ankünfte</string>
+    <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
+    <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
+    <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
+    <string name="chooseTime">Zeit wählen</string>
+    <string name="allLines">Alle Linien</string>
+    <string name="showMore">Mehr anzeigen</string>
+    <string name="fromPlace">von %1$s</string>
+    <string name="arrivalStop">Ankunftshalt</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -564,6 +574,16 @@
     <string name="alongSome">%1$d von %2$d, über die ganze Route verteilt.</string>
     <string name="alongPartial">Die Route konnte nicht vollständig durchsucht werden.</string>
     <string name="addAsStop">Als Stopp hinzufügen</string>
+    <string name="ownVehicle">Eigenes Fahrzeug</string>
+    <string name="addVehicle">Eigenes Fahrzeug anlegen</string>
+    <string name="changeVehicle">%1$s ändern</string>
+    <string name="deleteVehicle">Fahrzeug löschen</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Bleibt auf diesem Telefon. Ihre Links enthalten nur die Reichweite oder die Maße.</string>
+    <string name="evBattery">Nutzbarer Akku (kWh)</string>
+    <string name="evMaxKw">Höchste Ladeleistung (kW)</string>
+    <string name="evPlugs">Stecker</string>
+    <string name="chargerFits">Passt zu %1$s</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motorrad</string>
     <string name="vehicleScooter">Moped / Roller (45 km/h)</string>
@@ -817,8 +837,44 @@
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
     <string name="transferSend">An anderes Gerät senden</string>
     <string name="transferTooLong">Zu viele Orte für einen Link. Nutzen Sie stattdessen den Datei-Export.</string>
-    <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s Orte importiert.</string>
+    <string name="importPlaces">Orte importieren</string>
+    <string name="importHint">Aus Google Maps: Wählen Sie auf takeout.google.com „Gespeichert“ und „Maps (Meine Orte)“ und öffnen Sie die ZIP-Datei hier. Auch Dateien anderer Apps gehen: KML, KMZ, GPX, GeoJSON oder CSV mit Koordinaten.</string>
+    <string name="importReading">Datei wird gelesen …</string>
+    <plurals name="importReady">
+        <item quantity="one">%d Ort bereit</item>
+        <item quantity="other">%d Orte bereit</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d Ort nur ungefähr bekannt</item>
+        <item quantity="other">%d Orte nur ungefähr bekannt</item>
+    </plurals>
+    <string name="importRoughHint">Die Datei nennt nur die Gegend. Diese Orte können einige Kilometer daneben liegen und werden nur importiert, wenn Sie sie ankreuzen.</string>
+    <string name="importRoughAddress">Ungefähre Position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d Ort ohne Position</item>
+        <item quantity="other">%d Orte ohne Position</item>
+    </plurals>
+    <string name="importMissingHint">Sie werden nicht importiert. Sie können selbst nach ihnen suchen und sie speichern.</string>
+    <string name="importAll">Alle auswählen</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Für %d Ort enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann ihn suchen. Dafür gehen Name, Adresse und ungefähre Gegend an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+        <item quantity="other">Für %d Orte enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann sie suchen. Dafür gehen Namen, Adressen und ungefähre Gegenden an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+    </plurals>
+    <string name="importLookup">Positionen suchen</string>
+    <string name="importLookingUp">%1$s von %2$s gesucht …</string>
+    <string name="importLookupStop">Anhalten</string>
+    <string name="importLookupFailed">Die Suche ist gerade nicht erreichbar.</string>
+    <plurals name="importSave">
+        <item quantity="one">%d Ort importieren</item>
+        <item quantity="other">%d Orte importieren</item>
+    </plurals>
+    <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
+    <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
+    <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d Ort importiert.</item>
+        <item quantity="other">%d Orte importiert.</item>
+    </plurals>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
     <string name="importFull">Ihre gespeicherten Orte sind voll (höchstens %1$s): %2$s importiert, %3$s passten nicht mehr.</string>
     <string name="transferTitle">Orte von einem anderen Gerät</string>
@@ -882,6 +938,8 @@
     <string name="ptMonorail">Einschienenbahn</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Fähre</string>
+    <string name="ptCable">Seilbahn</string>
+    <string name="ptPlane">Flugzeug</string>
     <string name="layerHiking">Wanderwege</string>
     <string name="layerCycling">Radrouten</string>
     <string name="layerIndoor">Innenräume</string>
