@@ -317,8 +317,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
 | Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
-| Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. No route goes into Abkhazia and South Ossetia ([closed areas](hosting.md#closed-areas-and-borders)) | extract 0.1 GB, terrain +1 more than Türkiye |
-| Armenia | After Georgia. Its extracts are in the servers' Asia folders. The roads to Azerbaijan and Türkiye are closed ([list](hosting.md#closed-areas-and-borders)); whether its main road south may go through an enclave is open | extract 0.05 GB, about +0.45 GB in use e |
+| Georgia | Prepared, [below](#georgia-and-armenia-prepared): after Türkiye | about +1.3 GB in use e |
+| Armenia | Prepared as far as it goes, [below](#georgia-and-armenia-prepared): after Georgia, and after a decision on its main road south | about +0.45 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -389,6 +389,40 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
   weather warnings (not in MeteoAlarm), and Turkish in the Android app.
+
+### Georgia and Armenia, prepared
+
+Switched off like Türkiye, and meant to follow it: Georgia first, then Armenia. **To switch one on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+`ge` or `am`, and look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again first.
+
+**What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
+
+| MB | Georgia | Armenia, after Georgia |
+|---|---|---|
+| Basemap, before slimming (`pmtiles extract --dry-run`) | 310 m | 53 m |
+| Terrain, before slimming (the same) | 480 m | 106 m |
+| Routing graph, lower bounds, `traffic.tar` | 340 e | 180 e |
+| Search index | 60 e | 30 e |
+| Layers, offline region, kept downloads | 140 e | 70 e |
+| **In use** | **~1,300 e** | **~450 e** |
+
+- **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
+  Armenia. Armenia's main road south (M2) runs through one of them, so whether that road opens has to be decided before Armenia is served.
+- **Time zones:** both keep UTC+4 all year. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
+
+What there is per country (read on 2026-12-25):
+
+| | Georgia | Armenia |
+|---|---|---|
+| Roads | right-hand traffic, no tolls for cars ([Roads Department, June 2026](https://georgiatoday.ge/roads-department-rules-out-plans-to-introduce-toll-roads-on-national-highways/)) | right-hand traffic, no road in OSM has a toll |
+| Speed limits | in OSM on 96 % of the motorway ways, 78 % of trunk, 60 % of primary; else Valhalla's defaults, which have the country | trunk 87 %, primary 83 %; else the same |
+| House numbers in OSM's dump | 163,000 | 126,000 |
+| Public holidays in opening hours | known | unknown, read as a normal day |
+| Terrain | Copernicus, 30 m: no finer source in Mapterhorn | the same |
+| Weather warnings | none: not in MeteoAlarm, no feed in the WMO's list of sources | the same |
+| Aerial photos | none: the [national geoportal](https://nsdi.gov.ge) refuses automated reading, so its terms are unread. OSM's community uses the photos on its own reading of the law, not on a licence | none: the [national geoportal](https://geoportal.am) says "all rights reserved" |
+| Live traffic, closures | no feed found, only news | no feed found, only news |
+| Timetables | files by volunteers for the [trains](https://georailway.com) and for [Tbilisi's buses and metro](https://jbb.ghsq.de/gtfs/), made from the operators' sites. No licence for the data | the same for the railway: Transitous lists its file as ODbL, but neither its maker nor the railway says so. Yerevan's buses and metro: nothing found |
 
 ### Timetables
 
