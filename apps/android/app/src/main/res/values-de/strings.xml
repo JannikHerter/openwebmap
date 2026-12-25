@@ -137,6 +137,16 @@
     <string name="tripArrival">An %1$s</string>
     <string name="tripDeparture">Ab %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
+    <string name="arrivals">Ankünfte</string>
+    <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
+    <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
+    <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
+    <string name="chooseTime">Zeit wählen</string>
+    <string name="allLines">Alle Linien</string>
+    <string name="showMore">Mehr anzeigen</string>
+    <string name="fromPlace">von %1$s</string>
+    <string name="arrivalStop">Ankunftshalt</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -909,6 +919,8 @@
     <string name="ptMonorail">Einschienenbahn</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Fähre</string>
+    <string name="ptCable">Seilbahn</string>
+    <string name="ptPlane">Flugzeug</string>
     <string name="layerHiking">Wanderwege</string>
     <string name="layerCycling">Radrouten</string>
     <string name="layerIndoor">Innenräume</string>

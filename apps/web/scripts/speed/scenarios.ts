@@ -1,5 +1,6 @@
 /** What a visitor does, one after the other in the same page. */
-import type { Session } from "./simulate.ts";
+import { APP_SEARCH_BOX } from "./page.ts";
+import { type Session, WATCHED } from "./simulate.ts";
 
 /** The map has drawn every tile of the view and stands still. */
 export const SHARP = "map && !map.isMoving() && map.loaded() && map.areTilesLoaded()";
@@ -45,9 +46,10 @@ export const SCENARIOS: Record<string, (s: Session, city: City) => Promise<void>
       await s.reload();
       await s.until("map drawn", SHARP);
     });
-    // noted by itself (WATCHED in simulate.ts): without it, nobody would miss it
+    // noted by themselves: without them, nobody would miss them
     for (const name of ["load", "reload"])
-      if (!s.samples[name]?.times["search box"]) throw new Error(`${name}: no search box seen`);
+      for (const seen of Object.keys(WATCHED))
+        if (!s.samples[name]?.times[seen]) throw new Error(`${name}: never seen: ${seen}`);
   },
   async jump(s, city) {
     await s.scenario("jump", async () => {
@@ -77,7 +79,7 @@ export const SCENARIOS: Record<string, (s: Session, city: City) => Promise<void>
     const option = `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes(${JSON.stringify(city.query)}))`;
     // apart from the flight that follows, in which the work of a few keys would go unnoticed
     await s.scenario("typing", async () => {
-      await s.click('[role="combobox"]');
+      await s.click(APP_SEARCH_BOX);
       await s.type(city.query);
       await s.until("suggestion", option);
     });

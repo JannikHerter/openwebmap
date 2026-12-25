@@ -198,7 +198,7 @@ export function TransitDateTime() {
 }
 
 /** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
-function roundedNow(): number {
+export function roundedNow(): number {
   const step = 5 * 60_000;
   return Math.ceil(Date.now() / step) * step;
 }

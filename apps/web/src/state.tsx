@@ -125,6 +125,8 @@ export interface AppState {
   searched?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
+  /** The id the open place had until the search index said what it is: still the same card. */
+  resolvedFrom?: string;
   /**
    * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceView's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
@@ -247,6 +249,8 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
+      /** The place is what the open one, with this id, turned out to be. */
+      resolves?: string;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
@@ -733,8 +737,11 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: _under,
         lookedUp: _lookedUp,
         lookingUp: _lookingUp,
+        resolvedFrom: _resolved,
         ...rest
       } = state;
+      // the same card, now with more in it: it closes to where it was opened from
+      if (action.resolves) return { ...rest, place: action.place, resolvedFrom: action.resolves };
       return {
         ...rest,
         view: "place",
