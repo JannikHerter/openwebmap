@@ -15,10 +15,10 @@
  * The number is what OSM had when somebody last looked. Any other, or an outline with a gap, is an
  * error: an edit in OSM must not open a line, or close another one, without anybody noticing.
  *
- * Only the ways with nodes on both sides go, or that cut a corner. After that no node connects the two sides, so there is
- * no path over the line. The roads inside a closed area stay in the graph on purpose: a stop there
- * is put on one of them, and the router says "no path". Without them it would be put on the nearest
- * road outside, and the apps would show a route that ends there.
+ * Only the ways go that have nodes on both sides, or cut a corner of the line. After that no node
+ * connects the two sides, so there is no path over the line. The roads inside a closed area stay in
+ * the graph on purpose: a stop there is put on one of them, and the router says "no path". Without
+ * them it would be put on the nearest road outside, and the apps would show a route that ends there.
  *
  * The input is OPL, the country relations and the areas with all their members, and the roads and
  * ferries with their nodes. `country` lines name the countries whose extracts may have the ways too.
@@ -205,11 +205,6 @@ export interface Closed {
   report: string[];
 }
 
-/** The entry is there because there are some: none means that the reading went wrong. */
-function some(entry: string, count: number) {
-  if (!count) throw new Error(`${entry}: no roads or ferries over the line`);
-}
-
 export function closedLines(entries: string[], osm: Osm): Closed {
   const country = (code: string) => {
     const found = osm.relations.filter(
@@ -236,10 +231,16 @@ export function closedLines(entries: string[], osm: Osm): Closed {
 
   /**
    * The ways with nodes on both sides of the outline, and those that only cut a corner of it, where
-   * `closed` says so of the boundary way. Roads of the classes in `open` stay.
+   * `closed` says so of the boundary way. Roads of the classes in `open` stay. Every line has some
+   * over it: none means that the reading went wrong.
    */
-  const cut = (outline: Outline, closed?: (way: number) => boolean, open: string[] = []) => {
-    let count = 0;
+  const cut = (
+    line: string,
+    outline: Outline,
+    closed?: (way: number) => boolean,
+    open: string[] = [],
+  ) => {
+    let [found, count] = [0, 0];
     for (const { id, points: at } of roads) {
       const sides = at.map((p) => outline.has(p));
       const crosses = at.some((q, i) => {
@@ -247,7 +248,9 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         // (from one side to the other over a node on the line: it touches the line there)
         return p && outline.over(p, q, sides[i] !== sides[i - 1]).some((w) => closed?.(w) ?? true);
       });
-      if (!crosses || open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) continue;
+      if (!crosses) continue;
+      found++;
+      if (open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) continue;
       count++;
       ways.add(id);
       // a ferry is also in the extract of the country at its other end
@@ -256,6 +259,7 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         if (there) countries.add(there);
       }
     }
+    if (!found) throw new Error(`${line}: no roads or ferries over the line`);
     return count;
   };
 
@@ -290,10 +294,11 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         osm,
         code,
       );
-      const over = cut(outline, (w) => shared.has(w));
+      const over = cut(entry, outline, (w) => shared.has(w));
       const open = from ? CLASSES.slice(0, CLASSES.indexOf(from) + 1) : [];
-      const into = enclaves.map((r) => cut(new Outline([r], osm, code), undefined, open));
-      some(entry, over + into.reduce((a, b) => a + b, 0));
+      const into = enclaves.map((r, i) =>
+        cut(`${entry}, enclave ${i + 1}`, new Outline([r], osm, code), undefined, open),
+      );
       report.push(`${entry}: ${over} ways, and at the enclaves ${into.join(", ") || "none"}`);
       continue;
     }
@@ -302,22 +307,18 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       if (r.tags.get("status") !== AREA_STATUS || r.tags.get("boundary") !== "administrative")
         return false;
       // (a neighbour's may be in the extract as well)
-      const first = osm.nodes.get(osm.ways.get(r.ways[0] as number)?.[0] as number);
-      return first !== undefined && r.ways.some((w) => insideMostly(land, w, osm));
+      return r.ways.some((w) => insideMostly(land, w, osm));
     });
     if (areas.length !== Number(wanted))
       throw new Error(
         `${entry}: OSM has ${areas.length} areas with status=${AREA_STATUS} in "${code}", not ${wanted}. ` +
           "Look at what changed, then at CLOSED_AREAS in regions.sh",
       );
-    let all = 0;
     for (const area of areas) {
       const name = area.tags.get("name:en") ?? area.tags.get("name") ?? `relation ${area.id}`;
-      const count = cut(new Outline(rings(name, area.ways, osm), osm, name));
-      all += count;
+      const count = cut(`${entry}, ${name}`, new Outline(rings(name, area.ways, osm), osm, name));
       report.push(`${entry}: ${name}, ${count} ways`);
     }
-    some(entry, all);
   }
   return { ways: [...ways].sort((a, b) => a - b), countries: [...countries].sort(), report };
 }

@@ -126,8 +126,13 @@ describe("closed areas", () => {
   });
 
   it("stops when nothing crosses the line: then the reading went wrong", async () => {
-    await expect(closed(["aa:1"])).rejects.toThrow("aa:1: no roads or ferries over the line");
-    await expect(closed(["aa-bb:1"])).rejects.toThrow("aa-bb:1: no roads or ferries");
+    const none = "no roads or ferries over the line";
+    await expect(closed(["aa:1"])).rejects.toThrow(`aa:1, Northwest: ${none}`);
+    await expect(closed(["aa-bb:1"])).rejects.toThrow(`aa-bb:1: ${none}`);
+    // each line on its own: the border has a road, the enclave hasn't
+    const r = standard();
+    r.way(100, "highway=trunk", [9, 8], [11, 8]);
+    await expect(closed(["aa-bb:1"], r)).rejects.toThrow(`aa-bb:1, enclave 1: ${none}`);
   });
 
   it("stops when OSM has more or fewer areas than somebody last saw", async () => {
@@ -173,7 +178,8 @@ describe("closed borders", () => {
     r.way(100, "highway=trunk", [9.9, 0.3], [11, -0.7]); // over bb's border, its middle nearer to cc's
     r.way(101, "highway=trunk", [9.7, 0.1], [10.8, -0.9]); // over cc's
     r.way(102, "highway=trunk", [9, 0], [9, 3]); // from a node on cc's
-    expect((await closed(["aa-bb:1"], r)).ways).toEqual([100]);
+    r.way(103, "highway=primary", [7, 3], [7, 5]); // into the enclave
+    expect((await closed(["aa-bb:1"], r)).ways).toEqual([100, 103]);
     expect((await closed(["aa-cc:0"], r)).ways).not.toContain(100);
     expect((await closed(["aa-cc:0"], r)).ways).toContain(101);
   });
