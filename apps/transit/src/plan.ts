@@ -25,6 +25,7 @@ import type {
   MotisPlace,
   MotisPlan,
   PlanOffset,
+  Turn,
 } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
@@ -53,6 +54,8 @@ export interface AccessSide {
 }
 
 export interface PlanDeps {
+  /** Every search of the plan in MOTIS waits for its turn here (line.ts); none: at once. */
+  turn?: Turn;
   motis: Motis;
   valhalla: Valhalla;
   stationExits?: StationExits;
@@ -327,6 +330,7 @@ const LONG_WALK_LAST_MS = 8_000;
  * When MOTIS' first search took longer than this, those for better trips (transfers.ts,
  * longwalks.ts) together get this share of that time: the apps wait 15 s, and the first answer
  * is right without them. What missed changes cost has a limit of its own.
+ * The time in line for MOTIS (line.ts) counts too: the apps wait through both.
  */
 const SLOW_MS = 3_000;
 const SLOW_MORE = 0.3;
@@ -399,6 +403,7 @@ async function planLongWalks(
                 chargedOffsets(a, q.preMaxS),
                 chargedOffsets(b, q.postMaxS),
                 signal,
+                deps.turn,
               ),
             ),
       ),
@@ -515,6 +520,7 @@ export async function plan(
   params: URLSearchParams,
   signal?: AbortSignal,
 ): Promise<MotisPlan> {
+  const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
   if (!from || !to) throw new PlanError(400, "fromPlace and toPlace must be coordinates");
@@ -668,13 +674,18 @@ export async function plan(
   /** The plan with what each missed change costs, if asked for: last, over all its trips. */
   const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
     if (params.get("missedChanges") !== "true" || !res.itineraries.length) return res;
-    const until = AbortSignal.timeout(MISSED_CHANGES_MS);
-    const stop = signal ? AbortSignal.any([signal, until]) : until;
-    const search: SearchOn = async (q, from) => {
-      const found = await deps.motis.plan(q, from, toOffsets, stop);
-      for (const { legs } of found.itineraries) nameTrains(legs);
-      const filled = await Promise.all(found.itineraries.map((it) => fillLegs(it, [], destSides)));
-      return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+    const until = Math.min(Date.now() + MISSED_CHANGES_MS, began + MISSED_CHANGES_UNTIL_MS);
+    const left = () => Math.max(0, until - Date.now());
+    const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
+    const stop = signal ? AbortSignal.any([signal, ended]) : ended;
+    const search: SearchOn = async (q, departures) => {
+      const found = await deps.motis.departures(q, departures, toOffsets, left(), stop, deps.turn);
+      const complete = async (itineraries: MotisItinerary[]) => {
+        for (const { legs } of itineraries) nameTrains(legs);
+        const filled = await Promise.all(itineraries.map((it) => fillLegs(it, [], destSides)));
+        return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+      };
+      return Promise.all(found.map((its) => its && complete(its).catch(() => undefined)));
     };
     // no trip is recommended where walking is quicker than all of them
     const suggesting = firstPage && !quickestOnFoot(res);
@@ -684,19 +695,19 @@ export async function plan(
     return { ...res, itineraries };
   };
   const search = async () => {
-    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
     const began = Date.now();
-    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal);
+    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
       const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal);
+        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
         const deadline = AbortSignal.timeout(leftMs);
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop), stop);
+        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
       });
       return { ...res, itineraries };
     } catch (e) {
@@ -795,6 +806,11 @@ export async function plan(
 
 /** Longer than this nobody waits for what a missed change costs: the plan goes without. */
 const MISSED_CHANGES_MS = 2500;
+/**
+ * Nor later than this after the plan began: the apps give up after 15 s, and the walks at the
+ * changes (transfers.ts) come after it. A slow first search leaves less time, or none.
+ */
+const MISSED_CHANGES_UNTIL_MS = 12_000;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {

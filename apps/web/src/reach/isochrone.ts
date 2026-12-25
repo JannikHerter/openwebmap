@@ -7,7 +7,7 @@ import {
   type StreetMode,
 } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 
 /**
  * Area reachable from a point within `minutes` (Valhalla /isochrone). Uses the same profile
@@ -36,6 +36,7 @@ export async function fetchIsochrone(
     }),
     signal: withTimeout(signal),
   });
+  checkShare(res);
   const data = (await res.json().catch(() => undefined)) as
     | (FeatureCollection & { error?: string })
     | undefined;

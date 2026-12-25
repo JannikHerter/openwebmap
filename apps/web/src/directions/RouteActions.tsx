@@ -4,22 +4,27 @@ import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
 import { LiveShare, useLiveShareCard } from "../live/LiveShare.tsx";
+import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { EmbedDialog } from "../ui/EmbedDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
+import { creditCaption, mapCredit, photoCredits } from "./printCredits.ts";
 import type { Route } from "./valhalla.ts";
 
 /**
  * Takes a picture of the whole route for the printout (WebGL canvases don't print reliably):
  * fit the route without the panel offset, wait for its tiles, capture, restore the view.
+ * With the credits of what is in it: their licences ask for them on paper too, so without them
+ * there is no picture.
  */
 async function snapshotRoute(
   map: ReturnType<typeof useMap>,
   route: Route,
-): Promise<string | undefined> {
+  globe: boolean,
+): Promise<{ src: string; credits: HTMLElement } | undefined> {
   // map style not loaded yet: print without the picture
   if (!map) return undefined;
   const before = {
@@ -38,16 +43,21 @@ async function snapshotRoute(
     ],
     { padding: 40, duration: 0, bearing: 0, pitch: 0 },
   );
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 3000);
+  const complete = await new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), 3000);
     map.once("idle", () => {
       clearTimeout(timer);
-      resolve();
+      resolve(true);
     });
   });
-  const picture = await capture(map);
+  // The globe mixes tile zooms (it is flat from zoom 12 on), and so does a map still loading.
+  const asked = photoCredits(map, !complete || (globe && map.getZoom() < 12));
+  const src = await capture(map);
+  const ofMap = mapCredit(map);
   map.jumpTo(before);
-  return picture;
+  const photos = await asked;
+  if (!src || !ofMap.length || !photos) return undefined;
+  return { src, credits: creditCaption(ofMap, photos) };
 }
 
 function capture(map: NonNullable<ReturnType<typeof useMap>>): Promise<string | undefined> {
@@ -73,16 +83,19 @@ function capture(map: NonNullable<ReturnType<typeof useMap>>): Promise<string | 
  * The picture lives directly in <body>, outside React, so re-renders of the panel can't drop
  * it between taking it and the print dialog.
  */
-function setPrintPicture(src: string | undefined) {
+function setPrintPicture(picture: Awaited<ReturnType<typeof snapshotRoute>>) {
   const id = "owm-print-map";
   document.getElementById(id)?.remove();
-  if (!src) return;
+  if (!picture) return;
+  const figure = document.createElement("figure");
+  figure.id = id;
+  figure.className = "print-only print-figure";
   const img = document.createElement("img");
-  img.id = id;
-  img.className = "print-only print-map";
+  img.className = "print-map";
   img.alt = t("routeMap");
-  img.src = src;
-  document.body.prepend(img);
+  img.src = picture.src;
+  figure.append(img, picture.credits);
+  document.body.prepend(figure);
 }
 
 export function RouteActions({
@@ -95,6 +108,7 @@ export function RouteActions({
   waypoints: Place[];
 }) {
   const map = useMap();
+  const [{ globe }] = useMapLayers();
   const hasMyLocation = waypoints.some((w) => w.isMyLocation);
   const hintId = useId();
   const linkHint = alternative ? hintId : undefined;
@@ -126,7 +140,7 @@ export function RouteActions({
   };
 
   const print = async () => {
-    setPrintPicture(await snapshotRoute(map, route));
+    setPrintPicture(await snapshotRoute(map, route, globe));
     window.print();
   };
 
