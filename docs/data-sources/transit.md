@@ -806,6 +806,8 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
 - **Thessaloniki's portal** adds a zip of all the dataset's files to it, always newer than the timetable: `ckan:` leaves such a zip out.
 - **Destinations:** La Unión writes "AM" or "PM" at every stop and a letter per trip, Bilbobus the kind of day in front ("PT-Semana / (ATXURI)"): `headsigns` shows the last stop for both.
 - **Trenord's trains in the Swiss file:** about 180 a day around Lugano, Como, Varese and Milan. The board lists those with the same number and time once.
+  The S10 (Biasca – Como) has other numbers in the Swiss file, 25755 for Trenord's 25155, so it stood there twice. Trenord's copy of that line is left out (`replaces_lines`): on eight days from
+  28 December to 21 February the Swiss file had all its departures, except for some on 21 February, when it seems to know of works that Trenord's doesn't. Not so the RE80: on some weekdays three of its trains between Como and Milan are only in Trenord's file.
 - **Greece** gets the note about missing trains and metros (`noTrainsOrMetros`). Athens' only open file is of February 2026 and names no licence.
 - **Licences**, read at the publishers on 2026-12-25: the Basque dataset's page links CC BY 4.0, and its legal notice asks to keep the content and its sense, and to name the source with the date of the last update, which the credits page shows ("File of …").
   Trenord: CC BY 4.0. Sardinia: "I dataset sono rilasciati secondo la licenza Creative Commons 'Attribuzione 4.0 Internazionale'". Tper and CTM: CC BY 3.0 Italy; Tper's logo may not be used.
