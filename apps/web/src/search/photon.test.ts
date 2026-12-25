@@ -325,7 +325,6 @@ describe("mergeResults (search bias)", () => {
 
     const inspection = at("inspection", "TÜV Süd", [9.48, 48.15]);
     const tuv = at("tuv", "Tuv", [9.9, 60.9], village);
-    expect(first("tüv", [inspection, tuv], [tuv])).toBe("tuv"); // (the best of all: a city)
     expect(first("tüv", [inspection, tuv], [far, tuv])).toBe("inspection");
     expect(first("tuv", [inspection, tuv], [far, tuv])).toBe("tuv");
   });

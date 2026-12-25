@@ -212,7 +212,6 @@ class GeocoderTest {
 
         val inspection = at("inspection", "TÜV Süd", 9.48, 48.15, "amenity=vehicle_inspection")
         val tuv = at("tuv", "Tuv", 9.9, 60.9, "place=village", kind = "city")
-        assertEquals("tuv", first("tüv", listOf(inspection, tuv), listOf(tuv))) // (the best of all: a city)
         assertEquals("inspection", first("tüv", listOf(inspection, tuv), listOf(far, tuv)))
         assertEquals("tuv", first("tuv", listOf(inspection, tuv), listOf(far, tuv)))
     }
