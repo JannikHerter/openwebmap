@@ -45,7 +45,7 @@
   Luxembourg (CITA) (2026-12-09)
 - Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
   photos (basemap.at, swisstopo), forecasts; no live traffic there yet, Austrian timetables
-  need an account
+  for ÖBB's trains only, the others need an account
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
 - Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
@@ -100,7 +100,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
-- **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have

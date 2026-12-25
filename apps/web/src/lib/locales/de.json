@@ -84,6 +84,8 @@
   "transitNotIn": "{country}: Öffentlicher Verkehr ist noch nicht verfügbar, die Fahrpläne fehlen in OpenWebMap.",
   "transitPartlyIn": "{country}: Busse, Straßenbahnen und Züge im Land sind noch nicht enthalten. Hier stehen nur grenzüberschreitende Linien und einige Fernbusse.",
   "transitIncomplete": "{country}: Bisher sind nur einige Fahrpläne enthalten, oft nur die einzelner Regionen und Städte oder nur die der Züge, manche nur für die nächsten zwei Wochen. Verbindungen können fehlen.",
+  "transitNoTrains": "{country}: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.",
+  "transitNoCities": "{country}: Die meisten Züge sind enthalten, aber in vielen Städten fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.",
   "routeError": "Routenplanung ist gerade nicht verfügbar.",
   "transitError": "Die ÖPNV-Verbindungssuche ist gerade nicht verfügbar.",
   "fastest": "Schnellste",
