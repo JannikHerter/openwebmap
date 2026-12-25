@@ -27,6 +27,8 @@ use owm_store::retry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 
+pub mod live;
+
 pub struct Options {
     /// Whose costs.
     pub vehicle: Vehicle,
@@ -489,10 +491,10 @@ impl Out {
 #[derive(Default)]
 struct FastRoads {
     carries: BTreeMap<Carry, u64>,
-    /// From, to, and what the turn costs and how long it takes.
-    turns: Vec<(u64, u64, [u32; 2])>,
-    /// Length, speed and factor of the road.
-    states: Vec<(u64, [u32; 3])>,
+    /// From, to, and what the turn costs, how long it takes and what a measured speed before it takes off.
+    turns: Vec<(u64, u64, [u32; 3])>,
+    /// Length, speed and factor of the road, and the factor with a measured speed.
+    states: Vec<(u64, [u32; 4])>,
 }
 
 impl FastRoads {
@@ -511,18 +513,18 @@ impl FastRoads {
             let [from, to] = [s, t].map(|s| states.states[s as usize].road);
             costs.clear();
             states.costs(s, &[t], vehicle, &|_| Live::Unknown, &mut costs);
+            let measured = |r: u32| if r == from { Live::Speed(1) } else { Live::Unknown };
+            states.costs(s, &[t], vehicle, &measured, &mut costs);
             let along = vehicle.along(&roads.lane(to), roads.edge(to).1, Live::Unknown);
             let wait = roads.time(vehicle, &|_| Live::Unknown, &[from, to])[1].0;
-            self.turns.push((number(s), number(t), [costs[0] - along, wait]));
+            self.turns.push((number(s), number(t), [costs[0] - along, wait, costs[0] - costs[1]]));
         }
         let all: BTreeSet<u32> = turns.iter().flat_map(|t| [t.0, t.1]).collect();
         for s in all {
             let road = states.states[s as usize].road;
             let (lane, e) = (roads.lane(road), roads.edge(road).1);
-            self.states.push((
-                number(s),
-                [e.length, vehicle.speed(&lane, e), vehicle.factor(&lane, e, Live::Unknown)],
-            ));
+            let factors = [Live::Unknown, Live::Speed(1)].map(|live| vehicle.factor(&lane, e, live));
+            self.states.push((number(s), [e.length, vehicle.speed(&lane, e), factors[0], factors[1]]));
         }
     }
 
@@ -570,7 +572,7 @@ impl FastRoads {
                 ..Fast::default()
             };
             for &i in &order {
-                let (s, [length, speed, factor]) = states[i];
+                let (s, [length, speed, factor, measured]) = states[i];
                 f.states.push(FastState {
                     edge: (s >> 24) as u32 & 0xf_ffff,
                     phase: if s & 1 == 1 { Phase::In } else { Phase::Out },
@@ -579,13 +581,15 @@ impl FastRoads {
                     length,
                     speed,
                     factor,
+                    measured: Some(measured).filter(|&m| m != factor),
                 });
-                for &(_, t, [cost, wait]) in out(s) {
+                for &(_, t, [cost, wait, less]) in out(s) {
                     f.turns.push(FastTurn {
                         block: others.binary_search(&block(t)).ok().map(|k| k as u32),
                         state: index[place(t)],
                         cost,
                         wait,
+                        less,
                     });
                 }
                 f.first.push(f.turns.len() as u32);

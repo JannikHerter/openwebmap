@@ -15,11 +15,15 @@
 //!
 //! `"vehicle": "bike-city"` asks for another one than a car ([`Vehicle::NAMES`]); a `top_speed` is only for cars.
 //!
+//! `now` is the time on the asker's clock, UTC in milliseconds. A route by car takes closed roads and measured speeds
+//! into account if the engine has a [`Frame`] that isn't much older; `live` says when that was made, or null.
+//!
 //! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
 //! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
 //! (yet) is refused with `{"error": "…"}` instead of being answered as if it weren't there.
 
 use crate::data::Data;
+use crate::live::Frame;
 use crate::route::many::{Many, ManyJob, Trip};
 use crate::route::{Answer, Request, RouteJob};
 use crate::vehicle::Vehicle;
@@ -70,8 +74,10 @@ fn point(v: &[f64]) -> Option<Point> {
 /// The most destinations of one question: as many pairs as our Valhalla answers at once.
 pub const MOST: usize = 100;
 
-pub fn parse(text: &str) -> Result<Many, String> {
+/// The question, and what time it is for whoever asks, UTC in milliseconds.
+pub fn parse(text: &str) -> Result<(Many, Option<u64>), String> {
     let (mut from, mut to, mut vehicle, mut top_speed) = (None, None, Vehicle::default(), None);
+    let mut now = None;
     for (name, word, v) in fields(text).ok_or("not a question")? {
         let wrong = || format!("{name} is wrong");
         if v.is_empty() && matches!(name, "from" | "to" | "top_speed" | "now") {
@@ -89,8 +95,10 @@ pub fn parse(text: &str) -> Result<Many, String> {
                 _ => return Err(wrong()),
             },
             "vehicle" => vehicle = Vehicle::named(word).ok_or_else(wrong)?,
-            // for live speeds, which this answer says it doesn't have
-            "now" => {}
+            "now" => match v[..] {
+                [ms] if ms >= 0.0 => now = Some(ms as u64),
+                _ => return Err(wrong()),
+            },
             _ => return Err(format!("{} is unknown", name.escape_default().to_string().replace('\\', ""))),
         }
     }
@@ -103,7 +111,7 @@ pub fn parse(text: &str) -> Result<Many, String> {
         let Vehicle::Car(car) = &mut vehicle else { return Err("top_speed is for cars".into()) };
         car.top_speed = speed;
     }
-    Ok(Many { from, to, vehicle })
+    Ok((Many { from, to, vehicle }, now))
 }
 
 /// Google's encoded polyline, with six digits.
@@ -135,8 +143,10 @@ pub fn write_times(release: &str, trips: &[Option<Trip>]) -> String {
     format!("{{\"release\":\"{release}\",\"live\":null,\"times\":[{}]}}", all.join(","))
 }
 
-pub fn write(release: &str, a: &Answer) -> String {
-    let mut out = format!("{{\"release\":\"{release}\",\"live\":null,\"route\":");
+/// `live`: when the live file was made that the route takes into account.
+pub fn write(release: &str, live: Option<u64>, a: &Answer) -> String {
+    let live = live.map_or("null".into(), |at| at.to_string());
+    let mut out = format!("{{\"release\":\"{release}\",\"live\":{live},\"route\":");
     let Some(r) = a else { return out + "null}" };
     let _ = write!(
         out,
@@ -170,18 +180,19 @@ pub enum Asked {
 }
 
 impl Asked {
-    /// `data`: the files for a vehicle, by its name.
-    pub fn new(data: impl Fn(&str) -> Option<Rc<Data>>, request: &[u8]) -> Self {
+    /// `data`: the files for a vehicle, by its name. `live`: what is different now, for cars.
+    pub fn new(data: impl Fn(&str) -> Option<Rc<Data>>, live: Option<Rc<Frame>>, request: &[u8]) -> Self {
         let ask = str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse);
-        let ready = ask.and_then(|m| {
+        let ready = ask.and_then(|(m, now)| {
             let name = m.vehicle.name();
-            Ok((data(name).ok_or_else(|| format!("no files for {name}"))?, m))
+            Ok((data(name).ok_or_else(|| format!("no files for {name}"))?, m, now))
         });
         match ready {
-            Ok((data, m)) => match m.to[..] {
+            Ok((data, m, now)) => match m.to[..] {
                 [to] => {
                     let r = Request { from: m.from, to, vehicle: m.vehicle };
-                    Asked::Route(data.clone(), Box::new(RouteJob::new(data, r)))
+                    let live = live.filter(|f| now.is_some_and(|now| f.fresh(now)));
+                    Asked::Route(data.clone(), Box::new(RouteJob::new(data, r).now(live)))
                 }
                 _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m))),
             },
@@ -195,7 +206,9 @@ impl Job for Asked {
     fn step(&mut self, s: &Store) -> Step<Vec<u8>> {
         match self {
             Asked::Refused(e) => Step::Done(format!("{{\"error\":\"{e}\"}}").into_bytes()),
-            Asked::Route(data, job) => named(data, s, job.step(s), write),
+            Asked::Route(data, job) => {
+                named(data, s, job.step(s), |release, a| write(release, job.live(), a))
+            }
             Asked::Times(data, job) => named(data, s, job.step(s), |release, a| write_times(release, a)),
         }
     }
@@ -219,16 +232,17 @@ mod tests {
 
     #[test]
     fn a_question_is_read() {
-        let r = parse(
+        let (r, now) = parse(
             "{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}",
         )
         .unwrap();
+        assert_eq!(now, Some(1_700_000_000_000));
         let to = vec![(5_980_000, -49_495_800)];
         assert_eq!((r.from, r.to, r.vehicle.top_speed()), ((6_129_600, 49_611_600), to, 100));
-        assert_eq!(parse("{\"from\":[1,2],\"to\":[1,2,3,4]}").unwrap().to.len(), 2);
+        assert_eq!(parse("{\"from\":[1,2],\"to\":[1,2,3,4]}").unwrap().0.to.len(), 2);
         for name in Vehicle::NAMES {
             let r = parse(&format!("{{\"from\":[1,2],\"vehicle\":\"{name}\",\"to\":[1,2]}}")).unwrap();
-            assert_eq!(r.vehicle.name(), name);
+            assert_eq!(r.0.vehicle.name(), name);
         }
     }
 

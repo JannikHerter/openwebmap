@@ -10,6 +10,7 @@ use owm_route::states::{Graph, INF, NONE, Phase, Roads};
 use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
+use route_build::speeds;
 use route_build::util::*;
 use std::rc::Rc;
 
@@ -23,34 +24,10 @@ impl Blocks for Memory<'_> {
 
 /// The live speeds of a `traffic.tar`, by our road numbers.
 fn traffic(path: &str, g: &valhalla::Graph, number: &[u32]) -> Vec<Live> {
-    let file = std::fs::File::open(path).unwrap();
-    let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
-    let mut tiles = std::collections::HashMap::new();
-    let mut p = 0;
-    while p + 512 <= map.len() && map[p] != 0 {
-        let f = &map[p + 124..p + 136];
-        let size = if f[0] & 0x80 != 0 {
-            f[4..].iter().fold(0usize, |a, &b| a << 8 | b as usize)
-        } else {
-            let digits = f.iter().filter(|c| (b'0'..=b'7').contains(c));
-            digits.fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
-        };
-        if size > 32 {
-            let d = &map[p + 512..p + 512 + size];
-            tiles.insert(valhalla::u64_at(d, 0) as u32 & 0x1ff_ffff, d);
-        }
-        p += 512 + size.div_ceil(512) * 512;
-    }
+    let now = speeds::traffic(path);
     let mut live = vec![Live::Unknown; g.edges.len()];
     for (e, &n) in g.edges.iter().zip(number) {
-        let Some(d) = tiles.get(&e.tile) else { continue };
-        let w = valhalla::u64_at(d, 32 + e.index as usize * 8);
-        if w >> 28 & 0xff != 0 && w & 0x7f != 127 {
-            live[n as usize] = match (w & 0x7f) as u32 * 2 {
-                0 => Live::Closed,
-                s => Live::Speed(s),
-            };
-        }
+        live[n as usize] = now.get(&(e.tile, e.index)).copied().unwrap_or_default();
     }
     live
 }

@@ -1,7 +1,7 @@
 # Routes from static files
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
-Not in the apps yet. It answers the fastest way by car without live traffic, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
+Not in the apps yet. It answers the fastest way by car, with live traffic if it has a file of it, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
 Only turn restrictions that count at certain hours are missing so far.
 
 | | |
@@ -32,6 +32,27 @@ one that drives 140 km/h at most: a top speed below 100 km/h is refused, because
 below its lower end, `--fast`). All turns behind such shortcuts are in the sections `fast` and `fast-shapes`, by block of the graph, with their costs worked out. In the middle the last
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
 top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
+
+## Closed roads and live speeds
+
+One small file for everybody says what is different right now (`owm-route/src/live.rs`): `live.car`, made anew all the time and loaded whole, so loading it says nothing about a trip.
+It has the speed of each road that is measured, as a share of its usual speed, and the closed roads. It also has the hierarchy's shortcuts that this changes: first those that closed roads
+change, then those that speeds change on top of that. It counts only together with the hierarchy it was made for: a device that still has the release before needs a live file for that one.
+
+The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. A route begins and ends on
+the nearest road that isn't closed or cut off by closed ones; the file lists those too. Where these cut off 50 junctions or more, people still drive around in there, but no route leads in or out. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds
+of every day and with those of now. The last search has the blocks of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With
+jams it can be, when the best way is good only because a jam is over by then.
+
+A file older than ten minutes isn't used. It is for cars only, and the times to many places don't use it yet.
+
+```bash
+target/release/route-live --valhalla valhalla_tiles.tar 5.7,49.4,6.6,50.2 traffic.tar out known.txt   # what our traffic service knows, for a folder made from these tiles
+target/release/route-live out known.txt out/live.car.pack                                            # --more 50: shortcuts that change by less than 5 % stay as they are
+target/release/route-ask out --routes 60 --truth --live out/live.car.pack
+```
+
+It works out all weights again, so it takes as long as building the hierarchy without its order, and only for a hierarchy built in one part. For all of Europe every minute it has to look only at what changed.
 
 ## Bikes and walkers
 
@@ -102,3 +123,4 @@ OWM_TILES=$PWD/out pnpm dev:web
 
 Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`. With `?times=6.13,49.61` it shows the driving times to
 100 places around a pin that can be dragged, with `&vehicle=bike-city` both are a bike's.
+`?live` takes `live.car.pack` too, as if it had just been made.

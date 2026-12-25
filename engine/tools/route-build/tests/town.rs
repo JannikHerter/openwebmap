@@ -4,6 +4,7 @@
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Live;
+use owm_route::live::Frame;
 use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
@@ -312,9 +313,13 @@ fn build(seed: u64, part: usize, vehicle: Vehicle) -> (Town, String) {
         guide: &|_, _| vec![0; 4],
     };
     graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
-    // small cells, so that a town this size has a hierarchy, and small search blocks, so that it is a high one
-    tree::write(&folder, &tree::Options { vehicle, cell: 60, kb: 0.3, fast: 200, part });
+    tree::write(&folder, &options(vehicle, part));
     (t, folder)
+}
+
+/// Small cells, so that a town this size has a hierarchy, and small search blocks, so that it is a high one.
+fn options(vehicle: Vehicle, part: usize) -> tree::Options {
+    tree::Options { vehicle, cell: 60, kb: 0.3, fast: 200, part }
 }
 
 const OTHERS: [(u64, usize, &str); 4] =
@@ -373,6 +378,102 @@ fn routes_are_the_best_and_break_no_rule() {
     }
 }
 
+/// With closed roads and jams a route is as good as a search over the whole town finds it with them.
+#[test]
+fn closed_roads_and_jams_count() {
+    let mut before = None;
+    // (seeds of their own: the tests run at the same time)
+    for (seed, jams) in [(31, false), (32, true)] {
+        let (vehicle, at) = (Vehicle::default(), 1_800_000_000_000);
+        let (t, folder) = build(seed, WHOLE, vehicle);
+        let mut rng = Rng(seed + 400);
+        let blocks = t.blocks.iter().map(|b| (b.key, Rc::new(b.clone()))).collect();
+        let roads = Roads::new(vehicle.mode(), Rc::new(t.d.clone()), blocks);
+        let mut known = BTreeMap::new();
+        for (b, block) in t.blocks.iter().enumerate() {
+            let slow = (jams && rng.below(2) == 0).then(|| 5 + rng.below(20) as u32);
+            for (e, i) in block.edges.iter().zip(0..) {
+                let road = roads.edges[b] + i;
+                // nobody gets out of one block or into it, and in there all is as usual
+                let around = b == 9 && e.to & BORDER != 0;
+                if around || b != 9 && rng.below(25) == 0 {
+                    // every other road in both directions
+                    let both = around || rng.below(2) == 0;
+                    for r in [road, roads.opposite(road)].into_iter().take(1 + usize::from(both)) {
+                        let (b, k) = roads.place(r);
+                        known.insert((t.blocks[b as usize].key, k), Live::Closed);
+                    }
+                } else if let Some(slow) = slow {
+                    known.entry((block.key, i)).or_insert(Live::Speed(slow));
+                }
+            }
+        }
+        let known: Vec<_> = known.into_iter().map(|((b, r), l)| (b, r, l)).collect();
+        let file = tree::live::live(&folder, &options(vehicle, WHOLE), &known, 0, at);
+        let frame = Rc::new(Frame::new(&file).unwrap());
+        assert!(frame.fresh(at + 60_000) && !frame.fresh(at + 3_600_000));
+        let mut files = Files::open(&folder);
+        let shut: Vec<usize> =
+            (0..t.at.len()).filter(|&j| t.shapes[9].positions.contains(&t.at[j])).collect();
+        let (mut found, mut other, mut worse, mut within) = (0, 0, 0, 0);
+        for i in 0..300 {
+            // beside the roads: where that one is closed, the route begins or ends on another
+            let mut near = |i: usize| {
+                let p = t.at[i % t.at.len()];
+                let mut by = |v: i32| v + rng.below(1200) as i32 - 600;
+                (by(p.0), by(p.1))
+            };
+            // every tenth trip inside the block that is shut off
+            let at = |k: usize| if i % 10 == 0 { shut[k % shut.len()] } else { k };
+            let ask = Request { from: near(at(i * 389 + 7)), to: near(at(i * 601 + 90)), vehicle };
+            let new = || RouteJob::new(files.data.clone(), ask.clone());
+            let [mut job, mut whole, mut usual] =
+                [new().now(Some(frame.clone())), new().now(Some(frame.clone())), new()];
+            let got = files.ask(&mut job).unwrap().0;
+            let truth = files.ask(&mut retry(|s| whole.truth(s, &roads))).unwrap().0;
+            let usual = files.ask(&mut usual).unwrap().0;
+            // where closed roads cut one end of a trip off with a few others, it is on the nearest road they don't
+            assert_eq!(got.is_some(), truth.is_some(), "{ask:?}");
+            let Some(usual) = usual else { continue };
+            let inside = usual.roads.iter().all(|r| r.0.0 == t.blocks[9].key);
+            let open = |r: &Route| r.roads.iter().all(|r| !known.contains(&(r.0.0, r.0.1, Live::Closed)));
+            if !jams && inside && open(&usual) {
+                assert_eq!(got.as_ref().map(|r| &r.roads), Some(&usual.roads), "{ask:?}");
+                within += 1;
+            }
+            // no way into the block or out of it
+            let (Some(got), Some(truth)) = (got, truth) else { continue };
+            check(&roads, &t.d, &got);
+            assert!(open(&got), "{ask:?} over a closed road");
+            let slack = 100 * got.roads.len() as u32;
+            worse += usize::from(got.cost > truth.cost + slack);
+            // Closed roads are closed whenever one gets there. The hierarchy doesn't know which jams are over by then,
+            // and a search with costs that change on the way (this one, and Valhalla's) can miss the best by a little.
+            let faded = if jams { truth.cost / 20 } else { 0 };
+            let near = truth.cost - faded..=truth.cost + slack + faded;
+            assert!(near.contains(&got.cost), "{ask:?}: {} {}", got.cost, truth.cost);
+            found += 1;
+            other += usize::from(usual.roads != got.roads);
+        }
+        // made for another hierarchy: it doesn't count
+        if let Some(old) = before.replace(frame) {
+            let ask = Request { from: t.at[7], to: t.at[90], vehicle };
+            let mut job = RouteJob::new(files.data.clone(), ask.clone()).now(Some(old));
+            let got = files.ask(&mut job).unwrap().0;
+            assert_eq!(
+                (got, job.live()),
+                (files.ask(&mut RouteJob::new(files.data.clone(), ask)).unwrap().0, None)
+            );
+        }
+        println!("town {seed}: {found} routes, {other} not as usual, {worse} not the best");
+        assert!(
+            found > 240 && other > 100 && (jams || within > 10),
+            "{within} in the block that is shut off"
+        );
+        assert!(worse < 10, "{worse} not the best");
+    }
+}
+
 /// The times to many places at once are those of the single routes.
 #[test]
 fn times_to_many_places_are_those_of_the_routes() {
@@ -406,7 +507,8 @@ fn times_to_many_places_are_those_of_the_routes() {
             // and the same if another question finds the places while this one waits for them
             let mut both = Files::open(&folder);
             let data = both.data.clone();
-            both.ask(&mut RouteJob::new(data.clone(), Request { from, to: from, vehicle })).unwrap();
+            let _ =
+                both.ask(&mut RouteJob::new(data.clone(), Request { from, to: from, vehicle })).unwrap().0;
             let mut first = ManyJob::new(data.clone(), ask.clone());
             waited += usize::from(matches!(first.step(&both.store), Step::Load));
             both.ask(&mut ManyJob::new(data, Many { from: t.at[0], ..ask })).unwrap();

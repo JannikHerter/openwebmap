@@ -157,7 +157,7 @@ impl ManyJob {
         near: &mut Option<Around>,
     ) -> Result<Option<End>, Stop> {
         let known = RefCell::new(None);
-        let snap = snap(&self.one.data, s, at, leaving, &|n| {
+        let snap = snap(&self.one.data, s, at, leaving, None, &|n| {
             *known.borrow_mut() = Some(n.clone());
             self.one.ask_for(s, n)
         });
@@ -177,7 +177,7 @@ impl ManyJob {
             return Ok(c.clone());
         }
         let labels: Vec<Label> = end.labels.iter().map(|l| l.0).collect();
-        let c = Rc::new(self.one.climb(s, &labels, up, least)?);
+        let c = Rc::new(self.one.climb(s, &labels, up, least, false)?);
         *end.climbed.borrow_mut() = Some((least, c.clone()));
         Ok(c)
     }

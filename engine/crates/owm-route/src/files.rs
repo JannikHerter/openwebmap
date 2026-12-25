@@ -15,6 +15,8 @@
 //!   fast roads are enough for it
 //! - `times-up`, `times-down`, by search block: how long an arc takes, one byte each ([`time`])
 //! - `fast`, `fast-shapes`, by block of the graph: the roads that long ways use ([`crate::fast`])
+//!
+//! Pack `live.<vehicle>`: [`crate::live`]
 
 use crate::states::{BlockKey, Phase};
 use std::collections::{BTreeMap, BTreeSet};
@@ -313,7 +315,7 @@ pub enum Parent {
 }
 
 /// One block of the hierarchy, for one of the two directions. A node's arcs lead to nodes above it in the tree.
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Part {
     /// The block above, if there is one.
     pub above: Option<u32>,
@@ -450,6 +452,22 @@ pub fn list(bytes: &[u8], which: usize) -> Option<(Vec<BlockKey>, bool)> {
     Some((blocks.collect::<Option<_>>()?, n & 1 == 1))
 }
 
+/// The first so many lists.
+pub fn lists(bytes: &[u8], count: usize) -> Option<Vec<(Vec<BlockKey>, bool)>> {
+    let mut b = Input(bytes);
+    let known = get_keys(&mut b)?;
+    let mut last = 0;
+    let mut next = || {
+        let n = b.get()?;
+        let blocks = (0..n >> 1).map(|_| {
+            last = b.near(last)?;
+            known.get(last as usize).copied()
+        });
+        Some((blocks.collect::<Option<_>>()?, n & 1 == 1))
+    };
+    (0..count).map(|_| next()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,5 +538,7 @@ mod tests {
             assert_eq!(list(&bytes, i), Some((blocks, l.1)));
         }
         assert_eq!(list(&bytes, 4), None);
+        let all: Vec<_> = (0..4).map(|i| list(&bytes, i).unwrap()).collect();
+        assert_eq!((super::lists(&bytes, 4), super::lists(&bytes, 5)), (Some(all), None));
     }
 }
