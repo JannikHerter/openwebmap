@@ -291,7 +291,7 @@ elif [[ -n $commit ]]; then
 elif ((ready && build == 0)) && docker image inspect openwebmap/{valhalla,geocoder,traffic,places,tiles}:local >/dev/null 2>&1; then
   kept=1
   log "programs: kept, although the services' code is another now. To build all, and their data: --build." \
-    "One: docker compose -f infra/docker-compose.yml up -d --build <service>"
+    "Only traffic or places: docker compose -f infra/docker-compose.yml up -d --build <service>"
 else
   ((build)) || log "no images of these services from CI: building them here (10 to 30 min the first time)"
   run programs build_images
