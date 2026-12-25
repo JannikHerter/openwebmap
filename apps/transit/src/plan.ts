@@ -30,6 +30,7 @@ import type {
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import { withChances } from "./strategy/chances.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -542,6 +543,8 @@ async function cachedRental(
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
+  // (ours: when one gets there, with its chances, strategy/chances.ts)
+  "chances",
   "preTransitModes",
   "postTransitModes",
   "directModes",
@@ -713,9 +716,9 @@ export async function plan(
   const routed = new URLSearchParams(query);
   routed.set("useRoutedTransfers", String(!wheelchair));
   /** The search for the ways on after missed changes, if they are asked for. */
-  const waysOn = (res: MotisPlan) => {
+  const waysOn = (res: MotisPlan, limitMs = MISSED_CHANGES_MS) => {
     if (params.get("missedChanges") !== "true" || !res.itineraries.length) return undefined;
-    const until = Math.min(Date.now() + MISSED_CHANGES_MS, began + MISSED_CHANGES_UNTIL_MS);
+    const until = Math.min(Date.now() + limitMs, began + MISSED_CHANGES_UNTIL_MS);
     const left = () => Math.max(0, until - Date.now());
     const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
     const stop = signal ? AbortSignal.any([signal, ended]) : ended;
@@ -740,7 +743,16 @@ export async function plan(
     const suggesting = firstPage && !quickestOnFoot(res);
     const { search, stop } = ways;
     const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
-    const itineraries = await suggest(res.itineraries, o);
+    let itineraries = await suggest(res.itineraries, o);
+    const more = params.get("chances") === "true" ? waysOn(res, CHANCES_MS) : undefined;
+    if (more)
+      itineraries = await withChances(itineraries, {
+        query: routed,
+        search: more.search,
+        signal: more.stop,
+        now: Date.now(),
+        deadline: arriveBy ? time.getTime() : undefined,
+      });
     signal?.throwIfAborted();
     return { ...res, itineraries };
   };
@@ -910,6 +922,8 @@ const shareOf = (stretch: Page, page: Page): number =>
 
 /** Longer than this nobody waits for what a missed change costs: the plan goes without. */
 const MISSED_CHANGES_MS = 2500;
+/** For the many searches of the chances, on top of it. */
+const CHANCES_MS = 8000;
 /**
  * Nor later than this after the plan began: the apps give up after 15 s, and the walks at the
  * changes (transfers.ts) come after it. A slow first search leaves less time, or none.

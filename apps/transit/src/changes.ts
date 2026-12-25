@@ -113,7 +113,7 @@ interface Change {
 
 /** Regional trains that stop less often are late more often, and MOTIS has one mode for both. */
 const FAST = /^(IRE?|RE|RRX|MEX|FEX|PE)(?![A-Z])/;
-const modeOf = (l: MotisLeg) =>
+export const modeOf = (l: MotisLeg) =>
   l.mode === "REGIONAL_RAIL" && FAST.test(l.displayName ?? "") ? "REGIONAL_FAST_RAIL" : l.mode;
 
 /** By where the stop is: MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland. */
@@ -149,14 +149,17 @@ export function changesOf(it: MotisItinerary): Change[] {
 export function stationOffsets({
   arriving,
   onward,
-}: Pick<Change, "arriving" | "onward">): PlanOffset[] {
+}: {
+  arriving?: MotisLeg | undefined;
+  onward: MotisLeg;
+}): PlanOffset[] {
   const out = new Map<string, PlanOffset>();
   const add = (stopId: unknown, duration: number) => {
     if (typeof stopId === "string" && stopId.trim() && !out.has(stopId))
       out.set(stopId, { stopId, duration, mode: "WALK" });
   };
   add(onward.from.stopId, 0);
-  for (const p of [onward.from, arriving.to]) {
+  for (const p of [onward.from, ...(arriving ? [arriving.to] : [])]) {
     add(p.parentId, OTHER_PLATFORM_S);
     add(p.stopId, OTHER_PLATFORM_S);
   }
@@ -279,7 +282,7 @@ const missedKey = (onward: MotisLeg) =>
   `${onward.tripId}\u0000${onward.from.stopId}\u0000${onward.startTime}`;
 
 /** The plan's query for the ways on: the same options, but not its page. */
-function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
+export function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
   const q = new URLSearchParams(query);
   for (const p of ["pageCursor", "searchWindow", "numItineraries", "numLegAlternatives"])
     q.delete(p);

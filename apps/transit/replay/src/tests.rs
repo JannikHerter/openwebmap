@@ -330,3 +330,32 @@ fn a_cancellation_is_only_where_it_is_said() {
     assert!((2..6).all(|t| w.known(w.trips[t].first)) && !w.known(0) && !w.known(4));
     assert_eq!(w.cancelled, [7, 4]);
 }
+
+/// `CASES=<file> cargo test cases`: small timetables with what this finds, for the test of its port (apps/transit/test/strategy.test.ts).
+#[test]
+fn cases_for_the_port() {
+    let Ok(path) = std::env::var("CASES") else { return };
+    let (m, mut out) = (Model::guessed(), Vec::new());
+    for seed in 0..300 {
+        let w = country(&mut Dice(seed), 7, 16, 300, false);
+        let here = Here { now: 21_540, stop: 2, ready: 21_540, aboard: None };
+        let mut s = Scan::new(&w);
+        s.plan(here, 3, &m, true, false);
+        // (a direct walk isn't part of it)
+        if s.best >= NEVER || w.walks[2].iter().any(|x| x.0 == 3) || out.len() == 40 {
+            continue;
+        }
+        let mut trips = Vec::new();
+        for t in &w.trips {
+            let calls = &w.calls[t.first as usize..(t.first + t.calls) as usize];
+            // (it doesn't look at what leaves later)
+            let kept: Vec<_> = calls.iter().enumerate().take_while(|(i, _)| *i == 0 || calls[i - 1].dep <= s.until()).map(|(_, c)| format!("[{},{},{}]", c.stop, c.arr, c.dep)).collect();
+            if kept.len() > 1 {
+                trips.push(format!("{{\"kind\":{},\"calls\":[{}]}}", t.class, kept.join(",")));
+            }
+        }
+        let by = s.by(here, &m, &[0.5, 0.95]);
+        out.push(format!("{{\"lost\":{},\"trips\":[{}],\"mean\":{},\"by\":[{},{}]}}", s.lost(), trips.join(","), s.waiting(here, &m), by[0], by[1]));
+    }
+    std::fs::write(path, format!("[{}]\n", out.join(",\n"))).expect("write");
+}
