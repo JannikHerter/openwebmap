@@ -1029,7 +1029,10 @@ afterwards that the memory patches, the [ticketing fix](#import) and the
 [walks between stops](#walks-between-stops) are still applied.
 Two more patches make a search's memory and time depend on what it touches instead of the
 size of the timetable, with the same answers
-([measurements](../../scripts/data/transit-motis/README.md#search-and-realtime-patches)). An
+([measurements](../../scripts/data/transit-motis/README.md#search-and-realtime-patches)). Another
+stores [equal arrival and departure times once](../../scripts/data/transit-motis/README.md#equal-arrival-and-departure-times-once).
+It changes the file format: image and timetable go live
+[together](../../scripts/data/transit-motis/README.md#switching-a-server). An
 [optional build](../../scripts/data/transit-motis/README.md#optional-build-compact-import)
 imports GTFS more compactly; it is off.
 

@@ -44,6 +44,9 @@
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
 # WEB_URL (http://127.0.0.1:8080, the gateway: whether the web app can show tiles that were left out),
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
+# TRANSIT_IMAGE (transit: go live with another MOTIS image, for timetables in another file
+# format, which are refused without it; the previous data stays as X.before. Needs COMPOSE with
+# all the files the stack runs with: scripts/data/transit-motis/README.md#switching-a-server),
 # STAGED (the staged data's suffix: .next; import-transit.sh stages its own as .local,
 # refresh-transit.sh an upload as .upload),
 # KEEP_PREVIOUS_GRAPH=1 (routing: the previous graph stays, as data/valhalla-previous),
@@ -58,6 +61,7 @@ DATA="$PWD/data"
 DRY_RUN="${DRY_RUN:-0}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-600}"
 FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
+compose_given="${COMPOSE:-}"
 read -r -a COMPOSE <<<"${COMPOSE:-docker compose -f $PWD/infra/docker-compose.yml}"
 log() { echo "==> $(date +%H:%M:%S) [$(hostname)] $*"; }
 fail() { echo "ERROR: $*" >&2; return 1; }
@@ -158,6 +162,38 @@ check_for() {
   if [[ $1 == motis && " $2 " != *" transit "* ]]; then echo motis-only; else echo "$1"; fi
 }
 
+# The first bytes of a timetable are a hash of the types in it (cista): MOTIS refuses a file with
+# another one. Prints nothing if there is no such file.
+timetable_format() { head -c 8 "$1/tt.bin" 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+
+# check_image <live> <staged> <running services>: whether the staged timetable can go live: in
+# the format of the live one, or with an image of its own (TRANSIT_IMAGE)
+check_image() {
+  local old new
+  if [[ -z ${TRANSIT_IMAGE:-} ]]; then
+    old="$(timetable_format "$1")" new="$(timetable_format "$2")"
+    [[ -n $old && -n $new && $old != "$new" ]] || return 0
+    echo "not swapped: $2 has another file format ($new, live: $old). It needs the MOTIS image that" \
+      "made it, together with it: scripts/data/transit-motis/README.md#switching-a-server" >&2
+    return 1
+  fi
+  [[ -n $compose_given ]] || { echo "TRANSIT_IMAGE needs COMPOSE, with all the files the stack runs with" >&2; return 1; }
+  [[ " $3 " == *" motis "* ]] || { echo "TRANSIT_IMAGE: motis must run, to check the new image" >&2; return 1; }
+  [[ ! -e $1.before || $2 == "$1.before" ]] || { echo "$1.before is from an earlier switch: delete it first (packed-files.sh drop)" >&2; return 1; }
+  [[ $DRY_RUN == 1 ]] || docker image inspect "$TRANSIT_IMAGE" >/dev/null || return 1
+}
+
+# restart_on <image> <services>: a restart keeps a container's image, so MOTIS gets a new
+# container for another one ("": the one infra/.env names). Without TRANSIT_IMAGE a restart.
+restart_on() {
+  local image=$1 others=() s
+  shift
+  if [[ -z ${TRANSIT_IMAGE:-} || " $* " != *" motis "* ]]; then run "${COMPOSE[@]}" restart "$@"; return; fi
+  for s in "$@"; do [[ $s == motis ]] || others+=("$s"); done
+  run env -u MOTIS_IMAGE ${image:+"MOTIS_IMAGE=$image"} "${COMPOSE[@]}" up -d --no-deps --no-build --force-recreate motis || return 1
+  ((${#others[@]} == 0)) || run "${COMPOSE[@]}" restart "${others[@]}"
+}
+
 # X.restore ("services|check"): the services that ran when a swap began and must be
 # restarted (and checked; "none": not) on the data in data/X before the swap counts as
 # finished. Written before the renames it follows, removed only after the restart (and check)
@@ -189,7 +225,7 @@ restart_pending() {
     fi
     log "restarting $up on data/$1"
     # shellcheck disable=SC2086 # a list of services
-    if ! run "${COMPOSE[@]}" restart $up || ! { [[ $check == none ]] || healthy "$check"; }; then
+    if ! restart_on "" $up || ! { [[ $check == none ]] || healthy "$check"; }; then
       echo "WARNING: $up not restarted (or not healthy) on data/$1: the next run retries" >&2
       return 3
     fi
@@ -268,7 +304,7 @@ repair_dir() {
       log "data/$1: a swap without previous data wasn't verified (interrupted): checking it"
       remember_restart "$1" "$up" "$check" || return 1
       # shellcheck disable=SC2086 # a list of services
-      if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
+      if restart_on "" $up && healthy "$check"; then
         run rm -f "$live.swapping" "$live.restore"
       else
         back_to_previous "$1" "$up" "$check" "$back" || return 1
@@ -365,6 +401,10 @@ swap_dir() {
     echo "cannot check the new index with $service stopped. Start it before the serial swap" >&2
     return 1
   fi
+  if [[ $service == motis ]] && ! check_image "$live" "$next" "$up"; then
+    restart_pending "$1" || true
+    return 1
+  fi
   check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -shx "$next" | cut -f1))"
   # MOTIS maps its files into memory, like Valhalla the graph (build-routing.sh packs that one)
@@ -399,8 +439,10 @@ swap_dir() {
   # (only those that run)
   log "restarting $up"
   # shellcheck disable=SC2086 # a list of services
-  if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
+  if restart_on "${TRANSIT_IMAGE:-}" $up && healthy "$check"; then
     run rm -f "$live.swapping" "$live.restore"
+    # (the way back from another image)
+    if [[ $service == motis && -n ${TRANSIT_IMAGE:-} && -d $live.old ]]; then run mv -T "$live.old" "$live.before" || return 1; fi
     run drop "$live.old" "$live.failed"
     return 0
   fi

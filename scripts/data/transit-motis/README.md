@@ -362,23 +362,53 @@ aren't affected: a changed trip has its own arrivals and departures in the real-
 @@NUMBERS@@
 
 **This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
-`invalid static version` and stop, they never read it wrongly (cista compares a hash of all the timetable's types). So a server changes
-the image and the timetable **together**. The swap of the daily import only restarts MOTIS with the image it runs, and puts yesterday's
-timetable back when that fails. To switch, on the server:
+so and stop, they never read it wrongly: MOTIS compares `nigiri_bin_ver` (`motis.times.patch` gives ours a number of its own, which also
+makes an import start again instead of keeping the old file), and cista a hash of all the timetable's types (`invalid static version`).
+So a server changes the image and the timetable [together](#switching-a-server).
+
+**It needs a processor with `popcnt`** (x86-64 since about 2008). A virtual machine can hide it: `grep -m1 -ow popcnt /proc/cpuinfo` has
+to print it.
+
+### Switching a server
+
+The image and the timetable go live together when a patch changes the file format. `swap-staged.sh` compares the first bytes of the two
+`tt.bin` (the hash of the format) and refuses a timetable in another format before it touches the service. So until the switch, an upload
+of the new image's import stays in `data/transit/live.upload`, the server goes on with its last timetable, and the monitor says so every day.
+
+1. Load the new image under a **name of its own**, not the one in `infra/.env`: any `up -d` would start it on the old timetable. Give the
+   running one a second name, too.
+
+   ```bash
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:times   # where it was built
+   docker save localhost/openwebmap-motis:times | ssh SERVER docker load
+   # on the server:
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-times
+   ```
+
+2. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
+3. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+   file MOTIS would lose its memory limit):
+
+   ```bash
+   export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
+   TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit
+   ```
+
+   It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off, run
+   it again. The previous timetable stays in `data/transit/live.before`.
+4. Only then give the new image the name in `infra/.env`: `docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap`.
+
+**The way back** is the old image together with the old timetable, the same way round:
 
 ```bash
-old=localhost/openwebmap-motis:2.11.4-mmap
-docker tag "$old" "$old-before-times"                     # 1. keep the old image under a name of its own,
-cp -al data/transit/live data/transit/live-before-times   #    and its timetable (hard links: no extra space at first)
-# 2. load the new image (docker load) and have an import made with it staged
-# 3. swap the folder and recreate the container in one go: a restart keeps the old image
-docker compose -f infra/docker-compose.yml stop motis     #    (with the -f files this server uses)
-mv data/transit/live data/transit/live.old && mv data/transit/live.upload data/transit/live
-docker compose -f infra/docker-compose.yml up -d motis
+TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit
+docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap
 ```
 
-**The way back** is the old image together with the old folder: `MOTIS_IMAGE=…-before-times` in `infra/.env`, `live-before-times` back to
-`live`, `up -d motis`. Until the import builds with the older patches again, its uploads can't be used: the swap refuses them.
+The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
+again. Once the new version has proved itself: `scripts/data/packed-files.sh drop data/transit/live.before`. A computer that imports for
+itself needs no switch of the data: `import-transit.sh` with the new image as `TRANSIT_IMAGE` and `MOTIS_IMAGE`, and `COMPOSE` as above.
+
 ## Several departures in one request
 
 `nigiri.departures.patch` and `motis.departures.patch` are ours: one request to `POST /api/v6/plan`

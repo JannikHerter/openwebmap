@@ -262,20 +262,28 @@ describe("swap-staged.sh transit", () => {
     });
     return { code: r.status, out: r.stdout + r.stderr };
   };
-  const stage = (text: string) => {
+  /** A timetable begins with the hash of its format. */
+  const timetable = (text: string, format = "format 1") =>
+    Buffer.concat([Buffer.from(format), Buffer.alloc(2 << 20, text)]);
+  const stage = (text: string, format?: string) => {
     mkdirSync(`${live()}.upload`, { recursive: true });
-    writeFileSync(join(`${live()}.upload`, "tt.bin"), Buffer.alloc(2 << 20, text));
+    writeFileSync(join(`${live()}.upload`, "tt.bin"), timetable(text, format));
     writeFileSync(join(`${live()}.upload`, "config.yml"), text);
   };
   /** The daily upload (TRANSIT_REFRESH=upload), its manifest as upload-transit.sh writes it. */
-  const upload = (name: string, day: number, extra: Record<string, string> = {}) => {
+  const upload = (
+    name: string,
+    day: number,
+    extra: Record<string, string> = {},
+    format?: string,
+  ) => {
     const data = join(root, "data/transit/upload/data");
     mkdirSync(data, { recursive: true });
     const done = new Date(Date.UTC(2026, 11, day)).toISOString();
     const files = { "config.yml": "", "gbfs-feeds.json": "[]", "gtfsrt-feeds.json": "[]" };
     for (const [f, v] of Object.entries({ ...files, ".import-done": done, ...extra }))
       writeFileSync(join(data, f), v);
-    writeFileSync(join(data, "tt.bin"), Buffer.alloc(2 << 20, name));
+    writeFileSync(join(data, "tt.bin"), timetable(name, format));
     const manifest = spawnSync(
       "bash",
       ["-c", "find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum"],
@@ -288,7 +296,7 @@ describe("swap-staged.sh transit", () => {
     });
     return { code: r.status, out: r.stdout + r.stderr, left: existsSync(data) };
   };
-  const text = (folder = live()) => readFileSync(join(folder, "tt.bin")).subarray(0, 3).toString();
+  const text = (folder = live()) => readFileSync(join(folder, "tt.bin")).subarray(8, 11).toString();
 
   beforeEach(() => {
     mkdirSync(join(root, "scripts/data"), { recursive: true });
@@ -367,6 +375,93 @@ describe("swap-staged.sh transit", () => {
     expect(image.out).toContain("has a packed image: rejected");
     expect(text()).toBe("one");
     expect(existsSync(`${live()}.upload`)).toBe(false);
+  });
+
+  // docker says which image MOTIS' container got; plans only work if it is the one for the data
+  const switching = (image: string, more: Record<string, string> = {}) =>
+    swap({ TRANSIT_IMAGE: image, MOTIS_IMAGE: "from the shell", ...more });
+  const imagesThatRead = (formats: Record<string, string>) => {
+    writeFileSync(
+      join(root, "bin/docker"),
+      `#!/bin/bash
+case "$*" in
+  "up "*) echo "\${MOTIS_IMAGE:-old}" >"${root}/image" ;;
+  "image inspect gone") exit 1 ;;
+  "restart "*) ;;
+  *) echo id; exit ;;
+esac
+echo "docker $*" >>"${root}/calls"
+`,
+    );
+    const cases = Object.entries(formats).map(([i, f]) => `${i}) want="${f}" ;;`);
+    writeFileSync(
+      join(root, "bin/curl"),
+      `#!/bin/bash
+case $(cat "${root}/image") in ${cases.join(" ")} esac
+[[ $(head -c 8 "${live()}/tt.bin") == "$want" ]] && echo '"itineraries":[{'
+`,
+    );
+    writeFileSync(join(root, "image"), "old\n");
+  };
+  const image = () => readFileSync(join(root, "image"), "utf8").trim();
+
+  it("refuses a timetable in another format before it touches the service", () => {
+    imagesThatRead({ old: "format 1" });
+    expect(upload("one", 1).code).toBe(0);
+    const before = log().length;
+    const r = upload("two", 2, {}, "format 2");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("another file format");
+    expect(text()).toBe("one");
+    expect(log().slice(before)).toEqual([]);
+    // it waits for the switch; the next upload in the live format replaces it
+    expect(text(`${live()}.upload`)).toBe("two");
+    expect(upload("new", 3).code).toBe(0);
+    expect(text()).toBe("new");
+    expect(existsSync(`${live()}.upload`)).toBe(false);
+  });
+
+  it("switches to the image for another format, and back", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const there = switching("new");
+    expect(there.code, there.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+    expect(log()).toContain("docker up -d --no-deps --no-build --force-recreate motis");
+    expect(log()).toContain("docker restart transit");
+    const back = switching("old", { STAGED: ".before" });
+    expect(back.code, back.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["old", "one", "two"]);
+  });
+
+  it("puts the previous image back with its data when the switch fails", () => {
+    imagesThatRead({ old: "format 1", new: "format 3" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const r = switching("new");
+    expect(r.code).toBe(1);
+    expect([image(), text(), text(`${live()}.failed`)]).toEqual(["old", "one", "two"]);
+    expect(log().filter((l) => l.startsWith("docker up")).length).toBe(2);
+    expect(readdirSync(join(root, "data/transit")).sort()).toEqual([
+      ".lock",
+      "live",
+      "live.failed",
+    ]);
+  });
+
+  it("doesn't start a switch it couldn't finish", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("gone").code).toBe(1);
+    expect(switching("new", { COMPOSE: "" }).out).toContain("needs COMPOSE");
+    mkdirSync(`${live()}.before`);
+    expect(switching("new").out).toContain("from an earlier switch");
+    expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
   });
 
   it("swaps the plain files in when they can't be packed, or the host isn't set up", () => {
