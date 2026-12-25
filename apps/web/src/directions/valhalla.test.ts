@@ -17,6 +17,7 @@ import {
   fetchPlaceDuration,
   fetchRoutes,
   forgetTabRide,
+  mphAt,
   pickVia,
   type Route,
   type RouteOptions,
@@ -263,12 +264,14 @@ describe("walking along a busy road", () => {
 describe("maneuverIcon", () => {
   it("maps u-turns and forks to the correct side (Valhalla: 12 = right, 13 = left)", async () => {
     const { maneuverIcon } = await import("./maneuvers.ts");
-    expect(maneuverIcon(12)).toBe("uturn-right");
-    expect(maneuverIcon(13)).toBe("uturn-left");
-    expect(maneuverIcon(23)).toBe("keep-right");
-    expect(maneuverIcon(24)).toBe("keep-left");
-    expect(maneuverIcon(26)).toBe("roundabout-enter");
-    expect(maneuverIcon(27)).toBe("roundabout-exit");
+    expect(maneuverIcon({ type: 12 })).toBe("uturn-right");
+    expect(maneuverIcon({ type: 13 })).toBe("uturn-left");
+    expect(maneuverIcon({ type: 23 })).toBe("keep-right");
+    expect(maneuverIcon({ type: 24 })).toBe("keep-left");
+    expect(maneuverIcon({ type: 26 })).toBe("roundabout-enter");
+    expect(maneuverIcon({ type: 27 })).toBe("roundabout-exit");
+    expect(maneuverIcon({ type: 26, driveOnLeft: true })).toBe("roundabout-enter-clockwise");
+    expect(maneuverIcon({ type: 27, driveOnLeft: true })).toBe("roundabout-exit-clockwise");
   });
 });
 
@@ -515,6 +518,101 @@ describe("fetchRoutes: national borders", () => {
     const routes = await fetchRoutes([simbach, braunau], "auto", DEFAULT_ROUTE_OPTIONS);
     // A named stretch on the wrong side of a simplified outline is not a crossing.
     expect(routes.map((r) => r.crossesBorder)).toEqual([true, false]);
+  });
+
+  it("knows on which side of the road people drive at each turn", async () => {
+    // Calais to Dover: a roundabout on either side of the ferry, then a leg in Kent alone. The
+    // other graph leaves the United Kingdom blank.
+    const calais: [number, number][] = [
+      [1.85, 50.95],
+      [1.86, 50.96],
+      [1.87, 50.965],
+    ];
+    const kent: [number, number][] = [
+      [1.33, 51.13],
+      [1.3, 51.14],
+      [1.2, 51.2],
+    ];
+    const leg = (points: [number, number][], summary: object, turns: [number, number][]) => ({
+      shape: encodePolyline(points, 6),
+      maneuvers: turns.map(([type, at]) => ({
+        ...{ type, instruction: "", length: 1, time: 60 },
+        ...{ begin_shape_index: at, end_shape_index: at + 1 },
+      })),
+      summary,
+    });
+    const crossing = {
+      ...{ from_admin_index: 0, to_admin_index: 1 },
+      ...{ begin_shape_index: 2, end_shape_index: 3 },
+    };
+    const trip = (country_code: string) => ({
+      legs: [
+        leg(
+          [...calais, ...kent],
+          { admins: [{ country_code: "FR" }, { country_code }], admin_crossings: [crossing] },
+          [
+            [26, 1],
+            [28, 2],
+            [26, 3],
+            [4, 5],
+          ],
+        ),
+        leg(kent.toReversed(), { admins: [{ country_code }] }, [
+          [26, 0],
+          [4, 2],
+        ]),
+      ],
+      summary: { length: 80, time: 7200 },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ trip: trip("GB"), alternates: [{ trip: trip("") }] }),
+    );
+    const [calaisAt] = calais;
+    const [dover] = kent;
+    if (!calaisAt || !dover) throw new Error("two ends");
+    const routes = await fetchRoutes([calaisAt, dover], "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(routes).toHaveLength(2);
+    for (const { maneuvers, countries, mph } of routes) {
+      expect(maneuvers.map((m) => !!m.driveOnLeft)).toEqual([false, false, true, true, true, true]);
+      expect(countries).toEqual(["fr", "gb"]);
+      // the signs in Kent, on both legs
+      expect([0, 2, 3, 4, 5, 6].map((i) => mphAt(mph, i))).toEqual([
+        ...[false, false],
+        ...[true, true, true, true],
+      ]);
+    }
+  });
+
+  it("keeps to the side of the road where nobody knows the country", async () => {
+    // Limassol to Akrotiri: a British base, blank in the graph and in no country's borders
+    const points: [number, number][] = [
+      [33.0, 34.68],
+      [32.97, 34.67],
+      [32.97, 34.6],
+      [32.965, 34.59],
+    ];
+    const crossing = {
+      ...{ from_admin_index: 0, to_admin_index: 1 },
+      ...{ begin_shape_index: 1, end_shape_index: 2 },
+    };
+    const roundabout = { type: 26, instruction: "", length: 1, time: 60 };
+    const leg = {
+      shape: encodePolyline(points, 6),
+      maneuvers: [{ ...roundabout, begin_shape_index: 2, end_shape_index: 3 }],
+      summary: {
+        admins: [{ country_code: "CY" }, { country_code: "" }],
+        admin_crossings: [crossing],
+      },
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ trip: { legs: [leg], summary: { length: 10, time: 600 } } }),
+    );
+    const [limassol, , , akrotiri] = points;
+    if (!limassol || !akrotiri) throw new Error("two ends");
+    const [route] = await fetchRoutes([limassol, akrotiri], "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route?.maneuvers.map((m) => m.driveOnLeft)).toEqual([true]);
+    expect(route?.countries).toEqual(["cy"]);
+    expect(route?.mph).toBeUndefined();
   });
 });
 

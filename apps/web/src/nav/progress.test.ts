@@ -3,6 +3,7 @@ import type { Route } from "../directions/valhalla.ts";
 import { cumulative, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
+  firstSnap,
   passedStops,
   passedStopsOf,
   remainingTime,
@@ -348,6 +349,36 @@ describe("snapAhead", () => {
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
+  });
+});
+
+describe("firstSnap", () => {
+  // 3 km out and back on one road, to a door 10 m short of the start
+  const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+  const road = [at(0), at(3000), at(-10)];
+  const along = (p: LngLat, accuracyM?: number, headingDeg?: number) => {
+    const first = firstSnap(road, p, 50, accuracyM, headingDeg);
+    return [Math.round((first?.snap.alongM ?? Number.NaN) / 10) * 10, first?.unsure];
+  };
+  it("is at the start, though the way back is nearer", () => {
+    expect(along(at(-6))).toEqual([0, false]);
+    // … also when the car pulls away the other way
+    expect(along(at(-6), 8, 270)).toEqual([0, false]);
+  });
+  it("goes by the direction further along, and is unsure without one", () => {
+    expect(along(at(1000, 5))).toEqual([1000, true]);
+    expect(along(at(1000, 5), 5, 90)).toEqual([1000, false]);
+    expect(along(at(1000, 5), 5, 270)).toEqual([5000, false]);
+    // still pulling out of a car park beside the road
+    expect(along(at(1000, 5), 5, 0)).toEqual([1000, true]);
+  });
+  it("is the nearest spot where only one part of the route fits, and off the route", () => {
+    const loop = [at(0), at(3000), at(3000, 40), at(0, 40)];
+    expect(firstSnap(loop, at(1000, 35), 50, 8)).toMatchObject({ snap: { index: 2 } });
+    expect(firstSnap(loop, at(1000, 900), 50, 2000)).toMatchObject({
+      snap: { index: 2 },
+      unsure: false,
+    });
   });
 });
 

@@ -1,0 +1,189 @@
+use owm_store::{
+    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, Trailer, crc32, drive, merge, retry,
+};
+
+fn block(i: u64) -> Vec<u8> {
+    (0..200 + i % 90).flat_map(|k| ((i * 31 + k) as u32).to_le_bytes()).collect()
+}
+
+/// A base pack: a dense section, a keyed one with even keys, both with several pages.
+fn base() -> (Vec<u8>, Built) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("dense", 3, Kind::Dense, Codec::Deflate);
+    w.meta(vec![7, 8]);
+    for i in 0..3000 {
+        w.block(i, &block(i)).unwrap();
+    }
+    w.section("cells", 1, Kind::Keyed, Codec::Raw);
+    for i in 0..3000 {
+        w.block(i * 2, &block(i)).unwrap();
+    }
+    w.section("small", 1, Kind::Dense, Codec::Raw);
+    w.block(0, b"small").unwrap();
+    let built = w.finish().unwrap();
+    (file, built)
+}
+
+fn delta() -> (Vec<u8>, Built) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("cells", 1, Kind::Keyed, Codec::Raw);
+    w.block(4, b"new four").unwrap();
+    w.block(5, b"five").unwrap();
+    w.removed(6).unwrap();
+    let built = w.finish().unwrap();
+    (file, built)
+}
+
+struct Files(Vec<Vec<u8>>);
+
+impl Files {
+    fn read(&self, r: Range) -> Option<Vec<u8>> {
+        self.0[r.pack.0 as usize].get(r.offset as usize..r.offset as usize + r.len).map(<[u8]>::to_vec)
+    }
+}
+
+fn setup() -> (Store, Files, Dataset) {
+    let store = Store::new(1 << 20);
+    let ((old, a), (new, b)) = (base(), delta());
+    let base = store.open(a.len, a.root);
+    let top = store.open(b.len, b.root);
+    (store, Files(vec![old, new]), Dataset(vec![top, base]))
+}
+
+#[test]
+fn reads_blocks_through_the_stack() {
+    let (store, files, data) = setup();
+    let get = |section: &'static str, key: u64| {
+        let mut job = retry(|s: &Store| s.block(&data, section, key));
+        drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0.map(|b| b.to_vec())
+    };
+    for i in [0, 511, 512, 1023, 2999] {
+        assert_eq!(get("dense", i), Some(block(i)));
+        assert_eq!(get("cells", i * 2), if i == 3 { None } else { Some(block(i)) });
+    }
+    assert_eq!(get("dense", 3000), None);
+    assert_eq!(get("cells", 7), None);
+    assert_eq!(get("cells", 1 << 40), None);
+    assert_eq!(get("cells", 4), Some(b"new four".to_vec()));
+    assert_eq!(get("cells", 5), Some(b"five".to_vec()));
+    assert_eq!(get("cells", 6), None);
+    assert_eq!(get("small", 0), Some(b"small".to_vec()));
+    assert_eq!(get("nothing", 0), None);
+    let root = store.root(PackId(0)).unwrap();
+    let dense = root.section("dense").unwrap();
+    assert_eq!((dense.version, dense.count, &dense.meta[..]), (3, 3000, &[7u8, 8][..]));
+}
+
+#[test]
+fn round_trips() {
+    let (store, files, data) = setup();
+    let keys = [10u64, 2000, 5998];
+    let mut job = retry(|s: &Store| {
+        s.prefetch(&data, "cells", keys);
+        keys.iter().map(|k| s.block(&data, "cells", *k)).collect::<Result<Vec<_>, _>>()
+    });
+    // the roots, the directory pages, the blocks
+    let (out, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert!(out.iter().all(Option::is_some));
+    assert_eq!((t.round_trips, t.requests), (3, 7));
+    let (_, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert_eq!(t.round_trips, 0);
+}
+
+#[test]
+fn same_blocks_same_bytes() {
+    assert_eq!(base(), base());
+    let (file, built) = base();
+    assert_eq!(built.len, file.len() as u64);
+    assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
+    assert_ne!(built.id, delta().1.id);
+}
+
+#[test]
+fn damage_is_noticed() {
+    let (store, files, data) = setup();
+    let mut job = retry(|s: &Store| s.block(&data, "dense", 700));
+    let result = drive(&store, &mut job, 0, |r| {
+        let mut b = files.read(r)?;
+        // the block itself, not the roots or directories
+        if r.pack == PackId(0) && r.offset < 1_000_000 {
+            b[5] ^= 1;
+        }
+        Some(b)
+    });
+    assert!(result.is_none());
+    assert_eq!(store.block(&data, "dense", 700), Err(Stop::Damaged));
+    // a new job can load it again
+    let (b, _) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert_eq!(b.unwrap().to_vec(), block(700));
+}
+
+#[test]
+fn a_damaged_pack_never_panics() {
+    let (file, built) = delta();
+    for at in 0..file.len() {
+        let mut bad = file.clone();
+        bad[at] ^= 0xFF;
+        let store = Store::new(1 << 20);
+        let data = Dataset(vec![store.open(built.len, built.root)]);
+        let mut job = retry(|s: &Store| {
+            Ok((s.block(&data, "cells", 4)?, s.block(&data, "cells", 5)?, s.block(&data, "cells", 6)?))
+        });
+        let got = drive(&store, &mut job, 0, |r| {
+            bad.get(r.offset as usize..r.offset as usize + r.len).map(<[u8]>::to_vec)
+        });
+        if let Some(((a, b, c), _)) = got {
+            assert_eq!((a.unwrap().to_vec(), b.unwrap().to_vec()), (b"new four".to_vec(), b"five".to_vec()));
+            assert!(c.is_none());
+        }
+    }
+}
+
+/// Its checksums fit: whoever wrote it computed them.
+#[test]
+fn a_block_outside_the_file_is_damage() {
+    for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
+        let (mut file, built) = delta();
+        let root = built.root as usize;
+        // the directory's first entry: where its blocks start
+        file[root..root + 8].copy_from_slice(&offset.to_le_bytes());
+        let end = file.len() - 4;
+        let crc = crc32(&file[root..end]);
+        file[end..].copy_from_slice(&crc.to_le_bytes());
+        let store = Store::new(1 << 20);
+        let data = Dataset(vec![store.open(built.len, built.root)]);
+        let files = Files(vec![file]);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 5));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert_eq!(store.block(&data, "cells", 5), Err(Stop::Damaged));
+    }
+}
+
+#[test]
+fn memory_stays_in_its_budget() {
+    let (file, built) = base();
+    let store = Store::new(20_000);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    let files = Files(vec![file]);
+    for i in 0..500 {
+        let mut job = retry(|s: &Store| s.block(&data, "dense", i));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
+        assert!(store.held() <= 20_000 + 8_000, "{} bytes", store.held());
+    }
+    // one job may need more than the budget
+    let mut job = retry(|s: &Store| {
+        s.prefetch(&data, "dense", 0..100);
+        (0..100).map(|i| s.block(&data, "dense", i)).collect::<Result<Vec<_>, _>>()
+    });
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.len(), 100);
+}
+
+#[test]
+fn merges_near_ranges() {
+    let r = |pack, offset, len| Range { pack: PackId(pack), offset, len };
+    let ranges = [r(0, 0, 10), r(0, 15, 10), r(0, 100, 10), r(1, 111, 10)];
+    assert_eq!(merge(&ranges, 5, 1000), [r(0, 0, 25), r(0, 100, 10), r(1, 111, 10)]);
+    assert_eq!(merge(&ranges, 5, 20).len(), 4);
+}

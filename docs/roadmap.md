@@ -45,7 +45,7 @@
   Luxembourg (CITA) (2026-12-09)
 - Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
   photos (basemap.at, swisstopo), forecasts; no live traffic there yet, Austrian timetables
-  need an account
+  for ÖBB's trains only, the others need an account
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
 - Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
@@ -70,9 +70,13 @@
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for Slovenia's trains and regional buses, none of their own yet for the others
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
+- The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
+  Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
+  ([which countries, and why not the others](rollout-europe.md#which-countries))
+  (2026-12-23, live after its own data build)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -96,7 +100,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
-- **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have

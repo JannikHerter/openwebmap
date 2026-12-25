@@ -176,7 +176,7 @@ fn local_typo_match_beyond_the_global_limit() {
     let dir = TempDir::new("local-typo");
     let opts = options(&dir);
     let mut dump: Vec<_> = FIXTURE.lines().take(2).map(str::to_owned).collect();
-    let local = crate::search::weights().k_global + 1;
+    let local = owm_search::weights::Weights::default().k_global + 1;
     for id in 1..=local {
         let near = id == local;
         let place = serde_json::json!({
@@ -1253,6 +1253,143 @@ fn places_of_other_countries() {
     assert!(ids(&e, &format!("q=Krakau{}&limit=5", at(koeln, 14))).contains(&5));
     // the country's own are candidates, though 80 more important ones fill the search's lists
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
+}
+
+/// The house number is no word of the street, so a typo in the street or the town used to end
+/// without the house.
+#[test]
+fn address_with_a_typo() {
+    let dir = TempDir::new("address-typo");
+    let opts = options(&dir);
+    build::build(FIXTURE.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    // (the street in Köln has a 3, the one in Berlin too)
+    for (q, id) in [
+        ("Hautpstra%C3%9Fe+3+K%C3%B6ln", 1002),
+        ("Hautpstra%C3%9Fe+3+Berlin", 2001),
+        ("Hauptstra%C3%9Fe+3+Belrin", 2001),
+        ("3+Hauptstra%C3%9Fe+Belrin", 2001),
+        ("Hautpstrasse+3,+Berlin", 2001),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(id), Some("3")), "{q}");
+    }
+    // a number that the street doesn't have: no other house instead
+    let all = features(&e, "q=Hautpstra%C3%9Fe+99+K%C3%B6ln", false);
+    assert!(all.iter().all(|f| f["properties"]["housenumber"].is_null()), "{all:?}");
+}
+
+/// A street has a name per language. Its houses are found by the one on the sign too, whatever
+/// language the app is in: before the street without a number, and before the house of a street
+/// that only has some of the words in its name.
+#[test]
+fn address_with_the_streets_name_in_another_language() {
+    let street = |id: usize, name: &str, de: &str| {
+        let c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "importance": 0.1,
+            "name": { "name": name, "name:de": de }, "address": { "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let house = |id: usize, parent: usize, street: &str, number: &str, name: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "parent_place_id": parent, "object_type": "N", "object_id": id, "osm_key": "building",
+            "osm_value": "yes", "categories": ["osm.building.yes"], "address_type": "house", "importance": 0.00001,
+            "housenumber": number, "address": { "street": street, "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        if let Some(n) = name {
+            c["name"] = serde_json::json!({ "name": n });
+            c["address"]["street:de"] = "Gediminas-Prospekt".into();
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let (_dir, e) = index_of(
+        "street-languages",
+        vec![
+            street(3101, "Gedimino pr.", "Gediminas-Prospekt"),
+            street(3102, "Viru", "Lehmstraße"),
+            street(3103, "Vana-Viru", "Vana-Viru"),
+            house(3111, 3101, "Gedimino pr.", "16", None),
+            house(3112, 3102, "Viru", "5", None),
+            house(3113, 3103, "Vana-Viru", "5", None),
+            house(3114, 3101, "Gedimino pr.", "18", Some("Maxima")),
+            street(3104, "Alpha;Beta", "Alpha;Beta"),
+            house(3115, 3104, "Alpha;Beta", "7", None),
+        ],
+    );
+    for (q, id) in [
+        ("Gedimino+pr.+16", 3111),
+        ("Gedimino+pr.+16+K%C3%B6ln", 3111),
+        ("Gediminas-Prospekt+16", 3111),
+        ("Gedimino+pr.+18+K%C3%B6ln", 3114),
+        ("Viru+5+K%C3%B6ln", 3112),
+        ("Lehmstra%C3%9Fe+5+K%C3%B6ln", 3112),
+        ("Vana-Viru+5+K%C3%B6ln", 3113),
+    ] {
+        for lang in ["", "&lang=de", "&lang=en"] {
+            assert_eq!(ids(&e, &format!("q={q}{lang}")).first(), Some(&id), "{q}{lang}");
+        }
+    }
+    // the answer has the street's other names, for a house and for a place at one
+    for q in ["Gedimino+pr.+16", "Maxima"] {
+        let p = first(&e, &format!("q={q}&lang=de"), false);
+        assert_eq!((&p["street"], &p["street_names"]), (&"Gediminas-Prospekt".into(), &serde_json::json!(["Gedimino pr."])), "{q}");
+    }
+    assert!(first(&e, "q=Vana-Viru+5&lang=de", false).get("street_names").is_none());
+    // both names in one tag
+    assert_eq!(first(&e, "q=Beta+7", false)["street_names"], serde_json::json!(["Alpha", "Beta"]));
+}
+
+/// What the search for the houses of misspelled streets leaves alone.
+#[test]
+fn address_with_a_typo_or_not() {
+    let house = |id: usize, street: &str, number: &str| {
+        let c = serde_json::json!({
+            "place_id": id, "object_type": "N", "object_id": id, "osm_key": "building", "osm_value": "yes",
+            "categories": ["osm.building.yes"], "address_type": "house", "importance": 0.00001,
+            "housenumber": number, "address": { "street": street, "city": "Köln" }, "postcode": "50667",
+            "country_code": "de", "centroid": [6.95, 50.94],
+        });
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let (_dir, e) = index_of(
+        "address-typo-or-not",
+        vec![
+            house(3001, "Haupstraße", "22"),
+            house(3002, "Am Bachweg", "4"),
+            house(3003, "Bachweg", "4"),
+            house(3004, "Terminals", "2"),
+            house(3006, "Bachstraße", "4"),
+            house(3007, "Dachstraße", "4"),
+            house(3008, "Q7", "4"),
+            house(3009, "Am Alten Markt", "4"),
+            dumped("de", 3005, "aeroway=terminal", 0.1, "Terminal 2 Köln", (7.12, 50.88)),
+        ],
+    );
+    // no typo: the street lacks the number, and a similar one that has it is another address
+    assert!(!ids(&e, "q=Hauptstra%C3%9Fe+22+K%C3%B6ln").contains(&3001));
+    // a short word is needed as typed
+    let found = ids(&e, "q=Am+Bachwge+4+K%C3%B6ln");
+    assert!(found.contains(&3002) && !found.contains(&3003), "{found:?}");
+    // a word of the street's name is needed, not only its town
+    let found = ids(&e, "q=K+4+K%C3%B6nl");
+    assert!(!found.contains(&3002) && !found.contains(&3003), "{found:?}");
+    // a number may be part of a name: the house doesn't end the search
+    let found = ids(&e, "q=Terminal+2+K%C3%B6nl");
+    assert!(found.contains(&3005), "{found:?}");
+    // … a short one as a whole
+    assert_eq!(ids(&e, "q=Q7+4+K%C3%B6nl").first(), Some(&3008));
+    // a street that isn't there is no other street with a common word of its name
+    for q in ["Am+Alten+Quoxelbrink+4+K%C3%B6nl", "4+Am+Alten+Quoxelbrink+K%C3%B6nl"] {
+        assert!(!ids(&e, &format!("q={q}")).contains(&3009), "{q}");
+    }
+    assert_eq!(ids(&e, "q=Am+Alten+Mrakt+4+Hinterhof+K%C3%B6ln").first(), Some(&3009));
+    // the fewer letters to correct, the better
+    let found = ids(&e, "q=Bachstrase+4+K%C3%B6ln");
+    assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
 }
 
 /// The typo search compares a short last word with the names the other words found, and goes back

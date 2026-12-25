@@ -363,6 +363,32 @@ class NavigationBannerTest {
     }
 
     @Test
+    fun theSpeedLimitAndTheSpeedAreInTheUnitOfTheSignsAtTheRoad() {
+        state = driving.copy(
+            route = route.copy(mph = listOf(0 until 1)),
+            fix = driving.fix!!.copy(speedMps = 13.5),
+            speedLimit = SpeedLimit(known = true, kph = 48),
+        )
+        show()
+        fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
+        compose.onNodeWithContentDescription("Speed limit 30 mph").assertIsDisplayed()
+        speed("mph").assertIsDisplayed()
+        speed("49").assertDoesNotExist()
+        compose.onNodeWithTag("navSpeed").keepPicture("NavigationBannerTest/speed-mph")
+
+        // over the border into Ireland, with no turn there
+        compose.runOnIdle {
+            state = state.copy(
+                progress = state.progress!!.let { it.copy(snap = it.snap.copy(index = 1)) },
+                speedLimit = SpeedLimit(known = true, kph = 50),
+            )
+        }
+        compose.onNodeWithContentDescription("Speed limit 50 km/h").assertIsDisplayed()
+        speed("49").assertIsDisplayed()
+        speed("km/h").assertIsDisplayed()
+    }
+
+    @Test
     fun resizingDuringATurnKeepsTheControlsAndLanesVisible() {
         val turn = route.maneuvers[1].copy(type = 10, instruction = "Turn right onto Spandauer Straße.", sign = null)
         state = driving.copy(

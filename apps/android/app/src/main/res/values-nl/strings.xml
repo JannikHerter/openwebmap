@@ -27,6 +27,11 @@
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
         <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole en Eurométropole de Strasbourg</item>
+        <item>Finland – Fintraffic</item>
+        <item>Litouwen – Via Lietuva</item>
+        <item>IJsland – Vegagerðin</item>
+        <item>Italië – Autostrada del Brennero</item>
+        <item>Spanje – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
     <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>
@@ -352,6 +357,7 @@
     <string name="skySnow">sneeuw</string>
     <string name="skyThunder">onweer</string>
     <string name="speedLimit">Maximumsnelheid %1$s km/u</string>
+    <string name="speedLimitMph">Maximumsnelheid %1$s mijl per uur</string>
     <string name="spokenMetres">%1$s meter</string>
     <string name="distanceUnits">Afstandseenheden</string>
     <string name="kilometres">Kilometers</string>
@@ -1025,8 +1031,10 @@
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen.</string>
-    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen de dienstregelingen van enkele regio\'s en steden opgenomen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.</string>
+    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>

@@ -48,3 +48,8 @@ RUN apt-get update \
 COPY --from=build /src/build/valhalla_service /src/build/valhalla_build_lower_bounds /usr/local/bin/
 ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so.2 \
   MALLOC_CONF=background_thread:true
+# reads what long routes need right after the start (docs/hosting.md#after-a-start-of-valhalla)
+COPY warm-up.py start.sh /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/start.sh"]
+# (upstream's: a new ENTRYPOINT clears it)
+CMD ["build_tiles"]
