@@ -189,7 +189,7 @@ struct Written {
     /// place have the same: a block has each only once.
     address: Rc<str>,
     /// The lines with a zero in its place, which no line has.
-    rest: String,
+    rest: Rc<str>,
     stated: Option<(Key, Place)>,
 }
 
@@ -201,7 +201,7 @@ impl Written {
         let address = lines.iter().flat_map(dump::records).find_map(|r| r.get("address"));
         let address = address.map_or(String::new(), |a| format!("\"address\":{a}"));
         let rest = if address.is_empty() { text } else { text.replace(&address, "\0") };
-        Ok(Written { address: address.into(), rest, stated })
+        Ok(Written { address: address.into(), rest: rest.into(), stated })
     }
 
     fn lines(&self) -> String {
@@ -224,7 +224,7 @@ fn read_key(r: &mut Bytes) -> (Key, Spot) {
     (key, Spot { x: r.u() as u32, y: r.u() as u32 })
 }
 
-fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
+fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
     if records.is_empty() {
         return Ok(vec![]);
     }
@@ -249,7 +249,7 @@ fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
             size.iter().for_each(|v| out.u(*v as u64));
         }
     }
-    pack(&out.0)
+    pack(&out.0).map_err(|e| io::Error::other(format!("records of piece {}: {e}", piece.0)))
 }
 
 fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
@@ -260,12 +260,14 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
     let mut records = Records::new();
     let data = unpack(block)?;
     let mut r = Bytes::new(&data);
-    let addresses: Vec<Rc<str>> = (0..r.count()).map(|_| text(&mut r).into()).collect();
+    // (another letter in place of a broken one would be written back, and nobody would see it)
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).map(Rc::<str>::from).map_err(|_| broken("records"));
+    let addresses = (0..r.count()).map(|_| text(r.bytes())).collect::<io::Result<Vec<_>>>()?;
     while !r.is_empty() && r.ok() {
         let head = r.u();
         let id = ObjId { kind: kind(head >> 1)?, id: r.i() };
         let address = addresses.get(r.u() as usize).cloned().ok_or_else(|| broken("records"))?;
-        let rest = text(&mut r);
+        let rest = text(r.bytes())?;
         let stated = (head & 1 == 1).then(|| {
             let (key, at) = read_key(&mut r);
             (key, Place { at, size: [r.u() as u32, r.u() as u32] })
@@ -738,7 +740,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         for (key, at) in records.values().filter_map(|w| w.stated.clone()) {
             counted.entry(key).or_default().add(at);
         }
-        Ok((encode_records(&records)?, counted))
+        Ok((encode_records(*piece, &records)?, counted))
     };
     on_all_cores(store, &pieces, ask, |piece, (block, some)| {
         for (key, sum) in some {
@@ -1004,7 +1006,7 @@ pub fn update(
             }
         });
         all.extend(new);
-        Ok((Some(encode_records(&all)?), counted))
+        Ok((Some(encode_records(*piece, &all)?), counted))
     };
     let (mut blocks, mut counted) = (vec![], Sums::new());
     on_all_cores(store, &pieces, ask, |piece, (block, some)| {
@@ -1033,6 +1035,11 @@ fn differ<K: Ord, V: PartialEq>(
 
 /// What is different in `now` from `before`, of which one began as a fork of the other.
 pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
+    if [before, now].iter().any(|s| s.kv.records.is_some_and(|v| v != VERSION)) {
+        return Err(io::Error::other(
+            "the records of one store are of another version: make them again, and a new mark",
+        ));
+    }
     let mut changes = Changes::new();
     for piece in now.kv.may_differ(&before.kv, Section::Records)? {
         differ(&read_records(before, piece)?, &read_records(now, piece)?, |id, side, written| {
@@ -1537,7 +1544,7 @@ mod tests {
         for (id, lines) in (1..).zip(&all) {
             records.insert(ObjId { kind: Kind::Node, id }, Written::new(lines, None).unwrap());
         }
-        let block = encode_records(&records).unwrap();
+        let block = encode_records(Cell(1), &records).unwrap();
         let raw = unpack(&block).unwrap();
         let text = String::from_utf8_lossy(&raw);
         assert_eq!([text.matches("Dorf").count(), text.matches("Ort").count()], [1, 1]);
