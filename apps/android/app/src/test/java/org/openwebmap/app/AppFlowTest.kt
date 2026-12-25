@@ -3366,6 +3366,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
         tap("closeTripStops")
         compose.onNodeWithTag("departure-0").assertIsDisplayed()
+        scrollToInSheet("placeFacts")
+        saveScreen("place-facts")
     }
 
     /** The URLs the texts containing `text` link to. */
