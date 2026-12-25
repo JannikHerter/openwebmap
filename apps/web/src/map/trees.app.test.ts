@@ -41,6 +41,7 @@ test.each([
   ["a flat map", CLOSE, {}],
   ["a map further out", "/#map=16.5/48.2/16.37/0/50", {}],
   ["aerial photos", TILTED, { "map-layers": { base: "satellite" } }],
+  ["the 3D terrain", TILTED, { "map-layers": { base: "map", terrain: true } }],
   ["the lite map", TILTED, { "map-detail": "light" }],
 ])("%s asks for nothing of the trees", async (_, url, stored) => {
   const app = await open(url, stored);

@@ -35,6 +35,9 @@ They are there only
 - on a map tilted beyond 10° (Android 20°), as the 3D buildings, and from zoom 17 on,
 - not on a trip, where nothing should compete with the route,
 - not over aerial photos, which show the real ones,
+- not on the web's 3D terrain: MapLibre draws the ground in one piece as long as only areas and lines
+  follow each other. Circles in between split it, and a view of Graz's Schlossberg went from 563,000 to
+  1,002,000 triangles for 107 trees,
 - not on the lite map, nor on the car's screen.
 
 Everywhere else they cost nothing: the source is added when they are first needed and removed

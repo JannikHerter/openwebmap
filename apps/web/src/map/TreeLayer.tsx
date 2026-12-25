@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { fetchPatiently, withTimeout } from "../lib/http.ts";
 import { useDark } from "../lib/theme.ts";
 import { useMap } from "./MapView.tsx";
-import { isLite, useMapDetail } from "./renderer.ts";
 import { ABOVE_TREES, TREE_SOURCE, TREE_TILES, treeLayers } from "./trees.ts";
 
 /** Whether this server has the tiles: one whose data is older than them has none, and no trees. */
@@ -26,20 +25,17 @@ function haveTiles(): Promise<boolean> {
 export function TreeLayer({ from }: { from: number }) {
   const map = useMap();
   const dark = useDark();
-  const [detail] = useMapDetail();
   const [here, setHere] = useState(false);
-  const shown = !!map && !isLite(detail, map.getCanvas());
   useEffect(() => {
-    if (!shown) return;
     let left = false;
     haveTiles().then((ok) => !left && setHere(ok));
     return () => {
       left = true;
     };
-  }, [shown]);
+  }, []);
 
   useEffect(() => {
-    if (!map || !shown || !here) return;
+    if (!map || !here) return;
     const layers = treeLayers(dark, from);
     const draw = () => {
       const order = map.getLayersOrder();
@@ -64,6 +60,6 @@ export function TreeLayer({ from }: { from: number }) {
       for (const { id } of layers) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(TREE_SOURCE)) map.removeSource(TREE_SOURCE);
     };
-  }, [map, shown, here, dark, from]);
+  }, [map, here, dark, from]);
   return null;
 }

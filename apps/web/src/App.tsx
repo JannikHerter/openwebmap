@@ -26,6 +26,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
+import { isLite, useMapDetail } from "./map/renderer.ts";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -687,12 +688,14 @@ function Pistes() {
 
 /**
  * The mapped trees, only on a tilted map from this zoom on, not over aerial photos (they show the
- * real ones) nor on a trip. Everywhere else the map asks for nothing of them, not even their code.
+ * real ones), on a trip, on the lite map or on the 3D terrain (they would split the ground, which
+ * MapLibre then draws twice). Everywhere else the map asks for nothing of them, not even their code.
  */
 const TREES_FROM = 17;
 function Trees({ hidden }: { hidden: boolean }) {
   const map = useMap();
-  const [{ base }] = useMapLayers();
+  const [{ base, terrain }] = useMapLayers();
+  const [detail] = useMapDetail();
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (!map) return;
@@ -703,7 +706,12 @@ function Trees({ hidden }: { hidden: boolean }) {
       map.off("moveend", look);
     };
   }, [map]);
-  return near && !hidden && base === "map" ? (
+  return map &&
+    near &&
+    !hidden &&
+    base === "map" &&
+    !terrain &&
+    !isLite(detail, map.getCanvas()) ? (
     <ErrorBoundary>
       <TreeLayer from={TREES_FROM} />
     </ErrorBoundary>

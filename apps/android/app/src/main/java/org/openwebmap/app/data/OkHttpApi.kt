@@ -55,9 +55,10 @@ internal fun contentRange(header: String?): ContentRange? {
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
 
-/** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
 /** Archives that a server from before them doesn't have: the map leaves their layers out. */
 private val LATER_ARCHIVES = listOf(ArchiveVersions.PISTES_PATH, ArchiveVersions.TREES_PATH)
+
+/** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
 private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
 
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
