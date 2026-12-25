@@ -357,6 +357,9 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         val name = localized(info.names, lang, true)
         prop("name", name)
         prop("local_name", info.names["default"]?.takeIf { it != name })
+        // abbreviations and official names (format.rs `other_names`)
+        val others = listOf("short", "official").mapNotNull { info.names[it] }.flatMap { it.split(';') }
+        if (others.isNotEmpty()) m["other_names"] = JsonArray(others.map(::JsonPrimitive))
         address(info, info.street, 0 to 0)
         if (info.housenumber != null) streetNames(info.street)
         prop("postcode", info.postcode)

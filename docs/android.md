@@ -351,7 +351,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
+  party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
+  `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
   and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
@@ -472,8 +473,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
-  long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
-  place tapped low on the map is moved above the opening sheet.
+  long press drops a pin anywhere. While a route is planned the card opens over it: the
+  route stays on the map, "Add stop" puts the place where it comes along the way, and Back
+  returns to the trip. Beside a side panel it is a small card on the map (`TripCard`), so the
+  directions stay in view; "Details" opens the whole card in the panel. A place tapped low on the map is moved above the opening sheet.
 - **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
   "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live

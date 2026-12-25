@@ -62,5 +62,26 @@ class IsochroneTest {
         http.on("/api/route/isochrone") { org.openwebmap.app.core.api.HttpResponse(400, """{"error":"Exceeded max time"}""") }
         val e = runCatching { router.isochrone(dom, 60, TravelMode.WALK, RouteOptions()) }.exceptionOrNull()
         assertTrue(e is RoutingException && e.message == "Exceeded max time")
+        assertFalse(e!!.tooManyRequests)
+    }
+
+    @Test
+    fun `routing and search say when the server has had enough of this connection`() = runTest {
+        val http = FakeHttp()
+        val router = Router(http, { "en" }) { "" }
+        val geocoder = Geocoder(http) { "en" }
+        for (path in listOf("/api/route/route", "/api/route/isochrone", "/api/route/trace_route", "/api/search/api", "/api/search/reverse")) {
+            http.on(path) { HttpResponse(429, """{"error":"too many requests, try later"}""") }
+        }
+        val there = LngLat(6.9583, 50.9)
+        val asked = listOf<suspend () -> Any?>(
+            { router.routes(listOf(dom, there), TravelMode.CAR, RouteOptions()) },
+            { router.isochrone(dom, 10, TravelMode.BIKE, RouteOptions()) },
+            { geocoder.searchPlaces("Dom") },
+            { geocoder.nearby(dom, listOf("amenity:cafe"), 1.0, 10) },
+        )
+        for ((i, ask) in asked.withIndex()) {
+            assertTrue("$i", runCatching { ask() }.exceptionOrNull()!!.tooManyRequests)
+        }
     }
 }

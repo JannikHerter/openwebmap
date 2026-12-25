@@ -88,7 +88,8 @@ describe("tile → source", () => {
     expect(pick(7.421, 43.731)).toBe("fr"); // Monaco: on IGN's photos too
     expect(pick(-3.7, 40.4)).toBe("es"); // Madrid
     expect(pick(2.65, 39.57)).toBe("es"); // Palma, on Mallorca
-    expect(pick(-9.14, 38.72)).toBe("pt"); // Lisboa
+    expect(pick(-9.14, 38.72)).toBe("pt-2025"); // Lisboa
+    expect(pick(-6.77, 62.01)).toBe("fo"); // Tórshavn
     expect(pick(14.42, 50.088)).toBe("cz"); // Praha
     expect(pick(24.745, 59.437)).toBe("ee"); // Tallinn
     expect(pick(22.49, 58.25)).toBe("ee"); // Kuressaare, on Saaremaa
@@ -166,7 +167,7 @@ describe("tile → layers", () => {
   it("at a country's border, both countries' photos", () => {
     expect(layers(7.795, 48.575)).toEqual(["fr (transparent)", "de-bw (transparent)"]); // Kehl
     expect(layers(-1.79, 43.345)).toEqual(["fr (transparent)", "es (transparent)"]); // Irun
-    expect(layers(-8.65, 42.05)).toEqual(["pt (transparent)", "es (transparent)"]); // Tui
+    expect(layers(-8.65, 42.05)).toEqual(["es (transparent)", "pt-2025 (transparent)"]); // Tui
     expect(layers(12.19, 50.32, 14)).toContain("cz (transparent)"); // Aš
   });
 
@@ -475,6 +476,28 @@ describe("tile cache", () => {
     bwDown = true;
     const outdated = await c.getStacked(layers, 17, 7, 7);
     expect(outdated.status === "ok" && outdated.complete).toBe(false);
+  });
+
+  it("asks a small publisher for fewer tiles at a time", async () => {
+    let running = 0;
+    let most = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = (async () => {
+      most = Math.max(most, ++running);
+      await held;
+      running--;
+      return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
+    }) as unknown as typeof fetch;
+    const fo = IMAGERY_SOURCES.find((s) => s.id === "fo") as ImagerySource;
+    const c = cache(fake, { dir: mkdtempSync(join(dir, "few-")), concurrency: 6 });
+    const all = Promise.all(Array.from({ length: 8 }, (_, i) => c.get(fo, 16, i, 0, true)));
+    await vi.waitFor(() => expect(running).toBe(4));
+    release();
+    expect((await all).every((r) => r.status === "ok")).toBe(true);
+    expect(most).toBe(4);
   });
 
   it("rejects non-image answers (e.g. WMS exception XML)", async () => {
