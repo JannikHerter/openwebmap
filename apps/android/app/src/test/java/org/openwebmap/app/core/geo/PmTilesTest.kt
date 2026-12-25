@@ -12,6 +12,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.LocalDate
 import java.util.zip.GZIPOutputStream
 
 /** The PMTiles reader (the pmtiles library's reading path, as the web app's contours use it). */
@@ -94,13 +95,23 @@ class PmTilesTest {
     }
 
     @Test
+    fun `the day of the OpenStreetMap data, where the archive tells it`() = runTest {
+        suspend fun day(metadata: String) = Archive(metadata = metadata).bytes.let { bytes ->
+            PmTilesReader { offset, length -> bytes.copyOfRange(offset.toInt(), offset.toInt() + length) }.dataDate()
+        }
+        assertEquals(LocalDate.of(2026, 12, 23), day("""{"name":"Basemap","planetiler:osm:osmosisreplicationtime":"2026-12-23T04:00:00Z"}"""))
+        assertNull(day("""{"name":"Terrain"}"""))
+        assertNull(day(""))
+    }
+
+    @Test
     fun `not an archive is said so`() = runTest {
         val reader = PmTilesReader { _, length -> ByteArray(length) }
         assertThrows(PmTilesException::class.java) { kotlinx.coroutines.runBlocking { reader.header() } }
     }
 
     /** A small archive as the PMTiles v3 spec lays it out: header, root, leaves, tile data. */
-    private class Archive(deepTile: String = "deep") {
+    private class Archive(deepTile: String = "deep", metadata: String = "") {
         val rootOffset = 127L
         var leafOffset = 0L
         val bytes: ByteArray
@@ -125,13 +136,17 @@ class PmTilesTest {
             val header = ByteBuffer.allocate(127).order(ByteOrder.LITTLE_ENDIAN)
             header.put("PMTiles".toByteArray()).put(3)
             header.putLong(rootOffset).putLong(root.size.toLong())
-            header.putLong(0).putLong(0) // metadata
+            val about = gzip(metadata.toByteArray())
+            header.putLong(dataOffset + data.size()).putLong(about.size.toLong())
             header.putLong(leafOffset).putLong(leaf.size.toLong())
             header.putLong(dataOffset).putLong(data.size().toLong())
             header.putLong(3).putLong(3).putLong(3) // addressed, entries, contents
             header.put(1).put(2).put(1).put(4).put(0).put(12) // clustered, gzip dirs, raw tiles, webp, zooms
-            bytes = header.array() + root + leaf + data.toByteArray()
+            bytes = header.array() + root + leaf + data.toByteArray() + about
         }
+
+        private fun gzip(bytes: ByteArray) =
+            ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(bytes) } }.toByteArray()
 
         private fun directory(entries: List<PmEntry>): ByteArray {
             val out = ByteArrayOutputStream()
@@ -155,7 +170,7 @@ class PmTilesTest {
                 val prev = entries.getOrNull(i - 1)
                 varint(if (prev != null && e.offset == prev.offset + prev.length) 0 else e.offset + 1)
             }
-            return ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(out.toByteArray()) } }.toByteArray()
+            return gzip(out.toByteArray())
         }
     }
 }

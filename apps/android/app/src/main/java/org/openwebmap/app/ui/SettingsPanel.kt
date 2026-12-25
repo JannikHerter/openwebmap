@@ -176,6 +176,13 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         HorizontalDivider(Modifier.padding(top = 12.dp))
         About()
         FlowRow(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+            // what works in which country: a page of the server in use
+            if (prefs.serverUrl.isNotEmpty()) {
+                val url = prefs.serverUrl.trimEnd('/') + stringResource(R.string.coveragePath)
+                TextButton(onClick = { openPage(context, url) }, Modifier.testTag("openCoverage")) {
+                    Text(stringResource(R.string.aboutCoverage))
+                }
+            }
             // the imprint and privacy policy of the server the app was built for (the publisher's,
             // also when the user has entered another server), in German or English
             val legalBase = BuildConfig.DEFAULT_SERVER_URL.trimEnd('/')

@@ -90,7 +90,7 @@ export function page(rows: CountryCoverage[], lang: Language, script = "/coverag
     typeof note === "string"
       ? t.notes[note]
       : note
-        ? t.only.replace("{places}", places(note.places))
+        ? t.only.replace("{places}", () => places(note.places))
         : (t.topics[topic].part ?? "");
 
   const row = (state: "whole" | "part" | "none", name: string, note = "", feed = "") =>
@@ -119,7 +119,8 @@ export function page(rows: CountryCoverage[], lang: Language, script = "/coverag
       items.length ? `<p><b>${html(label)}</b> ${items.join(", ")}</p>` : "";
     const { name, about } = t.topics[topic];
     const part = having("part").map(
-      ({ name, note }) => `<bdi>${html(name)}</bdi>${note ? ` (${html(why(topic, note))})` : ""}`,
+      ({ name, note }) =>
+        `<bdi>${html(name)}</bdi>${note ? ` (${html(typeof note === "string" ? t.notes[note] : places(note.places))})` : ""}`,
     );
     return (
       `<details><summary>${html(name)}</summary>\n<p>${html(about)}</p>\n` +

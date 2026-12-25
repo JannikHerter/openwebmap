@@ -15,7 +15,7 @@ import {
   tSpeech,
 } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
-import { servedRegion } from "../lib/servedRegion.ts";
+import { refreshRegion, servedRegion } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
@@ -245,7 +245,11 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
 ];
 
 export function SettingsPanel() {
-  const day = servedRegion().mapDate;
+  const [day, setDay] = useState(servedRegion().mapDate);
+  useEffect(() => {
+    // (the app asks once the map is there, perhaps not yet)
+    void refreshRegion().then(() => setDay(servedRegion().mapDate));
+  }, []);
   const mapDate =
     day &&
     new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(day));

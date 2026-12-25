@@ -3,6 +3,9 @@
     <string name="about">À propos</string>
     <string name="aboutLicence">OpenWebMap est un logiciel libre sous licence AGPL-3.0.</string>
     <string name="aboutSource">Code source sur GitHub</string>
+    <string name="aboutCoverage">Ce qui marche, et où</string>
+    <string name="coveragePath">/fr/coverage</string>
+    <string name="mapDataFrom">Données de la carte du %1$s</string>
     <string name="aboutPrivacyTitle">Confidentialité</string>
     <string name="aboutPrivacy">OpenWebMap ne nécessite aucun compte et ne suit pas votre activité. Les lieux enregistrés et les destinations récentes restent sur cet appareil. Pour les cartes, les recherches et les itinéraires, l’application utilise uniquement le serveur indiqué ci-dessus.</string>
     <string name="aboutMapTitle">Cartes et itinéraires</string>

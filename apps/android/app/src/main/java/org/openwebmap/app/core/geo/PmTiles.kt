@@ -2,9 +2,13 @@ package org.openwebmap.app.core.geo
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.LocalDate
 import java.util.zip.GZIPInputStream
 
 /*
@@ -30,6 +34,8 @@ internal val COARSER_TILE = "owm:coarser".toByteArray()
 data class PmTilesHeader(
     val rootDirectoryOffset: Long,
     val rootDirectoryLength: Long,
+    val metadataOffset: Long,
+    val metadataLength: Long,
     val leafDirectoryOffset: Long,
     val tileDataOffset: Long,
     val internalCompression: Int,
@@ -53,6 +59,8 @@ fun parsePmHeader(bytes: ByteArray): PmTilesHeader {
     return PmTilesHeader(
         rootDirectoryOffset = b.getLong(8),
         rootDirectoryLength = b.getLong(16),
+        metadataOffset = b.getLong(24),
+        metadataLength = b.getLong(32),
         leafDirectoryOffset = b.getLong(40),
         tileDataOffset = b.getLong(56),
         internalCompression = bytes[97].toInt(),
@@ -177,6 +185,17 @@ class PmTilesReader(maxDirectories: Int = 64, private val reader: RangeReader) {
     suspend fun header(): PmTilesHeader = header ?: headerLock.withLock {
         header ?: parsePmHeader(reader.read(0, PM_HEADER_BYTES) ?: throw PmTilesException("no header")).also { header = it }
     }
+
+    /**
+     * The day of the OpenStreetMap data its tiles are made from, as Protomaps' builds note it; null
+     * for other archives. A region cut out of a build has the build's.
+     */
+    suspend fun dataDate(): LocalDate? = runCatching {
+        val h = header()
+        val bytes = reader.read(h.metadataOffset, h.metadataLength.toInt()) ?: return null
+        val metadata = Json.parseToJsonElement(decompress(bytes, h.internalCompression).decodeToString()).jsonObject
+        LocalDate.parse(metadata["planetiler:osm:osmosisreplicationtime"]!!.jsonPrimitive.content.take(10))
+    }.getOrNull()
 
     private suspend fun directory(h: PmTilesHeader, offset: Long, length: Long): List<PmEntry> =
         directories.get(offset) {

@@ -161,8 +161,8 @@ export function loadCredits(path: string): CreditedFeed[] {
 /** The countries with timetables in the running import, and the day of each publisher's file. */
 export const timetableFiles = (feeds: CreditedFeed[]): { country: string; updated?: string }[] =>
   // (no country: what the build knows, not what is loaded)
-  feeds.flatMap(({ country, updated, realtime }) =>
-    country && !realtime ? [{ country, ...(updated && { updated }) }] : [],
+  feeds.flatMap(({ country, updated, realtime, positions }) =>
+    country && !realtime && !positions ? [{ country, ...(updated && { updated }) }] : [],
   );
 
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

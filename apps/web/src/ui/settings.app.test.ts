@@ -134,9 +134,8 @@ test("the settings show the date of the map's data, if the server tells it", asy
   await click(button("Settings"));
   expect(about()).not.toContain("Map data");
   await openApp("/", { routes: { "/tiles/region.json": { ...region, version: "20261223" } } });
-  await waitFor(() => expect(localStorage.getItem("owm:region")).toContain("2026-12-23"));
   await click(button("Settings"));
-  expect(about()).toMatch(/Map data from (23 December|December 23,) 2026/);
+  await screen.findByText(/Map data from (23 December|December 23,) 2026/);
 });
 
 test("the settings show the Android app's version and link to that exact APK", async () => {

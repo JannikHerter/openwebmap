@@ -43,8 +43,14 @@ details > p {
   font-weight: 700;
 }
 .topics li.part::before {
-  content: "◐" / "";
-  color: var(--part);
+  content: "";
+  align-self: start;
+  margin-block-start: 0.45em;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  border: 2px solid var(--part);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--part) 50%, transparent 50%);
 }
 .topics li.none::before {
   content: "–" / "";

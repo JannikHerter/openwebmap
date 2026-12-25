@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /**
  * What the server has data for (web: packages/shared/src/served-region.ts): `/tiles/region.json`,
@@ -31,12 +33,24 @@ private val _servedRegion = MutableStateFlow(BUILT_IN_REGION)
 /** The region of the server the app talks to (kept up to date by `RegionStore`). */
 val servedRegion: StateFlow<ServedRegion> = _servedRegion.asStateFlow()
 
-internal fun setServedRegion(region: ServedRegion) {
+private val _servedMapDate = MutableStateFlow<LocalDate?>(null)
+
+/**
+ * The day of the server's map data; null when it doesn't tell. Not a part of `servedRegion`: new
+ * data for the same area doesn't need the map's style again.
+ */
+val servedMapDate: StateFlow<LocalDate?> = _servedMapDate.asStateFlow()
+
+internal fun setServedRegion(region: ServedRegion, mapDate: LocalDate? = null) {
     _servedRegion.value = region
+    _servedMapDate.value = mapDate
 }
 
 @Serializable
 private class RegionFile(val countries: List<String>, val bounds: List<Double>, val roadLimitM: Double)
+
+@Serializable
+private class RegionVersion(val version: String)
 
 private val regionJson = Json { ignoreUnknownKeys = true }
 private val CODE = Regex("[a-z]{2}")
@@ -50,6 +64,11 @@ fun parseRegion(text: String): ServedRegion? {
     if (!(file.roadLimitM > 0 && file.roadLimitM.isFinite())) return null
     return ServedRegion(file.countries.toSet(), BBox(w, s, e, n), file.roadLimitM)
 }
+
+/** The day of the map's data in the same file: `version` is the Protomaps build, named after it. */
+fun parseMapDate(text: String): LocalDate? = runCatching {
+    LocalDate.parse(regionJson.decodeFromString<RegionVersion>(text).version, DateTimeFormatter.BASIC_ISO_DATE)
+}.getOrNull()
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts), with their quotes. */
 private const val STYLE_REGION = "\"owm:region\""

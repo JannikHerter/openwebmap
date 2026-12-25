@@ -3,6 +3,9 @@
     <string name="about">Over</string>
     <string name="aboutLicence">OpenWebMap is vrije software onder de AGPL-3.0-licentie.</string>
     <string name="aboutSource">Broncode op GitHub</string>
+    <string name="aboutCoverage">Wat werkt waar?</string>
+    <string name="coveragePath">/nl/coverage</string>
+    <string name="mapDataFrom">Kaartgegevens van %1$s</string>
     <string name="aboutPrivacyTitle">Privacy</string>
     <string name="aboutPrivacy">Voor OpenWebMap heb je geen account nodig. De app volgt je niet. Opgeslagen plaatsen en recente bestemmingen blijven op dit apparaat. Voor kaarten, zoekopdrachten en routes gebruikt de app alleen de hierboven ingestelde server.</string>
     <string name="aboutMapTitle">Kaarten en routes</string>

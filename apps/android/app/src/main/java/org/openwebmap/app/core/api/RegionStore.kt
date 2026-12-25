@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.parseMapDate
 import org.openwebmap.app.core.geo.parseRegion
 import org.openwebmap.app.core.geo.setServedRegion
 
@@ -23,7 +24,12 @@ class RegionStore(private val http: Http, private val load: () -> String?, priva
         if (url == server) return
         server = url
         val (from, text) = load()?.split('\n', limit = 2)?.takeIf { it.size == 2 } ?: listOf("", "")
-        setServedRegion(parseRegion(text).takeIf { from == url } ?: BUILT_IN_REGION)
+        apply(text.takeIf { from == url })
+    }
+
+    private fun apply(text: String?) {
+        val region = text?.let(::parseRegion)
+        setServedRegion(region ?: BUILT_IN_REGION, if (region != null) parseMapDate(text) else null)
     }
 
     /** Asks the server, once per start of the app. Without an answer, what is known stays. */
@@ -43,6 +49,6 @@ class RegionStore(private val http: Http, private val load: () -> String?, priva
         val region = if (none) null else res?.takeIf { it.ok }?.let { parseRegion(it.body) } ?: return
         asked = url
         save(region?.let { "$url\n${res.body}" })
-        setServedRegion(region ?: BUILT_IN_REGION)
+        apply(res?.body.takeIf { region != null })
     }
 }

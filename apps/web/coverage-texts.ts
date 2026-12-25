@@ -109,7 +109,7 @@ export const TEXTS = {
         part: "Only some regions",
       },
       Charging: {
-        name: "Free charging stations",
+        name: "Available charging stations",
         about:
           "Whether a charger is free right now. Where charging stations are is on the map in every country.",
         part: "Only some say whether they are free",
