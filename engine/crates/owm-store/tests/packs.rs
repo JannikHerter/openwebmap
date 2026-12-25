@@ -100,6 +100,35 @@ fn same_blocks_same_bytes() {
     assert_eq!(built.len, file.len() as u64);
     assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
     assert_ne!(built.id, delta().1.id);
+    // also of blocks whose CRC isn't in the root
+    let (a, b) = (two_linked([b"abc", b"abd"]), two_linked([b"abc", b"abe"]));
+    assert_eq!((a.1.len, a.1.root), (b.1.len, b.1.root));
+    assert_ne!(a.1.id, b.1.id);
+}
+
+fn two_linked(blocks: [&[u8]; 2]) -> (Vec<u8>, Built, [Link; 2]) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Raw);
+    let links = blocks.map(|b| w.linked(b).unwrap());
+    let built = w.finish().unwrap();
+    (file, built, links)
+}
+
+#[test]
+fn another_good_block_is_not_the_one_asked_for() {
+    let (file, built, links) = two_linked([b"abc", b"abd"]);
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let ask = |shift: u64| {
+        let read = |r: Range| {
+            let from = (r.offset + if r.offset < built.root { shift } else { 0 }) as usize;
+            Some(file[from..from + r.len].to_vec())
+        };
+        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", links[0])), 0, read).map(|a| a.0.to_vec())
+    };
+    assert_eq!(ask(links[1].at), None);
+    assert_eq!(ask(0), Some(b"abc".to_vec()));
 }
 
 #[test]

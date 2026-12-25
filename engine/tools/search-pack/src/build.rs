@@ -1365,7 +1365,9 @@ mod tests {
         };
         index::build(places.as_bytes(), &options).unwrap();
         let shape = Shape { node: 2, ..Options::default().shape };
-        build(&options.out, &dir.join("pack"), &Options { area, shape, ..Options::default() }).unwrap();
+        // (small pages, so that there are several)
+        let o = Options { area, shape, page: 400, ..Options::default() };
+        build(&options.out, &dir.join("pack"), &o).unwrap();
         dir
     }
 

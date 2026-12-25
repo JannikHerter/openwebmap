@@ -1,7 +1,7 @@
 //! The words of addresses: how many places have each, and in which areas they are. So "neustadt"
 //! after a street that thousands of towns have leads to the areas to look in.
 //!
-//! Pages of words in alphabetical order; [`Pages`](super::tree::Pages) has the first word of each.
+//! Pages of words in alphabetical order; [`Pages`](super::tree::Pages) has what each begins with.
 
 use owm_store::Reader;
 

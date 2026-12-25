@@ -672,11 +672,10 @@ pub mod write {
     }
 
     /// The shortest beginning of `first` that comes after `last`: enough to find the page that begins
-    /// with it.
+    /// with it. Nothing for the first page: whatever comes before its first word is looked for there.
     pub fn after(last: &str, first: &str) -> String {
-        let mut cuts = first.char_indices().skip(1).map(|(i, _)| &first[..i]);
-        // (nothing before the first page is on it)
-        cuts.find(|k| !last.is_empty() && *k > last).unwrap_or(first).to_string()
+        let mut cuts = first.char_indices().map(|(i, _)| &first[..i]);
+        cuts.find(|k| last.is_empty() || *k > last).unwrap_or(first).to_string()
     }
 
     /// Cuts the entries into pages of about `size` bytes.

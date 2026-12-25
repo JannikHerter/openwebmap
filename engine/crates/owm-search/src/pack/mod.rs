@@ -11,7 +11,7 @@
 //!
 //! | section  | what | loaded |
 //! |---|---|---|
-//! | `search` | its `meta`: names of countries, key=value table, areas, first words of the pages | with the root |
+//! | `search` | its `meta`: names of countries, key=value table, areas, what the pages begin with | with the root |
 //! | `pages`  | the entries of the tree (`tree.rs`) and the words of addresses (`words.rs`) | per word |
 //! | `tree`   | places by word, the best known first | per letter |
 //! | `areas`  | places by area and word (`area.rs`) | around the map, and in a town the query names |
