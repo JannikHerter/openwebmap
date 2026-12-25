@@ -1158,7 +1158,9 @@ parameters and answer format, so the app didn't change.
   one `/route`. Start and destination points that land on a road tunnel or a ferry line
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
-  for a minute (the app asks for a quick and a full plan of the same trip).
+  for a minute (the app asks for a quick and a full plan of the same trip). Valhalla sends trees as
+  protocol buffers (`format: "pbf"`): the same edges, times and coordinates (to 0.1 m) as GeoJSON in a fifth of
+  the bytes, and less than half the wait.
 - **Longer walks** than the 15 min the apps ask for are offered when they are worth it:
   [below](#longer-walks).
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
@@ -1306,6 +1308,13 @@ one's page covers.
   that puts [walks between stops](#walks-between-stops) right, then this one, which only looks at the first
   21 hours then. What isn't done by then is left out. The apps wait 15 s. ([Missed changes](#missed-changes)
   are looked at after that, for up to 2.5 s more.)
+- **Side by side:** a plan needs up to four kinds of answers from MOTIS, and only waits where one depends on
+  another. The trees for 45 min on foot start with the first search. When that is done, three things start at once:
+  the search that puts walks between stops right, the one for longer walks (its page is known then) and the
+  look-up of what [missed changes](#missed-changes) cost for the trips so far. The first of the three may change the plain
+  trips. If that changes what the others would ask (one more change allowed, another train), only that is
+  asked again. If the first search took over 1 s for the time of day, the longer walks wait for the plain trips as before:
+  they might be left out. Three plans at most do this at once, the others compute the trees when it is their turn.
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
