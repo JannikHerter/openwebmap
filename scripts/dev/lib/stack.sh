@@ -113,7 +113,8 @@ stack_notice() {
 # stack_motis_notice <git dir>: a notice on stderr when the running MOTIS is our own build
 # (localhost/…, scripts/data/build-transit-motis.sh) and older than the newest of its patches on
 # origin/main. update-stack.sh doesn't change that image: no CI job publishes it. By the time it
-# was built, so one built later from an old checkout isn't noticed. Never fails.
+# was built, so one built later from an old checkout isn't noticed, and one built
+# just before its patches were committed is. (nigiri-compact is off by default.) Never fails.
 stack_motis_notice() {
   local git_dir=$1 id name image built patched
   command -v docker >/dev/null || return 0
@@ -124,7 +125,8 @@ stack_motis_notice() {
   [[ $name == localhost/* ]] || return 0
   built=$(docker image inspect --format '{{.Created}}' "$image" 2>/dev/null) || return 0
   built=$(date -d "$built" +%s 2>/dev/null) || return 0
-  patched=$(git -C "$git_dir" log -1 --format=%ct origin/main -- ':/scripts/data/transit-motis/*.patch' 2>/dev/null)
+  patched=$(git -C "$git_dir" log -1 --format=%ct origin/main -- \
+    ':/scripts/data/transit-motis/*.patch' ':(top,exclude)scripts/data/transit-motis/nigiri-compact.patch' 2>/dev/null)
   [[ -n $patched ]] && ((built < patched)) || return 0
   {
     echo "notice: the MOTIS image is $(stack_age "$built") old, its patches on origin/main changed $(stack_age "$patched") ago:"

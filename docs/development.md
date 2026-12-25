@@ -197,7 +197,7 @@ dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main c
 older than the newest patch on main: on 2026-12-25 it was a month old, and measurements with it
 showed three times the memory the server needs. To replace it, ask who measures with it, keep the old
 image (`docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-<date>`),
-build or `docker load` the new one, then `docker compose … up -d motis` as above.
+build or `docker load` the new one, then `docker compose … up -d motis` as below.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
 `apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
