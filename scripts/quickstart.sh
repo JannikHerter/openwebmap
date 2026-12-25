@@ -182,6 +182,7 @@ else
   elevation="$(awk -v extract="${extract##*/}" -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
   BEGIN { w = s = 999; e = n = -999 }
+  { sub(".*/", "", $3) } # (asia/armenia)
   NF == 5 && $3 == extract {
     split($5, box, ",")
     if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0

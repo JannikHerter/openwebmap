@@ -176,6 +176,8 @@ describe("regions.sh", () => {
 
   it("has plausible rows", () => {
     expect(table.map((c) => c.code)).toEqual(table.map((c) => c.code).toSorted());
+    // (Geofabrik's ids have no folder: offline-areas.ts looks for them in its index)
+    for (const { extract } of table) expect(extract).toMatch(/^[a-z-]+$/);
     for (const { code, box } of table) {
       const [w, s, e, n] = box;
       expect([code, w < e && s < n && holds([-25, 34, 47, 72], box)]).toEqual([code, true]);
