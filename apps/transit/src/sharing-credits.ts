@@ -14,14 +14,40 @@ export const sharingCredits = (feeds: FeedConfig[]): SharingCredits =>
 const same = (c: Credit) => `${c.name}\u0000${c.licence}`;
 
 /**
- * The publishers of the vehicles in the itineraries, each once. Every rental leg gets its own as
- * `rental.credit` too: the apps mix the connections of several answers. Undefined when one isn't
- * known (a feed list from before the credits): the caller then names all it knows.
+ * Whether the app names the publisher of each rental leg (`rental.credit`), whoever that is. Such an
+ * app asks for its plans with `credits=1`.
  */
-export function creditVehicles(
-  itineraries: MotisItinerary[],
-  credits: SharingCredits,
-): Credit[] | undefined {
+export const namesPublishers = (query: URLSearchParams): boolean => query.get("credits") === "1";
+
+/**
+ * The publishers that every older app and web page names under a trip with a shared vehicle. Android
+ * has had this list from 0.1 to 0.9 and the web app from its first day; up to 0.8 it is all they
+ * can name, and their requests are all alike. Don't add to it: those apps don't change any more.
+ */
+const OLD_APPS_NAME = new Set([
+  "MobiData BW",
+  "nextbike",
+  "JCDecaux",
+  "Donkey Republic",
+  "esel.ac",
+]);
+
+/** The feeds whose vehicles an older app may show: it names the publisher, or CC0 asks for no name. */
+export const forOldApps =
+  (credits: SharingCredits) =>
+  (feedId: string): boolean => {
+    // (a feed list from before the credits has only the systems of these publishers)
+    if (!credits.size) return true;
+    const credit = credits.get(feedId);
+    return !!credit && (credit.licence === "CC0" || OLD_APPS_NAME.has(credit.name));
+  };
+
+/**
+ * Every rental leg gets its publisher as `rental.credit`: the apps mix the connections of several
+ * answers. Returns the publishers of the vehicles in the itineraries, each once. When there are none, or
+ * one isn't known (a feed list from before the credits), also those all apps name.
+ */
+export function creditVehicles(itineraries: MotisItinerary[], credits: SharingCredits): Credit[] {
   const used = new Map<string, Credit>();
   let unknown = false;
   for (const leg of itineraries.flatMap((it) => it.legs)) {
@@ -32,18 +58,10 @@ export function creditVehicles(
       used.set(same(credit), credit);
     } else unknown = true;
   }
-  return unknown || !used.size ? undefined : [...used.values()];
-}
-
-/**
- * Whom an answer without shared vehicles names. An app released before the credits were on each leg
- * (Android 0.9) puts the last answer's publishers under any trip on the screen, one from before
- * included. So also those whose licence, the ODbL, asks for the name wherever the data is shown.
- */
-export function creditsWithoutVehicles(credits: SharingCredits): Credit[] {
-  const odbl = new Map<string, Credit>();
-  for (const c of credits.values()) if (c.licence.startsWith("ODbL")) odbl.set(same(c), c);
-  return [...TRANSIT_CREDITS.sharing, ...odbl.values()];
+  if (used.size && !unknown) return [...used.values()];
+  return [
+    ...new Map([...TRANSIT_CREDITS.sharing, ...used.values()].map((c) => [same(c), c])).values(),
+  ];
 }
 
 export interface SharingPublisher extends Credit {

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { forOldApps } from "../../../apps/transit/src/sharing-credits.ts";
 import { licenseUrl } from "../../../packages/shared/src/licenses.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
@@ -65,6 +66,15 @@ describe("sharing-feeds.jsonl", () => {
     // (an authority can have records of its own for each of its networks)
     for (const name of ["nextbike", "Donkey Republic", "JCDecaux", "Beryl", "MobiData BW", "Entur"])
       expect(byName.get(name)?.size, name).toBe(1);
+  });
+
+  it("gives apps from before `credits=1` only what is CC0 or from a publisher they name", () => {
+    const all = [...json(), ...withHeader()];
+    const old = all.filter(({ id }) => forOldApps(new Map(all.map((f) => [f.id, f.credit])))(id));
+    const names = old.filter((f) => f.credit.licence !== "CC0").map((f) => f.credit.name);
+    expect([...new Set(names)].sort()).toEqual(["JCDecaux", "MobiData BW", "esel.ac"]);
+    // most of them: two of the five are CC0
+    expect(old.filter((f) => f.credit.licence === "CC0").length).toBeGreaterThan(100);
   });
 
   it("has only the systems of the countries that are served, and none that is off", () => {

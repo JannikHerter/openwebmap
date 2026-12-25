@@ -12,7 +12,7 @@ import { readableNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
-import { creditsWithoutVehicles, creditVehicles } from "./sharing-credits.ts";
+import { creditVehicles, forOldApps, namesPublishers } from "./sharing-credits.ts";
 import { transitSources } from "./sources.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
@@ -96,7 +96,8 @@ export function createApp(deps: AppDeps): Hono {
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const gate = new Gate(deps.maxPlans ?? 16, deps.maxQueued ?? 64);
   const limits = deps.limits ?? defaultLimits();
-  const others = creditsWithoutVehicles(deps.sharingCredits ?? new Map());
+  const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
+  const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
@@ -106,7 +107,7 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({
         ...board,
         stopTimes,
-        credits: { ...TRANSIT_CREDITS, sharing: others },
+        credits: TRANSIT_CREDITS,
       });
     } catch (e) {
       if (e instanceof MotisError)
@@ -128,15 +129,18 @@ export function createApp(deps: AppDeps): Hono {
     const leave = await gate.enter();
     if (!leave) return c.json({ error: "busy" }, 503);
     try {
-      const res = await plan(deps, params, c.req.raw.signal);
+      const res = await plan(planDeps, params, c.req.raw.signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) {
         nameTrains(legs);
         readableNotices(legs);
       }
       const trips = [...res.direct, ...res.itineraries];
-      const sharing = creditVehicles(trips, deps.sharingCredits ?? new Map());
-      return c.json({ ...res, credits: { ...TRANSIT_CREDITS, sharing: sharing ?? others } });
+      const used = creditVehicles(trips, sharingCredits);
+      // Android 0.9 puts the last answer's publishers under every trip on the screen, also one from
+      // an answer before: it always gets all it can have vehicles of
+      const sharing = namesPublishers(params) ? used : TRANSIT_CREDITS.sharing;
+      return c.json({ ...res, credits: { ...TRANSIT_CREDITS, sharing } });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
       // MOTIS' own answer for bad requests (unknown parameter values …), as it would be

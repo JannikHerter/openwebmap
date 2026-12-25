@@ -825,6 +825,8 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         val drive = q.parkRide && !q.wheelchair
         if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
         if (q.sharing) add("postTransitModes" to "WALK,RENTAL")
+        // we name the publisher on each rental leg (without this only those old apps name come)
+        if (q.sharing) add("credits" to "1")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
@@ -902,6 +904,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 "fromPlace" to latLon(from), "toPlace" to latLon(to),
                 "preTransitModes" to "", "postTransitModes" to "",
                 "directModes" to "RENTAL", "maxDirectTime" to "3600",
+                "credits" to "1",
             ),
         )
         keep(answer.credits)

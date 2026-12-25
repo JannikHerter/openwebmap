@@ -87,6 +87,7 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
     preTransitModes: "",
     postTransitModes: "",
     maxDirectTime: "3600",
+    credits: "1",
   });
   await click(choices()[1]);
   expect($(".rental-leg")?.textContent).toContain("City scooter");

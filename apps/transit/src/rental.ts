@@ -249,6 +249,8 @@ export interface RentalTripInput {
   directMaxS: number;
   time: Date;
   arriveBy: boolean;
+  /** Only vehicles of these feeds; without it of all. */
+  feeds?: (feedId: string) => boolean;
   signal?: AbortSignal;
 }
 
@@ -297,9 +299,9 @@ export class RentalPlanner {
   async plan(q: RentalTripInput): Promise<RentalTrip> {
     const reach = this.reach(q);
     // (outside the gate: a publisher that doesn't answer must not hold up plans elsewhere)
-    await this.store.freshen(reach);
+    await this.store.freshen(reach, q.feeds);
     return this.gate.run(async () => {
-      const near = await this.store.near(reach);
+      const near = await this.store.near(reach, q.feeds);
       return new TripPlan(near, this.motis, this.valhalla, this.paths).plan(q);
     });
   }

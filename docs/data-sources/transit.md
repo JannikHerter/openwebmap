@@ -1054,6 +1054,14 @@ outside France needs a decision of its own (a test holds the list to that).
 the licence. An operator has one credit for all its systems, not one per city. All of them, with the time of
 their newest data (the Licence Ouverte asks for it), are at `/api/transit/v1/credits#sharing`.
 
+An app that names the publisher of each leg says so with `credits=1` in its request. Android up to 0.9
+and web pages opened before that don't, and can't be told apart: every release sends the same
+parameters and OkHttp's own `User-Agent`. Android up to 0.8 has a fixed list of five publishers. So a
+request without `credits=1` gets only vehicles of those five and of CC0 systems, which need no
+credit (`forOldApps`, 237 of the 304 systems on 2026-12-25), and always all five in
+`credits.sharing`: Android 0.9 and those pages put the last answer's publishers under every trip on
+the screen. The list of the five must not grow: those apps name nobody else.
+
 ### Where a ride may end
 
 `GbfsView.canEndRide` (`store.ts`) decides by the first rule that says something:
@@ -1106,7 +1114,8 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
   hour: none does today. Stations' places, zones, vehicle types and names
   stay, and of the vehicles the cells of about 5 km they were in: that is how a plan finds a system that
-  nobody has asked about for a while, which then is fetched. After such a gap the poller
+  nobody has asked about for a while, which then is fetched. These cells only decide whom to ask and are
+  never shown. After such a gap the poller
   asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
   feed to the disk, and there is no tool to save one. No cache of ours has vehicles in it: the
   gateway and the service worker don't cache `/api/transit`, and the service's own caches hold

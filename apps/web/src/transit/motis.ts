@@ -823,6 +823,8 @@ export function planUrl(query: TransitQuery): string {
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
   if (q.cursor) params.set("pageCursor", q.cursor.replace(LONG_WALK, ""));
   if (q.sharing) {
+    // we name the publisher on each rental leg (without this only those old apps name come)
+    params.set("credits", "1");
     params.set("preTransitModes", "WALK,RENTAL");
     params.set("postTransitModes", "WALK,RENTAL");
   }
@@ -888,6 +890,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
     postTransitModes: "",
     directModes: "RENTAL",
     maxDirectTime: "3600",
+    credits: "1",
   });
   const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
   const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);

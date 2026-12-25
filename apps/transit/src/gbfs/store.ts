@@ -788,8 +788,10 @@ export class GbfsStore {
    * Has the poller look at the systems near the circles, and waits for those it didn't keep up to
    * date (MAX_WAIT_MS at most). Before near(), and before the plan takes a place that others wait for.
    */
-  async freshen(circles: Circle[]): Promise<void> {
-    const feedIds = this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG));
+  async freshen(circles: Circle[], feeds = EVERY_FEED): Promise<void> {
+    const feedIds = this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG)).filter(
+      feeds,
+    );
     if (!this.want || !feedIds.length) return;
     const until = (this.opts.now ?? Date.now)() + this.hotMs;
     const cold = feedIds.filter((id) => !this.isHot(id) && !this.late.has(id));
@@ -834,8 +836,9 @@ export class GbfsStore {
   }
 
   /** The systems with stations or vehicles in one of the circles, ready for queries. */
-  async near(circles: Circle[]): Promise<GbfsView> {
+  async near(circles: Circle[], feeds = EVERY_FEED): Promise<GbfsView> {
     const systems = this.touching(circles, () => 0)
+      .filter(feeds)
       .filter((id) => complete(this.feeds.get(id) as Feed))
       .map((id) => this.system(id));
     return new GbfsView(
@@ -955,6 +958,9 @@ export class GbfsStore {
     });
   }
 }
+
+/** Which feeds a plan may have vehicles of, by id. */
+const EVERY_FEED = (_feedId: string): boolean => true;
 
 /** ISO time of ms since epoch, undefined when not a valid date. */
 function isoTime(ms: number | undefined): string | undefined {

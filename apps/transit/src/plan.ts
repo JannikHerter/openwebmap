@@ -29,6 +29,7 @@ import type {
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import { namesPublishers } from "./sharing-credits.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -58,6 +59,8 @@ export interface PlanDeps {
   stationExits?: StationExits;
   /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
   rental?: RentalPlanner;
+  /** The feeds for an app that doesn't ask with `credits=1` (sharing-credits.ts); none: all. */
+  forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
   carParks?: CarParks;
   /**
@@ -465,6 +468,8 @@ async function cachedRental(
     q.postMaxS,
     q.directMaxS,
     q.arriveBy,
+    // (an old app must not get a new one's vehicles)
+    !q.feeds,
     Math.floor(q.time.getTime() / 60_000),
   ].join(",");
   let job = rentalInFlight.get(key);
@@ -496,6 +501,8 @@ async function cachedRental(
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
+  // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
+  "credits",
   "preTransitModes",
   "postTransitModes",
   "directModes",
@@ -582,6 +589,7 @@ export async function plan(
             directMaxS: directMax,
             time,
             arriveBy,
+            ...(deps.forOldApps && !namesPublishers(params) && { feeds: deps.forOldApps }),
           },
           walkFromP,
           walkToP,
