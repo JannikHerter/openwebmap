@@ -741,8 +741,6 @@ export function applyFile(
         fetchedAt,
         plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
       );
-      if (f.ttlS !== undefined) next.stationStatusTtlS = f.ttlS;
-      else delete next.stationStatusTtlS;
       file = f;
       break;
     }
@@ -755,8 +753,6 @@ export function applyFile(
         fetchedAt,
         plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
       );
-      if (f.ttlS !== undefined) next.vehicleStatusTtlS = f.ttlS;
-      else delete next.vehicleStatusTtlS;
       file = f;
       break;
     }

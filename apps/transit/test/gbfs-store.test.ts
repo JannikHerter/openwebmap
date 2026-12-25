@@ -5,7 +5,7 @@ import { packFeed } from "../src/gbfs/packed.ts";
 import { applyFile, parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore, GbfsView } from "../src/gbfs/store.ts";
 import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
-import { FIXTURE_FEEDS, fixtureSystem, parsedFixture } from "./gbfs-fixtures.ts";
+import { FIXTURE_FEEDS, fixture, fixtureSystem, parsedFixture } from "./gbfs-fixtures.ts";
 
 // The speed tests count the candidates a query looks at instead of timing it: a wall-clock limit
 // failed whenever the machine was busy. Both spies call the real function.
@@ -156,25 +156,28 @@ describe("GbfsView.pickupsNear", () => {
     expect(store.status()[0]?.stale).toBeUndefined();
   });
 
-  it.each([
-    [undefined, 900],
-    [60, 900],
-    [900, 900],
-    [3600, 3600],
-    [86_400, 3600],
-  ])("status of a feed with ttl %s is used for just under %s s", (ttlS, maxS) => {
-    const {
-      stationStatusTtlS: _s,
-      vehicleStatusTtlS: _v,
-      ...feed
-    } = parsedFixture("nextbikele", NOW);
-    const ttls = ttlS === undefined ? {} : { stationStatusTtlS: ttlS, vehicleStatusTtlS: ttlS };
-    const sys = buildSystem("nextbikele", { ...feed, ...ttls });
-    const at = (ageS: number) =>
-      new GbfsView([sys], { now: () => (feed.stationStatusAt as number) + ageS * 1000 });
-    expect(at(maxS - 11).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
-    expect(at(maxS - 9).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
-  });
+  it.each([undefined, 60, 1800, 86_400])(
+    "a status with ttl %s is gone after 15 minutes",
+    async (ttl) => {
+      let now = NOW;
+      const store = new GbfsStore({ now: () => now });
+      let feed = parsedFixture("nextbikele", NOW);
+      for (const name of ["station_status", "free_bike_status"] as const) {
+        const file = { ...(fixture("nextbikele", name) as object), ttl, last_updated: NOW / 1000 };
+        ({ feed } = applyFile(feed, name, file, NOW));
+      }
+      store.update("nextbikele", packFeed(feed));
+      const found = async (ageS: number) => {
+        now = NOW + ageS * 1000;
+        store.dropOld();
+        const place = { lat: 51.3446, lon: 12.3796, radiusM: 300 };
+        return (await store.near([place])).pickupsNear(place.lat, place.lon, 300).length;
+      };
+      expect(await found(889)).toBeGreaterThan(0);
+      // (10 s early: it is deleted every 10 s)
+      expect(await found(891)).toBe(0);
+    },
+  );
 
   it("rental app fallback is opt-in", () => {
     const s = new GbfsView([fixtureSystem("esel", NOW)], {

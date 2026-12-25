@@ -228,7 +228,6 @@ describe("replanning after the duration preview", () => {
   };
   const feed: ParsedFeed = {
     vehicleStatusAt: 0,
-    vehicleStatusTtlS: 60,
     vehicleStatus: [vehicle],
     vehicleTypes: [type],
   };

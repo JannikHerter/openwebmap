@@ -1110,9 +1110,10 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   plan waits for don't wait for the gap, and may have 4 more at a time: up to 8 to one host.
 - **15 minutes.** Where vehicles stand and how many a station has is neither used nor kept for longer
   than 15 minutes after the fetch, or after the file's own `last_updated` if that is older
-  (`maxStatusAgeS`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
-  every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
-  hour: none does today. Stations' places, zones, vehicle types and names
+  (`MAX_STATUS_AGE_S`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
+  every 10 s). That goes for a file with a longer `ttl` too: it isn't asked for again before that is over, so
+  its system is left out in between. None of those in use has one except Vélib', which has `every`
+  (2026-12-25; Entur's weren't looked at). Stations' places, zones, vehicle types and names
   stay, and of the vehicles the cells of about 5 km they were in: that is how a plan finds a system that
   nobody has asked about for a while, which then is fetched. These cells only decide whom to ask and are
   never shown. After such a gap the poller
@@ -1124,8 +1125,7 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   ([bolt.eu](https://bolt.eu/en/legal/micromobility/security-gbfs-license/), read 2026-12-25): it
   allows "to display the availability of Bolt's vehicles in your application or product" and forbids
   "Caching, storing, retaining, displaying, or analysing Data that is older than 15 minutes from
-  the most recently available Data". So if Bolt ever sends a `ttl` of more than 15 minutes, its
-  feeds need the limit all the same.
+  the most recently available Data".
 - While a feed's station status is stale none of its stations take returns.
 - **Memory.** The poller, in a thread of its own, packs each parsed file (JSON, zstd), and the store
   keeps only those bytes with the 0.05° cells that have stations or vehicles

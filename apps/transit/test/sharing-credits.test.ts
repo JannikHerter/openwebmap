@@ -130,7 +130,6 @@ describe("an app that can't name every publisher", () => {
         id,
         packFeed({
           vehicleStatusAt: time.getTime(),
-          vehicleStatusTtlS: 60,
           vehicleStatus: [bike],
           vehicleTypes: [{ ...type, returnConstraint: "NONE" }],
         }),

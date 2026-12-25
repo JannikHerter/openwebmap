@@ -88,7 +88,7 @@ export interface FeedStatus {
   stations: number;
   zones: number;
   /**
-   * The feed's station_status or vehicle status is older than allowed (maxStatusAgeS):
+   * The feed's station_status or vehicle status is older than allowed (MAX_STATUS_AGE_S):
    * its vehicles count as 0 and its stations are offered neither for pickups nor for returns.
    */
   stale?: true;
@@ -256,8 +256,6 @@ export interface ParsedFeed {
   lastUpdated?: number;
   /** ms: how current station_status is (min of fetch time and its last_updated). */
   stationStatusAt?: number;
-  stationStatusTtlS?: number;
   /** ms: same for vehicle_status / free_bike_status. */
   vehicleStatusAt?: number;
-  vehicleStatusTtlS?: number;
 }
