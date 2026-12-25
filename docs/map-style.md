@@ -319,6 +319,34 @@ paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car p
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
 
+## The tilted map
+
+`buildings3d` in `style.ts` draws the buildings, only while the map is tilted (`syncBuildings3d`; on
+Android `syncBuildings`). A flat map doesn't draw the layer at all.
+
+- **Skyline.** Buildings of 30 m and more stand up from the tiles of zoom 13, all others from 14.
+  MapLibre draws the distance of a tilted map from coarser tiles, and asks a filter with the *tile's*
+  zoom. So this also decides what stands on the horizon of a map that is closer in. It needs no new
+  tiles: the basemap has the heights at 13. A tall building with `building:part`s is one plain block
+  there, because those tiles have no ids to mark its outline with.
+- **Solid walls.** Below an opacity of 1 MapLibre draws every building twice (first only its depth),
+  and the streets shine through the houses. So the normal map's are solid. That took 24 % of all
+  triangles off a tilted city (Frankfurt, zoom 15: 710,000 to 541,000) and paid for the skyline (at
+  zoom 13.5, where nothing stood before: 500,000 to 568,000). Over aerial photos and while driving
+  they stay translucent. Darker shaded walls were tried and left out: labels in front of them were
+  harder to read.
+- **Low while driving.** All heights times 0.4, or the houses at the next corner hide the route
+  behind them. Android does the same on a trip (docs/android.md#3d-buildings).
+- **Horizon.** On the web CSS draws a haze over the distance (`--haze`, from a tilt of 57°).
+  MapLibre's own `sky` only adds fog together with 3D terrain. MapLibre Native has no `sky`
+  (maplibre/maplibre-native#4414) and doesn't tilt far enough to show the horizon, so Android has
+  neither.
+- **Nothing switches off by itself.** It was built and measured: when frames got slow, the 3D
+  buildings went. That hardly helped, because most of the time goes into the rest of the map: with a
+  CPU six times slower a frame took 41 ms with buildings and 41 without, with software rendering 74
+  and 78 (medians, differences within the noise). What does help is the lite map (Settings), and on a
+  warm Android phone fewer frames (docs/android.md#sparing-a-warm-phone).
+
 ## Names keep their direction
 
 MapLibre turns a name along a road over when its last letter is left of its first, and decides

@@ -152,6 +152,7 @@ import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.openwebmap.app.uitest.ShadowLayer
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
@@ -1650,6 +1651,13 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) {
             onMap { map, _ -> map.cameraPosition.tilt >= 49.9 && map.style?.getSource("owm-street-photos") != null }
         }
+        // Low buildings don't hide the streets behind them (null: the style's own height).
+        fun buildingHeight() = onMap { map, _ ->
+            val height = Shadow.extract<ShadowLayer>(map.style!!.getLayer("owm-buildings-3d")).paint["fill-extrusion-height"]
+            (height as? Array<*>)?.contentDeepToString()
+        }
+        val low = buildingHeight()
+        assertTrue(low, low.orEmpty().contains("0.4"))
 
         tap("navLayers")
         tap("layerStreetPhotos")
@@ -1666,6 +1674,7 @@ open class AppFlowTest : AppTest() {
             }
         }
         assertFalse(app.container.settings.prefs.value.showTraffic)
+        assertEquals("the satellite style's buildings", low, buildingHeight())
 
         // A new fix must move the camera without undoing the driver's choice of a flat map.
         val ahead = route.shape.first { distanceM(COLOGNE, it) > 100 }
@@ -1679,6 +1688,9 @@ open class AppFlowTest : AppTest() {
         assertTrue(onMap { map, _ -> map.cameraPosition.tilt < 0.1 })
         assertSame(route, navigation.value!!.route)
         compose.onNodeWithTag("navFooter").assertIsDisplayed()
+
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { buildingHeight()?.contains("0.4") == false }
     }
 
     @Test

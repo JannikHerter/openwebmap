@@ -449,6 +449,14 @@ open class ShadowLayer {
     @Implementation fun nativeGetId() = Peers.id(real.nativePtr)
     @Implementation fun nativeGetVisibility(): Any = visibility
 
+    /** What the app has set, not the style's own values. */
+    val paint = HashMap<String, Any?>()
+
+    @Implementation
+    fun nativeSetPaintProperty(name: String, value: Any?) {
+        paint[name] = value
+    }
+
     @Implementation
     fun nativeSetLayoutProperty(name: String, value: Any?) {
         if (name == "visibility") visibility = value as? String ?: Property.VISIBLE

@@ -91,6 +91,8 @@ import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionBase
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
@@ -216,6 +218,17 @@ const val INDOOR_MIN_ZOOM = 17.0
 
 /** Tilted beyond this = 3D: buildings stand up. */
 private const val TILT_3D = 20.0
+
+/** How much of their height buildings keep on a trip, so that they don't hide the streets behind them (web: style.ts `buildings3d`). */
+private const val LOW_BUILDINGS = 0.4
+
+/** The exported style's heights (web: style.ts `buildings3d`), times `share`. */
+private fun buildingHeights(share: Double) = arrayOf(
+    fillExtrusionHeight(
+        Expression.raw("""["case",["boolean",["feature-state","hasParts"],false],0,["*",$share,["coalesce",["get","height"],8]]]"""),
+    ),
+    fillExtrusionBase(Expression.raw("""["*",$share,["coalesce",["get","min_height"],0]]""")),
+)
 
 /** How far the 3D button tilts (web: VIEW_3D_PITCH, 61°; MapLibre Native stops at 60°). */
 private const val VIEW_3D_TILT = 60.0
@@ -411,6 +424,7 @@ class MapController(
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
+    private var buildingsLow = false
     /** The countries whose shields the style works out itself; null: it reads them from tiles. */
     private var shieldsFor: List<String>? = null
 
@@ -526,6 +540,7 @@ class MapController(
                 // Both groups start hidden in every export.
                 backdropShown = false
                 buildingsShown = false
+                buildingsLow = false
                 buildingParts.onNewStyle()
                 addOverlays(loaded)
                 poisFilters = emptyMap()
@@ -1522,6 +1537,7 @@ class MapController(
         driven = shape to snap
         // (while riding, the line ends under the vehicle: [lead])
         if (path == null || changed) drawTraveled(snap)
+        if (changed) syncBuildings()
     }
 
     private fun drawTraveled(snap: Snap?) {
@@ -1720,9 +1736,14 @@ class MapController(
         restyle?.invoke()
     }
 
-    /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */
+    /** Extruded buildings only while the map is tilted (flat, the outlines are enough), low ones on a trip. */
     private fun syncBuildings() {
         val style = style ?: return
+        val low = driven.first != null
+        if (low != buildingsLow) {
+            buildingsLow = low
+            style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(*buildingHeights(if (low) LOW_BUILDINGS else 1.0))
+        }
         val tilted = map.cameraPosition.tilt > TILT_3D
         if (tilted == buildingsShown) return
         buildingsShown = tilted
