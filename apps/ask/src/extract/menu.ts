@@ -134,11 +134,16 @@ const EITHER = /vegetari\w*\W{1,4}(oder|und|or|and|of|en|ou|et)?\W{0,3}vegan/i;
  * "vegan" printed next to a chicken curry has been the usual mistake.
  */
 function called(menuName: string, menuText: string, word: RegExp, never: RegExp): boolean {
-  const [name, own] = [menuName.replace(BESIDES, ""), menuText.replace(BESIDES, "")];
+  const [name = "", own = ""] = [menuName, menuText].map((text) =>
+    text.replace(BESIDES, "").replace(NO_DIET, " "),
+  );
   if (word.test(name)) return !never.test(name.replace(INSTEAD, ""));
   return word.test(own) && !EITHER.test(own) && !never.test(own.replace(INSTEAD, ""));
 }
 
+/** "(nicht vegan)", "kein veganes Gericht", "vegan: nein", but not "nicht nur vegan" */
+const NO_DIET =
+  /(?<!\p{L})(nicht|not|niet|non|no|kein\p{L}*|geen|pas|nie|never|leider)[\s-]+((?!nur|only|alleen|seulement)\p{L}+\s+){0,2}(vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*|(?<!\p{L})(vegan|vegetar|veggie|v[ée]g[ée]t)\p{L}*\s*[:=]?\s*(nein|no|nee|non)(?!\p{L})/giu;
 /** A few words on both sides of `at`. */
 const around = (text: string, at: number) => {
   const from = at < 25 ? 0 : text.indexOf(" ", at - 25) + 1;
@@ -289,15 +294,20 @@ const AT_LUNCH =
   /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü](e|es|s|karte)?|specials?|angebote?|gerichte?|speisen?|speisekarte|essen|empfehlung(en)?|auswahl)|(business|quick|express)[- ]lunch|lunch[- ]?(men[uü](e|es|s|karte|kaart)?|specials?|deals?|time|karte|kaart|gerechten|angebote?|gerichte?|speisen|speisekarte|tisch)?|(menus?|cartes?|formules?|plats?|suggestions?) ((du |de )?midi|(du |de )?d[ée]jeuner)|(mittag|middag|noon|(le )?d[ée]jeuner)(?=\s*(\W*$|:|\(|\d|(ab|von|van|vanaf|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|täglich|montag|dienstag)(?!\p{L})))|(speise|menü)?karte[\s(:–-]+(mittags?|f[üu]r den mittag)(?=\W*$)|la carte du midi|middag(menu|kaart|gerechten)|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
 const NOT_OPEN = /geschlossen|ruhetag|closed|gesloten|ferm[ée]/iu;
 /**
- * "Mittagstisch (zur Zeit geschlossen)": there is none. But "Mittagskarte (an Feiertagen
- * geschlossen)", "Mittagstisch (Montag Ruhetag)" are headings, and "Mittag Mo Ruhetag" is hours.
+ * "Mittagstisch (zur Zeit geschlossen)", "Mittagstisch im Januar geschlossen": there is none. But
+ * "Mittagskarte (an Feiertagen geschlossen)", "Mittagstisch (Montag Ruhetag)" are headings, and
+ * "Mittag Mo Ruhetag" is hours.
  */
-const isShut = (line: string) =>
-  NOT_OPEN.test(line) &&
-  (!/\p{L}{2}/u.test(line.replace(NO_LUNCH, " ")) ||
-    (NOON_FIRST.test(line) && !/\([^)]*\p{L}[^)]*\)/u.test(line)));
-const NO_LUNCH =
-  /(?<!\p{L})(\p{L}*mittag\p{L}*|\p{L}*lunch\p{L}*|\p{L}*middag\p{L}*|midi|d[ée]jeuner|noon|time|men[uü]s?|carte|kaart|karte|tisch|formule|plats?|the|le|la|du|de|den|der|am|zu|unser|business|quick|express|specials?|ist|is|est|bleibt|zur ?zeit|derzeit|momentan|aktuell|leider|vor[üu]bergehend|noch|bis auf weiteres|currently|temporarily|now|until further notice|nog|momenteel|tijdelijk|actuellement|temporairement|geschlossen|closed|gesloten|ferm[ée]e?s?)(?!\p{L})/giu;
+function isShut(line: string): boolean {
+  if (!NOT_OPEN.test(line)) return false;
+  const aside = /\(([^)]*)\)/u.exec(line)?.[1] ?? "";
+  if (NOT_OPEN.test(aside))
+    return /wegen|due to/iu.test(aside) || !/\p{L}{2}|\d/u.test(aside.replace(SHUT_NOW, " "));
+  return NOON_FIRST.test(line) || !(line.search(DAY_NAME) >= 0 || ON_HOLIDAYS.test(line));
+}
+const SHUT_NOW =
+  /(?<!\p{L})(ist|is|est|bleibt|zur ?zeit|derzeit|momentan|aktuell|leider|heute|vor[üu]bergehend|noch|bis auf weiteres|currently|temporarily|today|now|until further notice|nog|momenteel|tijdelijk|vandaag|actuellement|temporairement|geschlossen|closed|gesloten|ferm[ée]e?s?)(?!\p{L})/giu;
+const ON_HOLIDAYS = /feiertag|holiday|feestdag|f[ée]ri[ée]|\d\s*(uhr|h|pm|am)(?!\p{L})/iu;
 const NOON_FIRST =
   /^\W*((am|zu|le|the) )?(mittags?|middag|noon|lunch(time)?|midi|d[ée]jeuner)(?!\p{L}|[- ]*(men[uü]|speci|deal|kaart|karte|tisch))/iu;
 const JUST_NOON =

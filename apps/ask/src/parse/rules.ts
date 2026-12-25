@@ -681,7 +681,7 @@ const POURED =
 const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
 const SEATED = /ice_cream|bakery|pastry|confectionery|biergarten|coffee/;
 const ALL_IN_THE_OPEN =
-  /^((und|and|en|et|oder|or|lieber|auch|aber|but|maar|mais) )*(im freien|draussen|outside|outdoors?|buiten|dehors|en plein air)\W*$/;
+  /^((und|and|en|et|oder|or|lieber|liever|rather|plutot|auch|aber|but|maar|mais) )*(im freien|draussen|outside|outdoors?|buiten|dehors|en plein air)\W*$/;
 /** Whether one sits down there, or it is a pool, whose water may be in the open. */
 const sits = (find: string[]) =>
   cooks(find) || find.some((f) => STAYS.test(f) || SEATED.test(f) || f === "sport=swimming");
@@ -1784,11 +1784,7 @@ function readStop(
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
       if (!dog && !target.traits.some((t) => t.id === trait.id)) {
         // "Schwimmbad draußen": the water, not the tables
-        const swims = (find: string[]) => find.includes("sport=swimming");
-        const open =
-          trait.id === "outdoorSeating" &&
-          // ("zwembad", "liever buiten?")
-          (target.find.length ? swims(target.find) : swims(before) && IN_THE_OPEN.test(word));
+        const open = trait.id === "outdoorSeating" && target.find.includes("sport=swimming");
         const wish: AskTrait = {
           id: open ? "outdoor" : trait.id,
           ...(optional ? { optional } : {}),
@@ -2372,7 +2368,11 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
   const stop = previous.stops.at(-1);
   if (!stop || !ALL_IN_THE_OPEN.test(fold(question).trim())) return undefined;
   if (stop.find.includes("sport=swimming")) {
-    const traits = [...stop.traits.filter((t) => t.id !== "outdoor"), { id: "outdoor" as const }];
+    // ("Hallenbad", "lieber draußen?")
+    const traits = [
+      ...stop.traits.filter((t) => t.id !== "outdoor" && t.id !== "indoor"),
+      { id: "outdoor" as const },
+    ];
     return {
       query: { ...previous, stops: [...previous.stops.slice(0, -1), { ...stop, traits }] },
       left: [],
@@ -2384,7 +2384,8 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
   return { query: { ...previous, notUnderstood }, left };
 }
 
-export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+  const question = asked.replace(/(?<=\S)\s+as\s+well\s+as\s+(?=\S)/giu, " and ");
   // "which ones have a car park?" is about the places shown: "with a car park?"
   const having = previous?.stops.length ? asWith(question) : undefined;
   if (having && previous) {
@@ -2398,7 +2399,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
       ((previous.where.kind === "place" && (left.length > 0 || nearby(query) > nearby(previous))) ||
         other);
     // (what they have never makes them another kind of place)
-    const handBack = { left: [question], query: { ...previous, notUnderstood: [question] } };
+    const handBack = handedBack(question, previous);
     if (!having.there && other) return handBack;
     if (inTown) {
       const read = readRules(question, previous, lexicon);
@@ -2419,6 +2420,11 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
 }
+/** The search before stays, and all that was asked now is not understood. */
+const handedBack = (question: string, previous: AskQuery): RulesResult => ({
+  left: [question],
+  query: { ...previous, notUnderstood: [question] },
+});
 function readRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const open = previous && inTheOpen(question, previous);
   if (open) return open;
@@ -2790,6 +2796,17 @@ function readSpoken(
     (before.some((f) => W.EATING.includes(f) || STAYS.test(f) || (shop && GROCERY.test(f))) ||
       // ("Bäckerei", "Fußball schauen")
       (cooks(before) && !first.traits.some((t) => t.id === "sportsTv" || t.id === "beerGarden")));
+  // "Hotel", "mit Terrasse, danach ein Museum": the hotel's terrace, and no place to eat
+  const [led = []] = groups;
+  const lead = led.find((p) => !AND.test(p.words[0]?.text ?? ""));
+  if (
+    previous &&
+    stops.length > 1 &&
+    first.find.join() === W.EATING.join() &&
+    WITH.test(lead?.words[0]?.text ?? "") &&
+    !led.some((p) => has(p, "kind") || has(p, "cuisine") || isDish(p, words))
+  )
+    return handedBack(question, previous);
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more || guessed);
   const next = !!previous && isNext(all);
   // ("Museum in Ulm", "und ein Café in der Nähe?")
@@ -3286,7 +3303,13 @@ function merge(
     ...(time ? { time } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),
     ...(Object.keys(not).length ? { not } : {}),
-    traits: [...traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
+    traits: [
+      ...traits.filter(
+        // ("Freibad", "lieber drinnen?")
+        (t) => !more.traits.some((m) => m.id === t.id || (m.id === "indoor" && t.id === "outdoor")),
+      ),
+      ...more.traits,
+    ],
     nearby: [...old.nearby, ...more.nearby],
   };
   // "and on Sunday?" moves the whole outing, if it was on one day

@@ -689,6 +689,9 @@ describe("answers come from stored facts only", () => {
       ["always", {}, [dish("Classic Burger", 12), dish("Veganer Burger", 13, veggie)]],
       ["pizzeria", { cuisine: "pizza", "diet:gluten_free": "yes" }, []],
       ["free", { "diet:gluten_free": "yes" }, [dish("Pizza glutenfrei", 13)]],
+      ["base", { "diet:gluten_free": "yes" }, [dish("Pizza mit glutenfreiem Boden", 13)]],
+      ["no", { "diet:gluten_free": "yes" }, [dish("Pizza Diavolo (nicht glutenfrei)", 12)]],
+      ["beer", { "diet:gluten_free": "yes" }, [dish("Pizza Tonno mit glutenfreiem Bier", 12)]],
     ] as Array<[string, Record<string, string>, Dish[]]>)
       db.add(
         {
@@ -709,7 +712,7 @@ describe("answers come from stored facts only", () => {
     };
     expect(fits("burger", "vegan")).toEqual(["always", "monday", "noon"]);
     expect(fits("burger", "vegan", { day: "su", at: "19:00" })).toEqual(["always"]);
-    expect(fits("pizza", "glutenFree")).toEqual(["free"]);
+    expect(fits("pizza", "glutenFree")).toEqual(["base", "free"]);
     db.close();
   });
 
@@ -719,7 +722,9 @@ describe("answers come from stored facts only", () => {
     for (const [id, page] of [
       ["weekly", "https://weekly.example/mittagstisch/"],
       ["always", "https://mittagstisch.example/speisekarte/"],
-      ["card", "https://card.example/lunchkarte.pdf"],
+      ["card", "https://card.example/wp-content/uploads/2026/10/lunchkarte.pdf"],
+      ["week", "https://week.example/Mittagskarte_KW51.pdf"],
+      ["dated", "https://dated.example/lunchkarte-12.01.-16.01.pdf"],
     ] as Array<[string, string]>)
       db.add(
         {
@@ -737,8 +742,8 @@ describe("answers come from stored facts only", () => {
       );
       return stops[0]?.fits.map((p) => p.id).sort();
     };
-    expect(fits()).toEqual(["always", "card", "weekly"]);
-    expect(fits({ day: "we", at: "12:30" })).toEqual(["always", "card"]);
+    expect(fits()).toEqual(["always", "card", "dated", "week", "weekly"]);
+    expect(fits({ day: "we", at: "12:30" })).toEqual(["always"]);
     expect(fits({ day: "we", at: "19:00" })).toEqual(["always"]);
     db.close();
   });

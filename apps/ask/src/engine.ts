@@ -377,8 +377,6 @@ const isDoner = (word: string) => /^d(ö|oe?)ner$/iu.test(word);
 /** "/mittagstisch/", "/wochenkarte.pdf": the page has other dishes every day or week. */
 const CHANGES =
   /mittag|lunch|midi(?![a-z])|wochen|tages(karte|men|gericht|angebot|essen)|weekly|daily|speiseplan|[-_/]kw[-_ ]?\d/i;
-/** "/Lunchkarte.pdf": lunch, and the same every day. */
-const LUNCH_CARD = /(mittags?|lunch)[-_ ]?(karte|card|kaart)|karte[-_ ]?(mittag|lunch)/i;
 /** Whether a dish is for another time than the question's. */
 function elsewhen(place: Known, stop: AskStop, clock: Clock): (d: Dish) => boolean {
   // ("Ravioli am Samstagabend": what there is for lunch says nothing about that)
@@ -394,8 +392,6 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
   const { now } = clock;
   const known = place.dishes.filter((d) => fresh(d.seen, now));
   const other = elsewhen(place, stop, clock);
-  const noon = isLunchtime(place, stop, clock) === true;
-  const page = (url: string) => url.replace(/^\w+:\/\/[^/]*/, "");
   const menu = known.filter((d) => !other(d));
   const only = withDish(known, dish).filter(other);
   const found = withDish(menu, dish)[0];
@@ -407,7 +403,7 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
     (f) =>
       f.type === "mention" &&
       !only.some((d) => d.url === f.url) &&
-      !(stop.time && CHANGES.test(page(f.url)) && !(noon && LUNCH_CARD.test(page(f.url)))) &&
+      !(stop.time && CHANGES.test(f.url.replace(/^\w+:\/\/[^/]*/, ""))) &&
       // (of "Mango-Curry-Dip" the page's word alone is "curry")
       dish.some((w) => serves(f.value, w) && (serves(f.quote, w) || !speaks(words(f.quote), w))),
   );
@@ -426,6 +422,17 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
 }
 
 const BETWEEN = /^(gibt|es|auch|gerne|ist|sind|is|are|also|available|as|ook|aussi)$/i;
+/** "Pizza glutenfrei", "mit glutenfreiem Boden", but "nicht glutenfrei", "mit glutenfreiem Bier" */
+const isGlutenFree = (quote: string) => {
+  const line = quote.replace(GLUTEN_FREE, "glutenfree");
+  return (
+    line.includes("glutenfree") &&
+    !NEGATED.test(line) &&
+    !/(?<!\p{L})(mit|with|avec|met|und|and|et|en|dazu|plus)\s+(\p{L}+\s+)?glutenfree(?!\p{L}*\s+(teig|boden|b[öo]den|brot|br[öo]tchen|bun|buns|nudeln|pasta|base|crust|dough|bread|noodles|bodem|deeg|brood|p[âa]te|pain))/iu.test(
+      line,
+    )
+  );
+};
 /** "auch vegan möglich", "vegan, vegetarisch oder klassisch": about the dish before it. */
 const ONLY_DIET =
   /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|auf|on|op|sur|möglich|erhältlich|verfügbar|bestellbar|lieferbar|wunsch|anfrage|request|demande|aanvraag|verkrijgbaar|disponible|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|scharf|spicy|(variant|version|versie|option|optie|vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
@@ -458,7 +465,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     (d) =>
       fresh(d.seen, clock.now) &&
       !other(d) &&
-      (diet === "glutenFree" ? d.quote.search(GLUTEN_FREE) >= 0 : d[diet]) &&
+      (diet === "glutenFree" ? isGlutenFree(d.quote) : d[diet]) &&
       isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) &&
       isIt(d.quote),
   );

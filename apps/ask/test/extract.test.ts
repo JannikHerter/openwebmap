@@ -557,12 +557,33 @@ Gutschein 50,00 €`,
     expect(read(far)).not.toContain("lunch");
   });
 
+  it("doesn't call a dish vegan that says it isn't", () => {
+    const menu = (...names: string[]) =>
+      extractMenu(
+        doc(`Speisekarte\nHauptgerichte\n${names.map((n) => `${n} 12,00 €`).join("\n")}`, {
+          url: "https://gasthof.example/karte",
+        }),
+      ).map((d) => [d.vegan, d.vegetarian]);
+    const no = [
+      ...["Falafel Bowl (nicht vegan)", "Falafel Teller not vegan", "Linsenbowl niet vegan"],
+      ...["Linsencurry non vegan", "Gemüsecurry leider nicht vegan möglich"],
+      ...["Linseneintopf (nicht vegetarisch)", "Nudelpfanne vegan: nein"],
+    ];
+    expect(menu(...no)).toEqual(no.map(() => [false, false]));
+    expect(
+      menu("Linsen vegetarisch, nicht vegan", "Veganes Curry", "Bowl vegan", "Reis vegan"),
+    ).toEqual([[false, true], ...[1, 2, 3].map(() => [true, true])]);
+  });
+
   it("doesn't take a closed noon for a lunch menu", () => {
     for (const shut of [
       "Mittag geschlossen",
       "Mittag Mo Ruhetag",
       "Mittagstisch (geschlossen)",
       "Mittagstisch zur Zeit geschlossen",
+      "Mittagstisch im Januar geschlossen",
+      "Mittagstisch wegen Umbau geschlossen",
+      "Mittagstisch (heute geschlossen)",
     ]) {
       const text = `Karte\n${shut}\nRostbraten 24,50 €\nZanderfilet 21,50 €\nLammhaxe 23,50 €\nRumpsteak 26,50 €\nGulasch 18,50 €`;
       const courses = extractMenu(doc(text, { url: "https://gasthof.example/karte" }));
@@ -586,6 +607,7 @@ Gutschein 50,00 €`,
       ...["Mittagstisch (Montag Ruhetag)", "Lunch menu (closed Mondays)"],
       ...["Mittagskarte (an Feiertagen geschlossen)", "Menu du midi (fermé jours fériés)"],
       ...["Mittagstisch (Küche ab 14 Uhr geschlossen)", "Lunchkaart (gesloten op feestdagen)"],
+      ...["Mittagskarte an Feiertagen geschlossen", "Mittagstisch, montags geschlossen"],
     ];
     const evening = [
       ...["Abends", "Abends 17:30 - 22:00 Uhr.", "Abends Di - Sa 17:30 - 22:00 Uhr", "Dinner"],

@@ -257,6 +257,37 @@ it("means the water when a pool is to be outside", () => {
   for (const [first, then] of [
     ["zwembad", "liever buiten?"],
     ["swimming pool", "rather outside"],
+    ["Hallenbad", "lieber draußen?"],
   ] as Array<[string, string]>)
     expect(after(first, then).query?.stops[0]?.traits, then).toEqual([{ id: "outdoor" }]);
+});
+
+it("doesn't take eating outside after a pool for the pool's water", () => {
+  for (const [first, then] of [
+    ["Schwimmbad", "und draußen essen?"],
+    ["Schwimmbad", "draußen ein Café"],
+    ["zwembad", "waar kan ik buiten eten?"],
+  ] as Array<[string, string]>)
+    expect(after(first, then).query?.stops[0]?.traits, then).toEqual([{ id: "outdoorSeating" }]);
+  expect(after("Freibad", "lieber drinnen").query?.stops[0]?.traits).toEqual([{ id: "indoor" }]);
+});
+
+it("reads 'as well as' as 'and'", () => {
+  for (const [and, other] of [
+    ["with wifi and parking", "with wifi as well as parking"],
+    ["with a terrace and a playground?", "with a terrace as well as a playground?"],
+  ] as Array<[string, string]>)
+    expect(after("hotel", other), other).toEqual(after("hotel", and));
+});
+
+it("doesn't make any place to eat of a hotel with a terrace", () => {
+  for (const then of [
+    ...["mit Terrasse, danach ein Museum", "with breakfast and then a museum"],
+    ...["avec une terrasse, puis un musée", "met ontbijt en daarna een museum"],
+  ]) {
+    const { query, left } = after("Hotel in Ulm", then);
+    expect(left, then).toEqual([then]);
+    expect(query?.stops, then).toMatchObject([{ find: ["tourism=hotel"], traits: [] }]);
+    expect(query?.where, then).toMatchObject({ text: "Ulm" });
+  }
 });
