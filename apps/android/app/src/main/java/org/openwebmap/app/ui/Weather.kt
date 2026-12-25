@@ -106,7 +106,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
             val color = if (w.severity == "moderate") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             Column(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.then(if (inDialog) Modifier else Modifier.animateContentSize())
-                    .padding(horizontal = 16.dp, vertical = 6.dp).testTag("weatherWarning"),
+                    .padding(horizontal = if (inDialog) 0.dp else 16.dp, vertical = 6.dp).testTag("weatherWarning"),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)

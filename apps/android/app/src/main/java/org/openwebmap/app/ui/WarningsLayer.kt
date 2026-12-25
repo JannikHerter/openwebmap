@@ -254,7 +254,7 @@ private fun WarningsLegend(ui: WarningsUi, gaps: List<String>, language: String,
         val times = stringResource(R.string.wxMapTime)
         FlowRow(Modifier.semantics { contentDescription = times }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ui.spans.forEachIndexed { i, span ->
-                FilterChip(i == ui.picked, { onPick(i) }, { Text(spanName(i, span)) }, Modifier.testTag("warningsTime-$i"))
+                FilterChip(i == ui.picked, { onPick(i) }, { Text(spanName(i, span), style = MaterialTheme.typography.labelMedium) }, Modifier.testTag("warningsTime-$i"))
             }
         }
         LegendSteps(stringResource(R.string.wxMapLevels), WARNING_COLORS.map(::cssColor), LEVELS.map { stringResource(it) })

@@ -50,7 +50,6 @@ import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
-import { WarningsLayer } from "./weather/WarningsLayer.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -68,6 +67,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const WarningsLayer = lazyNamed(() => import("./weather/WarningsLayer.tsx"), "WarningsLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
@@ -585,6 +585,14 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
+/** The weather warnings: their code comes with the layer, and stays to clear the map after it. */
+function Warnings() {
+  const [{ warnings }] = useMapLayers();
+  const [used, setUsed] = useState(warnings);
+  if (warnings && !used) setUsed(true);
+  return used ? <WarningsLayer /> : null;
+}
+
 export function App() {
   const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
@@ -654,7 +662,9 @@ export function App() {
           <OfflineNotice />
           <RadarLayer />
           <AirQualityLayer />
-          <WarningsLayer />
+          <ErrorBoundary>
+            <Warnings />
+          </ErrorBoundary>
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
