@@ -29,6 +29,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.map.Grip
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.VehicleView
@@ -53,9 +54,10 @@ interface MapEvents {
     fun onIdle(controller: MapController)
 }
 
-/** The pin a finger holds (a long press on it picked it up) and whether it has moved yet. */
-private class WaypointDrag {
+/** What a finger holds, a pin (a long press on it picked it up) or a tool's grip, and whether it has moved yet. */
+private class Drag {
     var hit: WaypointHit? = null
+    var grip: Grip? = null
     var from: PointF? = null
     var moved = false
 }
@@ -74,7 +76,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
     val container = (context.applicationContext as OwmApp).container
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
-    val drag = remember { WaypointDrag() }
+    val drag = remember { Drag() }
     val limit = remember { arrayOfNulls<FrameLimit>(1) }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
@@ -153,8 +155,34 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                     ) {
                         scale.spanSinceStartThreshold = if (e.pinchSpeed(scale.currentEvent) >= quick) initialSpan else slowSpan
                     }
-                    val hit = drag.hit ?: return@setOnTouchListener false
                     val p = PointF(e.x, e.y)
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                        drag.grip = controller.gripAt?.invoke(p)
+                        drag.from = p
+                        drag.moved = false
+                    }
+                    drag.grip?.let { grip ->
+                        val start = drag.from ?: p
+                        val far = drag.moved || hypot(p.x - start.x, p.y - start.y) > slop
+                        when (e.actionMasked) {
+                            MotionEvent.ACTION_UP -> if (drag.moved) grip.drop(p) else grip.tap()
+                            MotionEvent.ACTION_CANCEL -> grip.drop(null)
+                            // a pinch, or a drag that isn't the grip's: the map's from where the finger landed
+                            else -> if (!drag.moved && (e.pointerCount > 1 || far && !grip.movable)) {
+                                drag.grip = null
+                                val down = MotionEvent.obtain(e.downTime, e.downTime, MotionEvent.ACTION_DOWN, start.x, start.y, 0)
+                                onTouchEvent(down)
+                                down.recycle()
+                                return@setOnTouchListener false
+                            } else if (far) {
+                                drag.moved = true
+                                grip.move(p)
+                            }
+                        }
+                        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) drag.grip = null
+                        return@setOnTouchListener true
+                    }
+                    val hit = drag.hit ?: return@setOnTouchListener false
                     val from = drag.from
                     if (!drag.moved && from != null && hypot(p.x - from.x, p.y - from.y) > slop) drag.moved = true
                     when (e.actionMasked) {

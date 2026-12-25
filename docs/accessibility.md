@@ -81,6 +81,17 @@ don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.
   then the summary. NVDA and JAWS should switch to focus mode on the application by
   themselves.
 
+## Measuring without a mouse (web)
+
+Enter adds a point at the centre of the map. The points and the lengths between them are buttons
+after the map in the tab order (`measure/MeasureTool.tsx`): the arrow keys move a point by 10 pixels,
+with Shift by one, Delete removes it, Enter on a length adds a point there, and Enter on the first
+point closes the line and measures its area. Ctrl+Z and Ctrl+Shift+Z undo and redo. The reading is
+announced 400 ms after the last change.
+
+On Android the points can only be dragged: TalkBack can add points, undo and measure the area with
+the panel's buttons, but not move a single one.
+
 ## Not done yet
 
 - **Routes.** Route lines and alternative routes aren't numbered: the directions panel lists

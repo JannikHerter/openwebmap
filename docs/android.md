@@ -491,8 +491,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
-  that point on the dashed line. Tapping the map adds a point directly. Undo removes the
-  last point and Done returns to the pin.
+  that point on the dashed line. Tapping the map adds a point directly. From three points on,
+  a tap on the first one (or "Area") closes the line: its area, with the perimeter under it
+  (`core/geo/Outline.kt`; an outline that crosses itself has no area, and the panel says so).
+  A point can be dragged, and so can a piece's length, which becomes a new point. The finger
+  carries it 48 dp above itself (`map/Sketch.kt`'s `Grip`: the touch is the tool's, not the
+  map's). The newest point of an open line has to be tapped first: it lies under the target,
+  where the next drag of the map starts. "Remove point" takes the chosen point away, undo and
+  redo go through every step, and Done returns to the pin.
 - **Street photos** (Panoramax and Wikimedia Commons through the places service, online):
   the layer shows Panoramax sequences as blue lines from zoom 10. From zoom 16, dots
   near the map centre open individual photos and rings open panoramas, even without

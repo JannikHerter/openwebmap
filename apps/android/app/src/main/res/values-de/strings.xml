@@ -1019,6 +1019,14 @@
     <string name="measureHint">Karte ziehen, um die Gesamtlänge zu sehen, oder antippen, um einen Punkt zu setzen.</string>
     <string name="measureAdd">Punkt hinzufügen</string>
     <string name="undo">Rückgängig</string>
+    <string name="measureArea">Fläche</string>
+    <string name="measurePerimeter">Umfang %1$s</string>
+    <string name="measureCross">Die Linien kreuzen oder berühren sich, deshalb gibt es keine Fläche. Verschieben Sie einen Punkt.</string>
+    <string name="measureClose">Tippen Sie auf den ersten Punkt, um die Fläche zu messen.</string>
+    <string name="measureEdit">Ziehen Sie einen Punkt, um ihn zu verschieben, oder eine Länge, um einen Punkt hinzuzufügen.</string>
+    <string name="measureMove">Ziehen Sie den Punkt, um ihn zu verschieben.</string>
+    <string name="measureRemove">Punkt entfernen</string>
+    <string name="redo">Wiederholen</string>
     <string name="done">Fertig</string>
     <string name="reachable">Erreichbar in</string>
     <string name="reachTitle">In %1$s Min. erreichbar</string>

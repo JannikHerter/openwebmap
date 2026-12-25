@@ -320,7 +320,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onTap(tap: MapTap, at: LngLat) {
                 if (previewing || vm.ui.value.panel == Panel.OFFLINE_AREA) return
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
-                if (vm.ui.value.measure != null) return vm.measureAdd(at)
+                if (vm.ui.value.measure != null) return vm.measureTap(at)
                 // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
                 if (navigating && tap !is MapTap.Event) vm.closeNavEvent()
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
@@ -468,9 +468,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
         }
         // A tap, Add point or Undo changes the committed line. Aim again on the next gesture.
-        val measureTarget = remember(controller, ui.panel, ui.measure, windowWidthPx, windowHeightPx) { mutableStateOf<LngLat?>(null) }
+        val measureLive = remember(controller, ui.panel, ui.measure?.history, windowWidthPx, windowHeightPx) { MeasureLive() }
         if (ui.panel == Panel.MEASURE && !navigating) {
-            controller?.let { map -> ui.measure?.let { MeasureOverlay(map, it.last(), measureTarget) } }
+            controller?.let { map -> ui.measure?.let { MeasureOverlay(vm, map, it.shape, measureLive) } }
         }
         // Independent of the button column: a place sheet can leave room only for the scale.
         // Keep clear of the browsing buttons and, in navigation, the speed and recenter controls.
@@ -611,7 +611,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     },
                 ) {
                     val needsDistance = ui.panel == Panel.SEARCH || ui.panel == Panel.PLACE || ui.panel == Panel.CATEGORY
-                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation, steps, measureTarget)
+                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation, steps, measureLive)
                 }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")

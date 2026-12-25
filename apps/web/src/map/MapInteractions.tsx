@@ -313,10 +313,8 @@ export function MapInteractions() {
       if (stateRef.current.view === "place" && stateRef.current.pendingLabel)
         dispatch({ type: "closePlace" });
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
-      if (stateRef.current.measure) {
-        dispatch({ type: "measureAdd", at: lngLat });
-        return;
-      }
+      // a point of the measuring (MeasureTool)
+      if (stateRef.current.measure) return;
       // "Add a missing place": a tap puts its pin there (on a shop's label too)
       if (stateRef.current.view === "addPlace") {
         dispatch({ type: "moveAddPlace", lngLat });

@@ -1020,6 +1020,14 @@
     <string name="measureHint">Faites glisser la carte pour voir la distance totale ou touchez-la pour ajouter un point.</string>
     <string name="measureAdd">Ajouter un point</string>
     <string name="undo">Annuler</string>
+    <string name="measureArea">Surface</string>
+    <string name="measurePerimeter">Périmètre %1$s</string>
+    <string name="measureCross">Les lignes se croisent ou se touchent : il n’y a pas de surface. Déplacez un point.</string>
+    <string name="measureClose">Touchez le premier point pour mesurer la surface.</string>
+    <string name="measureEdit">Faites glisser un point pour le déplacer, ou une longueur pour ajouter un point.</string>
+    <string name="measureMove">Faites glisser le point pour le déplacer.</string>
+    <string name="measureRemove">Supprimer le point</string>
+    <string name="redo">Rétablir</string>
     <string name="done">Terminé</string>
     <string name="reachable">Accessible en</string>
     <string name="reachTitle">Accessible en %1$s min</string>

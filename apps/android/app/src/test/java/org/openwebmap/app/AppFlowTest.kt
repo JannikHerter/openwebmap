@@ -3606,12 +3606,12 @@ open class AppFlowTest : AppTest() {
         // End the gesture at rest, without a fling.
         repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
         touch(MotionEvent.ACTION_UP, 16)
-        assertEquals(1, vm.ui.value.measure?.size)
+        assertEquals(1, vm.ui.value.measure?.shape?.points?.size)
         compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
         saveScreen("measure-preview")
         val preview = reading()
         tap("measureAdd")
-        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        compose.waitUntil(5_000) { vm.ui.value.measure?.shape?.points?.size == 2 }
         total.assertTextEquals(preview)
         compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
         tap("measureUndo")
@@ -3620,10 +3620,62 @@ open class AppFlowTest : AppTest() {
             vm.onMapTapped(LngLat(6.95, 50.94))
             vm.onMapTapped(LngLat(6.96, 50.94))
         }
-        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
+        compose.waitUntil(5_000) { vm.ui.value.measure?.shape?.points?.size == 3 }
         tap("measureUndo")
-        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        compose.waitUntil(5_000) { vm.ui.value.measure?.shape?.points?.size == 2 }
         total.assertTextEquals("701 m")
+        // a third corner: a tap on the first one closes the shape and measures the area
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(LngLat(6.95, 50.945)) }
+        waitForText(app.getString(R.string.measureClose))
+        fun screen(at: LngLat) = onMap { map, _ -> map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(at.lat, at.lon)) }
+        fun finger(from: LngLat, dx: Float = 0f, dy: Float = 0f) {
+            val start = screen(from)
+            val down = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, step: Int) = compose.runOnIdle {
+                val event = MotionEvent.obtain(down, down + step * 16, action, start.x + dx * step / 8, start.y + dy * step / 8, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN, 0)
+            if (dx != 0f || dy != 0f) for (step in 1..8) send(MotionEvent.ACTION_MOVE, step)
+            send(MotionEvent.ACTION_UP, 8)
+        }
+        onMap { map, _ -> map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(org.maplibre.android.geometry.LatLng(50.941, 6.945), 13.5)) }
+        fun points() = vm.ui.value.measure!!.shape.points
+        fun camera() = onMap { map, _ -> map.cameraPosition.target }
+        finger(points()[0])
+        compose.waitUntil(5_000) { vm.ui.value.measure!!.shape.closed }
+        total.assertTextEquals("19.48 ha")
+        saveScreen("measure-area")
+        // a corner is dragged, the map isn't; the finger carries the point above itself
+        val still = camera()
+        val dp = view.resources.displayMetrics.density
+        val before = screen(points()[2])
+        finger(points()[2], dx = 40 * dp, dy = 60 * dp)
+        compose.waitUntil(5_000) { vm.ui.value.measure!!.chosen == 2 }
+        val after = screen(points()[2])
+        assertEquals(before.x + 40 * dp, after.x, 2f)
+        assertEquals(before.y + 12 * dp, after.y, 2f)
+        assertEquals(still, camera())
+        // the length of a piece, dragged: a new corner between its ends; removed again
+        finger(org.openwebmap.app.core.geo.middle(points()[0], points()[1]), dy = 90 * dp)
+        compose.waitUntil(5_000) { points().size == 4 }
+        assertEquals(1, vm.ui.value.measure!!.chosen)
+        tap("measureRemove")
+        compose.waitUntil(5_000) { points().size == 3 }
+        tap("measureUndo")
+        compose.waitUntil(5_000) { points().size == 4 }
+        // across the opposite side: no number instead of a wrong one
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.measureMove(1, LngLat(6.945, 50.96), added = false) }
+        waitForText(app.getString(R.string.measureCross))
+        saveScreen("measure-crossed")
+        tap("measureUndo")
+        tap("measureUndo")
+        tap("measureUndo")
+        tap("measureUndo")
+        compose.waitUntil(5_000) { !vm.ui.value.measure!!.shape.closed }
+        tap("measureRedo")
+        total.assertTextEquals("19.48 ha")
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)

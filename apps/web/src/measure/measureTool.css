@@ -37,6 +37,72 @@ body:has(.measure-aim) .map-crosshair {
   flex-wrap: wrap;
 }
 
+/* A point and a piece's length: buttons on the map, bigger than they look. */
+.measure-point,
+.measure-piece {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.measure-piece {
+  z-index: 0;
+}
+
+.measure-point.loose {
+  cursor: pointer;
+}
+
+.measure-piece.short {
+  visibility: hidden;
+}
+
+.measure-point > span {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #111827;
+  border-radius: 50%;
+  outline: 1.5px solid #ffffff;
+  background: #ffffff;
+}
+
+.measure-point.chosen {
+  z-index: 1;
+}
+
+.measure-point.chosen > span {
+  width: 22px;
+  height: 22px;
+  border: 6px solid #111827;
+}
+
+.measure-piece > span {
+  padding: 1px 7px;
+  border: 1px solid #111827;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #111827;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .measure-point,
+  .measure-piece {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
 /* the measure bar takes the offline notice's place: measuring works offline, the notice is
    about search, routes and traffic */
 body:has(.measure-bar) .offline-notice {
@@ -47,6 +113,10 @@ body:has(.measure-bar) .offline-notice {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+}
+
+.measure-steps {
+  display: flex;
 }
 
 .measure-total {
@@ -78,7 +148,7 @@ body:has(.measure-bar) .offline-notice {
     bottom: auto;
     /* clear of the map buttons, which reach up here on a landscape phone */
     inset-inline: 12px 64px;
-    gap: 8px;
+    gap: 6px;
     padding: 8px 10px;
     width: auto;
     max-width: none;
@@ -86,7 +156,26 @@ body:has(.measure-bar) .offline-notice {
   }
 
   .measure-bar .action {
-    padding-inline: 10px;
+    padding-inline: 9px;
+    font-size: 0.9em;
+  }
+
+  /* Done beside the reading, the rest in a row under them */
+  .measure-bar > div {
+    flex: 1 0 70%;
+    width: 70%;
+  }
+
+  .measure-bar > button:last-child {
+    align-self: start;
+  }
+
+  .measure-bar > :not(div, :last-child) {
+    order: 1;
+  }
+
+  .measure-steps .icon-button {
+    width: 36px;
   }
 
   /* a live location is watched: under its banner (up to two lines here) */

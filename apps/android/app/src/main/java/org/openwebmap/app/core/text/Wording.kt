@@ -7,6 +7,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /*
@@ -122,6 +123,20 @@ fun formatMeasuredDistance(meters: Double, locale: Locale, units: DistanceUnits)
     }
     // Round the decimal as written, as on the web: 1000.5 m → 1.001 km.
     return "${format.format(BigDecimal.valueOf(large).setScale(3, RoundingMode.HALF_UP))} ${units.symbol}"
+}
+
+/** "812 m²", "3.25 ha", "1,204 km²"; with miles ft², acres and square miles (web: measure/outline.ts). */
+fun formatArea(m2: Double, locale: Locale, units: DistanceUnits): String {
+    val miles = units == DistanceUnits.MILES
+    val field = if (miles) 4046.8564224 else 10_000.0
+    val large = (units.kmPerUnit * 1000).pow(2)
+    if (m2 < field) return if (miles) "${(m2 / 0.09290304).roundToInt()} ft²" else "${m2.roundToInt()} m²"
+    val (value, symbol) = if (m2 < large) m2 / field to (if (miles) "ac" else "ha") else m2 / large to "${units.symbol}²"
+    val format = NumberFormat.getNumberInstance(locale).apply {
+        maximumFractionDigits = if (value < 100) 2 else 0
+        roundingMode = RoundingMode.HALF_UP
+    }
+    return "${format.format(value)} $symbol"
 }
 
 fun formatDuration(seconds: Double, strings: AppStrings): String {
