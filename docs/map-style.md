@@ -414,6 +414,8 @@ of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts
    web map reads the values from them.
    A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
    the deploy ([Slim tiles](#slim-tiles)).
+   New lines or symbols of a map layer: also in its legend (`src/map/legend.ts`,
+   [map-layers.md](data-sources/map-layers.md#legends-and-states)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash
