@@ -305,6 +305,30 @@ describe("mergeResults (search bias)", () => {
     expect(mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0]?.id).toBe("ams");
   });
 
+  // real answers (trimmed) for the map near Riedlingen, zoomed in
+  it("in the country, what is called so comes before what only begins so or is far away", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const first = (q: string, biased: Place[], global: Place[]) =>
+      mergeResults(biased, global, q, 8, view).map((p) => p.id)[0];
+    const village = { kind: "city", category: "place=village" };
+    const doctor = at("ehingen", "HNO-Arzt Ehingen", [9.725, 48.283]);
+    const hnojne = at("hnojne", "Hnojné", [22.07, 48.78], { tags: { wikidata: "Q670013" } });
+    expect(first("hno", [doctor, hnojne], [hnojne])).toBe("ehingen");
+    // nothing around is called so: the landmark being typed
+    expect(first("hnoj", [doctor, hnojne], [hnojne])).toBe("hnojne");
+
+    const office = at("office", "AOK Biberach KundenCenter Riedlingen", [9.475, 48.156]);
+    const far = at("far", "AOK", [8.1, 49.55], { tags: { wikidata: "Q2632331" } });
+    expect(first("aok", [office, far], [far])).toBe("office");
+    // … unless the geocoder knows it to be what is meant
+    expect(first("aok", [far, office], [far])).toBe("far");
+
+    const inspection = at("inspection", "TÜV Süd", [9.48, 48.15]);
+    const tuv = at("tuv", "Tuv", [9.9, 60.9], village);
+    expect(first("tüv", [inspection, tuv], [far, tuv])).toBe("inspection");
+    expect(first("tuv", [inspection, tuv], [far, tuv])).toBe("tuv");
+  });
+
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
     const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
       category: "amenity=place_of_worship",
@@ -485,7 +509,7 @@ describe("station names", () => {
       category: "craft=brewery",
       tags: { wikidata: "Q2" },
     });
-    const names = mergeResults([pub, brewery], [], "3 Fonteinen", 8, lyon).map((p) => p.id);
+    const names = mergeResults([brewery, pub], [], "3 Fonteinen", 8, lyon).map((p) => p.id);
     expect(names).toEqual(["N4", "N3"]);
   });
 
