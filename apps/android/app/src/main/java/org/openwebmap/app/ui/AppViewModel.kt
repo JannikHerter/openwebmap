@@ -427,6 +427,7 @@ data class NearbyAsk(
 data class ModeTimeTrip(
     val points: List<LngLat>,
     val options: RouteOptions,
+    val regionalOnly: Boolean,
     val planned: PlannedTime?,
     val server: String,
     val phoneGraphs: List<String>,
@@ -4402,7 +4403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val planned = s.tripTime?.let { PlannedTime(it, s.arriveBy) }
-        val key = ModeTimeTrip(points, options, planned, server, activePhoneGraphs(points))
+        val key = ModeTimeTrip(points, options, prefs.value.regionalOnly, planned, server, activePhoneGraphs(points))
         if (key == _ui.value.modeTimesFor && modeTimesJob?.isCancelled != true) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
@@ -4441,7 +4442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e

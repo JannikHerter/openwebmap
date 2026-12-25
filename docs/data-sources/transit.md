@@ -501,7 +501,7 @@ downloaded daily, and the import's report calls for a look when most of its trip
   of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.
 - **SNCF's notices.** They name a train without its day, so MOTIS showed none of them. Our build gives a notice to a train if exactly
   one run fits its period ([README](../../scripts/data/transit-motis/README.md#alerts-for-a-train-without-its-day), numbers in [#869](https://github.com/JannikHerter/openwebmap/pull/869)), otherwise to none. After a headline
-  that says nothing ("Plus d'information :") the transit service adds the description, without links (`apps/transit/src/notices.ts`).
+  that says nothing ("Plus d'information :") the transit service adds the description ([Service notices](#service-notices)).
 - **Cancelled trains with a notice** were offered as running until the build of 2026-12-24 (Eurostar 9338 that day): MOTIS made
   a live copy of a train for its notice, and that copy wasn't cancelled.
 - **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
@@ -1052,8 +1052,36 @@ feed failed). Match rates (MOTIS' log) with a fresh timetable, through the trans
 NL trip updates 89 %, NL train updates 99 %, NL alerts 93 %, DE alerts 99.7 % (2026-11-20,
 fetched by MOTIS: 94.6 %, 98.2 %, 97.7 %, 100 %). The app shows realtime when MOTIS
 has it for a leg/departure: times in green (on time) or red with "+N" (late), changed
-platforms outlined in red, cancelled trips struck through, service alerts (as plain text —
-feed texts are untrusted) on the affected leg.
+platforms outlined in red, cancelled trips struck through, service alerts as
+[notices](#service-notices).
+
+### Service notices
+
+MOTIS 2.11 passes on every alert of a ride and its stops as the publisher sent it. The transit service makes
+`notices` of them (`apps/transit/src/notices.ts`), on the rides and stops of a plan and on the rows of a
+departure board, and both apps only display those. What it decides:
+
+- **When.** A notice counts only if its period covers the ride: at a stop the planned or expected time there, on a
+  ride any time from boarding to getting off. Most alerts are about the coming weeks. An end of 0 (`1970-01-01`) is an open end.
+- **Where.** A ride has its own alerts, and those of the stops where one gets on and off ("tram 26 doesn't stop here").
+  Alerts of the stops on the way are left out: they are for the people there.
+- **Once.** The Dutch feed has many alerts twice, with a headline cut at 100 characters and with a whole one. Notices with the
+  same words are one, also if a ride and its stop both have them.
+- **`general`.** A holiday timetable is an alert of each line and stop of an operator, and `effect` doesn't tell it from
+  a line that is diverted: on 2026-12-24 it was unknown or "other" for 2,184 of 2,204 alerts. So a notice is general if three
+  lines of the answer have it ("TGV 6607" is a train and not a line), on a board also if all rides of an operator's trams (buses,
+  metros …) have it and those are of two lines or more, or every row. In a plan only three lines
+  count: its few rides go the same way, so a closed track is on all of them. The apps show general ones once (on a trip: below it),
+  two or more of them folded, and the others at the ride.
+- **Order.** The ones about the ride first, of these the one with the shortest period: a power cut of two hours says more than works of three months.
+- **Text.** Plain text without links, cut at 1,500 characters. Feed texts are untrusted: the apps never render them as HTML.
+
+A few notices are only about one line but not about a problem (an operator's holiday notice when only one of its lines is
+on the board): nothing in the feeds tells them apart. Nearly all notices of stops come from the Netherlands, a few from Lyon and
+Brussels (boards of 32 stations, 2026-12-24); those of rides also from DELFI and SNCF.
+
+Android apps from before `notices` show the headlines in a ride's `alerts`, so a plan still has them there, the general
+ones last (those apps show three). The apps show those headlines if a transit service sends no `notices`.
 
 ## Bike and scooter sharing (GBFS)
 

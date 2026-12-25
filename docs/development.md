@@ -58,7 +58,7 @@ for Belgium. With images built here (`--build`, or after a change to a service) 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
-- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 48 countries.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 49 countries.
 - **It is one stack per machine** (compose project `openwebmap`). The script refuses to
   start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
   shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
@@ -79,7 +79,7 @@ For several countries, or to run the steps one by one. For a single country the 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 48 countries, more than 100 GB of
+# 1. Download data for the region in scripts/data/regions.sh: 49 countries, more than 100 GB of
 #    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).
@@ -191,6 +191,13 @@ whole region of `regions.sh`) is printed as `data:` lines after the
 update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
 images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
+
+**The MOTIS image isn't updated by `update-stack.sh`.** It is our own build
+(`scripts/data/build-transit-motis.sh`, about an hour), and no CI job publishes it. `stack-version.sh` says when it is
+older than the newest patch on main: on 2026-12-25 it was a month old, and measurements with it
+showed three times the memory the server needs. To replace it, ask who measures with it, keep the old
+image (`docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-<date>`),
+build or `docker load` the new one, then `docker compose … up -d motis` as below.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
 `apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
@@ -846,6 +853,7 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 | How smooth is it, how long does the GPU take, what does a real clock say? | [`bench`](#in-real-time-bench), on a quiet machine |
 | Frame times in a Firefox engine | `perf` |
 | Did a bundle or the map style grow? | [`pnpm budgets`](#performance-budgets) |
+| Do people wait longer for search, routes, trips, weather or tiles than before? | [`waits.ts`](#what-do-users-wait-for) |
 
 ### Is my build slower?
 
@@ -1172,6 +1180,50 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 
 First results, and why the rates are what they are:
 [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
+
+### What do users wait for
+
+`scripts/bench/waits.ts` asks what the apps ask, one question at a time, and says how long each answer takes:
+letters typed, addresses with and without a mistake, places, categories, routes of all lengths, trips
+and "Later" pages, departure boards, weather, air, charging, fuel, traffic and map tiles. The questions are
+always the same (`waits-questions.ts`: about 700 for all of Europe, 570 for the seven countries of a small
+setup), so two runs can be compared. Run it before and after the region grows, the server moves or a
+service gets new code.
+
+```bash
+# the live site, about 25 min: before and after a change, then side by side
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/before.json
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/after.json
+node scripts/bench/waits.ts --compare data/bench/before.json --compare data/bench/after.json
+
+# old and new code on the same data: containers of your own from CI's images, asked in turns
+node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,route \
+  --to old=search=http://localhost:23601,route=http://localhost:23701 \
+  --to new=search=http://localhost:23604,route=http://localhost:23704
+```
+
+- **The live site has real users.** The script asks one thing at a time with pauses, and doesn't start or
+  go on while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
+  agree on a time first.
+- **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
+  slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
+  `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
+- **Failed answers are only counted, not timed.** With failures, don't trust a faster time: the slowest questions may be missing.
+  "Refused" are 429 answers of the [limits per client](hosting.md#limits-per-client). The whole set with its pauses stays below a
+  tenth of what one address may ask for routes, and far below it for searches and tiles. Two runs from one address share the limits.
+- **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
+  hides what a cache does, so look at the middle too when a service remembers its last answers.
+- **Neither round is surely "from memory" on the server:** the search index and the routing graph are much bigger than its
+  memory, so what was asked in between decides. Look at the first round and the slowest 5 % too, and compare runs that
+  started the same way (not one right after a deploy).
+- **A search row is one request.** For each letter the web app asks up to five at once and waits up to 1.2 s for the
+  others, so people wait at least as long as the row says.
+- `--only` takes services (`search,route,transit,places,traffic,tiles`) or one row's name
+  (`--only "car, over 900 km"`), several times if needed.
+- **Copy the server's settings** to a container you compare: `thor.lower_bounds` in `valhalla.json` makes routes without
+  an alternative 2 to 3 times faster, and without it the files are ignored silently.
+
+Results and what they were compared with: [research/2026-12-europe-speed.md](research/2026-12-europe-speed.md).
 
 ### Performance budgets
 
