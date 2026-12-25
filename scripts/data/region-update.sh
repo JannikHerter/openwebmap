@@ -276,6 +276,8 @@ layers() {
 
 # tiles_stage <"terrain" | "basemap">: data/tiles/.next, swap-staged.sh's staged-tiles
 STAGE="$DATA/tiles/.next"
+# what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
+stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
 tiles_stage() {
   local what=$1 files=(terrain.pmtiles) keep=() build
   local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
@@ -287,7 +289,7 @@ tiles_stage() {
   # a swap waits until the stage is complete
   exec 6>>"$DATA/.region-stage.lock"
   flock -s 6
-  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$generation-$what" || ! -s $STAGE/.done ]]; then
+  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$(stage_request "$what")" || ! -s $STAGE/.done ]]; then
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
@@ -303,7 +305,7 @@ tiles_stage() {
     else
       FORCE=1 "${low[@]}" bash "$SCRIPTS/download-terrain.sh"
     fi
-    echo "$generation-$what" >"$STAGE/.request"
+    stage_request "$what" >"$STAGE/.request"
     (cd "$STAGE" && stat -c '%n %i %s' "${files[@]}" >.done.tmp && mv .done.tmp .done)
   fi
   exec 6>&-
@@ -316,7 +318,7 @@ terrain() {
     return 0
   fi
   tiles_stage terrain # (checks the disk itself, once the size is known)
-  swap STAGED_TILES_REQUEST="$generation-terrain" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  swap STAGED_TILES_REQUEST="$(stage_request terrain)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
 }
 
 # the graph's large files, in the order of a release (by name)
@@ -352,7 +354,7 @@ map() {
     fi
     routing=(routing)
   fi
-  swap STAGED_TILES_REQUEST="$generation-basemap" STAGED_ROUTING_INPUTS="$(field routing_inputs)" \
+  swap STAGED_TILES_REQUEST="$(stage_request basemap)" STAGED_ROUTING_INPUTS="$(field routing_inputs)" \
     bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles "${routing[@]}"
 }
 
@@ -398,6 +400,11 @@ for step in "${steps[@]}"; do
       export REGION_COUNTRIES="$COUNTRIES"
       REGION_BBOX="$(field bbox)"
       export REGION_BBOX
+      # A map that needs a newer web app than the one that runs: said before any part goes live
+      if [[ $step != offline ]]; then
+        (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||
+          fail "nothing of the step $step was changed"
+      fi
     fi
   fi
   log "$step"

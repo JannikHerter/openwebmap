@@ -139,17 +139,24 @@ ua 60199   ukraine                      ukraine                   22.1,44.3,40.3
 va 36989   italy                        italy                     12.4,41.9,12.5,42.0
 xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8,43.3
 "
+# Countries at the edge that get the whole map themselves, but not the land and sea around them that
+# only their box adds: there the tiles below zoom 10 are left out, and the apps enlarge the coarser
+# ones (docs/map-style.md#tiles-left-out). What the other countries' box covers stays whole. It does
+# nothing until such a country is served. COARSE_AROUND="" for the whole map everywhere.
+COARSE_AROUND="${COARSE_AROUND-tr}"
 # Everything the other scripts read. OWM_COUNTRIES="de fr" (or "all") previews another set
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 # REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
 # update that fetches it (region-update.sh), and REGION_BBOX=w,s,e,n takes another box than the
 # countries' own.
-eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" '
+eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" -v around="${COARSE_AROUND//$'\n'/ }" '
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
+  function min(a, b) { return a < b ? a : b }
+  function max(a, b) { return a > b ? a : b }
   NF == 5 { table[$1] = $0; every = every " " $1 }
   END {
     n = split(served == "all" ? every : served, codes, /[ \t\n]+/)
-    w = s = 999; e = north = -999
+    w = s = w2 = s2 = 999; e = north = e2 = n2 = -999
     for (i = 1; i <= n; i++) {
       if (codes[i] == "") continue
       if (!(codes[i] in table) || codes[i] in seen) {
@@ -159,15 +166,26 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
       seen[codes[i]]; split(table[codes[i]], c, " "); split(c[5], box, ",")
       iso = iso " " c[1]; relations = relations " " c[2]
       extracts = once(extracts, "europe/" c[3]); dumps = once(dumps, "europe/" c[4])
-      if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0
-      if (box[3] + 0 > e) e = box[3] + 0; if (box[4] + 0 > north) north = box[4] + 0
+      w = min(w, box[1] + 0); s = min(s, box[2] + 0); e = max(e, box[3] + 0); north = max(north, box[4] + 0)
+      if (index(" " around " ", " " c[1] " ")) {
+        # (half a degree more: no edge right at the border)
+        own = own sprintf(";%.1f,%.1f,%.1f,%.1f", box[1] - 0.5, box[2] - 0.5, box[3] + 0.5, box[4] + 0.5)
+      } else {
+        w2 = min(w2, box[1] + 0); s2 = min(s2, box[2] + 0); e2 = max(e2, box[3] + 0); n2 = max(n2, box[4] + 0)
+      }
     }
     if (iso == "") { print "regions.sh: no country" | "cat >&2"; print "false"; exit }
     printf "COUNTRY_CODES=(%s) COUNTRY_RELATIONS=(%s)\n", iso, relations
     printf "GEOFABRIK_EXTRACTS=(%s) PHOTON_COUNTRIES=(%s)\n", extracts, dumps
     # west,south,east,north: the full detail rectangle, including the space between countries
     printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
+    # <the deepest zoom that is whole>:<the areas with every zoom>, for apps/tiles
+    adds = w < w2 || s < s2 || e > e2 || north > n2
+    if (own != "" && w2 < e2 && adds) printf "COARSE_OUTSIDE=\"10:%.1f,%.1f,%.1f,%.1f%s\"\n", w2, s2, e2, n2, own
+    else print "COARSE_OUTSIDE="
   }' <<<"$EUROPE_TABLE")"
+# (another box than the countries' own is wanted whole)
+[[ ${REGION_BBOX:-$TILES_BBOX} == "$TILES_BBOX" ]] || COARSE_OUTSIDE=""
 TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
 if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   TRANSIT_COUNTRIES=""
@@ -212,6 +230,19 @@ ROAD_ROUTE_LIMIT_M=5000000
 # Beyond the outline only the zoom 0–8 world overview remains (less detail across the
 # border), so keep the bbox unless disk is really short.
 TILES_REGION="${TILES_REGION:-}"
+[[ -z $TILES_REGION ]] || COARSE_OUTSIDE=""
+# coarser_tiles_shown <web app>: whether an archive with left-out tiles may be made. Web apps from
+# before 25 December 2026 show an error in their place, so the one that runs has to say that it
+# knows them (apps/web/public/coarser-tile.txt). None runs: the next one is this checkout's.
+# swap-staged.sh asks again before it puts one into service.
+coarser_tiles_shown() {
+  [[ -n $COARSE_OUTSIDE ]] || return 0
+  local answer code=0
+  answer="$(curl -fsS --max-time 20 "$1/coarser-tile.txt" 2>/dev/null)" || code=$?
+  [[ $code != 7 && $answer != owm:coarser ]] || return 0 # 7: nothing listens there
+  echo "the web app at $1 can't show a map with tiles left out around ${COARSE_AROUND//$'\n'/ }: deploy a newer version first, name the right one (WEB_URL), or make the whole map (COARSE_AROUND=\"\")" >&2
+  return 1
+}
 # pmtiles extract area arguments for the above
 tiles_area() {
   if [[ -n $TILES_REGION ]]; then

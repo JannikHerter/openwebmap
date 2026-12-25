@@ -26,6 +26,8 @@
 # default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
 # (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
 # SLIM_BASEMAP=0: keep the whole basemap, with what no app reads (docs/map-style.md#slim-tiles).
+# WEB_URL: the web app that will show the tiles (default http://127.0.0.1:8080), asked before tiles
+# are left out (COARSE_AROUND in regions.sh).
 # OSM_DATE=yymmdd: Geofabrik's extracts of that day (it keeps the last seven, and the first of
 # some months) instead of its latest: jobs on several machines get the same data.
 # BASEMAP_BUILD=20261223.pmtiles: that Protomaps build instead of the newest.
@@ -463,7 +465,8 @@ download_tiles() {
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
   # what is needed after the download: fail now rather than then
-  "$ROOT/scripts/data/build-shields.sh" --check
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/build-shields.sh" --check
+  [[ ${SLIM_BASEMAP:-1} == 0 ]] || coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
   local tmp="$TILES_OUT/basemap.pmtiles.tmp" slim="$TILES_OUT/basemap.slim.pmtiles"
   if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then
     extract_basemap
@@ -499,15 +502,16 @@ slim_basemap() {
   fi
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
-  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area" ]] &&
+  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
     [[ -z ${BASEMAP_BUILD:-} || $old == "$build" ]] && BASEMAP_BUILD="$old" basemap_build >/dev/null 2>&1; then
     build="$old"
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
     rm -f "$slim" "$slim".*
-    printf '%s\n' "$build" "$area" >"$slim.from"
+    printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
     echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
   fi
+  [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
   if [[ -s $slim ]]; then
     : # only what follows was cut short
   elif [[ -n $TILES_REGION ]]; then
@@ -516,9 +520,10 @@ slim_basemap() {
     "$ROOT/scripts/data/convert-tiles.sh" slim "$tmp" "$slim"
     rm -f "$tmp"
   else
-    # (asks for room for the whole extract: a sixth more than the slim one takes)
+    # (asks for room for the whole extract: a sixth more than the slim one takes, and the tiles that
+    # are left out)
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-    "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
+    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
   fi
   "$DATA/bin/pmtiles" verify "$slim" || { rm -f "$slim"; exit 1; }
   check_schema "$slim"
