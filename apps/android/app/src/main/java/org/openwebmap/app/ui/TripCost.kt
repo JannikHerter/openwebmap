@@ -134,7 +134,7 @@ private fun CostDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceChip(currency, true, (CURRENCIES + currency).distinct().map { it to it }, "tripCostCurrency") { currency = it }
+                    ChoiceChip("${stringResource(R.string.tripCostCurrency)}: $currency", true, (CURRENCIES + currency).distinct().map { it to it }, "tripCostCurrency") { currency = it }
                     ChoiceChip("${stringResource(R.string.tripCostPeople)}: $people", people > 1, (1..MAX_PEOPLE).map { it to "$it" }, "tripCostPeople") { people = it }
                 }
                 note(AnnotatedString(listOfNotNull(
