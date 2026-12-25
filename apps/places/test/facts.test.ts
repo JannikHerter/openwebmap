@@ -77,6 +77,16 @@ describe("facts of a place's Wikidata item", () => {
     ]);
   });
 
+  it("says how high a very large lake is, not a very large area", () => {
+    const large = item({
+      P2044: [quantity("+44", METRE)],
+      P2046: [quantity("+5650", "http://www.wikidata.org/entity/Q712226")],
+    });
+    const ids = (kind: string) => parseFacts(large, kind, 2026).map((f) => f.id);
+    expect(ids(factKind("natural=water") ?? "")).toEqual(["area", "elevation"]);
+    expect(ids(factKind("boundary=administrative") ?? "")).toEqual(["area"]);
+  });
+
   it("leaves out what Wikidata isn't sure about", () => {
     const of = (kind: string, claims: Record<string, unknown>) =>
       parseFacts(item(claims), kind, 2026);
