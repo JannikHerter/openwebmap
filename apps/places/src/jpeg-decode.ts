@@ -48,12 +48,26 @@ function quantTables(segments: Uint8Array[]): Map<number, Uint16Array> {
   return tables;
 }
 
+/**
+ * Whether three components are red, green and blue, not YCbCr. A JPEG doesn't say so itself; as
+ * libjpeg reads it: JFIF is YCbCr, else Adobe's segment names the transform, else the ids do.
+ */
+function isRgb(segments: Uint8Array[], components: Component[]): boolean {
+  const named = (marker: number, name: string) =>
+    segments.find((s) => s[1] === marker && Buffer.from(s.subarray(4)).indexOf(name) === 0);
+  if (named(0xe0, "JFIF\0")) return false;
+  const adobe = named(0xee, "Adobe");
+  if (adobe && adobe.length >= 16) return adobe[15] === 0;
+  return String.fromCharCode(...components.map((c) => c.id)) === "RGB";
+}
+
 /** `size`: the image must be at most size × size pixels. */
 export function decodeJpeg(jpeg: Uint8Array, size: number): Rgba {
   const img = parse(jpeg);
   const { width, height, components, restartInterval } = img;
   if (width < 1 || height < 1 || width > size || height > size) fail(`${width}×${height}`);
   if (components.length !== 1 && components.length !== 3) fail("unsupported components");
+  if (components.length === 3 && isRgb(img.keep, components)) fail("RGB, not YCbCr");
   if (components.some(({ h, v }) => h < 1 || h > 4 || v < 1 || v > 4)) fail("bad sampling");
   // with a single component an MCU is one block, whatever its sampling factors (T.81 A.2.2)
   const parts =

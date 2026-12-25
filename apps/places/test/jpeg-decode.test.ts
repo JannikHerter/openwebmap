@@ -30,6 +30,21 @@ describe("decoding a JPEG", () => {
       );
   });
 
+  it("refuses red, green and blue, which would get wrong colours", () => {
+    const jpeg = read("444.jpg");
+    expect(jpeg.toString("latin1", 6, 10)).toBe("JFIF");
+    const rest = jpeg.subarray(4 + jpeg.readUInt16BE(4));
+    const adobe = (transform: number) =>
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xee, 0, 14]),
+        Buffer.from("Adobe"),
+        Buffer.from([0, 100, 0, 0, 0, 0, transform]),
+        rest,
+      ]);
+    expect(decodeJpeg(adobe(1), 256)).toEqual(decodeJpeg(jpeg, 256));
+    expect(() => decodeJpeg(adobe(0), 256)).toThrow("RGB");
+  });
+
   it("refuses what it can't decode", () => {
     const jpeg = read("420-optimized.jpg");
     for (const [body, size] of [

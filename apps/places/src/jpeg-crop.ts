@@ -75,6 +75,10 @@ function encoder(table: Uint8Array): Uint32Array {
 
 const DC_CODES = DC_TABLES.map(encoder);
 
+/** More before the image data isn't a map tile, and every tile cut from it would carry it along. */
+const MAX_HEADER_BYTES = 256 * 1024;
+const MAX_SEGMENTS = 100;
+
 interface Parsed {
   width: number;
   height: number;
@@ -96,13 +100,16 @@ export function parse(jpeg: Uint8Array): Parsed {
   const dc = new Map<number, Uint8Array>();
   let frame: Pick<Parsed, "width" | "height" | "components"> | undefined;
   let restartInterval = 0;
+  let segments = 0;
   for (let at = 2; at + 4 <= jpeg.length; ) {
+    if (at > MAX_HEADER_BYTES) fail("header too long");
     if (jpeg[at] !== 0xff) fail("marker expected");
     const marker = jpeg[at + 1] as number;
     if (marker === 0xff) {
       at += 1; // a fill byte
       continue;
     }
+    if (++segments > MAX_SEGMENTS) fail("too many segments");
     const end = at + 2 + u16(at + 2);
     if (end > jpeg.length || end < at + 4) fail("truncated");
     const data = jpeg.subarray(at + 4, end);
