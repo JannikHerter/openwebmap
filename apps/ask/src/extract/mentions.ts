@@ -107,10 +107,12 @@ const BESIDE =
   /(?<!\p{L})(\p{L}{1,2}|\p{Lu}{3}|und|and|oder|mit|with|avec|met|inkl|incl|einschlie(ß|ss)lich|including|haltig\p{L}*|[Ss][üu](ß|ss)ungsmittel\p{L}*|[Pp]hosphate?|[Tt]aurin|[Kk]offein|[Cc]hinin)(?!\p{L})/gu;
 /** Words only the law uses: a menu says "Muscheln" and "Meeresfrüchte". */
 const LEGAL =
-  /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|lupine|allerg|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L})|spuren von|traces of|sporen van|traces de|verzicht auf)|products? thereof|gesundheitlich|undercooked|kann .{0,40}enthalten|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
+  /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|lupine|allergen|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L})|spuren von|traces of|sporen van|traces de|verzicht auf)|products? thereof|gesundheitlich|undercooked|(kann|k[öo]nn(en|te)) .{0,60}enthalten|may contain|peu(t|vent) contenir|(kan|kunnen) .{0,60}bevatten|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
 /** The same beside one of them: "Fisch und daraus gewonnene Erzeugnisse". */
 const OF_THEM =
-  /(?<!\p{L})(daraus|hieraus|davon|erzeugnisse?|thereof|daarvan|op basis van|à base de|dérivés|glutenhaltig\p{L}*)(?!\p{L})|\p{L}erzeugnisse/iu;
+  /(?<!\p{L})(daraus|hieraus|davon|erzeugnisse?|allerg\p{L}*|unvertr[äa]glich\p{L}*|intoleran\p{L}*|in unserer k[üu]che .{0,60}verarbeitet|thereof|daarvan|op basis van|à base de|dérivés|glutenhaltig\p{L}*)(?!\p{L})|\p{L}erzeugnisse/iu;
+const GRAINS_AND_NUTS =
+  /(?<!\p{L})(krustentiere?|crustac|mandeln?|haseln[üu]sse|waln[üu]sse|cashew|pistazien|dinkel|roggen|gerste|hafer)/iu;
 /** "i) Sellerie", "D Fisch", "4. Fisch" */
 const LETTERED = /^\W*[a-z\d]{1,2}(?!\p{L})\W*\p{L}+/iu;
 /**
@@ -120,7 +122,11 @@ const LETTERED = /^\W*[a-z\d]{1,2}(?!\p{L})\W*\p{L}+/iu;
 function isLegend(all: string[], at: number): boolean {
   const own = all[at] as string;
   if (own.length > 400) return false;
-  if (LEGAL.test(own) || (OF_THEM.test(own) && own.search(SAID) >= 0)) return true;
+  if (
+    LEGAL.test(own) ||
+    (OF_THEM.test(own) && (own.search(SAID) >= 0 || GRAINS_AND_NUTS.test(own)))
+  )
+    return true;
   const said = (line: string) => {
     const kinds = [...line.matchAll(SAID)].map((m) => m[0].toLowerCase());
     return /\p{L}/u.test(line.replace(SAID, " ").replace(BESIDE, " ")) ? [] : kinds;

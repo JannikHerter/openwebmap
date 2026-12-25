@@ -134,21 +134,53 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
-const EVENINGS =
-  /täglich|jeden (tag|abend)|every (day|night|evening)|nightly|daily|dagelijks|elke (dag|avond)|tous les (jours|soirs)/iu;
-const WEEKDAY = [
-  ...["montag|monday|maandag|lundi", "dienstag|tuesday|dinsdag|mardi"],
-  ...["mittwoch|wednesday|woensdag|mercredi", "donnerstag|thursday|donderdag|jeudi"],
-  ...["freitag|friday|vrijdag|vendredi", "samstag|saturday|zaterdag|samedi"],
-  "sonntag|sunday|zondag|dimanche",
+const DAYS_NAMED = [
+  ...["montag|monday|mon|maandag|lundi", "dienstag|tuesday|tues?|dinsdag|mardi"],
+  ...["mittwoch|wednesday|wed|woensdag|mercredi", "donnerstag|thursday|thu|thurs|donderdag|jeudi"],
+  ...["freitag|friday|fri|vrijdag|vendredi", "samstag|saturday|sat|zaterdag|samedi"],
+  "sonntag|sunday|sun|zondag|dimanche",
 ];
-/** Whether "Jeden Freitag Live-Musik" is about then; the first Friday of a month may be another. */
+const DAY_NAMED = DAYS_NAMED.map((names, i) => `(?<d${i}>${names})`).join("|");
+const DAY_OR_MORE = new RegExp(
+  `(?<!\\p{L})(${DAY_NAMED})(s|abends?|evenings?|nights?|avond|soir)?(?!\\p{L})`,
+  "giu",
+);
+const NAMES = DAYS_NAMED.join("|");
+const DAY_TO_DAY = new RegExp(`(?<!\\p{L})(${NAMES})\\s*[-–]\\s*(?=(?:${NAMES})(?!\\p{L}))`, "giu");
+const EVERY_DAY =
+  /täglich|jeden (tag|abend)|allabendlich|every (day|night|evening)|nightly|daily|dagelijks|elke (dag|avond)|tous les (jours|soirs)/iu;
+const NOT_WEEKLY =
+  /monat|month|maand|mois|januar|februar|märz|april|\bma[iy]\b|juni|juli|august|septem|oktob|octob|novem|dezem|decem|janvier|février|mars|juin|juillet|août|décem|\d\.\s?\d|\d{4}|\d\.\s?(mon|diens|mitt|donn|frei|sams|sonn)|erste|zweite|dritte|letzte|first|second|third|last|eerste|tweede|laatste|premier|dernier|other|alle \d|alle (zwei|drei|vier)|deux|twee|außer|ausser|except|behalve|sauf|(?<!\p{L})(kein|keine|no|not|geen|pas|hatten|war|waren|gab|had|was|were|était)(?!\p{L})/iu;
+/**
+ * Whether "Jeden Freitag Live-Musik" is about then. What stands in another part of the sentence is
+ * about something else ("Open daily, live music on Fridays"), and the first Friday of a month, or
+ * the 12th of December, is another Friday.
+ */
 function isOnThen(quote: string, time: AskTime, now: Date): boolean {
-  if (EVENINGS.test(quote)) return true;
-  if (/monat|month|maand|mois|\d\.\s?\d|\d{4}/iu.test(quote)) return false;
-  return spansOf(time, now).every(({ from }) =>
-    new RegExp(`(?<!\\p{L})(${WEEKDAY[(from.getDay() + 6) % 7]})s?(?!\\p{L})`, "iu").test(quote),
-  );
+  if (NOT_WEEKLY.test(quote)) return false;
+  const wanted = spansOf(time, now).map(({ from }) => (from.getDay() + 6) % 7);
+  // ("Donnerstag – Samstag" stays together)
+  const together = quote.replace(DAY_TO_DAY, "$1 bis ");
+  return together.split(/[,.;|·()\n]|\s[–-]\s/u).some((part) => {
+    if (!/live|musi[ck]|musique|muziek|jam|jazz|konzert|concert|band|dj/iu.test(part)) return false;
+    const named = [...part.matchAll(DAY_OR_MORE)].map((m) => ({
+      day: DAYS_NAMED.findIndex((_, i) => m.groups?.[`d${i}`]),
+      at: m.index,
+      end: m.index + m[0].length,
+    }));
+    const days = new Set(named.map((n) => n.day));
+    for (const [i, { day, end }] of named.entries()) {
+      const next = named[i + 1];
+      if (!next || !/^\s*(-|–|bis|to|until|t\/m|tot|à|au)\s*$/iu.test(part.slice(end, next.at)))
+        continue;
+      for (let d = day; d !== next.day; d = (d + 1) % 7) days.add(d);
+    }
+    if (/wochenende|weekend|week-end/iu.test(part)) for (const d of [5, 6]) days.add(d);
+    // ("täglich geöffnet und freitags Live-Musik")
+    return days.size
+      ? wanted.some((d) => days.has(d))
+      : EVERY_DAY.test(part) && !/ge[öo]ffnet|open|ouvert/iu.test(part);
+  });
 }
 
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
@@ -344,9 +376,17 @@ const isEarly = (place: Known, stop: AskStop, clock: Clock) =>
  * "Linsenmayer" or "im Fischerviertel".
  */
 const SELLS =
-  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|backerei|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|garten|hut|company|club|ya";
-function promises(text: string, dish: string): boolean {
+  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|me|backer|backerei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|hut|company|club|ya";
+/** "Zur Forelle", "Goldene Forelle", "Landgasthof Lamm": inns are called after them. */
+const ON_THE_SIGN =
+  /^(forellen?|hirsch|lamm|enten?|g[äa]nse?|gans|krebse?|hechte?|ochsen?|hasen?|reh|karpfen|hahn|huhn|fasan|aal|schwan|trout|duck|lamb|deer|goose|swan|truite|canard|agneau|cerf|eend|hert|forel)$/iu;
+function promises(tag: string, dish: string): boolean {
+  if (ON_THE_SIGN.test(dish.trim())) return false;
   const w = words(dish).trim();
+  // ("Hamburger Hof", and a pizzeria has pizza)
+  const text = tag
+    .replace(/(?<!\p{L})[Hh]amburger(?=\s+\p{Lu})/gu, " ")
+    .replace(/(?<!\p{L})pizzeri\p{L}+/giu, "$& pizza");
   return (
     serves(text, dish) &&
     new RegExp(
@@ -945,7 +985,7 @@ export class Engine {
     look: Lookups,
     when?: AskTime,
   ): Neighbour {
-    const checks = this.traits(p, wish.traits, clock, look);
+    const checks = this.traits(p, wish.traits, clock, look, wish.time ?? when);
     const time = wish.time ?? when;
     if (time) {
       const open = checkOpen(p, time, clock, false);

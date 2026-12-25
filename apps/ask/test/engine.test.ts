@@ -709,39 +709,53 @@ describe("answers come from stored facts only", () => {
   });
 
   it("finds live music tonight only where somebody says that it is tonight", () => {
-    const db = new Store(":memory:", true);
-    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
-    for (const [id, quote] of [
-      ["some", "Live-Musik, Quiz und Karaoke"],
-      ["friday", "Jeden Freitag Live-Musik"],
-      ["daily", "Live music every night"],
-      ["month", "Live-Musik am ersten Freitag im Monat"],
-    ] as Array<[string, string]>)
-      db.add({ id, lon: 10, lat: 48.4, tags: { amenity: "bar", name: id } }, [
-        {
-          ...{ type: "trait", trait: "liveMusic", value: true, quote },
-          ...{ url: "https://bar.example/", seen: "2026-12-20" },
-        },
-      ]);
-    const fits = (time?: object) => {
-      const traits = [{ id: "liveMusic" }];
-      const stop = { find: ["amenity=bar"], traits, nearby: [], ...(time ? { time } : {}) };
-      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
-      const { stops } = new Engine(db).answer(
-        { query: query as unknown as AskQuery, around: [10, 48.4] },
-        clock,
-      );
-      // (nobody says when these bars are open)
-      const shown = [...(stops[0]?.fits ?? []), ...(stops[0]?.closest ?? [])];
-      return shown
-        .filter((p) => p.checks.some((c) => c.wish.type === "trait" && c.verdict === "yes"))
-        .map((p) => p.id)
-        .sort();
+    // Wednesday 2027-01-13 to Saturday 2027-01-16, and the days each of these says
+    const said: Record<string, string> = {
+      "Live-Musik, Quiz und Karaoke": "",
+      "Jeden Freitag Live-Musik": "fr",
+      "Live music every night": "we th fr sa",
+      "Open daily, live music on Fridays": "fr",
+      "Täglich ab 17 Uhr geöffnet, jeden Freitag Live-Musik": "fr",
+      "Ouvert tous les jours, musique live le vendredi": "fr",
+      "Täglich geöffnet – Live-Musik": "",
+      "Freitag, 12. Dezember: Live-Musik mit den Dorfrockern": "",
+      "Vendredi 5 décembre concert live": "",
+      "Live-Musik am ersten Freitag im Monat": "",
+      "Jeden 2. Freitag Live-Musik": "",
+      "Every other Friday live music": "",
+      "Letzten Freitag hatten wir Live-Musik": "",
+      "Außer freitags jeden Abend Live-Musik": "",
+      "Freitagabend Live-Musik": "fr",
+      "Donnerstag – Samstag: Live-Musik": "th fr sa",
+      "Live music Fri & Sat": "fr sa",
+      "Live-Musik am Wochenende": "sa",
     };
-    expect(fits()).toEqual(["daily", "friday", "month", "some"]);
-    expect(fits({ day: "fr", at: "20:00" })).toEqual(["daily", "friday"]);
-    expect(fits({ day: "tu", at: "20:00" })).toEqual(["daily"]);
-    db.close();
+    for (const [quote, days] of Object.entries(said)) {
+      const db = new Store(":memory:", true);
+      db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+      const fact = { type: "trait", trait: "liveMusic", value: true, quote } as const;
+      db.add({ id: "bar", lon: 10, lat: 48.4, tags: { amenity: "bar", name: "Bar" } }, [
+        { ...fact, url: "https://bar.example/", seen: "2026-12-20" },
+      ]);
+      db.add({ id: "inn", lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: "Inn" } }, []);
+      const on = (stop: object, wish: string) =>
+        ["we", "th", "fr", "sa"].filter((day) => {
+          const all = { traits: [], nearby: [], time: { day }, ...stop };
+          const query = { stops: [all], where: { kind: "map" }, notUnderstood: [] };
+          const { stops } = new Engine(db).answer(
+            { query: query as unknown as AskQuery, around: [10, 48.4] },
+            clock,
+          );
+          return [...(stops[0]?.fits ?? []), ...(stops[0]?.closest ?? [])].some((p) =>
+            p.checks.some((c) => c.wish.type === wish && c.verdict === "yes"),
+          );
+        });
+      const traits = [{ id: "liveMusic" }];
+      expect(on({ find: ["amenity=bar"], traits }, "trait").join(" "), quote).toBe(days);
+      const nearby = [{ find: ["amenity=bar"], traits, withinM: 300 }];
+      expect(on({ find: ["amenity=restaurant"], nearby }, "nearby").join(" "), quote).toBe(days);
+      db.close();
+    }
   });
 
   it("takes nobody's name and no quarter for a dish", () => {
@@ -769,6 +783,9 @@ describe("answers come from stored facts only", () => {
       "Restaurant am Fischmarkt": "fisch",
       "Zum alten Fisch": "fisch",
       "Gasthof Walfisch": "fisch",
+      "Restaurant Forelle": "forelle",
+      "Landgasthof Lamm": "lamm",
+      "Hamburger Hof": "burger",
     }))
       expect(proves({ name }, wanted), name).toBe(false);
     const yes = { "Fischhaus am See": "fisch", Pizzarausch: "pizza", "Haus des Döners": "döner" };
@@ -777,6 +794,7 @@ describe("answers come from stored facts only", () => {
       Burgerei: "burger",
       "Crêperie Bretonne": "crêpe",
       Suppenbar: "suppe",
+      "Pizzeria Roma": "pizza",
       Pannenkoekenhuis: "pannenkoeken",
     }))
       expect(proves({ name }, wanted), name).toBe(true);

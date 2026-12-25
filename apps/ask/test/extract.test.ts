@@ -514,10 +514,25 @@ Gutschein 50,00 €`,
     );
     const parts = `Karte\nMittagstisch 11:30 - 14:00 Uhr\n${four}\nCurry\nChicken Korma 9,50 €\nVorspeisen\nBruschetta 7,50 €\nHauptgerichte\nRostbraten 24,50 €`;
     expect(read(parts).slice(4)).toEqual(["lunch", "starter", "main"]);
-    // (when it is open in the evening, above the lunch dishes, or what goes on then)
-    for (const hours of ["Di - Sa ab 17 Uhr", "Abends ab 17:30 Uhr", "Täglich 17:00 - 22:00 Uhr"])
-      for (const noon of ["Mittagstisch", "Mittagstisch\nMo - Fr 11:30 - 14:00 Uhr"])
-        expect(read(`Karte\n${noon}\n${hours}\n${four}`), hours).toEqual(all("lunch"));
+    // (hours right below the heading for lunch are when it is open, and so are two lines of them on
+    // a page that only links to its lunch menu; what names the evening begins it)
+    const open2 = "Mo - Fr 11:30 - 14:00 Uhr";
+    for (const hours of ["Di - Sa ab 17 Uhr", "Mo - Sa 17:30 - 22:00 Uhr", "17:30 - 22:00 Uhr"]) {
+      const both = `${open2}\n${hours}`;
+      const links = "Start\nMittagstisch\nSpeisekarte\nKontakt\nGasthof";
+      for (const top of [`Karte\nMittagstisch\n${hours}`, `Karte\nMittagstisch\n${both}`])
+        expect(read(`${top}\n${four}`), top).toEqual(all("lunch"));
+      for (const top of [`${links}\n${both}`, `Gasthof\n${both}`])
+        for (const end of ["", `\n${both}\nImpressum`])
+          expect(read(`${top}\nHauptgerichte\n${four}${end}`), top + end).toEqual(all("main"));
+    }
+    for (const evening of ["Abendkarte ab 17:30 Uhr", "Dinner from 5 pm", "Le soir dès 18h"]) {
+      const board = `Karte\nMittagstisch\n${open2}\nWechselnde Gerichte, siehe Aushang`;
+      expect(read(`${board}\n${evening}\n${four}`), evening).toEqual(all("dinner"));
+    }
+    // ("16 - 6 Lachs Maki" has its number and how many)
+    const maki = "16 - 6 Lachs Maki\n7,90 €\n17 - 6 Thunfisch Maki\n8,90 €";
+    expect(read(`Karte\nMittagstisch\n${four}\n${maki}`)).not.toContain("dinner");
     for (const event of ["Freitag ab 19 Uhr Livemusik", "Täglich ab 17 Uhr Happy Hour"])
       expect(read(`Karte\nMittagstisch\n${four}\n${event}\nRostbraten 24,90 €`)).not.toContain(
         "dinner",
@@ -1611,6 +1626,9 @@ describe("dishes a page names", () => {
       "R Weichtiere (z.B. Muscheln, Fisch)",
       "Enthält Fisch",
       "Kann Fisch enthalten",
+      "Unsere Speisen können Fisch enthalten",
+      "In unserer Küche werden Fisch, Nüsse und Milch verarbeitet",
+      "Bei Unverträglichkeit von Milch oder Fisch bitte Bescheid geben",
       "Bei Allergien gegen Nüsse, Fisch oder Milch sprechen Sie uns an",
       "Please tell us if you are allergic to Fisch or nuts",
       "Fisch D, Milch G, Ei C",
@@ -1622,6 +1640,7 @@ describe("dishes a page names", () => {
       "Hausgemachtes Curry und regionale Erzeugnisse",
       "Die Gewürze mahlen wir selbst und daraus entsteht unser Curry",
       "Curry (glutenhaltig) mit Reis",
+      "Allergiker aufgepasst: unser Curry gibt es glutenfrei",
     ])
       expect(found(text), text).toEqual(["curry"]);
     // (dishes with the same words, on a menu without prices)
