@@ -1,0 +1,50 @@
+# Trial, not for main: the search index of the 49 beside the live one of the 48.
+name: Trial - search of the 49 beside the 48
+on: { push: { branches: [t3/check-49-search] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
+  search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Both indexes, one image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker build -q -t geocoder:here -f infra/geocoder/Dockerfile .
+          .github/trial/part.sh data-europe48-20261224 0 search now & .github/trial/part.sh data-europe49-20261225 51753090603 search new49.d
+          wait
+          python3 -I scripts/data/check-search-index.py new49.d/geocoder/index/meta.json now/geocoder/index/meta.json $(. scripts/data/regions.sh; echo "${COUNTRY_CODES[@]}") | tail -60
+          du -sB1 now new49.d | tee size.md; port=2322
+          for n in now new49.d; do
+            docker run -d --name "$n" --memory 1536m -v "$PWD/$n/geocoder:/data:ro" -p "127.0.0.1:$port:2322" geocoder:here
+            scripts/dev/wait-http.sh "http://127.0.0.1:$port/api?q=Berlin" --timeout 300 || { docker logs "$n" | tail; exit 1; }
+            port=$((port + 1))
+          done
+          cp now/geocoder/index/meta.json meta-48.json; cp new49.d/geocoder/index/meta.json meta-49.json
+      - name: Every country, Türkiye, borders
+        run: node .github/trial/check-search.mjs http://127.0.0.1:2323
+      - name: Today's questions on both
+        if: always()
+        run: |
+          for q in region europe new5 fr; do
+            echo "## $q"; node apps/geocoder/eval/run.ts --queries ".github/trial/$q.jsonl" --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --by-country --concurrency 4 --out "$q.json" >"$q.txt" 2>&1 || { tail -20 "$q.txt"; exit 1; }
+            grep -E "^(full_name|prefix_[0-9a-z]+|name_city|address|postcode|multilingual|typo|category_near|reverse|common_near|popular_far|all) |^latency|/api|/reverse" "$q.txt"
+            awk -F'|' '/^ *[a-z]/ && NF>=3 {split($2,a," ");split($3,b," "); if (b[1]<a[1]||b[2]<a[2]) print "WORSE",$0}' "$q.txt"
+          done | tee eval.md
+          docker stats --no-stream
+      - if: always()
+        run: cat search49.md eval.md size.md >>"$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: search-check, path: "eval.md\nsize.md\nsearch49.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json\nmeta-*.json", retention-days: 14, if-no-files-found: ignore }

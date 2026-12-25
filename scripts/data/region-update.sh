@@ -8,11 +8,14 @@
 #   scripts/data/region-update.sh             start a run, or go on with the one under way
 #   scripts/data/region-update.sh <step …>    only these steps of the one under way
 #   scripts/data/region-update.sh disk        what each step needs, and what is free
+#   GENERATION=data-… scripts/data/region-update.sh wait <step …>
+#                                             these steps with that release, to go back to it
+#                                             for example. (Without steps: all but start)
 #
 # Steps, in this order. Each fetches right before its swap and frees the disk after it, so only
 # one part is there twice at any time:
-#   start    start the workflow on GitHub (GENERATION=data-…: take that release instead, to
-#            go back to it for example)
+#   start    start the workflow on GitHub. Refused while an update is under way: another build
+#            costs hours, and in the end one of the kept releases
 #   wait     until its release is published; failed jobs are started again there, twice
 #   search   the search index (first: its health check must pass before the map changes)
 #   layers   our own map layers and the car park, route and zone lists
@@ -66,6 +69,10 @@ if [[ -z $repo ]]; then
   repo="${repo%.git}"
 fi
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "no repository (REGION_UPDATE_REPO=owner/repo in $CONF)"
+
+# (a build that nobody wants takes hours, and the place of a kept release)
+[[ -z ${GENERATION:-} || " $* " != *" start "* ]] ||
+  fail "$GENERATION is a release to take, there is nothing to start: name the steps from wait on (wait search …)"
 
 mkdir -p "$STATE"
 if [[ ${1:-} != disk ]]; then
@@ -170,6 +177,7 @@ swap() { env "$@"; }
 
 start() {
   local image inputs=() new
+  [[ -z $generation ]] || fail "$generation is under way: go on with it (without a step, or wait), or forget it first: rm $STATE/current"
   [[ -n ${REGION_UPDATE_TOKEN:-} ]] || fail "no REGION_UPDATE_TOKEN in $CONF (docs/hosting.md#region-data-from-github-actions)"
   new="data-$(date -u +%Y%m%d-%H%M)"
   image="$(serving_image)"
@@ -180,6 +188,7 @@ start() {
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
   generation=$new RUN="$STATE/$new"
+  touch "$RUN/start.done" # (before the next line: a cut between them must not start another)
   echo "$generation" >"$STATE/current"
 }
 

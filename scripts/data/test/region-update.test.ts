@@ -474,6 +474,23 @@ it("leaves another job's stage alone", async () => {
   expect(read("geocoder/index.next/data")).toBe("built here");
 });
 
+it("never starts another build next to a release or an update under way", async () => {
+  publish();
+  const named = await run(["start", "wait"], { GENERATION });
+  expect(named.code).toBe(1);
+  expect(named.out).toContain(`${GENERATION} is a release to take, there is nothing to start`);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // the way there is: the steps from wait on, each with that release
+  const taken = await run(["wait", "search"], { GENERATION });
+  expect(taken.code, taken.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("new index");
+  const again = await run(["start"]);
+  expect(again.code).toBe(1);
+  expect(again.out).toContain(`${GENERATION} is under way`);
+  expect(read("jobs/region-update/current").trim()).toBe(GENERATION);
+  expect(log()).not.toContain("dispatch");
+});
+
 it("needs a token to start a run, and one update at a time", async () => {
   write(".config/openwebmap/region-update.env", "REGION_UPDATE_REPO=owner/map\n");
   const r = await run();
