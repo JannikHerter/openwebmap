@@ -695,4 +695,33 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));
     expect(log).toContain(`${codes.length} trips have a code as headsign`);
   });
+
+  it.each([
+    ["\n", "stops.txt: empty lines left out, MOTIS would not read the 4 rows after the first"],
+    // MOTIS reads on there, with a row without values
+    ["\r\n", undefined],
+  ])("leaves out empty lines (%j)", (end, message) => {
+    const rows = [
+      "stop_id,stop_name,stop_lat,stop_lon",
+      "s1,One,50,7",
+      "s2,Two,50.1,7.1",
+      "s3, ,50,7",
+    ];
+    const [head, one, two, three] = rows;
+    const file = (...lines: unknown[]) => lines.map((line) => `${line}${end}`).join("");
+    const log = run(
+      feed({
+        ...FILES,
+        "stops.txt": file("", head, one, "", "", two, three, ""),
+        // only at the end: nothing is lost
+        "agency.txt": file("agency_id,agency_name", "A,Bus", ""),
+        "feed_info.txt": "",
+      }),
+    );
+    expect(out("stops.txt")).toBe(file(...rows));
+    expect(out("agency.txt")).toBe(file("agency_id,agency_name", "A,Bus"));
+    expect(log.match(/^.*empty line.*$/gm)?.map((line) => line.trim())).toEqual(
+      message && [message],
+    );
+  });
 });
