@@ -2,6 +2,7 @@
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
 Not in the apps yet. It answers the fastest way by car without live traffic, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
+Only turn restrictions that count at certain hours are missing so far.
 
 | | |
 |---|---|
