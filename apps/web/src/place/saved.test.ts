@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
   MAX_SAVED,
@@ -57,7 +58,6 @@ describe("export and import", () => {
     const mine: SavedPlace[] = [{ ...dom, note: "Tower", list: "Trip", label: "home" }];
     const back = parsePlaces(toGeoJSON(mine));
     expect(back[0]).toMatchObject({ note: "Tower", list: "Trip", label: "home" });
-    expect(parsePlaces(toGPX(mine))[0]?.note).toBe("Tower");
     const merged = mergePlaces([{ ...office, label: "home" }], back).saved;
     expect(merged.filter((p) => p.label === "home")).toHaveLength(1);
     expect(merged[1]?.label).toBeUndefined();

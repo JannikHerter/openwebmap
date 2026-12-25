@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mergePlaces, parsePlaces, toGeoJSON } from "../lib/exchange.ts";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
   groupByList,
+  listFinder,
   listNamed,
   listsOf,
   splitEmoji,
@@ -45,6 +47,13 @@ describe("a list's name", () => {
     expect(listNamed(["🍕"], "🍕")).toBe("🍕");
     expect(listNamed(["🍕"], "🍷")).toBe("🍷");
     expect(listNamed(names, "  ")).toBeUndefined();
+    const find = listFinder(names);
+    expect(["Trip", "🎿 trip", "holiday", "🍷 Trip"].map(find)).toEqual([
+      "Trip",
+      "Trip",
+      "🏖️ Holiday",
+      "Trip",
+    ]);
   });
 });
 
@@ -153,7 +162,7 @@ describe("lists on their way to other devices", () => {
     const imported = [
       place("b", { list: "holiday", note: "theirs" }),
       place("d", { list: "holiday" }),
-      place("d", { list: "New" }),
+      place("d", { list: "New", note: "of the second copy", label: "work" }),
       place("e", { list: "new" }),
     ];
     const merged = mergePlaces(saved, imported);
@@ -166,6 +175,7 @@ describe("lists on their way to other devices", () => {
       "e New",
     ]);
     expect(merged.saved[1]?.note).toBeUndefined();
+    expect(merged.saved[3]).toMatchObject({ note: "of the second copy", label: "work" });
     // a second time there is nothing to do
     expect(mergePlaces(merged.saved, imported).saved).toBe(merged.saved);
     // a full list takes no new place, but those it has go on the lists

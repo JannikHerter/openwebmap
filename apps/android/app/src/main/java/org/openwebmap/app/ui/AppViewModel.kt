@@ -61,7 +61,7 @@ import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
-import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
@@ -180,7 +180,9 @@ import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
 import org.openwebmap.app.core.model.withSaved
@@ -861,9 +863,6 @@ data class PlaceExtras(
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
     val reviews: ReviewsResponse? = null,
-    val departures: DepartureBoard? = null,
-    /** The board could not be asked for again: its times are of a while ago. */
-    val departuresStale: Boolean = false,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
 ) {
@@ -2208,21 +2207,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /**
-     * The departures of a stop's card. The card asks while it is on the screen, again every
-     * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
-     * have left.
-     */
-    suspend fun refreshDepartures(place: Place, server: String) {
-        val board = try {
-            c.computeForServer(server) { c.transit.departures(place.lngLat) }
-        } catch (_: TransitException) {
-            // the board that is there (or none) rather than an error on a place card; what is
-            // still shown of it is said to be of a while ago
-            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departuresStale = it.placeExtras.departures != null)) else it }
-            return
-        }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
+    /** The rows of a stop's board; null: no answer. */
+    suspend fun board(at: LngLat, server: String, query: BoardQuery): List<Departure>? = try {
+        c.computeForServer(server) { c.transit.board(at, query) }
+    } catch (_: TransitException) {
+        null
     }
 
     suspend fun tripStops(departure: Departure, server: String): TripStops? = try {
@@ -2563,6 +2552,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleChargerFilter(filter: ChargerFilter) = _ui.update {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
+
+    fun setChargerFilters(filters: Set<ChargerFilter>) = _ui.update { it.copy(chargerFilters = filters) }
 
     /** Ask again: the radius may change when the user changes or clears the time. */
     fun setNearbyHours(hours: NearbyHours?) {
@@ -3242,6 +3233,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(carFuel = fuel) }
         val options = _ui.value.linkOptions ?: prefs.value.routeOptions
         if (options.electric) setOptions(options.copy(evRangeKm = 0))
+    }
+
+    /** One of the user's own vehicles drives the trip that `options` belong to. */
+    fun chooseVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        val fuel = vehicle.fuel?.takeIf { vehicle.kind == Vehicle.CAR }
+        if (fuel != null) c.settings.update { it.copy(carFuel = fuel) }
+        setOptions(vehicle.applyTo(options))
+    }
+
+    /** Keeps a new or changed vehicle on this phone and chooses it. */
+    fun saveVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p ->
+            val known = p.vehicles.any { it.id == vehicle.id }
+            p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
+        }
+        changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
+        chooseVehicle(vehicle, options)
+    }
+
+    fun deleteVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+        c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
+        changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
+        setOptions(options.anyVehicle(vehicle.kind))
+    }
+
+    /**
+     * A trip with options of its own (a Tour) leaves the phone's alone. But when those have the
+     * vehicle just changed or deleted, it is so after the trip too (web: state.tsx `edited`).
+     */
+    private fun changeAfterThisTrip(vehicle: OwnVehicle, change: (RouteOptions) -> RouteOptions) {
+        if (!_ui.value.tripOnly) return
+        c.settings.update { if (it.routeOptions.ownVehicle == vehicle.id) it.copy(routeOptions = change(it.routeOptions)) else it }
     }
 
     fun setWheelchair(on: Boolean) {

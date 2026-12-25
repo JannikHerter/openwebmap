@@ -147,6 +147,7 @@ internal data class MotisStopTime(
     val mode: String = "",
     val realTime: Boolean = false,
     val headsign: String = "",
+    val tripFrom: MotisName? = null,
     val tripTo: MotisName? = null,
     val routeColor: String? = null,
     val routeTextColor: String? = null,
@@ -287,16 +288,22 @@ data class TransitPlan(
     val groups by lazy { departureGroups(itineraries) }
 }
 
+/** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
 data class Departure(
     val tripId: String,
     val stationId: String?,
-    /** Planned and expected departure (epoch ms). */
+    /** Of the board of arrivals: the times are those, and `origin` is where it comes from. */
+    val arrival: Boolean = false,
+    /** Planned and expected departure or arrival (epoch ms). */
     val scheduled: Long,
     val expected: Long,
     val delayMin: Int? = null,
     val realTime: Boolean,
     val line: String,
+    /** What the board can be filtered by: the line, or "ICE" for the ICE 104. */
+    val service: String = line,
     val headsign: String,
+    val origin: String = "",
     val vehicle: VehicleKind,
     val color: String,
     val textColor: String,
@@ -307,9 +314,6 @@ data class Departure(
     val stopName: String,
     val notices: List<TransitNotice> = emptyList(),
 )
-
-/** `stopName`: of the stop nearest to the point asked for (the query's own place has none). */
-class DepartureBoard(val stopName: String, val departures: List<Departure>)
 
 // ---- Parsing (pure) ----------------------------------------------------------------------
 
@@ -589,19 +593,33 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
 // Match across real-time platform changes, but never by a potentially shared name.
 private fun MotisPlace.stationId() = parentId?.takeIf { it.isNotBlank() } ?: stopId
 
-internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res.stopTimes.map { st ->
+private val NUMBERED = Regex("""(.*\S) (\d+)""")
+
+/** "ICE" of the ICE 104 and "TGV" of the TGV 6607: numbers of trains, not of lines. */
+private fun serviceOf(line: String, tripShortName: String?): String {
+    val (name, number) = NUMBERED.matchEntire(line)?.destructured ?: return line
+    return if (number == tripShortName?.trimStart('0')) name else line
+}
+
+internal fun parseDepartures(res: MotisStopTimesResponse, arrival: Boolean = false): List<Departure> = res.stopTimes.map { st ->
     val p = st.place
+    val planned = if (arrival) p.scheduledArrival else p.scheduledDeparture
+    val current = if (arrival) p.arrival else p.departure
+    val line = lineLabel(st.displayName, st.routeShortName, st.tripShortName, st.mode)
     val vehicle = vehicleKind(st.mode)
     val color = cssColor(st.routeColor) ?: DEFAULT_LINE_COLORS.getValue(vehicle)
     Departure(
         tripId = st.tripId,
         stationId = p.stationId(),
-        scheduled = parseTime(p.scheduledDeparture ?: p.departure) ?: 0,
-        expected = parseTime(p.departure ?: p.scheduledDeparture) ?: 0,
-        delayMin = if (st.realTime) delayMin(p.departure, p.scheduledDeparture) else null,
+        arrival = arrival,
+        scheduled = parseTime(planned ?: current) ?: 0,
+        expected = parseTime(current ?: planned) ?: 0,
+        delayMin = if (st.realTime) delayMin(current, planned) else null,
         realTime = st.realTime,
-        line = lineLabel(st.displayName, st.routeShortName, st.tripShortName, st.mode),
+        line = line,
+        service = serviceOf(line, st.tripShortName),
         headsign = headsignOf(st.headsign, st.tripTo?.name),
+        origin = st.tripFrom?.name.orEmpty(),
         vehicle = vehicle,
         color = color,
         textColor = lineTextColor(color, cssColor(st.routeTextColor)),
@@ -637,7 +655,7 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
     val places = listOf(leg.from) + leg.intermediateStops.orEmpty() + leg.to
     val boarding = places.indices.singleOrNull { i ->
         val p = places[i]
-        p.stationId() == departure.stationId && parseTime(p.scheduledDeparture) == departure.scheduled
+        p.stationId() == departure.stationId && parseTime(if (departure.arrival) p.scheduledArrival else p.scheduledDeparture) == departure.scheduled
     } ?: return null
     val calls = places.map { p ->
         TripCall(
@@ -648,12 +666,6 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
     }
     return TripStops(calls, boarding)
 }
-
-/**
- * The departures of a board that are still to come (with a minute's grace: "now"). A board
- * that could not be asked for again must not go on showing trains that have left.
- */
-fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
 /** [licence] is empty when it isn't known. */
 data class Credit(val name: String, val licence: String)
@@ -997,15 +1009,26 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             .getOrElse { throw org.openwebmap.app.core.outing.HikesException(0, it) }
     }
 
-    /** Next departures at the stop(s) around a point: a station's platforms are grouped. */
-    suspend fun departures(at: LngLat, n: Int = 12): DepartureBoard {
+    /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
+    suspend fun board(at: LngLat, query: BoardQuery): List<Departure> {
         val res = get<MotisStopTimesResponse>(
             "/api/transit/v6/stoptimes",
-            listOf("center" to latLon(at), "radius" to "150", "n" to n.toString(), "language" to language()),
+            buildList {
+                add("center" to latLon(at))
+                add("radius" to "150")
+                add("n" to query.n.toString())
+                add("language" to language())
+                query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
+                query.kind?.let { add("mode" to MODES_OF.getValue(it)) }
+                if (query.arrivals) {
+                    add("arriveBy" to "true")
+                    // (else MOTIS lists the arrivals before the time)
+                    add("direction" to "LATER")
+                }
+            },
         )
         keep(res.credits)
-        val departures = parseDepartures(res)
-        return DepartureBoard(departures.firstOrNull()?.stopName.orEmpty(), departures)
+        return parseDepartures(res, query.arrivals)
     }
 
     suspend fun trip(departure: Departure): TripStops? {
