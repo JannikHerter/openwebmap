@@ -56,7 +56,8 @@ each place with all its records (a house with three numbers has three). An objec
 What differs from a downloaded dump:
 
 - `importance` is our own number, see below
-- a postcode is in the middle of the houses that have it, and its box is two standard deviations of theirs to each side
+- a postcode is in the middle of the houses that have it, and its box is two standard deviations of theirs to each side. An area of
+  its own (`boundary=postal_code`) counts like one house
 - there are no records for the houses along an `addr:interpolation`
 - the header says how old the data is only if `records` was told
 - a position is a point on the place near its middle; a town isn't shown at its label

@@ -35,14 +35,14 @@ use crate::dump;
 use crate::importance::Views;
 use crate::middle;
 use crate::objects::{Object, Raw, group, id_of};
-use crate::postcodes::{Key, Sum, stated};
+use crate::postcodes::{Key, Place, Sum, stated};
 
 /// The cells the records are kept and made in: about 6 km wide in Luxembourg. Smaller ones read more around them for
 /// each object, larger ones have more to go through for each change.
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -186,7 +186,7 @@ type Records = BTreeMap<ObjId, Written>;
 #[derive(Clone, Default, PartialEq)]
 struct Written {
     lines: Vec<u8>,
-    stated: Option<(Key, Spot)>,
+    stated: Option<(Key, Place)>,
 }
 
 /// The lines of the postcodes whose middle is in a piece.
@@ -213,7 +213,10 @@ fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
         out.u((id.kind as u64) << 1 | written.stated.is_some() as u64);
         out.i(id.id);
         out.bytes(&written.lines);
-        written.stated.iter().for_each(|(key, at)| write_key(&mut out, key, *at));
+        if let Some((key, Place { at, size })) = &written.stated {
+            write_key(&mut out, key, *at);
+            size.iter().for_each(|v| out.u(*v as u64));
+        }
     }
     pack(&out.0)
 }
@@ -227,7 +230,10 @@ fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
         let head = r.u();
         let id = ObjId { kind: kind(head >> 1)?, id: r.i() };
         let lines = r.bytes().to_vec();
-        let stated = (head & 1 == 1).then(|| read_key(&mut r));
+        let stated = (head & 1 == 1).then(|| {
+            let (key, at) = read_key(&mut r);
+            (key, Place { at, size: [r.u() as u32, r.u() as u32] })
+        });
         records.insert(id, Written { lines, stated });
     }
     if r.ok() { Ok(records) } else { Err(broken("records")) }
@@ -1461,6 +1467,21 @@ mod tests {
         let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
         assert!(difference.different.is_empty(), "{:?}", difference.different);
         let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
+    #[test]
+    fn a_postcode_that_only_an_area_has_is_there() {
+        let dir = folder("area".into());
+        let state = Random(1).areas().into_iter().map(|o| (o.id(), o)).collect();
+        let mut out = vec![];
+        export(&built(&state, &dir, &Settings { home: "lu" }), "", &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        let mut lines = out.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+        let line = lines.find(|l| dump::id(&l["content"][0]) == "lu 4799").expect("no record for 4799");
+        let bbox: Vec<f64> = serde_json::from_value(line["content"][0]["bbox"].clone()).unwrap();
+        let [west, north, east, south] = bbox[..] else { panic!("{bbox:?}") };
+        assert!((0.2..0.4).contains(&(east - west)) && (0.02..0.07).contains(&(north - south)), "{bbox:?}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
