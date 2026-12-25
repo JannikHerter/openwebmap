@@ -42,7 +42,8 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
-                         Tours start and hikes by public transport (Stages of hiking routes).
+                         Tours start and hikes by public transport (Stages of hiking routes). replay/
+                         (Rust, research) sends travellers through past days to compare ways to plan.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
@@ -130,7 +131,8 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/` and `apps/tiles`. They build in Docker
+- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/`, `apps/tiles` and the research
+  code in `apps/transit/replay` (its README has the commands). They build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good

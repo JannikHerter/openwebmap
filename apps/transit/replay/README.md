@@ -4,6 +4,29 @@ Sends travellers through days that really happened, once per way of planning, an
 OpenWebMap should answer with a strategy ("take the 9:04, if you miss Hanover the 10:31 still works") instead of one
 connection. Research code: nothing here runs on the server or in an app.
 
+## The verdict (25 December 2026)
+
+**Yes, in both countries.** On sealed days, trips with a change:
+
+| | | Best simple rule | `strategy` | Better by (95 % interval) | `foresight` |
+|---|---|---|---|---|---|
+| Switzerland, 1,317 trips on 22 days | minutes later than the timetable | 7.1 (`guess`) | **4.4** | 2.7 (2.0 to 3.5) | 0.7 |
+| | at most 5 minutes late | 73.8 % (`roomy`) | **80.5 %** | 6.7 points (5.2 to 8.3) | 87.3 % |
+| Germany, trains, 2,784 trips on 28 days | minutes later than the timetable | 32.5 (`guess`) | **27.7** | 4.8 (3.4 to 6.2) | 19.5 |
+| | at most 5 minutes late | 42.1 % (`roomy`) | **46.2 %** | 4.1 points (3.1 to 5.1) | 52.2 % |
+
+- Against following today's answer (`today`) it is 10.1 to 4.4 minutes in Switzerland and 40.0 to 27.7 in Germany.
+- "95 % sure to be there by" was true for 97.6 % (Switzerland, named for 99 % of the trips) and 94.3 % (Germany, 94 %). That time is
+  28 and 66 minutes after the timetable's arrival, in the middle.
+- It arrives earlier than `guess` on 17 and 15 % of the trips, later on 4 and 5 %. On most trips there is nothing to win.
+- `borrowed`, the same search with guessed delays, is as good as `guess` and no better: **the measured delays do the work.** Nothing here says that a country
+  without measured delays wins anything.
+- Switzerland before and after the new timetable of 13 December: 2.7 minutes won both times, with delays learned in November.
+- Cancellations known 2 hours before instead of 10 minutes (2 to 4 December, 179 trips): 5.4 minutes for the best simple rule (`roomy`), 2.6 for `strategy`.
+- Hardly any question had a trip without a change (19), so this says nothing about those.
+
+What it can't tell: German days have trains only, and what was announced when isn't in the data (see the rules below for what we assumed).
+
 ## The rules, written down before the first result (2026-12-24)
 
 **Days.** The test days stay closed until the method is fixed on the others. A result on them counts once: whatever is changed
@@ -88,7 +111,7 @@ So:
 - Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November
   without the 11th).
 
-## Frozen for good on 24 December 2026, 22:50, before opening a sealed day
+## Frozen for good on 24 December 2026, 22:43, before opening a sealed day
 
 The program is the one of the commit that adds this section. The try-out days once more with the corrections (seed 2), trips with a change,
 minutes later than the timetable and share at most 5 minutes late:
@@ -118,3 +141,22 @@ These rules replace the ones above:
   CC BY 4.0. Trains only.
 
 Both are turned into the same small files, one per day, by `data/`. They aren't in the repository.
+
+## Run it
+
+```bash
+rust() { docker run --rm -v "$PWD":/w -w /w rust:1-slim-bookworm "$@"; }     # in this folder; no CI job runs the tests
+rust cargo test --release && rust cargo build --release
+
+data/swiss_days.sh <days>                                     # what the portal still has, 10 s between two days
+python data/german_month.py <data-YYYY-MM.parquet> <days>     # needs duckdb; the file from Hugging Face
+
+r=target/release/transit-replay                               # needs zstd; about 1.3 GB of memory a Swiss day
+$r learn  <model> <ch|de> <folder with GTFS stops and transfers|-> <days…>
+$r replay <model> <ch|de> <GTFS|-> <questions a day> <seed> <days…>  > rows.tsv   # the last day only gives the morning after
+python3 score.py rows.tsv [<first day> <last day>]
+```
+
+`ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours
+before. Trace a few trips before believing an average: that found most mistakes here. The runs above were made on GitHub's
+runners: 80 Swiss questions take about 10 minutes there, 100 German ones 2.

@@ -1,0 +1,36 @@
+# Trips that expect delays (December 2026)
+
+Question: should OpenWebMap answer with a strategy ("take the 9:04, not the 9:12; if you miss Hanover, the 10:31 still gets you there at 13:20; 95 % sure
+by 13:50") instead of one connection? Tested by sending travellers through real days: [apps/transit/replay](../../apps/transit/replay/README.md) has
+the rules, written before the results, the data and the code.
+
+**Yes.** On days nobody had looked at before, for trips with a change, against the best simple rule:
+
+| | Minutes later than the timetable | At most 5 minutes late |
+|---|---|---|
+| Switzerland, all public transport, 22 days | 7.1 → **4.4** | 73.8 % → **80.5 %** |
+| Germany, trains, 28 days | 32.5 → **27.7** | 42.1 % → **46.2 %** |
+
+"95 % sure by" was true 97.6 and 94.3 % of the time.
+
+## What it means for the product
+
+- **The measured delays do most of the work.** The best rival in minutes is the same search with the guess the transit service has now (`lateChance`). It loses only about a minute
+  less than always taking what arrives first as things stand (Switzerland 7.1 to 8.3; Germany 32.5 to 33.3, not proven). Measured delays win 2.7 and 4.8 more. For countries without
+  them little is shown.
+- **A cancelled train is news about the next one of its line**, but where a line is closed all day people know it from the notices. An app that
+  misses those notices strands its users: in the replay one waited twelve hours in Solothurn.
+- On four of five trips the strategy does the same as always taking the connection that arrives first as things stand. A backup is worth showing only where it changes something.
+- The strategy asks again at every stop and every few minutes. A plan made once at the start has not been measured, so the app should follow the trip.
+- "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
+
+## What nearly fooled us
+
+- Rivals that were made badly: the first result was "31 minutes better", against a traveller who ran after every small gain.
+- Trains cancelled on a part of their way that counted as cancelled altogether, and works on the line that nobody was told about: together they made 3.7 minutes look like 8.
+- The textbook rule "leaves later, arrives earlier, so the other one can go" is wrong when the later train may not run.
+
+## Data
+
+Swiss actual data (opentransportdata.swiss, the last 50 days) and Deutsche Bahn's timetable API as collected by Piet Brömmel (CC BY 4.0). An archive of all German live
+feeds (mirror.traines.eu) and the Swiss archive forbid scripts in their `robots.txt`; we use neither.
