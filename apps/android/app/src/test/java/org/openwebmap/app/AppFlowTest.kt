@@ -2834,6 +2834,7 @@ open class AppFlowTest : AppTest() {
         compose.onNode(hasText("Test publisher", substring = true)).assertExists()
         compose.onNode(hasText(app.getString(R.string.tripCostBorder), substring = true)).assertExists()
         saveScreen("trip-cost")
+        saveScreen("trip-cost-dialog", "tripCostDialog")
         enterText("tripCostPrice", "2,1")
         compose.onNodeWithTag("tripCostPeople").performClick()
         compose.onNodeWithTag("tripCostPeople-3").performClick()
