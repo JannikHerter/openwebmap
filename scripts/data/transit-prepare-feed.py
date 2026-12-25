@@ -438,7 +438,8 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     """The trips of `keep` that another file has too, for everybody who takes them:
     with every stop (by its id) at the same minute in one of its trips, on each of their days in [lo, hi],
     and boarding and leaving allowed wherever they allow it. (Renfe's regional trains often don't between
-    a city's stations: the suburban file has those rides.) With `metres` the other file is another
+    a city's stations: the suburban file has those rides.) Trips of one block, which people can stay on from one to
+    the next, only if a trip of the other file has them all. With `metres` the other file is another
     publisher's: only trains, and its stops at most that far away instead of those with the same id."""
 
     def times(r):
@@ -494,11 +495,16 @@ def trips_in(z, other, keep, lo, hi, metres=None):
                 if any(n and not c for n, c in zip(need, can)):
                     same[trip].discard(u)
     ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
-    found = set()
+    chains = {}  # (block, or the trip's own id) → {trip: its days}
     for r in read_rows(z, "trips.txt"):
-        days = ours.get(r.get("service_id"))
-        if days and same.get(r.get("trip_id")) and days <= set().union(*(running[t] for t in same[r["trip_id"]])):
-            found.add(r["trip_id"])
+        if days := ours.get(r.get("service_id")):
+            block = trim(r.get("block_id", ""))
+            chains.setdefault((bool(block), block or r["trip_id"]), {})[r["trip_id"]] = days
+    found = set()
+    for chain in chains.values():
+        whole = set.intersection(*(same.get(t, set()) for t in chain))
+        if whole and set().union(*chain.values()) <= set().union(*(running[u] for u in whole)):
+            found |= chain.keys()
     return found
 
 
