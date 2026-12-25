@@ -3,6 +3,9 @@ on:
   push:
     branches: [t3/transit-countries-trial]
     paths: [trial/measure2.run]
+  # after an import of the same night
+  workflow_call:
+    inputs: { runs: { type: string, required: true } }
 permissions: { contents: read, actions: read }
 defaults: { run: { shell: bash } }
 jobs:
@@ -18,7 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - id: i
-        run: l="$(cat trial/measure2.run)"; echo "runs=$(jq -cn --arg l "$l" '$l | split(" ")')" >>"$GITHUB_OUTPUT"
+        env: { RUNS: "${{ inputs.runs }}" }
+        run: l="${RUNS:-$(cat trial/measure2.run)}"; echo "runs=$(jq -cn --arg l "$l" '$l | split(" ")')" >>"$GITHUB_OUTPUT"
   ask:
     needs: [which, slots]
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
@@ -35,8 +39,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       # this branch's image (faster search, whose copy stays), built by tc-motis.yml
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      # the image that goes live next (main b085befb1), built by t3/transit-motis-image
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+          echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+          zstd -dq img/motis-image.tar.zst -o motis.tar; rm -r img
       - name: Data and image
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -76,4 +84,4 @@ jobs:
       # answers to a few hundred questions, no timetable
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: "measure-sets-${{ strategy.job-index }}", path: out, retention-days: 1 }
+        with: { name: "measure-sets-${{ github.run_id }}-${{ strategy.job-index }}", path: out, retention-days: 1 }

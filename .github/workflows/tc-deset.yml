@@ -19,14 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # drafts (the kept feeds, the trial's timetables) can't be read or written with less
-    permissions: { contents: write }
+    permissions: { contents: write, actions: read }
     strategy: { fail-fast: false, matrix: { set: [demerged] } }
     env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      # the image that goes live next (main b085befb1), built by t3/transit-motis-image
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+          echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+          zstd -dq img/motis-image.tar.zst -o motis.tar; rm -r img
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
       - name: Feeds and room
@@ -102,3 +106,9 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: "set-${{ matrix.set }}", path: out, retention-days: 1 }
+  # its memory and search time against the set without the change, in the same night
+  measure:
+    needs: set
+    permissions: { contents: write, actions: read }
+    uses: ./.github/workflows/tc-measure2.yml
+    with: { runs: "four:2.5:demerged:2.5" }
