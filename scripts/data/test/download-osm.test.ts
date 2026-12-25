@@ -163,6 +163,22 @@ describe("download.sh osm", () => {
     expect(contents(region)).toContain("without w7 w8");
   });
 
+  it("leaves out ferries and closed lines together", () => {
+    const node = `#!/bin/bash
+cat >/dev/null
+case $2 in
+  a-b) printf 'w1\\n' ;;
+  xa:2) printf 'way 7\\ncountry xa\\n' ;;
+esac
+`;
+    writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
+    const r = run({ PAIRS: "a-b", LINES_OF: "xa:2" }, "a b c");
+    expect(r.status, r.stderr).toBe(0);
+    expect(contents(region)).toBe(
+      `${first} without w1 w7\n${second} without w1 w7\nc-latest.osm.pbf\n`,
+    );
+  });
+
   it("fails when it finds no ferry of a closed pair", () => {
     writeFileSync(join(root, "bin/node"), "#!/bin/bash\ncat >/dev/null\n", { mode: 0o755 });
     const r = run({ PAIRS: "a-b" });

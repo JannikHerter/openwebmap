@@ -118,6 +118,18 @@ describe("closed areas", () => {
     expect(ways).toContain(102);
   });
 
+  it("cuts a road that only runs over a corner, without a node inside", async () => {
+    const r = roads();
+    r.way(104, "route=ferry", [0.5, 8.4], [1.6, 9.5]);
+    r.way(105, "highway=path", [0.5, 9], [0.9, 9.5]);
+    expect((await closed(["aa:1"], r)).ways).toEqual([100, 102, 104]);
+  });
+
+  it("stops when nothing crosses the line: then the reading went wrong", async () => {
+    await expect(closed(["aa:1"])).rejects.toThrow("aa:1: no roads or ferries over the line");
+    await expect(closed(["aa-bb:1"])).rejects.toThrow("aa-bb:1: no roads or ferries");
+  });
+
   it("stops when OSM has more or fewer areas than somebody last saw", async () => {
     await expect(closed(["aa:2"])).rejects.toThrow(/has 1 areas .* in "aa", not 2/);
     const none = region();
@@ -153,6 +165,17 @@ describe("closed borders", () => {
     expect(ways).toEqual([100, 102, 103, 104]);
     expect(countries).toEqual(["aa", "bb", "cc"]);
     expect((await closed(["aa-cc:0"], roads())).ways).toEqual([101]);
+  });
+
+  it("goes by the border a road crosses where three countries meet, not by the nearest one", async () => {
+    // bb's border begins at [10, 0], cc's ends there
+    const r = standard();
+    r.way(100, "highway=trunk", [9.9, 0.3], [11, -0.7]); // over bb's border, its middle nearer to cc's
+    r.way(101, "highway=trunk", [9.7, 0.1], [10.8, -0.9]); // over cc's
+    r.way(102, "highway=trunk", [9, 0], [9, 3]); // from a node on cc's
+    expect((await closed(["aa-bb:1"], r)).ways).toEqual([100]);
+    expect((await closed(["aa-cc:0"], r)).ways).not.toContain(100);
+    expect((await closed(["aa-cc:0"], r)).ways).toContain(101);
   });
 
   it("leaves the enclaves' larger roads open where the entry says so", async () => {

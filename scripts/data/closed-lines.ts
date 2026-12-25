@@ -15,7 +15,7 @@
  * The number is what OSM had when somebody last looked. Any other, or an outline with a gap, is an
  * error: an edit in OSM must not open a line, or close another one, without anybody noticing.
  *
- * Only the ways with nodes on both sides go. After that no node connects the two sides, so there is
+ * Only the ways with nodes on both sides go, or that cut a corner. After that no node connects the two sides, so there is
  * no path over the line. The roads inside a closed area stay in the graph on purpose: a stop there
  * is put on one of them, and the router says "no path". Without them it would be put on the nearest
  * road outside, and the apps would show a route that ends there.
@@ -174,22 +174,25 @@ class Outline {
     return inside;
   }
 
-  /** The boundary way nearest to the middle of a stretch that crosses the outline. */
-  nearest(p: Position, q: Position): number {
-    const k = Math.cos((p[1] * Math.PI) / 180);
-    const [x, y] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    let best = Number.POSITIVE_INFINITY;
-    let way = 0;
-    for (const e of this.edges) {
-      const [dx, dy] = [(e.b[0] - e.a[0]) * k, e.b[1] - e.a[1]];
-      const [px, py] = [(x - e.a[0]) * k, y - e.a[1]];
-      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
-      const d = (px - t * dx) ** 2 + (py - t * dy) ** 2;
-      if (d < best) [best, way] = [d, e.way];
-    }
-    return way;
+  /** The boundary ways that a stretch from p to q crosses, or also those it only touches. */
+  over(p: Position, q: Position, touching: boolean): number[] {
+    const [west, south, east, north] = this.box;
+    if (Math.max(p[0], q[0]) < west || Math.min(p[0], q[0]) > east) return [];
+    const from = Math.max(south, Math.min(p[1], q[1]));
+    const to = Math.min(north, Math.max(p[1], q[1]));
+    const found = new Set<number>();
+    for (let band = Math.floor(from * BANDS_PER_DEGREE); band <= to * BANDS_PER_DEGREE; band++)
+      for (const { a, b, way } of this.bands.get(band) ?? []) {
+        const [ends, line] = [side(a, b, p) * side(a, b, q), side(p, q, a) * side(p, q, b)];
+        if (touching ? ends <= 0 && line <= 0 : ends < 0 && line < 0) found.add(way);
+      }
+    return [...found];
   }
 }
+
+/** On which side of the line from a to b a point is: 1, -1, or 0 on it. */
+const side = (a: Position, b: Position, p: Position) =>
+  Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
 
 const contains = (outer: Ring, inner: Ring, osm: Osm, name: string) =>
   outer !== inner &&
@@ -200,6 +203,11 @@ export interface Closed {
   countries: string[];
   /** For the log: what was closed, with how many ways. */
   report: string[];
+}
+
+/** The entry is there because there are some: none means that the reading went wrong. */
+function some(entry: string, count: number) {
+  if (!count) throw new Error(`${entry}: no roads or ferries over the line`);
 }
 
 export function closedLines(entries: string[], osm: Osm): Closed {
@@ -227,20 +235,18 @@ export function closedLines(entries: string[], osm: Osm): Closed {
   const report: string[] = [];
 
   /**
-   * The ways with nodes on both sides of the outline, where `closed` says so of the boundary way.
-   * Roads of the classes in `open` stay.
+   * The ways with nodes on both sides of the outline, and those that only cut a corner of it, where
+   * `closed` says so of the boundary way. Roads of the classes in `open` stay.
    */
   const cut = (outline: Outline, closed?: (way: number) => boolean, open: string[] = []) => {
     let count = 0;
     for (const { id, points: at } of roads) {
       const sides = at.map((p) => outline.has(p));
-      if (sides.every((side) => side === sides[0])) continue;
-      const crosses = sides.some(
-        (side, i) =>
-          i > 0 &&
-          side !== sides[i - 1] &&
-          (!closed || closed(outline.nearest(at[i - 1] as Position, at[i] as Position))),
-      );
+      const crosses = at.some((q, i) => {
+        const p = at[i - 1];
+        // (from one side to the other over a node on the line: it touches the line there)
+        return p && outline.over(p, q, sides[i] !== sides[i - 1]).some((w) => closed?.(w) ?? true);
+      });
       if (!crosses || open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) continue;
       count++;
       ways.add(id);
@@ -287,6 +293,7 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       const over = cut(outline, (w) => shared.has(w));
       const open = from ? CLASSES.slice(0, CLASSES.indexOf(from) + 1) : [];
       const into = enclaves.map((r) => cut(new Outline([r], osm, code), undefined, open));
+      some(entry, over + into.reduce((a, b) => a + b, 0));
       report.push(`${entry}: ${over} ways, and at the enclaves ${into.join(", ") || "none"}`);
       continue;
     }
@@ -303,11 +310,14 @@ export function closedLines(entries: string[], osm: Osm): Closed {
         `${entry}: OSM has ${areas.length} areas with status=${AREA_STATUS} in "${code}", not ${wanted}. ` +
           "Look at what changed, then at CLOSED_AREAS in regions.sh",
       );
+    let all = 0;
     for (const area of areas) {
       const name = area.tags.get("name:en") ?? area.tags.get("name") ?? `relation ${area.id}`;
       const count = cut(new Outline(rings(name, area.ways, osm), osm, name));
+      all += count;
       report.push(`${entry}: ${name}, ${count} ways`);
     }
+    some(entry, all);
   }
   return { ways: [...ways].sort((a, b) => a - b), countries: [...countries].sort(), report };
 }
