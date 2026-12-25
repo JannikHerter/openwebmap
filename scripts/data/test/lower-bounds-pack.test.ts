@@ -43,8 +43,10 @@ function plain(name: string, nodes: number[], arcs: Arc[][], turns: number[]) {
   writeFileSync(join(dir, name), file);
   return file;
 }
-function pack(from: string, to: string) {
-  return spawnSync(join(dir, "pack"), [join(dir, from), join(dir, to)], { encoding: "utf8" });
+function pack(from: string, to: string, ...options: string[]) {
+  return spawnSync(join(dir, "pack"), [...options, join(dir, from), join(dir, to)], {
+    encoding: "utf8",
+  });
 }
 
 it("keeps every number, in fewer bytes", () => {
@@ -81,6 +83,10 @@ it("keeps every number, in fewer bytes", () => {
   const after = readFileSync(join(dir, "b"));
   expect(after.toString("latin1", 0, 8)).toBe("WBOUNDS3");
   expect(after.length).toBeLessThan(before.length);
+  // and back, for a router that doesn't read packed ones: the same file
+  expect(pack("b", "c", "--plain").status).toBe(0);
+  expect(readFileSync(join(dir, "c")).equals(before)).toBe(true);
+  rmSync(join(dir, "c"));
 });
 
 it("packs the largest numbers there can be, and a file with nothing in it", () => {

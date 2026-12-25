@@ -2,6 +2,7 @@
 // Then it reads both and compares every number.
 //
 //   valhalla_pack_lower_bounds <file.bounds> <packed file>
+//   valhalla_pack_lower_bounds --plain <packed file> <file.bounds>    back, for an older router
 
 #include "lower_bounds_format.h"
 
@@ -238,23 +239,10 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
   }
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-  if (argc != 3) {
-    std::cerr << "usage: valhalla_pack_lower_bounds <file.bounds> <packed file>\n";
-    return 2;
-  }
-  const std::string to = argv[2], part = to + ".part";
-  const Mapped plain(argv[1]);
-  const auto& from = plain.tables;
-  if (from.packed) {
-    Fail(std::string(argv[1]) + " is packed already");
-  }
+void WritePacked(const LowerBoundsTables& from, Output& out) {
   auto header = *from.header;
   header.magic = Format::kPackedMagic;
   Format::Sizes sizes{};
-  Output out(part);
   out.Put(&header, sizeof(header));
   out.Put(&sizes, sizeof(sizes));
   out.Put(from.tiles, header.tiles * sizeof(*from.tiles));
@@ -267,12 +255,50 @@ int main(int argc, char** argv) {
   out.Put(from.turns, header.edges);
   out.Go(sizeof(header));
   out.Put(&sizes, sizeof(sizes));
+}
+
+void WritePlain(const LowerBoundsTables& from, Output& out) {
+  auto header = *from.header;
+  header.magic = Format::kMagic;
+  out.Put(&header, sizeof(header));
+  out.Put(from.tiles, header.tiles * sizeof(*from.tiles));
+  for (uint64_t n = 0; n < header.nodes; ++n) {
+    const auto vertex = from.Vertex(n);
+    out.Put(&vertex, sizeof(vertex));
+  }
+  uint32_t end = 0;
+  out.Put(&end, sizeof(end));
+  for (uint64_t v = 0; v < header.vertices; ++v) {
+    from.Arcs(v, [&](const Format::Arc&) { ++end; });
+    out.Put(&end, sizeof(end));
+  }
+  for (uint64_t v = 0; v < header.vertices; ++v) {
+    from.Arcs(v, [&](const Format::Arc& arc) { out.Put(&arc, sizeof(arc)); });
+  }
+  out.Put(from.turns, header.edges);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  const bool to_plain = argc > 1 && std::string(argv[1]) == "--plain";
+  if (argc != (to_plain ? 4 : 3)) {
+    std::cerr << "usage: valhalla_pack_lower_bounds [--plain] <from> <to>\n";
+    return 2;
+  }
+  const std::string name = argv[argc - 2], to = argv[argc - 1], part = to + ".part";
+  const Mapped before(name);
+  if (before.tables.packed != to_plain) {
+    Fail(name + (to_plain ? " is plain already" : " is packed already"));
+  }
+  Output out(part);
+  to_plain ? WritePlain(before.tables, out) : WritePacked(before.tables, out);
   out.Close();
-  const Mapped packed(part);
-  Compare(from, packed.tables);
+  const Mapped after(part);
+  Compare(before.tables, after.tables);
   if (rename(part.c_str(), to.c_str()) != 0) {
     Fail("can't write " + to);
   }
-  std::cerr << "Lower bounds " << to << ": " << (plain.size >> 20) << " → " << (packed.size >> 20)
+  std::cerr << "Lower bounds " << to << ": " << (before.size >> 20) << " → " << (after.size >> 20)
             << " MB, every number compared\n";
 }

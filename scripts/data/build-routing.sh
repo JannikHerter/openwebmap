@@ -254,14 +254,15 @@ build_bounds() {
     --entrypoint valhalla_build_lower_bounds "$image" \
     /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" ||
     { rm -rf "$graph/lower-bounds.building"; return 1; }
-  # LOWER_BOUNDS_PACKED=1: a third smaller (ADR 0023). Only for servers whose Valhalla image reads them (since
-  # 26 December 2026): an older one says "is no file of this version" and refuses long routes.
+  # LOWER_BOUNDS_PACKED=1: a third smaller (ADR 0023). Only for servers whose Valhalla image reads them (it
+  # has valhalla_pack_lower_bounds): an older one says "is no file of this version" and refuses long routes.
   if [[ ${LOWER_BOUNDS_PACKED:-0} == 1 ]]; then
     local file
     for file in "$graph"/lower-bounds.building/*.bounds; do
       docker run --rm --user "$(id -u):$(id -g)" -v "$graph/lower-bounds.building:/bounds" \
         --entrypoint valhalla_pack_lower_bounds "$image" "/bounds/${file##*/}" "/bounds/${file##*/}" ||
-        { rm -rf "$graph/lower-bounds.building"; return 1; }
+        # (the router reads both kinds, side by side too)
+        { echo "WARNING: ${file##*/} stays plain" >&2; rm -f "$file.part"; }
     done
   fi
   rm -rf "$graph/lower-bounds"

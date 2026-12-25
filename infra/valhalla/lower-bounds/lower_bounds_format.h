@@ -10,7 +10,7 @@
 //               time: what they have in common once, then only as many bits per number as the
 //               largest of them needs. A table says where each such group starts, so that
 //               a request reads one group as directly as it read one vertex.
-//               pack_lower_bounds.cc makes it of a plain one.
+//               pack_lower_bounds.cc makes it of a plain one, and back.
 //
 // Both are read. Numbers are little-endian, as on every machine this runs on.
 
@@ -200,8 +200,9 @@ public:
   bool packed = false;
 
 private:
+  // (with the bytes behind it that Bits reads along)
   static Span GroupData(const uint64_t* groups, const uint8_t* data, uint64_t group) {
-    return {data + groups[group], groups[group + 1] - groups[group]};
+    return {data + groups[group], groups[group + 1] - groups[group] + kPadding};
   }
 
   const uint32_t *vertex_ = nullptr, *first_arc_ = nullptr;
