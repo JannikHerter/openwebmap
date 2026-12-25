@@ -31,7 +31,7 @@ jobs:
             [ $v = new ] || use "$(cat trial/old)"
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
             cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; brotli -q 11 -c files/$v.wasm | wc -c
-            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 90 > size-$v.txt; echo "SIZES $v"; cat size-$v.txt
+            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
             (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
           done
           (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
