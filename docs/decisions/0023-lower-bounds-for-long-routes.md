@@ -84,4 +84,5 @@ Options looked at:
   the 48 countries _(estimate from samples)_. `valhalla_pack_lower_bounds` makes one of a plain file and compares every number. The router reads
   both. Graph builds still write plain ones: a server whose router is older refuses packed ones, and long routes with them. So the
   router goes out first, then `LOWER_BOUNDS_PACKED=1` in the build. Not taken: a length per number instead of per 64 (1 GB less, but
-  a junction's numbers can then only be read one after the other) and packed turns (0.6 GB).
+  a junction's numbers can then only be read one after the other) and packed turns (0.6 GB). In an EROFS image
+  ([ADR 0022](0022-packed-data-files.md)) both kinds take about the same disk.
