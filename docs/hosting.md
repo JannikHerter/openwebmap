@@ -724,8 +724,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   docker compose $files --profile traffic --profile apps up -d --no-build
   ```
 
-  `--no-build` keeps a missing image from being built here instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
-  service whose image changed is recreated; since PR #155 that includes Valhalla (our
+  `--no-build` keeps a missing image from being built here instead. The box needs Docker and
+  the checkout, but no Node, pnpm or Rust. Every service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
 - **What an update asks you to do** (a setting, a data update after it):
@@ -754,9 +754,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   machine's first (Linux x86_64): `ssh owm@<box> mkdir -p openwebmap/data/bin && scp
   data/bin/pmtiles owm@<box>:openwebmap/data/bin/`. The monitoring's tile check fails while
   shields.pmtiles is missing.
-- **Going back**: `scripts/deploy.sh back`, or [by hand](#going-back). What an older version needs, and no
-  script takes back:
-  To a commit from before PR #155, check that commit out too: its compose files run the
+- **Going back**: `scripts/deploy.sh back`, or [by hand](#going-back). What an older version
+  needs, and no script takes back: to a commit from before PR #155, check that commit out too: its compose files run the
   upstream Valhalla, for which CI pushed no `valhalla` image. And a geocoder from before
   search index format 3 (2026-12) can't read a format 3 index and won't start. Going back
   past that change needs a format 2 index with it: the copy kept before the first format 3

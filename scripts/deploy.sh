@@ -9,7 +9,8 @@
 #   scripts/deploy.sh check [<version>]  only the checks. Loads the images, changes nothing else
 #
 #   --steps-done   the steps that this version asks for (docs/server-updates.md) are done
-#   --anyway       deploy although the running version isn't well, or can't be restored exactly
+#   --anyway       deploy although the running version isn't well, or can't be restored exactly.
+#                  After a failed way back: stop trying it, so that the next deploy can repair
 #
 # - Nothing changes, neither services nor settings nor checkout, before all of this is true: the
 #   checkout is a clean commit of main, no data script runs, the images are here, the data that the
@@ -143,8 +144,11 @@ restarts() { # <service …>: how often Docker started each container of them ag
 }
 
 undo() { # <why>
-  trap '' TERM INT # (nothing stops it from here on)
-  local why=$1 id name from=$ROOT code=2 try old=() new=()
+  trap '' TERM INT # (nothing stops it from here on, a command that fails neither)
+  trap - EXIT
+  set +e
+  local why=$1 id name from=$ROOT code=2 try old=() new=() wait=${OWM_DEPLOY_WAIT:-600}
+  ((anyway == 0 || wait < 30)) || wait=30 # (it had its time)
   mapfile -t old <"$SWITCHING/services"
   mapfile -t new <"$SWITCHING/new-services"
   say "$why"
@@ -171,7 +175,7 @@ undo() { # <why>
     ((try == 1)) || say "going back, try $try of 3"
     compose "$from" "$SWITCHING/env" --profile '*' up -d --no-build --no-deps "${old[@]}" || continue
     code=0
-    OWM_WAIT_EXITED_GRACE=5 answers "${OWM_DEPLOY_WAIT:-600}" "${old[@]}" || code=$?
+    OWM_WAIT_EXITED_GRACE=5 answers "$wait" "${old[@]}" || code=$?
     ((code == 2)) || break
   done
   if ((code == 0)); then
@@ -179,6 +183,13 @@ undo() { # <why>
     say "WENT BACK: what ran before runs again and answers. The deploy failed: $why"
     say "data/ was not touched: what the new version wrote there itself stays (docs/hosting.md#going-back)"
     [[ -x $ROOT/scripts/deploy.sh ]] || say "this version has no scripts/deploy.sh yet: git pull before the next deploy"
+    exit 2
+  fi
+  if ((anyway)); then
+    rm -rf "${STATE:?}/given-up"
+    mv -T "$SWITCHING" "$STATE/given-up"
+    say "GAVE UP going back: what ran before is restored as far as possible (the rest: data/.deploy/given-up), but doesn't answer"
+    say "now the deploy that repairs it: scripts/deploy.sh --anyway [<version>]"
     exit 2
   fi
   cat <<BOX
@@ -190,6 +201,9 @@ undo() { # <why>
 ##
 ##  Look:        docker ps -a; docker logs --tail 50 $STACK_PROJECT-<service>-1
 ##  Try again:   scripts/deploy.sh      (goes back first, deploys nothing)
+##  Or repair with another version, when the one before can't be saved:
+##    scripts/deploy.sh --anyway              (stops trying to go back)
+##    scripts/deploy.sh --anyway [<version>]  (deploys it)
 ##  By hand, in $ROOT:
 ##    git reset --keep $(<"$SWITCHING/checkout")
 ##    cp -p data/.deploy/switching/env infra/.env
@@ -206,6 +220,7 @@ if [[ $mode == --* ]]; then
   mapfile -t FILES <"$SWITCHING/files"
   [[ $mode == --switch ]] || undo "the last deploy was cut off in the middle ($(<"$SWITCHING/at"))"
   trap 'undo "stopped by hand"' TERM INT
+  trap 'undo "a command of the switch failed (above)"' EXIT
   target=$(<"$SWITCHING/target") before=$(<"$SWITCHING/version")
   mapfile -t up <"$SWITCHING/up"
   started=$SECONDS soak=${OWM_DEPLOY_SOAK:-60}
@@ -223,26 +238,33 @@ if [[ $mode == --* ]]; then
   answers 60 "${up[@]}" || undo "the new version answered at first, and then no more"
 
   trap '' TERM INT # (too late to take it back that way)
+  trap - EXIT
   keep_live "$ENV_FILE" "$target"
-  rm -rf "${STATE:?}/before"
   mapfile -t gone <"$SWITCHING/gone"
+  mapfile -t notes <"$SWITCHING/notes"
   remove "${gone[@]}"
-  mv -T "$SWITCHING" "$STATE/before"
+  if [[ $target != "$before" ]]; then
+    rm -rf "${STATE:?}/before"
+    mv -T "$SWITCHING" "$STATE/before"
+  else # (only settings changed: `back` still goes to the version before this one)
+    rm -rf "${STATE:?}/switching"
+    before=$(cat "$STATE/before/version" 2>/dev/null) || before=$target
+  fi
   drop_images "$(env_get OWM_IMAGES)" "$target" "$before"
   say "DEPLOYED: $(named "$target") runs. To go back: scripts/deploy.sh back"
-  while IFS= read -r line; do say "$line"; done <"$STATE/before/notes"
+  for line in "${notes[@]}"; do say "$line"; done
   [[ -x $ROOT/scripts/deploy.sh ]] || say "this version has no scripts/deploy.sh yet: git pull before the next deploy"
   exit 0
 fi
 
-# run_alone --switch | --undo: that part in a session of its own, which writes into the log, shown
+# run_alone --switch | --undo [--anyway]: that part in a session of its own, which writes into the log, shown
 # here. It inherits the locks (file descriptors 6 to 9), so they stay held when this script is gone.
 run_alone() {
   local pid shown code size
   size=$(stat -c %s "$LOG")
   setsid tail -c "+$((size + 1))" --pid=$$ -f "$LOG" 2>/dev/null 6>&- 7>&- 8>&- 9>&- &
   shown=$!
-  setsid "$here/deploy.sh" "$1" >>"$LOG" 2>&1 </dev/null &
+  setsid "$here/deploy.sh" "$@" >>"$LOG" 2>&1 </dev/null &
   pid=$!
   trap 'exit 1' HUP
   trap 'echo "deploy: stopping. It goes back to what ran before: wait for that"; kill -TERM -- "-$pid" 2>/dev/null' INT TERM
@@ -299,7 +321,7 @@ if [[ -z ${OWM_DEPLOY_TARGET:-} ]]; then
     cp -a "$here" "$STATE/run/scripts"
     here=$STATE/run/scripts
     export OWM_DEPLOY_ROOT=$ROOT
-    run_alone --undo
+    if ((anyway)); then run_alone --undo --anyway; else run_alone --undo; fi
   fi
 
   [[ -z $(git_ status --porcelain --untracked-files=no) ]] ||
@@ -497,7 +519,7 @@ if ((${#pull[@]})); then
 fi
 
 # --- the running version is well (else its trouble would look like the new one's)
-answers 90 "${running[@]}" || ((anyway)) ||
+((anyway)) || answers 90 "${running[@]}" ||
   fail "what runs now isn't well (above), and going back would lead there. Repair it first, or --anyway if this deploy is the repair"
 
 # --- the data, with nothing swapped from here on
@@ -505,7 +527,7 @@ answers 90 "${running[@]}" || ((anyway)) ||
 no_data_script
 [[ $(hashes) == "$live" ]] || fail "the services were changed by somebody else meanwhile: nothing changed here, try again"
 for f in jobs/region-update/graph-back transit/live.swapping geocoder/index.swapping; do
-  [[ $mode == check || ! -e $DATA/$f ]] || fail "a data swap was cut off (data/$f is there): finish that first (docs/hosting.md#updating-data)"
+  [[ ! -e $DATA/$f ]] || fail "a data swap was cut off (data/$f is there): finish that first (docs/hosting.md#updating-data)"
 done
 mapfile -t all_images < <(compose "$next" "$next/env" --profile '*' config --images "${up[@]}")
 data_needs "$DATA" "$next/scripts/data" "$images/geocoder:$target" "${all_images[@]}"

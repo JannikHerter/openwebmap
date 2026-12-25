@@ -200,10 +200,17 @@ describe.concurrent("deploy.sh", () => {
     expect(again.code, again.out).toBe(0);
     expect(again.out).toContain("nothing to do");
 
+    // a deploy of the same version, for a setting, isn't what `back` takes back
+    const env = `NEW=1\n${b.read("box/infra/.env")}`;
+    b.write("box/infra/.env", env);
+    const setting = await b.deploy();
+    expect(setting.code, setting.out).toBe(0);
+    expect(setting.out).toContain("DEPLOYED");
+
     const back = await b.deploy("back");
     expect(back.code, back.out).toBe(0);
     expect(b.head()).toBe(b.a);
-    expect(b.read("box/infra/.env")).toBe(`OWM_IMAGES=${IMAGES}\nOWM_VERSION=${b.a}\n`);
+    expect(b.read("box/infra/.env")).toBe(env.replace(good, b.a));
   });
 
   it("goes back by itself when the new version doesn't answer", async (t) => {
@@ -218,25 +225,38 @@ describe.concurrent("deploy.sh", () => {
     expect(b.exists("box/data/.deploy/switching")).toBe(false);
   });
 
-  it("says loudly when going back fails, and tries that first the next time", async (t) => {
+  it("says loudly when going back fails, tries that first the next time, or gives up", async (t) => {
     const { expect } = t;
     const b = await box(t);
     const was = b.state();
     const bad = b.commit();
     b.broken.add(bad);
-    const running = b.deploy();
-    await expect.poll(() => b.read("stub/running"), { timeout: 30_000 }).toContain(bad);
-    b.broken.add(b.a); // (it answered until the switch)
-    const r = await running;
-    expect(r.code, r.out).toBe(4);
-    expect(r.out).toContain("THE DEPLOY FAILED, AND SO DID GOING BACK");
-    b.broken.clear();
+    const failBoth = async () => {
+      const running = b.deploy();
+      await expect.poll(() => b.read("stub/running"), { timeout: 30_000 }).toContain(bad);
+      b.broken.add(b.a); // (it answered until the switch)
+      const r = await running;
+      expect(r.code, r.out).toBe(4);
+      expect(r.out).toContain("THE DEPLOY FAILED, AND SO DID GOING BACK");
+    };
+    await failBoth();
+    b.broken.delete(b.a);
     const check = await b.deploy("check");
     expect(check.code, check.out).toBe(2);
     const next = await b.deploy();
     expect(next.code, next.out).toBe(2);
     expect(next.out).toContain("WENT BACK");
     expect(b.state()).toBe(was);
+
+    // the version before is beyond repair: a newer one can still be deployed
+    await failBoth();
+    const good = b.commit();
+    const given = await b.deploy("--anyway");
+    expect(given.code, given.out).toBe(2);
+    expect(given.out).toContain("GAVE UP");
+    const repair = await b.deploy("--anyway");
+    expect(repair.code, repair.out).toBe(0);
+    expect(b.head()).toBe(good);
   });
 
   it("changes nothing when data is missing, and says what to run", async (t) => {

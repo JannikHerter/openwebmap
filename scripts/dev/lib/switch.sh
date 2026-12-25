@@ -14,10 +14,10 @@ ancestors() {
   echo "$list"
 }
 
-# env_get <key>: its value in infra/.env (empty if not there)
+# env_get <key>: its value in infra/.env (empty if not there), without quotes or a comment after it
 env_get() {
   [[ -f $ENV_FILE ]] || return 0
-  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed 's/^"\([^"]*\)".*$/\1/; t; s/[[:space:]]\{1,\}#.*$//'
 }
 # env_set <key> <value> [comment]: replaces its line in infra/.env, or adds it
 env_set() {
@@ -156,7 +156,7 @@ data_needs() {
     need required "the search index (data/geocoder/index)" "scripts/data/import-geocoder.sh"
   # the new geocoder opens the index and searches it: a format it can't read shows here
   elif ! out=$(timeout 120 docker run --rm --network none --user "$(id -u):$(id -g)" --memory 3g \
-    -v "$DATA/geocoder:/data:ro" "$geocoder" query --index /data/index 'q=Berlin&limit=1' 2>&1) ||
+    -v "$DATA/geocoder:/data:ro" "$geocoder" query --index /data/index "q=${HEALTH_QUERY:-Berlin}&limit=1" 2>&1) ||
     [[ $out != *'"features":[{'* ]]; then
     need required "a search index the new geocoder can read (it says: $(tail -n 1 <<<"$out"))" "scripts/data/import-geocoder.sh"
   fi
