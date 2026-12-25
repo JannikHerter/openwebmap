@@ -10,6 +10,8 @@ use owm_route::cost::Lane;
 use owm_route::states::{BlockKey, NONE};
 use owm_store::retry;
 
+type Pairs = Vec<(u32, u32)>;
+
 pub struct Split {
     /// Before each block of the graph: how many junctions.
     pub nodes: Vec<u32>,
@@ -17,11 +19,11 @@ pub struct Split {
     pub part: Vec<u16>,
     pub parts: usize,
     /// The roads between parts, one direction of each, from the last to the first cut: pairs of junctions.
-    pub cuts: Vec<Vec<(u32, u32)>>,
+    pub cuts: Vec<Pairs>,
 }
 
 /// The junctions and which of them have a road for cars between them, each pair once.
-fn junctions(files: &mut Files, keys: &[BlockKey]) -> (Vec<u32>, Vec<(u32, u32)>, Vec<(i32, i32)>) {
+fn junctions(files: &mut Files, keys: &[BlockKey]) -> (Vec<u32>, Pairs, Vec<(i32, i32)>) {
     let (mut nodes, mut pairs, mut position) = (vec![0u32], Vec::new(), Vec::new());
     // a road into another block: both blocks, its place among those between them, our junction
     let mut crossings: Vec<(BlockKey, BlockKey, u32, u32)> = Vec::new();

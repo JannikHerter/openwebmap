@@ -416,6 +416,9 @@ fn all_turns(t: &Turns) -> impl Iterator<Item = (u32, u32)> {
     (0..t.first.len() as u32 - 1).flat_map(|s| t.out(s).iter().map(move |&to| (s, to)))
 }
 
+/// By number, bytes.
+type Pieces = Vec<(u64, Vec<u8>)>;
+
 /// What goes into the files.
 #[derive(Default)]
 struct Out {
@@ -424,7 +427,7 @@ struct Out {
     /// By search block, up and down.
     parts: [Vec<Vec<u8>>; 2],
     times: [Vec<Vec<u8>>; 2],
-    ways: [Vec<Vec<(u64, Vec<u8>)>>; 2],
+    ways: [Vec<Pieces>; 2],
     /// By block of the graph.
     links: Vec<Links>,
     /// By map cell, one for each part.
@@ -853,7 +856,8 @@ pub fn write(folder: &str, o: &Options) {
         }
     });
     let near: Vec<(u64, Vec<u8>)> = near.collect();
-    let middle = |f: &dyn Fn(&(Vec<u32>, Vec<u32>)) -> usize| {
+    type Needs = (Vec<u32>, Vec<u32>);
+    let middle = |f: &dyn Fn(&Needs) -> usize| {
         let all = near.iter().map(|n| Near::from_bytes(&n.1).unwrap());
         let v: Vec<f64> =
             all.flat_map(|n| n.cells.iter().map(f).collect::<Vec<_>>()).map(|n| n as f64).collect();

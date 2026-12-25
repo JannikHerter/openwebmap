@@ -570,14 +570,11 @@ pub struct Ways {
     all: Vec<u32>,
 }
 
+/// From one node to the next: tells the blocks it comes to and says how long it takes.
+pub type Step<'a> = dyn Fn(u32, u32, &mut dyn FnMut(u32)) -> u32 + 'a;
+
 impl Ways {
-    /// `step`: from one node to the next, the blocks it comes to and how long it takes.
-    pub fn new(
-        h: &Hierarchy,
-        w: &Weighted,
-        l: &Layout,
-        step: &dyn Fn(u32, u32, &mut dyn FnMut(u32)) -> u32,
-    ) -> Self {
+    pub fn new(h: &Hierarchy, w: &Weighted, l: &Layout, step: &Step) -> Self {
         let c = &h.c;
         let mut n = 0;
         let first = (0..c.n)
