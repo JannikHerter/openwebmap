@@ -668,10 +668,10 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Warsaw: 29 Dece
 | Mór (HU) | 37 | the town's buses | 28 February 2027 |
 | EE | 16,100 | everything: buses, Tallinn's trams, Elron's 219 trains, ferries, the flights to the islands | 2032, new daily |
 
-- **The note** for Poland, Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`). Estonia has none.
+- **The note** for Hungary, Portugal, Italy and the others without trains says now that some cities' metros are missing too (`noTrains`). Poland's names Warsaw's metro (`noTrainsOrWarsawMetro`). Estonia has none.
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
 - **Warsaw's metro** isn't in ZTM's file, its file server has only the same files by date, and Poland's portal dane.gov.pl doesn't answer from here (2026-12-25). Another project's conversion has it, but
-  we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that there may be a metro.
+  we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that Warsaw's metro is missing. If a file with the metro comes, Poland goes back to `noTrains`.
 - **Hungary's trains and coaches** (MÁV, GYSEV, Volán) stay off: the [terms](https://www.mavcsoport.hu/sites/default/files/gtfs_zip_gtfs-rt_felhasznalasi_feltetelek_v1_0.pdf) of MÁV's access point
   (1.2, valid from 9 December 2026, page 13) forbid "az adatokat nyilvánosan újra közölni a Szolgáltató engedélye nélkül" and "az adatokat harmadik fél részére továbbadni" (publishing the data again
   without permission, passing it on to others). The copies in the feed list are the same data.
