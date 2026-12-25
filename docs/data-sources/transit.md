@@ -614,6 +614,8 @@ Only what is open, read on 2026-12-24:
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
   Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
   Such a train can be on a board twice.
+  A train that goes on as another trip of the suburban file (`block_id`) stays too, unless one trip of the regional file has all of it. That keeps 609 trips that were
+  cut from their other half before 25 December, and 24 more trains can be there twice on a weekday, 15 on a Saturday.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
