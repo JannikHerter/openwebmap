@@ -1,5 +1,4 @@
 import type { MessageKey } from "../lib/i18n.ts";
-import type { PlaceKinds } from "../search/placeKinds.ts";
 import type { CategoryId, KindId, ListedId } from "../state.tsx";
 
 export interface CategoryDef {
@@ -24,20 +23,6 @@ export const isKind = (id: ListedId): id is KindId => id.includes("=");
 
 /** What a list shows: a category, or a kind of place only the search knows (placeKinds.ts). */
 export type ListDef = Omit<CategoryDef, "id" | "label"> & { id: ListedId };
-
-/** The definitions of the kinds among `ids`; `table` null: made from their OSM tag alone. */
-export const kindDefs = (ids: ListedId[], table: PlaceKinds | null): ListDef[] =>
-  ids.filter(isKind).map((id) => {
-    const kind = table?.kinds.get(id);
-    return {
-      id,
-      icon: categoryIcon(id),
-      kinds: [id.split("=")[1] as string],
-      osmTags: kind?.osmTags ?? [id.replace("=", ":")],
-      searchOnly: true,
-      ...(kind?.ranked ? { ranked: true } : {}),
-    };
-  });
 
 /** The kinds of sights of "Things to do" (Protomaps `pois.kind`, OSM values). */
 const SIGHT_KINDS = [

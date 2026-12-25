@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { PLACE_KINDS } from "@openwebmap/shared/place-kinds";
 import { describe, expect, it } from "vitest";
 import {
   extraParams,
@@ -9,7 +8,7 @@ import {
   parseQuery,
   type QueryIntent,
 } from "./intent.ts";
-import { placeKinds } from "./placeKinds.ts";
+import { PLACE_KINDS, placeKinds } from "./kindTable.ts";
 
 interface Case {
   q: string;

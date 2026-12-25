@@ -67,10 +67,10 @@ import {
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
-import { usePlaceKinds } from "../search/placeKinds.ts";
-import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
+import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
+import { type ListedId, type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
-import { CATEGORIES, categoryIcon, isKind, kindDefs, type ListDef } from "./categories.ts";
+import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
 import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
@@ -187,6 +187,20 @@ type Nearby = Place & {
   addressSource?: ChargeLocation["source"];
 };
 type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?];
+
+/** The definitions of the kinds among `ids`; `table` null: made from their OSM tag alone. */
+const kindDefs = (ids: ListedId[], table: PlaceKinds | null): ListDef[] =>
+  ids.filter(isKind).map((id) => {
+    const kind = table?.kinds.get(id);
+    return {
+      id,
+      icon: categoryIcon(id),
+      kinds: [id.split("=")[1] as string],
+      osmTags: kind?.osmTags ?? [id.replace("=", ":")],
+      searchOnly: true,
+      ...(kind?.ranked ? { ranked: true } : {}),
+    };
+  });
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;

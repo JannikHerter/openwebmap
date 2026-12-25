@@ -1,7 +1,6 @@
-import { PLACE_KINDS } from "@openwebmap/shared/place-kinds";
 import { describe, expect, it } from "vitest";
 import { parseQuery } from "./intent.ts";
-import { placeKinds } from "./placeKinds.ts";
+import { PLACE_KINDS, placeKinds } from "./kindTable.ts";
 
 const asks = (query: string, lang: string) =>
   parseQuery(query, placeKinds(PLACE_KINDS, lang).words).intent?.categories[0];
