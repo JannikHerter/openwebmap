@@ -1178,7 +1178,7 @@
     <string name="liftFunicular">Funicular</string>
     <string name="liftDrag">Drag lift</string>
     <string name="liftCarpet">Magic carpet</string>
-    <string name="liftSeats">%1$d people per cabin or chair</string>
+    <string name="liftSeats">Places per cabin or chair: %1$d</string>
     <string name="liftWinter">closed in summer</string>
     <string name="liftNote">Ask the operator whether it is running.</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>

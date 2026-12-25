@@ -644,7 +644,7 @@
   "liftFunicular": "Standseilbahn",
   "liftDrag": "Schlepplift",
   "liftCarpet": "Förderband",
-  "liftSeats": "{n} Personen je Kabine oder Sessel",
+  "liftSeats": "Plätze je Kabine oder Sessel: {n}",
   "liftWinter": "im Sommer geschlossen",
   "liftNote": "Frag beim Betreiber nach, ob sie gerade fährt.",
   "layerStreetPhotos": "Straßenfotos",

@@ -1162,7 +1162,7 @@
     <string name="liftFunicular">Standseilbahn</string>
     <string name="liftDrag">Schlepplift</string>
     <string name="liftCarpet">Förderband</string>
-    <string name="liftSeats">%1$d Personen je Kabine oder Sessel</string>
+    <string name="liftSeats">Plätze je Kabine oder Sessel: %1$d</string>
     <string name="liftWinter">im Sommer geschlossen</string>
     <string name="liftNote">Frag beim Betreiber nach, ob sie gerade fährt.</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>

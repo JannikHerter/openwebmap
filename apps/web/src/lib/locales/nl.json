@@ -644,7 +644,7 @@
   "liftFunicular": "Kabelspoorweg",
   "liftDrag": "Sleeplift",
   "liftCarpet": "Lopende band",
-  "liftSeats": "{n} personen per cabine of stoel",
+  "liftSeats": "Plaatsen per cabine of stoel: {n}",
   "liftWinter": "gesloten in de zomer",
   "liftNote": "Vraag de exploitant of de lift draait.",
   "layerStreetPhotos": "Straatfoto's",

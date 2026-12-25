@@ -644,7 +644,7 @@
   "liftFunicular": "Füniküler",
   "liftDrag": "Teleski",
   "liftCarpet": "Yürüyen bant",
-  "liftSeats": "Kabin veya koltuk başına {n} kişi",
+  "liftSeats": "Kabin veya koltuk başına yer: {n}",
   "liftWinter": "yazın kapalı",
   "liftNote": "Çalışıp çalışmadığını işletmeciye sorun.",
   "layerStreetPhotos": "Sokak fotoğrafları",

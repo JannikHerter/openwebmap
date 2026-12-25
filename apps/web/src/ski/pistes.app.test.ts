@@ -69,7 +69,7 @@ test("the hiking map has the lifts that carry walkers, and no pistes", async () 
   expect(card()).toBeUndefined();
   const lift = { kind: "gondola", name: "Oberlechbahn", seats: 8, minutes: 5 };
   expect(await tap(app, feature("owm-lifts-ticks", lift))).toEqual([
-    "OberlechbahnGondola lift · 8 people per cabin or chair · 5 min",
+    "OberlechbahnGondola lift · Places per cabin or chair: 8 · 5 min",
     "Ask the operator whether it is running.",
   ]);
   // its line is explained where one is in view

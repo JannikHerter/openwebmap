@@ -1163,7 +1163,7 @@
     <string name="liftFunicular">Funiculaire</string>
     <string name="liftDrag">Téléski</string>
     <string name="liftCarpet">Tapis roulant</string>
-    <string name="liftSeats">%1$d personnes par cabine ou siège</string>
+    <string name="liftSeats">Places par cabine ou siège : %1$d</string>
     <string name="liftWinter">fermé en été</string>
     <string name="liftNote">Demandez à l\'exploitant s\'il fonctionne.</string>
     <string name="noTrafficDelay">Aucun retard connu d\'après le trafic en direct</string>

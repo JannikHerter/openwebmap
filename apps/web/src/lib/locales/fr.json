@@ -644,7 +644,7 @@
   "liftFunicular": "Funiculaire",
   "liftDrag": "Téléski",
   "liftCarpet": "Tapis roulant",
-  "liftSeats": "{n} personnes par cabine ou siège",
+  "liftSeats": "Places par cabine ou siège : {n}",
   "liftWinter": "fermé en été",
   "liftNote": "Demandez à l’exploitant s’il fonctionne.",
   "layerStreetPhotos": "Photos de rue",

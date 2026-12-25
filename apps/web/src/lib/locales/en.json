@@ -644,7 +644,7 @@
   "liftFunicular": "Funicular",
   "liftDrag": "Drag lift",
   "liftCarpet": "Magic carpet",
-  "liftSeats": "{n} people per cabin or chair",
+  "liftSeats": "Places per cabin or chair: {n}",
   "liftWinter": "closed in summer",
   "liftNote": "Ask the operator whether it is running.",
   "layerStreetPhotos": "Street photos",

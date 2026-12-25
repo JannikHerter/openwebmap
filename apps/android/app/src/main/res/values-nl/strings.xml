@@ -1162,7 +1162,7 @@
     <string name="liftFunicular">Kabelspoorweg</string>
     <string name="liftDrag">Sleeplift</string>
     <string name="liftCarpet">Lopende band</string>
-    <string name="liftSeats">%1$d personen per cabine of stoel</string>
+    <string name="liftSeats">Plaatsen per cabine of stoel: %1$d</string>
     <string name="liftWinter">gesloten in de zomer</string>
     <string name="liftNote">Vraag de exploitant of de lift draait.</string>
     <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>

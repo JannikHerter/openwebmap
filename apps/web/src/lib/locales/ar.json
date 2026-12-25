@@ -704,7 +704,7 @@
   "liftFunicular": "قطار جبلي مائل",
   "liftDrag": "مصعد جر",
   "liftCarpet": "سير متحرك",
-  "liftSeats": "{n} أشخاص لكل مقصورة أو مقعد",
+  "liftSeats": "عدد الأماكن في كل عربة أو مقعد: {n}",
   "liftWinter": "مغلق صيفًا",
   "liftNote": "اسأل المشغّل عما إذا كان يعمل.",
   "layerStreetPhotos": "صور الشوارع",
