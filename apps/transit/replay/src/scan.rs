@@ -99,6 +99,8 @@ pub struct Scan<'a> {
     /// value of staying on the traveller's own trip when it leaves a call, and whether to get off there
     pub stay: Vec<f32>,
     pub off: Vec<bool>,
+    /// per call: whoever sits in the trip gets off there, by the last plan
+    exit: Vec<bool>,
     pub best: i32,
     best_way: (u32, u32),
     pub scans: u64,
@@ -145,6 +147,7 @@ impl<'a> Scan<'a> {
             lost: 0.0,
             stay: Vec::new(),
             off: Vec::new(),
+            exit: vec![false; w.calls.len()],
             best: NEVER,
             best_way: (NO, NO),
             scans: 0,
@@ -158,6 +161,7 @@ impl<'a> Scan<'a> {
             self.value[t] = f32::MAX;
             self.onward[t] = 1.0;
             self.trip_dist[t] = NO;
+            self.exit[c as usize + 1] = false;
         }
         self.boarded.iter_mut().for_each(|b| b.fill(NO));
         self.ready.iter_mut().chain(&mut self.came).for_each(|r| r.fill(NEVER));
@@ -456,6 +460,7 @@ impl<'a> Scan<'a> {
                         self.dists.push(d);
                     }
                     v = off.min(on);
+                    self.exit[*c as usize + 1] = off < on;
                     if own == Some(t) && off < on {
                         self.off[(*c + 1 - trip.first) as usize] = true;
                     }
@@ -603,6 +608,11 @@ impl<'a> Scan<'a> {
             // (once here, what counts is whether it can be caught: no buffer)
             return self.roomiest(here.stop, here.ready, here.now, 0, *tight, here.now).map(|(t, _)| (t, 1.0));
         }
+        self.choose(here, model, here.now, 0.02, &[])
+    }
+
+    /// The same by the plan made at `known`, for somebody who is `here` later: what has a chance of `least`, without what is `gone`.
+    pub fn choose(&self, here: Here, model: &Model, known: i32, least: f32, gone: &[u32]) -> Option<(Take, f32)> {
         let need = |t: &Take| if t.walk == 0 { here.ready } else { here.now + t.walk };
         let takes = &self.takes[here.stop as usize];
         // the value of what is left when one lets the takes up to each one go (the list is by departure, the last one leaves first)
@@ -610,20 +620,43 @@ impl<'a> Scan<'a> {
         let mut left = self.lost;
         for t in takes {
             rest.push(left);
-            let p = Self::catch(model, t, need(t), here.now);
+            let p = if gone.contains(&t.call) { 0.0 } else { Self::catch(model, t, need(t), known) };
             left = p * t.value + (1.0 - p) * left;
         }
         takes.iter().zip(&rest).rev().find_map(|(t, rest)| {
-            let p = Self::catch(model, t, need(t), here.now);
+            let p = if gone.contains(&t.call) { 0.0 } else { Self::catch(model, t, need(t), known) };
             // Waiting for a vehicle here costs nothing. On foot one is gone: what counts is what that stop has to offer by then, this
             // vehicle and all after it. The same bus often passes both stops.
             let go = t.walk == 0 || {
                 let stop = self.w.calls[t.call as usize].stop;
-                let there = self.wait(model, stop, &[here.now + t.walk - self.w.change[stop as usize]], &[1.0], here.now, f32::MAX);
+                let there = self.wait(model, stop, &[here.now + t.walk - self.w.change[stop as usize]], &[1.0], known, f32::MAX);
                 there + WALK < *rest
             };
-            (p >= 0.02 && go).then_some((*t, p))
+            (p >= least && go).then_some((*t, p))
         })
+    }
+
+    /// The next stop after this call where the last plan gets off.
+    pub fn exit(&self, on: u32) -> Option<u32> {
+        let trip = &self.w.trips[self.w.trip_of[on as usize] as usize];
+        (on + 1..trip.first + trip.calls).find(|c| self.exit[*c as usize])
+    }
+
+    /// The rides of the last plan if everything goes as foreseen now: from call, to call.
+    pub fn chain(&self, here: Here, dest: u32, model: &Model) -> Vec<(u32, u32)> {
+        let (mut out, mut at) = (Vec::new(), here);
+        while out.len() < 30 {
+            let Some((take, _)) = self.choose(at, model, here.now, 0.5, &[]) else { break };
+            if self.w.on_foot(at.stop, dest).is_some_and(|t| (at.now + t) as f32 <= take.value) {
+                break;
+            }
+            let Some(off) = self.exit(take.call) else { break };
+            out.push((take.call, off));
+            let call = &self.w.calls[off as usize];
+            let now = (call.arr + self.info[self.w.trip_of[off as usize] as usize].late).max(here.now);
+            at = Here { now, stop: call.stop, ready: now + self.w.change[call.stop as usize], aboard: None };
+        }
+        out
     }
 
     /// The time one is there by with chance `p`, for the way that starts with waiting `here`. Upper end of the bin.

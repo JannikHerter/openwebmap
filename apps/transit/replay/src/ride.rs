@@ -29,7 +29,6 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
     let w: &World = s.w;
     let mut trace = Trace { arrival: GIVE_UP, ..Trace::default() };
     let mut here = Here { now: start, stop: from, ready: start, aboard: None };
-    let walk_to = |a: u32, b: u32| if a == b { Some(0) } else { w.walks[a as usize].iter().find(|(o, _)| *o == b).map(|(_, t)| *t) };
     'stops: for step in 0..600 {
         if here.now >= GIVE_UP {
             break;
@@ -43,7 +42,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
             let name = |c: u32| format!("{} {}", w.names[w.calls[c as usize].stop as usize], w.calls[c as usize].dep / 60);
             eprintln!("    {} at {}: first possible {}, goes for {:?}", here.now / 60, w.names[here.stop as usize], s.best / 60, target.map(|(t, _)| (name(t.call), t.value / 60.0)));
         }
-        if let Some(t) = walk_to(here.stop, dest) {
+        if let Some(t) = w.on_foot(here.stop, dest) {
             if target.is_none_or(|(o, _)| (here.now + t) as f32 <= o.value) {
                 trace.arrival = here.now + t;
                 break;
@@ -105,7 +104,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
                 s.plan(at, dest, model, false, false);
                 looked = now;
                 off = Some(std::mem::take(&mut s.off));
-                let walk = walk_to(call.stop, dest).map_or(f32::MAX, |t| (now + t) as f32);
+                let walk = w.on_foot(call.stop, dest).map_or(f32::MAX, |t| (now + t) as f32);
                 s.waiting(at, model).min(walk) < s.stay[i]
             };
             if leave {
@@ -132,8 +131,10 @@ pub fn follow(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model) -> 
         if here.now >= GIVE_UP {
             break;
         }
-        s.plan(here, dest, model, false, true);
-        let way = s.way(here.stop);
+        // (the first possible arrival by the timetable, or the way with the least expected one)
+        let first = matches!(model, Model::Point { .. });
+        s.plan(here, dest, model, false, first);
+        let way = if first { s.way(here.stop) } else { s.chain(here, dest, model) };
         if way.is_empty() && s.best >= NEVER {
             here.now += LOOK;
             continue;
@@ -163,12 +164,69 @@ pub fn follow(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model) -> 
                 continue 'plans;
             }
         }
-        let walk = if here.stop == dest { Some(0) } else { w.walks[here.stop as usize].iter().find(|(o, _)| *o == dest).map(|(_, t)| *t) };
-        if let Some(t) = walk {
+        if let Some(t) = w.on_foot(here.stop, dest) {
             trace.arrival = here.now + t;
             break;
         }
         here.now += LOOK;
+    }
+    trace
+}
+
+/// Has the whole strategy of the start on paper, with what to take after a missed change. Hears no news on the way, and asks again only
+/// when the vehicle on the paper is cancelled, or nothing on it is left.
+pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model) -> Trace {
+    let w: &World = s.w;
+    let mut trace = Trace { arrival: GIVE_UP, ..Trace::default() };
+    let mut here = Here { now: start, stop: from, ready: start, aboard: None };
+    'asks: for _ in 0..200 {
+        if here.now >= GIVE_UP {
+            break;
+        }
+        s.plan(here, dest, model, false, false);
+        let known = here.now;
+        let mut gone = Vec::new();
+        for _ in 0..200 {
+            let take = s.choose(here, model, known, 0.02, &gone).map(|(t, _)| t);
+            if let Some(t) = w.on_foot(here.stop, dest).filter(|t| take.is_none_or(|o| (here.now + t) as f32 <= o.value)) {
+                trace.arrival = here.now + t;
+                break 'asks;
+            }
+            let Some(take) = take else {
+                here.now += if here.now == known { LOOK } else { 0 };
+                continue 'asks;
+            };
+            if take.walk > 0 {
+                let now = here.now.max(take.leave - 300) + take.walk;
+                here = Here { now, stop: w.calls[take.call as usize].stop, ready: now, aboard: None };
+                continue;
+            }
+            let leaves = w.calls[take.call as usize].real_dep;
+            let trip = &w.trips[w.trip_of[take.call as usize] as usize];
+            if leaves >= NEVER {
+                here.now = (here.now + 1).max(trip.told);
+                continue 'asks;
+            }
+            if leaves < here.ready {
+                here.now = here.now.max(leaves);
+                gone.push(take.call);
+                continue;
+            }
+            trace.rides += 1;
+            let served = |c: &u32| w.calls[*c as usize].real_arr < NEVER;
+            let planned = s.exit(take.call);
+            let end = trip.first + trip.calls;
+            // (where it doesn't stop or go: the stop after it, or the last one)
+            let off = planned.and_then(|c| (c..end).find(served)).or_else(|| (take.call + 1..end).rev().find(served));
+            let c = off.unwrap_or(take.call);
+            let now = if off.is_some() { w.calls[c as usize].real_arr } else { leaves + 60 };
+            trace.took.push((take.call, c));
+            let stop = w.calls[c as usize].stop;
+            here = Here { now, stop, ready: now + w.change[stop as usize], aboard: None };
+            if off != planned || off.is_none() {
+                continue 'asks;
+            }
+        }
     }
     trace
 }

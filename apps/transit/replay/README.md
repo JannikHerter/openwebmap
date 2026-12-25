@@ -156,6 +156,24 @@ These rules replace the ones above:
   known 2 hours before.
 - Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November without the 11th).
 
+## Does one have to follow the trip? (rules of 25 December 2026, 3:25, before the run)
+
+`strategy` asks again at every stop and every few minutes. An app that isn't open doesn't. Three travellers in between, with the same search:
+
+| | |
+|---|---|
+| `once_guess` | gets the best way by the guess at the start, follows it, and asks again only when it doesn't work any more |
+| `once` | the same with the learned delays |
+| `paper` | gets the whole strategy at the start, with what to take after each missed change, and hears no news on the way; asks again only when the vehicle on the paper is cancelled or nothing on it is left |
+
+They get the questions of the sealed days, which have been read since. Nothing is tried out or changed on them: one run, whatever it says. What there is to
+win is the difference between `today` and `strategy`. Judged by the minutes, each country for itself:
+
+- `paper` keeps **three quarters or more**: a good answer at the start is the product, and following the trip an extra.
+- `paper` keeps **less than half**: following the trip is the product. Backups shown at the start are there to calm, and must not be sold as more.
+- In between: both.
+- `once` against `once_guess`: what measured delays are worth to an app that doesn't follow.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss

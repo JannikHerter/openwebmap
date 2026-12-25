@@ -130,6 +130,10 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
         let live = ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival;
         assert!((least..=want).contains(&live), "seed {seed}, live: {live}, not {least} to {want}");
         assert_eq!(ride::follow(&mut s, 2, 21_600, 3, &m).arrival, want, "seed {seed}, today");
+        // who takes no risks gets there too, by what was planned at the start alone
+        let guess = Model::guessed();
+        let asked = [ride::follow(&mut s, 2, 21_600, 3, &guess).arrival, ride::paper(&mut s, 2, 21_600, 3, &guess).arrival];
+        assert!(asked[0] < ride::GIVE_UP && asked[1] < ride::GIVE_UP, "seed {seed}: {asked:?}");
     }
     assert!(there > 100, "{there}");
 }
@@ -145,6 +149,8 @@ fn nobody_beats_foresight() {
             assert!(ride::adaptive(&mut s, 2, 21_600, 3, m, false).arrival >= want.min(108_000), "seed {seed}");
         }
         assert!(ride::follow(&mut s, 2, 21_600, 3, &models[0]).arrival >= want.min(108_000), "seed {seed}");
+        let asked = [ride::follow(&mut s, 2, 21_600, 3, &models[2]).arrival, ride::paper(&mut s, 2, 21_600, 3, &models[2]).arrival];
+        assert!(asked.iter().all(|a| *a >= want.min(108_000)), "seed {seed}: {asked:?}");
     }
 }
 

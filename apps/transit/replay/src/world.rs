@@ -179,6 +179,11 @@ pub struct Options {
 }
 
 impl World {
+    /// Seconds on foot between two stops next to each other; none within one.
+    pub fn on_foot(&self, from: u32, to: u32) -> Option<i32> {
+        if from == to { Some(0) } else { self.walks[from as usize].iter().find(|(s, _)| *s == to).map(|(_, t)| *t) }
+    }
+
     /// The day of `path`, and the morning after it from `next`.
     pub fn load(path: &str, next: Option<&str>, places: &Places, o: &Options) -> World {
         let notice = std::env::var("NOTICE").ok().and_then(|m| m.parse::<i32>().ok()).map_or(CANCEL_NOTICE, |m| m * 60);
