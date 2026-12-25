@@ -644,9 +644,9 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
   work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
 - **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay.
-  Three of them a day to København (ECE 390, 394 and 396) are on Hamburg's board twice: the two files' departures there differ by 2 to 8 minutes, and the board joins
-  listings within one. Otherwise the boards at 83 places in Copenhagen and the countries around (5 and 9 January) lost no departure and
-  list nothing twice that they didn't before.
+  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) are on some German boards twice, about ten listings a day at Hamburg Hbf, Altona, Berlin Hbf, Schleswig,
+  Dresden-Neustadt and Bad Schandau: the two files' departures there differ by 2 to 10 minutes, and the board joins listings within one. The boards at
+  83 places in Copenhagen and the countries around (5 and 9 January) lost no departure.
 - **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
 - **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.
 - **Greenland:** Denmark's file has Nuuk's buses. The map ends before that, they are left out.
