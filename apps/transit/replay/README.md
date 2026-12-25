@@ -25,8 +25,9 @@ connection. Research code: nothing here runs on the server or in an app.
   Germany (`naive`), where it isn't on time more often: that much a country without measured delays may win. (`live` knows the usual delays.)
   `borrowed` is no better than `guess`.
 - Switzerland before and after the new timetable of 13 December: 2.7 minutes won both times, with delays learned in November.
-- Cancellations known 2 hours before instead of 10 minutes (2 to 4 December, 179 trips): 5.4 minutes for the best simple rule (`roomy`), 2.6 for `strategy`,
-  2.8 better (0.9 to 6.2). The second part, 14 to 16 December, still waits for a runner.
+- Cancellations known 2 hours before instead of 10 minutes (2 to 4 and 14 to 16 December, 357 trips): 7.1 minutes for the best simple rule (`guess`),
+  3.8 for `strategy`, 3.3 better (1.3 to 5.6); at most 5 minutes late 73.7 % (`roomy` 0.25) and 79.3 %. So the gain doesn't hang on when we assume that
+  a cancellation is announced.
 - Hardly any question had a trip without a change (19), so this says nothing about those.
 
 What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
