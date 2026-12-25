@@ -764,13 +764,17 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   build's file times). While the oldest is under 35 days (`MONITOR_DATA_MAX_DAYS`), each
   run also pings `DATA_PING_URL`; once the pings stop, that check's email is the reminder
   that the [monthly update](#the-monthly-update) is due.
+- **Data feeds that are too old** (warnings, charging, fuel prices, parking, air, radar,
+  forecasts, traffic, transit delays, shared vehicles) are in the report and go to a check of
+  their own, `FEEDS_PING_URL`: the site works without them, so they mustn't hide an outage. See
+  [below](#feeds-that-are-too-old).
 
 Setup, as `owm` on the box: put the ping URLs into `~/.config/openwebmap/monitor.env`
-(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
+(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`, `FEEDS_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
 timer `owm-monitor`; log: `journalctl --user -t owm-monitor`; `remove` takes it out). The
 checks on healthchecks.io: the site with period 5 min and grace 5 min, the refresh with the
 cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
-download can take ~25 min), the data with period 1 day and grace 1 day.
+download can take ~25 min), the data and the feeds with period 1 day and grace 1 day each.
 
 What it doesn't see: problems only outside the box (its checks reach the site through
 the public name, but over the box's own network stack, so a firewall rule or a routing
@@ -778,6 +782,37 @@ problem that only hits visitors stays hidden), and slow answers. An external HTT
 monitor (UptimeRobot or similar) would close that gap.
 
 On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
+
+### Feeds that are too old
+
+Traffic, places and transit each answer `/v1/sources` (`/api/traffic/v1/sources` and so on):
+one line per feed with its publisher, licence, last success, last error and its own limit
+(`FeedStatus` in `packages/shared`). `scripts/monitor/feeds.py` compares them, every 5 minutes:
+
+- **Age** counts from the last success or, if that is older, from the newest time in the data
+  itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
+  Traffic's speeds go by their measurements. Traffic's events (roadworks, closures) and a few
+  others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
+- **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
+  key everyone shares is often refused), the DWD radar 6 h, transit delays 12 h, most others a
+  day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
+  Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
+  `apps/transit/src/sources.ts`. A traffic feed has a day.
+- **When it mails**: once when a feed dies, once more for each further one, and once when all are
+  back. (healthchecks.io mails when a check changes between up and down. For a further feed the
+  script reports "up" and at once "down" again, so there is an "up" mail with it.)
+- **What it leaves alone**: a feed has to be too old for half an hour in a row, so an outage of
+  ours doesn't count against the feeds. A service that doesn't answer leaves its feeds as they
+  were; the site's own check reports that. The services forget their last successes when they
+  restart, so the script remembers them in `~/.local/state/openwebmap/feeds.json`.
+- **France's realtime feeds** (about 250 operators, some 20 of them always down) are one line that
+  ages once more than half have stopped. So are the sharing operators.
+- Radar and forecasts are fetched only when someone looks. When nobody has for an hour, places
+  asks each once, so that a quiet night doesn't look like a dead feed.
+
+`scripts/monitor/check.sh dry` prints the report without pinging or remembering. A feed that is
+gone for good keeps the check down until it is switched off (e.g. `PLACES_CHARGING_BFE=0`,
+`TRAFFIC_SOURCES`) or taken out of the code.
 
 ## Embeds
 
@@ -914,6 +949,32 @@ box: fetch, check, swap  ◄──https──┘
 - **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
   [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
   basemap (a container without network, with the script from the release).
+
+##### Offline search files
+
+The Android app's offline regions each have a search file, cut from the search index. Cut on the box,
+that took 3 hours for 48 countries and read most of the 16.6 GB index: the pages that the live search
+needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-25). So the workflow
+`offline-search.yml` makes them on a runner, from the release of a generation:
+
+```bash
+gh workflow run offline-search.yml -f generation=data-…
+```
+
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
+as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
+size and SHA-256. The box doesn't read them yet: `build-offline.sh` still cuts its own. Until it does, start it there
+with `OFFLINE_WIKI=cached`, so that not two of them ask Wikipedia at once.
+
+- **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
+  One job after the other asks, one request at a time, and stops before its six hours are over; what
+  is missing after three jobs (~16 h) is asked for by the next run. Texts older than 90 days are asked for
+  anew in the time that is left, without holding up the regions. Nothing is published before all texts are
+  there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
+  it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
+  different, and the eleven languages are 105 GB.
+- **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
+  a `data-…`.
 
 **Setup** (once, as `owm` on the box):
 

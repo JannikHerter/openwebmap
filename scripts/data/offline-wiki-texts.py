@@ -12,11 +12,18 @@ Fetched through the Wikidata and Wikipedia APIs, one request at a time, and kept
 
     scripts/data/offline-wiki-texts.py data/tiles/offline/<id>.<build>.search.sqlite.part \
         [--cache data/offline-wiki/cache.sqlite] [--max-age-days 90] \
-        [--cached-only [--listed <the region's search file the app has now>]]
+        [--cached-only [--complete] [--listed <the region's search file the app has now>]]
+    scripts/data/offline-wiki-texts.py --fill [--minutes 300] <search file> …
 
 --cached-only asks nobody: the texts the cache has, however old, and none for the other places. It
 only reads the cache, so another run may fill it meanwhile. With --listed it fails if the region
-would have clearly fewer texts than that file.
+would have clearly fewer texts than that file. With --complete it fails if the cache lacks a place.
+
+--fill only asks for what the cache lacks for the places of these files, and changes none of them
+(.github/workflows/offline-search.yml). When all is there, it asks anew for what is older than
+--max-age-days, in the time left. After --minutes it stops between two requests, and exits with 75 if
+the cache still lacks some: the next run goes on there. It also stops when Wikimedia refuses again and
+again or asks to wait past that time.
 
 Env: WIKI_USER_AGENT (the User-Agent of the requests; Wikimedia asks for a way to contact the
 operator: set one with yours), WIKI_DELAY_S (seconds from one request to the next, default 0.5, without
@@ -75,6 +82,20 @@ def short(extract: str) -> str:
 
 last_request = 0.0
 delay = DELAY_S
+stop_at = float("inf")
+requests = 0
+refusals = 0.0
+# --fill: a few refusals, or one in ten requests for long, only make it slower. One in four ends
+# the run: then something is wrong, and asking on would only be a load
+MAX_REFUSALS = 12
+max_refusals = float("inf")
+
+
+class OutOfTime(Exception):
+    pass
+
+
+refused = False  # (no request any more in this run)
 
 
 def retry_pause(retry_after: str | None, otherwise: float) -> float:
@@ -88,19 +109,33 @@ def retry_pause(retry_after: str | None, otherwise: float) -> float:
     return max(asked, otherwise)
 
 
+def wait_for(host: str | None, pause: float) -> None:
+    """Waits before the next try. Also when --fill's time ends meanwhile: what comes next asks the
+    same host. Only a pause longer than our own ones, which the host asked for, ends the run."""
+    if time.time() + pause >= stop_at and pause > 300:
+        raise RuntimeError(f"{host} asks to wait {pause:.0f} s: stopped")
+    time.sleep(pause)
+
+
 def slower() -> None:
     global delay
     delay = min(max(delay, 0.5) * 2, MAX_DELAY_S)
 
 
 def get_json(url: str) -> dict:
-    global last_request, delay
+    global last_request, delay, refusals, requests
+    host = urllib.parse.urlsplit(url).hostname
+    if refused:
+        raise RuntimeError(f"{host} refused before")
     for attempt in range(8):
+        if time.time() >= stop_at:
+            raise OutOfTime
         backoff = min(2 ** attempt * 5, 300)
         wait = last_request + delay - time.time()
         if wait > 0:
             time.sleep(wait)
         last_request = time.time()
+        requests += 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
@@ -109,26 +144,32 @@ def get_json(url: str) -> dict:
         except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
             headers = getattr(e, "headers", None)
             pause = retry_pause(headers and headers.get("Retry-After"), backoff)
+            code = getattr(e, "code", None) or 0
             # refused as too many: from now on slower, not only once
-            if getattr(e, "code", None) in (429, 503):
+            if code in (429, 503):
                 slower()
-            print(f"    {urllib.parse.urlsplit(url).hostname}: {e}, again in {pause:.0f} s, "
+            if code == 429 or code >= 500:
+                refusals += 1
+                if refusals > max_refusals:
+                    raise RuntimeError(f"{host} keeps refusing (HTTP {code}): stopped") from e
+            print(f"    {host}: {e}, again in {pause:.0f} s, "
                   f"then every {delay:.1f} s", file=sys.stderr)
-            time.sleep(pause)
+            wait_for(host, pause)
             continue
         error = body.get("error") if isinstance(body, dict) else {"info": "no JSON object"}
         # a lagging replica: the API asks to come back later
         if error and error.get("code") == "maxlag":
             slower()
-            print(f"    {urllib.parse.urlsplit(url).hostname}: busy, again in {backoff} s, "
+            print(f"    {host}: busy, again in {backoff} s, "
                   f"then every {delay:.1f} s", file=sys.stderr)
-            time.sleep(backoff)
+            wait_for(host, backoff)
             continue
         # any other error: nothing to cache (an empty answer would read as "no article" for 90 days)
         if error:
             raise RuntimeError(f"{url.split('?')[0]}: {error.get('code', '')} {error.get('info', '')}")
         # back to the usual pace little by little: half the extra pause after about 35 answers
         delay = max(DELAY_S, delay * 0.98)
+        refusals *= 0.98
         return body
     raise RuntimeError(f"no answer from {url.split('?')[0]}")
 
@@ -247,7 +288,10 @@ def fetch_extracts(
     return known
 
 
-def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float, cached_only: bool = False) -> int:
+def add_texts(
+    region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float, cached_only: bool = False,
+    fill: bool = False, complete: bool = False,
+) -> int:
     block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
 
     # the places with a tag, and the languages wanted for each
@@ -285,16 +329,20 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
                 per_lang[l].add(t)
     del required, sitelinks
     extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh, cached_only) for l, titles in sorted(per_lang.items())}
+    if fill:
+        return 0
+    # (a title cached without a text is known: there is none)
+    not_cached = sum(
+        qid in unknown or any(titles.get(l) and titles[l] not in extracts[l] for l in langs)
+        for langs, titles, qid in wanted.values()
+    )
+    if complete and not_cached:
+        sys.exit(f"the cache lacks {not_cached} places: nothing changed")
 
     region.execute("DROP TABLE IF EXISTS wiki")
     region.execute("CREATE TABLE wiki(id INTEGER PRIMARY KEY, z BLOB NOT NULL)")
-    n = 0
-    size = 0
-    not_cached = 0
-    for id, (langs, titles, qid) in sorted(wanted.items()):
-        # (a title cached without a text is known: there is none)
-        if qid in unknown or any(titles.get(l) and titles[l] not in extracts[l] for l in langs):
-            not_cached += 1
+    n = size = 0
+    for id, (langs, titles, _) in sorted(wanted.items()):
         texts = {}
         for l in langs:
             got = extracts[l].get(titles[l]) if titles.get(l) else None
@@ -320,19 +368,69 @@ def texts_in(path: str) -> int:
     return int(row[0]) if row else 0
 
 
+def fill_cache(args: argparse.Namespace) -> None:
+    global max_refusals, refused
+    max_refusals = MAX_REFUSALS
+    start = time.time()
+    end = start + args.minutes * 60 if args.minutes else float("inf")
+
+    def ask(cache: sqlite3.Connection, fresh: float, until: float) -> bool:
+        """One pass over all files: whether it had to ask for something."""
+        global stop_at
+        stop_at, before = until, requests
+        for i, path in enumerate(args.region, 1):
+            print(f"==> {i}/{len(args.region)} {os.path.basename(path)}", file=sys.stderr)
+            with closing(sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True)) as region:
+                add_texts(region, cache, fresh, fill=True)
+        return requests > before
+
+    def ask_missing(cache: sqlite3.Connection) -> None:
+        # (until a pass asks nothing: an item asked again for another country's language can have
+        # a new title, whose text a region before it lacks)
+        while ask(cache, 0, end):
+            pass
+
+    with closing(open_cache(args.cache)) as cache:
+        try:
+            ask_missing(cache)
+            try:
+                # (a quarter of the time stays for the texts of new titles)
+                refreshed = ask(cache, start - args.max_age_days * 86400, start + (end - start) * 0.75)
+            except OutOfTime:
+                refreshed = True
+                print("==> the other old texts next time", file=sys.stderr)
+            except RuntimeError as e:
+                # (all texts are there, only some are old. Unless a new title came before the refusal)
+                refused = refreshed = True
+                print(f"==> {e}. The other old texts next time", file=sys.stderr)
+            if refreshed:
+                ask_missing(cache)
+        except OutOfTime:
+            print("==> time is up, the rest next time", file=sys.stderr)
+            sys.exit(75)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("region")
+    ap.add_argument("region", nargs="+")
     ap.add_argument("--cache", default="data/offline-wiki/cache.sqlite")
     ap.add_argument("--max-age-days", type=float, default=90)
     ap.add_argument("--cached-only", action="store_true")
+    ap.add_argument("--complete", action="store_true")
     ap.add_argument("--listed")
+    ap.add_argument("--fill", action="store_true")
+    ap.add_argument("--minutes", type=float)
     args = ap.parse_args()
+    if args.fill:
+        fill_cache(args)
+        return
+    if len(args.region) != 1:
+        ap.error("several files only with --fill")
     before = texts_in(args.listed) if args.listed else 0
     fresh = 0 if args.cached_only else time.time() - args.max_age_days * 86400
     cached = read_cache if args.cached_only else open_cache
-    with closing(sqlite3.connect(args.region)) as region, closing(cached(args.cache)) as cache:
-        n = add_texts(region, cache, fresh, args.cached_only)
+    with closing(sqlite3.connect(args.region[0])) as region, closing(cached(args.cache)) as cache:
+        n = add_texts(region, cache, fresh, args.cached_only, complete=args.complete)
     # (a few fewer are normal: places and articles go)
     if n < before * 0.9:
         sys.exit(f"{n} texts, the region the app offers now has {before}: the cache lacks them")
