@@ -364,9 +364,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
-  an account: the phone signs it with its own P-256 key, made in the Android keystore and never
-  leaving it (`data/ReviewKeys.kt`), as an ES256 JWT of the same shape as the browser's; the
-  places service checks it as it does the web app's. The card's footer reports a problem as an
+  an account: the phone signs it with its own P-256 key (`data/ReviewKeys.kt`), as an ES256 JWT of
+  the same shape as the browser's; the places service checks it as it does the web app's. With the
+  key it can be edited and deleted, and the key can be backed up in the settings
+  ([places.md](data-sources/places.md#editing-and-deleting)). The card's footer reports a problem as an
   anonymous OpenStreetMap note through the places service (ADR 0006), opens the object in
   OpenStreetMap's editor, and links to it. "Add a missing place" (a dropped pin's card, the end of the
   search results) sends such a note with the place's name, kind and suggested tags
