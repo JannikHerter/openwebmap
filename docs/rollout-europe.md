@@ -464,7 +464,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
   (43.5 GB) lay next to the slim one, and the peak was ~260 GB. Whether a server can: `scripts/data/packed-files.sh can data/valhalla-next`
   prints nothing.
 - **A plain graph fits too** (`PACK_GRAPH=0` in `infra/.env`, faster where memory is short). The 48's graph, bounds and `traffic.tar` then take 55.8 GB
-  instead of 29.4, and the step `graph` 60 GB instead of 34. With the 10 GB that every step keeps free, it needs **70 GB free**, and `offline` 65 _(estimates)_. Until 25 December 2026 the graph
+  instead of 29.4, and the step `graph` 60 GB instead of 34. With the 10 GB that every step keeps free, it needs **70 GB free**. `offline` needs 65 before the whole update, that is 25 right before the step: the previous basemap is already counted as used then _(estimates)_. Until 25 December 2026 the graph
   waited next to the new basemap and needed 110 GB: the numbers that follow are from then. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
   43 stay free at the tightest moment, 57 once the 48 are in service. That is too little for the next monthly update: delete
   `data/keep` (69 GB by then) before it, and it has 127, 27 of them left at the tightest moment.
