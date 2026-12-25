@@ -37,14 +37,14 @@ top speed counts there too, but only the usual car's fast roads are compared. Wi
 
 One small file for everybody says what is different right now (`owm-route/src/live.rs`): `live.car`, made anew all the time and loaded whole, so loading it says nothing about a trip.
 It has the speed of each road that is measured, as a share of its usual speed, and the closed roads. It also has the hierarchy's shortcuts that this changes: first those that closed roads
-change, then those that speeds change on top of that. An entry carries a part of the checksum of the block it was made for. On another block it doesn't count.
+change, then those that speeds change on top of that. It counts only together with the hierarchy it was made for: a device that still has the release before needs a live file for that one.
 
-The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. Who begins or ends on
-one may drive there. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds of every day and with those of now. The last search has the blocks
-of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With jams it can be, when the best way is good only because a jam is over by then.
+The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. A route begins and ends on
+the nearest road that isn't closed or cut off by closed ones; the file lists those too. Where these cut off 50 junctions or more, people still drive around in there, but no route leads in or out. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds
+of every day and with those of now. The last search has the blocks of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With
+jams it can be, when the best way is good only because a jam is over by then.
 
-If there is no route the answer says why: `no road` near one of the ends, `no way`, or `closed`: there is one, but only through closed roads. A file older than ten minutes isn't used. It is for cars only, and the times
-to many places don't use it yet.
+A file older than ten minutes isn't used. It is for cars only, and the times to many places don't use it yet.
 
 ```bash
 target/release/route-live --valhalla valhalla_tiles.tar 5.7,49.4,6.6,50.2 traffic.tar out known.txt   # what our traffic service knows, for a folder made from these tiles

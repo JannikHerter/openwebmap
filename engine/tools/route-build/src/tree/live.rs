@@ -19,6 +19,7 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     let blocks = vec![(0..keys.len() as u32).collect()];
     let plan = Plan { o, folder, keys, split, blocks, names: Vec::new(), number: HashMap::new(), start };
     let Piece { h, m, group } = Piece::new(&plan, &mut files, 0);
+    let main = Main::new(&h, &m, None);
     let keep = cch::finite(&m);
     let usual = h.finish(m, keep);
     let l = Layout::new(&h, &usual, &group, o.cell, o.kb, None);
@@ -40,10 +41,12 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
         let mut costs = states.all_costs(&turns, &o.vehicle, now);
         costs.iter_mut().filter(|w| **w < INF).for_each(|w| *w = (*w + 50) / 100);
         let m = h.weigh(all_turns(&turns), costs);
+        let main = Main::new(&h, &m, None);
         let keep = cch::finite(&m);
-        h.finish(m, keep)
+        (main, h.finish(m, keep))
     };
-    let weights = [usual, weigh(&closed), weigh(&known)];
+    let (main_now, by_closed) = weigh(&closed);
+    let weights = [usual, by_closed, weigh(&known).1];
     plan.say("weights are there");
     let step: &hierarchy::Step = &|_, t, to| {
         to(roads.place(states.states[t as usize].road).0);
@@ -53,13 +56,13 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     let fast = hierarchy::fast(&h, &weights[0], &l, o.fast);
     plan.say("ways are there");
 
-    let mut out: [Entries<u64>; 5] = Default::default();
+    let mut out: [Entries; 6] = Default::default();
     // of closed roads, and of speeds on top of them
     let mut count = [[0; 4]; 2];
     for (b, up) in (0..l.blocks.nodes.len()).flat_map(|b| [(b, true), (b, false)]) {
         let part = |w: usize| Tree { h: &h, w: &weights[w], l: &l, index: &index }.part(b, up);
         let usual = part(0);
-        let mut crc = None;
+        let mut looked = false;
         for speeds in [false, true] {
             let which = usize::from(speeds);
             let layer = Layer {
@@ -79,39 +82,81 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
             c.lists = lists.iter().map(named).collect();
             let section = live::section(up, speeds);
             // (looked at once)
-            let crc = *crc.get_or_insert_with(|| {
-                let (data, name, key) = (files.data.clone(), live::SECTIONS[section].1, b as u64);
-                let there = files.ask(&mut retry(move |s| {
-                    Ok((s.block(&data.tree, name, key)?, s.block_crc(&data.tree, name, key)?))
-                }));
-                let (there, crc) = there.unwrap().0;
-                assert!(there.is_some_and(|x| *x == usual.to_bytes()), "a hierarchy made with other options");
-                live::check(crc.unwrap())
-            });
+            if !std::mem::replace(&mut looked, true) {
+                let data = files.data.clone();
+                let there = files.ask(&mut retry(move |s| data.part(s, up, b as u32))).unwrap().0;
+                assert!(*there == usual, "a hierarchy made with other options");
+            }
             // what a device has when it reads this: the block with the closed roads in it
             let bytes = c.to_bytes(
                 &if speeds { part(1) } else { usual.clone() },
                 &files::put_lists(&lists, &plan.keys),
             );
-            out[section].insert(b as u64, (crc, bytes));
+            out[section].insert(b as u64, bytes);
         }
     }
-    let mut by_block: BTreeMap<u32, Vec<(u32, u8)>> = BTreeMap::new();
-    for (&r, &byte) in &bytes {
-        let (b, k) = roads.place(r);
-        by_block.entry(b).or_default().push((k, byte));
+    // Open roads from which only closed ones lead away, or to which only closed ones lead, if there are few of them.
+    // In a village whose only road out is closed people still drive around.
+    let costs = states.all_costs(&turns, &o.vehicle, &closed);
+    let passes = (0..states.states.len() as u32).flat_map(|s| {
+        let from = turns.first[s as usize] as usize;
+        (from..).zip(turns.out(s)).filter(|x| costs[x.0] < INF).map(move |x| (s, *x.1))
+    });
+    let lost = |main: &[bool], s: u32| !main[h.rank[s as usize] as usize];
+    let road = |s: u32| states.states[s as usize].road;
+    // whoever can get to one of these is one of them too, and the same the other way
+    let (mut away, mut there): (Vec<_>, Vec<_>) = Default::default();
+    for (s, t) in passes {
+        if lost(&main_now.left, s) {
+            away.push((s, t));
+        }
+        // (the costs close the turns onto a closed road, not those from it)
+        if lost(&main_now.entered, t) && bytes.get(&road(s)) != Some(&0) {
+            there.push((t, s));
+        }
     }
-    for (b, list) in by_block {
-        let (data, key) = (files.data.clone(), roads.keys[b as usize]);
-        let crc = files.ask(&mut retry(move |s| s.block_crc(&data.graph, "roads", key))).unwrap().0;
-        out[0].insert(key, (live::check(crc.unwrap()), live::put_roads(&list)));
+    there.sort_unstable();
+    let few = |r: u32, next: &[(u32, u32)], junction: &dyn Fn(u32) -> Option<(u32, u32)>| {
+        let mut todo: Vec<u32> = states.all(r).collect();
+        let mut seen: BTreeSet<u32> = todo.iter().copied().collect();
+        let mut junctions = BTreeSet::new();
+        while let Some(s) = todo.pop().filter(|_| junctions.len() < FEW) {
+            junctions.extend(junction(road(s)));
+            let from = next.partition_point(|x| x.0 < s);
+            let on = next[from..].iter().take_while(|x| x.0 == s).map(|x| x.1);
+            todo.extend(on.filter(|&t| seen.insert(t)));
+        }
+        junctions.len() < FEW
+    };
+    let mut cut: BTreeMap<u32, u8> = BTreeMap::new();
+    for r in (0..roads.count() as u32).filter(|r| bytes.get(r) != Some(&0)) {
+        let all: Vec<usize> = states.all(r).map(|s| h.rank[s as usize] as usize).collect();
+        let lost = |was: &[bool], is: &[bool]| all.iter().any(|&v| was[v]) && !all.iter().any(|&v| is[v]);
+        let left = lost(&main.left, &main_now.left) && few(r, &away, &|r| roads.end(r).map(|e| e.0));
+        let entered = lost(&main.entered, &main_now.entered) && few(r, &there, &|r| Some(roads.start(r)));
+        let byte = u8::from(left) | u8::from(entered) << 1;
+        if byte != 0 {
+            cut.insert(r, byte);
+        }
     }
+    for (section, list) in [(0, &bytes), (live::CUT, &cut)] {
+        let mut by_block: BTreeMap<u32, Vec<(u32, u8)>> = BTreeMap::new();
+        for (&r, &byte) in list {
+            let (b, k) = roads.place(r);
+            by_block.entry(b).or_default().push((k, byte));
+        }
+        for (b, list) in by_block {
+            out[section].insert(roads.keys[b as usize], live::put_roads(&list));
+        }
+    }
+    let data = files.data.clone();
+    let tree = files.ask(&mut retry(move |s| data.tree_crc(s))).unwrap().0;
     let mut file = Vec::new();
     let mut p = PackWriter::new(&mut file);
     let mut size = 0;
-    for (name, block) in [("live", at.to_le_bytes().to_vec())]
+    for (name, block) in [("live", live::Frame::head(at, tree))]
         .into_iter()
-        .chain(live::SECTIONS.map(|x| x.0).into_iter().zip(out.iter().map(live::put_entries)))
+        .chain(live::SECTIONS.into_iter().zip(out.iter().map(live::put_entries)))
     {
         p.section(name, files::VERSION, Kind::Dense, Codec::Deflate);
         p.block(0, &block).unwrap();
@@ -126,14 +171,18 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
         );
     }
     plan.say(&format!(
-        "{} roads, {} closed; {} KB, unpacked {}",
+        "{} roads, {} closed, {} cut off; {} KB, unpacked {}",
         bytes.len(),
         bytes.values().filter(|&&b| b == 0).count(),
+        cut.len(),
         file.len() / 1024,
         size / 1024
     ));
     file
 }
+
+/// Fewer junctions than these around a road are too few to begin or end there: Valhalla's `minimum_reachability`.
+const FEW: usize = 50;
 
 /// From some weights to others.
 struct Layer<'a> {
@@ -149,7 +198,8 @@ struct Layer<'a> {
 }
 
 impl<'a> Layer<'a> {
-    /// What is different in a search block, but for the names of the blocks in the lists.
+    /// What is different in a search block, but for the names of the blocks in the lists. An arc of nearly the same
+    /// cost only stays as it is if its way does: its old one could be closed now.
     fn changes(&self, block: usize, up: bool, count: &mut [usize; 4]) -> (Changes, Vec<(&'a [u32], bool)>) {
         let (h, k) = (self.h, usize::from(!up));
         let costs = self.weights.map(|w| if up { &w.m.up } else { &w.m.dn });
@@ -164,7 +214,7 @@ impl<'a> Layer<'a> {
                 arc += u32::from(was);
                 let near =
                     u64::from(before.abs_diff(cost)) * 1000 <= u64::from(before) * u64::from(self.more);
-                if !is && !was || was && near {
+                if !is && !was {
                     continue;
                 }
                 if !is {
@@ -180,7 +230,11 @@ impl<'a> Layer<'a> {
                 let deep = h.t.size[v as usize] >= self.deep;
                 let on_fast = deep && way.windows(2).all(|t| self.fast.binary_search(&(t[0], t[1])).is_ok());
                 // (a way round a closed road can be in the same blocks, but not on their fast roads)
-                if was && (on_fast || !deep) && self.ways[0].of_arc(v, i, up).0 == list {
+                let same = was && (on_fast || !deep) && self.ways[0].of_arc(v, i, up).0 == list;
+                if same && near {
+                    continue;
+                }
+                if same {
                     c.old.push((arc - 1, Change::Cost(cost)));
                     count[1] += 1;
                     continue;

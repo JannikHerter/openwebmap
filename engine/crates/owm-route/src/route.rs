@@ -19,7 +19,7 @@ use crate::data::{Data, gather};
 use crate::fast::{Fast, FastState};
 use crate::files::{Around, Parent, Part};
 use crate::live::{Changed, FADED, Frame, News, Way, from_byte, later};
-use crate::snap::{Snap, cell_of, metres, small_cell, snap};
+use crate::snap::{Snap, cell_of, links, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
 use crate::vehicle::Vehicle;
 use owm_graph::shapes::{Point, Shapes};
@@ -66,17 +66,8 @@ pub struct Work {
     pub expected: u32,
 }
 
-pub type Answer = Result<Route, Nothing>;
-
-/// Why there is no route.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Nothing {
-    /// Near one of the ends.
-    NoRoad,
-    NoWay,
-    /// There is a way, but through closed roads only.
-    Closed,
-}
+/// `None`: no way, or no road near an end.
+pub type Answer = Option<Route>;
 
 /// A state's place in the hierarchy and what it costs to get there.
 type Label = ((u32, u32), u32);
@@ -133,8 +124,6 @@ pub struct RouteJob {
     ask: Request,
     /// What is different now.
     live: Option<Rc<Frame>>,
-    /// Without a way: whether there is one through closed roads is being looked at.
-    through: bool,
     ends: Option<[Option<End>; 2]>,
     corridor: Option<Corridor>,
     work: Work,
@@ -166,7 +155,7 @@ fn no_news(_: u32) -> Live {
 impl RouteJob {
     pub fn new(data: Rc<Data>, ask: Request) -> Self {
         let work = Work { expected: u32::MAX, ..Work::default() };
-        RouteJob { data, ask, live: None, through: false, ends: None, corridor: None, work }
+        RouteJob { data, ask, live: None, ends: None, corridor: None, work }
     }
 
     /// With what is different now. For cars: nobody measures how fast others are, and a road closed to cars may be
@@ -176,23 +165,18 @@ impl RouteJob {
         self
     }
 
-    /// When that was known, if it is used.
+    /// When that was known, if it is used: once there is an answer.
     pub fn live(&self) -> Option<u64> {
         self.live.as_ref().map(|f| f.at)
     }
 
     fn frame(&self) -> Option<&Frame> {
-        self.live.as_deref().filter(|_| !self.through)
+        self.live.as_deref()
     }
 
-    /// What is known about some roads. On a closed one of `open` one may begin or end.
-    fn news(&self, s: &Store, roads: &Roads, open: &[(u32, u32)]) -> Result<News, Stop> {
-        let Some(frame) = self.frame() else { return Ok(News::default()) };
-        let mut news = frame.news(s, &self.data.graph, roads)?;
-        for &(road, _) in open {
-            [road, roads.opposite(road)].into_iter().for_each(|r| news.open(r));
-        }
-        Ok(news)
+    /// What is known about some roads.
+    fn news(&self, roads: &Roads) -> Result<News, Stop> {
+        self.frame().map_or(Ok(News::default()), |frame| frame.news(roads))
     }
 
     /// The search without the hierarchy, over all these roads: the truth, if they are all there are.
@@ -200,7 +184,7 @@ impl RouteJob {
         self.find_ends(s)?;
         match &self.ends {
             Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), from, to),
-            _ => Ok(Err(Nothing::NoRoad)),
+            _ => Ok(None),
         }
     }
 
@@ -208,10 +192,18 @@ impl RouteJob {
         if self.ends.is_some() {
             return Ok(());
         }
+        if let Some(frame) = &self.live {
+            match frame.fits(s, &self.data) {
+                Ok(false) => self.live = None,
+                // nothing can be found before this is there
+                Ok(true) | Err(Stop::Miss) => {}
+                Err(e) => return Err(e),
+            }
+        }
         // what a route from the places needs is known before they are
         let near = RefCell::new([None, None]);
         let snaps = [(self.ask.from, true), (self.ask.to, false)].map(|(p, leaving)| {
-            snap(&self.data, s, p, leaving, &|n| {
+            snap(&self.data, s, p, leaving, self.frame(), &|n| {
                 near.borrow_mut()[usize::from(!leaving)] = Some(n.clone());
                 self.ask_for(s, n)
             })
@@ -255,25 +247,13 @@ impl RouteJob {
     }
 
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
-        if !self.through {
-            match self.look(s)? {
-                Err(Nothing::NoWay) if self.live.is_some() => {
-                    (self.through, self.ends, self.corridor) = (true, None, None);
-                }
-                a => return Ok(a),
-            }
-        }
-        Ok(Err(if self.look(s)?.is_ok() { Nothing::Closed } else { Nothing::NoWay }))
-    }
-
-    fn look(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
         if self.ends.is_none() {
             self.data.prefetch_ends(s, &[self.ask.from, self.ask.to]);
             self.data.prefetch_line(s, self.ask.from, self.ask.to);
         }
         self.find_ends(s)?;
-        let Some([Some(from), Some(to)]) = &self.ends else { return Ok(Err(Nothing::NoRoad)) };
+        let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };
         if self.corridor.is_none() {
             let mut work = self.work;
             let mut c = self.look_in(s, from, to, &mut work)?;
@@ -282,7 +262,7 @@ impl RouteJob {
             self.corridor = Some(c);
             self.work = work;
         }
-        let Some(corridor) = &self.corridor else { return Ok(Err(Nothing::NoWay)) };
+        let Some(corridor) = &self.corridor else { return Ok(None) };
         // asked for together with the roads, unpacked where the way goes
         self.data.prefetch_shapes(s, &corridor.whole);
         self.data.prefetch_fast_lines(s, &corridor.fast);
@@ -302,7 +282,7 @@ impl RouteJob {
         let roads = self.data.roads(s, &whole);
         let (fast, roads) = (fast?, roads?);
         let news = fast.iter().map(|&(key, _)| match self.frame() {
-            Some(frame) => frame.fast(s, &self.data.graph, key),
+            Some(frame) => frame.roads(key),
             None => Ok(HashMap::new()),
         });
         let news = gather(news)?;
@@ -440,7 +420,9 @@ impl RouteJob {
         let mut keys = snap.near.blocks.clone();
         keys.insert(snap.block);
         let links: BTreeMap<_, _> =
-            gather(keys.iter().map(|&k| Ok((k, self.data.links(s, k)?))))?.into_iter().collect();
+            gather(keys.iter().map(|&k| Ok((k, links(&self.data, s, k, self.frame())?))))?
+                .into_iter()
+                .collect();
         let roads = self.data.roads(s, &keys)?;
         let mut g = Graph::new(&roads);
         let mut above: HashMap<u32, (u32, u32)> = HashMap::new();
@@ -457,11 +439,8 @@ impl RouteJob {
         }
         let sides = snap.sides(&roads, &links, leaving)?;
         let starts = sides.clone();
-        let place_of = |(b, k): (BlockKey, u32)| Some((roads.edges[roads.find(b)? as usize] + k, 0));
-        let mut open = sides.clone();
-        open.extend(goal.iter().filter_map(|x| place_of(x.0)));
         // how it is when one gets to the destination isn't known: here it only says where to look
-        let news = self.news(s, &roads, &open)?;
+        let news = self.news(&roads)?;
         let now = |road: u32| news.at(road, 0);
         let place = |road: u32| {
             let (b, k) = roads.place(road);
@@ -721,7 +700,7 @@ impl RouteJob {
         // the states of the whole blocks have the numbers after those of the fast roads
         let whole = middle.count();
         let (first, last) = (from.on(roads, true)?, to.on(roads, false)?);
-        let news = self.news(s, roads, &[&first[..], &last].concat())?;
+        let news = self.news(roads)?;
         // where it ends, and how much of these roads is driven
         let goal: HashMap<u32, u32> = last.iter().copied().collect();
         // the most that the end of the last road can take off, however fast it is by then
@@ -832,7 +811,7 @@ impl RouteJob {
             go(&mut g, &mut reached, v, d, v, ms[1]);
         }
         if best.1 == NONE {
-            return Ok(Err(Nothing::NoWay));
+            return Ok(None);
         }
         let mut way = vec![best.1];
         loop {
@@ -901,7 +880,7 @@ impl RouteJob {
             }
             None => (middle.keys[middle.place(v).0], middle.state(v).edge),
         };
-        Ok(Ok(Route {
+        Ok(Some(Route {
             cost: best.0 - ZERO,
             time: sum(&times),
             length: sum(&lengths),

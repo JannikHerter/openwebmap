@@ -128,6 +128,11 @@ impl Data {
             .collect())
     }
 
+    /// Which hierarchy this is, for a file that belongs to it ([`crate::live`]).
+    pub fn tree_crc(&self, s: &Store) -> Result<u32, Stop> {
+        Ok(s.root(*self.tree.0.last().ok_or(Stop::Damaged)?)?.crc)
+    }
+
     fn shape_tables(&self, s: &Store) -> Result<Rc<Tables>, Stop> {
         if let Some(t) = &*self.shape_tables.borrow() {
             return Ok(t.clone());

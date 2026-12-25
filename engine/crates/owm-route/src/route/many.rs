@@ -87,7 +87,7 @@ impl ManyJob {
             }
         }
         for (i, r) in close? {
-            self.found[i] = Some(r.ok().map(|r| Trip { cost: r.cost, time: r.time }));
+            self.found[i] = Some(r.map(|r| Trip { cost: r.cost, time: r.time }));
         }
         Ok(self.found.iter().map(|f| f.flatten()).collect())
     }
@@ -157,7 +157,7 @@ impl ManyJob {
         near: &mut Option<Around>,
     ) -> Result<Option<End>, Stop> {
         let known = RefCell::new(None);
-        let snap = snap(&self.one.data, s, at, leaving, &|n| {
+        let snap = snap(&self.one.data, s, at, leaving, None, &|n| {
             *known.borrow_mut() = Some(n.clone());
             self.one.ask_for(s, n)
         });

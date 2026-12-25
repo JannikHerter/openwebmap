@@ -1,9 +1,6 @@
 //! How large does a hierarchy get that knows every turn, live speeds and options, and are its routes right?
-//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar[,later.tar…]] [--routes n]
-//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options,then]
-//!     [--jams share of busy squares]
-
-mod live;
+//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar] [--routes n]
+//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options]
 
 use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
@@ -81,24 +78,7 @@ fn main() {
         turns.head.len(),
         states.banned
     );
-    let mut then: Vec<Vec<Live>> = option("--traffic")
-        .map(|p| p.split(',').map(|p| traffic(p, &g, &ours)).collect())
-        .unwrap_or_default();
-    // more jams than there are: main roads that are slow in some squares of about 3 km
-    let jams = option("--jams").map_or(0.0, |v| v.parse::<f64>().unwrap());
-    for live in &mut then {
-        for r in (0..roads.count() as u32).filter(|&r| roads.lane(r).class <= 3) {
-            let p = place[roads.junction(roads.start(r)) as usize];
-            let square = (p.0 / 300_000) as u64 * 100_003 + (p.1 / 450_000) as u64;
-            // the two directions aren't slow together
-            let mut rng = Rng(square * 2 + u64::from(r < roads.opposite(r)));
-            if rng.f() < jams && live[r as usize] != Live::Closed {
-                live[r as usize] =
-                    Live::Speed((f64::from(roads.lane(r).speed) * (0.2 + 0.6 * rng.f())) as u32);
-            }
-        }
-    }
-    let live = then.first().cloned();
+    let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
     // roads a truck of 4 m and 40 t may not use, by their signs
     let mut narrow = vec![Live::Unknown; roads.count()];
     let by_place: std::collections::HashMap<(u32, u32), u32> =
@@ -386,24 +366,6 @@ fn main() {
         );
     }
 
-    if !then.is_empty() && option("--parts").is_some_and(|p| p.contains("then")) {
-        for t in &then {
-            let known = t.iter().filter(|x| **x != Live::Unknown).count();
-            println!(
-                "live: {known} roads, {} of them closed",
-                t.iter().filter(|x| **x == Live::Closed).count()
-            );
-        }
-        let near = |a: u32, b: u32| dist_m(place[a as usize], place[b as usize]) < 150_000.0;
-        let trips: Vec<_> = asked
-            .iter()
-            .filter(|x| near(x.0, x.1))
-            .map(|&(x, y)| (begin(x, &Car::default(), &none).iter().map(|b| b.0).collect(), finish(y)))
-            .collect();
-        let best = std::cell::RefCell::new((vec![INF; count], Vec::new()));
-        let net = live::Net { roads: &roads, states: &states, turns: &turns, h: &h, l: &l, best };
-        live::measure(&net, &arcs, &then, &trips);
-    }
     if let Some(live) = live.filter(|_| wanted("live")) {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();

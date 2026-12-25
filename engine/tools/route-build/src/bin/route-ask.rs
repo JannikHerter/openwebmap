@@ -12,7 +12,7 @@
 use owm_graph::shapes::Point;
 use owm_route::live::Frame;
 use owm_route::route::many::{Many, ManyJob};
-use owm_route::route::{Nothing, Request, RouteJob};
+use owm_route::route::{Request, RouteJob};
 use owm_route::states::BlockKey;
 use owm_route::vehicle::Vehicle;
 use owm_store::retry;
@@ -109,7 +109,7 @@ fn main() {
         let ask = Request { from: point(&args[2]), to: point(&args[3]), vehicle };
         let from = cpu();
         let got = files.ask(&mut RouteJob::new(files.data.clone(), ask).now(live));
-        let Some((Ok(r), t)) = got else { return println!("{:?}", got.map(|x| (x.0.err(), x.1))) };
+        let Some((Some(r), t)) = got else { return println!("{:?}", got.map(|x| x.1)) };
         println!(
             "{} s, {} m, cost {}, {} roads, {} points; {t:?}, {:.1} ms of CPU, {:?}",
             r.time / 1000,
@@ -210,7 +210,7 @@ fn main() {
             kb.push(t.bytes as f64 / 1024.0);
             for (trip, to) in all.iter().zip(to) {
                 let ask = Request { from, to, vehicle };
-                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0.ok();
+                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0;
                 let (Some(trip), Some(one)) = (trip, &one) else {
                     none += 1;
                     different += usize::from(trip.is_some() != one.is_some());
@@ -250,7 +250,7 @@ fn main() {
     let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
         (vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut again = 0;
-    let (mut closed, mut none, mut wrong, mut lines, mut off) = (0, 0, 0, 0, Vec::new());
+    let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
     let mut sections: BTreeMap<String, [usize; 12]> = BTreeMap::new();
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
     for &(a, b) in &asked {
@@ -278,8 +278,6 @@ fn main() {
         }
         sections.entry("between (joined requests)".into()).or_insert([0; 12])[1] +=
             t.bytes.saturating_sub(sum);
-        closed += usize::from(matches!(route, Err(Nothing::Closed)));
-        let route = route.ok();
         trips.push(t.round_trips as f64);
         requests.push(t.requests as f64);
         kb.push(t.bytes as f64 / 1024.0);
@@ -300,7 +298,7 @@ fn main() {
         }
         if let Some(roads) = &whole {
             let mut job = RouteJob::new(truth.data.clone(), ask).now(live.clone());
-            let best = truth.ask(&mut retry(move |s| job.truth(s, roads))).unwrap().0.ok();
+            let best = truth.ask(&mut retry(move |s| job.truth(s, roads))).unwrap().0;
             let costs = [&route, &best].map(|r| r.as_ref().map(|r| r.cost));
             if costs[0] != costs[1] {
                 wrong += 1;
@@ -334,7 +332,7 @@ fn main() {
             }
         }
     }
-    println!("{n} routes, {none} without a way ({closed} because of closed roads), {again} again");
+    println!("{n} routes, {none} without a way, {again} again");
     println!("{:28} {:>7} {:>8}   KB by round trip", "section", "blocks", "KB");
     for (k, v) in &sections {
         let kb = |x: usize| x as f64 / 1024.0 / n as f64;

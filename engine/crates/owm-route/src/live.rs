@@ -2,13 +2,14 @@
 //! for everybody, made anew all the time and loaded whole, so a request for it says nothing about a trip.
 //!
 //! **PROVISIONAL** like the other files (version 0). Pack `live.<vehicle>`, each section with one block:
-//! - `live`: when it was made ([`Frame::at`])
+//! - `live`: when it was made ([`Frame::at`]), and for which hierarchy ([`Data::tree_crc`])
 //! - `roads`: by block of the graph the roads about which something is known
+//! - `cut`: the few open roads that closed ones cut off from all others: 1 = one can't get away, 2 = can't get there, 3 = both
 //! - `up`, `down`: by search block its [`Changes`] by closed roads alone
 //! - `up-now`, `down-now`: and the [`Changes`] from there to closed roads and speeds
 //!
-//! Each entry has a part of the checksum of the block it was made for. Where that isn't the block a device has,
-//! the entry doesn't count: no speed ever lands on another road.
+//! It counts only together with the hierarchy it was made for. With another one a route would lead through closed
+//! roads, or be missing where the last search has no blocks for a way round.
 //!
 //! A measured speed says little about later: it counts less the later one gets there, and nothing after an hour, as
 //! with Valhalla. The hierarchy can't know when one gets where. So a route looks along two ways, the best one if all
@@ -54,7 +55,7 @@ pub fn from_byte(b: u8, free: u32) -> Live {
 const SHARES: u8 = 100;
 
 fn from_share(b: u8, free: u32) -> u32 {
-    (free * u32::from(b) + 25) / 50
+    u32::try_from((u64::from(free) * u64::from(b) + 25) / 50).unwrap_or(u32::MAX)
 }
 
 /// What is known about a road when one gets there after so many milliseconds. `free`: its usual speed.
@@ -231,31 +232,23 @@ impl Changed {
     }
 }
 
-/// So much of a block's checksum is in the file.
-pub fn check(crc: u32) -> u16 {
-    crc as u16
-}
+/// Bytes by the block they are about.
+pub type Entries = BTreeMap<u64, Vec<u8>>;
 
-/// By what it belongs to: the check, and its bytes.
-pub type Entries<K> = BTreeMap<K, (u16, Vec<u8>)>;
-
-/// Some entries in one block: the keys, a check and the bytes of each.
-pub fn put_entries(entries: &Entries<u64>) -> Vec<u8> {
+/// Some entries in one block: the keys, how many bytes each has, and these.
+pub fn put_entries(entries: &Entries) -> Vec<u8> {
     let mut out = Vec::new();
     put_keys(&mut out, &entries.keys().copied().collect::<Vec<_>>());
-    entries.values().for_each(|e| out.extend(e.0.to_le_bytes()));
-    entries.values().for_each(|e| put(&mut out, e.1.len() as u32));
-    entries.values().for_each(|e| out.extend(&e.1));
+    entries.values().for_each(|e| put(&mut out, e.len() as u32));
+    entries.values().for_each(|e| out.extend(e));
     out
 }
 
-fn get_entries(bytes: &[u8]) -> Option<Entries<u64>> {
+fn get_entries(bytes: &[u8]) -> Option<Entries> {
     let mut b = Input(bytes);
     let keys = get_keys(&mut b)?;
-    let checks = b.bytes(keys.len() * 2)?.as_chunks::<2>().0;
     let sizes: Vec<u32> = keys.iter().map(|_| b.get()).collect::<Option<_>>()?;
-    let all = keys.into_iter().zip(checks).zip(sizes);
-    all.map(|((k, c), n)| Some((k, (u16::from_le_bytes(*c), b.bytes(n as usize)?.to_vec())))).collect()
+    keys.into_iter().zip(sizes).map(|(k, n)| Some((k, b.bytes(n as usize)?.to_vec()))).collect()
 }
 
 /// The roads of a block about which something is known, ascending, each with [`to_byte`].
@@ -283,9 +276,9 @@ fn get_roads(bytes: &[u8]) -> Option<Vec<(u32, u8)>> {
     Some(roads.into_iter().zip(b.bytes(n)?.iter().copied()).collect())
 }
 
-/// The sections with an entry for each block, and the ones of the graph and of the hierarchy these blocks are in.
-pub const SECTIONS: [(&str, &str); 5] =
-    [("roads", "roads"), ("up", "up"), ("down", "down"), ("up-now", "up"), ("down-now", "down")];
+/// The sections with an entry for each block of the graph or of the hierarchy.
+pub const SECTIONS: [&str; 6] = ["roads", "up", "down", "up-now", "down-now", "cut"];
+pub const CUT: usize = 5;
 
 /// Which one has a search block's changes: by closed roads, or from there on by speeds too.
 pub fn section(up: bool, speeds: bool) -> usize {
@@ -297,8 +290,10 @@ pub fn section(up: bool, speeds: bool) -> usize {
 pub struct Frame {
     /// When it was made, UTC in milliseconds.
     pub at: u64,
+    /// The hierarchy it was made for.
+    tree: u32,
     /// In the order of [`SECTIONS`].
-    entries: [Entries<u64>; 5],
+    entries: [Entries; 6],
     /// The search blocks that were looked at, by section and number.
     read: RefCell<BTreeMap<(usize, u32), Rc<Changed>>>,
 }
@@ -311,7 +306,7 @@ impl Frame {
         let data = Dataset(vec![pack]);
         let mut all = retry(|s: &Store| {
             let root = s.root(pack)?;
-            gather(["live"].into_iter().chain(SECTIONS.map(|x| x.0)).map(|name| {
+            gather(["live"].into_iter().chain(SECTIONS).map(|name| {
                 root.section(name).filter(|x| x.version == VERSION).ok_or(Stop::Damaged)?;
                 s.block(&data, name, 0)?.ok_or(Stop::Damaged)
             }))
@@ -321,11 +316,12 @@ impl Frame {
             Some(file.get(from..from.checked_add(r.len)?)?.to_vec())
         };
         let (blocks, _) = drive(&store, &mut all, 0, load)?;
-        let at = u64::from_le_bytes(blocks[0].get(..8)?.try_into().ok()?);
+        let (at, tree) = blocks[0].split_first_chunk::<8>()?;
+        let (at, tree) = (u64::from_le_bytes(*at), u32::from_le_bytes(tree.try_into().ok()?));
         let mut entries = blocks[1..].iter().map(|b| get_entries(b));
         let mut next = || entries.next()?;
-        let entries = [next()?, next()?, next()?, next()?, next()?];
-        Some(Frame { at, entries, read: RefCell::default() })
+        let entries = [next()?, next()?, next()?, next()?, next()?, next()?];
+        Some(Frame { at, tree, entries, read: RefCell::default() })
     }
 
     /// Whether it says something about now (UTC in milliseconds).
@@ -334,11 +330,14 @@ impl Frame {
         now.saturating_sub(self.at) <= OLD && self.at.saturating_sub(now) <= 60_000
     }
 
-    /// The bytes about a block, if it is the one they were made for.
-    fn entry(&self, s: &Store, data: &Dataset, which: usize, key: u64) -> Result<Option<&[u8]>, Stop> {
-        let Some((made_for, bytes)) = self.entries[which].get(&key) else { return Ok(None) };
-        let crc = s.block_crc(data, SECTIONS[which].1, key)?;
-        Ok(crc.filter(|&c| check(c) == *made_for).map(|_| &bytes[..]))
+    /// Whether it was made for this hierarchy. Nothing else in it may be asked for if not.
+    pub fn fits(&self, s: &Store, data: &Data) -> Result<bool, Stop> {
+        Ok(data.tree_crc(s)? == self.tree)
+    }
+
+    /// The first block of the file.
+    pub fn head(at: u64, tree: u32) -> Vec<u8> {
+        [&at.to_le_bytes()[..], &tree.to_le_bytes()].concat()
     }
 
     /// Whether speeds change something in a search block.
@@ -347,10 +346,10 @@ impl Frame {
     }
 
     /// What is known about some roads.
-    pub fn news(&self, s: &Store, graph: &Dataset, roads: &Roads) -> Result<News, Stop> {
+    pub fn news(&self, roads: &Roads) -> Result<News, Stop> {
         let mut news = News::default();
         for (i, &key) in roads.keys.iter().enumerate() {
-            let Some(bytes) = self.entry(s, graph, 0, key)? else { continue };
+            let Some(bytes) = self.entries[0].get(&key) else { continue };
             let (first, end) = (roads.edges[i], roads.edges[i + 1]);
             for (r, b) in get_roads(bytes).ok_or(Stop::Damaged)? {
                 if r >= end - first {
@@ -364,9 +363,18 @@ impl Frame {
     }
 
     /// What is known about the roads of one block, as [`from_byte`] reads it.
-    pub fn fast(&self, s: &Store, graph: &Dataset, key: BlockKey) -> Result<HashMap<u32, u8>, Stop> {
-        let Some(bytes) = self.entry(s, graph, 0, key)? else { return Ok(HashMap::new()) };
+    pub fn roads(&self, key: BlockKey) -> Result<HashMap<u32, u8>, Stop> {
+        let Some(bytes) = self.entries[0].get(&key) else { return Ok(HashMap::new()) };
         Ok(get_roads(bytes).ok_or(Stop::Damaged)?.into_iter().collect())
+    }
+
+    /// The roads of one block on which no route begins or ends now: closed, or one of a few that closed ones cut off.
+    pub fn barred(&self, key: BlockKey, leaving: bool) -> Result<Vec<u32>, Stop> {
+        let closed = self.roads(key)?.into_iter().filter(|x| x.1 == 0);
+        let cut = self.entries[CUT].get(&key).map(|b| get_roads(b).ok_or(Stop::Damaged)).transpose()?;
+        let bit = if leaving { 1 } else { 2 };
+        let cut = cut.unwrap_or_default().into_iter().filter(|x| x.1 & bit != 0);
+        Ok(closed.chain(cut).map(|x| x.0).collect())
     }
 
     /// A search block with closed roads, and `speeds`, in it. `None` if it is as every day.
@@ -383,7 +391,7 @@ impl Frame {
             return Ok(Some(p.clone()));
         }
         let before = if speeds { self.part(s, data, up, block, false)? } else { None };
-        let Some(bytes) = self.entry(s, &data.tree, which, block.into())? else { return Ok(before) };
+        let Some(bytes) = self.entries[which].get(&block.into()) else { return Ok(before) };
         let before = match before {
             Some(b) => b,
             None => Rc::new(Changed::usual(&*data.part(s, up, block)?)),
@@ -402,13 +410,6 @@ impl News {
     /// What is known about a road when one gets there after so many milliseconds.
     pub fn at(&self, road: u32, ms: u32) -> Live {
         self.0.get(&road).map_or(Live::Unknown, |&(now, free)| later(now, free, ms))
-    }
-
-    /// Whoever begins or ends on a closed road may drive there.
-    pub fn open(&mut self, road: u32) {
-        if self.0.get(&road).is_some_and(|x| x.0 == Live::Closed) {
-            self.0.remove(&road);
-        }
     }
 
     /// Whether a speed is known: that says less the later one gets there.
@@ -485,8 +486,7 @@ mod tests {
 
     #[test]
     fn entries_and_roads_come_back() {
-        let all: Entries<u64> =
-            [(0, (7, vec![1, 2])), (1 << 40, (9, vec![])), (5 << 40, (0, vec![3]))].into();
+        let all: Entries = [(0, vec![1, 2]), (1 << 40, vec![]), (5 << 40, vec![3])].into();
         let bytes = put_entries(&all);
         assert_eq!(get_entries(&bytes), Some(all));
         (0..bytes.len()).for_each(|n| assert_eq!(get_entries(&bytes[..n]), None));

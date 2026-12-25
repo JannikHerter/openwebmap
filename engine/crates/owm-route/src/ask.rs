@@ -19,13 +19,13 @@
 //! into account if the engine has a [`Frame`] that isn't much older; `live` says when that was made, or null.
 //!
 //! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
-//! `route` is null if there is none, and `why` says `no road` (near an end), `no way` or `closed`. A question with something this engine doesn't know
+//! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
 //! (yet) is refused with `{"error": "…"}` instead of being answered as if it weren't there.
 
 use crate::data::Data;
 use crate::live::Frame;
 use crate::route::many::{Many, ManyJob, Trip};
-use crate::route::{Answer, Nothing, Request, RouteJob};
+use crate::route::{Answer, Request, RouteJob};
 use crate::vehicle::Vehicle;
 use owm_graph::shapes::Point;
 use owm_store::{Job, Step, Store};
@@ -147,17 +147,7 @@ pub fn write_times(release: &str, trips: &[Option<Trip>]) -> String {
 pub fn write(release: &str, live: Option<u64>, a: &Answer) -> String {
     let live = live.map_or("null".into(), |at| at.to_string());
     let mut out = format!("{{\"release\":\"{release}\",\"live\":{live},\"route\":");
-    let r = match a {
-        Ok(r) => r,
-        Err(why) => {
-            let why = match why {
-                Nothing::NoRoad => "no road",
-                Nothing::NoWay => "no way",
-                Nothing::Closed => "closed",
-            };
-            return out + "null,\"why\":\"" + why + "\"}";
-        }
-    };
+    let Some(r) = a else { return out + "null}" };
     let _ = write!(
         out,
         "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"",
@@ -185,7 +175,7 @@ pub fn write(release: &str, live: Option<u64>, a: &Answer) -> String {
 /// A question as the apps ask it.
 pub enum Asked {
     Refused(String),
-    Route(Rc<Data>, Option<u64>, Box<RouteJob>),
+    Route(Rc<Data>, Box<RouteJob>),
     Times(Rc<Data>, Box<ManyJob>),
 }
 
@@ -202,8 +192,7 @@ impl Asked {
                 [to] => {
                     let r = Request { from: m.from, to, vehicle: m.vehicle };
                     let live = live.filter(|f| now.is_some_and(|now| f.fresh(now)));
-                    let job = RouteJob::new(data.clone(), r).now(live);
-                    Asked::Route(data, job.live(), Box::new(job))
+                    Asked::Route(data.clone(), Box::new(RouteJob::new(data, r).now(live)))
                 }
                 _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m))),
             },
@@ -217,8 +206,8 @@ impl Job for Asked {
     fn step(&mut self, s: &Store) -> Step<Vec<u8>> {
         match self {
             Asked::Refused(e) => Step::Done(format!("{{\"error\":\"{e}\"}}").into_bytes()),
-            Asked::Route(data, live, job) => {
-                named(data, s, job.step(s), |release, a| write(release, *live, a))
+            Asked::Route(data, job) => {
+                named(data, s, job.step(s), |release, a| write(release, job.live(), a))
             }
             Asked::Times(data, job) => named(data, s, job.step(s), |release, a| write_times(release, a)),
         }
