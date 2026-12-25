@@ -76,10 +76,10 @@ internal fun readText(text: String, path: String): Contents {
         }
     } catch (_: Exception) {
         // broken JSON, or XML that is none
-        Contents()
+        Contents(damaged = true)
     } catch (_: StackOverflowError) {
         // (Android's regular expressions, for a megabyte of the same character)
-        Contents()
+        Contents(damaged = true)
     }
 }
 
@@ -169,6 +169,7 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
         if (read.items.size > room) tooBig = true
         items += read.items.take(room)
         shapes = shapes || read.shapes
+        damaged = damaged || read.damaged
     }
 
     private fun unzip(input: InputStream, inside: Boolean) {

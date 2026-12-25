@@ -195,6 +195,9 @@ class ImporterTest {
             val result = read("x.zip", whole.copyOf().also { it[second + at] = value.toByte() })
             assertEquals(1 to true, result.items.size to result.damaged)
         }
+        // a file in it that ends in the middle doesn't hide the next one
+        val cut = read("x.zip", zip("cut.json" to """{"type":"FeatureCollection","features":[""".toByteArray(), "Good.csv" to row))
+        assertEquals(listOf("A") to true, names(cut) to cut.damaged)
     }
 
     @Test

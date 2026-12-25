@@ -50,8 +50,8 @@ data class ImportItem(
     val found: Place? = null,
 )
 
-/** A file's places, and whether it has lines or areas too, which can't be saved as places. */
-data class Contents(val items: List<ImportItem> = emptyList(), val shapes: Boolean = false)
+/** A file's places, whether it has lines or areas too, which can't be saved as places, and whether it is broken. */
+data class Contents(val items: List<ImportItem> = emptyList(), val shapes: Boolean = false, val damaged: Boolean = false)
 
 private val OSM_LETTERS = mapOf("node" to "n", "way" to "w", "relation" to "r")
 private val OSM_TYPES = mapOf("n" to "node", "w" to "way", "r" to "relation")
