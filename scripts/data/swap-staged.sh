@@ -3,7 +3,7 @@
 # sends this file along (so the serve host's checkout may be older) and runs it detached;
 # it can also be run by hand:
 #
-#   scripts/data/swap-staged.sh <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]
+#   scripts/data/swap-staged.sh <checkout> [staged-tiles] [tiles] [search] [routing] [check-routing] [transit] [transit-repair]
 #
 #   staged-tiles  the files remote-build.sh's tiles phase downloaded on this host
 #            (data/tiles/.next, listed in its .done once complete) → data/tiles, one
@@ -15,6 +15,7 @@
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
 #   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
 #            valhalla-limits.sh, restarts Valhalla and the traffic container)
+#   check-routing  only the routing graph's health check, changes nothing
 #   transit  data/$TRANSIT_DATA.next → data/$TRANSIT_DATA, restart $TRANSIT_SERVICE (under
 #            data/transit/.lock, like download-transit.sh and import-transit.sh)
 #   transit-repair  only repair an interrupted transit swap (refresh-transit.sh)
@@ -45,11 +46,12 @@
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
 # STAGED (the staged data's suffix: .next; import-transit.sh stages its own as .local,
 # refresh-transit.sh an upload as .upload),
+# KEEP_PREVIOUS_GRAPH=1 (routing: the previous graph stays, as data/valhalla-previous),
 # VALHALLA_CLEAR_RESERVED_MEMORY (passed on to valhalla-limits.sh). For tests: ROUTING_SWAP,
 # ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
 set -euo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [staged-tiles] [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [staged-tiles] [tiles] [search] [routing] [check-routing] [transit] [transit-repair]" >&2; exit 1; }
 cd "$1"
 shift
 DATA="$PWD/data"
@@ -413,6 +415,8 @@ prepare_routing() {
   read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
   read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
   run drop "$DATA/valhalla-old.deleted"
+  # (Docker can make an empty one at a reboot between a swap's renames, for the traffic container)
+  run rmdir "$DATA/valhalla" 2>/dev/null || true
   if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
     log "data/valhalla missing, data/valhalla-old present: rolling back (interrupted swap)"
     run "${routing_rollback[@]}" || return 1
@@ -445,6 +449,11 @@ swap_routing() {
   fi
   log "routing graph: ${routing_swap[*]}"
   if run "${routing_swap[@]}" && healthy valhalla; then
+    if [[ ${KEEP_PREVIOUS_GRAPH:-0} == 1 && -d $DATA/valhalla-old ]]; then
+      # (its new name says that the graph after it passed the check)
+      run mv -T "$DATA/valhalla-old" "$DATA/valhalla-previous"
+      return
+    fi
     # the previous graph (~10 GB) is only needed until the new one has proved itself (renamed
     # first: a cut must not leave half of it under the name a rollback takes)
     [[ ! -d $DATA/valhalla-old ]] || run mv -T "$DATA/valhalla-old" "$DATA/valhalla-old.deleted" || return 1
@@ -577,6 +586,7 @@ for part in "$@"; do
         status=1
       fi ;;
     routing) swap_routing || status=1 ;;
+    check-routing) healthy valhalla || status=1 ;;
     transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     # only the repair (refresh-transit.sh, before it decides whether to import)
     transit-repair)

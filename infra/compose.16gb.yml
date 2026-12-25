@@ -8,7 +8,7 @@
 # pages, not the others'. It reserves nothing: pages another process read first (rsync,
 # the offline build) count against no limit (docs/hosting.md#a-16-gb-box). Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
 # containers live under system.slice, which has no memory.low of its own, and a child's
-# protection can't exceed its parent's. Together 15.45 GB, leaving ~0.55 GB for the OS,
+# protection can't exceed its parent's. Together 15.47 GB, leaving ~0.53 GB for the OS,
 # Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); with
 # TRANSIT_STREET_GRAPH=1 it needs MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g, and stop the
 # transit service (`docker compose stop transit`; MOTIS polls the sharing feeds then).
@@ -49,3 +49,7 @@ services:
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-128m}"
     memswap_limit: "${GATEWAY_MEMORY:-128m}"
+  # what each client may ask of the gateway: 3 MB, 11 MB with 100,000 of them at once
+  limits:
+    mem_limit: "${LIMITS_MEMORY:-32m}"
+    memswap_limit: "${LIMITS_MEMORY:-32m}"

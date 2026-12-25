@@ -101,6 +101,20 @@ for p in / /EMBED /Embed.html /embed/ '/embed%2F'; do
 done
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
+# the page's own scripts draw the start map (apps/web/first-plugin.ts). The browser runs only
+# those whose hash the header names
+policy="$(curl -s -o /dev/null -w '%header{content-security-policy}' "http://$HTTP/")"
+if node -e '
+  const [page, policy] = process.argv.slice(1);
+  const html = require("fs").readFileSync(page, "utf8");
+  const inline = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map((found) => found[1]);
+  const hash = (text) => require("crypto").createHash("sha256").update(text).digest("base64");
+  process.exit(inline.length && inline.every((s) => policy.includes(`sha256-${hash(s)}`)) ? 0 : 1);
+' "$DIST/index.html" "$policy"; then
+  echo "ok   / runs its inline scripts"
+else
+  echo "FAIL / blocks its inline scripts: $policy"; fail=1
+fi
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
@@ -143,6 +157,8 @@ tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 tile_cache /tiles/region.json "204 no-cache"
 echo '{}' >"$EMPTY/tiles/region.json"
 tile_cache /tiles/region.json "200 no-cache"
+# the same for the layer with sun and shade: a server without it doesn't offer it
+tile_cache /tiles/sky.json "204 no-cache"
 # the regions' list is a file; with a region's layouts it comes from the places service (none here)
 check /tiles/offline/regions.json
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/tiles/offline/regions.json?layout=belgie")"
@@ -213,4 +229,6 @@ for s in traffic places transit; do
 done
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
+# and the limits per client
+[[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-limits.ts" "$IMAGE" || fail=1
 exit $fail
