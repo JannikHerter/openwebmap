@@ -6,10 +6,11 @@ import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
+import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { readableNotices } from "./notices.ts";
-import { type PlanDeps, PlanError, plan } from "./plan.ts";
+import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
 import { creditVehicles, forOldApps, namesPublishers } from "./sharing-credits.ts";
@@ -30,9 +31,12 @@ export interface AppDeps extends PlanDeps {
   /** Who publishes each sharing system's data, and all of them for the credits page. */
   sharingCredits?: SharingCredits;
   sharingPublishers?: () => SharingPublisher[];
-  /** Plans computed at once, and waiting beyond that (more: 503). */
+  /** Plans computed at once, and waiting beyond that of the far and the near ones (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
+  /** MOTIS' searches for plans at once, and those for far trips among them (config.ts). */
+  maxSearches?: number;
+  maxFarSearches?: number;
   /** Per client (X-Client-IP from the gateway): all plans, and plans with shared vehicles. */
   limits?: { plans: RateLimiter; sharing: RateLimiter };
   /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
@@ -49,12 +53,12 @@ export const MAX_PLANS = 16;
 /**
  * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
- * plan with shared vehicles costs Valhalla seconds of CPU: 15 at once, then one per 5 s. Not more
- * at once: each holds one of the MAX_PLANS slots while it waits for its turn (RentalPlanner), and
- * one client mustn't hold them all.
+ * plan with shared vehicles costs Valhalla seconds of CPU: 14 at once, then one per 5 s. Not more
+ * at once: each holds one of the MAX_PLANS places while it waits for its turn (RentalPlanner), and
+ * trips in cities get all but one of them (Line): one client's burst has to leave one free.
  */
 export function defaultLimits() {
-  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(15, 0.2) };
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(14, 0.2) };
 }
 
 function remoteOf(c: { env?: unknown }): string | undefined {
@@ -62,31 +66,8 @@ function remoteOf(c: { env?: unknown }): string | undefined {
     ?.socket?.remoteAddress;
 }
 
-/** At most `max` at once, at most `queue` waiting; undefined when even the queue is full. */
-export class Gate {
-  private active = 0;
-  private readonly waiting: Array<() => void> = [];
-  private readonly max: number;
-  private readonly queue: number;
-  constructor(max: number, queue: number) {
-    this.max = max;
-    this.queue = queue;
-  }
-  async enter(): Promise<(() => void) | undefined> {
-    if (this.active >= this.max) {
-      if (this.waiting.length >= this.queue) return undefined;
-      await new Promise<void>((resolve) => this.waiting.push(resolve));
-    }
-    this.active++;
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      this.active--;
-      this.waiting.shift()?.();
-    };
-  }
-}
+/** A plan waits this long at most, then 503: the apps say so, and give up by themselves at 15 s. */
+const MAX_WAIT_MS = 10_000;
 
 /** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
 const MAX_TOUR_HALF_S = 4 * 3600;
@@ -99,7 +80,13 @@ const MAX_HIKE_TRAVEL_S = 3 * 3600;
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
-  const gate = new Gate(deps.maxPlans ?? MAX_PLANS, deps.maxQueued ?? 64);
+  const maxPlans = deps.maxPlans ?? MAX_PLANS;
+  const plans = new Line(maxPlans, Math.ceil(maxPlans / 2), deps.maxQueued ?? 64);
+  // (no limit on those waiting: only the plans above ask)
+  const searches = new Line(
+    deps.maxSearches ?? MAX_SEARCHES,
+    deps.maxFarSearches ?? MAX_FAR_SEARCHES,
+  );
   const limits = deps.limits ?? defaultLimits();
   const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
   const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
@@ -131,10 +118,16 @@ export function createApp(deps: AppDeps): Hono {
     );
     if (!limits.plans.take(client) || (sharing && !limits.sharing.take(client)))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
-    const leave = await gate.enter();
-    if (!leave) return c.json({ error: "busy" }, 503);
+    const from = parsePlace(params.get("fromPlace"));
+    const to = parsePlace(params.get("toPlace"));
+    const reach = from && to ? reachOf(from, to) : "near"; // (without both: a 400 at once)
+    const until = Date.now() + MAX_WAIT_MS;
+    const { signal } = c.req.raw;
+    let leave: (() => void) | undefined;
     try {
-      const res = await plan(planDeps, params, c.req.raw.signal);
+      leave = await plans.enter(reach, until, signal);
+      const turn = turnsIn(searches, reach, until);
+      const res = await plan({ ...planDeps, turn }, params, signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) {
         nameTrains(legs);
@@ -157,7 +150,7 @@ export function createApp(deps: AppDeps): Hono {
       const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
       return c.json({ error: "plan failed" }, status);
     } finally {
-      leave();
+      leave?.();
     }
   });
 
@@ -230,7 +223,7 @@ export function createApp(deps: AppDeps): Hono {
   // shared vehicles.
   // one at a time: a discovery reads MOTIS' answers of ~90,000 stops (~20 MB each) and looks
   // each stop up among the routes; the heap that takes is what the container has to spare
-  const hikesGate = new Gate(1, 8);
+  const hikes = new Line(1, 1, 8);
   const stageLimits = (q: (k: string) => string | undefined) => {
     const min = Number(q("min") ?? "10800");
     const max = Number(q("max") ?? "21600");
@@ -242,11 +235,12 @@ export function createApp(deps: AppDeps): Hono {
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
     if (!limits.plans.take(client) || !limits.sharing.take(client))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
-    const leave = await hikesGate.enter();
-    if (!leave) return c.json({ error: "busy" }, 503);
+    let leave: (() => void) | undefined;
     try {
+      leave = await hikes.enter("near", Number.POSITIVE_INFINITY, c.req.raw.signal);
       return await run(routes);
     } catch (e) {
+      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 503);
       if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
       console.error(
         `${new Date().toISOString()} hikes failed:`,
@@ -254,7 +248,7 @@ export function createApp(deps: AppDeps): Hono {
       );
       return c.json({ error: "hikes failed" }, 502);
     } finally {
-      leave();
+      leave?.();
     }
   };
   app.get("/api/v1/hikes", async (c) => {
@@ -330,6 +324,9 @@ export function createApp(deps: AppDeps): Hono {
         heapTotal: mb(m.heapTotal),
         external: mb(m.external),
       },
+      // plans, and their searches in MOTIS
+      plans: plans.status(),
+      searches: searches.status(),
       sharing: deps.sharingStatus?.(),
       realtime: deps.realtime?.status(),
     });

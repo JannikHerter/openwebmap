@@ -31,15 +31,9 @@ import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
+import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
-import {
-  cuisineLabel,
-  kindLabel,
-  menuUrl,
-  placeAttributes,
-  reservationUrl,
-  servesFood,
-} from "./osmLabels.ts";
+import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";

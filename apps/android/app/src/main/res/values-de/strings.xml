@@ -454,6 +454,7 @@
     <string name="transit">ÖPNV</string>
     <string name="transitEarlier">Früher</string>
     <string name="transitError">Die ÖPNV-Auskunft ist gerade nicht erreichbar.</string>
+    <string name="transitBusy">Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.</string>
     <string name="transitLater">Später</string>
     <string name="transitNone">Keine Verbindung gefunden.</string>
     <string name="transitSearching">Suche Verbindungen…</string>

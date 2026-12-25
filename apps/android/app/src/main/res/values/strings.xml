@@ -468,6 +468,7 @@
     <string name="transit">Public transport</string>
     <string name="transitEarlier">Earlier</string>
     <string name="transitError">Public transport is not available right now.</string>
+    <string name="transitBusy">Many trips are being planned right now. Try again in a moment.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">No connection found.</string>
     <string name="transitSearching">Finding connections…</string>

@@ -344,10 +344,15 @@ services:
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
+      # MOTIS' searches for plans at once, and those for far trips among them; the others wait.
+      # For 8 cores: MOTIS runs one per core, two stay free for boards and live delays, and two
+      # of the 6 for trips in cities (apps/transit/src/line.ts)
+      TRANSIT_MOTIS_SEARCHES: "${TRANSIT_MOTIS_SEARCHES:-6}"
+      TRANSIT_MOTIS_FAR_SEARCHES: "${TRANSIT_MOTIS_FAR_SEARCHES:-4}"
       # per-client limits (apps/transit/src/config.ts)
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
-      TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-15}"
+      TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-14}"
       TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.2}"
       # as for traffic
       RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"

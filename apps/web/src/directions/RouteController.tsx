@@ -114,6 +114,7 @@ export function RouteController() {
         tooFar: err instanceof RoutingError && err.tooFar,
         limitM: err instanceof RoutingError ? err.limitM : undefined,
         tooMany: err instanceof TooManyRequests,
+        busy: err instanceof TransitError && err.busy,
       });
     };
     const [pts, m, opts, when] = JSON.parse(key) as [

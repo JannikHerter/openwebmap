@@ -88,6 +88,7 @@
   "transitNoCities": "{country}: trenlerin çoğu dahil, ancak birçok şehrin otobüs, tramvay ve metroları henüz eksik. Gösterilenlerden daha iyi bir bağlantı olabilir.",
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",
+  "transitBusy": "Şu anda çok sayıda yolculuk planlanıyor. Biraz sonra yeniden deneyin.",
   "fastest": "En hızlı",
   "shortest": "En kısa",
   "viaRoads": "{roads} üzerinden",

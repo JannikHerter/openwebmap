@@ -26,8 +26,7 @@ import {
   planArea,
   renameArea,
 } from "./offline.ts";
-import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
-import { removeLeftovers, updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
+import { supportsUpdates, updateNetwork, updatesKey } from "./updates.ts";
 
 const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
 
@@ -41,15 +40,6 @@ function formatBytes(bytes: number): string {
 function widthOf(bbox: Bbox): number {
   const mid = (bbox[1] + bbox[3]) / 2;
   return (bbox[2] - bbox[0]) * 111_320 * Math.cos((mid * Math.PI) / 180);
-}
-
-function supportsUpdates() {
-  return (
-    "caches" in window &&
-    "serviceWorker" in navigator &&
-    !!navigator.locks &&
-    !!navigator.storage?.estimate
-  );
 }
 
 function MapUpdates() {
@@ -275,35 +265,5 @@ function RenameArea({ area }: { area: OfflineArea }) {
         </form>
       </dialog>
     </>
-  );
-}
-
-/** Says what still works when the connection is gone. */
-export function OfflineNotice() {
-  const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
-  const [areas] = useStored<OfflineArea[]>(areasKey, []);
-  // not which areas: a running update goes on when one is saved or deleted
-  const updating = !!updates && areas.length > 0;
-  useEffect(() => {
-    if (!supportsUpdates()) return;
-    void removeLeftovers();
-    return updating ? watchUpdates() : undefined;
-  }, [updating]);
-  const [online, setOnline] = useState(() => navigator.onLine);
-  const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  if (online && !saved) return null;
-  return (
-    <div className="offline-notice" role="status">
-      {t(online ? "savedMapNotice" : "offlineNotice")}
-    </div>
   );
 }

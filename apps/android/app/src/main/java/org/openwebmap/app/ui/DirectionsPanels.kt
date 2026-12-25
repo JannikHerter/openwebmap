@@ -333,6 +333,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(ui.failed(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+            ui.routeLoad == RouteLoad.BUSY ->
+                StatusRow(stringResource(R.string.transitBusy), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
                 stringResource(R.string.routeNeedsLocation),
                 onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
