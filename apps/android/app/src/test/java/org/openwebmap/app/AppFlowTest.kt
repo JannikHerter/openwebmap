@@ -2525,7 +2525,7 @@ open class AppFlowTest : AppTest() {
         val asked = fakeHttp().routeRequests.size
         tap("evStart")
         tap("evStart-50")
-        waitForText(app.getString(R.string.evArrive, java.text.NumberFormat.getPercentInstance(locale).format(0.3)), substring = true)
+        waitForText(app.getString(R.string.evArrive, java.text.NumberFormat.getPercentInstance(locale).format(0.3)))
         assertEquals(asked, fakeHttp().routeRequests.size)
         val kwh = app.getString(R.string.energyKwh, String.format(locale, "%.1f", 6.2))
         waitForText(kwh)
