@@ -50,33 +50,51 @@ GA=$(graph) IA=$(index) LA=$(layers) TA=$(id data/tiles/basemap.pmtiles) FA=$(st
 say "start is refused"
 ! GENERATION=data-b $U start wait; [[ ! -e data/jobs/region-update/current ]]
 
-way_b() {
-  say "the update to b, as in the runbook ($1)"
-  rm -rf data/keep; mkdir -p data/keep/tiles
-  cp -alx data/valhalla data/keep/
-  cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
-  GENERATION=data-b $U wait; $U disk; $U search layers terrain; $U disk; $U map
+U_B="env GENERATION=data-b $U"
+before_b() { rm -rf data/keep; mkdir -p data/keep/tiles; cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/; }
+ino() { stat -c %i "$1"; }
+# cut <condition> <step>: the step killed the moment the condition holds, everything it started here with it
+cut_step() {
+  local pid
+  echo "-- the step $2, killed when: $1"
+  setsid "$U" "$2" >cut.txt 2>&1 & pid=$!
+  until eval "$1"; do kill -0 "$pid" 2>/dev/null || { cat cut.txt; echo "::error::$2 ended before it was cut"; exit 1; }; sleep 0.01; done
+  kill -9 -- "-$pid"; wait "$pid" 2>/dev/null || true; tail -4 cut.txt; ls -d data/valhalla* data/tiles/.next/* 2>/dev/null | tr '\n' ' '; echo
 }
-way_b first
-GB=$(graph) IB=$(index) LB=$(layers) FB=$(stat -c %i data/tiles/basemap.pmtiles); echo "b: graph $GB index $IB layers $LB"; answers
-[[ $GB != "$GA" ]] || echo "(both builds made the same graph)"; [[ $LB != "$LA" ]] || echo "(layers of the same second)"; [[ $FB != "$FA" ]]
-want "kept graph" "$(graph keep/valhalla)" "$GA"
+R=data/jobs/region-update/data-b
 
-say "back 1: search and layers from the release"
-GENERATION=data-a ALLOW_SHRINK=1 $U wait search layers
+say "the update to b, as in the runbook"
+before_b; $U_B wait; $U disk; $U search layers terrain
+IB=$(index) LB=$(layers); GI=$(ino data/valhalla/valhalla_tiles.tar)
+say "graph: cut during the download, cut during the swap, then through"
+cut_step "[[ -e $R/routing.partial || -e $R/routing.chunks ]]" graph; want "graph stays" "$(ino data/valhalla/valhalla_tiles.tar)" "$GI"; answers
+cut_step "[[ -d data/valhalla-old ]]" graph
+$U graph
+GB=$(graph); want "previous graph" "$(ino data/valhalla-previous/valhalla_tiles.tar)" "$GI"; want "basemap stays" "$(ino data/tiles/basemap.pmtiles)" "$FA"
+echo "b: graph $GB index $IB layers $LB"; [[ $GB != "$GA" ]] || echo "(both builds made the same graph)"; [[ $LB != "$LA" ]]; answers
+
+say "in the pause: back to the previous graph, and forward again"
+time $U graph-back; want "graph file" "$(ino data/valhalla/valhalla_tiles.tar)" "$GI"; answers
+$U graph; want graph "$(graph)" "$GB"; want "previous graph" "$(ino data/valhalla-previous/valhalla_tiles.tar)" "$GI"; answers
+
+say "basemap: doesn't delete the previous graph while the new one gives no answer"
+C2="docker compose -f infra/docker-compose.yml"; $C2 stop valhalla
+! HEALTH_TIMEOUT=5 $U basemap; [[ -d data/valhalla-previous ]]; $C2 start valhalla; scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 200
+say "basemap: cut while the previous graph goes, cut during the download, then through"
+cut_step "[[ ! -d data/valhalla-previous ]]" basemap; want "basemap stays" "$(ino data/tiles/basemap.pmtiles)" "$FA"; answers
+cut_step "[[ -n \$(find data/tiles/.next -name 'basemap.slim.pmtiles*' -size +0 2>/dev/null) || -e data/tiles/.next/shields.pmtiles.tmp ]]" basemap; answers
+$U basemap
+[[ $(ino data/tiles/basemap.pmtiles) != "$FA" ]]; want "graph" "$(graph)" "$GB"; answers; ls -d data/valhalla*; [[ ! -e data/valhalla-previous && ! -e data/valhalla-previous.deleted ]]
+
+say "back: search and layers from the release"
+time GENERATION=data-a ALLOW_SHRINK=1 $U wait search layers
 want index "$(index)" "$IA"; want layers "$(layers)" "$LA"; want "graph stays" "$(graph)" "$GB"; answers
+say "back: the graph from the release"
+time GENERATION=data-a $U wait graph; want graph "$(graph)" "$GA"; answers
+say "back: the map from data/keep"
+cp -alf data/keep/tiles/. data/tiles/; want "basemap file" "$(ino data/tiles/basemap.pmtiles)" "$FA"; answers
 
-say "back 2: map and graph from data/keep"
-gi=$(stat -c %i data/keep/valhalla/valhalla_tiles.tar)
-cp -al data/keep/valhalla data/valhalla-old
-scripts/data/build-routing.sh rollback
-cp -alf data/keep/tiles/. data/tiles/
-want "graph file" "$(stat -c %i data/valhalla/valhalla_tiles.tar)" "$gi"; want "the new one, set aside" "$(graph valhalla-next)" "$GB"; want "basemap file" "$(stat -c %i data/tiles/basemap.pmtiles)" "$FA"; answers
-scripts/data/packed-files.sh drop data/valhalla-next; [[ ! -e data/valhalla-next ]]; ls data data/tiles | head -60
-
-way_b again; want graph "$(graph)" "$GB"; answers; mt=$(stat -c %Y data/valhalla/valhalla_tiles.tar)
-say "back 3: later, without data/keep, all from the release"
-rm -rf data/keep
-GENERATION=data-a ALLOW_SHRINK=1 $U wait layers map
-want graph "$(graph)" "$GA"; want layers "$(layers)" "$LA"; answers; echo "graph's time: $mt -> $(stat -c %Y data/valhalla/valhalla_tiles.tar)"
+say "and the update once more, over all that: the graph of the step back is still there as the previous one"
+scripts/data/packed-files.sh drop data/valhalla-previous; before_b
+$U_B wait search layers terrain graph basemap; want graph "$(graph)" "$GB"; want index "$(index)" "$IB"; want layers "$(layers)" "$LB"; answers
 say "all ways work"; docker ps --format '{{.Names}} {{.Status}}'; ls data
