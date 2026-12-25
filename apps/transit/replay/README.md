@@ -182,11 +182,14 @@ win is the difference between `today` and `strategy`. Judged by the minutes, eac
 | `today` | 10.1 | 67.3 % | | 40.0 | 37.8 % | |
 | `once_guess` | 7.8 | 71.1 % | 40 % | 34.5 | 39.5 % | 45 % |
 | `once` | 7.5 | 75.0 % | 46 % | 33.2 | 40.1 % | 56 % |
-| `paper` | 5.5 | 77.1 % | **81 %** | 31.6 | 43.1 % | **68 %** |
+| `paper` | 5.5 | 77.1 % | **81 %** (71 to 90) | 31.6 | 43.1 % | **68 %** (59 to 76) |
 | `strategy` | 4.4 | 80.5 % | 100 % | 27.7 | 46.2 % | 100 % |
 
-- **Switzerland: the answer at the start is the product**, following the trip an extra. **Germany: both.**
-- What each part wins: the better first plan 2.6 minutes in Switzerland and 6.9 in Germany (`today` to `once`), its backups 2.0 and 1.6 more (`once` to `paper`).
+- By the letter of the rule: the answer at the start is the product in Switzerland, in Germany both. But the limit of 75 % lies within both ranges, and the try-out days say 64 and 89 %
+  for Switzerland, 86 and 76 % for Germany (seeds 7 and 8). All together: 80 % (71 to 88) and 73 % (65 to 80). So **in both countries most of it is a good answer at the start**, and
+  following the trip adds the rest. That the countries differ isn't shown.
+- What each part wins: the better plan (and a better new one when it breaks) 2.6 minutes in Switzerland and 6.9 in Germany (`today` to `once`), its backups 2.0 and 1.6 more (`once` to `paper`).
+- Measured delays instead of the guess, without following (`once_guess` to `once`): 0.4 minutes in Switzerland (-0.5 to 1.0, so not shown) and 1.3 in Germany (0.3 to 2.4).
 - Following the trip adds 1.0 (0.6 to 1.7) and 3.9 minutes (2.8 to 5.0).
 
 ## Can the server find the strategy? (rules of 25 December 2026, 3:35, before the run)
@@ -200,7 +203,7 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 
 `NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules.
 
-**Result (239 Swiss and 498 German trips on the try-out days):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
+**Result (239 Swiss and 498 German trips on the try-out days, program of commit 3e4b00801):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
 **not good enough in Switzerland**. What is missing are trains that have left by the timetable but are late: a change onto them is impossible on paper, and no ordinary search
 names it. Searches in which each change may be a quarter of an hour too short, or has to have five minutes more, found four of the seven worst trips; for the other
 three 300 searches weren't enough. To follow a trip the service needs a search of its own.
@@ -221,10 +224,10 @@ country: the service can build the answer at the start from MOTIS' answers. If n
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
-| | connections between start and end, median / 90 % / most | trips, median | time, median / 90 % |
-|---|---|---|---|
-| Switzerland, everything | 147,000 / 338,000 / 520,000 | 11,600 | 0.28 / 0.52 s |
-| Germany, trains | 10,000 / 35,000 / 76,000 | 1,300 | 0.03 / 0.06 s |
+| | connections one can catch, median | of them those that arrive in time, median / 90 % / most | their trips, median | time to look at all of the first column, median / 90 % |
+|---|---|---|---|---|
+| Switzerland, everything | 310,000 | 147,000 / 338,000 / 520,000 | 11,600 | 0.28 / 0.52 s |
+| Germany, trains only | 63,000 | 10,000 / 35,000 / 76,000 | 1,300 | 0.03 / 0.06 s |
 
 Too much to hand from MOTIS to another service for each question, and little enough to weigh inside MOTIS, which has the timetable in memory.
 

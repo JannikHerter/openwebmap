@@ -23,11 +23,8 @@ once, loses 7.8 and 34.5 minutes.
 - **A cancelled train is news about the next one of its line**, but where a line is closed all day people know it from the notices. An app that
   misses those notices strands its users: in the replay one waited twelve hours in Solothurn.
 - On four of five trips the strategy arrives at the same time as somebody who always takes what arrives first by the usual delays. A backup is worth showing only where it changes something.
-- **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 81 % of what the followed strategy wins against today's way of
-  travelling in Switzerland, 68 % in Germany. A better plan without its backups keeps 46 and 56 %. Following the trip comes second: it adds 1.0 and 3.9 minutes.
-- **It can't be put together from ordinary searches.** Among the trips that 30 of them find, the answer at the start keeps 14 % (Switzerland) and 43 % (Germany) of what it wins with all
-  vehicles, and with 10 of them 32 and 30 %. The best backups are often not the quickest way, or trains that are late and look as if they had left. The service needs a search of its own;
-  what it has to look at (147,000 connections in the middle for a Swiss trip) is little enough to do it inside MOTIS.
+- **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 80 % (71 to 88) of what the followed strategy wins against today's way of travelling in
+  Switzerland and 73 % (65 to 80) in Germany. A better plan without its backups keeps 46 and 56 %. Following the trip comes second.
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
 ## What nearly fooled us
