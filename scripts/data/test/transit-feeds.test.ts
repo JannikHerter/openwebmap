@@ -418,6 +418,18 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     list({ id: "a", ...marked(), rt_trips: undefined });
     expect(await merged()).toBe(false);
     expect((await run(["report", out])).code).toBe(0);
+    // and then the next download forgets it
+    expect((await run(["download"])).code).toBe(0);
+    expect(state().a.rt_names_trips).toBeUndefined();
+  });
+
+  it("writes only plain characters of a message's id into the report", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    const entity = Buffer.concat([field(1, "x\n::error::<b>"), field(3, field(1, TRIP))]);
+    files["/rt"] = { body: Buffer.concat([field(1, field(1, "2.0")), field(2, entity)]) };
+    await run(["download"]);
+    expect(state().a.rt_names_trips).toContain(": x_::error::_b_ in ");
   });
 });
 
