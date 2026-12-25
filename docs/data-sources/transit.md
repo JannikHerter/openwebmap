@@ -1180,14 +1180,17 @@ parameters and answer format, so the app didn't change.
 
 ### How many searches at once
 
-A search takes memory in MOTIS while it runs, and MOTIS runs one per core at once. 15 plans at the same
-moment killed the shared local MOTIS twice at its 2 GB limit (2026-12-25). So the transit
-service asks for at most 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for
-far trips (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`):
+MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+city, departure boards and live delays wait behind them. So the transit service asks for at most
+6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
+(`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
+that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
 
 - **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
   Each has a place of its own and none holds one while waiting for another, so plans can't
-  lock each other out.
+  lock each other out. All departures of a missed-changes request are one search here; MOTIS
+  limits [their extra threads](../../scripts/data/transit-motis/README.md#several-departures-in-one-request) itself.
 - **Far trips** (50 km or more) and near ones can't take each other's last places, neither here nor among
   the 16 plans. A search took MOTIS 13–19 ms of CPU for trips up to 15 km and 220 ms beyond
   300 km (medians).
@@ -1209,8 +1212,10 @@ trips of 60 to 900 km, always so many at once.
 | 15 | 790 MB | 10 s | 3.1 s | 2,701 MB | 25 s |
 
 It starts at 250–390 MB, and most of a peak is given back within seconds. 15 searches in cities at once
-peaked at 716 MB (2,510 MB before the patch). So an image from before
-`nigiri-search.patch` is what makes bursts dangerous: [rebuild it](#memory).
+peaked at 716 MB (2,510 MB before the patch). With an image from before
+`nigiri-search.patch` a burst can therefore reach a 2 GB limit: the shared MOTIS of a PC was killed twice
+that way on 2026-12-25. With a current one memory is no reason for the limit. Both were measured
+before missed changes were one request.
 Not in line, as they need little: 15 departure boards at once took 20 MB, 15 trips'
 details nothing that shows. Hikes ask one at a time anyway.
 

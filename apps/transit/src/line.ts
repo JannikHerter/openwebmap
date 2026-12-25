@@ -1,12 +1,14 @@
 import { distanceM, type LatLon } from "./geo.ts";
-import type { Motis } from "./motis.ts";
+import type { Turn } from "./motis.ts";
 import { PlanError, raceAbort } from "./plan.ts";
 
 /**
- * MOTIS' searches at once, and those for far trips among them. Each takes memory while it runs:
- * with far trips MOTIS' heap peaked at 0.5 GB with 4 at once, 0.7 with 8 and 0.8 with 15; before
- * nigiri-search.patch at 1.2, 2.1 and 2.7 GB. More than 4 hardly got more done (on 12 cores).
- * 4 far ones: as many as one plan asks for at once (changes.ts), and 2 more for trips in cities.
+ * MOTIS' searches at once, and those for far trips among them. MOTIS runs one per core, and the
+ * server has 8: two stay free for departure boards, trip details and live delays, and of the 6 two
+ * for trips in cities while far ones wait. More hardly get more done: 101 far searches took 14 s
+ * with 4 at once, 12 s with 8 and 10 s with 15 (on 12 cores), each of them longer.
+ * It also bounds MOTIS' heap: it peaked at 0.5, 0.7 and 0.8 GB then. All missed changes of a plan
+ * are one search here; MOTIS limits their threads itself.
  * docs/data-sources/transit.md#how-many-searches-at-once
  */
 export const MAX_SEARCHES = 6;
@@ -113,17 +115,16 @@ export class Line {
 }
 
 /**
- * `motis` for one plan: each of its searches, also those the plan starts by itself for better
- * trips, takes a place in the line of its own and gives it back when it is done. None is held
- * while waiting for another, so plans can't lock each other out.
+ * The turns of one plan's searches in MOTIS, also of those it starts by itself for better trips:
+ * each takes a place in the line of its own and gives it back when it is done. None is held while
+ * waiting for another, so plans can't lock each other out.
  */
-export function inLine(motis: Motis, line: Line, reach: Reach, until: number): Motis {
-  const plan: Motis["plan"] = async (query, from, to, signal) => {
+export function turnsIn(line: Line, reach: Reach, until: number): Turn {
+  return async (ask, signal) => {
     const leave = await line.enter(reach, until, signal);
     // MOTIS goes on searching when its client is gone: the place is taken until it answers
-    const found = motis.plan(query, from, to);
+    const found = ask();
     found.then(leave, leave);
     return signal ? raceAbort(found, signal) : found;
   };
-  return Object.assign(Object.create(motis) as Motis, { plan });
 }

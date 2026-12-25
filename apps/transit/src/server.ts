@@ -6,7 +6,7 @@ import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
-import { inLine, Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf } from "./line.ts";
+import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { readableNotices } from "./notices.ts";
@@ -70,7 +70,7 @@ export function createApp(deps: AppDeps): Hono {
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const maxPlans = deps.maxPlans ?? 16;
   const plans = new Line(maxPlans, Math.ceil(maxPlans / 2), deps.maxQueued ?? 64);
-  // MOTIS' memory. (No limit on those waiting: only the plans above ask.)
+  // (no limit on those waiting: only the plans above ask)
   const searches = new Line(
     deps.maxSearches ?? MAX_SEARCHES,
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
@@ -112,8 +112,8 @@ export function createApp(deps: AppDeps): Hono {
     let leave: (() => void) | undefined;
     try {
       leave = await plans.enter(reach, until, signal);
-      const motis = inLine(deps.motis, searches, reach, until);
-      const res = await plan({ ...deps, motis }, params, signal);
+      const turn = turnsIn(searches, reach, until);
+      const res = await plan({ ...deps, turn }, params, signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) {
         nameTrains(legs);

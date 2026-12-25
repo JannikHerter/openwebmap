@@ -1,9 +1,10 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inLine, Line, reachOf } from "../src/line.ts";
-import type { MotisItinerary, MotisLeg, MotisPlan } from "../src/motis.ts";
+import { distanceM, type LatLon } from "../src/geo.ts";
+import { Line, reachOf, turnsIn } from "../src/line.ts";
+import { Motis, type MotisItinerary, type MotisLeg, type MotisStop } from "../src/motis.ts";
 import { createApp } from "../src/server.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import { FakeValhalla, offset } from "./fakes.ts";
 
 const NEVER = Number.POSITIVE_INFINITY;
 /** Lets everything that can go on now do so (no clock: a few turns of the event loop). */
@@ -94,22 +95,34 @@ describe("Line", () => {
   });
 });
 
-/** MOTIS that answers a search when the test says so. */
-class HeldMotis extends FakeMotis {
-  held: Array<{ query: URLSearchParams; answer: () => void }> = [];
+/** The real client, and a MOTIS that answers a search when the test says so. */
+class HeldMotis extends Motis {
+  held: Array<{ body: { departures?: unknown[] }; answer: () => void }> = [];
+  asked = 0;
   most = 0;
-  private now = 0;
-  override plan(query: URLSearchParams): Promise<MotisPlan> {
-    this.most = Math.max(this.most, ++this.now);
-    return new Promise((resolve) =>
-      this.held.push({
-        query,
-        answer: () => {
-          this.now--;
-          resolve(this.answer([], []));
-        },
-      }),
-    );
+  private readonly stops: MotisStop[];
+
+  constructor(stops: MotisStop[] = []) {
+    super("http://motis", ((_: string, init: RequestInit) => {
+      this.asked++;
+      const body = JSON.parse(String(init.body)) as { departures?: unknown[] };
+      return new Promise<Response>((resolve) => {
+        const answer = () =>
+          resolve(
+            Response.json({
+              direct: [],
+              itineraries: body.departures ? [] : [withChange()],
+              debugOutput: { n_departures: body.departures?.length },
+            }),
+          );
+        this.held.push({ body, answer });
+        this.most = Math.max(this.most, this.held.length);
+      });
+    }) as typeof fetch);
+    this.stops = stops;
+  }
+  override async stopsNear(p: LatLon, radiusM: number) {
+    return this.stops.filter((s) => distanceM(p, s) <= radiusM);
   }
   /** Answers all searches, those too that come because of the answers. */
   async answerAll() {
@@ -119,15 +132,11 @@ class HeldMotis extends FakeMotis {
 
 describe("a plan's searches in MOTIS", () => {
   it("keeps the place of a search nobody waits for until MOTIS is done with it", async () => {
-    const motis = new HeldMotis([], () => ({ direct: [], itineraries: [] }));
+    const motis = new HeldMotis();
     const line = new Line(2, 1);
     const gone = new AbortController();
-    const plan = inLine(motis.asMotis(), line, "far", NEVER).plan(
-      new URLSearchParams(),
-      [],
-      [],
-      gone.signal,
-    );
+    const turn = turnsIn(line, "far", NEVER);
+    const plan = motis.plan(new URLSearchParams(), [], [], gone.signal, turn);
     await settled();
     gone.abort();
     await expect(plan).rejects.toBe(gone.signal.reason);
@@ -135,6 +144,24 @@ describe("a plan's searches in MOTIS", () => {
     motis.held[0]?.answer();
     await settled();
     expect(line.status().active).toBe(0);
+  });
+
+  it("takes the wait off the time MOTIS gets for missed changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const motis = new HeldMotis();
+    const line = new Line(1, 1);
+    const leave = await line.enter("near", NEVER);
+    const departure = { time: "2027-01-12T07:00:00Z", fromOffsets: [] };
+    const turn = turnsIn(line, "near", NEVER);
+    const found = motis.departures(new URLSearchParams(), [departure], [], 2500, undefined, turn);
+    await settled();
+    expect(motis.held).toHaveLength(0);
+    vi.setSystemTime(Date.now() + 1000);
+    leave();
+    await settled();
+    expect(motis.held[0]?.body).toMatchObject({ departuresTimeout: 1200 });
+    motis.held[0]?.answer();
+    expect(await found).toEqual([[]]);
   });
 });
 
@@ -177,9 +204,9 @@ describe("plans at once", () => {
       ...offset(p, 100, 0),
     });
     const stops = [stop("a", A), stop("near", NEAR), stop("far", FAR)];
-    const motis = new HeldMotis(stops, () => ({ direct: [], itineraries: [withChange()] }));
+    const motis = new HeldMotis(stops);
     const app = createApp({
-      motis: motis.asMotis(),
+      motis,
       valhalla: new FakeValhalla(stops),
       maxPrePostS: 1800,
       maxDirectS: 7200,
@@ -231,15 +258,9 @@ describe("plans at once", () => {
   it("counts the searches a plan starts by itself, which don't lock each other out", async () => {
     const { motis, ask } = setup({ maxSearches: 1 });
     const plans = Array.from({ length: 5 }, () => ask("near", undefined, "&missedChanges=true"));
-    let searches = 0;
-    const answer = motis.answer;
-    motis.answer = (from, to) => {
-      searches++;
-      return answer(from, to);
-    };
     await motis.answerAll();
     for (const r of await Promise.all(plans)) expect(r.status).toBe(200);
-    expect(searches).toBeGreaterThan(5);
+    expect(motis.asked).toBe(15); // each plan's own, and two for what a missed change costs
     expect(motis.most).toBe(1);
   });
 

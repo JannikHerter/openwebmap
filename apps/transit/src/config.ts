@@ -25,7 +25,7 @@ export const config = {
   hikeTimetable: env("TRANSIT_HIKE_TIMETABLE", ""),
   /**
    * MOTIS' searches for plans at once, and those for far trips among them: more wait in line.
-   * It bounds MOTIS' memory; the numbers behind it are in line.ts.
+   * The reason for the numbers is in line.ts.
    */
   motisSearches: atLeast(Number(env("TRANSIT_MOTIS_SEARCHES", "")) || 0, 1, MAX_SEARCHES),
   motisFarSearches: atLeast(
