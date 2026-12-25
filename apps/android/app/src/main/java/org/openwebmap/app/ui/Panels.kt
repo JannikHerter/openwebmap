@@ -1606,6 +1606,9 @@ private fun sourceName(id: String): String = when (id) {
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
     "sct" -> "Servei Català de Trànsit"
+    "saxony" -> "Baustelleninformationssystem Sachsen"
+    "brandenburg" -> "Landesbetrieb Straßenwesen Brandenburg"
+    "schleswig-holstein" -> "LBV.SH"
     else -> id
 }
 
