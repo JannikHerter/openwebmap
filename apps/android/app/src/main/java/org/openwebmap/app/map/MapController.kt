@@ -1323,18 +1323,23 @@ class MapController(
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
         val drawing = overlay(SRC_SKETCH, sketchFeatures())
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        val isReach = eq(get("kind"), literal("reach"))
         drawing.below(
             FillLayer("owm-sketch-fill", SRC_SKETCH).withProperties(
                 PropertyFactory.fillColor(get("color")),
-                PropertyFactory.fillOpacity(get("opacity")),
+                PropertyFactory.fillOpacity(if (dark) Expression.switchCase(isReach, Expression.product(get("opacity"), literal(1.4f)), get("opacity")) else get("opacity")),
             ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
         )
         drawing.above(
             LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
-                lineColor(Expression.coalesce(get("outline"), get("color"))),
-                lineWidth(get("width")),
+                lineColor(
+                    Expression.coalesce(get("outline"), get("color")).let { if (dark) Expression.switchCase(isReach, literal("#4ade80"), it) else it },
+                ),
+                // (many small areas far away: their edges would hide them)
+                lineWidth(interpolate(linear(), zoom(), stop(7, Expression.switchCase(isReach, Expression.product(get("width"), literal(0.35f)), get("width"))), stop(11, get("width")))),
             ).withFilter(Expression.neq(get("kind"), literal("measure"))),
         )
         // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
@@ -1362,7 +1367,21 @@ class MapController(
                 circleRadius(6f),
                 circleStrokeColor(get("color")),
                 circleStrokeWidth(3f),
-            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
+            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")), Expression.not(Expression.has("label")))),
+        )
+        drawing.above(
+            SymbolLayer("owm-sketch-labels", SRC_SKETCH).withProperties(
+                PropertyFactory.textField(get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(14f),
+                // (beside its point where another label is above it)
+                PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_RIGHT, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_TOP)),
+                PropertyFactory.textRadialOffset(0.3f),
+                PropertyFactory.textPadding(4f),
+                PropertyFactory.textColor(if (dark) "#bbf7d0" else "#14532d"),
+                PropertyFactory.textHaloColor(if (dark) "#111418" else "#ffffff"),
+                PropertyFactory.textHaloWidth(2f),
+            ).withFilter(Expression.has("label")),
         )
         // traffic lights as the web app's: small traffic-light icons, from zoom 13
         style.addImage(IMG_SIGNAL, signalBitmap())
@@ -1674,12 +1693,13 @@ class MapController(
             }
             when (item) {
                 is Sketch.Dot -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props)
+                is Sketch.Label -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props.apply { addProperty("label", item.text) })
                 is Sketch.Path -> Feature.fromGeometry(line(item.points), props.apply { addProperty("width", item.width) })
                 is Sketch.Area -> Feature.fromGeometry(
                     Polygon.fromLngLats(item.rings.map { ring -> ring.map { Point.fromLngLat(it.lon, it.lat) } }),
                     props.apply {
                         addProperty("opacity", item.opacity)
-                        addProperty("width", 2f)
+                        addProperty("width", item.width)
                         item.outline?.let { addProperty("outline", it) }
                     },
                 )

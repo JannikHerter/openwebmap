@@ -1179,6 +1179,12 @@
     <string name="reachError">La zone n\'a pas pu être calculée.</string>
     <string name="reachHint">La zone colorée montre jusqu\'où vous allez depuis ici.</string>
     <string name="reachHintCar">La zone colorée montre jusqu\'où vous allez depuis ici. Les temps en voiture tiennent compte du trafic en direct.</string>
+    <string name="reachHintTransit">Départ %1$s, selon les horaires : où vous pouvez être, de porte à porte, en partant à la meilleure minute. Une estimation avec jusqu’à 20 min à pied à chaque bout : un fleuve ou une autoroute entre les deux peut rallonger le trajet.</string>
+    <string name="reachNoStops">Aucun arrêt à moins de 20 min à pied dont nous ayons les horaires.</string>
+    <string name="reachNoDepartures">Selon nos horaires, rien ne part d’ici pendant cette heure. Essayez une autre heure.</string>
+    <string name="reachNoTimetable">Nos horaires vont seulement du %1$s au %2$s.</string>
+    <string name="reachNoTransit">Ce serveur ne peut pas encore montrer la zone en transports en commun.</string>
+    <string name="reachSteps">Les escaliers et ascenseurs ne sont pas vérifiés pour cette zone.</string>
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">au niveau de %1$s</string>
     <string name="landmarkSpoken">Près de %1$s.</string>

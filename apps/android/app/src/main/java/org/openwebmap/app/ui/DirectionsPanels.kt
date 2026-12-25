@@ -105,6 +105,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.zoneAt
 import java.time.Instant
 import java.time.ZoneId
@@ -314,7 +315,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    TransitIncomplete(vm, locale)
+                    TransitIncomplete(vm.transitEndpoints(), locale)
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
@@ -338,7 +339,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
-                if (prefs.transit && uncovered == null) TransitIncomplete(vm, locale)
+                if (prefs.transit && uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
@@ -1150,7 +1151,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boole
 }
 
 @Composable
-private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
+internal fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
     // the tab's description already says the name and the time: read once, not twice
     Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1933,8 +1934,8 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
 
 /** Says what is missing where only some timetables are there. */
 @Composable
-private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
-    val (country, gap) = partialTransitCoverage(vm.transitEndpoints()) ?: return
+internal fun TransitIncomplete(points: List<LngLat>, locale: Locale) {
+    val (country, gap) = partialTransitCoverage(points) ?: return
     val text = when (gap) {
         TransitGap.NO_TRAINS -> R.string.transitNoTrains
         TransitGap.NO_CITIES -> R.string.transitNoCities

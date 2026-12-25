@@ -132,6 +132,41 @@ export class JsonArrayItems {
   }
 }
 
+/**
+ * Only where the stops of a one-to-all answer are and the minutes there: an eighth of the time
+ * JsonArrayItems takes, for an answer that needs dozens of them (reach.ts). Inside a name the
+ * quotes are escaped, so these keys are only ever keys.
+ */
+export class ReachedPlaces {
+  private static readonly PART = /"lat":([^,]+),"lon":([^,}]+)[,}]|"duration":(\d+)[,}]/g;
+  private rest = "";
+  private lat = Number.NaN;
+  private lon = Number.NaN;
+  private readonly onPlace: (lat: number, lon: number, minutes: number) => void;
+
+  constructor(onPlace: (lat: number, lon: number, minutes: number) => void) {
+    this.onPlace = onPlace;
+  }
+
+  push(chunk: string): void {
+    const text = this.rest + chunk;
+    let done = 0;
+    for (const m of text.matchAll(ReachedPlaces.PART)) {
+      done = m.index + m[0].length - 1;
+      if (m[3] === undefined) {
+        this.lat = Number(m[1]);
+        this.lon = Number(m[2]);
+      } else this.onPlace(this.lat, this.lon, Number(m[3]));
+    }
+    this.rest = text.slice(done);
+  }
+
+  /** As JsonArrayItems': the end of the list (its last stop, or none), and of the answer. */
+  get complete(): boolean {
+    return /(?:\}|"all":\s*\[)\s*\]\s*\}\s*$/.test(this.rest);
+  }
+}
+
 /** `{stopId, duration (seconds), mode}`: a precomputed way to or from a stop. */
 export interface PlanOffset {
   stopId: string;
@@ -212,12 +247,11 @@ export class Motis {
 
   /**
    * A GET whose answer is tens of megabytes, with node:http (see httpFetch). The elements of the
-   * answer's array are handed to `item` as they arrive (JsonArrayItems): the whole answer is
-   * never held at once.
+   * answer's array go through `items` as they arrive: the whole answer is never held at once.
    */
   private getItems(
     path: string,
-    item: (value: unknown) => void,
+    items: JsonArrayItems | ReachedPlaces,
     signal?: AbortSignal,
   ): Promise<void> {
     const url = `${this.base}${path}`;
@@ -235,7 +269,6 @@ export class Motis {
           res.on("end", () => reject(new MotisError(status, text)));
           return;
         }
-        const items = new JsonArrayItems(item);
         res.on("data", (c: string) => {
           try {
             items.push(c);
@@ -292,15 +325,10 @@ export class Motis {
     maxMinutes: number,
     signal?: AbortSignal,
   ): Promise<ReachedStop[]> {
-    const q = new URLSearchParams({
-      one: stopId,
-      time: time.toISOString(),
-      maxTravelTime: String(Math.floor(maxMinutes)),
-    });
     const out: ReachedStop[] = [];
     await this.getItems(
-      `/api/v1/one-to-all?${q}`,
-      (v) => {
+      oneToAllPath(stopId, time, maxMinutes),
+      new JsonArrayItems((v) => {
         const r = v as { place?: Partial<MotisStop>; duration?: unknown };
         const p = r.place;
         if (!p?.stopId || typeof r.duration !== "number") return;
@@ -309,8 +337,23 @@ export class Motis {
           stop: { stopId: p.stopId, name: p.name ?? "", lat: p.lat, lon: p.lon },
           minutes: r.duration,
         });
-      },
+      }),
       signal,
+    );
+    return out;
+  }
+
+  /** Where those stops are, and the minutes to each; `modes`: only with these (`transitModes`). */
+  async reachedPlaces(
+    stopId: string,
+    time: Date,
+    maxMinutes: number,
+    modes?: string,
+  ): Promise<Array<{ lat: number; lon: number; minutes: number }>> {
+    const out: Array<{ lat: number; lon: number; minutes: number }> = [];
+    await this.getItems(
+      oneToAllPath(stopId, time, maxMinutes, modes),
+      new ReachedPlaces((lat, lon, minutes) => out.push({ lat, lon, minutes })),
     );
     return out;
   }
@@ -464,6 +507,16 @@ export class Motis {
     if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text) as MotisPlan;
   }
+}
+
+function oneToAllPath(stopId: string, time: Date, maxMinutes: number, modes?: string): string {
+  const q = new URLSearchParams({
+    one: stopId,
+    time: time.toISOString(),
+    maxTravelTime: String(Math.floor(maxMinutes)),
+    ...(modes ? { transitModes: modes } : {}),
+  });
+  return `/api/v1/one-to-all?${q}`;
 }
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {

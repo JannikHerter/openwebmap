@@ -220,6 +220,19 @@ class FakeHttp(private val context: Context) : Http {
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            // where public transport gets one in time: a square per step, its edge in the north; nothing leaves on a Sunday
+            path == "/api/transit/v1/reach" -> {
+                if (noReach) return HttpResponse(404, "")
+                val asked = query.toMap()
+                reachQueries += asked
+                val at = java.time.Instant.ofEpochMilli(asked.getValue("time").toLong()).atZone(java.time.ZoneOffset.UTC)
+                if (at.dayOfWeek == java.time.DayOfWeek.SUNDAY) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
+                val steps = asked.getValue("contours").split(",").map(String::toInt).sortedDescending().joinToString(",") { min ->
+                    val (w, e, s, n) = listOf(6.94 - min * 0.002, 6.94 + min * 0.002, 50.94 - min * 0.001, 50.94 + min * 0.001)
+                    """{"properties":{"contour":$min,"label":[$e,$n]},"geometry":{"coordinates":[[[[$w,$s],[$e,$s],[$e,$n],[$w,$n],[$w,$s]]]]}}"""
+                }
+                """{"features":[$steps]}"""
+            }
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -353,9 +366,14 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+    val isochroneMinutes = java.util.concurrent.CopyOnWriteArrayList<Int>()
+    val reachQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     @Volatile
     var noTransitRoute = false
+
+    /** A server from before the area by public transport. */
+    var noReach = false
 
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -459,7 +477,10 @@ class FakeHttp(private val context: Context) : Http {
                 val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
                 HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
             }
-            "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
+            "/api/route/isochrone" -> {
+                isochroneMinutes += org.json.JSONObject(body).getJSONArray("contours").getJSONObject(0).getInt("time")
+                HttpResponse(200, fixture("isochrone.json"))
+            }
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")

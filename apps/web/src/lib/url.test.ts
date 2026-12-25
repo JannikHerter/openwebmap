@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { overtureParams } from "../place/overture.ts";
-import { shareableUrl, stateFromUrl } from "./url.ts";
+import { queryFromState, shareableUrl, stateFromUrl } from "./url.ts";
 
 describe("stateFromUrl (public transport)", () => {
   it("restores mode=transit with a departure / arrival time", () => {
@@ -58,8 +58,20 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?place=7.05,50.88&name=X&osm=n1&ov=meta").place?.tags).toBeUndefined();
   });
 
-  it("keeps 'reachable within' on street modes", () => {
-    expect(stateFromUrl("?reach=6.95,50.94&name=Köln&mode=transit&min=15").mode).toBe("auto");
+  it("reads 'reachable within' with the times its mode offers, by public transport with a departure", () => {
+    const at = "&at=2027-01-13T08:00:00.000Z";
+    const read = (query: string) => stateFromUrl(`?reach=6.95,50.94&name=Köln&${query}`);
+    const transit = read(`mode=transit&min=90${at}`);
+    expect(transit).toMatchObject({
+      ...{ view: "reach", mode: "transit", reachMinutes: 90 },
+      transitTime: { time: Date.parse("2027-01-13T08:00:00Z"), arriveBy: false },
+    });
+    expect(queryFromState(transit)).toContain("mode=transit&min=90&at=2027-01-13");
+    // chosen for walking: the least one by public transport
+    expect(read("mode=transit&min=10").reachMinutes).toBe(15);
+    expect(queryFromState(read("mode=transit&min=10"))).toContain("mode=transit&min=30");
+    expect(read("mode=bicycle&min=90").reachMinutes).toBe(15);
+    expect(read("mode=boat&min=10").mode).toBe("auto");
   });
 });
 

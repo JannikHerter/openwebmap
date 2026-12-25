@@ -45,7 +45,7 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import {
   outsideTransitCoverage,
   partialTransitCoverage,
-  type TransitGap,
+  TRANSIT_GAP_TEXTS,
 } from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
@@ -719,13 +719,6 @@ const MODES: Array<{
   { mode: "bicycle", icon: "bike", label: "bike" },
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
-
-/** What to say about a country's missing timetables. */
-const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
-  noTrains: "transitNoTrains",
-  noCities: "transitNoCities",
-  some: "transitIncomplete",
-};
 
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 

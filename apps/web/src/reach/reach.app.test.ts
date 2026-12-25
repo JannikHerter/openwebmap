@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
@@ -79,4 +79,136 @@ test("too many requests from here: the panel says so, not that the service is do
     routes: { "/api/route/route": refused },
   });
   expect((await screen.findByRole("alert")).textContent).toMatch(/too many.*Try again/s);
+});
+
+const step = (contour: number, size: number) => ({
+  type: "Feature",
+  properties: { contour, label: [7, 51 + size] },
+  geometry: {
+    type: "MultiPolygon",
+    coordinates: [
+      [
+        [
+          [7 - size, 51 - size],
+          [7 + size, 51 - size],
+          [7, 51 + size],
+          [7 - size, 51 - size],
+        ],
+      ],
+    ],
+  },
+});
+const transitArea = {
+  type: "FeatureCollection",
+  features: [step(60, 0.3), step(40, 0.2), step(20, 0.1)],
+};
+const REACH = "/api/transit/v1/reach";
+const AT = "at=2027-01-13T08:00:00.000Z";
+const asked = (app: Awaited<ReturnType<typeof openApp>>) =>
+  app.requests
+    .map((r) => new URL(r.url))
+    .filter((u) => u.pathname === REACH)
+    .map((u) => Object.fromEntries(u.searchParams));
+
+test("by public transport: an area per time step for the hour chosen, kept in the link and for directions", async () => {
+  const app = await openApp(`/?reach=${DOM}&mode=transit&min=60&${AT}`, {
+    timeZone: "Europe/Berlin",
+    routes: { ...routes, [REACH]: transitArea },
+  });
+  screen.getByRole("heading", { name: "Reachable in 60 min" });
+  await waitFor(() => expect(app.map.data("owm-reach")).toHaveLength(6));
+  expect(asked(app).at(-1)).toEqual({
+    ...{ lat: "50.941300", lon: "6.958300", contours: "20,40,60" },
+    time: String(Date.parse("2027-01-13T08:00:00Z")),
+  });
+  // each named on the map: not by colour alone
+  expect(app.map.data("owm-reach").map((f) => f.properties)).toEqual([
+    ...[{ step: "outer" }, { label: "60 min" }],
+    ...[{ step: "inner" }, { label: "40 min" }],
+    ...[{ step: "inner" }, { label: "20 min" }],
+  ]);
+  const hint = screen.getByText(/Leaving .*by the timetable/).textContent;
+  expect(hint).toMatch(/Jan 13.*9:00.*10:00/);
+  expect(hint).toContain("An estimate");
+  screen.getByText(/Timetables:/);
+
+  // typed: only the time it ends with is asked for
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await fill(screen.getByLabelText("Depart at"), "2027-01-13T02:30");
+  await fill(screen.getByLabelText("Depart at"), "2027-01-13T22:30");
+  vi.advanceTimersByTime(500);
+  vi.useRealTimers();
+  await waitFor(() =>
+    expect(asked(app).at(-1)?.time).toBe(String(Date.parse("2027-01-13T21:30:00Z"))),
+  );
+  expect(new Set(asked(app).map((q) => q.time)).size).toBe(2);
+  await click(button("90 min"));
+  await waitFor(() => expect(asked(app).at(-1)?.contours).toBe("30,60,90"));
+  const link = new URLSearchParams(location.search);
+  expect([link.get("mode"), link.get("min"), link.get("at")]).toEqual([
+    ...["transit", "90", "2027-01-13T21:30:00.000Z"],
+  ]);
+
+  // the other modes' times have no 90
+  await click(screen.getByRole("tab", { name: "Walk" }));
+  screen.getByRole("heading", { name: "Reachable in 60 min" });
+  await waitFor(() => expect(app.map.data("owm-reach")).toEqual(isochrone.features));
+  expect(new URLSearchParams(location.search).get("at")).toBeNull();
+  await click(screen.getByRole("tab", { name: "Transit" }));
+  await click(button("Directions from here"));
+  expect(screen.getByRole("tab", { name: /Transit/ }).getAttribute("aria-selected")).toBe("true");
+});
+
+test("by public transport: only with the modes of the ticket, and what isn't checked is said", async () => {
+  const app = await openApp(`/?reach=${DOM}&mode=transit&min=30`, {
+    stored: { "route-options": { regionalOnly: true, wheelchair: true } },
+    now: "2027-01-13T08:02:00Z",
+    routes: { ...routes, [REACH]: transitArea },
+  });
+  await waitFor(() => expect(asked(app)).not.toHaveLength(0));
+  // now, rounded so that asking again gets the same answer
+  expect(asked(app)[0]?.time).toBe(String(Date.parse("2027-01-13T08:05:00Z")));
+  expect(asked(app)[0]?.transitModes).toMatch(/^TRAM,.*BUS/);
+  expect(asked(app)[0]?.transitModes).not.toContain("HIGHSPEED_RAIL");
+  screen.getByText("Local and regional transport only");
+  screen.getByText(/Steps and lifts aren't checked/);
+});
+
+test("by public transport: no area without saying why", async () => {
+  let answer: () => object = () => ({ type: "FeatureCollection", features: [], none: "no-stops" });
+  const open = (place = DOM) =>
+    openApp(`/?reach=${place}&mode=transit&min=60&${AT}`, {
+      routes: { ...routes, [REACH]: () => answer() },
+    });
+  await open();
+  await screen.findByText(/No stop within 20 min on foot/);
+  // a country we have no timetables of
+  await open("-0.1276,51.5072&name=London");
+  await screen.findByText(/United Kingdom: public transport is not available yet/);
+  answer = () => ({ type: "FeatureCollection", features: [], none: "no-departures" });
+  await open();
+  await screen.findByText(/nothing leaves near here in this hour/);
+  answer = () => ({
+    ...{ type: "FeatureCollection", features: [], none: "outside-timetable" },
+    timetable: { from: Date.parse("2026-10-01"), until: Date.parse("2026-12-01") },
+  });
+  await open();
+  await screen.findByText(/only go from .*October 1 to .*November 30/);
+  // a server from before there was this; one with too much to do
+  answer = () => new Response("Not found", { status: 404 });
+  await open();
+  await screen.findByText(/This server can't show the area for public transport yet/);
+  answer = () => Response.json({ error: "busy" }, { status: 503 });
+  await open();
+  await screen.findByText(/Many trips are being planned right now/);
+  answer = () => Response.json({ error: "too many requests" }, { status: 429 });
+  await open();
+  await screen.findByText(/too many requests from your connection/);
+});
+
+test("by public transport: a country with a part of the timetables says what is missing", async () => {
+  await openApp(`/?reach=9.19,45.4642&name=Milano&mode=transit&min=60&${AT}`, {
+    routes: { ...routes, [REACH]: transitArea },
+  });
+  await screen.findByText(/Italy: most trains are missing here/);
 });

@@ -990,6 +990,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             ),
         )
 
+    /** Where one gets to in time, leaving within an hour from `time` (web: transitArea.ts `fetchTransitArea`). */
+    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean): TransitArea =
+        get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, regionalOnly)).also { keep(it.credits) }.area()
+
     /**
      * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s
      * request (web: outing/hikes.ts `fetchHikes`).

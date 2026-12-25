@@ -22,7 +22,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.
-- **Reachable within**: the area you can reach from a place in 10–60 min, per mode.
+- **Reachable within**: the area you can reach from a place in 10–60 min by car, bike or on foot,
+  or in 30–90 min by public transport at a time you choose.
 - **Live traffic**: closures, roadworks, jams and measured speeds from road authorities,
   shown on the map *and used by the router*. Every report shows where it came from and how
   old it is.

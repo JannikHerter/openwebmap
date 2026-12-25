@@ -891,7 +891,11 @@ export function planUrl(query: TransitQuery): string {
   return `${BASE}/v6/plan?${params}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+export async function getJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+): Promise<T> {
   const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
   // (the service's "too many plans, try later")
   checkShare(res);
