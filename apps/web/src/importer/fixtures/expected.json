@@ -1,0 +1,134 @@
+{
+  "Lisbon trip.csv": [
+    {
+      "name": "Café Beispiel, West",
+      "at": [-8.484247, 39.011902],
+      "near": true,
+      "more": {
+        "list": "Lisbon trip",
+        "note": "Ask for the\nwindow seat\n\nfood, coffee\n\nTry the cake"
+      }
+    },
+    { "name": "Dropped pin", "at": [-9.1, 38.7], "more": { "list": "Lisbon trip" } },
+    { "name": "Miradouro Inventado", "more": { "list": "Lisbon trip" } },
+    { "name": "Short link", "more": { "list": "Lisbon trip" } }
+  ],
+  "Wanderungen.csv": [
+    {
+      "name": "Musterfels",
+      "at": [7.75, 50.25],
+      "more": { "list": "Wanderungen", "note": "Früh da sein" }
+    }
+  ],
+  "Saved Places.json": [
+    {
+      "name": "Café Beispiel",
+      "at": [6.5, 50.5],
+      "more": { "address": "Musterstr. 1, 50001 Beispielstadt, Germany" }
+    },
+    {
+      "name": "Musterweg 2, 50001 Beispielstadt",
+      "more": { "address": "Musterweg 2, 50001 Beispielstadt" }
+    }
+  ],
+  "Saved Places (old).json": [
+    {
+      "name": "Café Beispiel",
+      "at": [6.5, 50.5],
+      "more": { "address": "Musterstr. 1, 50001 Beispielstadt, Germany" }
+    }
+  ],
+  "Labelled places.json": [
+    {
+      "name": "Musterstr. 7",
+      "at": [6.25, 50.25],
+      "more": { "address": "50001 Beispielstadt, Germany", "label": "home" }
+    },
+    {
+      "name": "Büroallee 8",
+      "at": [6.5, 50.25],
+      "more": { "address": "50001 Beispielstadt, Germany", "label": "work" }
+    },
+    {
+      "name": "Gartenweg 9",
+      "at": [6.75, 50.25],
+      "more": { "address": "50001 Beispielstadt, Germany", "ownLabel": "Granny" }
+    }
+  ],
+  "my-maps.kml": [
+    {
+      "name": "Bistro Muster",
+      "at": [7.25, 50.125],
+      "more": { "list": "Food & drink", "note": "Good soup & bread\nClosed on Mondays" }
+    },
+    {
+      "name": "Weinstube &big; Beispiel",
+      "more": { "list": "Food & drink", "address": "Musterplatz 4, 50001 Beispielstadt" }
+    },
+    { "name": "In a nameless folder", "at": [7.5, 50.125], "more": { "list": "Road trip" } }
+  ],
+  "organic-maps.kml": [
+    {
+      "name": "Mustersee",
+      "at": [8.125, 49.875],
+      "more": { "list": "Swimming", "note": "Bring shoes" }
+    }
+  ],
+  "osmand.gpx": [
+    {
+      "name": "Burg Muster",
+      "at": [8.5, 50.375],
+      "more": {
+        "list": "Castles",
+        "address": "Burgweg 1, Beispielstadt",
+        "note": "Tower is open – see \"site\""
+      }
+    },
+    { "name": "Parked here", "at": [8.75, 50.625], "more": { "list": "favorites" } }
+  ],
+  "organic-maps.gpx": [
+    {
+      "name": "Musterblick",
+      "at": [8.125, 49.875],
+      "more": { "list": "Lookouts", "note": "At sunset" }
+    }
+  ],
+  "openwebmap.gpx": [
+    {
+      "name": "Café \"Beispiel\" & Bar",
+      "at": [6.5, 50.5],
+      "more": {
+        "list": "🏖️ Holiday",
+        "moreLists": ["Food", "Friends"],
+        "label": "home",
+        "address": "Musterstr. 1, 50001 Beispielstadt",
+        "note": "Two lines\nof a note",
+        "osm": "n123",
+        "category": "amenity=cafe"
+      }
+    },
+    { "name": "Gartenweg 9", "at": [6.75, 50.25], "more": { "ownLabel": "👵 Granny" } }
+  ],
+  "table.csv": [
+    {
+      "name": "Badestelle",
+      "at": [6.5, 50.5],
+      "more": { "list": "Summer", "note": "Cold; but nice" }
+    },
+    {
+      "name": "No coordinates",
+      "more": { "list": "table", "address": "Musterstr. 5, 50001 Beispielstadt" }
+    },
+    { "name": "Broken", "more": { "list": "table" } }
+  ],
+  "table-comma.csv": [
+    { "name": "Imbiss Muster", "at": [6.25, 50.5], "more": { "list": "table-comma" } }
+  ],
+  "my-maps.csv": [
+    {
+      "name": "Kiosk Muster",
+      "at": [6.375, 50.5],
+      "more": { "list": "my-maps", "note": "Open late" }
+    }
+  ]
+}

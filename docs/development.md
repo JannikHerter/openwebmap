@@ -58,7 +58,7 @@ for Belgium. With images built here (`--build`, or after a change to a service) 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
-- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 48 countries.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 49 countries.
 - **It is one stack per machine** (compose project `openwebmap`). The script refuses to
   start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
   shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
@@ -79,7 +79,7 @@ For several countries, or to run the steps one by one. For a single country the 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 48 countries, more than 100 GB of
+# 1. Download data for the region in scripts/data/regions.sh: 49 countries, more than 100 GB of
 #    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).
@@ -191,6 +191,13 @@ whole region of `regions.sh`) is printed as `data:` lines after the
 update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
 images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
+
+**The MOTIS image isn't updated by `update-stack.sh`.** It is our own build
+(`scripts/data/build-transit-motis.sh`, about an hour), and no CI job publishes it. `stack-version.sh` says when it is
+older than the newest patch on main: on 2026-12-25 it was a month old, and measurements with it
+showed three times the memory the server needs. To replace it, ask who measures with it, keep the old
+image (`docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-<date>`),
+build or `docker load` the new one, then `docker compose … up -d motis` as below.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
 `apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
@@ -452,14 +459,21 @@ several of them, and main can't go red because two that are fine alone don't fit
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
-   meanwhile, the pull requests are merged one by one instead.
+   meanwhile, GitHub merges the pull requests one by one instead, and what the train tested is tested again on main.
+   Main moves by one push per pull request: for main's rules GitHub
+   [doesn't count checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)
+   of a run that `workflow_dispatch` started, as the train's are, but it accepts a merge of a pull request that has
+   passed its own. One push with several merges was refused: "5 of 5 required status checks are expected".
 4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
    the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
 
 The commit status `merge train` on a pull request says where it is. While main is red no train departs.
 
 - **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
-  the label. Drafts, forks and other bases than main are ignored without a comment.
+  the label. Drafts and forks are ignored without a comment.
+- **Stacks**: a pull request whose base is another one's branch, or that contains the commits of another open one, would
+  merge that along. So it keeps the label and waits, and the status names the other one: set the label there too, or
+  close it if it is superseded. When that has landed and the base is main, it goes.
 - **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
   needs that trial build to pass (`ready-to-merge` starts it).
 - **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
@@ -619,6 +633,7 @@ before this was added. Speed-ups built in:
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
   match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
+  `default_speeds.json` is downloaded for each build (fallback: the copy in `scripts/data/default-speeds`),
 - no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
@@ -696,6 +711,20 @@ node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es
   --out data/geocoder-eval/far.jsonl
 ```
 
+Many districts are called like their biggest town. When the town's street lacks the house number
+typed, a village's house with it mustn't come first ("Gartenstraße 17 Tübingen" is no house in
+Ammerbuch, Landkreis Tübingen; `town.rs`). `gen-other-town.ts` finds such addresses with a running
+geocoder (category `missing_number`), and those where the village's house is meant, by its postcode, the
+district's whole name or because the town has no such street (`district_house`). `--bbox` keeps
+to a region, for comparing the phone's search with the server's (docs/android.md#offline):
+
+```bash
+node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
+  --out data/geocoder-eval/other-town.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/other-town.jsonl \
+  --engine old=http://localhost:2322 --engine new=http://localhost:2325 --by-variant
+```
+
 Before expanding the region, sample the local Photon dumps with `zstd` installed.
 The sampler reads each configured file once and samples Switzerland and
 Liechtenstein separately from their shared dump. Compare both indexes on the
@@ -738,6 +767,26 @@ container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
+
+### The kinds of place the search knows
+
+"Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
+kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`) and to the
+Android app's `KindData.kt`; a test fails when the two differ.
+
+- The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
+  says how to get its package.
+- Which kinds, our own words for them, and words that must not name one are in
+  `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
+  `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
+  `NEVER_KINDS` (never: "Massa").
+- After a change run `intent.test.ts` and Android's `QueryIntentTest`: `intent-cases.json` has the names
+  that must stay names.
+
+A kind only finds places that the index has, and that has only places with a name
+([gaps](research/2026-12-natural-language-search.md#gaps-and-next-steps)).
 
 ### Public transport
 
@@ -825,6 +874,7 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 | How smooth is it, how long does the GPU take, what does a real clock say? | [`bench`](#in-real-time-bench), on a quiet machine |
 | Frame times in a Firefox engine | `perf` |
 | Did a bundle or the map style grow? | [`pnpm budgets`](#performance-budgets) |
+| Do people wait longer for search, routes, trips, weather or tiles than before? | [`waits.ts`](#what-do-users-wait-for) |
 
 ### Is my build slower?
 
@@ -853,6 +903,11 @@ clock of their own, as they run side by side on a real device. A busy machine on
 take longer. The answers of the backend are recorded for a day, as compressed as the gateway
 sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
+
+**When the app is there** (`load`). "search box" is the first one that can be seen. On a phone that may be
+the one the page itself brings along ([ADR 0024](decisions/0024-start-map-in-the-page.md)), which says
+nothing about the app. "app started" is the app's own box. Where the start page isn't shown the two
+are the same moment.
 
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
 Amsterdam and Munich, only with the scenarios that are still open: a metric is slower only when
@@ -888,10 +943,10 @@ that, over several such series):
 
 | metric | phone: A/A, limit | desktop: A/A, limit |
 | --- | ---: | ---: |
-| load: search box | 0.2 %, 1 % | 0.5 %, 1 % |
+| load: search box, app started | 0.3 %, 1 % | 2.8 %, 4.5 % |
 | load: map drawn | 1.1 %, 3.5 % | 6.2 %, 8 % |
 | load: main thread / workers | 2.2 / 1.0 %, 6 / 3 % | 5.1 / 3.6 %, 7 / 5 % |
-| reload: search box | 0.4 %, 7 % | 5.0 %, 6 % |
+| reload: search box, app started | 4.9 %, 8 % | 5.0 %, 8 % |
 | reload: map drawn | 1.9 %, 4 % | 3.9 %, 6 % |
 | jump: map drawn | 2.6 %, 8 % | 8.9 %, 12 % |
 | zoom, pan: map drawn | 10.8, 11.5 %, 16 % | 4.3, 3.2 %, 8, 13 % |
@@ -900,6 +955,12 @@ that, over several such series):
 
 Decided as the tool does, none of 16,000 comparisons drawn from these sessions came out as slower,
 faster or unclear. (They share the 30 sessions, and the limits were set with such series in view.)
+The rows of the search box are from a second series on 2026-12-25, after the start page came. In 8,000
+comparisons drawn from that one nothing came out as slower or faster, and 33 as unclear: the workers'
+work on a phone's first load now differs by up to 3.5 %, more than its limit. Within their limits,
+but closer to them than in the table: that load's map drawn (3.2 %) and main thread (4.4 %), and a
+desktop's map drawn (7.7 %).
+
 Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 (phone, load and reload):
 
@@ -1152,6 +1213,50 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 First results, and why the rates are what they are:
 [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
 
+### What do users wait for
+
+`scripts/bench/waits.ts` asks what the apps ask, one question at a time, and says how long each answer takes:
+letters typed, addresses with and without a mistake, places, categories, routes of all lengths, trips
+and "Later" pages, departure boards, weather, air, charging, fuel, traffic and map tiles. The questions are
+always the same (`waits-questions.ts`: about 700 for all of Europe, 570 for the seven countries of a small
+setup), so two runs can be compared. Run it before and after the region grows, the server moves or a
+service gets new code.
+
+```bash
+# the live site, about 25 min: before and after a change, then side by side
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/before.json
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/after.json
+node scripts/bench/waits.ts --compare data/bench/before.json --compare data/bench/after.json
+
+# old and new code on the same data: containers of your own from CI's images, asked in turns
+node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,route \
+  --to old=search=http://localhost:23601,route=http://localhost:23701 \
+  --to new=search=http://localhost:23604,route=http://localhost:23704
+```
+
+- **The live site has real users.** The script asks one thing at a time with pauses, and doesn't start or
+  go on while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
+  agree on a time first.
+- **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
+  slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
+  `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
+- **Failed answers are only counted, not timed.** With failures, don't trust a faster time: the slowest questions may be missing.
+  "Refused" are 429 answers of the [limits per client](hosting.md#limits-per-client). The whole set with its pauses stays below a
+  tenth of what one address may ask for routes, and far below it for searches and tiles. Two runs from one address share the limits.
+- **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
+  hides what a cache does, so look at the middle too when a service remembers its last answers.
+- **Neither round is surely "from memory" on the server:** the search index and the routing graph are much bigger than its
+  memory, so what was asked in between decides. Look at the first round and the slowest 5 % too, and compare runs that
+  started the same way (not one right after a deploy).
+- **A search row is one request.** For each letter the web app asks up to five at once and waits up to 1.2 s for the
+  others, so people wait at least as long as the row says.
+- `--only` takes services (`search,route,transit,places,traffic,tiles`) or one row's name
+  (`--only "car, over 900 km"`), several times if needed.
+- **Copy the server's settings** to a container you compare: `thor.lower_bounds` in `valhalla.json` makes routes without
+  an alternative 2 to 3 times faster, and without it the files are ignored silently.
+
+Results and what they were compared with: [research/2026-12-europe-speed.md](research/2026-12-europe-speed.md).
+
 ### Performance budgets
 
 CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
@@ -1188,7 +1293,15 @@ pnpm --filter @openwebmap/web build && pnpm budgets
 
 When a metric is over its budget, first look for what grew (`vite build` prints every
 chunk): a library imported eagerly that a view could load on first use, a layer that could
-share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+share another's.
+
+For `web.initial.js`, look for whole files before you make a view lazy. The build moves files
+between chunks, not functions: a file that `App.tsx` reaches through its static imports is in the
+first download completely, also the parts only a lazy view calls. One small helper imported from a
+view's file brings the view along. Give the helper a file of its own (`directions/trace.ts`,
+`charging/sources.ts`): that costs no request, and nothing loads later than before.
+
+If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
 of its own and give the reason in the PR, so the review sees the trade. A budget far above its
 value guards little: the job says when a value is 10 % or more below, lower the budget then.
 A new metric needs a budget too, or the job fails.
@@ -1209,6 +1322,7 @@ Every action in `.github/workflows` is named by commit, with its version behind 
 `uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
 repository could run their code in ours, and some of our workflows may push to main or publish images. For a
 new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+`scripts/ci/pinned-actions.test.ts` fails (CI's `check` job) when one isn't.
 
 ### Dependency updates
 

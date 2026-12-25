@@ -14,6 +14,7 @@ import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
+import { listsOf, splitEmoji } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
@@ -23,18 +24,20 @@ import { Icon } from "../ui/Icon.tsx";
 import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
 import { placeList } from "./floatingList.ts";
-import { parseQuery, type QueryIntent } from "./intent.ts";
+import { normalize, parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
 import {
   type BrandMatch,
   firstSettlement,
   hasCachedSearch,
+  isSettlement,
   type Place,
   search,
   searchPlaces,
 } from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
+import { usePlaceKinds } from "./placeKinds.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 import { withoutNumber } from "./streetNumber.ts";
 
@@ -87,8 +90,14 @@ const MORE_ID = "more";
 /** So many options at first, and more with each "Show more". */
 const PAGE = 100;
 
-/** The user's list a saved place is on (saved places come in as suggestions). */
-const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
+/** What the user calls a saved place: their label for it, and its lists (saved places come in as suggestions). */
+const ownWords = (p: Place): string[] => {
+  const { ownLabel } = p as SavedPlace;
+  return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
+};
+/** A list's name or a label as typed: with or without its emoji. */
+const isNamed = (name: string, query: string) =>
+  [name, splitEmoji(name).text].some((n) => n.toLocaleLowerCase() === query);
 
 /** A nearby search can use an approximate position. A route needs a fresh, usable one. */
 export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
@@ -139,6 +148,28 @@ function startSearch(
       : undefined,
   ]);
   return { controller, answer };
+}
+
+/** Whether the `location` of "Köln Apotheke" is a town, and the whole no place's name. */
+function isTownOf(
+  place: Place | undefined,
+  { location }: { location: string },
+  query: string,
+  found: Place[],
+): boolean {
+  const key = (name = "") =>
+    normalize(name)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const same = (a: string[], b: string[]) => a.toSorted().join(" ") === b.toSorted().join(" ");
+  const names = (p: Place) => [p.name, p.localName].map((name) => key(name));
+  return (
+    !!place &&
+    isSettlement(place) &&
+    names(place).some((name) => same(name, key(location))) &&
+    // "Zoo Berlin" is the zoo's name, whichever way round
+    !found.some((p) => names(p).some((name) => same(name, key(query))))
+  );
 }
 
 type Searches = Map<string, ReturnType<typeof startSearch>>;
@@ -260,7 +291,12 @@ export function PlaceInput({
   }, [text]);
 
   const wantsIntent = !!onCategory;
-  const parsed = useMemo(() => parseQuery(text), [text]);
+  // "Spielplatz", "apteka": the words of the kinds without a category, while someone searches
+  const kinds = usePlaceKinds(focused && wantsIntent)?.words;
+  const parsed = useMemo(
+    () => parseQuery(text, wantsIntent ? kinds : undefined),
+    [text, kinds, wantsIntent],
+  );
   const matchesValue = text.trim() === value?.name;
   const detail = matchesValue ? description : undefined;
 
@@ -306,7 +342,8 @@ export function PlaceInput({
     }
     // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea. A query naming a
     // place ("Café am Markt", "pizza in Köln") as typed: it may be a name.
-    const where = town ? undefined : parsed.intent?.location;
+    const guess = town ? undefined : parsed.guess;
+    const where = town ? undefined : (parsed.intent?.location ?? guess?.location);
     const words = town ?? (where ? query : parsed.searchText);
     const delay = searchDelay(performance.now(), lastSent.current, batching.current);
     batching.current = delay > 0;
@@ -334,10 +371,13 @@ export function PlaceInput({
         const id = ++sent.current;
         setStatus("loading");
         try {
-          const [{ places: found, brand, stores: chainStores }, place] = await request.answer;
+          const [{ places: found, brand, stores: chainStores }, there] = await request.answer;
           // a later search's results are on screen already
           if (request.controller.signal.aborted || id < shown.current) return;
           shown.current = id;
+          // "Köln Apotheke": Köln is the town and no place has that name
+          const place =
+            guess && (brand || !isTownOf(there, guess, query, found)) ? undefined : there;
           setLocated(place ? { query, place } : undefined);
           const first = town ? firstSettlement(found) : undefined;
           const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
@@ -381,8 +421,10 @@ export function PlaceInput({
   const myLocationOption: Place | undefined = allowMyLocation
     ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
     : undefined;
-  const intent = onCategory && !empty ? parsed.intent : undefined;
-  const intentIcon = CATEGORIES.find((c) => c.id === intent?.categories[0])?.icon ?? "search";
+  const guessed = located?.query === text.trim() ? parsed.guess : undefined;
+  const intent = onCategory && !empty ? (parsed.intent ?? guessed) : undefined;
+  const asks = intent?.categories[0];
+  const intentIcon = CATEGORIES.find((c) => c.id === asks)?.icon ?? categoryIcon(asks, "search");
   // "in Köln": offered once Köln is found
   const anchorPlace =
     intent?.location && located?.query === text.trim() ? located.place : undefined;
@@ -401,6 +443,7 @@ export function PlaceInput({
   /**
    * A chain's "All locations" row: all its stores, nearest first. Only where the list can open
    * (`onBrand`), and not when the query asks for a nearby list ("Apotheke", "pizza near me").
+   * The table's words don't count: "Casino" is a chain too, and both rows are offered.
    */
   function brandRow(b: BrandMatch, typed: string): Place | undefined {
     if (!onBrand || (onCategory && parseQuery(typed).intent)) return undefined;
@@ -439,7 +482,7 @@ export function PlaceInput({
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
-    : suggestions.filter((p) => listOf(p)?.toLocaleLowerCase() === query);
+    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, query)));
   const ownMatches = empty
     ? []
     : listMatches.length
@@ -448,7 +491,7 @@ export function PlaceInput({
           .filter(
             (p) =>
               p.name.toLocaleLowerCase().includes(query) ||
-              listOf(p)?.toLocaleLowerCase().includes(query),
+              ownWords(p).some((w) => w.toLocaleLowerCase().includes(query)),
           )
           .slice(0, 3);
   // An old municipality can still point far outside town. Refresh it in place so
@@ -467,6 +510,8 @@ export function PlaceInput({
       }
     }
   }
+  // the user's own word for a place comes before the kind it may also be ("Dentist"), as on Android
+  const calledThat = ownMatches.filter((p) => ownWords(p).some((w) => isNamed(w, query)));
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
@@ -476,6 +521,7 @@ export function PlaceInput({
       : [
           ...(coordsOption ? [coordsOption] : []),
           ...(plusOption ? [plusOption] : []),
+          ...calledThat,
           ...(intentOption ? [intentOption] : []),
           ...(brandOption ? [brandOption] : []),
           // a chain's nearest stores before a store the user went to elsewhere
@@ -588,7 +634,8 @@ export function PlaceInput({
     setFocused(false);
     setLocation(undefined);
     onFocusChange?.(false);
-    if (place.id === INTENT_ID && onCategory && intent) {
+    const asked = intent ?? (anchor ? parsed.guess : undefined);
+    if (place.id === INTENT_ID && onCategory && asked) {
       setText("");
       // "near me": around the user if they let us know where they are, else as usual; a recent
       // position at once (asking for one can take seconds, with nothing to see meanwhile)
@@ -599,10 +646,10 @@ export function PlaceInput({
           : undefined;
       const around =
         anchor ??
-        (intent.nearMe
+        (asked.nearMe
           ? (recent ?? (await myLocationPlace("nearby").catch(() => undefined)))
           : undefined);
-      if (id === choice.current) onCategory(intent, around);
+      if (id === choice.current) onCategory(asked, around);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {
@@ -811,10 +858,10 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {listOf(place) || place.address || kindLabel(place.category) ? (
+                {ownWords(place).length || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
                     {[
-                      listOf(place),
+                      ...ownWords(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
                       place.address ? (
                         <AddressText key="address" text={place.address} />

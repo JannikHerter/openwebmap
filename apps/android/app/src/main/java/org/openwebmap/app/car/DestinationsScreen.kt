@@ -72,7 +72,10 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
             home?.let { add(placeRow(env, it, R.drawable.ic_home, carContext.getString(R.string.home))) }
             work?.let { add(placeRow(env, it, R.drawable.ic_work, carContext.getString(R.string.work))) }
             val listed = HashSet(listOfNotNull(home?.id, work?.id))
-            for (saved in places.saved.take(limit)) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
+            // (those the user has a word of their own for first)
+            for (saved in places.saved.sortedBy { it.ownLabel == null }.take(limit)) {
+                if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star, saved.ownLabel ?: saved.place.name))
+            }
             for (recent in places.recent) if (listed.add(recent.id)) add(placeRow(env, recent, R.drawable.ic_history))
         }
         val list = ItemList.Builder()

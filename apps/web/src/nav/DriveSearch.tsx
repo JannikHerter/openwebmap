@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { namedStopsAhead } from "../directions/alongRoute.ts";
 import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
+import { staysS } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { distanceM, type LngLat, type Snap } from "../lib/geo.ts";
 import { failureOf } from "../lib/http.ts";
@@ -80,7 +81,9 @@ export function DriveSearch({
       setStatus(plans.length ? undefined : "nothingAlong");
       for (const plan of plans) {
         const points = plan.waypoints.flatMap((w) => (w ? [w.lngLat] : []));
-        void fetchLiveRoute(points, "auto", options, signal)
+        // (with the stays, as the route it is compared with)
+        const waitsS = staysS(plan.waypoints.map((w) => w?.visit));
+        void fetchLiveRoute(points, "auto", options, signal, { arriveBy: false, waitsS })
           .catch(() => null)
           .then((route) => {
             if (!signal.aborted)

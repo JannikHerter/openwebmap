@@ -4,7 +4,6 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
-import type { Notice } from "./notices.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -36,7 +35,7 @@ export interface MotisLeg {
   tripShortName?: string;
   /** What the apps show: the line's name, else the trip's. */
   displayName?: string;
-  alerts?: Notice[];
+  alerts?: unknown[];
   intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry: { points: string; precision: number; length: number };
@@ -185,6 +184,12 @@ export const httpFetch = ((url: string, init: RequestInit = {}) =>
     req.on("error", reject);
     req.end(body);
   })) as typeof fetch;
+
+/**
+ * Waits until MOTIS may be asked, and then asks (line.ts). Fails with the signal's reason as soon
+ * as that ends, also while MOTIS is still at it.
+ */
+export type Turn = <T>(ask: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
 
 export class Motis {
   private readonly base: string;
@@ -368,6 +373,7 @@ export class Motis {
     toOffsets: PlanOffset[],
     limitMs: number,
     signal?: AbortSignal,
+    turn?: Turn,
   ): Promise<Array<MotisItinerary[] | undefined>> {
     const [first, ...others] = departures;
     if (!first) return [];
@@ -384,9 +390,13 @@ export class Motis {
     if (this.takesDepartures) {
       // (the first one also as MOTIS' own parameters, for a build that knows only these)
       const q = one(first);
-      const departuresTimeout = Math.floor(limitMs - ANSWER_MS);
-      const body = { fromOffsets: first.fromOffsets, toOffsets, departures, departuresTimeout };
-      const { itineraries, debugOutput } = await this.postPlan(q, body, signal);
+      const body = () => {
+        // (what waiting for its turn took is gone)
+        const left = Math.floor(began + limitMs - ANSWER_MS - Date.now());
+        const departuresTimeout = Math.max(1, left);
+        return { fromOffsets: first.fromOffsets, toOffsets, departures, departuresTimeout };
+      };
+      const { itineraries, debugOutput } = await this.postPlan(q, body, signal, turn);
       const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
       if (done !== undefined) {
         for (let i = 0; i < done; i++) out[i] = itineraries.filter((it) => it.departure === i);
@@ -400,7 +410,9 @@ export class Motis {
     const skipped = departures.length - others.length;
     const worker = async () => {
       for (const [i, d] of next) {
-        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal).catch(() => null);
+        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal, turn).catch(
+          () => null,
+        );
         if (found) out[i + skipped] = found.itineraries;
       }
     };
@@ -419,11 +431,24 @@ export class Motis {
     fromOffsets: PlanOffset[],
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
+    turn?: Turn,
   ): Promise<MotisPlan> {
-    return this.postPlan(query, { fromOffsets, toOffsets }, signal);
+    return this.postPlan(query, () => ({ fromOffsets, toOffsets }), signal, turn);
   }
 
-  private async postPlan(
+  private postPlan(
+    query: URLSearchParams,
+    body: () => unknown,
+    signal?: AbortSignal,
+    turn?: Turn,
+  ): Promise<MotisPlan> {
+    // without the signal: MOTIS goes on when its client is gone, so its turn isn't over then
+    return turn
+      ? turn(() => this.sendPlan(query, body()), signal)
+      : this.sendPlan(query, body(), signal);
+  }
+
+  private async sendPlan(
     query: URLSearchParams,
     body: unknown,
     signal?: AbortSignal,
