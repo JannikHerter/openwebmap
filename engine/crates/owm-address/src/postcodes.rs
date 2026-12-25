@@ -1,11 +1,11 @@
-//! The list of a country's postcodes: a search for one finds the middle of the houses that have it.
+//! The list of a country's postcodes: a search for one finds the middle of the houses that have it, or of its area.
 
 use std::collections::BTreeMap;
 
 use crate::country;
 use crate::evidence::middle;
 use crate::geo::Spot;
-use crate::thing::{Tags, Thing, uses};
+use crate::thing::{Shape, Tags, Thing, area_postcode, uses};
 
 /// Of one postcode: how many objects state it, and the sum of their places.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -57,12 +57,14 @@ impl Postcodes {
 /// A postcode as an object that can be asked about.
 pub fn place(postcode: &str, at: Spot) -> Thing {
     let tags = Tags::new([("place", "postcode"), ("postal_code", postcode)]);
-    Thing { id: crate::thing::Id::Node(0), tags, shape: crate::thing::Shape::Point(at) }
+    Thing { id: crate::thing::Id::Node(0), tags, shape: Shape::Point(at) }
 }
 
-/// The postcode of an object with an address, and where it stands. (A road's `postal_code` isn't one house's.)
+/// The postcode of an object with an address, or of an area that has its own, and where it is: an area counts as much as one
+/// house. (A road's `postal_code` isn't one house's.)
 fn stated(thing: &Thing, country: &str) -> Option<((String, String), Spot)> {
-    let written = thing.tags.get("addr:postcode").filter(|_| uses(&thing.tags).witness)?;
+    let area = area_postcode(&thing.tags).filter(|_| matches!(thing.shape, Shape::Area(_)));
+    let written = area.or(thing.tags.get("addr:postcode").filter(|_| uses(&thing.tags).witness))?;
     let code = country::postcode(country, written.trim())?;
     Some(((country.to_string(), code), middle(&thing.shape)?))
 }
@@ -70,11 +72,27 @@ fn stated(thing: &Thing, country: &str) -> Option<((String, String), Spot)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::thing::{Id, Shape};
+    use crate::thing::Id;
 
     fn house(x: u32, postcode: &str) -> Thing {
         let tags = Tags::new([("addr:housenumber", "1"), ("addr:postcode", postcode)]);
         Thing { id: Id::Node(x.into()), tags, shape: Shape::Point(Spot { x, y: 10 }) }
+    }
+
+    #[test]
+    fn an_area_of_its_own_is_enough() {
+        let corners = [(0, 0), (40, 0), (40, 20), (0, 20), (0, 0)].map(|(x, y)| Spot { x, y });
+        let area = |tag: (&str, &str), shape| Thing {
+            id: Id::Relation(1),
+            tags: Tags::new([("boundary", "postal_code"), tag]),
+            shape,
+        };
+        let mut all = Postcodes::default();
+        all.add(&area(("postal_code", "6984"), Shape::Area(vec![corners.to_vec()])), "be");
+        all.add(&area(("name", "Hotton"), Shape::Area(vec![corners.to_vec()])), "be");
+        // an outline with a gap is no area
+        all.add(&area(("postal_code", "9932"), Shape::Lines(vec![corners[..3].to_vec()])), "be");
+        assert_eq!(all.iter().collect::<Vec<_>>(), [("be", "6984", Spot { x: 20, y: 10 })]);
     }
 
     #[test]

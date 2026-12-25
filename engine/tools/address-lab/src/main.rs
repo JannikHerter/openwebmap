@@ -264,7 +264,7 @@ fn list_postcodes(store: &str, country: &str) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
     let mut all = Postcodes::default();
-    for t in things.iter().filter(|t| t.tags.get("addr:postcode").is_some()) {
+    for t in things.iter().filter(|t| uses(&t.tags).witness || uses(&t.tags).area) {
         let Some(at) = middle(&t.shape) else { continue };
         all.add(t, evidence.country(&evidence.around(at)).as_deref().unwrap_or(country));
     }
