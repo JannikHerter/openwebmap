@@ -43,6 +43,9 @@ pub struct Engine {
     wants: Vec<u8>,
     #[cfg(feature = "route")]
     route: BTreeMap<&'static str, std::rc::Rc<owm_route::data::Data>>,
+    /// Closed roads and measured speeds, as they came last.
+    #[cfg(feature = "route")]
+    live: Option<std::rc::Rc<owm_route::live::Frame>>,
 }
 
 impl Engine {
@@ -55,6 +58,8 @@ impl Engine {
             wants: Vec::new(),
             #[cfg(feature = "route")]
             route: BTreeMap::new(),
+            #[cfg(feature = "route")]
+            live: None,
         }
     }
 
@@ -87,7 +92,7 @@ impl Engine {
     }
 
     /// What this module can do. Each area adds its kinds behind its feature.
-    fn job(&self, kind: &str, request: &[u8]) -> Option<AnyJob> {
+    fn job(&mut self, kind: &str, request: &[u8]) -> Option<AnyJob> {
         match kind {
             // a block as it is ("search/docs/17"), to try a host and its data
             "block" => {
@@ -102,7 +107,16 @@ impl Engine {
             // owm_route::ask
             #[cfg(feature = "route")]
             "route" if !self.route.is_empty() => {
-                Some(Box::new(owm_route::ask::Asked::new(|name| self.route.get(name).cloned(), request)))
+                let data = |name: &str| self.route.get(name).cloned();
+                Some(Box::new(owm_route::ask::Asked::new(data, self.live.clone(), request)))
+            }
+            // the file `live.car` as a whole, for all routes from now on; an empty one for none. Answers when it
+            // was made, nothing if it can't be read: then there is none either
+            #[cfg(feature = "route")]
+            "route.live" => {
+                self.live = owm_route::live::Frame::new(request).map(std::rc::Rc::new);
+                let at = self.live.as_ref().map(|f| f.at.to_string()).unwrap_or_default();
+                Some(Box::new(retry(move |_: &Store| Ok(at.clone().into_bytes()))))
             }
             _ => None,
         }

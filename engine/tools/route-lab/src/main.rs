@@ -1,6 +1,9 @@
 //! How large does a hierarchy get that knows every turn, live speeds and options, and are its routes right?
-//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar] [--routes n]
-//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options]
+//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar[,later.tar…]] [--routes n]
+//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options,then]
+//!     [--jams share of busy squares]
+
+mod live;
 
 use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
@@ -10,6 +13,7 @@ use owm_route::states::{Graph, INF, NONE, Phase, Roads};
 use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
+use route_build::speeds;
 use route_build::util::*;
 use std::rc::Rc;
 
@@ -23,34 +27,10 @@ impl Blocks for Memory<'_> {
 
 /// The live speeds of a `traffic.tar`, by our road numbers.
 fn traffic(path: &str, g: &valhalla::Graph, number: &[u32]) -> Vec<Live> {
-    let file = std::fs::File::open(path).unwrap();
-    let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
-    let mut tiles = std::collections::HashMap::new();
-    let mut p = 0;
-    while p + 512 <= map.len() && map[p] != 0 {
-        let f = &map[p + 124..p + 136];
-        let size = if f[0] & 0x80 != 0 {
-            f[4..].iter().fold(0usize, |a, &b| a << 8 | b as usize)
-        } else {
-            let digits = f.iter().filter(|c| (b'0'..=b'7').contains(c));
-            digits.fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
-        };
-        if size > 32 {
-            let d = &map[p + 512..p + 512 + size];
-            tiles.insert(valhalla::u64_at(d, 0) as u32 & 0x1ff_ffff, d);
-        }
-        p += 512 + size.div_ceil(512) * 512;
-    }
+    let now = speeds::traffic(path);
     let mut live = vec![Live::Unknown; g.edges.len()];
     for (e, &n) in g.edges.iter().zip(number) {
-        let Some(d) = tiles.get(&e.tile) else { continue };
-        let w = valhalla::u64_at(d, 32 + e.index as usize * 8);
-        if w >> 28 & 0xff != 0 && w & 0x7f != 127 {
-            live[n as usize] = match (w & 0x7f) as u32 * 2 {
-                0 => Live::Closed,
-                s => Live::Speed(s),
-            };
-        }
+        live[n as usize] = now.get(&(e.tile, e.index)).copied().unwrap_or_default();
     }
     live
 }
@@ -101,7 +81,24 @@ fn main() {
         turns.head.len(),
         states.banned
     );
-    let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
+    let mut then: Vec<Vec<Live>> = option("--traffic")
+        .map(|p| p.split(',').map(|p| traffic(p, &g, &ours)).collect())
+        .unwrap_or_default();
+    // more jams than there are: main roads that are slow in some squares of about 3 km
+    let jams = option("--jams").map_or(0.0, |v| v.parse::<f64>().unwrap());
+    for live in &mut then {
+        for r in (0..roads.count() as u32).filter(|&r| roads.lane(r).class <= 3) {
+            let p = place[roads.junction(roads.start(r)) as usize];
+            let square = (p.0 / 300_000) as u64 * 100_003 + (p.1 / 450_000) as u64;
+            // the two directions aren't slow together
+            let mut rng = Rng(square * 2 + u64::from(r < roads.opposite(r)));
+            if rng.f() < jams && live[r as usize] != Live::Closed {
+                live[r as usize] =
+                    Live::Speed((f64::from(roads.lane(r).speed) * (0.2 + 0.6 * rng.f())) as u32);
+            }
+        }
+    }
+    let live = then.first().cloned();
     // roads a truck of 4 m and 40 t may not use, by their signs
     let mut narrow = vec![Live::Unknown; roads.count()];
     let by_place: std::collections::HashMap<(u32, u32), u32> =
@@ -389,6 +386,24 @@ fn main() {
         );
     }
 
+    if !then.is_empty() && option("--parts").is_some_and(|p| p.contains("then")) {
+        for t in &then {
+            let known = t.iter().filter(|x| **x != Live::Unknown).count();
+            println!(
+                "live: {known} roads, {} of them closed",
+                t.iter().filter(|x| **x == Live::Closed).count()
+            );
+        }
+        let near = |a: u32, b: u32| dist_m(place[a as usize], place[b as usize]) < 150_000.0;
+        let trips: Vec<_> = asked
+            .iter()
+            .filter(|x| near(x.0, x.1))
+            .map(|&(x, y)| (begin(x, &Car::default(), &none).iter().map(|b| b.0).collect(), finish(y)))
+            .collect();
+        let best = std::cell::RefCell::new((vec![INF; count], Vec::new()));
+        let net = live::Net { roads: &roads, states: &states, turns: &turns, h: &h, l: &l, best };
+        live::measure(&net, &arcs, &then, &trips);
+    }
     if let Some(live) = live.filter(|_| wanted("live")) {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();

@@ -87,7 +87,7 @@ impl ManyJob {
             }
         }
         for (i, r) in close? {
-            self.found[i] = Some(r.map(|r| Trip { cost: r.cost, time: r.time }));
+            self.found[i] = Some(r.ok().map(|r| Trip { cost: r.cost, time: r.time }));
         }
         Ok(self.found.iter().map(|f| f.flatten()).collect())
     }
@@ -177,7 +177,7 @@ impl ManyJob {
             return Ok(c.clone());
         }
         let labels: Vec<Label> = end.labels.iter().map(|l| l.0).collect();
-        let c = Rc::new(self.one.climb(s, &labels, up, least)?);
+        let c = Rc::new(self.one.climb(s, &labels, up, least, false)?);
         *end.climbed.borrow_mut() = Some((least, c.clone()));
         Ok(c)
     }

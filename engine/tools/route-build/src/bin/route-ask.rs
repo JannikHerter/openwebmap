@@ -5,11 +5,14 @@
 //!   route-ask <folder> --many <n> [--routes <n>] [--around metres [--here]]   times to n places at once, next to single routes
 //! `--near`: the destination is at most so far from the start, so often on the same road.
 //! `--truth`: also searches the whole graph. `--valhalla`: also asks a server for the same routes.
+//! `--live <file>`: with closed roads and measured speeds as `route-live` wrote them, however old. The server then takes
+//! into account those it has.
 //! `--warm`: what one route has loaded is there for the next.
 
 use owm_graph::shapes::Point;
+use owm_route::live::Frame;
 use owm_route::route::many::{Many, ManyJob};
-use owm_route::route::{Request, RouteJob};
+use owm_route::route::{Nothing, Request, RouteJob};
 use owm_route::states::BlockKey;
 use owm_route::vehicle::Vehicle;
 use owm_store::retry;
@@ -17,6 +20,7 @@ use route_build::packs::Files;
 use route_build::util::{Rng, pct};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
+use std::rc::Rc;
 
 /// CPU time of this thread in milliseconds.
 fn cpu() -> f64 {
@@ -24,7 +28,14 @@ fn cpu() -> f64 {
 }
 
 /// Seconds and metres of a server's route. `None` if it leaves the box: its graph is larger than ours.
-fn valhalla(host: &str, vehicle: &Vehicle, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64, f64)> {
+fn valhalla(
+    host: &str,
+    vehicle: &Vehicle,
+    live: bool,
+    a: Point,
+    b: Point,
+    bbox: &[f64],
+) -> Option<(f64, f64, f64)> {
     let place =
         |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
     // as the web app asks (apps/web/src/directions/valhalla.ts)
@@ -40,6 +51,7 @@ fn valhalla(host: &str, vehicle: &Vehicle, a: Point, b: Point, bbox: &[f64]) -> 
         "bike-electric" => bike("\"Hybrid\",\"cycling_speed\":22,\"use_hills\":0.8"),
         "foot" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"walkway_factor\":0.75,\"sidewalk_factor\":0.85,\"use_tracks\":0.8}}".into(),
         "foot-wheelchair" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"type\":\"wheelchair\"}}".into(),
+        _ if live => "\"date_time\":{\"type\":0},\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\",\"predicted\",\"current\"]}}".into(),
         // (with a time it searches by other rules: `Mode::keeps_out`)
         _ => "\"date_time\":{\"type\":0},\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}"
             .into(),
@@ -74,6 +86,8 @@ fn main() {
     let has = |name: &str| args.iter().any(|a| a == name);
     let vehicle = option("--vehicle").map_or(Vehicle::default(), |v| Vehicle::named(&v).expect("a vehicle"));
     let mut files = Files::of(&args[1], &vehicle);
+    let live =
+        option("--live").map(|p| Rc::new(Frame::new(&std::fs::read(p).unwrap()).expect("a live file")));
     let point = |s: &str| -> Point {
         let (a, b) = s.split_once(',').unwrap();
         let f = |v: &str| (v.trim().parse::<f64>().unwrap() * 1e6).round() as i32;
@@ -83,6 +97,7 @@ fn main() {
         for line in std::io::stdin().lines() {
             let mut job = owm_route::ask::Asked::new(
                 |name| (name == vehicle.name()).then(|| files.data.clone()),
+                live.clone(),
                 line.unwrap().as_bytes(),
             );
             let answer = files.ask(&mut job).map_or("{\"error\":\"damaged\"}".into(), |a| a.0);
@@ -93,8 +108,8 @@ fn main() {
     if !args[2].starts_with("--") {
         let ask = Request { from: point(&args[2]), to: point(&args[3]), vehicle };
         let from = cpu();
-        let got = files.ask(&mut RouteJob::new(files.data.clone(), ask));
-        let Some((Some(r), t)) = got else { return println!("{:?}", got.map(|x| x.1)) };
+        let got = files.ask(&mut RouteJob::new(files.data.clone(), ask).now(live));
+        let Some((Ok(r), t)) = got else { return println!("{:?}", got.map(|x| (x.0.err(), x.1))) };
         println!(
             "{} s, {} m, cost {}, {} roads, {} points; {t:?}, {:.1} ms of CPU, {:?}",
             r.time / 1000,
@@ -184,7 +199,7 @@ fn main() {
             kb.push(t.bytes as f64 / 1024.0);
             for (trip, to) in all.iter().zip(to) {
                 let ask = Request { from, to, vehicle };
-                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0;
+                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0.ok();
                 let (Some(trip), Some(one)) = (trip, &one) else {
                     none += 1;
                     different += usize::from(trip.is_some() != one.is_some());
@@ -224,7 +239,7 @@ fn main() {
     let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
         (vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut again = 0;
-    let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
+    let (mut closed, mut none, mut wrong, mut lines, mut off) = (0, 0, 0, 0, Vec::new());
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
     for &(a, b) in &asked {
         if !has("--warm") {
@@ -232,11 +247,14 @@ fn main() {
         }
         let ask = Request { from: a, to: b, vehicle };
         let from = cpu();
-        let Some((route, t)) = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())) else {
+        let mut job = RouteJob::new(files.data.clone(), ask.clone()).now(live.clone());
+        let Some((route, t)) = files.ask(&mut job) else {
             println!("  {a:?} → {b:?}: the files are damaged");
             continue;
         };
         ms.push(cpu() - from);
+        closed += usize::from(matches!(route, Err(Nothing::Closed)));
+        let route = route.ok();
         trips.push(t.round_trips as f64);
         requests.push(t.requests as f64);
         kb.push(t.bytes as f64 / 1024.0);
@@ -256,8 +274,8 @@ fn main() {
             }
         }
         if let Some(roads) = &whole {
-            let mut job = RouteJob::new(truth.data.clone(), ask);
-            let best = truth.ask(&mut retry(move |s| job.truth(s, roads))).unwrap().0;
+            let mut job = RouteJob::new(truth.data.clone(), ask).now(live.clone());
+            let best = truth.ask(&mut retry(move |s| job.truth(s, roads))).unwrap().0.ok();
             let costs = [&route, &best].map(|r| r.as_ref().map(|r| r.cost));
             if costs[0] != costs[1] {
                 wrong += 1;
@@ -275,7 +293,7 @@ fn main() {
             }
         }
         if let (Some(host), Some(r)) = (option("--valhalla"), &route)
-            && let Some((time, length, cost)) = valhalla(&host, &vehicle, a, b, &bbox)
+            && let Some((time, length, cost)) = valhalla(&host, &vehicle, live.is_some(), a, b, &bbox)
         {
             theirs += 1;
             let ratio = f64::from(r.time) / 1000.0 / time.max(1.0);
@@ -291,7 +309,7 @@ fn main() {
             }
         }
     }
-    println!("{n} routes, {none} without a way, {again} again");
+    println!("{n} routes, {none} without a way ({closed} because of closed roads), {again} again");
     show("round trips", &trips);
     show("requests", &requests);
     show("KB", &kb);
