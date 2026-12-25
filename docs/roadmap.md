@@ -8,8 +8,7 @@
 - Navigation: speed limits + speedometer, lane guidance, exit signs (2026-11)
 - Route profiles: motorcycle, moped, truck with dimensions, bike types, wheelchair (2026-11)
 - Optimise stop order, "reachable within" (isochrones), 3D buildings (2026-11)
-- Public transport routing + station departures with realtime (self-hosted MOTIS; DE, NL, LU
-  — Belgium needs feed registrations, see data-sources/transit.md) (2026-11)
+- Public transport routing + station departures with realtime (self-hosted MOTIS; DE, NL, LU) (2026-11)
 - Map layers: aerial photos, terrain and contours, rain radar (2026-11)
 - Trips planned ahead (depart at / arrive by, scheduled roadworks, optionally avoided), round
   trips, meeting point, following GPX tracks (2026-11)
@@ -102,7 +101,8 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
+- **Belgium's trains**: SNCB's word on the licence of its timetable (owner sends the mail in
+  data-sources/licence-requests.md)
 - **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
