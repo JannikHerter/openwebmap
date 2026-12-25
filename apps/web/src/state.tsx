@@ -306,7 +306,12 @@ export type Action =
   | { type: "openRentals" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
-  | { type: "setOptions"; options: Partial<RouteOptions> }
+  | {
+      type: "setOptions";
+      options: Partial<RouteOptions>;
+      /** The own vehicle just changed or deleted: that also counts after a Tour or pinned route. */
+      edited?: string;
+    }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
@@ -924,6 +929,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setOptions": {
       // options that ask nothing new keep the routes: nothing would fetch them again
       const next = { ...state, options: { ...state.options, ...action.options } };
+      const before = state.beforeTour;
+      if (before && action.edited && action.edited === before.options.ownVehicle)
+        next.beforeTour = { ...before, options: { ...before.options, ...action.options } };
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":

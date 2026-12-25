@@ -39,7 +39,8 @@ export function VehicleField({
   const dispatch = useDispatch();
   const [vehicles, setVehicles] = useVehicles();
   const [editing, setEditing] = useState<OwnVehicle>();
-  const choose = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
+  const choose = (o: Partial<RouteOptions>, edited?: string) =>
+    dispatch({ type: "setOptions", options: o, edited });
   /** Starts from what is set now, so that nothing has to be typed twice. */
   const blank = (): OwnVehicle => ({
     id: `v${Date.now().toString(36)}`,
@@ -101,13 +102,13 @@ export function VehicleField({
                 ? all.map((o) => (o.id === v.id ? v : o))
                 : [...all, v],
             );
-            choose(vehicleOptions(v));
+            choose(vehicleOptions(v), v.id);
           }}
           onDelete={
             vehicles.some((v) => v.id === editing.id)
               ? () => {
                   setVehicles((all) => all.filter((v) => v.id !== editing.id));
-                  choose(anyVehicle(editing.kind));
+                  choose(anyVehicle(editing.kind), editing.id);
                 }
               : undefined
           }

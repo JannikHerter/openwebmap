@@ -106,7 +106,7 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
         val range = ev?.takeIf { it in 50..1000 } ?: 0
         // a link with another range is about another car: ours says nothing about its battery
         // (a truck's link has no range to compare)
-        if (vehicle == Vehicle.CAR && range != o.evRangeKm) o = o.anyVehicle(vehicle)
+        if (vehicle != o.vehicle || (vehicle == Vehicle.CAR && range != o.evRangeKm)) o = o.anyVehicle(vehicle)
         o = o.copy(
             vehicle = vehicle,
             avoidTolls = "tolls" in avoid,

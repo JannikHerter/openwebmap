@@ -170,7 +170,10 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       const linked = routeOptionsFrom(params, mode);
       // a link with another range is about another car: ours says nothing about its battery
       // (a truck's link has no range to compare)
-      const other = linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm;
+      const other =
+        linked.vehicle &&
+        (linked.vehicle !== options.vehicle ||
+          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm));
       return {
         ...initialState,
         view: "directions",
