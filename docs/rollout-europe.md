@@ -529,6 +529,7 @@ What there is per country (read on 2026-12-25):
 | Public holidays in opening hours | known | unknown, read as a normal day |
 | Terrain | Copernicus, 30 m: no finer source in Mapterhorn | the same |
 | Weather warnings | none: not in MeteoAlarm, no feed in the WMO's list of sources | the same |
+| Rain radar | not measured: do that before it is served, else [the coverage table](data-sources/coverage.md) says that all of it has radar (`RADAR_GAPS` in `scripts/data/coverage.ts`) | the same |
 | Aerial photos | none: the [national geoportal](https://nsdi.gov.ge) refuses automated reading, so its terms are unread. OSM's community uses the photos on its own reading of the law, not on a licence | none: the [national geoportal](https://geoportal.am) says "all rights reserved" |
 | Live traffic, closures | no feed found, only news | no feed found, only news |
 | Timetables | none with a licence for the data, [below](#timetables-for-georgia-and-armenia) | the same |
