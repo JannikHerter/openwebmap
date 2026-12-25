@@ -218,7 +218,10 @@ fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
             size.iter().for_each(|v| out.u(*v as u64));
         }
     }
-    pack(&out.0)
+    // (`pack` leaves room for as much as it was given, twenty times what it needs, and an update keeps many of these)
+    let mut block = pack(&out.0)?;
+    block.shrink_to_fit();
+    Ok(block)
 }
 
 fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
@@ -949,25 +952,28 @@ pub fn update(
             all.iter().copied().filter(|f| world(*f).meets(around)).collect()
         };
         let again = Again { objects: own, felt: here(&felt), towns: here(&towns) };
-        let new = near.ask(*piece, settings, Some(again))?;
+        let mut new = near.ask(*piece, settings, Some(again))?;
         if new.is_empty() && own.is_empty() {
             return Ok((None, Sums::new()));
         }
-        let old = read_records(near.store, piece.0)?;
-        let mut all = old.clone();
+        let mut all = read_records(near.store, piece.0)?;
         // (one that changed can be gone, and then it isn't asked)
-        own.iter().for_each(|id| drop(all.remove(id)));
-        all.extend(new);
-        all.retain(|_, w| *w != Written::default());
+        let ids: BTreeSet<ObjId> = own.iter().chain(new.keys()).copied().collect();
+        let old: Records = ids.iter().filter_map(|id| all.remove_entry(id)).collect();
+        new.retain(|_, w| *w != Written::default());
+        // most are as they were
+        if old == new {
+            return Ok((None, Sums::new()));
+        }
         let mut counted = Sums::new();
-        differ(&old, &all, |_, side, written| {
+        differ(&old, &new, |_, side, written| {
             if let Some((key, at)) = &written.stated {
                 let sum = counted.entry(key.clone()).or_default();
                 if side == 0 { sum.remove(*at) } else { sum.add(*at) }
             }
         });
-        // most are as they were
-        Ok((if old == all { None } else { Some(encode_records(&all)?) }, counted))
+        all.extend(new);
+        Ok((Some(encode_records(&all)?), counted))
     };
     let (mut blocks, mut counted) = (vec![], Sums::new());
     on_all_cores(store, &pieces, ask, |piece, (block, some)| {
