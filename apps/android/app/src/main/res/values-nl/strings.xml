@@ -412,7 +412,7 @@
     <string name="tripStopSkipped">%1$s stopt niet in %2$s.</string>
     <string name="tripGoOnWith">Neem in plaats daarvan %1$s om %2$s: aankomst %3$s.</string>
     <string name="transitNoStops">De reizen gaan van start naar bestemming, zonder je tussenstops: de server plant die nog niet mee.</string>
-    <string name="transitMaxStops">OV: maximaal %1$d tussenstops.</string>
+    <string name="transitMaxStops">OV: maximaal %1$s tussenstops.</string>
     <string name="transitStopsOnFoot">Met tussenstops worden deelvoertuigen en P+R niet gebruikt.</string>
     <string name="noSection">Geen verbinding van %1$s naar %2$s.</string>
     <string name="riskyAfterStop">Weinig tijd na %1$s: mis je %2$s, dan kom je %3$s later aan.</string>

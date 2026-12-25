@@ -362,7 +362,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
 private fun TransitStopsNote(ui: UiState, prefs: Prefs, skipped: Boolean) {
     val o = prefs.routeOptions
     val text = when {
-        ui.via.size > MAX_TRANSIT_STOPS -> stringResource(R.string.transitMaxStops, MAX_TRANSIT_STOPS)
+        ui.via.size > MAX_TRANSIT_STOPS -> stringResource(R.string.transitMaxStops, "$MAX_TRANSIT_STOPS")
         skipped -> stringResource(R.string.transitNoStops)
         !prefs.wheelchair && (o.parkRide || (o.sharing && !o.bikeOnBoard)) -> stringResource(R.string.transitStopsOnFoot)
         else -> return

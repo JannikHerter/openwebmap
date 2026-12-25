@@ -412,7 +412,7 @@
     <string name="tripStopSkipped">%1$s hält nicht in %2$s.</string>
     <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
     <string name="transitNoStops">Die Verbindungen gehen vom Start zum Ziel, ohne Ihre Zwischenstopps: Der Server plant sie noch nicht mit ein.</string>
-    <string name="transitMaxStops">ÖPNV: höchstens %1$d Zwischenstopps.</string>
+    <string name="transitMaxStops">ÖPNV: höchstens %1$s Zwischenstopps.</string>
     <string name="transitStopsOnFoot">Mit Zwischenstopps werden Leihfahrzeuge und P+R nicht genutzt.</string>
     <string name="noSection">Keine Verbindung von %1$s nach %2$s.</string>
     <string name="riskyAfterStop">Wenig Zeit nach %1$s: Wenn Sie %2$s verpassen, kommen Sie %3$s später an.</string>

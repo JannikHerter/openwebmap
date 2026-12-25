@@ -426,7 +426,7 @@
     <string name="tripStopSkipped">%1$s doesn\'t stop in %2$s.</string>
     <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
     <string name="transitNoStops">The connections shown go from start to destination without your stops: the server doesn\'t plan them yet.</string>
-    <string name="transitMaxStops">Public transport: at most %1$d stops on the way.</string>
+    <string name="transitMaxStops">Public transport: at most %1$s stops on the way.</string>
     <string name="transitStopsOnFoot">With stops on the way, shared vehicles and P+R aren\'t used.</string>
     <string name="noSection">No connection from %1$s to %2$s.</string>
     <string name="riskyAfterStop">Little time after %1$s: miss %2$s and you arrive %3$s later.</string>
