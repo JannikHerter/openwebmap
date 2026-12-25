@@ -12,6 +12,7 @@ import { Readable } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { createInflateRaw } from "node:zlib";
 import type { ChargeLocation } from "@openwebmap/shared";
+import { type Feed, feedOf, type PlacesFeedId } from "../feeds.ts";
 import { firstEntry } from "../weather/mosmix.ts";
 import { IrveStateParser, IrveStationParser } from "./irve.ts";
 import { applyStates, type PointState, timeOf } from "./live-states.ts";
@@ -43,8 +44,13 @@ import { type ChargingStore, readInPieces } from "./store.ts";
 /** Downloads a file into a parser, piece by piece, and returns the answer's headers. */
 export type Load = (url: string, parser: PieceParser) => Promise<Headers>;
 
+/** The sources that have lines of their own for sites and states in `/v1/sources` (../feeds.ts). */
+type LiveSource = {
+  [S in ChargeLocation["source"] & PlacesFeedId]: `${S}-live` extends PlacesFeedId ? S : never;
+}[ChargeLocation["source"] & PlacesFeedId];
+
 export interface LiveFeedSpec {
-  source: ChargeLocation["source"];
+  source: LiveSource;
   /** ISO code, lower case. */
   country: string;
   sitesEveryS: number;
@@ -288,6 +294,7 @@ export class LiveFeed {
   private due = 0;
   private statesAt = 0;
   private busy = false;
+  private readonly status: { sites: Feed; live: Feed };
 
   constructor(
     spec: LiveFeedSpec,
@@ -298,6 +305,7 @@ export class LiveFeed {
     cacheDir?: string,
   ) {
     this.spec = spec;
+    this.status = { sites: feedOf(spec.source), live: feedOf(`${spec.source}-live`) };
     this.store = store;
     this.served = served;
     this.userAgent = userAgent;
@@ -344,6 +352,7 @@ export class LiveFeed {
     this.sites = sites;
     this.sitesAt = Date.now();
     this.statesAt = 0;
+    this.status.sites.ok(sites.added);
     await this.save(sites);
   }
 
@@ -365,8 +374,12 @@ export class LiveFeed {
     );
     if (at - written > this.maxAgeMs)
       throw new Error(`states from ${new Date(written).toISOString()}`);
-    if (!applyStates(sites, states)) throw new Error("no charge point has a state");
+    const known = applyStates(sites, states);
+    if (!known) throw new Error("no charge point has a state");
     this.statesAt = at;
+    let dataAt = 0;
+    for (const s of states) if (s.at <= at && s.at > dataAt) dataAt = s.at;
+    this.status.live.ok(known, { dataAt });
   }
 
   /** What is due now. Errors keep the last sites, and the last states for `maxAgeMs`. */
@@ -381,7 +394,7 @@ export class LiveFeed {
     if (!this.sites) this.loadCached();
     if (Date.now() >= this.due) {
       try {
-        await this.refreshSites();
+        await this.status.sites.watch(() => this.refreshSites());
         this.due = this.sitesAt + this.spec.sitesEveryS * 1000;
         this.log(`${this.sites?.added} sites, ${this.sites?.pointCount} charge points`);
       } catch (err) {
@@ -392,7 +405,7 @@ export class LiveFeed {
     const { sites } = this;
     if (!sites) return;
     try {
-      await this.refreshStates();
+      await this.status.live.watch(() => this.refreshStates());
     } catch (err) {
       this.warn(err);
     }
@@ -444,6 +457,7 @@ export class LiveFeed {
       sites.settle(Uint32Array.from({ length: sites.added }, (_, i) => i));
       this.sites = sites;
       this.sitesAt = at;
+      this.status.sites.ok(sites.added, { at });
       this.due = at + this.spec.sitesEveryS * 1000;
       this.log(`${sites.added} sites from cache`);
     } catch {
@@ -457,6 +471,11 @@ export class LiveFeed {
 
   private warn(err: unknown): void {
     console.warn(`${new Date().toISOString()} charging ${this.spec.source} failed: ${String(err)}`);
+  }
+
+  /** None while the country isn't served: a feed that is listed and never asked looks dead. */
+  feeds(): Feed[] {
+    return this.served().includes(this.spec.country) ? Object.values(this.status) : [];
   }
 
   start(): void {
@@ -479,14 +498,14 @@ export class LiveFeed {
   }
 }
 
-/** Starts the feeds; `PLACES_CHARGING_IRVE=0` (or another source's name) leaves one out. */
-export function startLiveFeeds(
+/** The feeds that are on; `PLACES_CHARGING_IRVE=0` (or another source's name) leaves one out. */
+export function liveFeeds(
   store: ChargingStore,
   served: () => readonly string[],
   userAgent: string,
   cacheDir: string,
-): void {
-  for (const spec of LIVE_FEEDS)
-    if (process.env[`PLACES_CHARGING_${spec.source.toUpperCase()}`] !== "0")
-      new LiveFeed(spec, store, served, userAgent, fetch, cacheDir).start();
+): LiveFeed[] {
+  return LIVE_FEEDS.filter(
+    ({ source }) => process.env[`PLACES_CHARGING_${source.toUpperCase()}`] !== "0",
+  ).map((spec) => new LiveFeed(spec, store, served, userAgent, fetch, cacheDir));
 }

@@ -9,6 +9,7 @@ import { applyStates, type PointState, quietMs, timeOf } from "../src/charging/l
 import { type OcpiTariff, ocpiPrice, ocpiStation } from "../src/charging/ocpi.ts";
 import { isIn, type Point, SiteCollector } from "../src/charging/site-collector.ts";
 import { ChargingStore } from "../src/charging/store.ts";
+import { statusOf } from "../src/feeds.ts";
 
 // trimmed entries of the real files of 2026-12-25 (contact details taken out)
 const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
@@ -591,6 +592,32 @@ describe("polling", () => {
     await feed.poll();
     expect(sites()).toHaveLength(2);
     expect(counted(sites())).toBe(0);
+  });
+
+  it("tells the monitor about sites and states, an empty answer being a failure", async () => {
+    let answer: (() => Response) | undefined;
+    const { feed, serve } = setUp("tii", (url) =>
+      url.endsWith("tariffs") ? undefined : answer?.(),
+    );
+    const status = () => statusOf([feed]);
+    // listed before the first poll: one that is missing counts as switched off
+    expect(status().map((s) => s.id)).toEqual(["tii", "tii-live"]);
+    await feed.poll();
+    expect(status()).toMatchObject([
+      { itemCount: 2, lastSuccessAt: "2026-12-25T08:15:00.000Z" },
+      // the newest report in the data
+      { itemCount: 8, dataAt: "2026-12-24T23:33:00.000Z" },
+    ]);
+    answer = () => Response.json({ cpo: [] });
+    vi.setSystemTime(NOW + 6 * 3_600_000);
+    await feed.poll();
+    for (const s of status()) {
+      expect(s.lastSuccessAt).toBe("2026-12-25T08:15:00.000Z");
+      expect(s.lastAttemptAt).toBe("2026-12-25T14:15:00.000Z");
+      expect(s.lastError).toBeTruthy();
+    }
+    serve([]);
+    expect(status()).toEqual([]);
   });
 
   it("keeps the sites when the next file is cut short, and has them after a restart", async () => {

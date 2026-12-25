@@ -7,7 +7,7 @@ import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { BfeFeed } from "./charging/bfe.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
-import { startLiveFeeds } from "./charging/live-feed.ts";
+import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
@@ -67,7 +67,8 @@ if (process.env.PLACES_CHARGING !== "0") {
   if (process.env.PLACES_CHARGING_BFE !== "0")
     startFeed(new BfeFeed(charging, config.userAgent, fetch, config.cacheDir));
   // France's, Finland's, Lithuania's, Ireland's and Greece's, each while we serve the country
-  startLiveFeeds(charging, servedCountries, config.userAgent, config.cacheDir);
+  for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
+    startFeed(feed);
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
   const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
   if (ecoMovementToken)
