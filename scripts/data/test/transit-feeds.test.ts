@@ -50,6 +50,7 @@ interface Feed {
   rt_licence_at?: string;
   off?: string;
   waits_for?: string;
+  positions?: { credit: string; credit_url: string; licence: string }[];
 }
 
 const python = (code: string, ...args: string[]) =>
@@ -575,6 +576,79 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(ending.code).toBe(0);
     expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
     expect((await report("2027-01-06")).code).toBe(1);
+  });
+
+  it("makes one file of Romania's, and says what is wrong with it in the log and the report", async () => {
+    // (the converter has a test of its own: here one that says "left out" for each file it lacks)
+    writeFileSync(
+      join(root, "scripts/data/transit-ro-gtfs.py"),
+      "import os, shutil, sys\nout, *files = sys.argv[1:]\n" +
+        "if open(files[0]).read() != 'good': sys.exit('no trains')\n" +
+        "print('5 trains')\n" +
+        "for f in files:\n    if not os.path.exists(f): print('LOOK: left out a company')\n" +
+        "shutil.copy(os.path.join(os.path.dirname(__file__), 'made.zip'), out)\n",
+    );
+    writeFileSync(join(root, "scripts/data/transit-ro-stations.csv"), "");
+    writeFileSync(join(root, "scripts/data/made.zip"), gtfs(30));
+    const era = { credit: "ERA", credit_url: "https://era.example", licence: "CC-BY-4.0" };
+    list({
+      id: "ro",
+      url: `ro-xml:${host}#big,small`,
+      licence_at: host,
+      max_age_days: 7,
+      positions: [era],
+    });
+    const set = (name: string, there = true) => {
+      const resource = { format: ".xml", created: "2026-12-02", url: `${host}/${name}.xml` };
+      const old = { ...resource, name: "2025-2026", created: "2026-12-20", url: `${host}/old` };
+      const resources = there ? [{ ...resource, name: "Tren 2026-2027" }, old] : [old];
+      files[`/api/3/action/package_show?id=${name}`] = {
+        body: Buffer.from(JSON.stringify({ result: { resources } })),
+      };
+      files[`/${name}.xml`] = { body: Buffer.from("good") };
+    };
+    const out = join(root, "out");
+    mkdirSync(out);
+    const report = (day = TODAY) => run(["report", out], { OWM_TODAY: day });
+
+    // a small company's file is missing, and there is no older timetable: without it
+    set("big");
+    set("small", false);
+    const first = await run(["download"]);
+    expect(first.out).toMatch(/ro: new.*\n +5 trains\n +LOOK: left out a company/);
+    const bad = await report();
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/\| ro \| file of .* \| left out a company \|/);
+    const credits = JSON.parse(readFileSync(join(out, "feeds.json"), "utf8"));
+    expect(credits.at(-1)).toMatchObject({ credit: "ERA", licence: "CC BY 4.0", positions: true });
+
+    // for a server whose import doesn't say what it is made of: the same, apart from the timetables
+    const all = JSON.parse((await run(["publishers"])).out);
+    expect(all.timetables.map((p: { name: string }) => p.name)).toEqual(["ro & Co"]);
+    expect(all.positions).toEqual([
+      { name: "ERA", licence: "CC BY 4.0", url: "https://era.example" },
+    ]);
+    expect(clientCredits(all).page).toMatch(/POSITIONS: [^=]+= \[\s+\{\s+name: "ERA"/);
+
+    // it is there again
+    set("small");
+    expect((await run(["download"])).out).toContain("ro: the same file again");
+    expect((await report()).out).toContain("1 of 1 feeds imported, 0 failed");
+    expect((await report()).code).toBe(0);
+    expect((await run(["download"])).out).toContain("ro: not modified");
+
+    // now its download fails: the older file is complete and stays, a look after a week
+    set("small");
+    files["/api/3/action/package_show?id=small"] = { body: Buffer.from("oops") };
+    expect((await run(["download"])).out).toContain("ro: FAILED: incomplete: left out a company");
+    expect((await report()).code).toBe(0);
+    expect((await report("2026-12-31")).out).toContain("incomplete: left out a company");
+    // the big one isn't a timetable: no new file
+    set("small");
+    writeFileSync(join(root, "scripts/data/transit-ro-stations.csv"), "new");
+    files["/big.xml"] = { body: Buffer.from("<html>") };
+    expect((await run(["download"])).out).toContain("ro: FAILED: download: no trains");
+    expect(existsSync(zipPath("ro"))).toBe(true);
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {

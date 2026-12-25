@@ -58,6 +58,8 @@ on:
       - scripts/data/transit-motis/*.patch
       - scripts/data/transit-prepare-feed.py
       - scripts/data/transit-occupancy.py
+      - scripts/data/transit-ro-gtfs.py
+      - scripts/data/transit-ro-stations.csv
       - scripts/data/transit-store.py
       - scripts/data/transit-walks.py
       - scripts/data/upload-transit.sh

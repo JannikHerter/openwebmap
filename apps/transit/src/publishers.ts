@@ -1682,3 +1682,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
   },
 ];
+
+/** Who the stations' positions are from, where the timetable has none. */
+export const POSITIONS: Array<{ name: string; licence: string; url: string }> = [];
