@@ -600,6 +600,61 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("classes trains by their numbers, and names the long-distance ones after them", () => {
+    const numbers = {
+      ...{ t1: "RJX 662", t2: "RJ 110", t3: "NJ 40420", t4: "EC 85", t5: "D 733" }, // one line's
+      ...{ t6: "S 1827", t7: "REX 4512", t8: "IC 512", t9: "XY 1", t10: "", t11: "RJ 1" },
+    };
+    const line = {
+      ...{ t1: "A", t2: "A", t3: "A", t4: "A", t5: "A" },
+      ...{ t6: "S", t7: "X", t8: "X", t9: "X", t10: "X", t11: "B" }, // B: a bus
+    };
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        'A,A,A3,"Wien, Bregenz",2\nS,A,S1,,2\nX,A,REX1,,2\nB,A,SV1,,3\n',
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign,trip_short_name\n" +
+        Object.entries(line)
+          .map(([t, r]) => `${r},now,${t},Wien,${numbers[t as keyof typeof numbers]}\n`)
+          .join(""),
+    });
+    run(zip, "--rail-class", "numbers");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        'A,A,,"Wien, Bregenz",101\nA:102,A,,"Wien, Bregenz",102\nA:105,A,,"Wien, Bregenz",105\n' +
+        "S,A,S1,,2\nX,A,REX1,,2\nX:102,A,,,102\nB,A,SV1,,3\n",
+    );
+    const trips = out("trips.txt");
+    for (const row of ["A,now,t1", "A,now,t2", "A:105,now,t3", "A:102,now,t4", "A:102,now,t5"])
+      expect(trips).toContain(`${row},`);
+    for (const row of [
+      "S,now,t6",
+      "X,now,t7",
+      "X:102,now,t8",
+      "X,now,t9",
+      "X,now,t10",
+      "B,now,t11",
+    ])
+      expect(trips).toContain(`${row},`);
+  });
+
+  it("classes and names single lines", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_type\n" +
+        "r1,A,F4,2\nr2,A,F4,3\nr3,A,rail,2\nr4,A,R70,2\nr5,A,F40,2\n",
+    });
+    run(zip, "--rail-lines", "F4=102,rail=2 Irish Rail");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_type\n" +
+        "r1,A,F4,102\nr2,A,F4,3\nr3,A,Irish Rail,2\nr4,A,R70,2\nr5,A,F40,2\n",
+    );
+    expect(() => run(zip, "--rail-lines", "F4=3")).toThrow();
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",

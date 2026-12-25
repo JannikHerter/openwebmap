@@ -34,8 +34,10 @@ The list is transit-feeds.jsonl, one feed per line:
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
-                  route_type for all of it ("101": high-speed), or "sncf": by the product in
-                  SNCF's stop ids (transit-prepare-feed.py, 3.)
+                  route_type for all of it ("101": high-speed), "sncf": by the product in
+                  SNCF's stop ids, or "numbers": by the trains' numbers, "RJX 662"
+                  (transit-prepare-feed.py, 3.)
+    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail"
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
     bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
@@ -224,6 +226,8 @@ def shell():
             print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
         if f.get("rail_name"):
             print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
+        if f.get("rail_lines"):
+            print("prepare", f"{f['id']}|--rail-lines|{f['rail_lines']}")
         if f.get("bus_class"):
             print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
         if f.get("headsigns"):

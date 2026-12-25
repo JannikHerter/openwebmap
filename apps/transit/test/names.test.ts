@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameTrains } from "../src/names.ts";
+import { type Named, nameTrains } from "../src/names.ts";
 
 const named = (mode: string, displayName: string | undefined, tripShortName?: string) => {
   const row = { mode, displayName, tripShortName };
@@ -33,6 +33,27 @@ describe("nameTrains", () => {
       "OUIGO 9551",
       "TGV 9551",
       "TGV 9551",
+    ]);
+  });
+
+  it("names a train by its operator where its line is its number", () => {
+    const train = { mode: "HIGHSPEED_RAIL", displayName: "385", agencyName: "SJ" };
+    const rows: Named[] = [
+      { ...train },
+      { ...train, mode: "LONG_DISTANCE", agencyName: "Öresundståg", displayName: "1033" },
+      { ...train, mode: "REGIONAL_RAIL" }, // a line for all we know
+      { ...train, displayName: "43" }, // DELFI's lines
+      { ...train, tripShortName: "000104" },
+      { ...train, agencyName: undefined },
+    ];
+    nameTrains(rows);
+    expect(rows.map((r) => [r.displayName, r.tripShortName])).toEqual([
+      ["SJ 385", "385"],
+      ["Öresundståg 1033", "1033"],
+      ["385", undefined],
+      ["43", undefined],
+      ["385", "000104"],
+      ["385", undefined],
     ]);
   });
 
