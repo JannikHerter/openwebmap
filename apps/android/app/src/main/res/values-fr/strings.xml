@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Sources des images et licences</string>
     <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
     <string-array name="aboutTrafficSources">
-        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg et la ville de Hambourg</item>
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>

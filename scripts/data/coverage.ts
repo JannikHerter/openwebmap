@@ -41,6 +41,9 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   "barcelona-flow": "Barcelona",
   sct: "Catalonia",
+  saxony: "Saxony",
+  brandenburg: "Brandenburg",
+  "schleswig-holstein": "Schleswig-Holstein",
 };
 
 /**
