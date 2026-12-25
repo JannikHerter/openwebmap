@@ -1,11 +1,12 @@
-import type { CategoryId } from "../state.tsx";
-import { CATEGORY_TERMS } from "../ui/categories.ts";
+import type { CategoryId, ListedId } from "../state.tsx";
+import { CATEGORY_TERMS, isKind } from "../ui/categories.ts";
 
 /**
  * Query understanding: "pizza near me", "Apotheke mit Notdienst", "vegan restaurant open now",
  * "café met terras in Utrecht" → a nearby category, filters on its places' OSM tags and where
  * to look. Everything else falls back to the normal search. Rule-based, in the browser: the
- * word lists below in English, German, Dutch and French, no model and no request
+ * word lists below in English, German, Dutch and French, and the table of ~270 kinds of place
+ * in all of the apps' languages (`KindWords`), no model and no request
  * (docs/research/2026-12-natural-language-search.md). Pure, unit-tested; the Android app's
  * core/model/QueryIntent.kt follows it word for word.
  */
@@ -51,8 +52,8 @@ export type CuisineId =
   | "steak_house";
 
 export interface QueryIntent {
-  /** Usually one; "Bäckerei oder Café" asks for two. */
-  categories: CategoryId[];
+  /** Usually one; "Bäckerei oder Café" asks for two. A kind without a category: its OSM tag. */
+  categories: ListedId[];
   cuisine?: CuisineId;
   filters: FilterId[];
   /** "near me", "in der Nähe": around the user rather than the map. */
@@ -73,6 +74,11 @@ export interface ParsedQuery {
    * Nähe" → "Ikea").
    */
   searchText: string;
+  /**
+   * "Köln Apotheke": what it asks for if `location`, the words we don't know, is a town. The
+   * caller looks that up; until then it is a name.
+   */
+  guess?: QueryIntent & { location: string };
 }
 
 /** OSM `cuisine` values of each cuisine, and how places serving it tend to be named. */
@@ -112,8 +118,20 @@ export const CUISINES: Record<CuisineId, { values: string[]; names: string[] }> 
   steak_house: { values: ["steak_house"], names: ["steak"] },
 };
 
+/** The words of the kinds of place without a category ("Spielplatz"), see placeKinds.ts. */
+export interface KindWords {
+  /** Normalized phrase → what it asks for; the app's own language first. */
+  phrases: ReadonlyMap<string, ListedId>;
+  /** Names of towns too: they never complete to a longer word ("Massa" to "massage"). */
+  alsoNames: ReadonlySet<string>;
+  /** Kinds a town has one of, or few: an airport, a zoo. */
+  onePerTown: ReadonlySet<ListedId>;
+  /** Words of the longest phrase. */
+  maxWords: number;
+}
+
 type Meaning =
-  | { kind: "category"; id: CategoryId }
+  | { kind: "category"; id: ListedId }
   | { kind: "cuisine"; id: CuisineId }
   | { kind: "filter"; id: FilterId; note?: NoteId }
   | { kind: "near"; nearest?: true }
@@ -196,6 +214,7 @@ const FILTER_WORDS: Record<FilterId, string[]> = {
     "draussen",
     "draussen sitzen",
     "aussenplatze",
+    "aussenplatzen",
     "aussenbereich",
     "im freien",
     "terras",
@@ -589,12 +608,15 @@ const add = (words: string[], m: Meaning) => {
   }
 };
 
+/** Letters with a stroke of their own, which NFD doesn't take apart: "møbler", "żłobek". */
+const STROKES: Record<string, string> = { ß: "ss", ø: "o", ł: "l", đ: "d", ı: "i", æ: "ae" };
+
 export function normalize(text: string): string {
   return text
     .toLowerCase()
-    .replace(/ß/g, "ss")
+    .replace(/[ßøłđıæ]/g, (letter) => STROKES[letter] as string)
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/\p{Mn}/gu, "")
     .replace(/[-–]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -644,19 +666,28 @@ interface Item {
 
 const STOP: Meaning = { kind: "stop" };
 
+/** Our own words first, then the table's. */
+function meaningOf(phrase: string, kinds: KindWords | undefined): Meaning | undefined {
+  const own = PHRASES.get(phrase);
+  if (own) return own;
+  const id = kinds?.phrases.get(phrase);
+  return id && { kind: "category", id };
+}
+
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
-function scan(tokens: Token[]): Item[] {
+function scan(tokens: Token[], kinds?: KindWords): Item[] {
   const items: Item[] = [];
+  const longest = Math.max(MAX_WORDS, kinds?.maxWords ?? 0);
   let i = 0;
   outer: while (i < tokens.length) {
-    for (let len = Math.min(MAX_WORDS, tokens.length - i); len >= 1; len--) {
+    for (let len = Math.min(longest, tokens.length - i); len >= 1; len--) {
       const key = tokens
         .slice(i, i + len)
         .map((t) => t.norm)
         .join(" ");
       // the French "à" is a place's preposition ("pizza à Lyon"), the English "a" an article
       // ("café with a view"): the same once normalized
-      const meaning = key === "a" && tokens[i]?.raw !== "à" ? STOP : PHRASES.get(key);
+      const meaning = key === "a" && tokens[i]?.raw !== "à" ? STOP : meaningOf(key, kinds);
       if (meaning) {
         items.push({ from: i, to: i + len, meaning });
         i += len;
@@ -674,9 +705,10 @@ function scan(tokens: Token[]): Item[] {
 /**
  * While typing: the last word(s) begun ("pizza near m", "café geöf", "tanks") count as the
  * phrase they begin. From 3 letters, and 5 for a category word (with 4 the town of Metz was a
- * butcher).
+ * butcher). A word of the table only when it is nearly typed: it has thousands, and a name
+ * begins like one of them easily.
  */
-function complete(tokens: Token[], items: Item[]): Item[] {
+function complete(tokens: Token[], items: Item[], kinds?: KindWords): Item[] {
   const last = items[items.length - 1];
   if (!last || last.meaning) return items;
   for (let n = Math.min(3, tokens.length); n >= 1; n--) {
@@ -697,9 +729,21 @@ function complete(tokens: Token[], items: Item[]): Item[] {
       if ((meaning.kind === "category" || meaning.kind === "cuisine") && tail.length < 5) continue;
       return [...items.slice(0, firstItem), { from, to: tokens.length, meaning }];
     }
+    if (!kinds || tail.length < 5 || kinds.alsoNames.has(tail)) continue;
+    for (const [key, id] of kinds.phrases) {
+      if (key.length > tail.length + KIND_LETTERS_LEFT || !key.startsWith(tail)) continue;
+      const meaning: Meaning = { kind: "category", id };
+      return [...items.slice(0, firstItem), { from, to: tokens.length, meaning }];
+    }
   }
   return items;
 }
+
+/** Letters that may be missing of a word of the table: "Spielpla", "dentis". */
+const KIND_LETTERS_LEFT = 3;
+
+/** Between two kinds of place they ask for both: "Kino oder Theater". */
+const JOINING = new Set(["or", "oder", "ou", "and", "und", "et", "en"]);
 
 const DIET: ReadonlySet<FilterId> = new Set(["vegan", "vegetarian", "glutenFree"]);
 
@@ -707,15 +751,15 @@ const related = (a: CuisineId, b: CuisineId) =>
   a === b || CUISINES[a].values.includes(b) || CUISINES[b].values.includes(a);
 
 /** Understands a search query; see `QueryIntent`. Pure. */
-export function parseQuery(query: string): ParsedQuery {
+export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
   const tokens = tokenize(query);
-  const items = complete(tokens, scan(tokens));
+  const items = complete(tokens, scan(tokens, kinds), kinds);
   const text = (a: number, b: number) =>
     a < b ? query.slice(tokens[a]?.start ?? 0, tokens[b - 1]?.end ?? 0).trim() : "";
   const capitalized = (it: Item) => /^\p{Lu}/u.test(query.slice(tokens[it.from]?.start ?? 0));
   const isThing = (m: Meaning | undefined) => m?.kind === "category" || m?.kind === "cuisine";
 
-  const categories: CategoryId[] = [];
+  const categories: ListedId[] = [];
   const filters: FilterId[] = [];
   const notes: NoteId[] = [];
   let cuisine: CuisineId | undefined;
@@ -726,7 +770,7 @@ export function parseQuery(query: string): ParsedQuery {
   const naming: string[] = [];
 
   // "vegan" alone means vegan places to eat; a cuisine is a restaurant's; "Notdienst" a pharmacy's
-  const implied = (): CategoryId | undefined =>
+  const implied = (): ListedId | undefined =>
     cuisine || filters.some((f) => DIET.has(f))
       ? "restaurant"
       : notes.includes("duty")
@@ -771,9 +815,11 @@ export function parseQuery(query: string): ParsedQuery {
     const after = items.slice(k + 1);
     let first = 0;
     while (after[first]?.meaning?.kind === "stop" && !capitalized(after[first] as Item)) first++;
-    // a word we know, written as a name right after the preposition, is one ("in Essen", "in Best")
+    // a word we know, written as a name right after the preposition, is one ("in Essen", "in
+    // Best"), and so is a kind of place without a category ("laadpaal bij het station")
     const named = (i: number) => {
       const m = after[i]?.meaning;
+      if (m?.kind === "category" && isKind(m.id)) return true;
       return !m || (i === first && capitalized(after[i] as Item) && m.kind !== "near");
     };
     const thing = categories.length > 0 || implied() !== undefined;
@@ -801,6 +847,8 @@ export function parseQuery(query: string): ParsedQuery {
   // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
   if (cuisine && categories.length === 1 && categories[0] === "bar") categories[0] = "restaurant";
 
+  if (named(items, tokens, categories, cuisine)) unknown = true;
+
   if (!unknown && categories.length) {
     const intent: QueryIntent = { categories, filters, nearMe, notes };
     if (cuisine) intent.cuisine = cuisine;
@@ -808,8 +856,74 @@ export function parseQuery(query: string): ParsedQuery {
     if (nearest) intent.nearest = true;
     return { intent, searchText: naming.join(" ") || query.trim() };
   }
-  return { searchText: withoutTrailingModifiers(query, tokens, items) };
+  // (not "Flughafen Köln", "Berlin Zoo": the one they mean is among the results)
+  const several = categories.length && !categories.some((id) => kinds?.onePerTown.has(id));
+  const town = several && !location ? townOf(items, tokens) : undefined;
+  const rest = town && parseQuery(cut(query, town), kinds).intent;
+  return {
+    searchText: withoutTrailingModifiers(query, tokens, items),
+    ...(town && rest && !rest.location
+      ? { guess: { ...rest, nearMe: false, location: query.slice(town.start, town.end) } }
+      : {}),
+  };
 }
+
+/**
+ * Kinds of place side by side are a name or something at another: "Hotel Bahnhof", "Restaurant
+ * Strandbad". With "oder" between them they ask for both. The categories' own words may stand
+ * side by side ("bakery café").
+ */
+function named(
+  items: Item[],
+  tokens: Token[],
+  categories: ListedId[],
+  cuisine: CuisineId | undefined,
+): boolean {
+  if (!categories.some(isKind)) return false;
+  if (cuisine) return true;
+  // "Le Parc", "The Beach": with an article and nothing else a name, too
+  if (items.length === 2 && items[0]?.meaning?.kind === "stop") return true;
+  if (categories.length === 1) return false;
+  const at = items.flatMap((it, i) => (it.meaning?.kind === "category" ? [i] : []));
+  return at.some((to, n) => {
+    const from = at[n - 1];
+    return from !== undefined && !items.slice(from + 1, to).some((it) => joins(it, tokens));
+  });
+}
+
+const joins = (it: Item, tokens: Token[]) =>
+  it.to === it.from + 1 && JOINING.has(tokens[it.from]?.norm ?? "");
+
+/** Words of a town's name at most, as in "Freiburg im Breisgau". */
+const TOWN_WORDS = 3;
+
+/**
+ * "Köln Apotheke", "Apotheke Bad Homburg": the only words we don't know, before or after the
+ * others, may be a town. Not after a little word: "Café de Paris" is a name.
+ */
+function townOf(items: Item[], tokens: Token[]): { start: number; end: number } | undefined {
+  const isThing = (it: Item) => it.meaning?.kind === "category" || it.meaning?.kind === "cuisine";
+  let first = items.findIndex((it) => !it.meaning);
+  const last = items.findLastIndex((it) => !it.meaning);
+  if (first < 0) return undefined;
+  const isStop = () => items[first - 1]?.meaning?.kind === "stop";
+  if (items.slice(0, first).some(isThing)) {
+    if (isStop() || items.slice(last + 1).some(isThing)) return undefined;
+  } else {
+    // "Den Haag apotheek"
+    while (isStop()) first--;
+  }
+  const between = items.slice(first, last + 1);
+  if (between.some((it) => it.meaning && !["stop", "loc"].includes(it.meaning.kind)))
+    return undefined;
+  const from = tokens[between[0]?.from ?? 0];
+  const to = tokens[(between.at(-1)?.to ?? 0) - 1];
+  if (!from || !to || to.end - from.start < 3 || between.length > TOWN_WORDS) return undefined;
+  return { start: from.start, end: to.end };
+}
+
+const cut = (query: string, { start, end }: { start: number; end: number }) =>
+  `${query.slice(0, start)} ${query.slice(end)}`.trim();
 
 /** "Ikea in der Nähe" → "Ikea", "Starbucks open now" → "Starbucks": the rest is a name. */
 function withoutTrailingModifiers(query: string, tokens: Token[], items: Item[]): string {

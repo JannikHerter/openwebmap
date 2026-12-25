@@ -66,9 +66,10 @@ import {
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
+import { usePlaceKinds } from "../search/placeKinds.ts";
 import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
-import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
+import { CATEGORIES, categoryIcon, isKind, kindDefs, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
 import { fitPadding, mapPadding } from "./layout.ts";
@@ -179,7 +180,7 @@ function openStatesOf(
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
 type Nearby = Place & {
   distance: number;
-  def: CategoryDef | undefined;
+  def: ListDef | undefined;
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
@@ -583,7 +584,17 @@ export function CategoryPanel() {
     nearbyIntent,
     nearbyList: saved,
   } = useAppState();
-  const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
+  // a list of a kind of place that only the search knows: also after a reload or Back
+  const asksKinds = categories.some(isKind);
+  const table = usePlaceKinds(asksKinds);
+  const kinds = asksKinds ? table : null;
+  const defs = useMemo<ListDef[]>(
+    () =>
+      kinds === undefined
+        ? []
+        : [...CATEGORIES.filter((c) => categories.includes(c.id)), ...kindDefs(categories, kinds)],
+    [categories, kinds],
+  );
   const section = useRef<HTMLElement>(null);
   const tap = usePendingTap();
   const resumeCenter = saved?.center;
@@ -883,7 +894,7 @@ export function CategoryPanel() {
     if (!defs.length) {
       lastFeeds.current = [];
       setResults([]);
-      setStatus("ready");
+      setStatus(kinds === undefined ? "loading" : "ready");
       return;
     }
     const controller = new AbortController();
@@ -899,7 +910,7 @@ export function CategoryPanel() {
       setResults([]);
     }
     setStatus("loading");
-    const tagToDef = new Map<string, CategoryDef>();
+    const tagToDef = new Map<string, ListDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
     // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
     // the list has enough to choose from (each step is one fast lookup). With "open now" the
@@ -979,7 +990,7 @@ export function CategoryPanel() {
         const chargingDef = defs.find((d) => d.id === "charging");
         const parkingDef = defs.find((d) => d.id === "parking");
         const fuelDef = defs.find((d) => d.id === "fuel");
-        const knownFor = (def: CategoryDef, rows = geocoded) => rows.filter((p) => p.def === def);
+        const knownFor = (def: ListDef, rows = geocoded) => rows.filter((p) => p.def === def);
         const withFeeds = ([chargers, parks, fuel]: AreaFeeds) => {
           // Keep the original order for matching ties and don't mutate a row already on screen.
           const list = [...geocoded];
@@ -1113,7 +1124,7 @@ export function CategoryPanel() {
         controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
-  }, [center, defs, map, brand, wanted, openOnly, at, tap]);
+  }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -1242,7 +1253,7 @@ export function CategoryPanel() {
   );
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
-  const looking = defs.length > 0 || !!brand;
+  const looking = categories.length > 0 || !!brand;
   // (a search that failed leaves the last rows, and nobody fills in their hours any more)
   const linesPending = evaluated?.pending && status !== "error";
 

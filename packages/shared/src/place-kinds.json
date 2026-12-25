@@ -1,0 +1,4926 @@
+{
+  "alsoNames": [
+    "casa de campo",
+    "alcazar",
+    "banca",
+    "belvedere",
+    "berca",
+    "bron",
+    "burg",
+    "campamento",
+    "carregado",
+    "castel",
+    "cave",
+    "chios",
+    "dieren",
+    "faro",
+    "feira",
+    "flores",
+    "fontaine",
+    "fontana",
+    "grotte",
+    "grotten",
+    "holic",
+    "isola",
+    "kastel",
+    "kavarna",
+    "kuchen",
+    "lido",
+    "lomme",
+    "loppi",
+    "lotte",
+    "mack",
+    "march",
+    "marche",
+    "marin",
+    "marina",
+    "marke",
+    "massa",
+    "matera",
+    "mercato",
+    "olari",
+    "panorama",
+    "pinto",
+    "police",
+    "pont",
+    "rocca",
+    "schilde",
+    "strand",
+    "street",
+    "terme",
+    "tierp",
+    "trani",
+    "turis",
+    "vinga",
+    "vitre",
+    "viveiro"
+  ],
+  "kinds": [
+    {
+      "id": "amenity=restaurant",
+      "category": "restaurant",
+      "names": {
+        "en": "Restaurant",
+        "de": "Restaurant",
+        "nl": "Restaurant",
+        "fr": "Restaurant",
+        "tr": "Lokanta|restoran|restoranlar|lokantalar",
+        "ar": "مطعم|مطاعم",
+        "es": "Restaurante|restaurantes|comer",
+        "it": "Ristorante|ristoranti|mangiare",
+        "pl": "Restauracja|restauracje|jedzenie",
+        "pt": "Restaurante|restaurantes|comer",
+        "cs": "Restaurace|jídlo",
+        "da": "Restaurant|restauranter|spisested",
+        "sv": "Restaurang|restauranger|äta|mat"
+      }
+    },
+    {
+      "id": "amenity=cafe",
+      "category": "cafe",
+      "names": {
+        "en": "Cafe",
+        "de": "Café",
+        "nl": "Café",
+        "fr": "Café",
+        "tr": "Kafe|kafeler|kahve|kahveci",
+        "ar": "مقهى|مقاهي|كافيه|قهوة",
+        "es": "Cafetería|cafeterías|café|cafés",
+        "it": "Caffè|Bar|caffetteria",
+        "pl": "Kawiarnia|kawiarnie|kawa",
+        "pt": "Café|cafés|cafetaria",
+        "cs": "Kavárna|kavárny|káva",
+        "da": "Cafe|caféer|kaffe",
+        "sv": "Café|kaféer|kafé|fik|kaffe"
+      }
+    },
+    {
+      "id": "tourism=attraction",
+      "category": "sights",
+      "names": {
+        "en": "Tourist attraction",
+        "de": "Sehenswürdigkeit",
+        "nl": "Toeristische attractie",
+        "fr": "Attraction touristique",
+        "tr": "Turistik yer|gezilecek yerler|turistik yerler",
+        "ar": "معلم سياحي|معالم سياحية|أماكن سياحية",
+        "es": "Atracción turística|qué ver|lugares de interés|atracciones|atracciones turísticas|turismo",
+        "it": "Attrazione turistica|cosa vedere|attrazioni|attrazioni turistiche|cose da vedere",
+        "pl": "Atrakcja turystyczna|atrakcje|atrakcje turystyczne|zabytki|co zobaczyć",
+        "pt": "Atração turística|o que ver|atrações|atrações turísticas|pontos turísticos",
+        "cs": "Turistická atrakce|památky|co vidět|turistické atrakce|zajímavosti",
+        "da": "Turistattraktion|seværdigheder|seværdighed|attraktioner",
+        "sv": "Turistattraktion|sevärdheter|sevärdhet|attraktioner"
+      }
+    },
+    {
+      "id": "shop=supermarket",
+      "category": "supermarket",
+      "names": {
+        "en": "Supermarket",
+        "de": "Supermarkt",
+        "nl": "Supermarkt",
+        "fr": "Supermarché",
+        "tr": "Süpermarket|süpermarketler|market|marketler",
+        "ar": "سوبر ماركت|سوبرماركت|بقالة",
+        "es": "Supermercado|supermercados|súper",
+        "it": "Supermercato|supermercati|spesa",
+        "pl": "Supermarket|supermarkety|spożywczy|sklep spożywczy|zakupy",
+        "pt": "Supermercado|Hipermercado|supermercados",
+        "cs": "Supermarket|supermarkety|potraviny|nákup",
+        "da": "Supermarked|supermarkeder|dagligvarer",
+        "sv": "Matbutik|Mataffär|supermarket|mataffärer|matbutiker|livsmedel"
+      }
+    },
+    {
+      "id": "amenity=fuel",
+      "category": "fuel",
+      "names": {
+        "en": "Gas station|gas|petrol",
+        "de": "Tankstelle",
+        "nl": "Tankstation",
+        "fr": "Station-service",
+        "tr": "Benzinci|benzinlik|akaryakıt|benzin istasyonu",
+        "ar": "محطة وقود|محطة بنزين|بنزين",
+        "es": "Estación de servicio|Gasolinera|gasolineras",
+        "it": "Stazione di servizio|distributore|benzinaio|benzina|distributore di benzina",
+        "pl": "Stacja paliw|stacja benzynowa|stacje paliw|benzyna",
+        "pt": "Posto de combustível|gasolineira|bomba de gasolina|gasolina|bombas de gasolina",
+        "cs": "Čerpací stanice|benzínka|benzínová pumpa|benzínky",
+        "da": "Tankstation|tank|benzin|tankstationer",
+        "sv": "Bensinstation|mack|bensin|bensinmack|bensinstationer|mackar"
+      }
+    },
+    {
+      "id": "amenity=charging_station",
+      "category": "charging",
+      "names": {
+        "en": "Charging station",
+        "de": "Ladestation für Elektrofahrzeuge",
+        "nl": "Oplaadstation|Laadpaal",
+        "fr": "Station de recharge",
+        "tr": "Şarj istasyonu|elektrikli araç şarj istasyonu|şarj",
+        "ar": "محطة شحن|شحن سيارات",
+        "es": "Punto de recarga|cargador|puntos de recarga|cargadores",
+        "it": "Stazione di ricarica|colonnina|colonnine|ricarica",
+        "pl": "Stacja ładowania pojazdów|ładowarka|stacja ładowania|ładowarki|stacje ładowania",
+        "pt": "Posto de carregamento|carregador|posto de carregamento elétrico|carregadores",
+        "cs": "Nabíjecí stanice|Dobíjecí stanice elektrovozidel|nabíječka|dobíjecí stanice|nabíječky",
+        "da": "Ladestation|ladestander|ladestationer|ladestandere",
+        "sv": "Laddstation|laddstolpe|laddstationer|laddstolpar"
+      }
+    },
+    {
+      "id": "amenity=parking",
+      "category": "parking",
+      "names": {
+        "en": "Parking",
+        "de": "Parkplatz|Parken",
+        "nl": "Parkeerplaats",
+        "fr": "Parking",
+        "tr": "Otopark|park yeri|otoparklar",
+        "ar": "موقف سيارات|مواقف سيارات",
+        "es": "Estacionamiento|aparcamiento|parking|aparcamientos",
+        "it": "Parcheggio|parcheggi|parcheggiare",
+        "pl": "Parking samochodowy|parking|parkingi",
+        "pt": "Estacionamento|parque de estacionamento|estacionar",
+        "cs": "Parkoviště|parkování|garáže",
+        "da": "Parkering|parkeringsplads|p-hus|parkeringshus",
+        "sv": "Parkering|parkeringsplats|p-hus|parkeringshus|parkeringar"
+      }
+    },
+    {
+      "id": "amenity=pharmacy",
+      "category": "pharmacy",
+      "names": {
+        "en": "Pharmacy|Pharmacy Counter|pharmacies|drugstore",
+        "de": "Apotheke",
+        "nl": "Apotheek",
+        "fr": "Pharmacie",
+        "tr": "Eczane|eczaneler",
+        "ar": "صيدلية|الصيدلية|صيدليات",
+        "es": "Farmacia|farmacias",
+        "it": "Farmacia|farmacie",
+        "pl": "Apteka|apteki",
+        "pt": "Farmácia|farmácias",
+        "cs": "Lékárna|lékárny",
+        "da": "Apotek|apoteker",
+        "sv": "Apotek|Läkemedel|apoteket"
+      }
+    },
+    {
+      "id": "tourism=hotel",
+      "category": "hotel",
+      "names": {
+        "en": "Hotel",
+        "de": "Hotel",
+        "nl": "Hotel",
+        "fr": "Hôtel",
+        "tr": "Otel|oteller|konaklama",
+        "ar": "فندق|فنادق",
+        "es": "Hotel|hoteles|alojamiento",
+        "it": "Albergo|hotel|alberghi|alloggio",
+        "pl": "Hotel|hotele|nocleg|noclegi",
+        "pt": "Hotel|hotéis|alojamento",
+        "cs": "Hotel|hotely|ubytování",
+        "da": "Hotel|hoteller|overnatning",
+        "sv": "Hotell|boende"
+      }
+    },
+    {
+      "id": "amenity=atm",
+      "category": "atm",
+      "names": {
+        "en": "ATM|Cash Machine|Automated Teller Machine|atms|cash point",
+        "de": "Geldautomat",
+        "nl": "Bankautomaat",
+        "fr": "Distributeur de billets",
+        "tr": "ATM|bankamatik|para çekme",
+        "ar": "صراف آلي|صراف",
+        "es": "Cajero automático|cajeros|cajero",
+        "it": "Bancomat",
+        "pl": "Bankomat|bankomaty",
+        "pt": "Caixa automático|Terminal bancário|multibanco|caixas automáticos",
+        "cs": "Bankomat|bankomaty",
+        "da": "Pengeautomat|hæveautomat|kontantautomat",
+        "sv": "Uttagsautomat|bankomat|bankomater"
+      }
+    },
+    {
+      "id": "amenity=toilets",
+      "category": "toilets",
+      "names": {
+        "en": "Restroom|Toilets|Bathroom|Lavatory",
+        "de": "Toilette|WC",
+        "nl": "Toilet",
+        "fr": "Toilettes",
+        "tr": "Tuvalet|tuvaletler|lavabo",
+        "ar": "مرحاض|غرفة استراحة|حمام|حمامات|دورة مياه",
+        "es": "Baño|aseos|aseo|servicios|baños|lavabo",
+        "it": "Servizi igienici|bagno|bagni|toilette|wc",
+        "pl": "Toaleta|toalety|wc|ubikacja",
+        "pt": "Casas de banho|wc|casa de banho|banheiro|sanitários",
+        "cs": "Toaleta|toalety|wc|záchod|záchody",
+        "da": "Toilet|toiletter|wc",
+        "sv": "Toaletter|toalett|wc"
+      }
+    },
+    {
+      "id": "amenity=post_office",
+      "category": "post",
+      "names": {
+        "en": "Post office",
+        "de": "Postfiliale",
+        "nl": "Postkantoor",
+        "fr": "Bureau de poste",
+        "tr": "Postane|ptt",
+        "ar": "مكتب البريد|بريد|مكتب بريد",
+        "es": "Oficina postal|correos|oficina de correos",
+        "it": "Ufficio postale|posta|poste|uffici postali",
+        "pl": "Poczta|agencja pocztowa|urząd pocztowy",
+        "pt": "Estação de correios|correios|ctt",
+        "cs": "Pošta|pošty",
+        "da": "Postkontor|posthus|postbutik",
+        "sv": "Postkontor|post|postombud"
+      }
+    },
+    {
+      "id": "shop=butcher",
+      "category": "butcher",
+      "names": {
+        "en": "Butcher|Butcher Shop|Pork Store|Butchery",
+        "de": "Metzgerei",
+        "nl": "Slagerij",
+        "fr": "Boucherie",
+        "tr": "Kasap|kasaplar",
+        "ar": "جزار|ملحمة|لحام",
+        "es": "Carnicería|carnicerías|carnicero",
+        "it": "Macellaio|macelleria|macellerie",
+        "pl": "Sklep mięsny|rzeźnik|mięsny|masarnia",
+        "pt": "Talho|talhos|açougue",
+        "cs": "Řeznictví|řezník|maso",
+        "da": "Slagter|slagtere|slagterbutik",
+        "sv": "Slaktare|charkuteri"
+      }
+    },
+    {
+      "id": "shop=bakery",
+      "category": "bakery",
+      "names": {
+        "en": "Bakery",
+        "de": "Bäckerei",
+        "nl": "Bakkerij",
+        "fr": "Boulangerie",
+        "tr": "Fırın|fırınlar|ekmek",
+        "ar": "مخبز|مخابز|فرن",
+        "es": "Panadería|panaderías|pan",
+        "it": "Panificio|fornaio|forno|panetteria|panifici|pane",
+        "pl": "Piekarnia|piekarnie|chleb",
+        "pt": "Padaria|padarias|pão",
+        "cs": "Pekařství|pekárna|pekárny",
+        "da": "Bager|bagere|bageri",
+        "sv": "Bageri|bagerier"
+      }
+    },
+    {
+      "id": "shop=hairdresser",
+      "category": "hairdresser",
+      "names": {
+        "en": "Hairdresser|Hair Salon|Hair Stylist|barbers|haircut|hair salons",
+        "de": "Friseur",
+        "nl": "Kapper",
+        "fr": "Salon de coiffure",
+        "tr": "Kuaför|berber|kuaförler",
+        "ar": "حلاق|كوافير|صالون حلاقة",
+        "es": "Peluquería|peluquerías|barbería|peluquero",
+        "it": "Parrucchiere|barbiere|parrucchieri|parrucchiera",
+        "pl": "Fryzjer|salon fryzjerski|barber|fryzjerzy",
+        "pt": "Cabeleireiro|barbeiro|barbearia|cabeleireiros",
+        "cs": "Kadeřnictví|kadeřník|holič|kadeřnice",
+        "da": "Frisør|frisører|barber",
+        "sv": "Frisör|Hårfrisör|frisörer|barberare|frisersalong"
+      }
+    },
+    {
+      "id": "amenity=doctors",
+      "category": "doctors",
+      "names": {
+        "en": "Doctor|gp|physician",
+        "de": "Arzt|Ärztin",
+        "nl": "Dokter",
+        "fr": "Médecin",
+        "tr": "Doktor|doktorlar|hekim|aile hekimi",
+        "ar": "طبيب|أطباء|دكتور",
+        "es": "Médico|médicos|centro de salud|ambulatorio|doctor",
+        "it": "Medico di base|medico|medici|dottore",
+        "pl": "Gabinet lekarski|lekarz|lekarze|przychodnia|doktor",
+        "pt": "Consultório médico|médico|médicos|centro de saúde|doutor",
+        "cs": "Lékař|lékaři|doktor|ordinace",
+        "da": "Læge|læger|lægehus|doktor",
+        "sv": "Doktor|läkare|vårdcentral|doktorer"
+      }
+    },
+    {
+      "id": "amenity=bank",
+      "category": "bank",
+      "names": {
+        "en": "Bank|Credit Union|banks",
+        "de": "Bank|Bank-Filiale",
+        "nl": "Bank",
+        "fr": "Banque",
+        "tr": "Banka|bankalar",
+        "ar": "بنك|مصرف|بنوك",
+        "es": "Banco|bancos",
+        "it": "Banca|banche",
+        "pl": "Bank|banki",
+        "pt": "Banco|bancos",
+        "cs": "Banka|banky",
+        "da": "Bank|banker",
+        "sv": "Bank|banker"
+      }
+    },
+    {
+      "id": "tourism=museum",
+      "category": "museum",
+      "names": {
+        "en": "Museum",
+        "de": "Museum",
+        "nl": "Museum",
+        "fr": "Musée",
+        "tr": "Müze|müzeler",
+        "ar": "متحف|متاحف",
+        "es": "Museo|museos",
+        "it": "Museo|musei",
+        "pl": "Muzeum|muzea",
+        "pt": "Museu|museus",
+        "cs": "Muzeum|muzea",
+        "da": "Museum|museer",
+        "sv": "Museum|museer"
+      }
+    },
+    {
+      "id": "amenity=bar",
+      "category": "bar",
+      "names": {
+        "en": "Bar",
+        "de": "Bar",
+        "nl": "Bar",
+        "fr": "Bar",
+        "tr": "Bar",
+        "ar": "حانة|بار",
+        "es": "Bar|Bar de copas|bares|coctelería",
+        "it": "Bar|American bar",
+        "pl": "Bar|Bar alkoholowy|bary",
+        "pt": "Bar|bares",
+        "cs": "Bar|bary",
+        "da": "Bar|barer",
+        "sv": "Bar|barer"
+      }
+    },
+    {
+      "id": "amenity=pub",
+      "category": "bar",
+      "names": {
+        "en": "Pub|pubs",
+        "de": "Kneipe",
+        "nl": "Café",
+        "fr": "Pub",
+        "tr": "Bar|birahane|meyhane",
+        "ar": "حانة",
+        "es": "Pub",
+        "it": "Pub|birreria",
+        "pl": "Pub|puby|piwiarnia",
+        "pt": "Taberna|pubs",
+        "cs": "Hospoda|hospody|pivnice",
+        "da": "Værtshus|værtshuse|bodega",
+        "sv": "Pub|pubar|krog"
+      }
+    },
+    {
+      "id": "amenity=biergarten",
+      "category": "bar",
+      "names": {
+        "en": "Biergarten",
+        "de": "Biergarten",
+        "nl": "Biergarten",
+        "fr": "Biergarten",
+        "tr": "Bira bahçesi",
+        "ar": "Biergarten",
+        "es": "Biergarten",
+        "it": "Biergarten",
+        "pl": "Ogródek piwny",
+        "pt": "Jardim de cerveja",
+        "cs": "Pivní zahrádka",
+        "sv": "Ölträdgård"
+      }
+    },
+    {
+      "id": "amenity=hospital",
+      "tags": ["amenity:hospital", "healthcare:hospital"],
+      "names": {
+        "en": "Hospital|Hospital Grounds|hospitals|emergency room",
+        "de": "Krankenhaus|Krankenhäuser|Spital|Klinikum|Notaufnahme",
+        "nl": "Ziekenhuis|Ziekenhuisgebied|ziekenhuizen|spoedeisende hulp",
+        "fr": "Hôpital|Centre hospitalier|hôpitaux|urgences",
+        "tr": "Hastane|hastaneler|acil servis",
+        "ar": "مستشفى|أرض مستشفى|مستشفيات",
+        "es": "Hospital|Terreno del hospital|hospitales|urgencias",
+        "it": "Ospedale|ospedali|pronto soccorso",
+        "pl": "Szpital|Teren szpitala|szpitale",
+        "pt": "Hospital|hospitais|urgências",
+        "cs": "Nemocnice|Prostor nemocnice|pohotovost",
+        "da": "Sygehus|Hospitalsområde|hospital|sygehuse|hospitaler|skadestue",
+        "sv": "Sjukhus|Sjukhusområde|lasarett|akutmottagning"
+      }
+    },
+    {
+      "id": "amenity=dentist",
+      "tags": ["amenity:dentist", "healthcare:dentist"],
+      "names": {
+        "en": "Dentist|dentists|dental clinic",
+        "de": "Zahnarzt|Zahnärztin|Zahnärzte|Zahnarztpraxis",
+        "nl": "Tandarts|tandartsen|tandartspraktijk",
+        "fr": "Dentiste|dentistes|cabinet dentaire",
+        "tr": "Dişçi|diş hekimi|dişçiler",
+        "ar": "طبيب أسنان|دكتور أسنان|أطباء أسنان",
+        "es": "Dentista|dentistas|clínica dental",
+        "it": "Dentista|dentisti|studio dentistico",
+        "pl": "Dentysta|stomatolog|dentyści",
+        "pt": "Dentista|dentistas|clínica dentária",
+        "cs": "Zubař|zubaři|stomatolog",
+        "da": "Tandlæge|tandlæger|tandlægehus",
+        "sv": "Tandläkare|tandläkarna|tandvård"
+      }
+    },
+    {
+      "id": "amenity=veterinary",
+      "names": {
+        "en": "Vet|Veterinary|vets|veterinarian|animal hospital",
+        "de": "Tierarzt|Tierarztpraxis|Tierärzte|Tierklinik|Tierärztin",
+        "nl": "Dierenarts|dierenartsen|dierenkliniek",
+        "fr": "Vétérinaire|vétérinaires|clinique vétérinaire",
+        "tr": "Veteriner|veterinerler",
+        "ar": "عيادة بيطرية|طبيب بيطري|بيطري",
+        "es": "Veterinario|veterinarios|clínica veterinaria",
+        "it": "Veterinario|veterinari|clinica veterinaria",
+        "pl": "Weterynarz|weterynarze|lecznica dla zwierząt",
+        "pt": "Veterinário|veterinários|clínica veterinária",
+        "cs": "Veterinář|Veterina|veterináři|zvěrolékař",
+        "da": "Dyrlæge|dyrlæger|dyreklinik",
+        "sv": "Veterinär|veterinärer|djursjukhus"
+      }
+    },
+    {
+      "id": "amenity=clinic",
+      "tags": ["amenity:clinic", "healthcare:clinic"],
+      "names": {
+        "en": "Clinic|clinics|medical centre|medical center",
+        "de": "Ärztezentrum|Klinik|Kliniken|Poliklinik|Medizinisches Versorgungszentrum",
+        "nl": "Kliniek|Dagbehandelingscentrum|polikliniek",
+        "fr": "Centre médical|soins en ambulatoire|clinique|centre de santé",
+        "tr": "Klinik|klinikler|sağlık merkezi",
+        "ar": "عيادة|عيادات",
+        "es": "Clínica|clínicas",
+        "it": "Clinica|Clinica medica|poliambulatorio",
+        "pl": "Przychodnia|poliklinika|przychodnie",
+        "pt": "Clínica|clínicas",
+        "cs": "Poliklinika|polikliniky",
+        "da": "Klinik|klinikker",
+        "sv": "Vårdcentral|kliniker|klinik"
+      }
+    },
+    {
+      "id": "amenity=cinema",
+      "names": {
+        "en": "Cinema|cinemas|movie theater|movies",
+        "de": "Kino|Kinos",
+        "nl": "Bioscoop|bioscopen|film",
+        "fr": "Cinéma|cinémas|ciné",
+        "tr": "Sinema|sinemalar",
+        "ar": "سينما|دور سينما",
+        "es": "Cine|cines",
+        "it": "Cinema|cinema multisala",
+        "pl": "Kino|kina",
+        "pt": "Cinema|cinemas",
+        "cs": "Kino|kina",
+        "da": "Biograf|biografer",
+        "sv": "Biograf|biografer|bio"
+      }
+    },
+    {
+      "id": "amenity=theatre",
+      "ranked": true,
+      "names": {
+        "en": "Theater|theaters|theatre|theatres",
+        "de": "Theater|Schauspielhaus",
+        "nl": "Theater|theaters|schouwburg",
+        "fr": "Théâtre|théâtres",
+        "tr": "Tiyatro|tiyatrolar",
+        "ar": "مسرح|مسارح",
+        "es": "Teatro|teatros",
+        "it": "Teatro|teatri",
+        "pl": "Teatr|teatry",
+        "pt": "Teatro|teatros",
+        "cs": "Divadlo|divadla",
+        "da": "Teater|teatre",
+        "sv": "Teater|teatrar"
+      }
+    },
+    {
+      "id": "amenity=library",
+      "names": {
+        "en": "Library|libraries",
+        "de": "Bibliothek|Bibliotheken|Bücherei|Büchereien|Stadtbibliothek",
+        "nl": "Bibliotheek|bibliotheken",
+        "fr": "Bibliothèque|bibliothèques|médiathèque",
+        "tr": "Kütüphane|kütüphaneler",
+        "ar": "مكتبة|مكتبة عامة|مكتبات",
+        "es": "Biblioteca|bibliotecas",
+        "it": "Biblioteca|biblioteche",
+        "pl": "Biblioteka|biblioteki",
+        "pt": "Biblioteca|bibliotecas",
+        "cs": "Knihovna|knihovny",
+        "da": "Bibliotek|biblioteker",
+        "sv": "Bibliotek|biblioteket"
+      }
+    },
+    {
+      "id": "amenity=police",
+      "names": {
+        "en": "Police|police station",
+        "de": "Polizei|Polizeiwache|Polizeirevier|Polizeistation",
+        "nl": "Politie|Politiekantoor|politiebureau",
+        "fr": "Police|Poste de police|commissariat|gendarmerie",
+        "tr": "Polis|Emniyet Müdürlüğü|polis merkezi|karakol",
+        "ar": "شرطة|مركز شرطة",
+        "es": "Policía|comisaría|estación de policía",
+        "it": "Polizia|Forze di polizia|carabinieri|questura",
+        "pl": "Policja|Posterunek policji|straży miejskiej lub gminnej|komisariat",
+        "pt": "Polícia|Esquadra da polícia|esquadra|psp",
+        "cs": "Policie|policejní stanice",
+        "da": "Politi|politistation",
+        "sv": "Polis|polisstation"
+      }
+    },
+    {
+      "id": "amenity=townhall",
+      "onePerTown": true,
+      "names": {
+        "en": "Town hall|city hall|town halls",
+        "de": "Rathaus|Gemeindeamt|Bürgeramt",
+        "nl": "Gemeentehuis|stadhuis",
+        "fr": "Mairie|hôtel de ville",
+        "tr": "Belediye binası|belediye",
+        "ar": "مبنى البلدية|المركز الإداري|بلدية",
+        "es": "Ayuntamiento|Municipalidad",
+        "it": "Municipio|Palazzo comunale|Sede municipale|comune",
+        "pl": "Urząd miasta|Urząd miasta lub gminy|ratusz|urząd gminy",
+        "pt": "Câmara municipal|Junta de freguesia",
+        "cs": "Městský úřad|Obecní|radnice|obecní úřad",
+        "da": "Rådhus|kommune",
+        "sv": "Kommunhus|rådhus|stadshus"
+      }
+    },
+    {
+      "id": "amenity=fire_station",
+      "names": {
+        "en": "Fire station|Fire House|Fire Hall",
+        "de": "Feuerwache|Feuerwehr",
+        "nl": "Brandweerkazerne|brandweer",
+        "fr": "Caserne de pompiers|pompiers",
+        "tr": "İtfaiye",
+        "ar": "محطة إطفاء حريق",
+        "es": "Estación de bomberos|bomberos",
+        "it": "Vigili del fuoco|pompieri",
+        "pl": "Remiza strażacka|straż pożarna",
+        "pt": "Quartel dos bombeiros|bombeiros",
+        "cs": "Hasičská zbrojnice|hasiči",
+        "da": "Brandstation|brandvæsen",
+        "sv": "Brandstation|räddningstjänst"
+      }
+    },
+    {
+      "id": "amenity=courthouse",
+      "names": {
+        "en": "Courthouse|court",
+        "de": "Gericht|Gerichte|Amtsgericht",
+        "nl": "Rechtbank|Gerechtsgebouw",
+        "fr": "Tribunal|palais de justice",
+        "tr": "Mahkeme",
+        "ar": "محكمة",
+        "es": "Juzgado|tribunal|juzgados",
+        "it": "Tribunale",
+        "pl": "Sąd",
+        "pt": "Tribunal",
+        "cs": "Soud",
+        "da": "Domhus|Retsbygning",
+        "sv": "Tingsrätt|Domstol"
+      }
+    },
+    {
+      "id": "amenity=university",
+      "tags": ["amenity:university", "amenity:college"],
+      "onePerTown": true,
+      "names": {
+        "en": "University|University Grounds|College Grounds|universities|college",
+        "de": "Universität|Universitätsgelände|Hochschulgelände|Universitäten|Uni|Hochschule",
+        "nl": "Universiteit|universiteiten|hogeschool",
+        "fr": "Université|établissement d'enseignement supérieur|campus|universités|fac",
+        "tr": "Üniversite|Üniversite Yerleşkesi|üniversiteler",
+        "ar": "جامعة|جامعات",
+        "es": "Universidad|Terreno universitario|Terreno de instituto terciario|universidades",
+        "it": "Università|Accademia|atenei",
+        "pl": "Uczelnia|Teren uczelni|Teren koledżu|szkoły policealnej|uniwersytet|uczelnie",
+        "pt": "Universidade|universidades|faculdade",
+        "cs": "Univerzita|Areál univerzity|Areál vyšší odborné školy|college|univerzity|vysoká škola",
+        "da": "Universitet|Universitetsområde|Område med videregående uddannelse|universiteter",
+        "sv": "Universitet|Universitetsområde|Högskoleområde|högskola"
+      }
+    },
+    {
+      "id": "amenity=school",
+      "names": {
+        "en": "School|School Grounds|schools",
+        "de": "Schule|Schulgelände|Schulen",
+        "nl": "School|scholen",
+        "fr": "École|École élémentaire ou secondaire|écoles",
+        "tr": "Okul|Okul Alanı|okullar",
+        "ar": "مدرسة|مدارس",
+        "es": "Escuela|Terreno escolar|colegio|escuelas|colegios",
+        "it": "Scuola|scuole",
+        "pl": "Szkoła|Teren szkoły podstawowej|średniej|szkoły",
+        "pt": "Escola|escolas",
+        "cs": "Škola|Základní|střední škola|školy",
+        "da": "Skole|Skoleområde|skoler",
+        "sv": "Skola|Skolområde|skolor"
+      }
+    },
+    {
+      "id": "amenity=kindergarten",
+      "names": {
+        "en": "Kindergarten|Preschool|Kindergarten Grounds|kindergartens|nursery school",
+        "de": "Kindergarten|Kindergartengelände|Kita|Kitas|Kindertagesstätte",
+        "nl": "Kleuterschool|kleuterscholen",
+        "fr": "École maternelle|Crèche|garderie|jardin d'enfants|maternelle",
+        "tr": "Anaokulu|Kreş|Anaokulu Alanı",
+        "ar": "روضة أطفال|روضة",
+        "es": "Jardín de infancia|preescolar|guardería",
+        "it": "Scuola dell'infanzia|asilo|scuola materna",
+        "pl": "Przedszkole|Teren przedszkola|żłobka|przedszkola",
+        "pt": "Infantário|pré-escola|jardim de infância",
+        "cs": "Mateřská škola|předškolní zařízení|školka|školky",
+        "da": "Børnehave|Børnehaveområde|vuggestue|børnehaver",
+        "sv": "Förskola|Förskoleområde|dagis|förskolor"
+      }
+    },
+    {
+      "id": "amenity=childcare",
+      "names": {
+        "en": "Childcare|Nursery|daycare|day care",
+        "de": "Kinderbetreuung",
+        "nl": "Kinderopvang|kinderdagverblijf",
+        "fr": "Crèche|crèches",
+        "tr": "Çocuk bakımı",
+        "ar": "حضانة",
+        "es": "Cuidado infantil|ludoteca",
+        "it": "Asilo nido|Assistenza all'infanzia|nido",
+        "pl": "Punkt opieki nad dziećmi|żłobek",
+        "pt": "Creche|Berçário",
+        "cs": "Jesle|předškolní péče",
+        "da": "Dagpleje",
+        "sv": "Barnomsorg|barnpassning"
+      }
+    },
+    {
+      "id": "amenity=music_school",
+      "names": {
+        "en": "Music school",
+        "de": "Musikschule",
+        "nl": "Muziekschool",
+        "fr": "École de musique",
+        "tr": "Müzik kursu",
+        "ar": "مدرسة موسيقى",
+        "es": "Escuela de música",
+        "it": "Scuola di musica",
+        "pl": "Szkoła muzyczna",
+        "pt": "Escola de música",
+        "cs": "Hudební škola",
+        "da": "Musikskole",
+        "sv": "Musikskola"
+      }
+    },
+    {
+      "id": "amenity=driving_school",
+      "names": {
+        "en": "Driving school|driving schools",
+        "de": "Fahrschule|Fahrschulen",
+        "nl": "Rijschool|rijscholen",
+        "fr": "Auto-école|auto-écoles",
+        "tr": "Sürücü kursu",
+        "ar": "مدرسة تعليم قيادة",
+        "es": "Autoescuela|Escuela de manejo|autoescuelas",
+        "it": "Autoscuola|Scuola guida|autoscuole",
+        "pl": "Szkoła nauki jazdy|nauka jazdy|szkoła jazdy",
+        "pt": "Escola de condução|escolas de condução",
+        "cs": "Autoškola|autoškoly",
+        "da": "Køreskole|køreskoler",
+        "sv": "Körskola|Trafikskola|trafikskolor|körskolor"
+      }
+    },
+    {
+      "id": "amenity=language_school",
+      "names": {
+        "en": "Language school",
+        "de": "Sprachschule",
+        "nl": "Taalschool",
+        "fr": "École de langues",
+        "tr": "Dil kursu",
+        "ar": "مدرسة لغات",
+        "es": "Escuela de idiomas",
+        "it": "Scuola di lingue",
+        "pl": "Szkoła językowa",
+        "pt": "Escola de línguas",
+        "cs": "Jazyková škola",
+        "da": "Sprogskole",
+        "sv": "Språkskola"
+      }
+    },
+    {
+      "id": "amenity=prison",
+      "names": {
+        "en": "Prison|Prison Grounds|jail",
+        "de": "Gefängnis|Gefängnisanlage|Justizvollzugsanstalt",
+        "nl": "Gevangenis|Gevangenisgebied",
+        "fr": "Prison",
+        "tr": "Cezaevi",
+        "ar": "سجن|مرافق|أراضي سجن",
+        "es": "Prisión|Terreno de prisión|cárcel",
+        "it": "Carcere|prigione",
+        "pl": "Więzienie|Teren więzienia",
+        "pt": "Prisão",
+        "cs": "Věznice|Prostor věznice",
+        "da": "Fængsel|Fængselsområde",
+        "sv": "Fängelse|Fängelseområde"
+      }
+    },
+    {
+      "id": "leisure=swimming_pool",
+      "names": {
+        "en": "Swimming pool|swimming pools|pool|pools|swimming",
+        "de": "Schwimmbad|Schwimmbecken|Freibad|Hallenbad|Schwimmbäder|Schwimmhalle|Freibäder",
+        "nl": "Zwembad|zwembaden|zwemmen",
+        "fr": "Piscine|piscines",
+        "tr": "Yüzme havuzu|havuz|yüzme",
+        "ar": "مسبح|حوض سباحة|مسابح",
+        "es": "Piscina|piscinas",
+        "it": "Piscina|piscine",
+        "pl": "Basen|baseny|pływalnia",
+        "pt": "Piscina|piscinas",
+        "cs": "Bazén|koupaliště|plavecký bazén|bazény",
+        "da": "Svømmehal|Svømmebassin|friluftsbad|svømmebad|svømmehaller",
+        "sv": "Simhall|Simbassäng|badhus|bad|utomhusbad|simhallar"
+      }
+    },
+    {
+      "id": "amenity=drinking_water",
+      "names": {
+        "en": "Drinking water|water fountain|drinking fountain|water refill",
+        "de": "Trinkwasser|Trinkbrunnen|Trinkwasserbrunnen",
+        "nl": "Drinkwater|Drinkwaterkraantje|watertappunt|drinkfontein",
+        "fr": "Eau potable|point d'eau|fontaine à eau",
+        "tr": "İçme suyu|içme suyu çeşmesi|çeşme",
+        "ar": "مياه شرب",
+        "es": "Agua potable|fuente de agua|fuente de agua potable",
+        "it": "Fontanella|acqua potabile|fontanelle",
+        "pl": "Woda pitna|poidełko|źródełko",
+        "pt": "Água potável|Fonte de água potável|bebedouro",
+        "cs": "Pitná voda|pítko",
+        "da": "Drikkevand|vandpost",
+        "sv": "Dricksvatten|vattenpost"
+      }
+    },
+    {
+      "id": "amenity=fountain",
+      "names": {
+        "en": "Fountain|fountains",
+        "de": "Springbrunnen|Brunnen",
+        "nl": "Fontein|fonteinen",
+        "fr": "Fontaine|fontaines",
+        "tr": "Su fıskiyesi|fıskiye",
+        "ar": "نافورة",
+        "es": "Fuente|Fuente ornamental|fuentes",
+        "it": "Fontana|Fontana decorativa|fontane",
+        "pl": "Fontanna|fontanny",
+        "pt": "Fonte|Fonte decorativa|chafariz",
+        "cs": "Fontána|vodotrysk|kašna",
+        "da": "Springvand|fontæne",
+        "sv": "Fontän|fontäner"
+      }
+    },
+    {
+      "id": "amenity=bbq",
+      "names": {
+        "en": "Barbecue area|Barbecue|Grill|bbq",
+        "de": "Grillplatz|Grill|Grillplätze|Grillstelle",
+        "nl": "Barbecueplek|bbq",
+        "fr": "Barbecue|Grill|bbq",
+        "tr": "Mangal yeri|mangal",
+        "ar": "مكان شواء",
+        "es": "Barbacoa|Parrilla|asador|barbacoas",
+        "it": "Area barbecue|Barbecue|Griglia",
+        "pl": "Miejsce na grilla|Grill|miejsce na ognisko",
+        "pt": "Churrasqueira|Grelhador",
+        "cs": "Ohniště|Gril",
+        "da": "Grillplads|grillpladser|bålplads",
+        "sv": "Grillplats|Grill|grillplatser"
+      }
+    },
+    {
+      "id": "amenity=recycling",
+      "names": {
+        "en": "Recycling|recycling center|recycling bin|bottle bank|recycling centre",
+        "de": "Altglascontainer|Recycling|Glascontainer|Wertstoffhof|Recyclinghof|Altkleidercontainer",
+        "nl": "Glasbak|Recycling|milieustraat|glasbakken|recyclingcontainer",
+        "fr": "Point de recyclage|déchetterie|tri sélectif|conteneur à verre",
+        "tr": "Geri dönüşüm|geri dönüşüm kutusu",
+        "ar": "إعادة التدوير",
+        "es": "Reciclaje|punto limpio|contenedor de reciclaje",
+        "it": "Riciclaggio|isola ecologica|campana del vetro",
+        "pl": "Recykling|Przetwarzanie odpadów|pszok",
+        "pt": "Reciclagem|ecoponto|ecocentro",
+        "cs": "Tříděný odpad|Recyklace|sběrný dvůr",
+        "da": "Genbrug|genbrugsplads|genbrugsstation",
+        "sv": "Återvinning|återvinningscentral|återvinningsstation"
+      }
+    },
+    {
+      "id": "amenity=place_of_worship",
+      "names": {
+        "en": "Place of worship|places of worship",
+        "de": "Gotteshaus|Andachtsstätte|Gotteshäuser",
+        "nl": "Gebedshuis|gebedshuizen",
+        "fr": "Lieu de culte|lieux de culte",
+        "tr": "İbadethane",
+        "ar": "مكان عبادة",
+        "es": "Lugar de culto|Lugar de adoración|lugares de culto",
+        "it": "Luogo di culto|luoghi di culto",
+        "pl": "Miejsce kultu|Miejsce odbywania praktyk religijnych",
+        "pt": "Local de culto|Local de oração",
+        "cs": "Bohoslužebné místo|Místo náboženských obřadů",
+        "da": "Gudshus|Tilbedelsessted",
+        "sv": "Gudstjänstlokal|Plats för tillbedjan"
+      }
+    },
+    {
+      "id": "amenity=monastery",
+      "names": {
+        "en": "Monastery|Monastery Grounds|monasteries|abbey",
+        "de": "Kloster|Klostergelände",
+        "nl": "Klooster|Kloostergebied|kloosters",
+        "fr": "Monastère|Terrain de monastère|abbaye|monastères",
+        "tr": "Manastır|Manastır Alanı",
+        "ar": "دير|Monastery Grounds",
+        "es": "Monasterio|Terreno del monasterio|monasterios|convento",
+        "it": "Monastero|monasteri|abbazia",
+        "pl": "Klasztor|Teren klasztoru|klasztory",
+        "pt": "Mosteiro|mosteiros",
+        "cs": "Klášter|kláštery",
+        "da": "Kloster|Kloster-område",
+        "sv": "Kloster|Klosterområde"
+      }
+    },
+    {
+      "id": "amenity=fast_food",
+      "tags": ["amenity:fast_food", "amenity:food_court"],
+      "names": {
+        "en": "Fast food|Food Court|takeaway food|chippy|fast food restaurants",
+        "de": "Imbiss|Schnellimbiss|Gemeinschaftlicher Gastronomiebereich|Imbissbude|Pommesbude|Schnellrestaurant",
+        "nl": "Snackbar|Fastfoodrestaurant|Cafetaria|Foodcourt|frituur|fastfood|friet",
+        "fr": "Restauration rapide|Aire de restauration|food-court|fast food|snack",
+        "tr": "Fast food|Yemek Yeri|büfe|hazır yemek",
+        "ar": "وجبات سريعة|قاعة طعام",
+        "es": "Comida rápida|Plaza de comida|fast food",
+        "it": "Fast food|Zona ristorazione|tavola calda",
+        "pl": "Fast food|Strefa gastronomiczna",
+        "pt": "Comida rápida|Praça de alimentação|fast food",
+        "cs": "Rychlé občerstvení|Jídelní plocha|fast food|občerstvení",
+        "da": "Fast food|Madmarked|grillbar|pølsevogn",
+        "sv": "Snabbmat|Restaurangtorg|gatukök|korvkiosk"
+      }
+    },
+    {
+      "id": "amenity=ice_cream",
+      "tags": ["amenity:ice_cream", "shop:ice_cream"],
+      "ranked": true,
+      "names": {
+        "en": "Ice cream parlour|Ice Cream Shop|ice cream|gelato",
+        "de": "Eisdiele|Eisgeschäft|Eisdielen|Eis|Eissalon",
+        "nl": "IJssalon|ijs|ijssalons|ijsje",
+        "fr": "Glacier|Magasin de crèmes glacées|glaces|glaciers",
+        "tr": "Dondurmacı|dondurma",
+        "ar": "مثلجات|محل بيع المثلجات|بوظة|آيس كريم",
+        "es": "Heladería|helado|helados|heladerías",
+        "it": "Gelateria|gelato|gelaterie",
+        "pl": "Lodziarnia|lody|lodziarnie",
+        "pt": "Geladaria|gelado|gelados|gelataria|geladarias",
+        "cs": "Zmrzlina|zmrzlinárna",
+        "da": "Isbutik|Ishus|ismejeri|is",
+        "sv": "Glassbar|Glassaffär|glass|glasskiosk"
+      }
+    },
+    {
+      "id": "amenity=nightclub",
+      "ranked": true,
+      "names": {
+        "en": "Night club|Nightclub|nightclubs|clubs|disco",
+        "de": "Diskothek|Disco|Nachtclub|Disko|Diskotheken",
+        "nl": "Nachtclub|discotheek|nachtclubs",
+        "fr": "Boîte de nuit|boîtes de nuit|discothèque|club",
+        "tr": "Gece kulübü|gece kulüpleri|disko",
+        "ar": "ملهى ليلي",
+        "es": "Discoteca|discotecas",
+        "it": "Discoteca|discoteche",
+        "pl": "Klub nocny|dyskoteka|dyskoteki",
+        "pt": "Discoteca|discotecas",
+        "cs": "Noční klub|diskotéka",
+        "da": "Natklub|natklubber|diskotek",
+        "sv": "Nattklubb|nattklubbar"
+      }
+    },
+    {
+      "id": "amenity=casino",
+      "tags": ["amenity:casino", "amenity:gambling"],
+      "names": {
+        "en": "Casino|Gambling Hall|casinos",
+        "de": "Kasino|Spielhalle|Casino|Spielbank",
+        "nl": "Casino|Gokhal",
+        "fr": "Casino|Salle de jeux d'argent|casinos",
+        "tr": "Kumarhane|Kumar Salonu",
+        "ar": "كازينو|Gambling Hall",
+        "es": "Casino|casinos",
+        "it": "Casinò|Sala scommesse",
+        "pl": "Kasyno|Salon pachinko|bingo",
+        "pt": "Casino|Sala de bingo",
+        "cs": "Kasino|Místo pro hazard|casino",
+        "da": "Kasino|Spillehal|casino",
+        "sv": "Kasino|Spelhall|casino"
+      }
+    },
+    {
+      "id": "amenity=car_wash",
+      "names": {
+        "en": "Car wash|car washes",
+        "de": "Autowaschanlage|Autowäsche|Waschanlage|Waschstraße",
+        "nl": "Autowasstraat|autowasstraten|wasstraat",
+        "fr": "Lavage auto|station de lavage|lavage voiture",
+        "tr": "Araç yıkama|oto yıkama",
+        "ar": "غسيل سيارات|مغسلة سيارات",
+        "es": "Lavado de coches|Lavado de automóviles|lavadero de coches|autolavado",
+        "it": "Autolavaggio|autolavaggi",
+        "pl": "Myjnia samochodowa|myjnia|myjnie",
+        "pt": "Lavagem de veículos|lavagem auto|lavagem de carros",
+        "cs": "Automyčka|myčka|myčka aut",
+        "da": "Bilvask|vaskehal|autovask",
+        "sv": "Biltvätt|biltvättar"
+      }
+    },
+    {
+      "id": "amenity=car_rental",
+      "names": {
+        "en": "Car rental|car hire|rent a car",
+        "de": "Autovermietung|Mietwagen|Autoverleih",
+        "nl": "Autoverhuur|auto huren",
+        "fr": "Location de voiture|location voiture|location de voitures",
+        "tr": "Araç kiralama|rent a car|oto kiralama",
+        "ar": "محل إيجار سيارات|تأجير سيارات",
+        "es": "Alquiler de coches|Alquiler de automóviles|alquiler de vehículos",
+        "it": "Noleggio auto|autonoleggio",
+        "pl": "Wypożyczalnia samochodów|wynajem samochodów",
+        "pt": "Aluguer de carros|Aluguer de automóveis|rent a car",
+        "cs": "Půjčovna aut|autopůjčovna",
+        "da": "Biludlejning|billeje",
+        "sv": "Biluthyrning|hyrbil"
+      }
+    },
+    {
+      "id": "amenity=car_sharing",
+      "names": {
+        "en": "Car sharing|Car Sharing Station|carsharing",
+        "de": "Carsharing|Car Sharing Station|Car-Sharing",
+        "nl": "Autodelen|deelauto|deelauto's",
+        "fr": "Autopartage|Station d'auto-partage",
+        "tr": "Araç paylaşma istasyonu|araç paylaşımı",
+        "ar": "محطة مشاركة السيارات",
+        "es": "Carsharing|coche compartido",
+        "it": "Car sharing|carsharing",
+        "pl": "Carsharing|Stacja car-sharingowa",
+        "pt": "Partilha de carros|carsharing",
+        "cs": "Sdílení aut|Stanice sdílení aut|carsharing",
+        "da": "Delebil|Delebilsstation|delebiler",
+        "sv": "Bilpool|Bildelningsstation|bilpooler"
+      }
+    },
+    {
+      "id": "amenity=bicycle_rental",
+      "names": {
+        "en": "Bike rental|Bicycle Rental|bike hire|bike share",
+        "de": "Fahrradverleih|Fahrradvermietung|Radverleih|Leihräder|Leihfahrrad",
+        "nl": "Fietsverhuur|fiets huren|deelfiets|ov-fiets",
+        "fr": "Location de vélos|location vélo|vélos en libre-service",
+        "tr": "Bisiklet kiralama|bisiklet kirala",
+        "ar": "تأجير دراجات",
+        "es": "Alquiler de bicis|Alquiler de bicicletas",
+        "it": "Noleggio biciclette|noleggio bici|bike sharing",
+        "pl": "Wypożyczalnia rowerów|rowery miejskie",
+        "pt": "Aluguer de bicicletas|bicicletas partilhadas",
+        "cs": "Půjčovna kol",
+        "da": "Cykeludlejning|cykelleje|bycykler",
+        "sv": "Cykeluthyrning|hyrcykel|lånecyklar"
+      }
+    },
+    {
+      "id": "amenity=bicycle_parking",
+      "names": {
+        "en": "Bike parking|Bicycle Parking|bike rack|bike racks",
+        "de": "Fahrradständer|Fahrradparkplatz|Fahrradparkhaus|Fahrradstellplatz",
+        "nl": "Fietsenstalling|fietsenstallingen|fietsenrek",
+        "fr": "Parking vélo|Parking à vélos|parking vélos",
+        "tr": "Bisiklet parkı",
+        "ar": "موقف دراجات هوائية",
+        "es": "Aparcabicis|Estacionamiento de bicicletas|aparcamiento de bicicletas",
+        "it": "Parcheggio bici|Parcheggio biciclette|rastrelliera",
+        "pl": "Parking rowerowy|stojak na rowery",
+        "pt": "Parque de bicicletas",
+        "cs": "Stojany na kola|Parkování kol|Stojan na kola|Držák na kola|Kolostav|Cyklobox",
+        "da": "Cykelparkering|cykelstativ",
+        "sv": "Cykelparkering|cykelställ"
+      }
+    },
+    {
+      "id": "amenity=bicycle_repair_station",
+      "names": {
+        "en": "Bike repair station|Bicycle Repair Tool Stand|bike pump|bicycle pump",
+        "de": "Fahrradreparaturstation|Fahrradpumpe|Luftpumpe",
+        "nl": "Fietspomp|Openbaar fietsgereedschap",
+        "fr": "Pompe à vélo",
+        "tr": "Bisiklet tamircisi",
+        "ar": "ورشة إصلاح دراجات هوائية",
+        "es": "Estación de reparación de bicicletas",
+        "it": "Stazione di riparazione biciclette",
+        "pl": "Stacja naprawy rowerów|Samoobsługowa stacja naprawy rowerów",
+        "pt": "Estação de reparação de bicicletas",
+        "cs": "Servisní stojan na kola|Montážní stojan na kola",
+        "da": "Cykelreparationsstation|cykelpumpe",
+        "sv": "Station för cykelreparation|cykelpump"
+      }
+    },
+    {
+      "id": "amenity=taxi",
+      "names": {
+        "en": "Taxi stand|taxi|taxis|cab|taxi rank",
+        "de": "Taxistand|Taxi|Taxis",
+        "nl": "Taxistandplaats|taxi|taxi's",
+        "fr": "Station de taxi|taxi|taxis",
+        "tr": "Taksi durağı|taksi",
+        "ar": "موقف تاكسي|تاكسي",
+        "es": "Parada de taxi|taxi|taxis",
+        "it": "Posteggio taxi|taxi",
+        "pl": "Postój taksówek|taxi|taksówka|taksówki",
+        "pt": "Praça de táxis|táxi|táxis",
+        "cs": "Stanoviště taxi|taxi",
+        "da": "Taxiholdeplads|taxa|taxi",
+        "sv": "Taxihållplats|taxi"
+      }
+    },
+    {
+      "id": "amenity=bus_station",
+      "onePerTown": true,
+      "names": {
+        "en": "Bus station|Terminal|bus terminal|coach station",
+        "de": "Busbahnhof|Busterminal|ZOB",
+        "nl": "Busstation|busstations",
+        "fr": "Gare routière|gares routières",
+        "tr": "Otobüs terminali|otogar|otobüs garajı",
+        "ar": "محطة حافلات|محطة الحافلات|صالة",
+        "es": "Estación de autobuses|Estación|Terminal de bus|terminal de autobuses",
+        "it": "Autostazione|Stazione|Terminal degli autobus|stazione degli autobus",
+        "pl": "Dworzec autobusowy|dworce autobusowe|dworzec pks",
+        "pt": "Estação rodoviária|terminal rodoviário|central de camionagem",
+        "cs": "Autobusové nádraží|terminál",
+        "da": "Busterminal|Busstation|Terminal",
+        "sv": "Bussterminal|Busstation"
+      }
+    },
+    {
+      "id": "amenity=ferry_terminal",
+      "names": {
+        "en": "Ferry terminal|ferry",
+        "de": "Fähranleger|Schiffsanleger|Fähre",
+        "nl": "Veerboot|Ferry terminal|veer|pont",
+        "fr": "Gare maritime|Terminal de ferry|ferry",
+        "tr": "Feribot iskelesi|Feribot Terminali|iskele|feribot",
+        "ar": "محطة عبارات|محطة|صالة العبارات",
+        "es": "Terminal de ferry|Terminal del ferry|ferry",
+        "it": "Terminal traghetti|traghetto|traghetti",
+        "pl": "Terminal promowy|prom|przystań promowa",
+        "pt": "Terminal de ferry|Estação de ferry|ferry",
+        "cs": "Přívoz|Terminál přívozu|trajektu|trajekt",
+        "da": "Færgeterminal|færge",
+        "sv": "Färjeterminal|färja|färjeläge"
+      }
+    },
+    {
+      "id": "amenity=boat_rental",
+      "names": {
+        "en": "Boat rental|boat hire",
+        "de": "Bootsverleih|Bootsvermietung|Kanuverleih",
+        "nl": "Bootverhuur|boot huren",
+        "fr": "Location de bateaux|Location de bateau|location de canoë",
+        "tr": "Bot kiralama",
+        "ar": "محل استئجار قوارب",
+        "es": "Alquiler de barcos|alquiler de barcas",
+        "it": "Noleggio barche|noleggio barca",
+        "pl": "Wypożyczalnia łodzi|kajaki",
+        "pt": "Aluguer de barcos",
+        "cs": "Půjčovna lodí|půjčovna loděk",
+        "da": "Bådudlejning",
+        "sv": "Båtuthyrning|kanotuthyrning"
+      }
+    },
+    {
+      "id": "amenity=vehicle_inspection",
+      "names": {
+        "en": "Vehicle inspection|mot|mot test|vehicle test",
+        "de": "TÜV|Fahrzeuginspektion|Hauptuntersuchung|KFZ-Prüfstelle",
+        "nl": "APK|Voertuigkeuring|apk keuring",
+        "fr": "Contrôle technique|Centre de contrôle technique",
+        "tr": "Araç muayene|Araç Muayene İstasyonu",
+        "ar": "الفحص الدوري",
+        "es": "Inspección vehicular|itv",
+        "it": "Revisione auto|Centro revisioni",
+        "pl": "Stacja kontroli pojazdów|przegląd techniczny",
+        "pt": "Inspeção automóvel",
+        "cs": "Stanice technické kontroly|Stanice technické|emisní kontroly|stk",
+        "da": "Synshal|Bilinspektion|bilsyn",
+        "sv": "Bilbesiktning|Fordonsbesiktning|bilprovning"
+      }
+    },
+    {
+      "id": "amenity=post_box",
+      "names": {
+        "en": "Post box|Mail Drop Box|mailbox|letter box|letterbox|postbox",
+        "de": "Briefkasten",
+        "nl": "Brievenbus|brievenbussen",
+        "fr": "Boîte aux lettres|boîtes aux lettres",
+        "tr": "Posta kutusu|Posta Bırakma Kutusu",
+        "ar": "صندوق بريد|صندوق بريد عام",
+        "es": "Buzón|Buzón de correo|buzones",
+        "it": "Cassetta postale|Buca delle lettere|cassetta delle lettere",
+        "pl": "Skrzynka pocztowa|skrzynki pocztowe",
+        "pt": "Marco de correio|marcos de correio",
+        "cs": "Poštovní schránka|poštovní schránky",
+        "da": "Postkasse|postkasser",
+        "sv": "Brevlåda|brevlådor"
+      }
+    },
+    {
+      "id": "amenity=parcel_locker",
+      "names": {
+        "en": "Parcel locker|parcel lockers|parcel box",
+        "de": "Packstation|Paketautomat|Paketstation|Packstationen",
+        "nl": "Pakketkluis|pakketautomaat",
+        "fr": "Casier à colis|consigne colis",
+        "tr": "Kargo dolabı",
+        "ar": "صناديق استلام الشحنات البريدية",
+        "es": "Casillero de paquetería|taquilla de paquetes",
+        "it": "Punto di ritiro pacchi|locker",
+        "pl": "Paczkomat|Automat paczkowy|paczkomaty",
+        "pt": "Cacifo postal|locker",
+        "cs": "Výdejní box|Schránka na zásilky|zásilkovna",
+        "da": "Pakkeboks|pakkebokse|pakkeshop",
+        "sv": "Paketbox|Paketautomat|paketskåp"
+      }
+    },
+    {
+      "id": "amenity=bureau_de_change",
+      "names": {
+        "en": "Currency exchange|Bureau de Change|money exchange",
+        "de": "Wechselstube|Geldwechselstube|Geldwechsel",
+        "nl": "Wisselkantoor|geld wisselen",
+        "fr": "Bureau de change|bureaux de change",
+        "tr": "Döviz bürosu|döviz",
+        "ar": "صرافة|تحويل أموال",
+        "es": "Cambio de moneda|casa de cambio",
+        "it": "Cambiavalute|cambio valuta",
+        "pl": "Kantor|kantory|kantor wymiany walut",
+        "pt": "Casa de câmbio|Agência de câmbio",
+        "cs": "Směnárna|směnárny",
+        "da": "Valutaveksling|vekselkontor",
+        "sv": "Växlingskontor|valutaväxling"
+      }
+    },
+    {
+      "id": "amenity=marketplace",
+      "names": {
+        "en": "Market|Marketplace|markets|farmers market",
+        "de": "Wochenmarkt|Marktplatz|Markthalle|Bauernmarkt",
+        "nl": "Markt|Marktplaats|weekmarkt",
+        "fr": "Marché|marchés",
+        "tr": "Pazar|Çarşı|pazar yeri|semt pazarı",
+        "ar": "سوق|محل تسوق|أسواق",
+        "es": "Mercado|mercados|mercadillo",
+        "it": "Mercato|mercati",
+        "pl": "Targ|Targowisko|Hala targowa|bazar",
+        "pt": "Mercado|mercados|feira",
+        "cs": "Trh|Tržiště|tržnice|farmářské trhy",
+        "da": "Marked|Markedsplads|torvehal|torvehaller",
+        "sv": "Marknad|Marknadsplats|saluhall|marknader"
+      }
+    },
+    {
+      "id": "amenity=internet_cafe",
+      "names": {
+        "en": "Internet café|cybercafé",
+        "de": "Internetcafé",
+        "nl": "Internetcafé",
+        "fr": "Cybercafé",
+        "tr": "İnternet kafe",
+        "ar": "مقهى إنترنت",
+        "es": "Cibercafé",
+        "it": "Internet Café",
+        "pl": "Kafejka internetowa",
+        "pt": "Cibercafé",
+        "cs": "Internetová kavárna",
+        "da": "Internetcafe",
+        "sv": "Internetkafé"
+      }
+    },
+    {
+      "id": "amenity=coworking_space",
+      "names": {
+        "en": "Coworking space|coworking|coworking spaces",
+        "de": "Coworking-Space|Coworking-Büro|Coworking",
+        "nl": "Coworking|Coworking-kantoor|flexwerken",
+        "fr": "Coworking|Espace de coworking|espaces de coworking",
+        "tr": "Ortak çalışma alanı",
+        "ar": "مساحة عمل مشتركة",
+        "es": "Coworking|Espacio de cotrabajo",
+        "it": "Coworking|Ufficio in coworking",
+        "pl": "Centrum coworkingowe|coworking",
+        "pt": "Coworking",
+        "cs": "Coworking|Místo pro spolupráci",
+        "da": "Kontorfællesskab|coworking",
+        "sv": "Coworking|Dagkontor"
+      }
+    },
+    {
+      "id": "amenity=luggage_locker",
+      "names": {
+        "en": "Luggage locker|left luggage|luggage storage",
+        "de": "Gepäckaufbewahrung|Gepäckschließfach|Gepäckdepot|Gepäcklager|Schließfächer",
+        "nl": "Bagagekluis|Bagagekluisje|bagagekluizen",
+        "fr": "Consigne à bagages|consigne",
+        "tr": "Emanet dolabı|bagaj emanet",
+        "ar": "خزائن أمتعة",
+        "es": "Guardaequipaje|consigna|consigna de equipajes",
+        "it": "Deposito bagagli|Stipetto per le valigie",
+        "pl": "Przechowalnia bagażu|Skrytki bagażowe",
+        "pt": "Depósito de bagagem|Cacifo de bagagem|cacifos",
+        "cs": "Úschovna zavazadel|Schránka na zavazadla",
+        "da": "Bagageopbevaring|Bagageboks",
+        "sv": "Bagageförvaring|förvaringsskåp"
+      }
+    },
+    {
+      "id": "amenity=public_bookcase",
+      "names": {
+        "en": "Public bookcase|little free library|book exchange",
+        "de": "Öffentlicher Bücherschrank|Bücherschrank|Bücherschränke",
+        "nl": "Openbare boekenkast|minibieb|minibibliotheek",
+        "fr": "Boîte à livres|Microbibliothèque|boîtes à livres",
+        "tr": "Sokak kütüphanesi",
+        "ar": "خزانة كتب عامة",
+        "es": "Biblioteca libre",
+        "it": "Casetta dei libri",
+        "pl": "Półka bookcrossingowa",
+        "pt": "Biblioteca de rua",
+        "cs": "Veřejná knihovnička",
+        "da": "Bogbytteskab",
+        "sv": "Offentlig bokhylla"
+      }
+    },
+    {
+      "id": "amenity=community_centre",
+      "tags": ["amenity:community_centre", "amenity:social_centre"],
+      "names": {
+        "en": "Community center|Social Center|community centre",
+        "de": "Gemeindezentrum|Sozialzentrum|Bürgerhaus|Jugendzentrum",
+        "nl": "Buurthuis|Sociaal ontmoetingscentrum|wijkcentrum|dorpshuis",
+        "fr": "Centre social|Centre communautaire|salle des fêtes|maison de quartier",
+        "tr": "Toplum merkezi|Sosyal Merkez",
+        "ar": "مركز اجتماعي",
+        "es": "Centro Comunitario|Centro social|casa de cultura",
+        "it": "Centro sociale|Centro attività sociali|centro civico",
+        "pl": "Dom kultury|Centrum społecznościowe|Miejsce spotkań grupy środowiskowej",
+        "pt": "Centro comunitário|Clube social",
+        "cs": "Komunitní centrum|Sociální středisko|kulturní dům",
+        "da": "Forsamlingshus|Medborgerhus|Socialt fællesskab|kulturhus",
+        "sv": "Bygdegård|Samlingslokal|Medborgarhus"
+      }
+    },
+    {
+      "id": "amenity=arts_centre",
+      "names": {
+        "en": "Arts center|arts centre",
+        "de": "Kulturzentrum|Kunstzentrum",
+        "nl": "Cultureel centrum",
+        "fr": "Centre culturel|Centre artistique et culturel",
+        "tr": "Sanat merkezi",
+        "ar": "مركز فنون",
+        "es": "Centro de arte|centro cultural",
+        "it": "Centro artistico|centro culturale",
+        "pl": "Ośrodek sztuki|centrum sztuki",
+        "pt": "Centro de artes|centro cultural",
+        "cs": "Umělecké centrum|kulturní centrum",
+        "da": "Kunstcenter",
+        "sv": "Konstcenter|kulturhus"
+      }
+    },
+    {
+      "id": "amenity=animal_shelter",
+      "names": {
+        "en": "Animal shelter",
+        "de": "Tierheim|Tierheime",
+        "nl": "Dierenasiel|dierenasielen",
+        "fr": "Refuge pour animaux|Refuge animalier|spa animaux",
+        "tr": "Hayvan barınağı",
+        "ar": "مأوى حيوانات",
+        "es": "Refugio de animales|protectora de animales",
+        "it": "Canile|Rifugio per animali|gattile",
+        "pl": "Schronisko dla zwierząt",
+        "pt": "Abrigo para animais|canil",
+        "cs": "Zvířecí útulek|útulek",
+        "da": "Dyreinternat",
+        "sv": "Djurhem"
+      }
+    },
+    {
+      "id": "amenity=nursing_home",
+      "names": {
+        "en": "Nursing home|care home|retirement home",
+        "de": "Pflegeheim|Seniorenpflegeheim|Altenheim|Seniorenheim|Altersheim",
+        "nl": "Verpleeghuis|verzorgingshuis|bejaardentehuis",
+        "fr": "Maison de retraite|EHPAD",
+        "tr": "Huzurevi|Bakım Evi",
+        "ar": "دار مسنين|دار التمريض",
+        "es": "Residencia de ancianos|Hogar de ancianos|residencia de mayores",
+        "it": "Casa di riposo|Residenza sanitaria assistenziale",
+        "pl": "Dom opieki|Dom pomocy społecznej|dom seniora",
+        "pt": "Lar de idosos|Centro geriátrico",
+        "cs": "Domov pro seniory|domov důchodců",
+        "da": "Plejehjem",
+        "sv": "Äldreboende|Seniorboende|vårdhem"
+      }
+    },
+    {
+      "id": "amenity=public_bath",
+      "names": {
+        "en": "Public baths|Public Bath|thermal bath|spa baths",
+        "de": "Therme|Öffentliches Bad|Thermalbad|Thermen|Thermalbäder",
+        "nl": "Badhuis|Publiek bad|thermen",
+        "fr": "Bains publics|Bain public|bains thermaux|thermes",
+        "tr": "Hamam",
+        "ar": "دورة مياة عمومية",
+        "es": "Baños públicos|Baño público|baños termales|termas",
+        "it": "Terme|Terme pubbliche|bagni termali",
+        "pl": "Termy|Łaźnia publiczna|łaźnia",
+        "pt": "Banhos públicos|termas",
+        "cs": "Lázně|Veřejné lázně|termální lázně",
+        "da": "Offentligt bad",
+        "sv": "Publikt bad|spabad"
+      }
+    },
+    {
+      "id": "amenity=planetarium",
+      "onePerTown": true,
+      "names": {
+        "en": "Planetarium",
+        "de": "Planetarium",
+        "nl": "Planetarium",
+        "fr": "Planétarium",
+        "tr": "Gökevi",
+        "ar": "قبة فلكية",
+        "es": "Planetario",
+        "it": "Planetario",
+        "pl": "Planetarium",
+        "pt": "Planetário",
+        "cs": "Planetárium",
+        "da": "Planetarium",
+        "sv": "Planetarium"
+      }
+    },
+    {
+      "id": "amenity=crematorium",
+      "names": {
+        "en": "Crematorium",
+        "de": "Krematorium",
+        "nl": "Crematorium",
+        "fr": "Crématorium",
+        "tr": "Krematoryum|Cesed Yakma Yeri",
+        "ar": "محرقة موتى",
+        "es": "Crematorio",
+        "it": "Forno crematorio",
+        "pl": "Krematorium",
+        "pt": "Crematório",
+        "cs": "Krematorium",
+        "da": "Krematorium",
+        "sv": "Krematorium"
+      }
+    },
+    {
+      "id": "leisure=playground",
+      "tags": ["leisure:playground", "leisure:indoor_play"],
+      "names": {
+        "en": "Playground|Indoor Play Center|playgrounds|play area",
+        "de": "Spielplatz|Innenliegender Spielbereich|Spielplätze|Kinderspielplatz",
+        "nl": "Speeltuin|Binnenspeeltuin|speeltuinen|speelplaats",
+        "fr": "Aire de jeux|Salle de jeux intérieur|aires de jeux|terrain de jeux|parc pour enfants",
+        "tr": "Çocuk parkı|Indoor Play Center|çocuk parkları|oyun parkı|oyun alanı",
+        "ar": "ملعب أطفال|ساحة ألعاب للأطفال|Indoor Play Center|ملاعب أطفال|حديقة أطفال",
+        "es": "Parque infantil|Patio de juegos|parques infantiles|zona de juegos|área de juegos",
+        "it": "Parco giochi|Centro giochi al chiuso|parchi giochi|area giochi",
+        "pl": "Plac zabaw|Sala zabaw|place zabaw",
+        "pt": "Parque infantil|Centro de diversões interior|parques infantis",
+        "cs": "Dětské hřiště|Vnitřní herna|hřiště|dětská hřiště",
+        "da": "Legeplads|Indendørs legeland|legepladser",
+        "sv": "Lekplats|Inomhuslekland|lekplatser|lekpark"
+      }
+    },
+    {
+      "id": "leisure=park",
+      "ranked": true,
+      "names": {
+        "en": "Park|parks",
+        "de": "Park|Parks|Parkanlage",
+        "nl": "Park|parken",
+        "fr": "Parc|parcs",
+        "tr": "Park|parklar",
+        "ar": "منتزه|حديقة عامة",
+        "es": "Parque|Plaza verde|parques",
+        "it": "Parco|parchi",
+        "pl": "Park|parki",
+        "pt": "Parque|Parque público|parques|jardim público",
+        "cs": "Park|parky",
+        "da": "Park|parker",
+        "sv": "Park|parker"
+      }
+    },
+    {
+      "id": "leisure=garden",
+      "ranked": true,
+      "names": {
+        "en": "Garden|gardens|botanical garden",
+        "de": "Garten|botanischer Garten",
+        "nl": "Tuin",
+        "fr": "Jardin|jardins",
+        "tr": "Bahçe",
+        "ar": "حديقة",
+        "es": "Jardín|jardines",
+        "it": "Giardino|giardini",
+        "pl": "Ogród",
+        "pt": "Jardim|jardins",
+        "cs": "Zahrada",
+        "da": "Have",
+        "sv": "Trädgård"
+      }
+    },
+    {
+      "id": "leisure=dog_park",
+      "names": {
+        "en": "Dog park",
+        "de": "Hundepark|Hundewiese|Hundeauslauf|Hundefreilauf|Hundezone",
+        "nl": "Hondenpark|losloopgebied|hondenlosloopgebied",
+        "fr": "Parc canin|parc à chiens",
+        "tr": "Köpek parkı",
+        "ar": "حديقة كلاب",
+        "es": "Parque para perros|pipicán",
+        "it": "Area per cani|area cani",
+        "pl": "Wybieg dla psów",
+        "pt": "Parque canino",
+        "cs": "Psí park",
+        "da": "Hundeskov",
+        "sv": "Hundpark"
+      }
+    },
+    {
+      "id": "leisure=sports_centre",
+      "names": {
+        "en": "Sports center|Complex|sports centre|leisure centre",
+        "de": "Sportzentrum|-komplex|Sporthalle",
+        "nl": "Sportcentrum|Sportcentrum of -complex|sporthal",
+        "fr": "Centre sportif",
+        "tr": "Spor merkezi",
+        "ar": "مركز رياضي|مركز|مجمع رياضي",
+        "es": "Complejo deportivo|polideportivo",
+        "it": "Centro sportivo|Complesso|palazzetto dello sport",
+        "pl": "Ośrodek sportowy|Centrum sportowe|hala sportowa",
+        "pt": "Complexo desportivo|pavilhão desportivo",
+        "cs": "Sportovní centrum|sportovní hala",
+        "da": "Sportscenter|Sportcenter|Sportsplads|idrætshal",
+        "sv": "Sportcenter|-anläggning|idrottshall|sporthall"
+      }
+    },
+    {
+      "id": "leisure=pitch",
+      "names": {
+        "en": "Sports pitch|Sport Pitch|football pitch|soccer field|sports field",
+        "de": "Sportplatz|Sportplätze|Fußballplatz|Bolzplatz",
+        "nl": "Sportveld|sportvelden|voetbalveld",
+        "fr": "Terrain de sport|terrain de foot",
+        "tr": "Spor sahası|futbol sahası",
+        "ar": "ملعب رياضي",
+        "es": "Campo deportivo|Cancha de juego|cancha|campo de fútbol",
+        "it": "Campo sportivo|Campo da gioco|campo da calcio",
+        "pl": "Boisko|Kort|boiska",
+        "pt": "Campo de desporto|campo de futebol",
+        "cs": "Sportovní hřiště|kurt|fotbalové hřiště",
+        "da": "Sportsbane|boldbane|fodboldbane",
+        "sv": "Idrottsplats|fotbollsplan"
+      }
+    },
+    {
+      "id": "leisure=fitness_centre",
+      "names": {
+        "en": "Gym|Fitness Center|gyms|fitness",
+        "de": "Fitnessstudio|Fitness-Studio|Fitness|Fitnessstudios",
+        "nl": "Fitnesscentrum|sportschool|fitness|sportscholen",
+        "fr": "Salle de sport|Centre de fitness|gym|salle de fitness",
+        "tr": "Spor salonu|spor salonları|fitness|gym",
+        "ar": "مركز لياقة بدنية|جيم|نادي رياضي",
+        "es": "Gimnasio|Centro de fitness|gimnasios|gym",
+        "it": "Palestra|Centro Fitness|palestre",
+        "pl": "Siłownia|klub fitness|siłownie",
+        "pt": "Ginásio|ginásios",
+        "cs": "Posilovna|Fitness centrum|posilovny|fitko|fitness",
+        "da": "Fitnesscenter|Gym|fitness",
+        "sv": "Gym|Fitnesscenter|gymmet|träning"
+      }
+    },
+    {
+      "id": "leisure=fitness_station",
+      "names": {
+        "en": "Outdoor gym|Outdoor Fitness Station|Calisthenics Park|Fitness Station|Street Workout|Trim Trail|calisthenics",
+        "de": "Outdoor-Fitness|Freiluft-Fitness-Station|Trimm-Dich-Pfad|Calisthenics",
+        "nl": "Buitenfitness|Buitenshuis fitness-station",
+        "fr": "Fitness en plein air",
+        "tr": "Açıkhava spor yeri",
+        "es": "Gimnasio al aire libre|calistenia",
+        "it": "Palestra a cielo aperto",
+        "pl": "Siłownia zewnętrzna|Siłownia plenerowa",
+        "pt": "Ginásio ao ar livre",
+        "cs": "Venkovní tělocvična",
+        "da": "Udendørs fitnessplads",
+        "sv": "Utomhusgym"
+      }
+    },
+    {
+      "id": "leisure=sauna",
+      "names": {
+        "en": "Sauna|saunas",
+        "de": "Sauna|Saunen|Dampfbad",
+        "nl": "Sauna",
+        "fr": "Sauna|saunas",
+        "tr": "Sauna|saunalar",
+        "ar": "سونا",
+        "es": "Sauna|saunas",
+        "it": "Sauna|saune",
+        "pl": "Sauna",
+        "pt": "Sauna|saunas",
+        "cs": "Sauna|sauny",
+        "da": "Sauna|saunaer",
+        "sv": "Bastu|bastur|sauna"
+      }
+    },
+    {
+      "id": "leisure=stadium",
+      "onePerTown": true,
+      "names": {
+        "en": "Stadium|stadiums",
+        "de": "Stadion|Stadien",
+        "nl": "Stadion",
+        "fr": "Stade|stades",
+        "tr": "Stadyum",
+        "ar": "استاد رياضي",
+        "es": "Estadio|estadios",
+        "it": "Stadio|stadi",
+        "pl": "Stadion|stadiony",
+        "pt": "Estádio|estádios",
+        "cs": "Stadion|stadiony",
+        "da": "Stadion|stadioner",
+        "sv": "Stadion|Stadium|arena|idrottsarena"
+      }
+    },
+    {
+      "id": "leisure=ice_rink",
+      "names": {
+        "en": "Ice rink|skating rink|ice skating",
+        "de": "Eislaufbahn|Eisbahn|Schlittschuhlaufen|Eishalle",
+        "nl": "Schaatsbaan|ijsbaan|schaatsen",
+        "fr": "Patinoire|patinoires",
+        "tr": "Buz pateni",
+        "ar": "حلبة تزلج",
+        "es": "Pista de hielo|patinaje sobre hielo",
+        "it": "Pista di ghiaccio|pattinaggio",
+        "pl": "Lodowisko|łyżwy",
+        "pt": "Rinque de gelo",
+        "cs": "Kluziště|zimní stadion|bruslení",
+        "da": "Skøjtebane|skøjtehal",
+        "sv": "Skridskobana|ishall"
+      }
+    },
+    {
+      "id": "leisure=bowling_alley",
+      "names": {
+        "en": "Bowling alley|bowling",
+        "de": "Bowlingbahn|Bowling|Kegelbahn",
+        "nl": "Bowlingbaan|bowlen|bowling",
+        "fr": "Bowling|bowlings",
+        "tr": "Bowling salonu|bowling",
+        "ar": "بولينغ",
+        "es": "Bolera|Bowling",
+        "it": "Sala da Bowling|bowling",
+        "pl": "Kręgielnia|bowling|kręgle",
+        "pt": "Pista de bólingue|bowling",
+        "cs": "Bowlingová dráha|bowling",
+        "da": "Bowlingbaner|bowling|bowlinghal",
+        "sv": "Bowlinghall|bowling"
+      }
+    },
+    {
+      "id": "leisure=miniature_golf",
+      "names": {
+        "en": "Mini golf|Miniature Golf|minigolf|crazy golf",
+        "de": "Minigolfanlage|Minigolf",
+        "nl": "Minigolf",
+        "fr": "Mini-golf",
+        "tr": "Mini golf",
+        "ar": "ملعب الجولف المصغرة",
+        "es": "Mini golf",
+        "it": "Minigolf",
+        "pl": "Minigolf",
+        "pt": "Campo de minigolfe|minigolfe",
+        "cs": "Minigolf",
+        "da": "Minigolf",
+        "sv": "Minigolf"
+      }
+    },
+    {
+      "id": "leisure=golf_course",
+      "names": {
+        "en": "Golf course|golf",
+        "de": "Golfplatz|Golf|Golfplätze",
+        "nl": "Golfbaan|golfen",
+        "fr": "Parcours de golf|golf",
+        "tr": "Golf sahası|golf",
+        "ar": "ملعب جولف|معلب جولف",
+        "es": "Campo de golf|golf",
+        "it": "Campo da golf|golf",
+        "pl": "Pole golfowe|golf",
+        "pt": "Campo de golfe|golfe",
+        "cs": "Golfové hřiště|golf",
+        "da": "Golfbane|golf",
+        "sv": "Golfbana|golf"
+      }
+    },
+    {
+      "id": "leisure=horse_riding",
+      "names": {
+        "en": "Riding school|Horseback Riding Center|horse riding|riding stable",
+        "de": "Reitanlage|Reitzentrum|Reitstall|Reitschule|Reiterhof",
+        "nl": "Manege|Paardrijcentrum|paardrijden",
+        "fr": "Centre équestre|équitation",
+        "tr": "Binicilik merkezi|Horseback Riding Center|at binme|binicilik",
+        "ar": "مركز ركوب الخيل",
+        "es": "Centro ecuestre|hípica",
+        "it": "Centro equestre|maneggio",
+        "pl": "Ośrodek jeździecki|stadnina",
+        "pt": "Centro hípico",
+        "cs": "Jezdecké centrum|jízdárna",
+        "da": "Ridecenter|rideskole",
+        "sv": "Ridskola"
+      }
+    },
+    {
+      "id": "leisure=water_park",
+      "ranked": true,
+      "names": {
+        "en": "Water park|water parks|waterpark",
+        "de": "Erlebnisbad|Spaßbad|Wasserpark|Aquapark",
+        "nl": "Waterpark|Waterpretpark|waterparken",
+        "fr": "Parc aquatique|Parc à thème aquatique|parcs aquatiques",
+        "tr": "Su parkı|aquapark",
+        "ar": "ملاهي مائية",
+        "es": "Parque acuático",
+        "it": "Parco acquatico",
+        "pl": "Akwapark|aquapark|park wodny",
+        "pt": "Parque aquático",
+        "cs": "Akvapark|aquapark",
+        "da": "Vandland",
+        "sv": "Äventyrsbad|Vattenpark"
+      }
+    },
+    {
+      "id": "leisure=trampoline_park",
+      "names": {
+        "en": "Trampoline park|trampoline",
+        "de": "Trampolinpark|Trampolinhalle",
+        "nl": "Trampolinepark",
+        "fr": "Parc à trampolines|trampoline",
+        "tr": "Trambolin parkı",
+        "ar": "منتزه النُطيطة",
+        "es": "Parque de trampolín",
+        "it": "Parco di trampolini",
+        "pl": "Park trampolin",
+        "pt": "Parque de trampolins",
+        "cs": "Trampolínové centrum",
+        "da": "Trampolinpark",
+        "sv": "Trampolinpark"
+      }
+    },
+    {
+      "id": "leisure=escape_game",
+      "names": {
+        "en": "Escape room|escape rooms|escape game",
+        "de": "Escape Room|Escape Rooms",
+        "nl": "Escaperoom",
+        "fr": "Escape game|escape room",
+        "tr": "Kaçış odası",
+        "ar": "غرفة الهروب",
+        "es": "Sala de escape|escape room",
+        "it": "Escape Room|escape rooms",
+        "pl": "Escape room|pokój zagadek",
+        "pt": "Sala de fuga|escape room",
+        "cs": "Úniková hra|únikovka",
+        "da": "Escape Room",
+        "sv": "Escape Room"
+      }
+    },
+    {
+      "id": "leisure=amusement_arcade",
+      "names": {
+        "en": "Amusement arcade",
+        "de": "Spielhalle|Spielhalle für Unterhaltungsspiele|Spielothek",
+        "nl": "Speelhal",
+        "fr": "Salle de jeux",
+        "tr": "Oyun salonu",
+        "ar": "صالة ألعاب|Amusement Arcade",
+        "es": "Sala recreativa de videojuegos",
+        "it": "Sala giochi",
+        "pl": "Salon gier",
+        "pt": "Salão de jogos",
+        "cs": "Herna se zábavnými automaty",
+        "da": "Spillehal",
+        "sv": "Arkadhall"
+      }
+    },
+    {
+      "id": "leisure=dance",
+      "names": {
+        "en": "Dance hall|dancing",
+        "de": "Tanzsaal|Tanzen|Tanzschule",
+        "nl": "Danszaal|dansschool",
+        "fr": "Salle de danse|école de danse",
+        "tr": "Dans salonu",
+        "ar": "قاعة الرقص",
+        "es": "Salón de baile|escuela de baile",
+        "it": "Sala da ballo|scuola di ballo",
+        "pl": "Sala taneczna",
+        "pt": "Salão de dança",
+        "cs": "Tančírna",
+        "da": "Dansehal",
+        "sv": "Dansbana"
+      }
+    },
+    {
+      "id": "leisure=marina",
+      "names": {
+        "en": "Marina|marinas|yacht harbour",
+        "de": "Yachthafen|Sportboothafen|Bootshafen",
+        "nl": "Jachthaven",
+        "fr": "Port de plaisance|Marina",
+        "tr": "Yat limanı",
+        "ar": "مرسى لليخوت والقوارب الصغيرة",
+        "es": "Puerto deportivo",
+        "it": "Marina",
+        "pl": "Marina|Przystań|Port jachtowy",
+        "pt": "Marina",
+        "cs": "Přístaviště",
+        "da": "Lystbådehavn",
+        "sv": "Marina"
+      }
+    },
+    {
+      "id": "leisure=nature_reserve",
+      "ranked": true,
+      "names": {
+        "en": "Nature reserve|nature reserves",
+        "de": "Naturschutzgebiet|Naturschutzgebiete",
+        "nl": "Natuurreservaat|natuurgebied",
+        "fr": "Réserve naturelle",
+        "tr": "Doğal koruma alanı",
+        "ar": "محمية طبيعية",
+        "es": "Reserva natural",
+        "it": "Riserva naturale",
+        "pl": "Rezerwat przyrody",
+        "pt": "Reserva natural",
+        "cs": "Přírodní rezervace",
+        "da": "Naturreservat|naturreservater",
+        "sv": "Naturreservat"
+      }
+    },
+    {
+      "id": "leisure=swimming_area",
+      "tags": ["leisure:swimming_area", "leisure:bathing_place"],
+      "names": {
+        "en": "Bathing spot|Natural Swimming Area|Bathing Place|Dip Spot|Dipping Spot|Swim Spot|Swimming Spot|Wild Swimming Spot|swimming lake|bathing area|wild swimming",
+        "de": "Badestelle|Natürlicher Badebereich|Badeplatz|Badesee|Strandbad|Badeseen",
+        "nl": "Zwemplas|Natuurlijk zwemgebied|Badplaats|zwemwater",
+        "fr": "Baignade|Lieu de baignade|Endroit de baignade|plan d'eau",
+        "tr": "Doğal yüzme alanı",
+        "ar": "منطقة سباحة طبيعية",
+        "es": "Zona de baño|Área de natación natural|Lugar para bañarse|zonas de baño",
+        "it": "Zona balneabile|Area riservata ai bagnanti|Luogo di balneazione|balneazione",
+        "pl": "Kąpielisko|kąpieliska",
+        "pt": "Praia fluvial|Área balnear natural|Local de banhos informal|zona balnear",
+        "cs": "Přírodní koupaliště|Přírodní plocha pro koupání|Místo ke koupání",
+        "da": "Badested|Åbent vand-bane|badesø|badesteder",
+        "sv": "Badplats|Naturbadområde|badplatser"
+      }
+    },
+    {
+      "id": "leisure=beach_resort",
+      "names": {
+        "en": "Beach resort",
+        "de": "Strandresort",
+        "nl": "Strandoord",
+        "fr": "Station balnéaire",
+        "tr": "Sahil tatil yeri",
+        "ar": "منتجع الشاطئ",
+        "es": "Balneario de playa",
+        "it": "Stabilimento balneare|lido|spiaggia attrezzata",
+        "pl": "Ośrodek plażowy",
+        "pt": "Estância balnear",
+        "cs": "Plážový resort",
+        "da": "Strandresort",
+        "sv": "Strandresort"
+      }
+    },
+    {
+      "id": "leisure=disc_golf_course",
+      "names": {
+        "en": "Disc golf course|disc golf",
+        "de": "Discgolfanlage|Discgolf|Frisbeegolf",
+        "nl": "Discgolfparcours",
+        "fr": "Parcours de disc golf|disc golf",
+        "tr": "Disk golf sahası",
+        "ar": "مكان للعب قرص الجولف",
+        "es": "Golf de disco",
+        "it": "Disc golf",
+        "pl": "Disc golf",
+        "pt": "Disc golf",
+        "cs": "Hřiště pro disc golf",
+        "da": "Discgolfbane|frisbeegolf",
+        "sv": "Frisbeegolfbana"
+      }
+    },
+    {
+      "id": "leisure=bird_hide",
+      "names": {
+        "en": "Bird hide|bird watching",
+        "de": "Vogelbeobachtungsstation|Vogelbeobachtung",
+        "nl": "Vogelkijkhut|Vogelkijkscherm of -hut",
+        "fr": "Observatoire ornithologique",
+        "tr": "Vahşi yaşam gözetleme kulesi",
+        "ar": "مكان لمراقبة الطيور",
+        "es": "Observatorio de aves",
+        "it": "Osservazione uccelli",
+        "pl": "Czatownia ornitologiczna",
+        "pt": "Observatório de aves",
+        "cs": "Ptačí pozorovatelna",
+        "da": "Fugleskjul",
+        "sv": "Fågeltorn|Torn|gömsle för fågelskådning|fågelskådning"
+      }
+    },
+    {
+      "id": "tourism=camp_site",
+      "ranked": true,
+      "names": {
+        "en": "Campsite|Campground|camping|campsites|campgrounds",
+        "de": "Campingplatz|Camping|Campingplätze|Zeltplatz",
+        "nl": "Camping|campings|kamperen",
+        "fr": "Camping|campings",
+        "tr": "Kamp yeri|kamp|kamp alanı|kamp alanları",
+        "ar": "مكان التخييم|تخييم|مخيم",
+        "es": "Camping|Campamento|campings|zona de acampada",
+        "it": "Campeggio|campeggi|camping",
+        "pl": "Kemping|camping|kempingi|pole namiotowe",
+        "pt": "Parque de campismo|campismo|acampamento",
+        "cs": "Kemp|kempy|kempink|autokemp",
+        "da": "Campingplads|camping|campingpladser",
+        "sv": "Campingplats|camping|campingplatser"
+      }
+    },
+    {
+      "id": "tourism=caravan_site",
+      "names": {
+        "en": "Motorhome site|RV Park|rv parks|camper stop|motorhome parking",
+        "de": "Wohnmobilstellplatz|Wohnmobil-Stellplatz|Wohnmobilstellplätze|Womo Stellplatz|Stellplatz",
+        "nl": "Camperplaats|Caravan-|kampeerwagenterrein|camperplaatsen",
+        "fr": "Aire de camping-car|Aire pour caravanes|aires de camping-car|aire camping car",
+        "tr": "Karavan parkı",
+        "ar": "موقف عربات كبيرة",
+        "es": "Parque de autocaravanas|área de autocaravanas|autocaravanas",
+        "it": "Sosta per camper|area sosta camper|area camper",
+        "pl": "Kemping dla kamperów|camper park",
+        "pt": "Parque de caravanas|autocaravanas",
+        "cs": "Kemp pro karavany|obytné vozy|stellplatz",
+        "da": "Autocamperplads",
+        "sv": "Ställplats|ställplatser"
+      }
+    },
+    {
+      "id": "tourism=viewpoint",
+      "ranked": true,
+      "names": {
+        "en": "Viewpoint|viewpoints|lookout|scenic view",
+        "de": "Aussichtspunkt|Aussichtspunkte|Aussicht",
+        "nl": "Uitzichtpunt|uitzichtpunten|uitzicht",
+        "fr": "Point de vue|points de vue|belvédère|panorama",
+        "tr": "Görüş noktası|manzara|seyir terası",
+        "ar": "منظر سياحي|إطلالة",
+        "es": "Mirador|Vista panorámica|miradores|vistas",
+        "it": "Punto panoramico|belvedere|punti panoramici|panorama",
+        "pl": "Punkt widokowy|punkty widokowe",
+        "pt": "Miradouro|miradouros|mirante",
+        "cs": "Vyhlídka|Výhled|vyhlídky",
+        "da": "Udsigtspunkt|udsigt|udsigtspunkter",
+        "sv": "Utsiktspunkt|utsikt|utsiktsplats"
+      }
+    },
+    {
+      "id": "tourism=zoo",
+      "ranked": true,
+      "onePerTown": true,
+      "names": {
+        "en": "Zoo|zoos",
+        "de": "Zoo|Tierpark|Zoos|Wildpark",
+        "nl": "Dierentuin|dierentuinen",
+        "fr": "Zoo|Parc zoologique",
+        "tr": "Hayvanat bahçesi",
+        "ar": "حديقة حيوانات",
+        "es": "Zoo|Zoológico",
+        "it": "Zoo|bioparco",
+        "pl": "Zoo",
+        "pt": "Zoo|Jardim zoológico",
+        "cs": "ZOO|zoologická zahrada",
+        "da": "Zoo|Zoologisk have",
+        "sv": "Zoo|djurpark"
+      }
+    },
+    {
+      "id": "tourism=aquarium",
+      "ranked": true,
+      "onePerTown": true,
+      "names": {
+        "en": "Aquarium|aquariums",
+        "de": "Aquarium|Aquarien",
+        "nl": "Aquarium",
+        "fr": "Aquarium",
+        "tr": "Akvaryum",
+        "ar": "حوض سمك",
+        "es": "Acuario",
+        "it": "Acquario",
+        "pl": "Akwarium",
+        "pt": "Aquário público",
+        "cs": "Akvárium",
+        "da": "Akvarium",
+        "sv": "Akvarium"
+      }
+    },
+    {
+      "id": "tourism=theme_park",
+      "ranked": true,
+      "onePerTown": true,
+      "names": {
+        "en": "Theme park|amusement park|theme parks",
+        "de": "Freizeitpark|Themenpark|Vergnügungspark|Freizeitparks",
+        "nl": "Pretpark|Themapark|attractiepark|pretparken",
+        "fr": "Parc d'attractions|Parc d'attraction|parcs d'attractions",
+        "tr": "Eğlence parkı|lunapark",
+        "ar": "حديقة ترفيه|مدينة ملاهي|ملاهي",
+        "es": "Parque de atracciones|parque temático",
+        "it": "Parco divertimenti|Parco a tema|luna park",
+        "pl": "Park rozrywki|wesołe miasteczko|parki rozrywki",
+        "pt": "Parque de diversões|parque temático",
+        "cs": "Zábavní park|lunapark",
+        "da": "Forlystelsespark|forlystelsesparker",
+        "sv": "Nöjespark|nöjesparker"
+      }
+    },
+    {
+      "id": "tourism=gallery",
+      "ranked": true,
+      "names": {
+        "en": "Art gallery|art galleries",
+        "de": "Kunstgalerie|Kunstgalerien",
+        "nl": "Kunstgalerij|kunstgalerie|galerij",
+        "fr": "Galerie d'art|galeries d'art",
+        "tr": "Sanat galerisi",
+        "ar": "رواق الفنون",
+        "es": "Galería de arte|galerías de arte",
+        "it": "Galleria d'arte|gallerie d'arte",
+        "pl": "Galeria sztuki|Muzeum sztuki|galerie sztuki",
+        "pt": "Galeria de arte|galerias de arte",
+        "cs": "Galerie umění",
+        "da": "Kunstgalleri|kunstgallerier",
+        "sv": "Konstgalleri|konstgallerier"
+      }
+    },
+    {
+      "id": "tourism=hostel",
+      "ranked": true,
+      "names": {
+        "en": "Hostel|hostels|youth hostel",
+        "de": "Hostel|Jugendherberge|Hostels|Jugendherbergen",
+        "nl": "Jeugdherberg|hostel",
+        "fr": "Auberge de jeunesse|hostel",
+        "tr": "Hostel|Pansiyon",
+        "ar": "نزل|شقة مفروشة",
+        "es": "Albergue|hostel|albergue juvenil",
+        "it": "Ostello|ostelli|hostel",
+        "pl": "Hostel|schronisko młodzieżowe",
+        "pt": "Hostel|albergue|pousada da juventude",
+        "cs": "Hostel|hostely",
+        "da": "Vandrerhjem|hostel",
+        "sv": "Vandrarhem|hostel"
+      }
+    },
+    {
+      "id": "tourism=guest_house",
+      "ranked": true,
+      "names": {
+        "en": "Guest house|guest houses|bed and breakfast|b&b",
+        "de": "Pension|Pensionen|Gästehaus|Privatzimmer",
+        "nl": "Pension|bed and breakfast|b&b",
+        "fr": "Chambre d'hôtes|maison d'hôtes|chambres d'hôtes",
+        "tr": "Konuk evi|butik otel",
+        "ar": "دار الضيافة",
+        "es": "Casa de huéspedes|B&B|pensión|casa rural",
+        "it": "Affittacamere|b&b|bed and breakfast",
+        "pl": "Pensjonat|pensjonaty|pokoje gościnne|kwatery",
+        "pt": "Casa de hóspedes|residencial|turismo rural",
+        "cs": "Penzion|penziony",
+        "da": "Gæstehus|bed and breakfast|pensionat",
+        "sv": "Gästhus|pensionat|bed and breakfast"
+      }
+    },
+    {
+      "id": "tourism=chalet",
+      "ranked": true,
+      "names": {
+        "en": "Holiday home|Holiday Cottage|holiday cottages|holiday house|vacation rental",
+        "de": "Ferienhaus|Ferienhäuser|Ferienwohnung|Ferienwohnungen",
+        "nl": "Vakantiehuisje|vakantiehuizen|vakantiewoning",
+        "fr": "Gîte|gîtes",
+        "tr": "Tatil kulübesi",
+        "ar": "منتجع - شاليه",
+        "es": "Casa de vacaciones|Cabaña vacacional|Bungaló|bungalow",
+        "it": "Casa vacanze|Chalet|case vacanze",
+        "pl": "Domek letniskowy|Domek|domki letniskowe|domki",
+        "pt": "Casa de campo",
+        "cs": "Prázdninová chata",
+        "da": "Feriehus|feriehuse|sommerhus",
+        "sv": "Stuga|stugor|stuguthyrning"
+      }
+    },
+    {
+      "id": "tourism=motel",
+      "ranked": true,
+      "names": {
+        "en": "Motel|motels",
+        "de": "Motel|Motels",
+        "nl": "Motel",
+        "fr": "Motel",
+        "tr": "Motel",
+        "ar": "فندق صغير",
+        "es": "Motel",
+        "it": "Motel",
+        "pl": "Motel",
+        "pt": "Motel",
+        "cs": "Motel",
+        "da": "Motel",
+        "sv": "Motel"
+      }
+    },
+    {
+      "id": "tourism=alpine_hut",
+      "tags": ["tourism:alpine_hut", "tourism:wilderness_hut"],
+      "ranked": true,
+      "names": {
+        "en": "Mountain hut|Mountain Lodge|Alpine Hut|Mountain Shelter|Mountain Refuge|Mountain Hostel|Wilderness Hut|Backcountry Hut|Backcountry Shelter|Bothy|mountain huts",
+        "de": "Berghütte|unbewirtschaftete Schutzhütte|Berghütten|Schutzhütte|Almhütte",
+        "nl": "Berghut|Onbemande hut in wildernis|berghutten",
+        "fr": "Refuge|Refuge de montagne|Refuge de bivouac|refuges de montagne",
+        "tr": "Dağ köşkü|Dağ kulübesi",
+        "ar": "كوخ جبلي|Wilderness Hut",
+        "es": "Refugio de montaña|Refugio de paraje natural|refugios de montaña",
+        "it": "Rifugio|Rifugio alpino|Bivacco|rifugi",
+        "pl": "Schronisko górskie|Chata biwakowa|schroniska górskie|schronisko",
+        "pt": "Albergue alpino|Abrigo remoto|refúgio de montanha",
+        "cs": "Horská chata|Útulna|horské chaty|chata",
+        "da": "Bjerghytte|Vildmarkshytte|bjerghytter",
+        "sv": "Fjällstuga|Fjällstation|fjällstugor"
+      }
+    },
+    {
+      "id": "tourism=picnic_site",
+      "names": {
+        "en": "Picnic site|picnic area|picnic areas|picnic",
+        "de": "Picknickplatz|Picknick|Rastplatz zum Picknicken",
+        "nl": "Picknickplaats|picknicktafel",
+        "fr": "Aire de pique-nique|pique-nique",
+        "tr": "Piknik alanı",
+        "ar": "موقع تنزه",
+        "es": "Zona de picnic|merendero|área de picnic",
+        "it": "Area picnic|area pic nic|picnic",
+        "pl": "Miejsce na piknik|piknik",
+        "pt": "Parque de merendas|piquenique",
+        "cs": "Místo pro piknik|piknik",
+        "da": "Madpakkested|picnic",
+        "sv": "Picknickplats|picknick"
+      }
+    },
+    {
+      "id": "tourism=artwork",
+      "ranked": true,
+      "names": {
+        "en": "Public art|Artwork|street art|sculpture|sculptures|statue",
+        "de": "Kunst im öffentlichen Raum|Kunst|Skulptur|Skulpturen|Streetart",
+        "nl": "Kunstwerk|kunstwerken|standbeeld",
+        "fr": "Œuvre d'art|sculptures",
+        "tr": "Sanat eseri",
+        "ar": "عمل فني",
+        "es": "Obra de arte|esculturas",
+        "it": "Opera d'arte|sculture",
+        "pl": "Dzieło sztuki|rzeźby",
+        "pt": "Obra de arte pública",
+        "cs": "Umělecké dílo|sochy",
+        "da": "Kunstværk",
+        "sv": "Konstverk"
+      }
+    },
+    {
+      "id": "natural=beach",
+      "ranked": true,
+      "names": {
+        "en": "Beach|beaches",
+        "de": "Strand|Strände",
+        "nl": "Strand|stranden",
+        "fr": "Plage|plages",
+        "tr": "Sahil|plaj|plajlar",
+        "ar": "شاطئ|شواطئ",
+        "es": "Playa|playas",
+        "it": "Spiaggia|spiagge",
+        "pl": "Plaża|plaże",
+        "pt": "Praia|praias",
+        "cs": "Pláž|pláže",
+        "da": "Strand|strande",
+        "sv": "Strand|stränder|badstrand"
+      }
+    },
+    {
+      "id": "natural=cave_entrance",
+      "ranked": true,
+      "names": {
+        "en": "Cave|Cave Entrance|caves",
+        "de": "Höhle|Höhleneingang|Höhlen|Tropfsteinhöhle",
+        "nl": "Grot|Grotingang|grotten",
+        "fr": "Grotte|Entrée de caverne|grottes",
+        "tr": "Mağara|Mağara Girişi|mağaralar",
+        "ar": "كهف|مدخل كهف|كهوف",
+        "es": "Cueva|Entrada de cueva|cuevas",
+        "it": "Grotta|Ingresso grotta|grotte",
+        "pl": "Jaskinia|Wejście do jaskini|jaskinie",
+        "pt": "Gruta|Entrada de gruta|grutas",
+        "cs": "Jeskyně|Vstup do jeskyně",
+        "da": "Grotte|Huleindgang|hule",
+        "sv": "Grotta|Grottingång|grottor"
+      }
+    },
+    {
+      "id": "natural=spring",
+      "names": {
+        "en": "Water spring|Spring|Spring water source|natural spring|springs",
+        "de": "Quelle|Quellen",
+        "nl": "Bron|waterbron|bronnen",
+        "fr": "Source d'eau|Source|sources",
+        "tr": "Kaynak",
+        "ar": "عين|نبع|ينبوع",
+        "es": "Manantial|manantiales",
+        "it": "Sorgente|sorgenti",
+        "pl": "Źródło|źródła",
+        "pt": "Nascente de água",
+        "cs": "Pramen|prameny|studánka",
+        "da": "Kildevæld|Kilde",
+        "sv": "Källa"
+      }
+    },
+    {
+      "id": "natural=hot_spring",
+      "ranked": true,
+      "names": {
+        "en": "Hot spring|hot springs|thermal springs",
+        "de": "Thermalquelle|Thermalquellen",
+        "nl": "Warmwaterbron",
+        "fr": "Source chaude|sources chaudes",
+        "tr": "Kaplıca",
+        "ar": "العين الحمئة|الينبوع الساخن",
+        "es": "Aguas termales|fuentes termales",
+        "it": "Sorgente calda|sorgenti termali",
+        "pl": "Źródło termalne|gorące źródła",
+        "pt": "Fonte termal",
+        "cs": "Termální pramen",
+        "da": "Varm kilde",
+        "sv": "Het källa|varm källa"
+      }
+    },
+    {
+      "id": "natural=peak",
+      "names": {
+        "en": "Summit|Peak|mountain peak|mountain|mountains|peaks",
+        "de": "Berggipfel|Gipfel|Berge",
+        "nl": "Bergtop|Top",
+        "fr": "Sommet|sommets|montagne",
+        "tr": "Dağ zirvesi|Doruk|zirve",
+        "ar": "قمة جبل|قمة جبلية",
+        "es": "Cima|Pico|cumbre",
+        "it": "Vetta|Picco|montagna",
+        "pl": "Szczyt|szczyty",
+        "pt": "Cume|Pico|montanha",
+        "cs": "Vrchol|vrcholy",
+        "da": "Bjergtop|Top|bjerg",
+        "sv": "Bergstopp|fjäll"
+      }
+    },
+    {
+      "id": "waterway=waterfall",
+      "ranked": true,
+      "names": {
+        "en": "Waterfall|waterfalls",
+        "de": "Wasserfall|Wasserfälle",
+        "nl": "Waterval|watervallen",
+        "fr": "Cascade|cascades|chute d'eau",
+        "tr": "Şelale|şelaleler",
+        "ar": "شلال|شلالات",
+        "es": "Cascada|cascadas|salto de agua",
+        "it": "Cascata|cascate",
+        "pl": "Wodospad|wodospady",
+        "pt": "Cascata|Queda de água|cascatas|cachoeira",
+        "cs": "Vodopád|vodopády",
+        "da": "Vandfald",
+        "sv": "Vattenfall|vattenfallen"
+      }
+    },
+    {
+      "id": "landuse=cemetery",
+      "tags": ["landuse:cemetery", "amenity:grave_yard"],
+      "names": {
+        "en": "Cemetery|Graveyard|cemeteries",
+        "de": "Friedhof|Gräberfeld|Friedhöfe",
+        "nl": "Begraafplaats|begraafplaatsen|kerkhof",
+        "fr": "Cimetière|cimetière paroissial|cimetières",
+        "tr": "Mezarlık|mezarlıklar",
+        "ar": "مقبرة|مقابر",
+        "es": "Cementerio|Camposanto|cementerios",
+        "it": "Cimitero|Camposanto|cimiteri",
+        "pl": "Cmentarz|Cmentarz przykościelny|cmentarze",
+        "pt": "Cemitério|Sepultura|cemitérios",
+        "cs": "Hřbitov|Pohřebiště|hřbitovy",
+        "da": "Kirkegård|Gravplads|kirkegårde",
+        "sv": "Kyrkogård|Gravfällt|begravningsplats"
+      }
+    },
+    {
+      "id": "historic=castle",
+      "tags": ["historic:castle", "historic:fort"],
+      "ranked": true,
+      "onePerTown": true,
+      "names": {
+        "en": "Castle|Historic Fort|castles|palace|fortress",
+        "de": "Burg oder Schloss|Burg|Historisches Fort|Schloss|Burgen|Schlösser|Festung",
+        "nl": "Kasteel|Historisch fort|kastelen",
+        "fr": "Château|Fort historique|châteaux|château fort",
+        "tr": "Kale|Tarihi Kale|kaleler",
+        "ar": "قلعة|حصن|حصن عسكري|قلاع",
+        "es": "Castillo|Fuerte histórico|castillos|alcázar|fortaleza",
+        "it": "Castello|Forte|castelli|fortezza|rocca",
+        "pl": "Zamek|Warownia|Pałac|Fort|zamki|twierdza",
+        "pt": "Castelo|Forte histórico|castelos",
+        "cs": "Hrad|zámek|Historická pevnost|hrady|zámky",
+        "da": "Slot|Historisk fort|slotte|borg",
+        "sv": "Slott|Historiskt fort|slottet"
+      }
+    },
+    {
+      "id": "historic=ruins",
+      "ranked": true,
+      "names": {
+        "en": "Ruins|ruin",
+        "de": "Ruine|Burgruine|Ruinen",
+        "nl": "Ruïne|ruïnes",
+        "fr": "Ruines|ruine",
+        "tr": "Harabeler|ören yeri",
+        "ar": "آثار|أطلال|أنقاض|خرائب",
+        "es": "Ruinas",
+        "it": "Rovine",
+        "pl": "Ruiny",
+        "pt": "Ruínas|Ruínas históricas",
+        "cs": "Zřícenina|ruiny|zříceniny",
+        "da": "Ruiner|ruin",
+        "sv": "Ruiner|ruin"
+      }
+    },
+    {
+      "id": "historic=monument",
+      "ranked": true,
+      "names": {
+        "en": "Monument|monuments",
+        "de": "Monument|Monumente",
+        "nl": "Monument|Monumentaal groot gedenkteken|monumenten",
+        "fr": "Monument|Grand monument commémoratif|monuments",
+        "tr": "Abide|anıtlar",
+        "ar": "نصب تذكاري",
+        "es": "Monumento|Monumento grande|monumentos",
+        "it": "Monumento|monumenti",
+        "pl": "Pomnik|Monument|pomniki",
+        "pt": "Monumento|Memorial monumental|monumentos",
+        "cs": "Monument|monumenty",
+        "da": "Monument",
+        "sv": "Monument"
+      }
+    },
+    {
+      "id": "historic=memorial",
+      "names": {
+        "en": "Memorial|memorials|war memorial",
+        "de": "Gedenkstätte|Denkmal|Denkmäler|Mahnmal",
+        "nl": "Gedenkteken|gedenktekens",
+        "fr": "Mémorial|monument aux morts",
+        "tr": "Anıt",
+        "ar": "نصب تذكاري",
+        "es": "Monumento conmemorativo|memorial",
+        "it": "Memoriale",
+        "pl": "Miejsce pamięci",
+        "pt": "Memorial",
+        "cs": "Památník|pomník",
+        "da": "Mindesmærke|mindesmærker",
+        "sv": "Minnesmärke|minnesmärken"
+      }
+    },
+    {
+      "id": "historic=archaeological_site",
+      "ranked": true,
+      "names": {
+        "en": "Archaeological site|archaeological sites|excavation",
+        "de": "Archäologische Stätte|Ausgrabung",
+        "nl": "Archeologische opgraving",
+        "fr": "Site archéologique|sites archéologiques",
+        "tr": "Arkeolojik alan|antik kent",
+        "ar": "موقع أثري",
+        "es": "Yacimiento arqueológico|yacimientos arqueológicos",
+        "it": "Sito archeologico|siti archeologici|scavi",
+        "pl": "Stanowisko archeologiczne",
+        "pt": "Sítio arqueológico",
+        "cs": "Archeologické naleziště",
+        "da": "Arkæologisk sted",
+        "sv": "Arkeologisk plats"
+      }
+    },
+    {
+      "id": "historic=city_gate",
+      "ranked": true,
+      "names": {
+        "en": "City gate|city gates",
+        "de": "Stadttor|Stadttore",
+        "nl": "Stadspoort",
+        "fr": "Porte de la ville",
+        "tr": "Şehir kapısı",
+        "ar": "بوابة المدينة",
+        "es": "Puerta de la ciudad",
+        "it": "Porta cittadina",
+        "pl": "Brama miejska",
+        "pt": "Porta de cidade",
+        "cs": "Městská brána",
+        "da": "Byport",
+        "sv": "Stadsport"
+      }
+    },
+    {
+      "id": "man_made=lighthouse",
+      "ranked": true,
+      "names": {
+        "en": "Lighthouse|lighthouses",
+        "de": "Leuchtturm|Leuchttürme",
+        "nl": "Vuurtoren|vuurtorens",
+        "fr": "Phare|phares",
+        "tr": "Deniz feneri",
+        "ar": "منارة|فنار",
+        "es": "Faro|faros",
+        "it": "Faro|fari",
+        "pl": "Latarnia morska|latarnie morskie",
+        "pt": "Farol|faróis",
+        "cs": "Maják|majáky",
+        "da": "Fyrtårn|Fyr",
+        "sv": "Fyr|fyrar|fyrtorn"
+      }
+    },
+    {
+      "id": "emergency=defibrillator",
+      "names": {
+        "en": "Defibrillator|defibrillators|aed",
+        "de": "Defibrillator|Defibrillatoren|Defi|aed",
+        "nl": "Defibrillator|aed|aed's",
+        "fr": "Défibrillateur|défibrillateurs|dae",
+        "tr": "Şok cihazı",
+        "ar": "مزيل الرجفان",
+        "es": "Desfibrilador|desfibriladores|dea",
+        "it": "Defibrillatore|defibrillatori|dae",
+        "pl": "Defibrylator|aed|defibrylatory",
+        "pt": "Desfibrilhador|dae",
+        "cs": "Defibrilátor|aed",
+        "da": "Hjertestarter|hjertestartere|aed",
+        "sv": "Defibrillator|hjärtstartare|aed"
+      }
+    },
+    {
+      "id": "emergency=ambulance_station",
+      "names": {
+        "en": "Ambulance station|ambulance",
+        "de": "Rettungswache|Rettungsdienst",
+        "nl": "Ambulancestandplaats",
+        "fr": "Station d'ambulance",
+        "tr": "Ambulans istasyonu",
+        "ar": "محطة إسعاف",
+        "es": "Estación de ambulancias",
+        "it": "Stazione ambulanze",
+        "pl": "Stacja pogotowia ratunkowego|pogotowie",
+        "pt": "Estação de ambulâncias",
+        "cs": "Stanice záchranné služby|záchranka",
+        "da": "Ambulancestation",
+        "sv": "Ambulansstation"
+      }
+    },
+    {
+      "id": "railway=station",
+      "tags": ["railway:station", "railway:halt"],
+      "onePerTown": true,
+      "names": {
+        "en": "Train station|railway station|train stations|station",
+        "de": "Bahnhof|Eisenbahn-Station|Bahnhöfe",
+        "nl": "Treinstation|Treinstation op aanvraag|station|treinstations",
+        "fr": "Gare|Gare ferroviaire|Halte ferroviaire|gares",
+        "tr": "Tren istasyonu|Gar|Tren Durma Yeri|tren garı",
+        "ar": "محطة قطار|محطة القطار|محطة قطارات",
+        "es": "Estación de tren|Apeadero|estación de trenes|estaciones de tren",
+        "it": "Stazione ferroviaria|Fermata ferroviaria|stazione dei treni",
+        "pl": "Dworzec kolejowy|Stacja kolejowa|Przystanek kolejowy|dworzec",
+        "pt": "Estação de comboios|Apeadeiro ferroviário|estação ferroviária|comboios",
+        "cs": "Vlakové nádraží|Železniční stanice|Železniční zastávka|nádraží",
+        "da": "Togstation|banegård|jernbanestation",
+        "sv": "Tågstation|Järnvägsstation|Mindre järnvägshållplats|centralstation"
+      }
+    },
+    {
+      "id": "railway=tram_stop",
+      "names": {
+        "en": "Tram stop|Tram Stopping Position|tram stops|tram",
+        "de": "Straßenbahnhaltestelle|Straßenbahn-Halteplatz|Tramhaltestelle|Straßenbahn",
+        "nl": "Tramhalte|tramhaltes",
+        "fr": "Arrêt de tram|station de tram",
+        "tr": "Tramvay durağı|Tramvay Durma Yeri|tramvay",
+        "ar": "محطة ترام|مكان توقف الترام",
+        "es": "Parada de tranvía|tranvía",
+        "it": "Fermata del tram|fermata tram",
+        "pl": "Przystanek tramwajowy|Miejsce zatrzymania się tramwaju|tramwaj",
+        "pt": "Paragem de elétrico",
+        "cs": "Tramvajová zastávka|Zastávka tramvaje",
+        "da": "Letbanestation|Sporvognsstoppested",
+        "sv": "Spårvagnshållplats|Stopposition för spårvagn|spårvagn"
+      }
+    },
+    {
+      "id": "highway=bus_stop",
+      "names": {
+        "en": "Bus stop|bus stops",
+        "de": "Bushaltestelle|Bushaltestellen|Haltestelle",
+        "nl": "Bushalte|bushaltes",
+        "fr": "Arrêt de bus|arrêts de bus",
+        "tr": "Otobüs durağı|otobüs durakları",
+        "ar": "موقف حافلات|محطة توقف حافلات|موقف باص",
+        "es": "Parada de autobús|Parada de bus|paradas de autobús",
+        "it": "Fermata dell'autobus|Fermata autobus|fermata bus",
+        "pl": "Przystanek autobusowy|przystanek|przystanki",
+        "pt": "Paragem de autocarro|paragens de autocarro",
+        "cs": "Autobusová zastávka|zastávka autobusu|zastávka",
+        "da": "Busstoppested|Busstop|stoppested",
+        "sv": "Busshållplats|hållplats|busshållplatser"
+      }
+    },
+    {
+      "id": "highway=rest_area",
+      "names": {
+        "en": "Rest area|rest areas|rest stop",
+        "de": "Rastplatz|Rastplatz ohne Tankstelle|Rastplätze|Autobahnparkplatz",
+        "nl": "Verzorgingsplaats|Verzorgingsplaats zonder tankstation|Parkeerplaats langs auto weg|Snelwegparking zonder tankstation|rustplaats",
+        "fr": "Aire de repos|aires de repos",
+        "tr": "Dinlenme alanı",
+        "ar": "منطقة استراحة",
+        "es": "Área de descanso",
+        "it": "Area di sosta",
+        "pl": "Miejsce obsługi podróżnych|Miejsce odpoczynku dla kierowców|mop",
+        "pt": "Área de repouso",
+        "cs": "Odpočívadlo|Odpočívka bez čerpací stanice",
+        "da": "Rasteplads|rastepladser",
+        "sv": "Rastplats|rastplatser"
+      }
+    },
+    {
+      "id": "aeroway=aerodrome",
+      "onePerTown": true,
+      "names": {
+        "en": "Airport|Aerodrome|airports",
+        "de": "Flughafen|Flugplatz|Airport",
+        "nl": "Luchthaven|vliegveld|luchthavens",
+        "fr": "Aéroport|aéroports",
+        "tr": "Havalimanı|Havaalanı",
+        "ar": "مطار|مطارات",
+        "es": "Aeropuerto|aeropuertos",
+        "it": "Aeroporto|aeroporti",
+        "pl": "Lotnisko|port lotniczy|lotniska",
+        "pt": "Aeroporto|aeroportos",
+        "cs": "Letiště",
+        "da": "Lufthavn|lufthavne",
+        "sv": "Flygplats|flygplatser"
+      }
+    },
+    {
+      "id": "healthcare=physiotherapist",
+      "names": {
+        "en": "Physiotherapist|Physical Therapist|physio|physiotherapy",
+        "de": "Physiotherapie|Physiotherapeut|Krankengymnastik",
+        "nl": "Fysiotherapeut|fysiotherapie|fysio",
+        "fr": "Kinésithérapeute|kiné|kinésithérapeutes",
+        "tr": "Fizyoterapist|fizik tedavi",
+        "ar": "علاج طبيعي",
+        "es": "Fisioterapeuta|fisio|fisioterapia",
+        "it": "Fisioterapista|fisioterapia",
+        "pl": "Fizjoterapeuta|fizjoterapia|rehabilitacja",
+        "pt": "Fisioterapeuta|fisioterapia",
+        "cs": "Fyzioterapeut|fyzioterapie|rehabilitace",
+        "da": "Fysioterapeut|fysioterapi",
+        "sv": "Fysioterapeut|sjukgymnast|fysioterapi"
+      }
+    },
+    {
+      "id": "healthcare=psychotherapist",
+      "names": {
+        "en": "Psychotherapist|Clinical Psychologist|therapist|psychologist|psychotherapy",
+        "de": "Psychotherapie|Psychotherapeut|Psychotherapeutin|Psychologe|Psychologin",
+        "nl": "Psychotherapeut|psycholoog",
+        "fr": "Psychothérapeute|psychologue",
+        "tr": "Psikolog|Ruh Sağlıkları Uzmanı|psikoterapist",
+        "ar": "معالج نفسي",
+        "es": "Psicoterapeuta|psicólogo|psicólogos",
+        "it": "Psicoterapista|psicologo|psicologi",
+        "pl": "Psychoterapeuta|psycholog",
+        "pt": "Psicoterapeuta|psicólogo",
+        "cs": "Psychoterapeut|psycholog",
+        "da": "Psykolog|Psykoterapeut",
+        "sv": "Psykolog|Psykoterapi|psykoterapeut"
+      }
+    },
+    {
+      "id": "healthcare=midwife",
+      "names": {
+        "en": "Midwife|midwives",
+        "de": "Hebamme|Hebammen",
+        "nl": "Verloskundige",
+        "fr": "Sage-femme|sages-femmes",
+        "tr": "Ebe",
+        "ar": "قابلة",
+        "es": "Partera|matrona",
+        "it": "Ostetrica|Clinica prenatale|ostetriche",
+        "pl": "Położna",
+        "pt": "Parteira",
+        "cs": "Porodní bába",
+        "da": "Jordemoder",
+        "sv": "Barnmorska|barnmorskemottagning"
+      }
+    },
+    {
+      "id": "healthcare=speech_therapist",
+      "names": {
+        "en": "Speech therapist",
+        "de": "Logopädie|Logopäde|Logopädin",
+        "nl": "Logopedist|logopedie",
+        "fr": "Orthophoniste",
+        "tr": "Konuşma terapisti",
+        "ar": "معالج مشاكل النطق",
+        "es": "Fonoaudiólogo",
+        "it": "Logopedista",
+        "pl": "Logopeda",
+        "pt": "Terapeuta da fala",
+        "cs": "Logoped",
+        "da": "Talepædagog|Taleterapeut",
+        "sv": "Logoped"
+      }
+    },
+    {
+      "id": "healthcare=occupational_therapist",
+      "names": {
+        "en": "Occupational therapist",
+        "de": "Ergotherapie|Beschäftigungstherapeut|Beschäftigungstherapeutin|Ergotherapeut",
+        "nl": "Ergotherapeut|ergotherapie",
+        "fr": "Ergothérapeute",
+        "tr": "Tedavi uzmanı",
+        "ar": "أخصائي العلاج الوظيفي",
+        "es": "Terapeuta ocupacional",
+        "it": "Terapista occupazionale|Medico del lavoro",
+        "pl": "Terapeuta zajęciowy",
+        "pt": "Terapeuta ocupacional",
+        "cs": "Ergoterapeut",
+        "da": "Ergoterapeut",
+        "sv": "Arbetsterapi"
+      }
+    },
+    {
+      "id": "healthcare=podiatrist",
+      "names": {
+        "en": "Podiatrist|Chiropodist|Podiatric Surgeon",
+        "de": "Podologie|Podologe|Fußpflege",
+        "nl": "Podotherapeut|Podoloog|pedicure",
+        "fr": "Podologue|pédicure podologue",
+        "tr": "Ayak hastalıkları uzmanı",
+        "ar": "طبيب الأقدام",
+        "es": "Podólogo",
+        "it": "Podologo",
+        "pl": "Podolog",
+        "pt": "Podologista",
+        "cs": "Podiatr",
+        "da": "Fodterapeut",
+        "sv": "Fotvård|Podiatri|medicinsk fotvård"
+      }
+    },
+    {
+      "id": "healthcare=alternative",
+      "names": {
+        "en": "Alternative medicine|acupuncture|homeopath|osteopath",
+        "de": "Alternativmedizin|Heilpraktiker|Heilpraktikerin|Homöopath|Akupunktur|Osteopathie",
+        "nl": "Alternatieve geneeskunde|acupunctuur|osteopaat",
+        "fr": "Médecine alternative|ostéopathe|acupuncture|homéopathe",
+        "tr": "Alternatif tıp",
+        "ar": "العلاج بالطب البديل",
+        "es": "Medicina alternativa|acupuntura|osteópata",
+        "it": "Medicina alternativa|agopuntura|osteopata",
+        "pl": "Medycyna alternatywna",
+        "pt": "Medicina alternativa",
+        "cs": "Alternativní medicína",
+        "da": "Alternativ medicin",
+        "sv": "Alternativmedicin"
+      }
+    },
+    {
+      "id": "healthcare=laboratory",
+      "names": {
+        "en": "Medical laboratory|blood test|medical lab",
+        "de": "Labor|Medizinisches Labor",
+        "nl": "Medisch laboratorium",
+        "fr": "Laboratoire d'analyses|Laboratoire de biologie médicale|Laboratoire d'analyses médicale|laboratoire|laboratoire médical",
+        "tr": "Tıbbi laboratuvar",
+        "ar": "مختبر طبي",
+        "es": "Laboratorio médico|análisis clínicos",
+        "it": "Laboratorio medico|analisi del sangue|laboratorio analisi",
+        "pl": "Laboratorium medyczne|badania krwi|laboratorium",
+        "pt": "Laboratório de análises clínicas|análises clínicas",
+        "cs": "Zdravotnická laboratoř|laboratoř",
+        "da": "Medicinsk laboratorium",
+        "sv": "Medicinskt laboratorium"
+      }
+    },
+    {
+      "id": "healthcare=blood_donation",
+      "names": {
+        "en": "Blood donation center|blood donation|give blood",
+        "de": "Blutspendezentrum|Blutspende|Blutspenden",
+        "nl": "Bloedbank|bloed geven",
+        "fr": "Don de sang|don du sang",
+        "tr": "Kan bağışı merkezi",
+        "ar": "تبرع بالدم",
+        "es": "Donación de sangre|donar sangre",
+        "it": "Donazione del sangue",
+        "pl": "Krwiodawstwo|Centrum krwiodawstwa|Punkt krwiodawstwa",
+        "pt": "Doação de sangue|dar sangue",
+        "cs": "Transfuzní stanice|Centrum dárcovství krve",
+        "da": "Bloddonationscenter|bloddonation|blodbank",
+        "sv": "Blodgivningscentral|blodcentral|ge blod"
+      }
+    },
+    {
+      "id": "office=lawyer",
+      "names": {
+        "en": "Lawyer|Law Office|lawyers|solicitor|attorney|law firm",
+        "de": "Anwalt|Anwaltskanzlei|Rechtsanwalt|Anwälte|Anwältin|Rechtsanwältin",
+        "nl": "Advocaat|Advocatenkantoor|advocaten",
+        "fr": "Avocat|Cabinet d'avocats|avocats",
+        "tr": "Avukat|Hukuk Bürosu|avukatlar",
+        "ar": "محامي|مكتب قانوني|محامين",
+        "es": "Abogado|Despacho de abogados|abogados",
+        "it": "Avvocato|Studio legale|avvocati",
+        "pl": "Adwokat|Prawnik|kancelaria prawna",
+        "pt": "Advogado|Escritório de advocacia|advogados",
+        "cs": "Advokát|Právní kancelář|právník|advokáti",
+        "da": "Advokat|Advokatkontor|advokater",
+        "sv": "Advokat|Advokatkontor|advokater|advokatbyrå"
+      }
+    },
+    {
+      "id": "office=notary",
+      "names": {
+        "en": "Notary|Notary Office",
+        "de": "Notar|Notariat|Notare",
+        "nl": "Notaris|Notariskantoor",
+        "fr": "Notaire|notaires",
+        "tr": "Noter",
+        "ar": "كاتب عدل|مكتب كتابة عدل|موثق",
+        "es": "Notario|Escribanía|Notaría",
+        "it": "Notaio|Ufficio notarile|notai",
+        "pl": "Notariusz|notariusze",
+        "pt": "Notário",
+        "cs": "Notář|Notářský úřad",
+        "da": "Notar|Notarkontor",
+        "sv": "Notarie|notarius publicus"
+      }
+    },
+    {
+      "id": "office=tax_advisor",
+      "names": {
+        "en": "Tax advisor|Tax Advisor Office|tax consultant",
+        "de": "Steuerberater|Steuerberatungskanzlei|Steuerberaterin|Steuerbüro",
+        "nl": "Belastingadviseur|Kantoor van belastingsadviseur",
+        "fr": "Conseiller fiscal",
+        "tr": "Vergi danışmanlığı",
+        "ar": "مستشار الضرائب",
+        "es": "Asesor fiscal|Oficina de asesor fiscal|gestoría",
+        "it": "Centro assistenza fiscale|caf",
+        "pl": "Doradca podatkowy",
+        "pt": "Consultor fiscal|Escritório de consultadoria fiscal",
+        "cs": "Daňový poradce|Kancelář daňového poradce",
+        "da": "Skatterådgiver|Skatterådgivningskontor",
+        "sv": "Skatterådgivare|Skatterådgivning"
+      }
+    },
+    {
+      "id": "office=accountant",
+      "names": {
+        "en": "Accountant|Accountant Office|accountants",
+        "de": "Buchhalter|Buchhaltungsbüro",
+        "nl": "Boekhouder",
+        "fr": "Comptable",
+        "tr": "Muhasebeci|Muhasebe Ofisi",
+        "ar": "محاسب|مكتب محاسب",
+        "es": "Contable|Oficina de contador",
+        "it": "Commercialista",
+        "pl": "Biuro rachunkowe|księgowy|księgowa",
+        "pt": "Contabilista",
+        "cs": "Účetní|účetnictví",
+        "da": "Revisor|Revisor-kontor",
+        "sv": "Bokhållare|redovisningsbyrå|revisor"
+      }
+    },
+    {
+      "id": "office=architect",
+      "names": {
+        "en": "Architect|Architect Office|architects",
+        "de": "Architekt|Architekturbüro|Architekten",
+        "nl": "Architect|Architectenbureau|architecten",
+        "fr": "Architecte|architectes",
+        "tr": "Mimar|Mimarlık Ofisi",
+        "ar": "مهندس معماري|مكتب مهندس معماري",
+        "es": "Arquitecto|Oficina de arquitecto|arquitectos",
+        "it": "Architetto|Studio di architettura|architetti",
+        "pl": "Architekt|architekci",
+        "pt": "Arquiteto|arquitetos",
+        "cs": "Architekt|Kancelář architekta",
+        "da": "Arkitekt|Arkitekt-kontor",
+        "sv": "Arkitekt|Arkitektbyrå|arkitekter"
+      }
+    },
+    {
+      "id": "office=estate_agent",
+      "names": {
+        "en": "Estate agent|Real Estate Office|real estate agent|realtor|estate agents",
+        "de": "Immobilienmakler|Makler|Immobilien",
+        "nl": "Makelaar|Makelaarskantoor|makelaars",
+        "fr": "Agence immobilière|agences immobilières|immobilier",
+        "tr": "Emlakçı|Gayrimenkul Ofisi|emlak",
+        "ar": "عقارات|مكتب عقاري",
+        "es": "Inmobiliaria|inmobiliarias",
+        "it": "Agenzia immobiliare|immobiliare|agenzie immobiliari",
+        "pl": "Agencja nieruchomości|nieruchomości",
+        "pt": "Agência imobiliária|imobiliária|imobiliárias",
+        "cs": "Realitní kancelář|realitka",
+        "da": "Ejendomsmægler|mægler",
+        "sv": "Mäklare|bostadsförmedling|fastighetsmäklare"
+      }
+    },
+    {
+      "id": "office=insurance",
+      "names": {
+        "en": "Insurance|Insurance Office",
+        "de": "Versicherung|Versicherungsbüro|Versicherungen",
+        "nl": "Verzekering|Verzekeringskantoor|verzekeringen",
+        "fr": "Assurance|Agence d'assurance|assurances",
+        "tr": "Sigorta|Sigorta Acentesi",
+        "ar": "تأمين|مكتب تأمينات",
+        "es": "Seguros|Aseguradora|compañía de seguros",
+        "it": "Assicurazione|assicurazioni",
+        "pl": "Ubezpieczenia|Agencja ubezpieczeniowa",
+        "pt": "Seguros|Agência de seguros|seguradora",
+        "cs": "Pojišťovna",
+        "da": "Forsikring|Forsikringselskab",
+        "sv": "Försäkring|Försäkringskontor"
+      }
+    },
+    {
+      "id": "office=employment_agency",
+      "names": {
+        "en": "Employment agency|job center|jobcentre",
+        "de": "Arbeitsvermittlung|Arbeitsagentur|Arbeitsamt|Jobcenter|Zeitarbeit",
+        "nl": "Uitzendbureau|uitzendbureaus",
+        "fr": "Agence pour l'emploi|agence d'intérim",
+        "tr": "İş bulma kurumu",
+        "ar": "مكتب وكالة توظيف",
+        "es": "Agencia de empleo|oficina de empleo",
+        "it": "Agenzia per l'impiego|centro per l'impiego",
+        "pl": "Agencja zatrudnienia|urząd pracy",
+        "pt": "Agência de emprego",
+        "cs": "Úřad práce",
+        "da": "Arbejdsformidling|jobcenter",
+        "sv": "Arbetsförmedling"
+      }
+    },
+    {
+      "id": "office=translator",
+      "names": {
+        "en": "Translator|Translation Office|translators",
+        "de": "Übersetzer",
+        "nl": "Vertaler",
+        "fr": "Traducteur|Bureau de traduction",
+        "tr": "Tercüme bürosu|çevirmen|tercüman",
+        "ar": "مترجم",
+        "es": "Traductor|Oficina de traducción|traductores",
+        "it": "Traduttore|Ufficio traduzioni|traduttori",
+        "pl": "Tłumacz",
+        "pt": "Tradutor|Escritório de tradução",
+        "cs": "Překladatel|Překladatelská kancelář",
+        "da": "Oversætter",
+        "sv": "Översättare|Översättningsbyrå"
+      }
+    },
+    {
+      "id": "office=diplomatic",
+      "names": {
+        "en": "Embassy|Diplomatic Office|embassies|consulate",
+        "de": "Botschaft|Diplomatische und konsularische Vertretung|Konsulat|Botschaften",
+        "nl": "Ambassade|Diplomatisch kantoor|consulaat",
+        "fr": "Ambassade|Bâtiment diplomatique|consulat",
+        "tr": "Büyükelçilik|Diplomatik Ofis|konsolosluk",
+        "ar": "سفارة|مكتب دبلوماسي|قنصلية",
+        "es": "Embajada|Oficina diplomática|consulado",
+        "it": "Ambasciata|Ufficio diplomatico|consolato",
+        "pl": "Ambasada|Placówka dyplomatyczna|konsulat",
+        "pt": "Embaixada|Escritório diplomático|consulado",
+        "cs": "Velvyslanectví|Diplomatická kancelář|ambasáda|konzulát",
+        "da": "Ambassade|Diplomatkontor|konsulat",
+        "sv": "Ambassad|Diplomatkontor|konsulat"
+      }
+    },
+    {
+      "id": "craft=electrician",
+      "names": {
+        "en": "Electrician|electricians",
+        "de": "Elektriker|Elektrobetrieb",
+        "nl": "Elektricien",
+        "fr": "Électricien|électriciens",
+        "tr": "Elektrikçi",
+        "ar": "كهربائي",
+        "es": "Electricista|electricistas",
+        "it": "Elettricista|elettricisti",
+        "pl": "Elektryk|elektrycy",
+        "pt": "Eletricista|eletricistas",
+        "cs": "Elektrikář",
+        "da": "Elektriker",
+        "sv": "Elektriker"
+      }
+    },
+    {
+      "id": "craft=plumber",
+      "names": {
+        "en": "Plumber|plumbers",
+        "de": "Klempner|Sanitärbetrieb|Installateur|Sanitär",
+        "nl": "Loodgieter|loodgieters",
+        "fr": "Plombier|plombiers",
+        "tr": "Tesisatçı",
+        "ar": "سباك|سباكة",
+        "es": "Fontanero|Plomero|fontaneros",
+        "it": "Idraulico|idraulici",
+        "pl": "Hydraulik",
+        "pt": "Canalizador|canalizadores",
+        "cs": "Instalatér|instalatéři",
+        "da": "Blikkenslager|vvs",
+        "sv": "Rörmokare|vvs"
+      }
+    },
+    {
+      "id": "craft=carpenter",
+      "names": {
+        "en": "Carpenter|carpenters|joiner",
+        "de": "Schreiner|Zimmerer|Tischler|Zimmermann|Schreinerei|Tischlerei|Zimmerei",
+        "nl": "Timmerman",
+        "fr": "Menuisier|Charpentier|menuiserie",
+        "tr": "Marangoz",
+        "ar": "نجار",
+        "es": "Carpintero|carpintería",
+        "it": "Falegname|Carpentiere|falegnameria",
+        "pl": "Cieśla|stolarz",
+        "pt": "Carpinteiro",
+        "cs": "Tesař|truhlář",
+        "da": "Tømrer|snedker",
+        "sv": "Snickare|snickeri"
+      }
+    },
+    {
+      "id": "craft=painter",
+      "names": {
+        "en": "Painter and decorator|Painter|house painter|decorator",
+        "de": "Maler|Malerbetrieb",
+        "nl": "Schilder",
+        "fr": "Peintre",
+        "tr": "Boyacı",
+        "ar": "دهّان",
+        "es": "Pintor|pintores",
+        "it": "Imbianchino|Pittore",
+        "pl": "Malarz",
+        "pt": "Pintor",
+        "cs": "Malíř",
+        "da": "Maler",
+        "sv": "Målare"
+      }
+    },
+    {
+      "id": "craft=roofer",
+      "names": {
+        "en": "Roofer|roofers",
+        "de": "Dachdecker|Dachdeckerbetrieb",
+        "nl": "Dakwerker",
+        "fr": "Couvreur",
+        "tr": "Çatı tamircisi",
+        "ar": "بناء الأسقف والقرميد",
+        "es": "Techador",
+        "it": "Riparatore tetti",
+        "pl": "Dekarz",
+        "pt": "Telhador",
+        "cs": "Pokrývač",
+        "da": "Tagdækker",
+        "sv": "Takläggare"
+      }
+    },
+    {
+      "id": "craft=glaziery",
+      "names": {
+        "en": "Glazier|Glaziery",
+        "de": "Glaserei|Glaser",
+        "nl": "Glazenmaker",
+        "fr": "Vitrerie",
+        "tr": "Camcı",
+        "ar": "تركيب وإصلاح الزجاج",
+        "es": "Vidriería|cristalería",
+        "it": "Vetreria|vetraio",
+        "pl": "Szklarz",
+        "pt": "Vidraceiro",
+        "cs": "Sklenářství|sklenář",
+        "da": "Glarmester",
+        "sv": "Glasmästare"
+      }
+    },
+    {
+      "id": "craft=upholsterer",
+      "names": {
+        "en": "Upholsterer",
+        "de": "Raumausstatter|Polsterei|Polsterer",
+        "nl": "Stoffeerder",
+        "fr": "Tapissier",
+        "tr": "Döşemeci",
+        "ar": "منجد",
+        "es": "Tapicero",
+        "it": "Tappezziere",
+        "pl": "Tapicer",
+        "pt": "Estofador",
+        "cs": "Čalouník",
+        "da": "Møbelpolstrer",
+        "sv": "Möbelstoppare"
+      }
+    },
+    {
+      "id": "craft=brewery",
+      "ranked": true,
+      "names": {
+        "en": "Brewery|Craft Brewery|breweries|microbrewery",
+        "de": "Brauerei|Handwerksbrauerei|Hausbrauerei|Kleinbrauerei|Mikrobrauerei|Hobbybrauerei|Privatbrauerei|Brauereien",
+        "nl": "Brouwerij|Microbrouwerij|brouwerijen",
+        "fr": "Brasserie artisanale|brasseries artisanales",
+        "tr": "Bira fabrikası|El Yapımı Bira İşletmesi",
+        "es": "Cervecería artesanal|Fábrica de cerveza artesanal|fábrica de cerveza",
+        "it": "Birrificio|Birrificio artigianale|birrifici",
+        "pl": "Browar|Browar rzemieślniczy|browary",
+        "pt": "Cervejaria artesanal",
+        "cs": "Pivovar|Minipivovar|pivovary",
+        "da": "Bryggeri|Mikrobryggeri|bryggerier",
+        "sv": "Bryggeri|Hantverksbryggeri|bryggerier"
+      }
+    },
+    {
+      "id": "craft=winery",
+      "ranked": true,
+      "names": {
+        "en": "Winery|wineries|vineyard",
+        "de": "Weingut|Weingüter|Winzer|Weinkeller",
+        "nl": "Wijngoed|wijngaard",
+        "fr": "Domaine viticole|Chai|vignoble|vigneron",
+        "tr": "Şarap fabrikası",
+        "ar": "مصنع نبيذ|Winery",
+        "es": "Bodega|Bodega de vitivinicultura|bodegas",
+        "it": "Cantina vinicola|cantina|cantine|vigneto",
+        "pl": "Winiarnia|winnica|winnice",
+        "pt": "Adega|Vinicultor|adegas|quinta de vinho",
+        "cs": "Vinařství|vinný sklep",
+        "da": "Vingård",
+        "sv": "Vinfabrik|vingård"
+      }
+    },
+    {
+      "id": "craft=watchmaker",
+      "names": {
+        "en": "Watchmaker|watch repair",
+        "de": "Uhrmacher|in",
+        "nl": "Horlogemaker",
+        "fr": "Horloger",
+        "tr": "Saatçi",
+        "ar": "ساعاتي",
+        "es": "Relojero",
+        "it": "Orologiaio",
+        "pl": "Zegarmistrz",
+        "pt": "Relojoeiro",
+        "cs": "Hodinář",
+        "da": "Urmager",
+        "sv": "Urmakare"
+      }
+    },
+    {
+      "id": "craft=photographer",
+      "tags": ["craft:photographer", "shop:photo", "shop:camera"],
+      "names": {
+        "en": "Photographer|Photography Store|Camera Equipment Store|photographers|photo studio|passport photo",
+        "de": "Fotograf|Fotofachgeschäft|Fotografen|Fotostudio|Passbilder|Fotogeschäft",
+        "nl": "Fotograaf|Fotowinkel|Winkel voor camerabenodigdheden|fotografen|pasfoto",
+        "fr": "Photographe|Boutique photo|Boutique de matériel photographique|photographes|photo d'identité",
+        "tr": "Fotoğrafçı|Kamera Ekipman Mağazası|foto stüdyosu",
+        "ar": "مصور|محل تصوير|Camera Equipment Store",
+        "es": "Fotógrafo|Tienda de fotografía|fotógrafos|fotos de carnet",
+        "it": "Fotografo|Negozio di materiale fotografico|fotografi|fototessera",
+        "pl": "Fotograf|Sklep fotograficzny|fotografowie|zdjęcia do dokumentów",
+        "pt": "Fotógrafo|Loja de fotografia|Loja de equipamento fotográfico|fotógrafos",
+        "cs": "Fotograf|Fotografický obchod|Prodejna kamer|fotografové|fotoateliér",
+        "da": "Fotograf|Fotoforretning|Fotoforhandler|fotografer|pasfoto",
+        "sv": "Fotograf|Fotoaffär|Affär för kameratillbehör|fotografer|passfoto"
+      }
+    },
+    {
+      "id": "craft=shoemaker",
+      "tags": ["craft:shoemaker", "shop:shoe_repair"],
+      "names": {
+        "en": "Shoe repair|Shoemaker|Shoe Repair Shop|cobbler",
+        "de": "Schuster|Schuhreparatur|Schuhmacher|Schusterei",
+        "nl": "Schoenmaker|Schoenenreparatiewinkel|schoenmakers",
+        "fr": "Cordonnier|cordonnerie",
+        "tr": "Ayakkabıcı|Ayakkabı Tamir Mağazası",
+        "ar": "إسكافي|محل تصليح الأحذية",
+        "es": "Zapatero|zapatería de reparación",
+        "it": "Calzolaio|calzolai",
+        "pl": "Szewc",
+        "pt": "Sapateiro|Reparador de sapatos",
+        "cs": "Opravna obuvi|Švec",
+        "da": "Skomager",
+        "sv": "Skomakare|skomakeri"
+      }
+    },
+    {
+      "id": "craft=pottery",
+      "names": {
+        "en": "Pottery|Pottery Maker|potter",
+        "de": "Töpferei",
+        "nl": "Pottenbakker",
+        "fr": "Potier",
+        "tr": "Çömlekçi",
+        "ar": "فخار|صناعة وبيع الفخار",
+        "es": "Alfarería|Fabricante de cerámica|alfarero",
+        "it": "Ceramista|Creatore di ceramiche|ceramiche artigianali",
+        "pl": "Garncarz",
+        "pt": "Olaria",
+        "cs": "Hrnčířství|keramika",
+        "da": "Keramiker",
+        "sv": "Krukmakeri"
+      }
+    },
+    {
+      "id": "craft=electronics_repair",
+      "names": {
+        "en": "Electronics repair|Electronics Repair Shop|phone repair|computer repair",
+        "de": "Elektronik-Reparatur|Elektronik-Reparaturdienst|Handyreparatur|Handy Reparatur",
+        "nl": "Elektronicareparatie|Elektronicaherstelwinkel|telefoonreparatie",
+        "fr": "Réparation électronique|Service de réparation électronique|réparation téléphone",
+        "tr": "Elektronik tamircisi",
+        "ar": "خدمة إصلاح الالكترونيات",
+        "es": "Reparación de móviles",
+        "it": "Riparazione elettronica|Riparazione di elettrodomestici|riparazione cellulari",
+        "pl": "Naprawa elektroniki|Punkt napraw sprzętu elektronicznego|naprawa telefonów",
+        "pt": "Reparação de aparelhos eletrónicos",
+        "cs": "Opravna elektroniky|opravna mobilů",
+        "da": "Elektronikværksted",
+        "sv": "Elektronikreparatör|mobilreparation"
+      }
+    },
+    {
+      "id": "shop=tailor",
+      "tags": ["shop:tailor", "craft:tailor", "craft:dressmaker"],
+      "names": {
+        "en": "Tailor|Dressmaker|tailors|alterations",
+        "de": "Schneider|Damenschneiderei|Änderungsschneiderei|Schneiderei",
+        "nl": "Kleermaker|Kleermaker voornamelijk voor vrouwen|kleermakers",
+        "fr": "Tailleur|Couturier|couturière|retouches",
+        "tr": "Terzi|Kadın Terzisi",
+        "ar": "خياط|خياط نسائي",
+        "es": "Sastrería|Modista|arreglos de ropa",
+        "it": "Sartoria|sarto",
+        "pl": "Krawiec|Krawcowa|poprawki krawieckie",
+        "pt": "Alfaiate|Costureira",
+        "cs": "Krejčovství|Švadlena|krejčí",
+        "da": "Skrædder|skrædderi",
+        "sv": "Skräddare|Sömmerska|skrädderi"
+      }
+    },
+    {
+      "id": "shop=locksmith",
+      "tags": ["shop:locksmith", "craft:locksmith", "craft:key_cutter"],
+      "names": {
+        "en": "Locksmith|Key Cutter|locksmiths|key cutting",
+        "de": "Schlüsseldienst|Schlüsselschneider|Schlüsseldienste|Schlüssel nachmachen",
+        "nl": "Slotenmaker|Sleutelmaker|sleutels maken",
+        "fr": "Serrurier|Reproduction de clés|serrureries|serrurerie",
+        "tr": "Anahtarcı|Çilingir",
+        "ar": "صانع مفاتيح|قص ونسخ مفاتيح",
+        "es": "Cerrajería|Copista de llaves|cerrajero",
+        "it": "Fabbro|Duplicazione di chiavi|duplicazione chiavi",
+        "pl": "Ślusarz|Dorabianie kluczy",
+        "pt": "Chaveiro|Cópia de chaves|serralheiro",
+        "cs": "Zámečník|Výroba klíčů",
+        "da": "Låsesmed|Hælebar",
+        "sv": "Låssmed|Nyckeltillverkning"
+      }
+    },
+    {
+      "id": "shop=car_repair",
+      "names": {
+        "en": "Car repair|Car Repair Shop|Automobile Repair Shop|Car Mechanic|Auto Mechanic|garage|mechanic|auto repair|garages",
+        "de": "Autowerkstatt|Werkstatt|KFZ-Werkstatt|Autowerkstätten|Werkstätten",
+        "nl": "Autogarage|garage|autogarages|automonteur",
+        "fr": "Garage automobile|Garage de réparation automobile|garage|garagiste|mécanicien",
+        "tr": "Oto tamirci|Araç Tamirhanesi|oto servis|tamirci",
+        "ar": "ورشة سيارات|ورشة إصلاح سيارات|ميكانيكي",
+        "es": "Taller mecánico|taller|talleres|mecánico",
+        "it": "Officina|Autofficina|meccanico|autofficine|officine",
+        "pl": "Warsztat samochodowy|mechanik|warsztat|mechanik samochodowy",
+        "pt": "Oficina de automóveis|oficina|mecânico|oficinas",
+        "cs": "Autoopravna|autoservis|automechanik|autoopravny",
+        "da": "Autoværksted|Bilværksted|mekaniker|værksted",
+        "sv": "Bilverkstad|verkstad|bilmekaniker|bilverkstäder"
+      }
+    },
+    {
+      "id": "shop=car",
+      "names": {
+        "en": "Car dealer|Car Dealership|car dealers",
+        "de": "Autohaus|Autohändler|Autohäuser",
+        "nl": "Autodealer|Autoshowroom|autodealers",
+        "fr": "Concessionnaire automobile|concession auto|concessionnaire",
+        "tr": "Oto galeri|araba bayisi",
+        "ar": "معرض سيارات|وكالة",
+        "es": "Concesionario de automóviles|concesionario|concesionarios",
+        "it": "Concessionaria|Concessionario|concessionaria auto",
+        "pl": "Salon samochodowy|Salon sprzedaży samochodów|dealer samochodowy",
+        "pt": "Stand de automóveis|Loja de automóveis|concessionário",
+        "cs": "Autosalon|Prodejna aut|autobazar",
+        "da": "Bilforhandler|autoforhandler",
+        "sv": "Bilhandlare|bilhandel|bilaffär"
+      }
+    },
+    {
+      "id": "shop=car_parts",
+      "names": {
+        "en": "Car parts|Car Parts Store|auto parts",
+        "de": "Autoteile|Autoteilehandel|Ersatzteile Auto",
+        "nl": "Auto-onderdelen|Auto-onderdelenwinkel",
+        "fr": "Pièces auto|Magasin de pièces automobiles|pièces détachées auto",
+        "tr": "Oto yedek parça|Yedek Parça Dükkanı|yedek parça",
+        "ar": "قطع غيار سيارات|محل قطع غيار السيارة",
+        "es": "Recambios de coche|recambios",
+        "it": "Autoricambi|Negozio di autoricambi",
+        "pl": "Części samochodowe",
+        "pt": "Peças de automóvel|peças auto",
+        "cs": "Autodíly|náhradní díly",
+        "da": "Autodele|Bilreservedelsforhandler|reservedele",
+        "sv": "Bildelar|Biltillbehör"
+      }
+    },
+    {
+      "id": "shop=tyres",
+      "names": {
+        "en": "Tyre shop|Tire Store|tyres|tires|tire shop",
+        "de": "Reifenhändler|Reifenhandel|Reifen|Reifenservice",
+        "nl": "Bandenservice|Bandenwinkel|banden|autobanden",
+        "fr": "Magasin de pneus|pneus|pneumatiques",
+        "tr": "Lastikçi|Araç Lastiği Mağazası|lastik",
+        "ar": "إطارات|محل بيع إطارات",
+        "es": "Neumáticos|Tienda de neumáticos|taller de neumáticos",
+        "it": "Gommista|gommisti|pneumatici",
+        "pl": "Opony|Sklep z oponami|wulkanizacja",
+        "pt": "Pneus|Loja de pneus",
+        "cs": "Pneuservis|Obchod s pneumatikami|pneumatiky",
+        "da": "Dæk|Dækforhandler|dækcenter",
+        "sv": "Däckfirma|däck|däckverkstad"
+      }
+    },
+    {
+      "id": "shop=motorcycle",
+      "names": {
+        "en": "Motorcycle dealer|Motorcycle Dealership|motorbike shop",
+        "de": "Motorradhändler|Motorräder|Motorradgeschäft",
+        "nl": "Motorzaak|Motorwinkel",
+        "fr": "Magasin de motos|Vendeur de motos|concession moto",
+        "tr": "Motosiklet satış mağazası",
+        "ar": "بائع دراجات نارية",
+        "es": "Concesionario de motos|tienda de motos",
+        "it": "Concessionario di motociclette|concessionaria moto",
+        "pl": "Sklep motocyklowy",
+        "pt": "Loja de motas",
+        "cs": "Obchod s motocykly",
+        "da": "Motorcykelforhandler",
+        "sv": "Återförsäljare av motorcyklar"
+      }
+    },
+    {
+      "id": "shop=motorcycle_repair",
+      "names": {
+        "en": "Motorcycle repair|Motorcycle Repair Shop|Motorcycle Repair Workshop",
+        "de": "Motorradwerkstatt|Motorradwerkstätten",
+        "nl": "Motorreparatie",
+        "fr": "Réparateur de motos|garage moto",
+        "tr": "Motosiklet tamir atölyesi",
+        "ar": "ورشة تصليح الدراجات النارية",
+        "es": "Taller de motos",
+        "it": "Officina riparazione motocicli|officina moto",
+        "pl": "Warsztat motocyklowy",
+        "pt": "Oficina de motas",
+        "cs": "Opravna motocyklů",
+        "da": "Motorcykelværksted",
+        "sv": "Motorcykelverkstad"
+      }
+    },
+    {
+      "id": "shop=bicycle",
+      "names": {
+        "en": "Bike shop|Bicycle Shop|bicycle repair|bike repair|bike shops",
+        "de": "Fahrradladen|Fahrradgeschäft|Fahrradwerkstatt|Fahrradreparatur",
+        "nl": "Fietswinkel|fietsenmaker|fietsenwinkel|fietswinkels",
+        "fr": "Magasin de vélos|réparation vélo|magasin de vélo|vélociste",
+        "tr": "Bisikletçi|Bisiklet Mağazası",
+        "ar": "متجر دراجات هوائية",
+        "es": "Tienda de bicicletas|tienda de bicis|taller de bicicletas",
+        "it": "Negozio di biciclette|ciclista negozio|biciclette|riparazione bici",
+        "pl": "Sklep rowerowy|serwis rowerowy|sklep z rowerami",
+        "pt": "Loja de bicicletas|oficina de bicicletas",
+        "cs": "Prodejna kol|Cykloprodejna|servis kol|cykloservis",
+        "da": "Cykelhandler|cykelbutik|cykelsmed",
+        "sv": "Cykelaffär|cykelverkstad|cykelbutik"
+      }
+    },
+    {
+      "id": "shop=books",
+      "names": {
+        "en": "Bookshop|Bookstore|Bookseller|Book Store|Book Shop|Book Seller|bookstores|bookshops",
+        "de": "Buchladen|Buchhandlung|Buchhandlungen",
+        "nl": "Boekhandel|Boekenwinkel|boekenwinkels|boekwinkel",
+        "fr": "Librairie|librairies",
+        "tr": "Kitapçı|kitabevi|kitapçılar",
+        "ar": "متجر كتب|بائع كتب|محل بيع كتب",
+        "es": "Librería|librerías",
+        "it": "Libreria|librerie",
+        "pl": "Księgarnia|księgarnie",
+        "pt": "Livraria|livrarias",
+        "cs": "Knihkupectví",
+        "da": "Boghandel|boghandlere",
+        "sv": "Bokhandel|bokhandlar|bokaffär"
+      }
+    },
+    {
+      "id": "shop=clothes",
+      "tags": ["shop:clothes", "shop:boutique", "shop:fashion"],
+      "names": {
+        "en": "Clothes shop|Clothing Store|Boutique|Fashion Store|clothing|clothes|clothes store",
+        "de": "Kleidung|Bekleidungsgeschäft|Boutique|Modegeschäft|Kleidungsgeschäft|Klamotten",
+        "nl": "Kledingwinkel|Kledingzaak|Boetiek|Modewinkel|kleding|kledingwinkels",
+        "fr": "Magasin de vêtements|Petit magasin de mode|Boutique de mode|vêtements|magasins de vêtements|boutique de vêtements",
+        "tr": "Giyim mağazası|Butik Mağaza|giyim|butik",
+        "ar": "ملابس|محل ملابس|بوتيك|متجر موضة",
+        "es": "Tienda de ropa|Boutique|Tienda de moda|tiendas de ropa|ropa",
+        "it": "Negozio di abbigliamento|Boutique|Negozio di moda|abbigliamento|negozi di vestiti|vestiti",
+        "pl": "Sklep odzieżowy|Butik|odzież|ubrania",
+        "pt": "Loja de roupa|Boutique|Loja de moda|lojas de roupa|roupa",
+        "cs": "Obchod s oblečením|Módní butik|Obchod s módním zbožím|oblečení|móda",
+        "da": "Tøjbutik|Boutique|Modebutik|tøj|tøjbutikker",
+        "sv": "Klädaffär|Boutique|Modebutik|kläder|klädbutik|klädbutiker"
+      }
+    },
+    {
+      "id": "shop=shoes",
+      "names": {
+        "en": "Shoe shop|Shoe Store|shoes|shoe shops",
+        "de": "Schuhgeschäft|Schuhladen|Schuhe|Schuhgeschäfte",
+        "nl": "Schoenenwinkel|schoenen|schoenenwinkels|schoenwinkel",
+        "fr": "Magasin de chaussures|chaussures",
+        "tr": "Ayakkabı mağazası|ayakkabı",
+        "ar": "متجر أحذية|أحذية",
+        "es": "Zapatería|zapaterías|zapatos",
+        "it": "Negozio di scarpe|scarpe|calzature",
+        "pl": "Sklep obuwniczy|buty|obuwie",
+        "pt": "Sapataria|sapatos",
+        "cs": "Obuvnictví|boty|obuv",
+        "da": "Skobutik|sko|skoforretning",
+        "sv": "Skoaffär|skor|skobutik"
+      }
+    },
+    {
+      "id": "shop=jewelry",
+      "names": {
+        "en": "Jeweller|Jewelry Store|Jewelry Shop|jeweler|jewellery|jewelry|jewellers",
+        "de": "Juwelier|Schmuck|Juweliere",
+        "nl": "Juwelier|Juwelierszaak|juweliers",
+        "fr": "Bijouterie|bijoutier|bijouteries|joaillerie",
+        "tr": "Kuyumcu|Takı Mağazası",
+        "ar": "مجوهرات|محل بيع مجوهرات",
+        "es": "Joyería|joyerías",
+        "it": "Gioielleria|gioiellerie|gioielliere",
+        "pl": "Jubiler|Sklep jubilerski|jubilerzy",
+        "pt": "Ourivesaria|joalharia",
+        "cs": "Klenotnictví|zlatnictví",
+        "da": "Guldsmed|Smykkebutik|smykker",
+        "sv": "Guldsmed|Juvelerare|smycken"
+      }
+    },
+    {
+      "id": "shop=watches",
+      "names": {
+        "en": "Watch shop|Watches Shop|watches",
+        "de": "Uhrengeschäft|Uhren",
+        "nl": "Horlogewinkel",
+        "fr": "Magasin de montres",
+        "tr": "Saat satıcısı",
+        "ar": "متجر الساعات اليدوية",
+        "es": "Relojería",
+        "it": "Negozio di orologi|orologeria",
+        "pl": "Sklep z zegarkami|zegarki",
+        "pt": "Loja de relógios|relojoaria",
+        "cs": "Hodinářství",
+        "da": "Urbutik",
+        "sv": "Klockaffär|urmakeri"
+      }
+    },
+    {
+      "id": "shop=department_store",
+      "names": {
+        "en": "Department store|department stores",
+        "de": "Kaufhaus|Kaufhäuser|Warenhaus",
+        "nl": "Warenhuis|warenhuizen",
+        "fr": "Grand magasin|grands magasins",
+        "tr": "Mağaza|büyük mağaza",
+        "ar": "محل متعدد الأقسام",
+        "es": "Grandes almacenes|Tienda departamental",
+        "it": "Grande magazzino|grandi magazzini",
+        "pl": "Dom towarowy|domy towarowe",
+        "pt": "Grandes armazéns|Grande armazém",
+        "cs": "Obchodní dům",
+        "da": "Stormagasin|stormagasiner",
+        "sv": "Varuhus|varuhuset"
+      }
+    },
+    {
+      "id": "shop=mall",
+      "names": {
+        "en": "Shopping center|Mall|Shopping Mall|shopping centre|shopping malls",
+        "de": "Einkaufszentrum|Einkaufszentren|Shoppingcenter|Einkaufscenter",
+        "nl": "Winkelcentrum|winkelcentra",
+        "fr": "Centre commercial|centres commerciaux",
+        "tr": "Alışveriş merkezi|avm|alışveriş merkezleri",
+        "ar": "مركز تسوق|مركز تسوق تجاري|مول",
+        "es": "Centro comercial|centros comerciales",
+        "it": "Centro commerciale|centri commerciali",
+        "pl": "Centrum handlowe|galeria handlowa|centra handlowe",
+        "pt": "Centro comercial|centros comerciais|shopping",
+        "cs": "Obchodní centrum|nákupní centrum|obchodní centra",
+        "da": "Indkøbscenter|storcenter|indkøbscentre",
+        "sv": "Köpcenter|shoppingcenter|köpcentrum|galleria"
+      }
+    },
+    {
+      "id": "shop=convenience",
+      "names": {
+        "en": "Convenience store|Convenience Shop|Corner Store|Corner Shop|Superette|Bodega|off licence|convenience stores",
+        "de": "Tante-Emma-Laden|Minimarkt|Späti|Spätkauf|Trinkhalle",
+        "nl": "Buurtsuper|Gemakswinkel|avondwinkel",
+        "fr": "Supérette|Épicerie|supérettes",
+        "tr": "Bakkal|bakkallar",
+        "ar": "دكان|ميني ماركت",
+        "es": "Tienda de conveniencia|Tienda multiservicio|ultramarinos",
+        "it": "Minimarket|alimentari",
+        "pl": "Sklep ogólnospożywczy|sklepik",
+        "pt": "Minimercado|loja de conveniência|mercearia",
+        "cs": "Večerka|Obchod se smíšeným zbožím|smíšené zboží",
+        "da": "Minimarked|døgnkiosk",
+        "sv": "Närbutik|livsmedelsbutik"
+      }
+    },
+    {
+      "id": "shop=greengrocer",
+      "names": {
+        "en": "Greengrocer|Produce Store|Produce Shop|fruit and vegetables|vegetable shop",
+        "de": "Obst und Gemüse|Obst- und Gemüseladen|Gemüseladen|Obsthändler",
+        "nl": "Groenteboer|groentewinkel|groentezaak",
+        "fr": "Primeur|fruits et légumes",
+        "tr": "Manav|manavlar",
+        "ar": "خضار وفواكه|متجر خضروات",
+        "es": "Frutería|verdulería|fruterías",
+        "it": "Fruttivendolo|frutta e verdura",
+        "pl": "Warzywniak|warzywa i owoce",
+        "pt": "Frutaria|frutas e legumes",
+        "cs": "Ovoce a zelenina|zelenina",
+        "da": "Grønthandler|frugt og grønt",
+        "sv": "Grönsaksaffär|Grönsakshandlare|frukt och grönt"
+      }
+    },
+    {
+      "id": "shop=farm",
+      "names": {
+        "en": "Farm shop|Produce Stand|Farm Stand|farm shops",
+        "de": "Hofladen|Bauernladen|Direktvermarkter",
+        "nl": "Boerderijwinkel|Groente- en fruitkraam|landwinkel",
+        "fr": "Vente à la ferme|Magasin de producteurs|produits de la ferme",
+        "tr": "Çiftlik ürünleri",
+        "ar": "متجر مزرعة ليبيع منتجاتها",
+        "es": "Productos de la huerta|Tienda de productos agrícolas",
+        "it": "Prodotti agricoli|Spaccio agricolo|vendita diretta",
+        "pl": "Produkty od rolnika",
+        "pt": "Produtos da quinta",
+        "cs": "Farmářský obchod|Obchod s farmářskými potravinami",
+        "da": "Gårdbutik|gårdbutikker",
+        "sv": "Gårdsbutik|gårdsbutiker"
+      }
+    },
+    {
+      "id": "shop=beverages",
+      "names": {
+        "en": "Drinks shop|Beverage Store|drinks",
+        "de": "Getränkehandel|Getränkemarkt|Getränke|Getränkemärkte",
+        "nl": "Drankenwinkel|drankenhandel",
+        "fr": "Magasin de boissons|boissons",
+        "tr": "İçecek dükkanı",
+        "ar": "محل بيع مشروبات ومرطبات",
+        "es": "Tienda de bebidas",
+        "it": "Negozio di bevande",
+        "pl": "Sklep z napojami|napoje",
+        "pt": "Loja de bebidas",
+        "cs": "Prodejna nápojů|nápoje",
+        "da": "Drikkevarebutik",
+        "sv": "Dryckaffär"
+      }
+    },
+    {
+      "id": "shop=alcohol",
+      "names": {
+        "en": "Liquor store|liquor|wine and spirits|liquor stores",
+        "de": "Spirituosenladen|Spirituosen",
+        "nl": "Slijterij|slijterijen",
+        "fr": "Magasin de vente d'alcool|spiritueux",
+        "tr": "Tekel bayi|İçki Dükkanı|tekel",
+        "ar": "متجر خمور",
+        "es": "Licorería|licores",
+        "it": "Negozio di liquori",
+        "pl": "Sklep monopolowy|monopolowy|alkohole",
+        "pt": "Loja de bebidas alcoólicas|garrafeira",
+        "cs": "Prodejna alkoholu|alkohol",
+        "da": "Vinhandel|Spiritusforretning|spiritus",
+        "sv": "Spritbutik|Vin-och-spritaffär|systembolaget"
+      }
+    },
+    {
+      "id": "shop=wine",
+      "names": {
+        "en": "Wine shop|wine merchant|wine",
+        "de": "Weinhandlung|Weinhandel|Weinladen|Wein",
+        "nl": "Wijnhandel|wijnwinkel",
+        "fr": "Caviste|cavistes|cave à vin",
+        "tr": "Şarap mağazası",
+        "ar": "متجر نبيذ",
+        "es": "Tienda de vinos|vinoteca",
+        "it": "Enoteca|enoteche|vini",
+        "pl": "Sklep z winem|Sklep z winami|wino",
+        "pt": "Loja de vinhos|vinhos",
+        "cs": "Vinotéka|Obchod s vínem|vinárna",
+        "da": "Vinforretning|vinhandler",
+        "sv": "Vinaffär|vinbutik"
+      }
+    },
+    {
+      "id": "shop=tea",
+      "names": {
+        "en": "Tea shop|Tea Store",
+        "de": "Teegeschäft|Teeladen",
+        "nl": "Theewinkel|theewinkels",
+        "fr": "Magasin de thés",
+        "tr": "Çaycı",
+        "ar": "متجر شاي",
+        "es": "Tienda de té",
+        "it": "Negozio di tè",
+        "pl": "Sklep z herbatą|herbaciarnia",
+        "pt": "Loja de chás",
+        "cs": "Čajovna|Obchod s čajem",
+        "da": "Tebutik",
+        "sv": "Te-butik"
+      }
+    },
+    {
+      "id": "shop=coffee",
+      "names": {
+        "en": "Coffee beans|Coffee Store",
+        "de": "Kaffeegeschäft|Kaffeerösterei|Kaffeeladen",
+        "nl": "Koffiewinkel|koffiebranderij",
+        "fr": "Torréfacteur",
+        "tr": "Kahveci",
+        "ar": "متجر القهوة",
+        "es": "Tienda de café|tostadero de café",
+        "it": "Negozio di caffè|torrefazione",
+        "pl": "Sklep z kawą|palarnia kawy",
+        "pt": "Loja de café|torrefação",
+        "cs": "Obchod s balenou kávou|pražírna kávy",
+        "da": "Kaffebutik|kafferisteri",
+        "sv": "Kaffeaffär|kafferosteri"
+      }
+    },
+    {
+      "id": "shop=cheese",
+      "names": {
+        "en": "Cheese shop|Cheese Store|cheesemonger",
+        "de": "Käseladen|Käsegeschäft|Käserei",
+        "nl": "Kaaswinkel|kaasboer|kaaswinkels",
+        "fr": "Fromagerie|fromager|fromageries",
+        "tr": "Peynirci",
+        "ar": "متجر أجبان",
+        "es": "Quesería|Tienda de quesos|queserías",
+        "it": "Negozio di formaggi|formaggi|caseificio",
+        "pl": "Sklep z serami|sery",
+        "pt": "Queijaria|Loja de queijos",
+        "cs": "Prodejna sýrů|sýry",
+        "da": "Ostehandler|ostebutik",
+        "sv": "Ostaffär|ostbutik"
+      }
+    },
+    {
+      "id": "shop=deli",
+      "names": {
+        "en": "Delicatessen|Specialty Food Store|Gourmet Food Store|Fine Food Store|Gourmet Food Shop|deli",
+        "de": "Feinkostladen|Feinkost|Delikatessen",
+        "nl": "Delicatessen|delicatessenwinkel",
+        "fr": "Épicerie fine|traiteur",
+        "tr": "Şarküteri",
+        "ar": "محل أطعمة لذيذة",
+        "es": "Delicatessen|charcutería",
+        "it": "Gastronomia|Negozio di specialità gastronomiche|Negozio di prodotti tipici|salumeria",
+        "pl": "Delikatesy|Ekskluzywne delikatesy",
+        "pt": "Loja gourmet|charcutaria",
+        "cs": "Lahůdkářství|lahůdky",
+        "da": "Delikatesse",
+        "sv": "Delikatessbutik|Delikatessaffär|delikatesser"
+      }
+    },
+    {
+      "id": "shop=pastry",
+      "names": {
+        "en": "Patisserie|Pastry Shop|cake shop|cakes",
+        "de": "Konditorei|Konditoreien|Kuchen|Torten",
+        "nl": "Banketbakker|Patisserie|banketbakkerij|taart",
+        "fr": "Pâtisserie|pâtisseries|gâteaux",
+        "tr": "Pastane|pastaneler|tatlıcı",
+        "ar": "حلويات|متجر حلويات",
+        "es": "Pastelería|pastelerías|tartas",
+        "it": "Pasticceria|pasticcerie|dolci",
+        "pl": "Cukiernia|cukiernie|ciasta",
+        "pt": "Pastelaria|pastelarias",
+        "cs": "Cukrárna|cukrárny",
+        "da": "Konditori|konditorier",
+        "sv": "Konditori|konditorier|tårtor"
+      }
+    },
+    {
+      "id": "shop=confectionery",
+      "names": {
+        "en": "Sweet shop|Candy Store|Candy Shop|Confectionery Store|sweets|candy",
+        "de": "Süßigkeiten|Süßwarenladen|Süßwaren",
+        "nl": "Snoepwinkel|snoep|snoepwinkels",
+        "fr": "Confiserie|confiseries|bonbons",
+        "tr": "Şekerci|Şeker Mağazası",
+        "ar": "متجر حلويات",
+        "es": "Tienda de golosinas|Tienda de dulces|chuches",
+        "it": "Negozio di dolciumi|caramelle",
+        "pl": "Sklep ze słodyczami|słodycze",
+        "pt": "Loja de doces|Doçaria|guloseimas",
+        "cs": "Cukrovinky|Obchod s cukrovinkami|bonbony",
+        "da": "Slikbutik|slik|slikbutikker",
+        "sv": "Godisaffär|godis|godisbutik"
+      }
+    },
+    {
+      "id": "shop=chocolate",
+      "names": {
+        "en": "Chocolate shop|Chocolate Store|chocolatier",
+        "de": "Schokoladengeschäft|Schokoladenladen|Chocolaterie|Schokolade",
+        "nl": "Chocolaterie|Chocoladewinkel|chocolatier",
+        "fr": "Chocolatier|chocolatiers|chocolaterie",
+        "tr": "Çikolata dükkanı",
+        "ar": "متجر شوكولاتة",
+        "es": "Chocolatería|chocolaterías",
+        "it": "Cioccolateria|cioccolato",
+        "pl": "Sklep z czekoladą|czekoladziarnia",
+        "pt": "Loja de chocolates",
+        "cs": "Čokoládovna|Prodejna čokolády",
+        "da": "Chokoladeforretning|chokolade",
+        "sv": "Chokladaffär|chokladbutik"
+      }
+    },
+    {
+      "id": "shop=seafood",
+      "names": {
+        "en": "Fishmonger|Seafood Shop|fish shop|fish market",
+        "de": "Fischgeschäft|Fischladen|Fischhändler|Fischmarkt",
+        "nl": "Viswinkel|visboer|vishandel|viswinkels",
+        "fr": "Poissonnerie|poissonneries",
+        "tr": "Balıkçı|Deniz Ürünleri Mağazası",
+        "ar": "سمك|متجر مأكولات بحرية",
+        "es": "Pescadería|pescaderías",
+        "it": "Pescheria|pescherie|pesce",
+        "pl": "Sklep rybny|ryby",
+        "pt": "Peixaria|peixarias",
+        "cs": "Rybárna|ryby",
+        "da": "Fiskehandler|fiskehandlere",
+        "sv": "Fiskaffär|fiskhandlare|fiskaffärer"
+      }
+    },
+    {
+      "id": "shop=health_food",
+      "names": {
+        "en": "Health food shop|Health Food Store|organic shop|organic food",
+        "de": "Bioladen|Reformhaus|Naturkostladen|Bio-Laden",
+        "nl": "Biologische winkel|Natuurvoedingswinkel|biowinkel",
+        "fr": "Magasin bio|Magasin d'alimentation diététique|bio",
+        "tr": "Organik ürünler|Health Food Store|organik",
+        "ar": "متجر أغذية صحية",
+        "es": "Tienda ecológica|Tienda de alimentos saludables|herbodietética",
+        "it": "Negozio biologico|Negozio di cibi sani",
+        "pl": "Zdrowa żywność|Sklep ze zdrową żywnością|ekologiczny sklep",
+        "pt": "Produtos naturais|Loja de comida saudável",
+        "cs": "Zdravá výživa|Obchod se zdravou výživou|biopotraviny",
+        "da": "Helsekost|Helsekostbutik|økologisk butik",
+        "sv": "Hälsokost|Hälsokostbutik|ekobutik"
+      }
+    },
+    {
+      "id": "shop=dairy",
+      "names": {
+        "en": "Dairy shop|Dairy Store|dairy",
+        "de": "Milchladen|Milchgeschäft|Molkerei",
+        "nl": "Zuivelhandel",
+        "fr": "Crèmerie",
+        "tr": "Sütçü|Süt Mağazası",
+        "ar": "ألبان|متجر الألبان",
+        "es": "Lechería|Tienda de lácteos",
+        "it": "Latteria|Negozio di latticini",
+        "pl": "Nabiał|Sklep z nabiałem",
+        "pt": "Leitaria|Loja de laticínios",
+        "cs": "Mlékárna|Obchod s mléčnými výrobky",
+        "da": "Ismejeri",
+        "sv": "Mejeri|Mejeriaffär"
+      }
+    },
+    {
+      "id": "shop=frozen_food",
+      "names": {
+        "en": "Frozen food|Frozen Food Store",
+        "de": "Tiefkühlkost|Geschäft für Tiefkühlprodukte|Tiefkühlprodukte",
+        "nl": "Diepvriesproducten|Winkel voor bevroren voedsel",
+        "fr": "Surgelés|Magasin de produits surgelés",
+        "tr": "Donmuş yiyecek mağazası",
+        "ar": "متجر أغذية مجمدة",
+        "es": "Congelados|Tienda de alimentos congelados",
+        "it": "Surgelati|Negozio di cibo surgelato",
+        "pl": "Mrożonki|Sklep z mrożonkami",
+        "pt": "Congelados|Loja de comida congelada",
+        "cs": "Mražené potraviny|Prodejna mražených potravin",
+        "da": "Frostvarer|Frostvarebutik",
+        "sv": "Fryst mat|Affär för fryst mat"
+      }
+    },
+    {
+      "id": "shop=spices",
+      "names": {
+        "en": "Spices|Spice Shop",
+        "de": "Gewürze|Gewürzladen",
+        "nl": "Kruiden en specerijen|Kruidenwinkel",
+        "fr": "Épices|Magasin d'épices",
+        "tr": "Baharatçı|Baharat Mağazası|aktar",
+        "ar": "بهارات|محل بيع بهارات",
+        "es": "Especias|Tienda de especias",
+        "it": "Spezie|Negozio di spezie",
+        "pl": "Przyprawy|Sklep z przyprawami",
+        "pt": "Especiarias|Loja de especiarias",
+        "cs": "Koření|Obchod s kořením",
+        "da": "Krydderier|Kryddeributik",
+        "sv": "Kryddor|Affär för kryddor"
+      }
+    },
+    {
+      "id": "shop=chemist",
+      "names": {
+        "en": "Drugstore|chemist|chemists|toiletries",
+        "de": "Drogerie|Drogerien",
+        "nl": "Drogisterij|drogisterijen",
+        "fr": "Droguerie",
+        "tr": "Drogeri|İlaç Dükkanı",
+        "es": "Droguería|perfumería y droguería",
+        "it": "Drogheria",
+        "pl": "Drogeria|drogerie",
+        "pt": "Drogaria|perfumaria e drogaria",
+        "cs": "Drogerie",
+        "da": "Materialist",
+        "sv": "Kemikalieaffär|Kemiaffär"
+      }
+    },
+    {
+      "id": "shop=cosmetics",
+      "names": {
+        "en": "Cosmetics|Cosmetics Store|make-up|makeup",
+        "de": "Kosmetik|Kosmetikladen|Make-up",
+        "nl": "Cosmetica|Cosmeticawinkel",
+        "fr": "Cosmétiques|Magasin de cosmétiques|maquillage",
+        "tr": "Kozmetik|Kozmetik Mağazası",
+        "ar": "مستحضرات تجميل|متجر مستحضرات التجميل",
+        "es": "Cosmética|Tienda de cosméticos|maquillaje",
+        "it": "Cosmetici|Negozio di cosmetici|trucco",
+        "pl": "Kosmetyki|Sklep z kosmetykami",
+        "pt": "Cosméticos|Loja de cosmética|maquilhagem",
+        "cs": "Kosmetické potřeby|Obchod s kosmetikou",
+        "da": "Kosmetik|Kosmetikbutik",
+        "sv": "Smink|Sminkaffär|kosmetika"
+      }
+    },
+    {
+      "id": "shop=perfumery",
+      "names": {
+        "en": "Perfume shop|Perfume Store|perfume|perfumery",
+        "de": "Parfümerie|Parfüm",
+        "nl": "Parfumwinkel",
+        "fr": "Parfumerie|parfumeries|parfum",
+        "tr": "Parfümeri|parfüm",
+        "ar": "عطور|متجر عطور",
+        "es": "Perfumería|perfumerías",
+        "it": "Profumeria|profumerie|profumi",
+        "pl": "Perfumeria|perfumerie|perfumy",
+        "pt": "Perfumaria|perfumarias",
+        "cs": "Parfumerie|parfémy",
+        "da": "Parfumeri|Parfumebutik",
+        "sv": "Parfymeri|Parfymbutik"
+      }
+    },
+    {
+      "id": "shop=beauty",
+      "names": {
+        "en": "Beauty salon|Beauty Shop|nail salon|nails|cosmetician|beauty salons",
+        "de": "Kosmetikstudio|Schönheitssalon|Nagelstudio|Kosmetikerin",
+        "nl": "Schoonheidssalon|nagelstudio|schoonheidsspecialiste",
+        "fr": "Salon de beauté|institut de beauté|onglerie|manucure|esthéticienne",
+        "tr": "Güzellik salonu|güzellik merkezi|manikür",
+        "ar": "صالون تجميل|محل تجميل",
+        "es": "Salón de belleza|manicura|centro de estética|uñas",
+        "it": "Centro estetico|Salone di bellezza|estetista|manicure",
+        "pl": "Salon urody|Salon piękności|kosmetyczka|paznokcie|manicure",
+        "pt": "Centro de estética|manicure|unhas|esteticista",
+        "cs": "Kosmetika|Kosmetický salón|manikúra|nehtové studio",
+        "da": "Skønhedsklinik|Skønhedsforhandler|negle|kosmetolog",
+        "sv": "Skönhetssalong|naglar|hudvård|nagelsalong"
+      }
+    },
+    {
+      "id": "shop=massage",
+      "names": {
+        "en": "Massage|Massage Shop|massages",
+        "de": "Massage|Massagesalon|Massagepraxis",
+        "nl": "Massage|Massagewinkel|massages",
+        "fr": "Salon de massage|massage|massages",
+        "tr": "Masaj salonu|masaj",
+        "ar": "مساج|صالون التدليك",
+        "es": "Salón de masajes|masaje|masajes",
+        "it": "Centro massaggi|massaggi|massaggio",
+        "pl": "Salon masażu|masaż",
+        "pt": "Centro de massagens|massagem|massagens",
+        "cs": "Masáže|masáž",
+        "da": "Massage|Massagebehandler",
+        "sv": "Massage|massör"
+      }
+    },
+    {
+      "id": "shop=tattoo",
+      "names": {
+        "en": "Tattoo studio|Tattoo Parlor|tattoo|tattoos|tattooist",
+        "de": "Tattoostudio|Tätowierer|Tattoo|Tattoos|Tattoo-Studio",
+        "nl": "Tattooshop|Tattoozetter|tattoo|tatoeage",
+        "fr": "Salon de tatouage|tatoueur|tatouage",
+        "tr": "Dövmeci|dövme",
+        "ar": "صالون الوشم",
+        "es": "Salón de tatuajes|tatuaje|tatuajes",
+        "it": "Tatuatore|tatuaggi|tatuaggio",
+        "pl": "Studio tatuażu|tatuaż|tatuaże",
+        "pt": "Estúdio de tatuagens|tatuagem|tatuagens",
+        "cs": "Tetovací salón|tetování",
+        "da": "Tatovør|tatovering",
+        "sv": "Tatuerare|Tatueringsstudio|tatuering"
+      }
+    },
+    {
+      "id": "shop=optician",
+      "names": {
+        "en": "Optician|opticians|glasses|eyewear",
+        "de": "Optiker|Brillen|Augenoptiker",
+        "nl": "Opticien|opticiens|brillen",
+        "fr": "Opticien|opticiens|lunettes",
+        "tr": "Gözlükçü|gözlük",
+        "ar": "نظارات|متجر نظارات",
+        "es": "Óptica|ópticas|gafas",
+        "it": "Ottico|ottici|occhiali",
+        "pl": "Optyk|optycy|okulary",
+        "pt": "Óptica|Ótica|oculista|óculos",
+        "cs": "Oční optika|Optika|optik|brýle",
+        "da": "Optiker|briller",
+        "sv": "Optiker|glasögon"
+      }
+    },
+    {
+      "id": "shop=hearing_aids",
+      "tags": ["shop:hearing_aids", "healthcare:audiologist"],
+      "names": {
+        "en": "Hearing aids|Hearing Aids Store|Audiologist",
+        "de": "Hörakustiker|Hörgerätegeschäft|Audiologe|Hörgeräte",
+        "nl": "Audicien|Hoorapparatenwinkel|Audiologist|hoortoestellen",
+        "fr": "Audioprothésiste|Audiologiste|audioprothésistes|appareils auditifs",
+        "tr": "İşitme cihazı mağazası|Ses Uzmanı",
+        "ar": "متجر سماعات الأذن الطبية|أخصائي السمع",
+        "es": "Audífonos|Tienda de audífonos|Audiólogo|centro auditivo",
+        "it": "Apparecchi acustici|Negozio di apparecchi acustici|Audiologo",
+        "pl": "Aparaty słuchowe|Sklep z aparatami słuchowymi|Audiolog",
+        "pt": "Aparelhos auditivos|Loja de aparelhos auditivos|Fonoaudiologista",
+        "cs": "Naslouchátka|Obchod s naslouchátky|Ušní",
+        "da": "Høreapparater|Høreapparatbutik|Audiolog",
+        "sv": "Hörapparat|Hörapparater|Audionomi|audionom"
+      }
+    },
+    {
+      "id": "shop=medical_supply",
+      "names": {
+        "en": "Medical supply store",
+        "de": "Sanitätshaus|Sanitätshäuser",
+        "nl": "Winkel voor medische hulpmiddelen",
+        "fr": "Matériel médical|Magasin de matériel médical",
+        "tr": "Medikal ürünler mağazası",
+        "ar": "متجر مستلزمات وأجهزة طبية",
+        "es": "Ortopedia|Tienda de aparatos ortopédicos",
+        "it": "Articoli sanitari|Negozio di forniture mediche|sanitaria|ortopedia",
+        "pl": "Sklep medyczny|Sklep ze sprzętem medycznym",
+        "pt": "Ortopedia|Loja de material médico",
+        "cs": "Zdravotnické potřeby|Obchod se zdravotnickými potřebami",
+        "da": "Sygeplejeartikler|Håndkøbsmedicinforhandler",
+        "sv": "Medicinsk utrustning"
+      }
+    },
+    {
+      "id": "shop=herbalist",
+      "names": {
+        "en": "Herbalist",
+        "de": "Kräuterladen",
+        "nl": "Herbalist",
+        "fr": "Herboristerie",
+        "tr": "Şifalı bitkiler mağazası",
+        "ar": "محل بيع الأعشاب الطبية|عطار",
+        "es": "Herbolario|herboristería",
+        "it": "Erboristeria|erboristerie",
+        "pl": "Sklep zielarski|zielarnia",
+        "pt": "Ervanária",
+        "cs": "Bylinkářství",
+        "da": "Urtehandel|Helseforretning",
+        "sv": "Örtbutik|Medicinalväxter"
+      }
+    },
+    {
+      "id": "shop=florist",
+      "names": {
+        "en": "Florist|florists|flowers|flower shop",
+        "de": "Blumenladen|Blumenhändler|Blumen|Florist|Blumengeschäft",
+        "nl": "Bloemist|Bloemenwinkel|bloemen|bloemenwinkels",
+        "fr": "Fleuriste|fleuristes|fleurs",
+        "tr": "Çiçekçi|çiçek|çiçekçiler",
+        "ar": "محل زهور|محل بيع الورود|ورد|زهور",
+        "es": "Floristería|floristerías|flores",
+        "it": "Fioraio|fiori|fioristi",
+        "pl": "Kwiaciarnia|kwiaciarnie|kwiaty",
+        "pt": "Florista|floristas|flores",
+        "cs": "Květinářství|květiny",
+        "da": "Blomsterbutik|blomster|blomsterhandler",
+        "sv": "Blomsteraffär|Florist|blommor|blomsterhandel"
+      }
+    },
+    {
+      "id": "shop=garden_centre",
+      "names": {
+        "en": "Garden center|garden centre|garden centers|plant nursery|plants",
+        "de": "Gartenzentrum|Gärtnerei|Gartencenter|Gärtnereien|Pflanzen",
+        "nl": "Tuincentrum|tuincentra|kwekerij",
+        "fr": "Jardinerie|jardineries|pépinière",
+        "tr": "Bahçe düzenleme mağazası|fidanlık",
+        "ar": "مشتل",
+        "es": "Centro de jardinería|Vivero|viveros",
+        "it": "Vivaio|vivai|garden center",
+        "pl": "Centrum ogrodnicze|szkółka roślin|centra ogrodnicze",
+        "pt": "Centro de jardinagem|Loja de jardinagem|viveiro",
+        "cs": "Zahradnictví|zahradní centrum",
+        "da": "Havecenter|planteskole|havecentre",
+        "sv": "Trädgårdscenter|plantskola|handelsträdgård"
+      }
+    },
+    {
+      "id": "shop=pet",
+      "names": {
+        "en": "Pet shop|Pet Store|pet shops|pet food",
+        "de": "Tierbedarf|Zoofachgeschäft|Tierhandlung|Zoohandlung|Tierfutter|Zooladen",
+        "nl": "Dierenwinkel|dierenwinkels|dierenspeciaalzaak",
+        "fr": "Animalerie|animaleries",
+        "tr": "Pet shop|Evcil Hayvan Mağazası|petshop",
+        "ar": "متجر حيوانات أليفة|محل بيع حيوانات أليفة",
+        "es": "Tienda de mascotas|tiendas de mascotas|mascotas",
+        "it": "Negozio per animali|animali negozio|pet shop",
+        "pl": "Sklep zoologiczny|zoologiczny|sklepy zoologiczne",
+        "pt": "Loja de animais|pet shop",
+        "cs": "Chovatelské potřeby|zverimex|krmivo",
+        "da": "Dyrehandler|dyrebutik",
+        "sv": "Djuraffär|Djurbutik|zoo-affär|djuraffärer"
+      }
+    },
+    {
+      "id": "shop=pet_grooming",
+      "names": {
+        "en": "Dog groomer|Pet Groomer|dog grooming|pet grooming",
+        "de": "Hundesalon|Tierfriseur|Hundefriseur",
+        "nl": "Hondentrimsalon|Huisdiertrimmer|trimsalon",
+        "fr": "Toilettage|Salon de toilettage|toiletteur",
+        "tr": "Köpek kuaförü|Pet Groomer",
+        "es": "Peluquería canina|Peluquería de mascotas",
+        "it": "Toelettatura|Tolettatura per animali",
+        "pl": "Psi fryzjer|Salon fryzjerski dla zwierząt",
+        "pt": "Tosquia de animais",
+        "cs": "Psí salon|Zvířecí kadeřník|stříhání psů",
+        "da": "Hundefrisør|Dyrefrisør|hundesalon",
+        "sv": "Hundtrim|Pälsvård för husdjur|hundfrisör"
+      }
+    },
+    {
+      "id": "shop=hardware",
+      "names": {
+        "en": "Hardware store|Hardware Shop|ironmonger",
+        "de": "Eisenwaren|Eisenwarenhandel|Eisenwarenladen",
+        "nl": "IJzerwaren|Bouwmarkt|gereedschap",
+        "fr": "Quincaillerie|quincailleries",
+        "tr": "Hırdavatçı|nalbur",
+        "ar": "أدوات بناء|محل مواد بناء",
+        "es": "Ferretería|ferreterías",
+        "it": "Ferramenta|ferramente",
+        "pl": "Sklep metalowy|Sklep z narzędziami|narzędzia",
+        "pt": "Loja de ferragens|drogaria e ferragens|ferragens",
+        "cs": "Železářství",
+        "da": "Isenkræmmer|Håndværkerbutik|værktøj",
+        "sv": "Järnhandel|Järnaffär|verktyg"
+      }
+    },
+    {
+      "id": "shop=doityourself",
+      "tags": ["shop:doityourself", "shop:trade"],
+      "names": {
+        "en": "DIY store|Trade Shop|diy|home improvement",
+        "de": "Baumarkt|Heimwerkerladen|Baustoffhandel|Baumärkte|Baustoffe",
+        "nl": "Bouwmarkt|doe-het-zelfwinkel|Bouwmaterialenhandel|doe-het-zelf|bouwmarkten",
+        "fr": "Magasin de bricolage|Grossiste|bricolage",
+        "tr": "Yapı market|Malzeme Mağazası|Ticaret Mağazası",
+        "ar": "مواد بناء|محلات بيع مواد بالجملة",
+        "es": "Bricolaje|Tienda de bricolaje|Hágalo usted mismo|Tienda comercial|Corralón",
+        "it": "Fai da te|Materiali da edilizia|bricolage",
+        "pl": "Market budowlany|sklep dla majsterkowiczów|Skład materiałów budowlanych|budowlany|sklep budowlany",
+        "pt": "Bricolage|Loja de bricolagem|bricolagem",
+        "cs": "Hobby market|Obchod pro kutily|Obchodník|stavebniny",
+        "da": "Byggemarked|Brancheforhandler|byggemarkeder|trælast",
+        "sv": "Byggvaruhus|Byggmarknad|Proffshandel|bygghandel"
+      }
+    },
+    {
+      "id": "shop=furniture",
+      "names": {
+        "en": "Furniture shop|Furniture Store|furniture|furniture stores",
+        "de": "Möbelhaus|Möbel|Möbelgeschäft|Möbelhäuser",
+        "nl": "Meubelwinkel|Meubelzaak|meubels|meubelwinkels",
+        "fr": "Magasin de meubles|meubles",
+        "tr": "Mobilyacı|Mobilya Mağazası|mobilya",
+        "ar": "أثاث|محل بيع أثاث|مفروشات",
+        "es": "Tienda de muebles|Mueblería|muebles",
+        "it": "Negozio di mobili|mobili|arredamento|mobilificio",
+        "pl": "Sklep meblowy|meble|sklepy meblowe",
+        "pt": "Loja de móveis|Loja de mobiliário|móveis",
+        "cs": "Nábytek|Obchod s nábytkem",
+        "da": "Møbelbutik|Møbelforhandler|møbler",
+        "sv": "Möbelaffär|möbler|möbelbutik"
+      }
+    },
+    {
+      "id": "shop=kitchen",
+      "names": {
+        "en": "Kitchen shop|Kitchen Design Store|kitchens",
+        "de": "Küchenstudio|Küchenfachmarkt",
+        "nl": "Keukenzaak|Keukenontwerpwinkel|keukens",
+        "fr": "Cuisiniste|cuisines",
+        "tr": "Mutfak eşyaları mağazası",
+        "ar": "متجر ديكور وتصميم المطابخ",
+        "es": "Tienda de cocinas|cocinas",
+        "it": "Cucine|Negozio di cucine",
+        "pl": "Studio kuchenne|kuchnie",
+        "pt": "Loja de cozinhas",
+        "cs": "Kuchyňské studio|kuchyně",
+        "da": "Køkkenbutik|Køkkenforhandler",
+        "sv": "Köksinredning|kök"
+      }
+    },
+    {
+      "id": "shop=houseware",
+      "names": {
+        "en": "Homeware shop|Houseware Store|Household Goods Store|homeware",
+        "de": "Haushaltswaren|Haushaltswarengeschäft",
+        "nl": "Huishoudelijke artikelen|Huisraadwinkel",
+        "fr": "Arts de la table|Magasin d’articles ménagers",
+        "tr": "Ev eşyaları mağazası",
+        "es": "Menaje",
+        "it": "Casalinghi",
+        "pl": "Artykuły gospodarstwa domowego",
+        "pt": "Utilidades domésticas",
+        "cs": "Domácí potřeby|Obchod s domácími potřebami",
+        "da": "Køkkenudstyr",
+        "sv": "Husgeråd"
+      }
+    },
+    {
+      "id": "shop=carpet",
+      "names": {
+        "en": "Carpet shop|Carpet Store|carpets|rugs",
+        "de": "Teppichgeschäft|Teppiche",
+        "nl": "Tapijt|Tapijtwinkel|vloerkleden",
+        "fr": "Tapis|Magasin de tapis",
+        "tr": "Halı mağazası|halıcı|halı",
+        "ar": "سجاد|متجر سجاد ومفروشات",
+        "es": "Alfombras|Tienda de alfombras",
+        "it": "Tappeti|Negozio di tappeti",
+        "pl": "Dywany|Sklep z dywanami",
+        "pt": "Tapetes|Loja de tapetes",
+        "cs": "Koberce|Prodejna koberců",
+        "da": "Tæpper|Tæppeforhandler",
+        "sv": "Mattor|Mattaffär"
+      }
+    },
+    {
+      "id": "shop=lighting",
+      "names": {
+        "en": "Lighting shop|Lighting Store|lamps",
+        "de": "Lampengeschäft|Leuchten- und Lampengeschäft|Lampen",
+        "nl": "Lampenwinkel|Verlichtingswinkel",
+        "fr": "Luminaires|Magasin de lampes",
+        "tr": "Aydınlatma mağazası",
+        "ar": "متجر إنارة ولمبات",
+        "es": "Iluminación|Tienda de iluminación|lámparas",
+        "it": "Illuminazione|Negozio di illuminazione|lampade",
+        "pl": "Oświetlenie|Sklep z oświetleniem|lampy",
+        "pt": "Iluminação|Loja de iluminação",
+        "cs": "Svítidla|Prodejna osvětlení",
+        "da": "Lampebutik|lamper",
+        "sv": "Belysningsbutik|lampor"
+      }
+    },
+    {
+      "id": "shop=bed",
+      "names": {
+        "en": "Bed shop|Bedding|Mattress Store|mattresses|beds",
+        "de": "Bettengeschäft|Betten|Matratzengeschäft|Matratzen",
+        "nl": "Beddenwinkel|Bed-|Matrassenwinkel|matrassen",
+        "fr": "Literie|Magasin de literie|matelas",
+        "tr": "Yatak mağazası|yatak",
+        "ar": "أسرّة ومراتب",
+        "es": "Colchonería|colchones",
+        "it": "Materassi",
+        "pl": "Materace|Sklep z łóżkami|materacami",
+        "pt": "Colchões|Loja de camas",
+        "cs": "Matrace|Obchod s postelemi|matracemi",
+        "da": "Senge",
+        "sv": "Sängaffär|sängar"
+      }
+    },
+    {
+      "id": "shop=curtain",
+      "names": {
+        "en": "Curtain shop|Curtain Store|curtains|blinds",
+        "de": "Gardinen|Vorhanggeschäft|Vorhänge",
+        "nl": "Gordijnenwinkel|gordijnen",
+        "fr": "Rideaux|Magasin de rideaux",
+        "tr": "Perdeci|Perde Mağazası|perde",
+        "ar": "ستائر|محل بيع الستائر",
+        "es": "Cortinas|Tienda de cortinas",
+        "it": "Tende|Negozio di tende",
+        "pl": "Firany i zasłony|Sklep z zasłonami|zasłony",
+        "pt": "Cortinas|Loja de cortinas",
+        "cs": "Záclony|Obchod se závěsy|závěsy",
+        "da": "Gardiner|Gardinbutik",
+        "sv": "Gardiner|Gardinaffär"
+      }
+    },
+    {
+      "id": "shop=appliance",
+      "names": {
+        "en": "Appliance store|appliances|washing machines",
+        "de": "Haushaltsgeräte|Haushaltselektrogerätegeschäft",
+        "nl": "Witgoed|Huishoudelijkeapparatuurwinkel",
+        "fr": "Électroménager|Magasin d'électroménager",
+        "tr": "Beyaz eşya|Beyaz Eşya Mağazası",
+        "ar": "أجهزة منزلية|متجر الأجهزة المنزلية",
+        "es": "Electrodomésticos|Tienda de electrodomésticos",
+        "it": "Elettrodomestici|Negozio di elettrodomestici",
+        "pl": "AGD|Sklep z AGD",
+        "pt": "Eletrodomésticos|Loja de eletrodomésticos brancos",
+        "cs": "Domácí spotřebiče|Prodejna domácích spotřebičů",
+        "da": "Hvidevarer|Hvidevareforretning",
+        "sv": "Vitvaror"
+      }
+    },
+    {
+      "id": "shop=electronics",
+      "names": {
+        "en": "Electronics store|electronics|electronics shop",
+        "de": "Elektronikmarkt|Elektronikfachgeschäft|Elektronik",
+        "nl": "Elektronicawinkel|Huishoudtoestellen-|Witgoedwinkel|elektronica",
+        "fr": "Électronique|Magasin d'électronique et d'électroménager",
+        "tr": "Elektronik mağazası|elektronik",
+        "ar": "إلكترونيات|محل إلكترونيات",
+        "es": "Electrónica",
+        "it": "Elettronica|Negozio di elettronica",
+        "pl": "Elektronika|Sklep z elektroniką|rtv",
+        "pt": "Eletrónica|Loja de eletrodomésticos",
+        "cs": "Elektro|Obchod s elektronikou|elektronika",
+        "da": "Elektronikbutik|elektronik",
+        "sv": "Elektronikbutik|elektronik"
+      }
+    },
+    {
+      "id": "shop=electrical",
+      "names": {
+        "en": "Electrical supplies|Electrical Equipment Store",
+        "de": "Elektrofachgeschäft",
+        "nl": "Winkel voor elektriciteitsbenodigdheden",
+        "fr": "Magasin d'équipements électriques",
+        "tr": "Elektrik malzemeleri dükkanı|elektrikçi malzemesi",
+        "ar": "متجر المستلزمات الإلكترونية",
+        "es": "Tienda de equipos eléctricos",
+        "it": "Negozio di materiale elettrico|materiale elettrico",
+        "pl": "Sklep elektryczny|elektryczny",
+        "pt": "Loja de material elétrico",
+        "cs": "Obchod s elektrotechnickými potřebami",
+        "da": "Elektronikbutik",
+        "sv": "Affär med elutrustning"
+      }
+    },
+    {
+      "id": "shop=computer",
+      "names": {
+        "en": "Computer shop|Computer Store|computers",
+        "de": "Computerladen|Computerfachhandel|Computer|Computergeschäft",
+        "nl": "Computerwinkel|computers",
+        "fr": "Magasin d'informatique|informatique|ordinateurs",
+        "tr": "Bilgisayarcı|Bilgisayar Mağazası",
+        "ar": "كمبيوتر|محل حاسب آلي",
+        "es": "Tienda de informática|ordenadores|informática",
+        "it": "Negozio di informatica|informatica|computer",
+        "pl": "Sklep komputerowy|komputery",
+        "pt": "Loja de informática|informática|computadores",
+        "cs": "Počítače|Obchod s počítači",
+        "da": "Computerbutik|Computerforhandler|computere",
+        "sv": "Datorbutik|datorer|dataaffär"
+      }
+    },
+    {
+      "id": "shop=mobile_phone",
+      "names": {
+        "en": "Phone shop|Mobile Phone Store|mobile phones|mobile shop|cell phone store",
+        "de": "Handyladen|Mobiltelefonladen|Handy|Handyshop|Handys",
+        "nl": "Telefoonwinkel|Mobieletelefoonwinkel|gsm|telefoonwinkels",
+        "fr": "Boutique de téléphonie|Magasin de téléphonie mobile|téléphonie|téléphone portable",
+        "tr": "Cep telefoncu|Cep Telefonu Mağazası|cep telefonu",
+        "ar": "هواتف|محل بيع هواتف|جوالات|محل جوالات",
+        "es": "Tienda de móviles|Tienda de telefonía móvil|móviles",
+        "it": "Telefonia|Negozio di telefonia mobile|cellulari",
+        "pl": "Telefony komórkowe|Sklep z telefonami komórkowymi|salon gsm",
+        "pt": "Loja de telemóveis|telemóveis",
+        "cs": "Mobilní telefony|Obchod s mobily|mobily",
+        "da": "Mobilbutik|Mobiltelefonforhandler|mobiltelefoner",
+        "sv": "Mobilbutik|Mobiltelefoner|mobiler"
+      }
+    },
+    {
+      "id": "shop=hifi",
+      "names": {
+        "en": "Hi-fi shop|Hifi Store|hifi",
+        "de": "HiFi-Laden",
+        "nl": "Hifiwinkel|Hifi-|Bruingoedwinkel",
+        "fr": "Hi-fi",
+        "tr": "Hoparlör mağazası",
+        "es": "Equipos de sonido",
+        "it": "Hi-fi|Negozio Hifi",
+        "pl": "Sprzęt hi-fi",
+        "pt": "Loja de alta fidelidade",
+        "cs": "Hi-fi|Obchod s hifi elektronikou",
+        "da": "Hi-fi-butik|Radioforhandler",
+        "sv": "HiFi-butik"
+      }
+    },
+    {
+      "id": "shop=toys",
+      "names": {
+        "en": "Toy shop|Toy Store|toys|toy shops",
+        "de": "Spielzeugladen|Spielwarengeschäft|Spielwaren|Spielzeug|Spielzeuggeschäft",
+        "nl": "Speelgoedwinkel|speelgoed|speelgoedwinkels",
+        "fr": "Magasin de jouets|jouets|magasins de jouets",
+        "tr": "Oyuncakçı|Oyuncak Mağazası|oyuncak",
+        "ar": "ألعاب أطفال|متجر ألعاب",
+        "es": "Juguetería|jugueterías|juguetes",
+        "it": "Negozio di giocattoli|giocattoli",
+        "pl": "Sklep z zabawkami|zabawki",
+        "pt": "Loja de brinquedos|brinquedos",
+        "cs": "Hračkářství|hračky",
+        "da": "Legetøjsbutik|legetøj",
+        "sv": "Leksaksaffär|leksaker|leksaksbutik"
+      }
+    },
+    {
+      "id": "shop=games",
+      "names": {
+        "en": "Board game shop|Tabletop Game Store|board games",
+        "de": "Brettspielgeschäft|Brettspiele|Spieleladen",
+        "nl": "Bordspellenwinkel|bordspellen",
+        "fr": "Jeux de société",
+        "tr": "Masa oyunları mağazası",
+        "ar": "متجر ألعاب الطاولة",
+        "es": "Juegos de mesa",
+        "it": "Giochi da tavolo",
+        "pl": "Sklep z grami|gry planszowe",
+        "pt": "Jogos de tabuleiro",
+        "cs": "Deskové hry",
+        "da": "Brætspilsbutik|brætspil",
+        "sv": "Affär för brädspel|brädspel"
+      }
+    },
+    {
+      "id": "shop=video_games",
+      "names": {
+        "en": "Video game shop|Video Game Store|video games",
+        "de": "Videospielgeschäft|Videospiele",
+        "nl": "Computerspelwinkel",
+        "fr": "Jeux vidéo",
+        "tr": "Bilgisayar oyun mağazası",
+        "ar": "متجر العاب الفيديو",
+        "es": "Tienda de videojuegos|videojuegos",
+        "it": "Negozio di videogiochi|videogiochi",
+        "pl": "Gry wideo|Sklep z grami wideo",
+        "pt": "Loja de videojogos|videojogos",
+        "cs": "Videohry|Obchod s videohrami",
+        "da": "Videospilbutik",
+        "sv": "TV-spelsbutik|TV-spel"
+      }
+    },
+    {
+      "id": "shop=baby_goods",
+      "names": {
+        "en": "Baby shop|Baby Goods Store|baby clothes",
+        "de": "Babyausstatter|Babysachengeschäft|Babygeschäft|Babyausstattung",
+        "nl": "Babywinkel|Babyartikelenwinkel|babywinkels",
+        "fr": "Puériculture|magasin bébé",
+        "tr": "Bebek malzemeleri mağazası|bebek mağazası",
+        "ar": "متجر مستلزمات الأطفال",
+        "es": "Artículos para bebés",
+        "it": "Articoli per bambini",
+        "pl": "Artykuły dla niemowląt",
+        "pt": "Artigos para bebés",
+        "cs": "Kojenecké potřeby",
+        "da": "Babyudstyr|Babyudstyrsbutik",
+        "sv": "Babybutik|Babyprodukter"
+      }
+    },
+    {
+      "id": "shop=music",
+      "names": {
+        "en": "Record shop|Music Store|record store|vinyl|music shop",
+        "de": "Plattenladen|Musikgeschäft|Schallplatten|Musikladen",
+        "nl": "Platenzaak|Muziekwinkel|platenwinkel",
+        "fr": "Disquaire|disquaires|vinyles",
+        "tr": "Müzik mağazası|plakçı",
+        "ar": "متجر بيع موسيقى",
+        "es": "Tienda de discos|Tienda de música|discos",
+        "it": "Negozio di dischi|Negozio di musica|dischi",
+        "pl": "Sklep z płytami|Sklep muzyczny|płyty winylowe",
+        "pt": "Loja de discos|Loja de música",
+        "cs": "Hudebniny|Obchod s hudbou|gramofonové desky",
+        "da": "Pladebutik|Musikbutik",
+        "sv": "Skivaffär|Musikaffär|skivbutik"
+      }
+    },
+    {
+      "id": "shop=musical_instrument",
+      "names": {
+        "en": "Music instruments|Musical Instrument Store|musical instruments|guitar shop",
+        "de": "Musikhaus|Musikinstrumentegeschäft|Musikinstrumente|Gitarrenladen",
+        "nl": "Muziekinstrumenten|Muziekinstrumentenwinkel",
+        "fr": "Instruments de musique|Magasin d'instruments de musique|luthier",
+        "tr": "Müzik aletleri|Müzik Aletleri Mağazası",
+        "ar": "متجر آلات موسيقية",
+        "es": "Instrumentos musicales|Tienda de instrumentos musicales",
+        "it": "Strumenti musicali|Negozio di strumenti musicali",
+        "pl": "Instrumenty muzyczne|Sklep z instrumentami muzycznymi",
+        "pt": "Instrumentos musicais|Loja de instrumentos musicais",
+        "cs": "Hudební nástroje|Obchod s hudebními nástroji",
+        "da": "Musikinstrumenter|Musikinstrumentbutik",
+        "sv": "Musikinstrument"
+      }
+    },
+    {
+      "id": "shop=sports",
+      "names": {
+        "en": "Sports shop|Sporting Goods Store|sporting goods|sportswear|sports shops",
+        "de": "Sportgeschäft|Sportartikel|Sportladen|Sportgeschäfte",
+        "nl": "Sportwinkel|Sportzaak|sportwinkels",
+        "fr": "Magasin de sport|Magasin d'équipement sportif|articles de sport",
+        "tr": "Spor mağazası|Spor Ürünleri Mağazası|spor malzemeleri",
+        "ar": "متجر بيع أدوات رياضية",
+        "es": "Tienda de deportes|Tienda de artículos deportivos|deportes",
+        "it": "Articoli sportivi|Negozio di articoli sportivi",
+        "pl": "Sklep sportowy|artykuły sportowe",
+        "pt": "Loja de desporto|Loja de artigos desportivos|artigos desportivos",
+        "cs": "Sportovní potřeby|Obchod se sportovními potřebami",
+        "da": "Sportsbutik|Sportsudstyrsbutik",
+        "sv": "Sportbutik|Sportaffär|sportaffärer"
+      }
+    },
+    {
+      "id": "shop=outdoor",
+      "names": {
+        "en": "Outdoor shop|Outdoors Store|camping gear|hiking gear",
+        "de": "Outdoorladen|Outdoorgeschäft|Outdoor",
+        "nl": "Outdoorwinkel|Buitensportwinkel|Kampeerwinkel",
+        "fr": "Matériel de randonnée",
+        "tr": "Kamp malzemeleri mağazası",
+        "es": "Material de montaña",
+        "it": "Articoli da montagna",
+        "pl": "Sklep turystyczny|sprzęt turystyczny",
+        "pt": "Artigos de montanha",
+        "cs": "Outdoorové potřeby|Obchod s outdoorovým zbožím",
+        "da": "Friluftsbutik|Friluftsudstyrsbutik",
+        "sv": "Friluftsbutik|Friluftsaffär"
+      }
+    },
+    {
+      "id": "shop=fishing",
+      "names": {
+        "en": "Fishing tackle|Fishing Shop|bait shop",
+        "de": "Angelladen|Angelgeschäft|Angelbedarf|Angelshop",
+        "nl": "Hengelsportwinkel|hengelsport",
+        "fr": "Articles de pêche|Magasin de pêche",
+        "tr": "Balıkçılık mağazası",
+        "ar": "محل معدات الصيد البحري",
+        "es": "Artículos de pesca|Tienda de pesca",
+        "it": "Articoli da pesca|Negozio di pesca",
+        "pl": "Sklep wędkarski|wędkarski",
+        "pt": "Artigos de pesca",
+        "cs": "Rybářské potřeby|rybářství",
+        "da": "Lystfiskerbutik|Fiskebutik|fiskegrej",
+        "sv": "Fiskeredskap|Fiskeaffär|sportfiskebutik"
+      }
+    },
+    {
+      "id": "shop=stationery",
+      "names": {
+        "en": "Stationery shop|Stationery Store|Office Supply Store|stationery|stationer|stationers|office supplies",
+        "de": "Schreibwarengeschäft|Schreibwaren|Schreibwarenladen|Bürobedarf",
+        "nl": "Kantoorartikelen|Kantoorboekhandel",
+        "fr": "Papeterie|papeteries",
+        "tr": "Kırtasiye|kırtasiyeci",
+        "ar": "قرطاسية",
+        "es": "Papelería|papelerías",
+        "it": "Cartoleria|Negozio di cancelleria|cartolerie",
+        "pl": "Sklep papierniczy|papierniczy|artykuły papiernicze",
+        "pt": "Papelaria|papelarias",
+        "cs": "Papírnictví|Obchod s kancelářskými potřebami",
+        "da": "Papirhandel|Papirforhandler",
+        "sv": "Pappershandel|kontorsmaterial"
+      }
+    },
+    {
+      "id": "shop=newsagent",
+      "names": {
+        "en": "Newsagent|Newsstand|Newspaper|Magazine Shop|newspapers|magazines",
+        "de": "Zeitungsladen|Zeitschriftenhandel|Zeitschriften|Zeitungen",
+        "nl": "Tijdschriftenwinkel|Krantenkiosk|krantenwinkel",
+        "fr": "Presse|Marchand de journaux|maison de la presse|journaux",
+        "tr": "Gazete bayii|gazeteci",
+        "ar": "جرائد ومجلات|كشك|كشك جرائد|كشك جرائد ومجلات|محل بيع الجرائد|محل بيع صحف",
+        "es": "Prensa|quiosco de prensa",
+        "it": "Edicola|giornalaio|edicole",
+        "pl": "Salonik prasowy|prasa",
+        "pt": "Papelaria e jornais|Loja de jornais|revistas",
+        "cs": "Trafika|Obchod s novinami|časopisy|noviny",
+        "da": "Bladkiosk|Aviskiosk|aviser",
+        "sv": "Tidningskiosk|Tidningsaffär|tidningar"
+      }
+    },
+    {
+      "id": "shop=kiosk",
+      "names": {
+        "en": "Kiosk|kiosks",
+        "de": "Kiosk|Kioske|Büdchen",
+        "nl": "Kiosk|Winkelkiosk|kiosken",
+        "fr": "Kiosque|kiosques",
+        "tr": "Büfe",
+        "ar": "كشك",
+        "es": "Quiosco|quioscos|kiosco",
+        "it": "Chiosco|chioschi",
+        "pl": "Kiosk|kioski",
+        "pt": "Quiosque|quiosques",
+        "cs": "Stánek|Kiosek",
+        "da": "Kiosk|kiosker",
+        "sv": "Kiosk|kiosker"
+      }
+    },
+    {
+      "id": "shop=tobacco",
+      "names": {
+        "en": "Tobacconist|Tobacco Shop|tobacco|cigarettes",
+        "de": "Tabakladen|Tabakwarengeschäft|Tabakwaren|Zigaretten|Tabak",
+        "nl": "Tabakswinkel|tabak",
+        "fr": "Bureau de tabac|tabac|tabacs|bureaux de tabac",
+        "tr": "Tütüncü|tütün|sigara",
+        "ar": "تبغ|محل بيع التبغ",
+        "es": "Estanco|Tienda de tabaco|estancos|tabaco",
+        "it": "Tabaccheria|tabaccaio|tabacchi|tabaccherie",
+        "pl": "Sklep tytoniowy|Sklep z tytoniem|tytoń|papierosy",
+        "pt": "Tabacaria|tabaco",
+        "cs": "Tabák|Obchod s tabákem|kuřáckými potřebami",
+        "da": "Tobakshandel|Tobaksforretning|tobak",
+        "sv": "Tobaksaffär|Tobaksbutik|tobak"
+      }
+    },
+    {
+      "id": "shop=e-cigarette",
+      "names": {
+        "en": "Vape shop|E-Cigarette Shop|vape|e-cigarettes",
+        "de": "Vape-Shop|E-Zigarettengeschäft|E-Zigaretten",
+        "nl": "E-sigaretten|E-sigarettenwinkel|vape",
+        "fr": "Cigarettes électroniques|Magasin de cigarettes électroniques|vapoteur",
+        "tr": "Elektronik sigara mağazası",
+        "ar": "متجر سجائر إلكترونية",
+        "es": "Cigarrillos electrónicos|Tienda de cigarrillo electrónico|vapeo",
+        "it": "Sigarette elettroniche|Negozio di sigarette elettroniche|svapo",
+        "pl": "E-papierosy|Sklep z e-papierosami",
+        "pt": "Cigarros eletrónicos|Loja de cigarros eletrónicos",
+        "cs": "E-cigarety|Obchod s e-cigaretami",
+        "da": "E-cigaretter|E-cigaretbutik",
+        "sv": "E-cigaretter|Affär för elektroniska cigaretter"
+      }
+    },
+    {
+      "id": "shop=lottery",
+      "names": {
+        "en": "Lottery|Lottery Shop",
+        "de": "Lotto|Lottoannahmestelle|Lottoladen|Toto-Lotto",
+        "nl": "Loterij|staatsloterij",
+        "fr": "Loterie|loto",
+        "tr": "Loto bayi|milli piyango",
+        "ar": "يانصيب|متجر اليانصيب",
+        "es": "Lotería|loterías|administración de lotería",
+        "it": "Lotto|Ricevitoria|superenalotto",
+        "pl": "Lotto|Kolektura",
+        "pt": "Lotaria|Loja de lotaria|jogos santa casa",
+        "cs": "Sazka|Prodejna losů|loterie",
+        "da": "Lotto|Lotteributik",
+        "sv": "Lotteri|lotto"
+      }
+    },
+    {
+      "id": "shop=copyshop",
+      "names": {
+        "en": "Copy shop|Copy Store|print shop|printing|photocopies",
+        "de": "Copyshop|Kopierladen|Druckerei",
+        "nl": "Copyshop|drukkerij|kopieën",
+        "fr": "Photocopies|Photocopie et impression|imprimerie|reprographie",
+        "tr": "Fotokopici|fotokopi",
+        "ar": "نسخ وطباعة|متجر نسخ وتصوير",
+        "es": "Copistería|Centro de copiado|copisterías|imprenta",
+        "it": "Copisteria|copisterie|fotocopie|stampa",
+        "pl": "Ksero|Punkt ksero i druku|drukarnia",
+        "pt": "Centro de cópias|Loja de fotocópias|fotocópias",
+        "cs": "Copycentrum|Kopírování|tisk",
+        "da": "Kopicenter|Fotokopishop|trykkeri",
+        "sv": "Kopieringsbutik|Tryckeri"
+      }
+    },
+    {
+      "id": "shop=gift",
+      "names": {
+        "en": "Gift shop|Souvenir Shop|gifts|souvenirs|gift shops",
+        "de": "Geschenkeladen|Geschenke|Souvenirs|Andenken",
+        "nl": "Cadeauwinkel|cadeauwinkels|souvenirs|cadeaus",
+        "fr": "Boutique de cadeaux|cadeaux|souvenirs",
+        "tr": "Hediyelik eşya|Hediyelik Eşya Dükkanı|hediyelik",
+        "ar": "هدايا|محل بيع هدايا",
+        "es": "Tienda de regalos|regalos|souvenirs|recuerdos",
+        "it": "Negozio di souvenir|Negozio souvenir|souvenir|regali",
+        "pl": "Sklep z pamiątkami|pamiątki|upominki",
+        "pt": "Loja de lembranças|lembranças|souvenirs|presentes",
+        "cs": "Dárky|suvenýry",
+        "da": "Gavebutik|gaver|souvenirs",
+        "sv": "Presentbutik|presenter|souvenirer"
+      }
+    },
+    {
+      "id": "shop=antiques",
+      "names": {
+        "en": "Antiques shop|Antique Shop|Antique Store|Antiques Store|antiques|antique dealer",
+        "de": "Antiquitätenhändler|Antiquitäten",
+        "nl": "Antiek|Antiekwinkel|antiekzaak|antiquair",
+        "fr": "Antiquaire|antiquités|antiquaires|brocante",
+        "tr": "Antikacı|Antika Dükkanı",
+        "ar": "متجر تحف",
+        "es": "Antigüedades|Tienda de antigüedades|anticuario",
+        "it": "Antiquariato|Negozio di oggetti antichi|antiquario",
+        "pl": "Sklep z antykami|Antykwariat|antyki",
+        "pt": "Antiguidades|Loja de antiguidades|antiquário",
+        "cs": "Starožitnosti|Starožitnictví",
+        "da": "Antikviteter|Antikvitetsforretning",
+        "sv": "Antikaffär|antikviteter|antikhandel"
+      }
+    },
+    {
+      "id": "shop=second_hand",
+      "tags": ["shop:second_hand", "shop:charity"],
+      "names": {
+        "en": "Second-hand shop|Thrift Store|Thrift Shop|Consignment Store|Resale Shop|Secondhand Shop|Charity Store|charity shop|thrift stores|second hand",
+        "de": "Second-Hand-Laden|Sozialkaufhaus|Secondhand|Gebrauchtwaren|Second Hand",
+        "nl": "Kringloopwinkel|Tweedehandswinkel|Winkel van goed doel|kringloop|tweedehands",
+        "fr": "Friperie|Magasin de produits d'occasion|Magasin d'organisme caritatif|dépôt-vente|ressourcerie|occasion",
+        "tr": "İkinci el|İkinci El Eşya Mağazası|Yardım Mağazası|ikinci el eşya",
+        "ar": "مستعمل|متجر التوفير|متجر خيري",
+        "es": "Segunda mano|Tienda de segunda mano|Tienda de caridad",
+        "it": "Usato|Mercatino dell'usato|Mercatino di beneficenza",
+        "pl": "Lumpeks|Sklep z rzeczami używanymi|Sklep charytatywny|second hand|sklep z odzieżą używaną",
+        "pt": "Segunda mão|Loja solidária",
+        "cs": "Second hand|Charitativní obchod|sekáč|bazar",
+        "da": "Genbrugsbutik|Velgørenhedsbutik|genbrugsbutikker|second hand",
+        "sv": "Second hand|Second hand-butik|loppis|secondhand"
+      }
+    },
+    {
+      "id": "shop=art",
+      "names": {
+        "en": "Art dealer|Art Store|art shop",
+        "de": "Kunsthandel|Kunsthandlung",
+        "nl": "Kunsthandel|Kunstwinkel",
+        "fr": "Marchand d'art",
+        "tr": "Sanat mağazası",
+        "ar": "متجر الفنون",
+        "es": "Marchante de arte|Tienda de arte",
+        "it": "Mercante d'arte|Negozio di opere d'arte",
+        "pl": "Dzieła sztuki|Sklep z dziełami sztuki",
+        "pt": "Loja de arte",
+        "cs": "Obchod s uměním",
+        "da": "Kunsthandel|Kunstbutik",
+        "sv": "Konsthandel|Konstaffär"
+      }
+    },
+    {
+      "id": "shop=craft",
+      "names": {
+        "en": "Craft supplies|Arts & Crafts Store|art supplies|craft shop",
+        "de": "Künstlerbedarf|Geschäft für Künstlerbedarf|Bastelladen|Bastelbedarf",
+        "nl": "Hobbywinkel|knutselspullen",
+        "fr": "Loisirs créatifs|beaux-arts",
+        "tr": "El sanatları mağazası",
+        "ar": "متجر الفنون والحرف",
+        "es": "Manualidades|Tienda de artesanías|material de bellas artes",
+        "it": "Belle arti|hobbistica",
+        "pl": "Artykuły plastyczne",
+        "pt": "Artigos de arte",
+        "cs": "Výtvarné potřeby",
+        "da": "Hobbybutik|Kunst & hobbybutik|kunstnerartikler",
+        "sv": "Hobbybutik|Konst- & hantverksbutik|konstnärsmaterial"
+      }
+    },
+    {
+      "id": "shop=fabric",
+      "names": {
+        "en": "Fabric shop|Fabric Store|fabrics",
+        "de": "Stoffladen|Stoffgeschäft|Stoffe",
+        "nl": "Stoffenwinkel|Stofwinkel|stoffen",
+        "fr": "Magasin de tissus|tissus",
+        "tr": "Kumaş mağazası",
+        "ar": "محل بيع الأقمشة",
+        "es": "Tienda de telas|Tienda textil|telas",
+        "it": "Tessuti|Negozio di tessuti|stoffe",
+        "pl": "Tkaniny|Sklep z tkaninami",
+        "pt": "Tecidos|Loja de tecidos",
+        "cs": "Látky|Obchod s metrovým textilem",
+        "da": "Stofbutik|Stofforretning|metervarer",
+        "sv": "Tygaffär|tyger"
+      }
+    },
+    {
+      "id": "shop=sewing",
+      "names": {
+        "en": "Haberdashery|Sewing Supply Shop|sewing supplies|wool shop|yarn",
+        "de": "Kurzwaren|Geschäft für Nähzubehör|Nähzubehör|Wolle|Wollladen",
+        "nl": "Fournituren|Naaiwinkel|wolwinkel",
+        "fr": "Mercerie|merceries|laine",
+        "tr": "Tuhafiye|Dikiş Malzemeleri Dükkanı",
+        "ar": "متجر مستلزمات خياطة",
+        "es": "Mercería|mercerías|lanas",
+        "it": "Merceria|mercerie",
+        "pl": "Pasmanteria|pasmanterie|włóczka",
+        "pt": "Retrosaria",
+        "cs": "Galanterie|Šicí potřeby|vlna",
+        "da": "Syforretning|garnbutik|garn",
+        "sv": "Sybutik|garnaffär|garn"
+      }
+    },
+    {
+      "id": "shop=leather",
+      "names": {
+        "en": "Leather goods|Leather Store|handbags",
+        "de": "Lederwaren|Lederwarengeschäft|Taschen",
+        "nl": "Lederwinkel",
+        "fr": "Maroquinerie|Maroquinier|sacs à main",
+        "tr": "Deri dükkanı",
+        "ar": "متجر المنتجات الجلدية",
+        "es": "Artículos de cuero|Talabartería|marroquinería|bolsos",
+        "it": "Pelletteria|borse",
+        "pl": "Galanteria skórzana|Sklep z odzieżą skórzaną|kaletnik",
+        "pt": "Artigos de couro|Loja de couro|malas",
+        "cs": "Kožená galanterie|Obchod s koženým zbožím",
+        "da": "Læderbutik",
+        "sv": "Läderaffär"
+      }
+    },
+    {
+      "id": "shop=laundry",
+      "tags": ["shop:laundry", "shop:laundrette"],
+      "names": {
+        "en": "Launderette|Laundry|laundromat|laundrette",
+        "de": "Waschsalon|Wäscherei|Waschsalons",
+        "nl": "Wasserette|wassalon",
+        "fr": "Laverie automatique|Laverie|laveries",
+        "tr": "Çamaşırhane|Çamaşır Yıkama",
+        "ar": "مغسلة|محل غسيل ملابس|مغسلة ملابس",
+        "es": "Lavandería|lavanderías|lavandería autoservicio",
+        "it": "Lavanderia|lavanderia a gettoni",
+        "pl": "Pralnia|pralnie|pralnia samoobsługowa",
+        "pt": "Lavandaria|lavandarias|lavandaria self-service",
+        "cs": "Prádelna|prádelny",
+        "da": "Vaskeri|møntvask",
+        "sv": "Tvätteri|Tvättinrättning|tvättomat|tvättstuga"
+      }
+    },
+    {
+      "id": "shop=dry_cleaning",
+      "names": {
+        "en": "Dry cleaner|dry cleaning|dry cleaners",
+        "de": "Reinigung|Chemische Reinigung|Textilreinigung|Reinigungen",
+        "nl": "Stomerij|stomerijen",
+        "fr": "Pressing|pressings|nettoyage à sec",
+        "tr": "Kuru temizleme|Kuru Temizleme Mağazası",
+        "ar": "تنظيف جاف|مغسلة ملابس بالبخار",
+        "es": "Tintorería|tintorerías|limpieza en seco",
+        "it": "Lavanderia a secco|tintoria",
+        "pl": "Pralnia chemiczna|pralnie chemiczne",
+        "pt": "Limpeza a seco|tinturaria",
+        "cs": "Čistírna|čistírny|čistírna oděvů",
+        "da": "Renseri|rens|tøjrens",
+        "sv": "Kemtvätt|kemtvättar"
+      }
+    },
+    {
+      "id": "shop=travel_agency",
+      "names": {
+        "en": "Travel agency|travel agent|travel agents|travel agencies",
+        "de": "Reisebüro|Reisebüros",
+        "nl": "Reisbureau|reisbureaus",
+        "fr": "Agence de voyages|agences de voyages|agence de voyage",
+        "tr": "Seyahat acentesi|Turizm Acentası|turizm acentesi",
+        "ar": "وكالة سفر|وكالات سفر|سفريات",
+        "es": "Agencia de viajes|agencias de viajes",
+        "it": "Agenzia di viaggi|agenzie di viaggio|agenzia viaggi",
+        "pl": "Biuro podróży|biura podróży",
+        "pt": "Agência de viagens|agências de viagens",
+        "cs": "Cestovní kancelář|cestovka|cestovní kanceláře",
+        "da": "Rejsebureau|rejsebureauer",
+        "sv": "Resebyrå|resebyråer"
+      }
+    },
+    {
+      "id": "shop=ticket",
+      "names": {
+        "en": "Ticket office|Ticket Seller|Ticket Vendor|Ticket Booth|tickets|ticket shop",
+        "de": "Ticketverkauf|Eintrittskartenverkäufer|Tickets|Fahrkarten|Vorverkaufsstelle",
+        "nl": "Kaartverkoop|Ticketverkoop|tickets",
+        "fr": "Billetterie|billets",
+        "tr": "Bilet gişesi|Bilet Satıcısı|bilet",
+        "ar": "تذاكر|بائع تذاكر",
+        "es": "Venta de entradas|Venta de boletos|taquilla|billetes",
+        "it": "Biglietteria|biglietti",
+        "pl": "Kasa biletowa|bilety",
+        "pt": "Bilheteira|bilhetes",
+        "cs": "Prodej vstupenek|Prodejna vstupenek|jízdenek|vstupenky|jízdenky",
+        "da": "Billetsalg|Billetsælger|billetter",
+        "sv": "Biljettkontor|Biljettförsäljning|biljetter"
+      }
+    },
+    {
+      "id": "shop=funeral_directors",
+      "names": {
+        "en": "Funeral director|Funeral Home|Funeral Parlor|undertaker|funeral directors",
+        "de": "Bestatter|Beerdigungsinstitut|Bestattung|Bestattungen|Bestattungsinstitut",
+        "nl": "Begrafenisondernemer|uitvaart|uitvaartcentrum",
+        "fr": "Pompes funèbres|funérarium",
+        "tr": "Cenaze hizmetleri|Cenaze Koordinatörü",
+        "ar": "خدمات جنائزية",
+        "es": "Funeraria|tanatorio",
+        "it": "Onoranze funebri|Casa funeraria|pompe funebri",
+        "pl": "Zakład pogrzebowy|pogrzeby|usługi pogrzebowe",
+        "pt": "Funerária|Agência funerária|funerárias",
+        "cs": "Pohřebnictví|Pohřební služba|pohřební ústav",
+        "da": "Bedemand|Bedemandsforretning",
+        "sv": "Begravningsbyrå|begravningsbyråer"
+      }
+    },
+    {
+      "id": "shop=pawnbroker",
+      "names": {
+        "en": "Pawn shop|Pawnshop|Pawnbroker|pawnbrokers",
+        "de": "Pfandhaus|Pfandleihe|Leihhaus|Pfandleiher",
+        "nl": "Pandjeshuis|lommerd",
+        "fr": "Mont-de-piété|Prêteur sur gages|prêt sur gages",
+        "tr": "Rehinci|Pawnshop",
+        "ar": "متجر رهن",
+        "es": "Casa de empeños|empeños",
+        "it": "Banco dei pegni|monte dei pegni",
+        "pl": "Lombard",
+        "pt": "Casa de penhores|Loja de penhoras|penhores",
+        "cs": "Zastavárna",
+        "da": "Pantelåner",
+        "sv": "Pantbank|pantbanken"
+      }
+    },
+    {
+      "id": "shop=variety_store",
+      "names": {
+        "en": "Discount shop|Discount Store|Dollar Store|Variety Store|pound shop|bargain shop",
+        "de": "Sonderposten|Sonderpostenmarkt|Ein-Euro-Laden|Billigladen",
+        "nl": "Budgetwinkel|Discountwinkel|euroshop",
+        "fr": "Bazar|Magasin discount|tout à un euro",
+        "tr": "Ucuzcu|İndirim Mağazası|bir milyoncu",
+        "ar": "كل شيء بريال|متجر التخفيضات|متجر الخصم|متجر الخصومات|محلات كماليات رخيصة|منوعات وكماليات رخيصة|محل كل شيء|محل كماليات رخيصة",
+        "es": "Bazar|Tienda de saldos|variedades|todo a cien|bazar chino",
+        "it": "Tutto a un euro|Discount|casalinghi economici",
+        "pl": "Wszystko po 5 zł|Sklep dyskontowy",
+        "pt": "Loja dos trezentos|Loja de variedades|loja chinesa",
+        "cs": "Obchod s levným zbožím|levné zboží",
+        "da": "Lavprisbutik|Discountbutik",
+        "sv": "Lågprisbutik|Fyndbutik"
+      }
+    },
+    {
+      "id": "shop=cannabis",
+      "names": {
+        "en": "Cannabis shop|cbd|cbd shop|head shop",
+        "de": "Cannabis-Shop|Cannabisgeschäft|CBD|Headshop",
+        "nl": "Cannabiswinkel|growshop|headshop|cbd",
+        "fr": "Magasin de cannabis|cbd|magasin cbd",
+        "tr": "Esrar dükkanı",
+        "ar": "Cannabis Shop",
+        "es": "Tienda de cannabis|cbd|growshop",
+        "it": "Cannabis light|Negozio di cannabis|cbd",
+        "pl": "Sklep konopny|cbd|konopie",
+        "pt": "Loja de canábis|cbd",
+        "cs": "Konopný obchod|Prodejna konopí|cbd",
+        "da": "Cannabis-butik|cbd",
+        "sv": "Cannabisaffär|cbd"
+      }
+    }
+  ]
+}

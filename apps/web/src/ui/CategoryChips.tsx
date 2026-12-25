@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import type { CategoryId } from "../state.tsx";
-import { CATEGORIES } from "./categories.ts";
+import { categoryName } from "../search/intentLabels.ts";
+import type { ListedId } from "../state.tsx";
+import { CATEGORIES, categoryIcon, isKind } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 
 /**
@@ -95,10 +96,10 @@ export function CategoryChips({
   leading,
   label,
 }: {
-  onSelect: (category: CategoryId) => void;
+  onSelect: (category: ListedId) => void;
   /** The pointer or focus is on a chip: a tap may follow. */
   onReach?: () => void;
-  selected?: CategoryId[];
+  selected?: ListedId[];
   /** Chips after / before the categories (e.g. traffic, "open now" filter). */
   extra?: ReactNode;
   leading?: ReactNode;
@@ -109,7 +110,10 @@ export function CategoryChips({
     <div className="chips-wrap">
       <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
         {leading}
-        {CATEGORIES.filter((c) => !c.searchOnly || selected?.includes(c.id)).map((c) => {
+        {[
+          ...CATEGORIES.filter((c) => !c.searchOnly || selected?.includes(c.id)),
+          ...(selected?.filter(isKind) ?? []).map((id) => ({ id, icon: categoryIcon(id) })),
+        ].map((c) => {
           const active = selected?.includes(c.id) ?? false;
           return (
             <button
@@ -121,7 +125,7 @@ export function CategoryChips({
               onFocus={onReach}
               onClick={() => onSelect(c.id)}
             >
-              <Icon name={c.icon} size={16} /> {t(c.label)}
+              <Icon name={c.icon} size={16} /> {categoryName(c.id)}
             </button>
           );
         })}
