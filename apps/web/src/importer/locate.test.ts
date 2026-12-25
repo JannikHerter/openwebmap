@@ -85,6 +85,8 @@ it("finds a house only with its street, number and town", () => {
   expect(houseAt(address, [namesake, house])).toBe(house);
   expect(houseAt("Musterstraße 4, Beispielstadt", [house])).toBe(house);
   expect(houseAt("Musterstraße 4, Beispielstadt", [house, namesake])).toBeUndefined();
+  const year = at(0, "8", { addr: { ...addr, street: "Avenue du 8 Mai 1945" } });
+  expect(houseAt("4 Avenue du 8 Mai 1945, Beispielstadt", [year])).toBe(year);
 });
 
 describe("looking up", () => {

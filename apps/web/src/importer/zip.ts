@@ -10,7 +10,7 @@ export interface ZipEntry {
   chunks(): AsyncGenerator<Uint8Array>;
 }
 
-/** The list of contents of as many files as a ZIP can have (65,535), with long names. */
+/** The list of contents of hundreds of thousands of files. */
 const MAX_DIRECTORY = 50_000_000;
 
 const slice = async (file: Blob, from: number, to: number) =>
@@ -31,7 +31,8 @@ export async function zipEntries(file: Blob): Promise<ZipEntry[]> {
     throw new Error("ZIP: unreadable list of contents");
   const list = await slice(file, from, from + size);
   const entries: ZipEntry[] = [];
-  for (let n = 0, at = 0; n < count && at + 46 <= size; n++) {
+  // (0xffff: that many or more)
+  for (let n = 0, at = 0; (n < count || count === 0xffff) && at + 46 <= size; n++) {
     if (list.getUint32(at, true) !== 0x02014b50) break;
     const packed = list.getUint32(at + 20, true);
     const nameLength = list.getUint16(at + 28, true);

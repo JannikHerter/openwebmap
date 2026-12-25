@@ -70,7 +70,7 @@ const isLabelled = (json: string, path: string) =>
 
 /** The endings of the files worth a look in a ZIP. */
 const WANTED = /\.(?:csv|json|geojson|gpx|kml)$/i;
-const ARCHIVE = /\.(?:kmz|zip)$/i;
+const KMZ = /\.kmz$/i;
 
 /** The places in the files a user picked. Everything happens on this device. */
 export async function readFiles(
@@ -124,8 +124,8 @@ export async function readFiles(
     for (const entry of await zipEntries(blob)) {
       try {
         if (WANTED.test(entry.name)) await add(entry.name, entry.chunks());
-        // (Takeout packs the maps of Google My Maps as KMZ; no further down)
-        else if (ARCHIVE.test(entry.name) && !inside) {
+        // (Takeout packs the maps of Google My Maps as KMZ; other ZIPs in it are files from Drive)
+        else if (KMZ.test(entry.name) && !inside) {
           const bytes = await collect(entry.chunks(), () => true);
           if (bytes) await unzip(new Blob([bytes]), true);
         }

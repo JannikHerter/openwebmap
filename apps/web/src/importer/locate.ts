@@ -115,8 +115,9 @@ export function houseAt(address: string, found: Place[]): Place | undefined {
   const houses = found.filter(({ addr }) => {
     if (!has(addr?.housenumber) || !has(addr?.street)) return false;
     if (has(addr?.postcode)) return true;
-    const number = words(addr?.housenumber);
-    const coded = [...wanted].some((w) => /^\d{4,}$/.test(w) && !number.includes(w));
+    // (not the year in "Avenue du 8 Mai 1945")
+    const line = words(`${addr?.street} ${addr?.housenumber}`);
+    const coded = [...wanted].some((w) => /^\d{4,}$/.test(w) && !line.includes(w));
     return has(addr?.city) && !(addr?.postcode && coded);
   });
   const [first] = houses;

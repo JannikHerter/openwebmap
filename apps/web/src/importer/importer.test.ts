@@ -202,8 +202,11 @@ describe("ZIP files", () => {
     expect(limited.tooBig).toBe(true);
     // also of what was not taken: a ZIP can list one huge file thousands of times
     const big = `name,lat,lon\n${"A,50,6\n".repeat(50)}`;
-    const after = zip([["1.csv", big], ["2.csv", big], good]);
-    expect((await read("again.zip", after, { file: 100, total: 200 })).items).toEqual([]);
+    const after = (ending: string) => zip([[`1.${ending}`, big], [`2.${ending}`, big], good]);
+    const limits = { file: 100, total: 200 };
+    expect((await read("again.zip", after("csv"), limits)).items).toEqual([]);
+    // but not of the user's own ZIPs and photos in an export: nothing is read of those
+    expect((await read("drive.zip", after("zip"), limits)).items).toHaveLength(1);
   });
 });
 
