@@ -11,9 +11,11 @@ name: Offline search files
 #   finish       adds the texts, once the cache has all of them
 #   publish      the cache (release offline-wiki-texts) and the files (release offline-data-…)
 
-run-name: Offline search files ${{ inputs.generation }}
+run-name: Offline search files, trial with the 49, texts only
 
 on:
+  push:
+    branches: [t3/trial-offline-search]
   workflow_dispatch:
     inputs:
       generation:
@@ -47,7 +49,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GENERATION: ${{ inputs.generation }}
+  GENERATION: data-europe49-search-20261225
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
@@ -87,7 +89,7 @@ jobs:
       - name: Cut
         env:
           REGIONS: ${{ inputs.regions }}
-          GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
+          GEOCODER_IMAGE: ghcr.io/jannikherter/openwebmap/geocoder:863524e40a8919ffb89360f6a81bd938acbce76f
         run: |
           read -ra regions <<<"$REGIONS"
           REGION_COUNTRIES="$(jq -r .countries data/generation.json)"
