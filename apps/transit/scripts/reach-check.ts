@@ -87,9 +87,11 @@ for (const from of positionals) {
   const query = new URLSearchParams({ lat: `${lat}`, lon: `${lon}`, time: `${time}` });
   const answer = (await json(`${SERVICE}/api/v1/reach?${query}&contours=${contours.join()}`)) as {
     features?: ReachArea[];
+    none?: string;
   };
   const { features } = answer;
   if (!features) throw new Error(JSON.stringify(answer));
+  if (answer.none) console.log(`${from}: ${answer.none}`);
   for (const area of features) {
     const all = area.geometry.coordinates.flat(2);
     const [west, east] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];

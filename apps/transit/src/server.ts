@@ -275,6 +275,7 @@ export function createApp(deps: AppDeps): Hono {
               : [],
             ...none,
             ...(outside ? { timetable } : {}),
+            credits: TRANSIT_CREDITS,
           }
         : { stops: thinned(stops, maxS, walkSpeed, REACH_STOPS), ...none };
       const body = JSON.stringify(answer);

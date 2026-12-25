@@ -14,16 +14,18 @@ import { type Reached, walkRadiusM } from "./reach.ts";
 type Ring = Array<[number, number]>;
 export interface ReachArea {
   type: "Feature";
-  /** Minutes, named as Valhalla's isochrones do. */
-  properties: { contour: number };
+  /** Minutes, named as Valhalla's isochrones do, and where to write them: the northern end of its biggest piece. */
+  properties: { contour: number; label: [number, number] };
   geometry: { type: "MultiPolygon"; coordinates: Ring[][] };
 }
 
 /** The grid's step where that doesn't take more nodes than MAX_NODES, else as much coarser. */
 const STEP_M = 100;
 const MAX_NODES = 1_500_000;
-/** Gaps smaller than this are left out: less than the circles are wrong by, and it calms the map. */
-const MIN_GAP_M2 = 500_000;
+/** Smaller gaps are left out: less than the circles are wrong by, and it calms the map. */
+const MIN_GAP_M2 = 1_000_000;
+/** So are smaller pieces: stops one reaches with less than some 4 minutes to spare. */
+const MIN_PIECE_M2 = 250_000;
 /** Corners of all areas together: a phone has to draw them. */
 const MAX_POINTS = 12_000;
 
@@ -49,18 +51,19 @@ export async function reachAreas(
   }
   // (in steps of the grid)
   for (let off = 0.15; ; off *= 1.5) {
-    const areas = found.map(
-      ({ contour, grid, polygons }): ReachArea => ({
+    const areas = found.map(({ contour, grid, polygons }): ReachArea => {
+      const coordinates = polygons.map((rings) =>
+        rings.map((ring) => simplified(ring, off).map((p) => grid.lonLat(p))),
+      );
+      // (the biggest is the last)
+      const [biggest] = coordinates.at(-1) as [Ring];
+      const label = biggest.reduce((a, b) => (b[1] > a[1] ? b : a));
+      return {
         type: "Feature",
-        properties: { contour },
-        geometry: {
-          type: "MultiPolygon",
-          coordinates: polygons.map((rings) =>
-            rings.map((ring) => simplified(ring, off).map((p) => grid.lonLat(p))),
-          ),
-        },
-      }),
-    );
+        properties: { contour, label },
+        geometry: { type: "MultiPolygon", coordinates },
+      };
+    });
     const points = areas
       .flatMap((a) => a.geometry.coordinates.flat())
       .reduce((n, r) => n + r.length, 0);
@@ -185,7 +188,7 @@ function area2(ring: Ring): number {
   return sum;
 }
 
-/** Each outline with the gaps in it, small gaps left out. */
+/** Each outline with the gaps in it, the smallest first. Small ones are left out, but never the biggest. */
 function polygonsOf(rings: Ring[], { stepM }: Grid): Ring[][] {
   const outer: Array<{ rings: Ring[]; size: number; box: [number, number, number, number] }> = [];
   const gaps: Ring[] = [];
@@ -206,6 +209,8 @@ function polygonsOf(rings: Ring[], { stepM }: Grid): Ring[][] {
     } else if (-size * stepM * stepM >= MIN_GAP_M2) gaps.push(ring);
   }
   outer.sort((a, b) => a.size - b.size);
+  const small = outer.findIndex((o) => o.size * stepM * stepM >= MIN_PIECE_M2);
+  outer.splice(0, small < 0 ? outer.length - 1 : small);
   for (const gap of gaps) {
     const [x, y] = gap[0] as [number, number];
     outer

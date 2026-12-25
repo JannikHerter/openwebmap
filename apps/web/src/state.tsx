@@ -238,7 +238,15 @@ export interface TransitTime {
   time?: number;
 }
 
-export const REACH_MINUTES = [10, 15, 30, 60] as const;
+const REACH_MINUTES = [10, 15, 30, 60] as const;
+/** By public transport: less is mostly the walk to the stop, more half a country. */
+const REACH_TRANSIT_MINUTES = [30, 45, 60, 90] as const;
+
+/** The times offered for a mode, and the one of them for `minutes` chosen in another mode. */
+export function reachChoice(mode: TravelMode, minutes: number): [readonly number[], number] {
+  const offered = mode === "transit" ? REACH_TRANSIT_MINUTES : REACH_MINUTES;
+  return [offered, offered.find((m) => m >= minutes) ?? 60];
+}
 
 export type Action =
   | { type: "home" }
