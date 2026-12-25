@@ -221,9 +221,9 @@ const SPANISH: ReadonlyArray<readonly [column: string, kind: FuelKind]> = [
   ["Precio Gasolina 95 E85", "e85"],
 ];
 
-/** A sign that names no brand: "Nº 10.935", "13344", "-", "(SIN RÓTULO)", "NO TIENE", "GASOLINERA". */
+/** A sign that names no brand: "Nº 10.935", "13344", "-", "(SIN RÓTULO)", "BLANCA" (white label), "GASOLINERA". */
 const NO_SIGN =
-  /^(?:N[º°.]*\s*[\d.]+|[^\p{L}]*|\(?SIN (?:R[ÓO]TULO|DETERMINAR|ASIGNAR)\)?|NINGUNO|NADA|NO(?: TIENE| HAY| R[ÓO]TULO)?|(?:ESTACI[ÓO]N )?LIBRE|GASOLINERA|ES|(?:ESTACI[ÓO]N|UNIDAD) DE SERVICIO)$/iu;
+  /^(?:N[º°.]*\s*[\d.]+|[^\p{L}]*|\(?SIN (?:R[ÓO]TULO|DETERMINAR|ASIGNAR)\)?|NINGUNO|NADA|NO(?: TIENE| HAY| R[ÓO]TULO)?|(?:ESTACI[ÓO]N )?LIBRE|GASOLINERA|GAS[OÓ]LEOS?(?: B)?|BLANCA|ES|S[IÍ]|(?:ESTACI[ÓO]N|UNIDAD)(?: DE)? SERVICIO)$/iu;
 
 /**
  * Spain: one row per station with a column per fuel, all numbers as text with a comma. No price
