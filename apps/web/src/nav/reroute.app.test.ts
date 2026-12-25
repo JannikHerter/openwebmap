@@ -50,6 +50,26 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   await waitFor(() => expect($(".nav-status")).toBeNull());
 });
 
+test("a driver on the road through an enclave gets a new route from there", async () => {
+  // Armenia's M2 in Karki, where no stop can be
+  const here: [number, number] = [44.955, 39.79];
+  const region = { countries: ["am"], bounds: [43.4, 38.8, 46.7, 41.4], roadLimitM: 1_500_000 };
+  const { $, asked, device } = await openApp(
+    "/?dir=44.7,39.83;45.33,39.76&names=Ararat|Yeghegnadzor&mode=auto",
+    {
+      position: here,
+      stored: { region },
+      routes: { ...driveRoutes, "/tiles/region.json": region },
+    },
+  );
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect($(".navigation")).not.toBeNull());
+  const before = asked(ROUTE).length;
+  for (let i = 1; i <= 3; i++) await device.move([here[0] + i * 0.00001, here[1]]);
+  await waitFor(() => expect(asked(ROUTE).length).toBeGreaterThan(before));
+  await waitFor(() => expect($(".nav-status")).toBeNull());
+});
+
 test("navigation keeps its route when a reroute fails, and retries", async () => {
   let online = true;
   let failed = 0;

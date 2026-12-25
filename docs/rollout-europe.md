@@ -317,7 +317,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
 | Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. No route goes into Abkhazia and South Ossetia ([closed areas](hosting.md#closed-areas-and-borders)) | extract 0.1 GB, terrain +1 more than Türkiye |
-| Armenia | After Georgia. Its extracts are in the servers' Asia folders. The roads to Azerbaijan and Türkiye are closed ([list](hosting.md#closed-areas-and-borders)); whether its main road south may go through an enclave is open | extract 0.05 GB, about +0.45 GB in use e |
+| Armenia | After Georgia. Its extracts are in the servers' Asia folders. The roads to Azerbaijan and Türkiye are closed ([list](hosting.md#closed-areas-and-borders)); only its main road to the south, the M2, may go through an enclave | extract 0.05 GB, about +0.45 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).

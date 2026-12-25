@@ -185,15 +185,20 @@ describe("closed borders", () => {
   });
 
   it("leaves the enclaves' larger roads open where the entry says so", async () => {
-    expect((await closed(["aa-bb:1:trunk"], roads())).ways).toEqual([100, 103]);
-    expect((await closed(["aa-bb:1:primary"], roads())).ways).toEqual([100]);
+    expect((await closed(["aa-bb:1:trunk:1"], roads())).ways).toEqual([100, 103]);
+    expect((await closed(["aa-bb:1:primary:1"], roads())).ways).toEqual([100]);
+    // a road that became larger in OSM must not open another enclave unnoticed
+    await expect(closed(["aa-bb:1:trunk:0"], roads())).rejects.toThrow(
+      "the line of 1 enclaves, not 0",
+    );
+    await expect(closed(["aa-bb:1:motorway:1"], roads())).rejects.toThrow("of 0 enclaves, not 1");
   });
 
   it("stops when an enclave came or went, or there is no border", async () => {
     await expect(closed(["aa-bb:0"])).rejects.toThrow('has 1 enclaves of "bb" in "aa", not 0');
     await expect(closed(["bb-cc:0"])).rejects.toThrow(/gap|no border/);
     await expect(closed(["aa-dd:0"])).rejects.toThrow('0 country relations of "dd"');
-    for (const wrong of ["aa", "aa:1:trunk", "aa-bb:1:path"])
+    for (const wrong of ["aa", "aa:1:trunk:1", "aa-bb:1:trunk", "aa-bb:1:path:1"])
       await expect(closed([wrong])).rejects.toThrow("is neither like");
   });
 });
