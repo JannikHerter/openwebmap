@@ -20,6 +20,10 @@ on:
         description: "States below a fast road (route-build --fast)"
         type: string
         default: "65536"
+      kept:
+        description: "The artifact with what an earlier run has kept, to go on after it: kept:run id"
+        type: string
+        default: ""
       kilometres:
         description: "Lengths of the routes to measure"
         type: string
@@ -54,11 +58,14 @@ jobs:
         env:
           GRAPH: ${{ inputs.graph }}
           BOX: ${{ inputs.box }}
+          KEPT: ${{ inputs.kept }}
           NUMBERS: ${{ inputs.part }} ${{ inputs.fast }} ${{ inputs.kilometres }}
         run: |
           [[ $GRAPH =~ ^([a-z0-9-]+):([0-9]+)$ ]] || { echo "not artifact:run id: $GRAPH" >&2; exit 1; }
           echo "name=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
           echo "run=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
+          [[ -z $KEPT || $KEPT =~ ^kept:([0-9]+)$ ]] || { echo "not kept:run id: $KEPT" >&2; exit 1; }
+          echo "kept=${KEPT#kept:}" >>"$GITHUB_OUTPUT"
           [[ $BOX =~ ^-?[0-9.]+(,-?[0-9.]+){3}$ ]] || { echo "not a box: $BOX" >&2; exit 1; }
           [[ $NUMBERS =~ ^[0-9\ ]+$ ]] || { echo "not numbers: $NUMBERS" >&2; exit 1; }
           nproc; free -g; df -h /
@@ -68,9 +75,17 @@ jobs:
           run-id: ${{ steps.graph.outputs.run }}
           github-token: ${{ github.token }}
           path: before
+      - if: ${{ inputs.kept }}
+        uses: actions/download-artifact@v8
+        with:
+          name: kept
+          run-id: ${{ steps.graph.outputs.kept }}
+          github-token: ${{ github.token }}
+          path: out
       - name: Build
         env:
           RUST_BACKTRACE: 1
+          THREADS: 4
           BOX: ${{ inputs.box }}
           PART: ${{ inputs.part }}
           FAST: ${{ inputs.fast }}
@@ -79,12 +94,23 @@ jobs:
           ls -l before
           pack=(before/*.pack)
           [[ -e before/graph.pack ]] && pack=(before/graph.pack)
-          mkdir out
+          mkdir -p out
           (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/ {m=$3} /Swap/ {print "used " m " MB, swap " $3 " MB"}')"; done >>memory.txt) &
-          scripts/ci/measure.sh "route-build" engine/target/release/route-build "${pack[0]}" "$BOX" out --fast "$FAST" --part "$PART" 2>&1 | tee build.txt
+          scripts/ci/measure.sh "route-build" timeout 300m engine/target/release/route-build "${pack[0]}" "$BOX" out --fast "$FAST" --part "$PART" 2>&1 | tee build.txt
           ls -l out | tee -a build.txt
-          kill %1; cp build.txt memory.txt out/
+          kill %1; cp build.txt memory.txt out/; df -h /
           echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
+      # the parts and their orders: a run that didn't get done can go on with them
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kept
+          compression-level: 1
+          path: |
+            out/order-*
+            out/split-*
+            !out/*.tmp
+          retention-days: 14
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
@@ -93,6 +119,8 @@ jobs:
           path: |
             out
             !out/graph.pack
+            !out/order-*
+            !out/split-*
           if-no-files-found: error
           retention-days: 14
       # built in one piece from the same graph

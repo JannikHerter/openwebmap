@@ -1,7 +1,8 @@
 # Routes from static files
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
-Not in the apps yet. It answers the car's fastest way without live traffic, by the same rules and costs as our Valhalla.
+Not in the apps yet. It answers the fastest way by car, with live traffic if it has a file of it, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
+Only turn restrictions that count at certain hours are missing so far.
 
 | | |
 |---|---|
@@ -12,11 +13,11 @@ Not in the apps yet. It answers the car's fastest way without live traffic, by t
 
 ## How a route is found
 
-A driver has to remember things: a turn restriction that has begun, or that streets for residents are only for the end of the way. So the search doesn't run on junctions but on
+One has to remember things on the way: a turn restriction that has begun, or, by bike and on foot, that streets that lead nowhere are only for the end of the way. So the search doesn't run on junctions but on
 **states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
 
-The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. Its costs are those of a car
-that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
+The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. For cars its costs are those of
+one that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla.
@@ -32,11 +33,43 @@ below its lower end, `--fast`). All turns behind such shortcuts are in the secti
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
 top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
 
+## Closed roads and live speeds
+
+One small file for everybody says what is different right now (`owm-route/src/live.rs`): `live.car`, made anew all the time and loaded whole, so loading it says nothing about a trip.
+It has the speed of each road that is measured, as a share of its usual speed, and the closed roads. It also has the hierarchy's shortcuts that this changes: first those that closed roads
+change, then those that speeds change on top of that. An entry carries a part of the checksum of the block it was made for. On another block it doesn't count.
+
+The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. Who begins or ends on
+one may drive there. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds of every day and with those of now. The last search has the blocks
+of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With jams it can be, when the best way is good only because a jam is over by then.
+
+If there is no route the answer says why: `no road` near one of the ends, `no way`, or `closed`: there is one, but only through closed roads. A file older than ten minutes isn't used. It is for cars only, and the times
+to many places don't use it yet.
+
+```bash
+target/release/route-live --valhalla valhalla_tiles.tar 5.7,49.4,6.6,50.2 traffic.tar out known.txt   # what our traffic service knows, for a folder made from these tiles
+target/release/route-live out known.txt out/live.car.pack                                            # --more 50: shortcuts that change by less than 5 % stay as they are
+target/release/route-ask out --routes 60 --truth --live out/live.car.pack
+```
+
+It works out all weights again, so it takes as long as building the hierarchy without its order, and only for a hierarchy built in one part. For all of Europe every minute it has to look only at what changed.
+
+## Bikes and walkers
+
+Each vehicle has a hierarchy of its own over the same `graph.pack` (`vehicle.rs`): `car`, the four kinds of bikes the apps offer (`bike-city`, `bike-road`,
+`bike-mountain`, `bike-electric`), `foot` and `foot-wheelchair`. A device loads only the one it needs. `bike.rs` has Valhalla's costs for cyclists in whole numbers: their speed by slope and surface, traffic, cycle lanes, hills.
+A turn restriction that is only for other vehicles doesn't count.
+
+`foot.rs` has those for walkers, with the options the apps use: footways and sidewalks are nicer than roads, stairs and crossings cost time, no-turn signs don't count. On foot it takes hiking paths up
+to T1, as the apps do unless one asks for a hike. A wheelchair keeps to surfaces up to fine gravel, also where the way begins and ends: Valhalla snaps to a dirt track there, and often finds no way from it.
+
+These wishes are part of the hierarchy, so they can't be changed for one question: a speed of one's own, avoiding ferries or harder hiking paths need other weights, which don't exist yet.
+
 ## Times to many places
 
 For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
 each destination adds only the few roads around it and its own climb. The hierarchy counts what the driver minds, which isn't the time, so the sections `times-up` and `times-down`
-say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium 95 % of the times differ from those of the single routes by at most
+say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent, for walkers to a third. In Belgium 95 % of the times differ from those of the single routes by at most
 0.1 %, the worst by 0.5 %. A way that breaks a rule (the last resort) has an hour more in its cost, so its time can be off by some ten seconds. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
 
 A destination on one of the start's own roads is answered as a route of its own. The times are the usual car's: a question with a `top_speed` and several destinations is
@@ -44,15 +77,16 @@ refused, because the hierarchy's times can't be worked out again for another spe
 
 ## Files
 
-`graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.car.pack` has the hierarchy for one kind of costs. The sections are
-described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names both packs.
+`graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.<vehicle>.pack` has the hierarchy for one vehicle. The sections are
+described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names all packs.
 
 ```bash
 cd engine
 cargo build --release -p route-build
 target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
-target/release/route-ask out 6.13,49.61 5.98,49.49
-target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times
+target/release/route-build out/graph.pack 5.7,49.4,6.6,50.2 out --vehicle bike-city         # adds a vehicle to the folder
+target/release/route-ask out 6.13,49.61 5.98,49.49                     # with --vehicle bike-city for the bike, also with all of the following
+target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times, for a bike with "vehicle":"bike-city" too
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
 target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
 target/release/route-ask out --many 20 --around 5000 --here            # times to 20 places around each start, next to single routes
@@ -71,8 +105,9 @@ and works on one part after the other. Roads with their ends in two parts are at
 2. Its files, now with the right costs of ways that leave the part and come back.
 
 Before that, the parts say which states the roads between them have: a turn restriction can begin in one part and end in another. So a part is looked at again whenever another one
-brings a new state to its border. The files have the same format and give the same routes as those built in one go, only another order. Now and then a cost differs by the tenth of a second that the hierarchy counts in.
-What is finished waits in memory until the last part is done, so that still grows with the graph: about 1 GB from Paris to Berlin.
+brings a new state to its border. The files have the same format as those built in one go, only another order. Of 1,500 routes in Belgium all but one were the same. Where two ways cost nearly the same the other one may be taken, as the
+hierarchy counts tenths of seconds: on a long way up to about a second of cost apart.
+What is finished waits in memory until the last part is done, about twice the size of the finished file. So that still grows with the graph.
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
 
@@ -87,4 +122,5 @@ OWM_TILES=$PWD/out pnpm dev:web
 ```
 
 Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`. With `?times=6.13,49.61` it shows the driving times to
-100 places around a pin that can be dragged.
+100 places around a pin that can be dragged, with `&vehicle=bike-city` both are a bike's.
+`?live` takes `live.car.pack` too, as if it had just been made.

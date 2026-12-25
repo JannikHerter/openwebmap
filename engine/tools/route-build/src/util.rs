@@ -93,3 +93,8 @@ pub fn pct(v: &[f64]) -> (f64, f64, f64) {
     let at = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
     (at(0.5), at(0.95), v[v.len() - 1])
 }
+
+/// Only for measuring: THREADS=4 for a machine of our own.
+pub fn threads() -> usize {
+    std::env::var("THREADS").map_or(2, |v| v.parse().unwrap())
+}

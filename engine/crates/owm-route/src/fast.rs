@@ -3,9 +3,10 @@
 //! The hierarchy's shortcuts between its upper nodes are made of these only. What a turn costs is worked out
 //! already, because that takes all roads of a junction, and most aren't here.
 
-use crate::cost::ms;
+use crate::cost::{CLOSED, Live};
 use crate::files::{Input, get_keys, put, put_keys, put_near};
 use crate::states::{BlockKey, Carry, Phase};
+use crate::vehicle::Vehicle;
 use owm_graph::shapes::Point;
 use std::collections::BTreeSet;
 
@@ -18,21 +19,33 @@ pub struct FastState {
     pub begun: bool,
     pub carry: Carry,
     pub length: u32,
-    /// km/h
+    /// As [`Vehicle::speed`] says.
     pub speed: u32,
     /// How much worse than its time the road is, as [`crate::cost::Car::factor`] says.
     pub factor: u32,
+    /// The factor once a speed was measured, if it is another one.
+    pub measured: Option<u32>,
 }
 
 impl FastState {
     /// What the length of the road costs, in milliseconds.
-    pub fn along(&self, top_speed: u32) -> u32 {
-        ms(self.length, self.factor, self.speed.min(top_speed))
+    pub fn along(&self, vehicle: &Vehicle, live: Live) -> u32 {
+        let factor = match live {
+            Live::Closed => return CLOSED,
+            Live::Unknown => self.factor,
+            Live::Speed(_) => self.measured.unwrap_or(self.factor),
+        };
+        vehicle.takes(self.length, factor, self.now(vehicle, live))
     }
 
     /// How long the length of the road takes, in milliseconds.
-    pub fn time(&self, top_speed: u32) -> u32 {
-        ms(self.length, 400, self.speed.min(top_speed))
+    pub fn time(&self, vehicle: &Vehicle, live: Live) -> u32 {
+        vehicle.takes(self.length, 400, self.now(vehicle, live))
+    }
+
+    fn now(&self, vehicle: &Vehicle, live: Live) -> u32 {
+        let speed = if let Live::Speed(s) = live { s.max(1) } else { self.speed };
+        speed.min(vehicle.top_speed())
     }
 }
 
@@ -45,6 +58,8 @@ pub struct FastTurn {
     /// What the turn costs and how long it takes, in milliseconds.
     pub cost: u32,
     pub wait: u32,
+    /// So much less it costs if the speed of the road before it was measured: that has the waiting in it.
+    pub less: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -78,7 +93,8 @@ impl Fast {
             put_near(&mut o[0], s.edge, last.edge);
             let plain = s.phase == Phase::Out && !s.begun && s.carry.is_empty();
             let turns = self.turns_of(i);
-            put(&mut o[1], (turns.len() as u32) << 1 | u32::from(!plain));
+            let other = s.measured.is_some();
+            put(&mut o[1], (turns.len() as u32) << 2 | u32::from(other) << 1 | u32::from(!plain));
             if !plain {
                 put(&mut o[7], u32::from(s.phase == Phase::In) | u32::from(s.begun) << 1);
                 put(&mut o[7], s.carry.len() as u32);
@@ -91,6 +107,7 @@ impl Fast {
             put(&mut o[2], s.length);
             put_near(&mut o[3], s.speed, last.speed);
             put_near(&mut o[3], s.factor, last.factor);
+            s.measured.iter().for_each(|&m| put(&mut o[3], m));
             for t in turns {
                 match t.block {
                     None if t.state == i + 1 => put(&mut o[4], 0),
@@ -103,7 +120,10 @@ impl Fast {
                         put(&mut o[4], t.state);
                     }
                 }
-                put(&mut o[5], t.cost);
+                put(&mut o[5], t.cost << 1 | u32::from(t.less > 0));
+                if t.less > 0 {
+                    put(&mut o[5], t.less);
+                }
                 put(&mut o[6], t.wait);
             }
             last = s.clone();
@@ -135,6 +155,9 @@ impl Fast {
                 factor: kinds.near(last.factor)?,
                 ..FastState::default()
             };
+            if n & 2 == 2 {
+                s.measured = Some(kinds.get()?);
+            }
             if n & 1 == 1 {
                 let flags = b.get()?;
                 s.phase = if flags & 1 == 1 { Phase::In } else { Phase::Out };
@@ -144,7 +167,7 @@ impl Fast {
                     s.carry.push((key, b.get()?, b.bytes(1)?[0]));
                 }
             }
-            for _ in 0..n >> 1 {
+            for _ in 0..n >> 2 {
                 let (block, state) = match to.get()? {
                     0 => (None, i + 1),
                     1 => (None, to.get()?),
@@ -152,7 +175,9 @@ impl Fast {
                 };
                 let known = block.map_or(state < count, |b| (b as usize) < f.others.len());
                 known.then_some(())?;
-                f.turns.push(FastTurn { block, state, cost: costs.get()?, wait: waits.get()? });
+                let cost = costs.get()?;
+                let less = if cost & 1 == 1 { costs.get()? } else { 0 };
+                f.turns.push(FastTurn { block, state, cost: cost >> 1, wait: waits.get()?, less });
             }
             f.first.push(f.turns.len() as u32);
             last = s.clone();
@@ -214,12 +239,12 @@ mod tests {
     #[test]
     fn a_block_comes_back() {
         let s = |edge, length| FastState { edge, length, speed: 100, factor: 340, ..FastState::default() };
-        let turn = |block, state, cost| FastTurn { block, state, cost, wait: cost / 2 };
+        let turn = |block, state, cost| FastTurn { block, state, cost, wait: cost / 2, less: cost / 3 };
         let f = Fast {
             others: vec![1 << 40, 3 << 40],
             states: vec![
                 s(7, 300),
-                s(5, 1),
+                FastState { measured: Some(204), ..s(5, 1) },
                 FastState { phase: Phase::In, begun: true, carry: vec![(3 << 40, 9, 2)], ..s(900, 70_000) },
             ],
             first: vec![0, 2, 3, 4],

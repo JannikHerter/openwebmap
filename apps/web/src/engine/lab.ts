@@ -1,6 +1,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { GeoJSONSource } from "maplibre-gl";
+import { type BikeType, costingOptions, DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
 import { loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
 import { buildStyle, LABELS_START_LAYER } from "../map/style.ts";
@@ -10,7 +11,9 @@ import { readRange } from "./read.ts";
 /**
  * Development only (engine-lab.html): a route the browser computes from static files, next to the
  * server's. Tap the map for the start, again for the destination. With ?times=lon,lat the driving
- * times to 100 places in view instead, from a pin that can be dragged. The files come from
+ * times to 100 places in view instead, from a pin that can be dragged. ?vehicle=bike-city asks
+ * for a city bike's (or -road, -mountain, -electric), foot and foot-wheelchair for a walker's.
+ * With ?live routes by car use live.car.pack as if it had just been made. The files come from
  * /tiles/ (OWM_TILES=<folder> pnpm dev:web), the module next to them as route.wasm.
  */
 
@@ -41,10 +44,14 @@ interface Result {
 
 const params = new URLSearchParams(location.search);
 const base = params.get("files") ?? "/tiles/";
+const vehicle = params.get("vehicle") ?? "car";
 const panel = document.getElementById("panel") as HTMLElement;
 
 /** Milliseconds the engine waited for ranges in the current question. */
 let loading: { from: number; to: number }[] = [];
+
+/** When what is known about closed roads and speeds was known. */
+let now: number | undefined;
 
 async function openEngine(): Promise<{ engine: EngineHost; box: number[] }> {
   const manifest = await (await fetch(`${base}manifest.json`)).json();
@@ -57,9 +64,14 @@ async function openEngine(): Promise<{ engine: EngineHost; box: number[] }> {
     loading.push({ from, to: performance.now() });
     return bytes;
   });
-  for (const name of ["graph", "hierarchy.car"]) {
+  for (const name of ["graph", `hierarchy.${vehicle}`]) {
     const pack = manifest[name] as Pack;
     engine.dataset(name, [{ ...pack, url: base + pack.url }]);
+  }
+  if (params.has("live")) {
+    const file = await (await fetch(`${base}live.car.pack`)).arrayBuffer();
+    const { answer } = await engine.ask("route.live", new Uint8Array(file));
+    now = Number(new TextDecoder().decode(answer)) || undefined;
   }
   return { engine, box: manifest.box };
 }
@@ -78,7 +90,7 @@ function waited(): number {
 async function here(engine: EngineHost, from: Point, to: Point): Promise<Result | undefined> {
   loading = [];
   const start = performance.now();
-  const question = new TextEncoder().encode(JSON.stringify({ from, to }));
+  const question = new TextEncoder().encode(JSON.stringify({ vehicle, from, to, now }));
   const { answer, cost } = await engine.ask("route", question);
   const wait = performance.now() - start;
   const a = JSON.parse(new TextDecoder().decode(answer)) as Answer;
@@ -92,7 +104,7 @@ async function here(engine: EngineHost, from: Point, to: Point): Promise<Result 
 async function minutes(engine: EngineHost, from: Point, to: Point[]) {
   loading = [];
   const start = performance.now();
-  const question = new TextEncoder().encode(JSON.stringify({ from, to: to.flat() }));
+  const question = new TextEncoder().encode(JSON.stringify({ vehicle, from, to: to.flat() }));
   const { answer, cost } = await engine.ask("route", question);
   const wait = performance.now() - start;
   const a = JSON.parse(new TextDecoder().decode(answer)) as {
@@ -105,13 +117,26 @@ async function minutes(engine: EngineHost, from: Point, to: Point[]) {
 
 async function server(from: Point, to: Point): Promise<Result | undefined> {
   const start = performance.now();
+  const [mode, kind] = vehicle.split("-");
+  const bikeType = (kind === "electric" ? "ebike" : (kind ?? "city")) as BikeType;
+  const options = { ...DEFAULT_ROUTE_OPTIONS, bikeType, wheelchair: kind === "wheelchair" };
+  const costing = mode === "bike" ? "bicycle" : mode === "foot" ? "pedestrian" : "auto";
   const response = await fetch("/api/route/route", {
     method: "POST",
     body: JSON.stringify({
       locations: [from, to].map(([lon, lat]) => ({ lon, lat })),
-      costing: "auto",
-      // as the files here: without live speeds
-      costing_options: { auto: { speed_types: ["freeflow", "constrained"] } },
+      costing,
+      // as the apps ask: with a time Valhalla searches by other rules
+      date_time: costing === "auto" ? { type: 0 } : undefined,
+      costing_options:
+        costing === "auto"
+          ? // as the files here
+            {
+              auto: {
+                speed_types: ["freeflow", "constrained", ...(now === undefined ? [] : ["current"])],
+              },
+            }
+          : costingOptions(costing, options, false),
       directions_type: "none",
     }),
   });
@@ -291,6 +316,7 @@ async function route(from: Point, to: Point) {
     map.getSource<GeoJSONSource>(id)?.setData(line(r?.line ?? []));
   show(a, b);
   document.body.dataset.route = "done";
+  return a;
 }
 
 let first: Point | undefined;
@@ -314,7 +340,15 @@ const asked = params
   .get("route")
   ?.split(";")
   .map((p) => p.split(",").map(Number) as Point);
-if (asked?.[0] && asked[1]) await route(asked[0], asked[1]);
+if (asked?.[0] && asked[1]) {
+  const [from, to] = asked;
+  const found = await route(from, to);
+  const all = new gl.LngLatBounds(from, from).extend(to);
+  for (const p of found?.line ?? []) all.extend(p);
+  // beside the panel
+  const left = Math.min(panel.offsetWidth + 60, window.innerWidth / 2);
+  map.fitBounds(all, { padding: { top: 60, right: 60, bottom: 60, left }, animate: false });
+}
 // ?times=4.35,50.85
 const center = params.get("times")?.split(",").map(Number) as Point | undefined;
 if (center) await times(center);

@@ -6,7 +6,7 @@
 //! - `shared`, `roads`, `shapes`, `guide`: what `owm-graph` reads
 //! - `places`, by map cell of zoom 12: which blocks have roads there ([`Places`])
 //!
-//! Pack `hierarchy.car`:
+//! Pack `hierarchy.<vehicle>`, one for each of [`crate::vehicle::Vehicle::NAMES`]:
 //! - `links`, by block of the graph: which of its states are in the hierarchy, and where ([`Links`]). Of a
 //!   road all states are, or none
 //! - `near`, by map cell like `places`: what the ends of a route there need ([`Near`])
@@ -15,6 +15,8 @@
 //!   fast roads are enough for it
 //! - `times-up`, `times-down`, by search block: how long an arc takes, one byte each ([`time`])
 //! - `fast`, `fast-shapes`, by block of the graph: the roads that long ways use ([`crate::fast`])
+//!
+//! Pack `live.<vehicle>`: [`crate::live`]
 
 use crate::states::{BlockKey, Phase};
 use std::collections::{BTreeMap, BTreeSet};
@@ -313,7 +315,7 @@ pub enum Parent {
 }
 
 /// One block of the hierarchy, for one of the two directions. A node's arcs lead to nodes above it in the tree.
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Part {
     /// The block above, if there is one.
     pub above: Option<u32>,
@@ -394,15 +396,16 @@ impl Part {
 }
 
 /// The time of an arc in milliseconds, from its cost (in tenths of a second) and a byte, which is the share of it in
-/// two hundredths. The cost is more than the time where the driver minds more than that: bad roads, ferries.
-pub fn time(cost: u32, share: u8) -> u32 {
-    (u64::from(cost) * u64::from(share) / 2).min(u64::from(u32::MAX / 4)) as u32
+/// parts of `whole` ([`crate::vehicle::Mode::shares`]). The cost is more than the time where one minds more than that: bad roads,
+/// ferries.
+pub fn time(cost: u32, share: u8, whole: u32) -> u32 {
+    (u64::from(cost) * 100 * u64::from(share) / u64::from(whole)).min(u64::from(u32::MAX / 4)) as u32
 }
 
 /// The byte for [`time`].
-pub fn time_share(cost: u32, time: u32) -> u8 {
-    let c = u64::from(cost.max(1));
-    ((u64::from(time) * 2 + c / 2) / c).min(255) as u8
+pub fn time_share(cost: u32, time: u32, whole: u32) -> u8 {
+    let c = u64::from(cost.max(1)) * 100;
+    ((u64::from(time) * u64::from(whole) + c / 2) / c).min(255) as u8
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.
@@ -449,6 +452,22 @@ pub fn list(bytes: &[u8], which: usize) -> Option<(Vec<BlockKey>, bool)> {
     Some((blocks.collect::<Option<_>>()?, n & 1 == 1))
 }
 
+/// The first so many lists.
+pub fn lists(bytes: &[u8], count: usize) -> Option<Vec<(Vec<BlockKey>, bool)>> {
+    let mut b = Input(bytes);
+    let known = get_keys(&mut b)?;
+    let mut last = 0;
+    let mut next = || {
+        let n = b.get()?;
+        let blocks = (0..n >> 1).map(|_| {
+            last = b.near(last)?;
+            known.get(last as usize).copied()
+        });
+        Some((blocks.collect::<Option<_>>()?, n & 1 == 1))
+    };
+    (0..count).map(|_| next()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +500,16 @@ mod tests {
         assert_eq!(Places::from_bytes(&p.to_bytes()).as_ref(), Some(&p));
     }
 
+    /// Walkers like footways: there the time is 4/3 of the cost.
+    #[test]
+    fn a_time_above_the_cost_comes_back() {
+        use crate::vehicle::Mode;
+        for (mode, seconds) in [(Mode::Car, 1200), (Mode::Foot, 1333)] {
+            let share = time_share(10_000, seconds * 1000, mode.shares());
+            assert!(time(10_000, share, mode.shares()).abs_diff(seconds * 1000) <= 3_400, "{mode:?}");
+        }
+    }
+
     #[test]
     fn search_blocks_come_back_and_cut_ones_are_refused() {
         let p = Part {
@@ -509,5 +538,7 @@ mod tests {
             assert_eq!(list(&bytes, i), Some((blocks, l.1)));
         }
         assert_eq!(list(&bytes, 4), None);
+        let all: Vec<_> = (0..4).map(|i| list(&bytes, i).unwrap()).collect();
+        assert_eq!((super::lists(&bytes, 4), super::lists(&bytes, 5)), (Some(all), None));
     }
 }

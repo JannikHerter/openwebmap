@@ -158,8 +158,15 @@ impl Cutter<'_> {
     }
 }
 
-/// The best cut for one direction: (score, side of each node).
-fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<(f64, Vec<bool>)> {
+/// The best cut for direction `k`: (score, side of each node). `best`: the best score of all directions so far and its
+/// direction. Of equally good ones the first direction counts, whichever thread is faster.
+fn flow_cutter(
+    g: &Part,
+    rev: &[u32],
+    key: &[f32],
+    k: usize,
+    best: &Mutex<(f64, usize)>,
+) -> Option<(f64, Vec<bool>)> {
     let n = g.ids.len();
     let mut ord: Vec<u32> = (0..n as u32).collect();
     ord.sort_unstable_by(|&a, &b| key[a as usize].total_cmp(&key[b as usize]));
@@ -179,7 +186,7 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
     }
     let dbg = n > 200_000 && std::env::var("OWM_DBG").is_ok();
     let t0 = std::time::Instant::now();
-    let limit = (*best.lock().unwrap() * n as f64 / 2.0).min(1e9) as usize;
+    let limit = (best.lock().unwrap().0 * n as f64 / 2.0).ceil().min(1e9) as usize;
     let (mut flow, sweeps) = c.max_flow(&ord[..t], &ord[n - t..], limit);
     drop(ord);
     if flow > limit {
@@ -197,7 +204,7 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
         let small = sr.min(tr);
         let source = sr <= tr;
         // no later cut of this run can be better than flow / half
-        let hopeless = flow as f64 / (n as f64 / 2.0) >= *best.lock().unwrap();
+        let hopeless = (flow as f64 / (n as f64 / 2.0), k) > *best.lock().unwrap();
         let (x, y) = if source { (&mut s, &mut e) } else { (&mut e, &mut s) };
         c.close(x);
         let mark = &c.mark;
@@ -216,8 +223,8 @@ fn flow_cutter(g: &Part, rev: &[u32], key: &[f32], best: &Mutex<f64>) -> Option<
             let score = flow as f64 / small as f64;
             if out.as_ref().is_none_or(|o| score < o.0) {
                 let mut b = best.lock().unwrap();
-                if score <= *b {
-                    *b = score;
+                if (score, k) <= *b {
+                    *b = (score, k);
                     out = Some((score, c.mark.iter().map(|m| m & x.bit != 0).collect()));
                 }
             }
@@ -434,7 +441,7 @@ fn split(
 /// The side of each node for the best cut found from several directions.
 pub fn halve(g: &Part, pos: &[(i32, i32)], dirs: usize, par: usize) -> Option<Vec<bool>> {
     let rev = reverse_arcs(g);
-    let best = Mutex::new(f64::INFINITY);
+    let best = Mutex::new((f64::INFINITY, dirs));
     let coslat = (pos[g.ids[0] as usize].0 as f64 * 1e-7).to_radians().cos();
     let run = |k: usize| {
         let a = std::f64::consts::PI * k as f64 / dirs as f64;
@@ -446,7 +453,7 @@ pub fn halve(g: &Part, pos: &[(i32, i32)], dirs: usize, par: usize) -> Option<Ve
                 (p.1 as f64 * coslat * a.cos() + p.0 as f64 * a.sin()) as f32
             })
             .collect();
-        flow_cutter(g, &rev, &key, &best)
+        flow_cutter(g, &rev, &key, k, &best)
     };
     let results: Vec<Option<(f64, Vec<bool>)>> = if par > 1 {
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -469,7 +476,10 @@ pub fn halve(g: &Part, pos: &[(i32, i32)], dirs: usize, par: usize) -> Option<Ve
         r.sort_by_key(|x| x.0);
         r.into_iter().map(|x| x.1).collect()
     } else {
-        (0..dirs).map(run).collect()
+        // backwards: the test compares it with several threads, which begin at the other end
+        let mut r: Vec<_> = (0..dirs).rev().map(run).collect();
+        r.reverse();
+        r
     };
     results.into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }
@@ -685,4 +695,29 @@ pub fn nested_dissection(
         assert!(!std::mem::replace(&mut seen[r as usize], true));
     }
     rank
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In a grid many cuts are equally good: which one is found may not depend on which thread is faster.
+    #[test]
+    fn threads_do_not_change_the_cut() {
+        for side in 12..32u32 {
+            let node = |x: u32, y: u32| y * side + x;
+            let mut g = Part { ids: (0..side * side).collect(), first: vec![0], head: vec![], lo: 0 };
+            let mut pos = Vec::new();
+            for y in 0..side {
+                for x in 0..side {
+                    let near = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
+                    g.head.extend(near.iter().filter(|p| p.0 < side && p.1 < side).map(|p| node(p.0, p.1)));
+                    g.first.push(g.head.len() as u32);
+                    pos.push((y as i32 * 1000, x as i32 * 1000));
+                }
+            }
+            let alone = halve(&g, &pos, 8, 1);
+            assert!(halve(&g, &pos, 8, 2) == alone, "{side}");
+        }
+    }
 }

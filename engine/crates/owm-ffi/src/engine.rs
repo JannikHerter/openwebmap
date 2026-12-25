@@ -42,7 +42,10 @@ pub struct Engine {
     /// what `owm_wants` returned last
     wants: Vec<u8>,
     #[cfg(feature = "route")]
-    route: Option<std::rc::Rc<owm_route::data::Data>>,
+    route: BTreeMap<&'static str, std::rc::Rc<owm_route::data::Data>>,
+    /// Closed roads and measured speeds, as they came last.
+    #[cfg(feature = "route")]
+    live: Option<std::rc::Rc<owm_route::live::Frame>>,
 }
 
 impl Engine {
@@ -54,7 +57,9 @@ impl Engine {
             last: 0,
             wants: Vec::new(),
             #[cfg(feature = "route")]
-            route: None,
+            route: BTreeMap::new(),
+            #[cfg(feature = "route")]
+            live: None,
         }
     }
 
@@ -68,9 +73,13 @@ impl Engine {
         #[cfg(feature = "route")]
         {
             // what was unpacked may be of the release before
-            self.route = self.data.get("graph").zip(self.data.get("hierarchy.car")).map(|(graph, tree)| {
-                std::rc::Rc::new(owm_route::data::Data::new(graph.clone(), tree.clone()))
-            });
+            use owm_route::{data::Data, vehicle::Vehicle};
+            let files = |name| {
+                let (graph, tree) = (self.data.get("graph")?, self.data.get(&format!("hierarchy.{name}"))?);
+                let mode = Vehicle::named(name)?.mode();
+                Some((name, std::rc::Rc::new(Data::new(graph.clone(), tree.clone(), mode))))
+            };
+            self.route = Vehicle::NAMES.into_iter().filter_map(files).collect();
         }
     }
 
@@ -83,7 +92,7 @@ impl Engine {
     }
 
     /// What this module can do. Each area adds its kinds behind its feature.
-    fn job(&self, kind: &str, request: &[u8]) -> Option<AnyJob> {
+    fn job(&mut self, kind: &str, request: &[u8]) -> Option<AnyJob> {
         match kind {
             // a block as it is ("search/docs/17"), to try a host and its data
             "block" => {
@@ -97,7 +106,18 @@ impl Engine {
             }
             // owm_route::ask
             #[cfg(feature = "route")]
-            "route" => Some(Box::new(owm_route::ask::Asked::new(self.route.clone()?, request))),
+            "route" if !self.route.is_empty() => {
+                let data = |name: &str| self.route.get(name).cloned();
+                Some(Box::new(owm_route::ask::Asked::new(data, self.live.clone(), request)))
+            }
+            // the file `live.car` as a whole, for all routes from now on; an empty one for none. Answers when it
+            // was made, nothing if it can't be read: then there is none either
+            #[cfg(feature = "route")]
+            "route.live" => {
+                self.live = owm_route::live::Frame::new(request).map(std::rc::Rc::new);
+                let at = self.live.as_ref().map(|f| f.at.to_string()).unwrap_or_default();
+                Some(Box::new(retry(move |_: &Store| Ok(at.clone().into_bytes()))))
+            }
             _ => None,
         }
     }

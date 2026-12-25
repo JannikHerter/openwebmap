@@ -1,4 +1,4 @@
-//! Writes the pack `hierarchy.car` for the `graph` in the same folder.
+//! Writes the pack `hierarchy.<vehicle>` for the `graph` in the same folder.
 //!
 //! A large graph is worked on in parts ([`crate::split`]), one after the other, so that never more than one has to be
 //! in memory. The roads between the parts are at the top of the hierarchy:
@@ -13,20 +13,25 @@
 use crate::cch::{self, Metric};
 use crate::graph::{Cells, Crossings, add_cells};
 use crate::hierarchy::{self, Hierarchy, Layout, Task, Ways, Weighted};
-use crate::packs::{Files, entry, keyed, open, section};
+use crate::packs::{Files, entry, hierarchy as name_of, keyed, open, section};
 use crate::split::{Split, split};
 use owm_graph::block::BORDER;
 use owm_graph::shapes::Point;
-use owm_route::cost::{Car, Live};
+use owm_route::cost::Live;
 use owm_route::fast::{self, Fast, FastState, FastTurn};
 use owm_route::files::{self, Around, Link, Links, Near, Parent, Part};
 use owm_route::route::inner;
 use owm_route::states::{BlockKey, Carry, Graph, INF, NONE, Phase, Roads, State, Turns};
+use owm_route::vehicle::Vehicle;
 use owm_store::retry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 
+pub mod live;
+
 pub struct Options {
+    /// Whose costs.
+    pub vehicle: Vehicle,
     /// Most states of a part of the graph below the hierarchy.
     pub cell: u32,
     /// Size of a search block.
@@ -39,7 +44,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cell: 512, kb: 32.0, fast: 65_536, part: usize::MAX }
+        Options { vehicle: Vehicle::default(), cell: 512, kb: 32.0, fast: 65_536, part: usize::MAX }
     }
 }
 
@@ -143,7 +148,12 @@ impl Plan<'_> {
         }
         let data = files.data.clone();
         let d = files.ask(&mut retry(move |s| data.shared(s))).unwrap().0.0;
-        Area { own: own.into_iter().collect(), roads: Roads::new(d, blocks), positions, here }
+        Area {
+            own: own.into_iter().collect(),
+            roads: Roads::new(self.o.vehicle.mode(), d, blocks),
+            positions,
+            here,
+        }
     }
 
     /// Of the states of a part their numbers among those between parts, `NONE` for its own.
@@ -220,7 +230,7 @@ impl Piece {
                 })
                 .collect();
             let group: Vec<u32> = (0..count as u32).map(pair).collect();
-            let mut costs = states.all_costs(&turns, &Car::default(), &|_| Live::Unknown);
+            let mut costs = states.all_costs(&turns, &plan.o.vehicle, &|_| Live::Unknown);
             // in tenths of a second
             costs.iter_mut().filter(|w| **w < INF).for_each(|w| *w = (*w + 50) / 100);
             plan.say(&format!("part {part}: {count} states, {} turns", turns.head.len()));
@@ -456,13 +466,14 @@ impl Out {
     }
 
     fn add_ways(&mut self, plan: &Plan, h: &Hierarchy, l: &Layout, ways: &Ways) {
+        let whole = plan.o.vehicle.mode().shares();
         for (k, up) in [true, false].into_iter().enumerate() {
             for (i, nodes) in l.blocks.nodes.iter().enumerate() {
                 let b = l.blocks.base as usize + i;
                 let costs = Part::from_bytes(&self.parts[k][b]).unwrap().arcs.into_iter().map(|a| a.1);
                 let times = ways.times(h, nodes, up);
                 self.times[k][b] =
-                    costs.zip(times).map(|(cost, time)| files::time_share(cost, time)).collect();
+                    costs.zip(times).map(|(cost, time)| files::time_share(cost, time, whole)).collect();
                 let lists = ways.of_block(h, nodes, up, plan.o.fast);
                 let pieces = lists.chunks(files::LISTS as usize).enumerate();
                 self.ways[k][b] = pieces
@@ -480,15 +491,14 @@ impl Out {
 #[derive(Default)]
 struct FastRoads {
     carries: BTreeMap<Carry, u64>,
-    /// From, to, and what the turn costs and how long it takes.
-    turns: Vec<(u64, u64, [u32; 2])>,
-    /// Length, speed and factor of the road.
-    states: Vec<(u64, [u32; 3])>,
+    /// From, to, and what the turn costs, how long it takes and what a measured speed before it takes off.
+    turns: Vec<(u64, u64, [u32; 3])>,
+    /// Length, speed and factor of the road, and the factor with a measured speed.
+    states: Vec<(u64, [u32; 4])>,
 }
 
 impl FastRoads {
-    fn add(&mut self, a: &Area, states: &Graph, turns: &[(u32, u32)]) {
-        let car = Car::default();
+    fn add(&mut self, a: &Area, states: &Graph, turns: &[(u32, u32)], vehicle: &Vehicle) {
         let roads = &a.roads;
         let mut number = |s: u32| {
             let (b, k, phase, begun, carry) = a.name(states, s);
@@ -502,16 +512,19 @@ impl FastRoads {
         for &(s, t) in turns {
             let [from, to] = [s, t].map(|s| states.states[s as usize].road);
             costs.clear();
-            states.costs(s, &[t], &car, &|_| Live::Unknown, &mut costs);
-            let along = car.along(&roads.lane(to), roads.edge(to).1, Live::Unknown);
-            let wait = roads.time(&car, &|_| Live::Unknown, &[from, to])[1].0;
-            self.turns.push((number(s), number(t), [costs[0] - along, wait]));
+            states.costs(s, &[t], vehicle, &|_| Live::Unknown, &mut costs);
+            let measured = |r: u32| if r == from { Live::Speed(1) } else { Live::Unknown };
+            states.costs(s, &[t], vehicle, &measured, &mut costs);
+            let along = vehicle.along(&roads.lane(to), roads.edge(to).1, Live::Unknown);
+            let wait = roads.time(vehicle, &|_| Live::Unknown, &[from, to])[1].0;
+            self.turns.push((number(s), number(t), [costs[0] - along, wait, costs[0] - costs[1]]));
         }
         let all: BTreeSet<u32> = turns.iter().flat_map(|t| [t.0, t.1]).collect();
         for s in all {
             let road = states.states[s as usize].road;
             let (lane, e) = (roads.lane(road), roads.edge(road).1);
-            self.states.push((number(s), [e.length, lane.speed, car.factor(&lane, e, Live::Unknown)]));
+            let factors = [Live::Unknown, Live::Speed(1)].map(|live| vehicle.factor(&lane, e, live));
+            self.states.push((number(s), [e.length, vehicle.speed(&lane, e), factors[0], factors[1]]));
         }
     }
 
@@ -559,7 +572,7 @@ impl FastRoads {
                 ..Fast::default()
             };
             for &i in &order {
-                let (s, [length, speed, factor]) = states[i];
+                let (s, [length, speed, factor, measured]) = states[i];
                 f.states.push(FastState {
                     edge: (s >> 24) as u32 & 0xf_ffff,
                     phase: if s & 1 == 1 { Phase::In } else { Phase::Out },
@@ -568,13 +581,15 @@ impl FastRoads {
                     length,
                     speed,
                     factor,
+                    measured: Some(measured).filter(|&m| m != factor),
                 });
-                for &(_, t, [cost, wait]) in out(s) {
+                for &(_, t, [cost, wait, less]) in out(s) {
                     f.turns.push(FastTurn {
                         block: others.binary_search(&block(t)).ok().map(|k| k as u32),
                         state: index[place(t)],
                         cost,
                         wait,
+                        less,
                     });
                 }
                 f.first.push(f.turns.len() as u32);
@@ -667,7 +682,7 @@ fn finish(plan: &Plan, files: &mut Files, part: usize, piece: Piece, top: &mut O
     let ways = Ways::new(&h, &w, &l, &|s, t, to| {
         let [r, t] = [s, t].map(|s| states.states[s as usize].road);
         to(a.own[roads.place(t).0 as usize]);
-        let (wait, along) = roads.time(&Car::default(), &|_| Live::Unknown, &[r, t])[1];
+        let (wait, along) = roads.time(&plan.o.vehicle, &|_| Live::Unknown, &[r, t])[1];
         wait + along
     });
     if let Some(top) = &mut *top {
@@ -683,7 +698,7 @@ fn finish(plan: &Plan, files: &mut Files, part: usize, piece: Piece, top: &mut O
             }
         }
     }
-    out.fast.add(&a, &states, &hierarchy::fast(&h, &w, &l, plan.o.fast));
+    out.fast.add(&a, &states, &hierarchy::fast(&h, &w, &l, plan.o.fast), &plan.o.vehicle);
     drop(w);
     out.add_ways(plan, &h, &l, &ways);
     drop(ways);
@@ -802,9 +817,17 @@ fn small_cells(files: &mut Files, a: &Area, own: &[u32]) -> Cells {
 
 pub fn write(folder: &str, o: &Options) {
     let start = Instant::now();
-    let mut files = Files::open(folder);
+    let mut files = Files::of(folder, &o.vehicle);
     let keys = files.keys();
-    let split = split(&mut files, &keys, o.part, 2);
+    // only for this trial: a run that goes on after another one takes its parts
+    let kept = format!("{folder}/split-{}-{}", o.vehicle.name(), o.part);
+    let split = if crate::util::exists(&kept) {
+        crate::split::Split::kept(&kept)
+    } else {
+        let s = split(&mut files, &keys, o.vehicle.mode(), o.part, 2);
+        s.keep(&kept);
+        s
+    };
     let mut blocks: Vec<Vec<u32>> = vec![Vec::new(); split.parts];
     for (b, x) in (0..).zip(split.nodes.windows(2)) {
         let parts: BTreeSet<u16> = split.part[x[0] as usize..x[1] as usize].iter().copied().collect();
@@ -870,7 +893,8 @@ pub fn write(folder: &str, o: &Options) {
     );
     let turns = out.fast.turns.len();
     let fast = out.fast.blocks(&plan.keys);
-    let mut p = open(&format!("{folder}/hierarchy.car.pack"));
+    let pack = name_of(&o.vehicle);
+    let mut p = open(&format!("{folder}/{pack}.pack"));
     for (name, parts) in ["up", "down"].into_iter().zip(out.parts) {
         section(&mut p, name, parts);
     }
@@ -894,8 +918,12 @@ pub fn write(folder: &str, o: &Options) {
     keyed(&mut p, "fast-shapes", shapes);
     let built = p.finish().unwrap();
     let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
-    let manifest = manifest.split(",\"hierarchy.car\"").next().unwrap().trim_end().trim_end_matches('}');
-    let manifest = format!("{manifest}}},{}}}\n", entry("hierarchy.car", &built));
+    // in place of the one there was
+    let entries = manifest.trim_end().strip_suffix("}}").unwrap().split("},");
+    let own = format!("\"{pack}\":");
+    let mut entries: Vec<String> = entries.filter(|e| !e.starts_with(&own)).map(String::from).collect();
+    entries.push(entry(&pack, &built).trim_end_matches('}').into());
+    let manifest = format!("{}}}}}\n", entries.join("},"));
     std::fs::write(format!("{folder}/manifest.json"), manifest).unwrap();
     plan.say(&format!("hierarchy {:.2} MB", built.len as f64 / 1e6));
 }

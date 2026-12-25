@@ -1,14 +1,19 @@
 //! How large does a hierarchy get that knows every turn, live speeds and options, and are its routes right?
-//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar] [--routes n]
-//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options]
+//!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar[,later.tar…]] [--routes n]
+//!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options,then]
+//!     [--jams share of busy squares]
+
+mod live;
 
 use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
-use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
+use owm_route::states::{Graph, INF, NONE, Phase, Roads};
+use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
+use route_build::speeds;
 use route_build::util::*;
 use std::rc::Rc;
 
@@ -22,34 +27,10 @@ impl Blocks for Memory<'_> {
 
 /// The live speeds of a `traffic.tar`, by our road numbers.
 fn traffic(path: &str, g: &valhalla::Graph, number: &[u32]) -> Vec<Live> {
-    let file = std::fs::File::open(path).unwrap();
-    let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
-    let mut tiles = std::collections::HashMap::new();
-    let mut p = 0;
-    while p + 512 <= map.len() && map[p] != 0 {
-        let f = &map[p + 124..p + 136];
-        let size = if f[0] & 0x80 != 0 {
-            f[4..].iter().fold(0usize, |a, &b| a << 8 | b as usize)
-        } else {
-            let digits = f.iter().filter(|c| (b'0'..=b'7').contains(c));
-            digits.fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
-        };
-        if size > 32 {
-            let d = &map[p + 512..p + 512 + size];
-            tiles.insert(valhalla::u64_at(d, 0) as u32 & 0x1ff_ffff, d);
-        }
-        p += 512 + size.div_ceil(512) * 512;
-    }
+    let now = speeds::traffic(path);
     let mut live = vec![Live::Unknown; g.edges.len()];
     for (e, &n) in g.edges.iter().zip(number) {
-        let Some(d) = tiles.get(&e.tile) else { continue };
-        let w = valhalla::u64_at(d, 32 + e.index as usize * 8);
-        if w >> 28 & 0xff != 0 && w & 0x7f != 127 {
-            live[n as usize] = match (w & 0x7f) as u32 * 2 {
-                0 => Live::Closed,
-                s => Live::Speed(s),
-            };
-        }
+        live[n as usize] = now.get(&(e.tile, e.index)).copied().unwrap_or_default();
     }
     live
 }
@@ -83,7 +64,7 @@ fn main() {
         }
     }
     drop(c);
-    let roads = Roads::new(Rc::new(d), blocks);
+    let roads = Roads::new(Mode::Car, Rc::new(d), blocks);
     let mut states = Graph::new(&roads);
     let turns = states.complete();
     let states = states;
@@ -100,7 +81,24 @@ fn main() {
         turns.head.len(),
         states.banned
     );
-    let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
+    let mut then: Vec<Vec<Live>> = option("--traffic")
+        .map(|p| p.split(',').map(|p| traffic(p, &g, &ours)).collect())
+        .unwrap_or_default();
+    // more jams than there are: main roads that are slow in some squares of about 3 km
+    let jams = option("--jams").map_or(0.0, |v| v.parse::<f64>().unwrap());
+    for live in &mut then {
+        for r in (0..roads.count() as u32).filter(|&r| roads.lane(r).class <= 3) {
+            let p = place[roads.junction(roads.start(r)) as usize];
+            let square = (p.0 / 300_000) as u64 * 100_003 + (p.1 / 450_000) as u64;
+            // the two directions aren't slow together
+            let mut rng = Rng(square * 2 + u64::from(r < roads.opposite(r)));
+            if rng.f() < jams && live[r as usize] != Live::Closed {
+                live[r as usize] =
+                    Live::Speed((f64::from(roads.lane(r).speed) * (0.2 + 0.6 * rng.f())) as u32);
+            }
+        }
+    }
+    let live = then.first().cloned();
     // roads a truck of 4 m and 40 t may not use, by their signs
     let mut narrow = vec![Live::Unknown; roads.count()];
     let by_place: std::collections::HashMap<(u32, u32), u32> =
@@ -137,7 +135,7 @@ fn main() {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
     };
     let none = |_: u32| Live::Unknown;
-    let ms = states.all_costs(&turns, &Car::default(), &none);
+    let ms = states.all_costs(&turns, &Vehicle::default(), &none);
     let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
     let l = Layout::new(&h, &usual, &group, number("--cell", 512) as u32, number("--kb", 32) as f32, None);
 
@@ -183,7 +181,7 @@ fn main() {
 
     // right?
     let store = Memory(&roads);
-    let (mut same, mut worse, mut better, mut only, mut forced, mut bad) = (0, 0, 0, 0, 0, 0);
+    let (mut same, mut worse, mut better, mut only, mut bad) = (0, 0, 0, 0, 0);
     let mut work = lab::Work::default();
     for &(x, y) in &asked {
         let (from, to) = (begin(x, &Car::default(), &none), finish(y));
@@ -202,13 +200,11 @@ fn main() {
         if number("--yardstick", 1) == 0 {
             continue;
         }
-        let ask =
-            |relaxed| Search::new(&roads.d, &store, relaxed).run(named(x), named(y)).unwrap().map(|f| f.cost);
+        // (relaxed: what `Mode::keeps_out` says of cars)
+        let theirs = Search::new(&roads.d, &store, true).run(named(x), named(y)).unwrap();
         // where our rules leave the yardstick's way
         let explain = || {
-            let Some(f) = Search::new(&roads.d, &store, false).run(named(x), named(y)).unwrap() else {
-                return;
-            };
+            let Some(f) = &theirs else { return };
             let way: Vec<u32> =
                 f.roads.iter().map(|&(b, k)| roads.edges[roads.find(b).unwrap() as usize] + k).collect();
             let mut now: Vec<(u32, u32)> =
@@ -237,9 +233,7 @@ fn main() {
                         if r == roads.opposite(way[k - 1]) { "U-turn" } else { "" }
                     )
                 };
-                if next.is_empty()
-                    || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT)
-                {
+                if next.is_empty() {
                     println!(
                         "    turn {k} of {}: {} → {} (states before {:?})",
                         way.len(),
@@ -247,23 +241,13 @@ fn main() {
                         show(r),
                         now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>()
                     );
-                }
-                if next.is_empty() {
                     return;
                 }
                 now = next;
             }
             println!("    our price for its way: {:?} of {}", now.iter().map(|x| x.1).min(), f.cost);
         };
-        let mut theirs = ask(false);
-        let mut truth = truth;
-        if theirs.is_none() {
-            theirs = ask(true);
-            forced += usize::from(theirs.is_some());
-            truth = truth.map(|t| t % LAST_RESORT);
-            theirs = theirs.map(|t| t % LAST_RESORT);
-        }
-        match (theirs, truth) {
+        match (theirs.as_ref().map(|f| f.cost), truth) {
             (Some(a), Some(b)) if a == b => same += 1,
             (Some(a), Some(b)) => {
                 if a < b {
@@ -275,16 +259,16 @@ fn main() {
                 explain();
             }
             (None, None) => same += 1,
-            _ => {
+            (cost, _) => {
                 only += 1;
-                println!("  {x} → {y}: states {truth:?}, yardstick {theirs:?}");
+                println!("  {x} → {y}: states {truth:?}, yardstick {cost:?}");
                 explain();
             }
         }
     }
     println!("{n} routes: hierarchy against plain search on the states: {bad} wrong");
     println!(
-        "states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them; {forced} not possible by the strict rules"
+        "states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them"
     );
     println!("a query looks at {} states, {} arcs", work.nodes / n, work.arcs / n);
 
@@ -306,7 +290,7 @@ fn main() {
     let wanted = |part: &str| option("--parts").is_none_or(|p| p.contains(part));
     for (name, car, special) in wishes.into_iter().filter(|_| wanted("corridor")) {
         let state = |r: u32| special.get(r as usize).copied().unwrap_or_default();
-        let costs = states.all_costs(&turns, &car, &state);
+        let costs = states.all_costs(&turns, &Vehicle::Car(car), &state);
         let truths: Vec<Option<u32>> =
             asked.iter().map(|&(x, y)| plain.run(&costs, &begin(x, &car, &state), &finish(y))).collect();
         println!("corridor for \"{name}\"");
@@ -402,13 +386,31 @@ fn main() {
         );
     }
 
+    if !then.is_empty() && option("--parts").is_some_and(|p| p.contains("then")) {
+        for t in &then {
+            let known = t.iter().filter(|x| **x != Live::Unknown).count();
+            println!(
+                "live: {known} roads, {} of them closed",
+                t.iter().filter(|x| **x == Live::Closed).count()
+            );
+        }
+        let near = |a: u32, b: u32| dist_m(place[a as usize], place[b as usize]) < 150_000.0;
+        let trips: Vec<_> = asked
+            .iter()
+            .filter(|x| near(x.0, x.1))
+            .map(|&(x, y)| (begin(x, &Car::default(), &none).iter().map(|b| b.0).collect(), finish(y)))
+            .collect();
+        let best = std::cell::RefCell::new((vec![INF; count], Vec::new()));
+        let net = live::Net { roads: &roads, states: &states, turns: &turns, h: &h, l: &l, best };
+        live::measure(&net, &arcs, &then, &trips);
+    }
     if let Some(live) = live.filter(|_| wanted("live")) {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();
         println!("\nlive: {known} roads, {closed} of them closed");
         let now = h.metric(
             arcs.iter().copied(),
-            tenths(states.all_costs(&turns, &Car::default(), &|r| live[r as usize])),
+            tenths(states.all_costs(&turns, &Vehicle::default(), &|r| live[r as usize])),
         );
         l.changes(&h, &usual, &now);
     }
@@ -422,7 +424,7 @@ fn main() {
     .filter(|_| wanted("options"))
     {
         println!("\n{name}");
-        let m = h.metric(arcs.iter().copied(), tenths(states.all_costs(&turns, &car, &none)));
+        let m = h.metric(arcs.iter().copied(), tenths(states.all_costs(&turns, &Vehicle::Car(car), &none)));
         l.changes(&h, &usual, &m);
     }
     println!("peak {} MB", rss_mb());
