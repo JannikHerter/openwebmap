@@ -306,6 +306,7 @@ The counts of `learn` also say how often a change fails. The transit service use
 
 ```bash
 python3 change_risk.py ch=<model>[,<model of later days>…] de=<model>[,…] > ../src/change-risk.json   # then `pnpm fix`
+python3 delay_curves.py ch=<model> de=<model> > ../src/strategy/delay-curves.json   # the curves of the transit service
 python3 change_risk.py --compare ch=<model> ch=<model of later days>        # how well one month foretells the next
 ```
 

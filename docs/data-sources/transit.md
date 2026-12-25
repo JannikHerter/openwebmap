@@ -1768,6 +1768,38 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
 
+## Chances
+
+`chances=true` next to `missedChanges=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) says when
+one gets there on each connection of a plan, with its chances:
+
+```json
+"chances": { "likely": "2026-12-28T15:37:00.000Z", "sure": "2026-12-28T16:39:00.000Z", "inTime": 0.97, "guessed": true }
+```
+
+- `likely`: there by then in half of the cases, `sure`: in 95 of 100. No `sure`: too much would have to go right to name a time.
+- `inTime`, with "arrive by" only: the chance to be there by the time asked for.
+- `guessed`: the delays of a vehicle on the way aren't measured where it runs.
+- `recommended` goes by it: the least of the arrival to expect + a quarter of the travel time + the changes. With "arrive by" it is the last
+  connection to leave that is there in time in 95 of 100 cases, or else the surest one.
+
+It means: take this connection for as long as its changes work out, and the best way on when one doesn't. How it is made:
+
+1. **The trips** (`search.ts`): what MOTIS finds from each change a minute after the vehicle has left, and from there again, up to four times and from
+   60 places. MOTIS goes by what is foreseen now, so it never names a train that has left before one gets there, although that one may be late too. So
+   each change is also looked at as of a quarter of an hour before one gets there.
+2. **How late they are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
+   Measured for the same places and days as [how often a change fails](#missed-changes), but learned from the first of the two months only; elsewhere the guess that is described there. Made by
+   `apps/transit/replay/delay_curves.py`. It includes that some vehicles don't run at all.
+3. **What to do at each stop** (`weigh.ts`): back from the destination, the expected arrival with every vehicle one could sit in.
+
+It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same answers on its random
+timetables (`apps/transit/test/strategy.test.ts`). When the searches don't finish within 8 s the plan goes out without chances: with half of the ways on they
+would be wrong.
+
+What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+aren't known; and nothing is measured outside Switzerland and Germany.
+
 ## Bikes
 
 "Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry
