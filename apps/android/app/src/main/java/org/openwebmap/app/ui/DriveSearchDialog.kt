@@ -54,6 +54,10 @@ internal fun DriveSearchDialog(vm: AppViewModel, trip: NavState, server: String,
             focus.clearFocus()
             search = StopSearch(text.trim(), trip)
         }
+        val voice = rememberVoiceSearch(vm.speech, onWords = { text = it; search = null }) {
+            text = it
+            submit()
+        }
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -62,18 +66,22 @@ internal fun DriveSearchDialog(vm: AppViewModel, trip: NavState, server: String,
                 }
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it; search = null },
+                    onValueChange = { voice.cancel(); text = it; search = null },
                     modifier = Modifier.fillMaxWidth().testTag("stopQuery"),
-                    placeholder = { Text(stringResource(R.string.searchPlaceholder)) },
+                    placeholder = {
+                        Text(stringResource(if (voice.phase == VoiceSearch.Phase.LISTENING) R.string.speakNow else R.string.searchPlaceholder))
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                     trailingIcon = {
-                        IconButton(onClick = ::submit, enabled = text.isNotBlank()) {
+                        if (voice.active || text.isEmpty() && voice.available) VoiceButton(voice)
+                        else IconButton(onClick = ::submit, enabled = text.isNotBlank()) {
                             OwmIcon(R.drawable.ic_search, stringResource(R.string.search))
                         }
                     },
                 )
+                VoiceProblem(voice)
                 search?.let { request ->
                     key(request) { StopResults(vm, request, server, onDismiss) }
                 }

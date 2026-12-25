@@ -342,6 +342,15 @@
     <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
+    <string name="speakSearch">Rechercher par la voix</string>
+    <string name="speakNow">Parlez maintenant…</string>
+    <string name="speakStop">Arrêter l\'écoute</string>
+    <string name="speakRefused">OpenWebMap ne peut pas utiliser le micro. La saisie au clavier fonctionne comme avant.</string>
+    <string name="speakNothing">Aucun mot compris. Réessayez ou saisissez le texte.</string>
+    <string name="speakFailed">L\'écoute a échoué. Réessayez ou saisissez le texte.</string>
+    <string name="speakMissing">Votre téléphone peut comprendre la parole lui-même, mais pas encore cette langue : %1$s. Touchez pour la télécharger.</string>
+    <string name="speakDownloading">Android télécharge la langue : %1$s. La recherche aura ensuite un micro.</string>
+    <string name="speakDownloadAsk">La reconnaissance vocale de votre téléphone télécharge la langue %1$s auprès de son fournisseur, éventuellement via les données mobiles. OpenWebMap l\'utilise ensuite pour transcrire vos paroles sur ce téléphone.</string>
     <string name="searching">Recherche…</string>
     <string name="server">Serveur</string>
     <string name="serverAddress">Adresse du serveur</string>

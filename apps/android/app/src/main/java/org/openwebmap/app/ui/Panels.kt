@@ -357,6 +357,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SearchField(
     vm: AppViewModel, query: String, target: SearchTarget, near: Place?, editor: MutableState<TextFieldValue>, focus: FocusRequester,
+    voice: VoiceSearch,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -374,12 +375,16 @@ private fun SearchField(
                 // (moving the cursor alone is no new search)
                 val typed = it.text != editor.value.text
                 editor.value = it
-                if (typed) vm.onQueryChange(it.text)
+                if (typed) {
+                    voice.cancel()
+                    vm.onQueryChange(it.text)
+                }
             },
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
             placeholder = {
                 Text(
                     when {
+                        voice.phase == VoiceSearch.Phase.LISTENING -> stringResource(R.string.speakNow)
                         target != SearchTarget.EXPLORE || near == null -> stringResource(
                             when (target) {
                                 SearchTarget.EXPLORE -> R.string.searchPlaceholder
@@ -402,7 +407,9 @@ private fun SearchField(
                 vm.submitSearch()
             }),
             trailingIcon = {
-                if (query.isNotEmpty()) {
+                if (query.isEmpty() || voice.active) {
+                    VoiceButton(voice)
+                } else {
                     IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
                 }
             },
@@ -414,6 +421,7 @@ private fun SearchField(
             ),
         )
     }
+    VoiceProblem(voice)
 }
 
 @Composable
@@ -440,6 +448,10 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
     val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
     val focus = remember { FocusRequester() }
+    val voice = rememberVoiceSearch(vm.speech, onWords = vm::onQueryChange) {
+        vm.onQueryChange(it)
+        vm.submitSearch()
+    }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // End the text input session before switching panels. Hiding only the
@@ -456,7 +468,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         ui.sharedDirections?.let { trip ->
             trip.next?.let { SectionTitle(stringResource(R.string.chooseSharedStop, it + 1, trip.stops.size)) }
         }
-        SearchField(vm, ui.query, ui.searchTarget, ui.near, editor, focus)
+        SearchField(vm, ui.query, ui.searchTarget, ui.near, editor, focus, voice)
         HorizontalDivider()
         val list = rememberLazyListState()
         // Better results may arrive above the ones shown. A list keeps its first row in place
@@ -558,6 +570,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     withoutNumber(place, ui.query)?.let { next ->
                         AssistChip(
                             onClick = {
+                                voice.cancel()
                                 editor.value = TextFieldValue(next.text, TextRange(next.caret))
                                 vm.onQueryChange(next.text)
                                 focus.requestFocus()

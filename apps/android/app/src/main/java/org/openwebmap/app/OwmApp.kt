@@ -73,6 +73,8 @@ import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.LocationSource
 import org.openwebmap.app.nav.NavigationController
 import org.openwebmap.app.nav.TtsVoice
+import org.openwebmap.app.speech.OnDeviceSpeech
+import org.openwebmap.app.speech.SpeechInput
 
 /**
  * Everything that lives as long as the process, built by hand (no DI framework: there is one
@@ -88,6 +90,7 @@ class AppContainer(
     offlineDirOverride: java.io.File? = null,
     /** CPU work for the UI. Car tests run it on Robolectric's virtual clock. */
     val compute: CoroutineDispatcher = Dispatchers.Default,
+    speechOverride: SpeechInput? = null,
 ) {
     internal suspend fun ensureServer(server: String) {
         currentCoroutineContext().ensureActive()
@@ -271,6 +274,10 @@ class AppContainer(
     /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
     var askForNotifications = true
     private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
+
+    /** Search by voice, understood on this phone or not at all. */
+    val speech: SpeechInput = speechOverride ?: OnDeviceSpeech(context, voice::stop, voice.sentences)
+
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }

@@ -1375,6 +1375,8 @@ install it from the track's opt-in link on the phone.
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
   next turn, and when a region starts downloading, for its progress. Both work without.
+- Microphone: asked at the first tap on the microphone in the search, see
+  [Search by voice](#search-by-voice).
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1393,6 +1395,39 @@ install it from the track's opt-in link on the phone.
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.
 - Navigation needs the precise location. With only the approximate one the map and search
   work, and the navigation banner says what is missing.
+
+### Search by voice
+
+The search field has a microphone (`ui/VoiceSearch.kt`), also "Search along route" during a drive.
+It shows only when the phone can turn speech into text by itself (`speech/OnDeviceSpeech.kt`):
+
+- **Only `createOnDeviceSpeechRecognizer`**, never `createSpeechRecognizer`, whose documentation says
+  that it probably streams the microphone to a server. What Android promises about the on-device one
+  is in its rules for phone makers ([CDD 9.8.6](https://source.android.com/docs/compatibility/15/android-15-cdd)):
+  it works "without involving the network", and its sound falls under the rules for the most private
+  data. The service itself comes from the phone's maker or Google, and we can't check it. That is why
+  the privacy policy says which recognition the app uses, not that nobody else can hear anything.
+- **Android 13 or newer.** Android 12 has the recogniser, but `checkRecognitionSupport`, which tells
+  the installed languages, came with 13. A button that fails for everyone without the language is
+  worse than none.
+- **The language is installed**: the first of the languages Android gives the app (a phone in
+  Hungarian: Hungarian, though the app is English then), the user's country if there is a choice. A
+  recogniser that also lists online languages is not used.
+- **A missing language is downloaded only after a yes.** A fresh Android 15 has none, so
+  Settings → Navigation → Search by voice says what is missing and asks (`SpeechSetting`). The
+  recogniser downloads it from its provider (Google's: roughly 40 to 65 MB a language, and it asks
+  once more itself); the app itself never does. The row is gone once the language is there, and on
+  phones where it can't be had.
+- Not on the web: a browser's speech recognition may send the sound to its maker, and the gateway
+  forbids the microphone (`infra/caddy/Caddyfile`).
+
+The words go into the field as they are understood, so the results come while one speaks, as when
+typing. The microphone closes with the last word, the stop button, typing, or leaving the search or
+the app, and after 10 s if the recogniser never gets to listen. A spoken direction would be written
+down too: listening ends the one being spoken, and the next one ends the listening. On Android Auto the car's own
+keyboard has a microphone, which belongs to the car's host.
+
+The recogniser knows one language: an English one hears "Alexanderplatz" as "Alexander Platts".
 
 ## Timeline
 

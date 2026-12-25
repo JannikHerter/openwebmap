@@ -356,6 +356,15 @@
     <string name="searchOfflineHint">Offline results from saved maps</string>
     <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
+    <string name="speakSearch">Search by voice</string>
+    <string name="speakNow">Speak now…</string>
+    <string name="speakStop">Stop listening</string>
+    <string name="speakRefused">OpenWebMap may not use the microphone. Typing works as before.</string>
+    <string name="speakNothing">No words understood. Try again, or type.</string>
+    <string name="speakFailed">Listening didn\'t work. Try again, or type.</string>
+    <string name="speakMissing">Your phone can understand speech by itself, but not %1$s yet. Tap to download the language.</string>
+    <string name="speakDownloading">Android is downloading %1$s. Once it is there, the search has a microphone.</string>
+    <string name="speakDownloadAsk">The speech recognition of your phone downloads %1$s from its provider, possibly over mobile data. OpenWebMap then uses it to turn what you say into text on this phone.</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>
     <string name="serverAddress">Server address</string>

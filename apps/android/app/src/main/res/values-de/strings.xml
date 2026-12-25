@@ -342,6 +342,15 @@
     <string name="searchOfflineHint">Offline-Ergebnisse aus gespeicherten Karten</string>
     <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
+    <string name="speakSearch">Per Sprache suchen</string>
+    <string name="speakNow">Jetzt sprechen …</string>
+    <string name="speakStop">Zuhören beenden</string>
+    <string name="speakRefused">OpenWebMap darf das Mikrofon nicht benutzen. Tippen geht wie bisher.</string>
+    <string name="speakNothing">Nichts verstanden. Versuch es noch einmal oder tippe.</string>
+    <string name="speakFailed">Das Zuhören hat nicht geklappt. Versuch es noch einmal oder tippe.</string>
+    <string name="speakMissing">Dein Handy kann Sprache selbst verstehen, aber %1$s noch nicht. Tippe, um die Sprache herunterzuladen.</string>
+    <string name="speakDownloading">Android lädt %1$s herunter. Danach hat die Suche ein Mikrofon.</string>
+    <string name="speakDownloadAsk">Die Spracherkennung deines Handys lädt %1$s von ihrem Anbieter herunter, eventuell über mobile Daten. OpenWebMap wandelt damit auf diesem Handy um, was du sagst.</string>
     <string name="searching">Suche…</string>
     <string name="server">Server</string>
     <string name="serverAddress">Serveradresse</string>

@@ -101,6 +101,8 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         SwitchRow(stringResource(R.string.navigationNorthUp), prefs.navigationNorthUp, onChange = vm::setNavigationNorthUp)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 
+        SpeechSetting(vm)
+
         Title(stringResource(R.string.distanceUnits))
         FlowRow(Modifier.selectableGroup()) {
             for ((units, label) in listOf(

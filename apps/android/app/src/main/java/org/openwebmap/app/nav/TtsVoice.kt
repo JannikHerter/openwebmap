@@ -10,6 +10,8 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice as EngineVoice
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +71,11 @@ class TtsVoice(
      * runs on the device. The screens say so, as a driver would otherwise wait for a voice.
      */
     val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
+
+    private val _sentences = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** One for each sentence, as it starts: a search by voice would write it down. */
+    val sentences: Flow<Unit> = _sentences
 
     override val isSpeaking: Boolean get() = speaking.get() > 0
 
@@ -166,6 +173,7 @@ class TtsVoice(
             return
         }
         if (!checkVoice(engine)) return
+        _sentences.tryEmit(Unit)
         audio.requestAudioFocus(focus)
         speaking.incrementAndGet()
         val id = "owm-${utterance++}"
