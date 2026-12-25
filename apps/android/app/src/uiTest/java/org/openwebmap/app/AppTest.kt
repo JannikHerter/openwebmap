@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -161,12 +162,19 @@ abstract class AppTest {
         return node.assertIsDisplayed()
     }
 
-    /** `performScrollTo` where the node is in something that scrolls (it throws elsewhere). */
+    /**
+     * `performScrollTo` where the node is in something that scrolls (it throws elsewhere). It moves
+     * only the nearest one: for a chip in a row that scrolls sideways, the panel around the row
+     * has to bring the row into view first.
+     */
     protected fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
-        var parent = fetchSemanticsNode().parent
-        while (parent != null) {
-            if (SemanticsActions.ScrollBy in parent.config) return performScrollTo()
-            parent = parent.parent
+        var around = this
+        while (around.fetchSemanticsNode().parent != null) {
+            around = around.onParent()
+            if (SemanticsActions.ScrollBy in around.fetchSemanticsNode().config) {
+                around.scrollIntoView()
+                return performScrollTo()
+            }
         }
         return this
     }
