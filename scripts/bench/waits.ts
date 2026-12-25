@@ -29,6 +29,8 @@ export interface Answer {
   ms: Record<string, Array<number | null>>;
   /** per target: how often it wasn't a 2xx */
   failed: Record<string, number>;
+  /** per target: how many of those were 429, too many requests from this address */
+  refused?: Record<string, number>;
 }
 
 export function target(text: string): Target {
@@ -98,7 +100,12 @@ export function table(answers: Answer[], fastest = false): string {
   for (const kind of new Set(answers.map((a) => a.kind))) {
     const asked = answers.filter((a) => a.kind === kind);
     const all = asked.filter((a) => names.every((n) => good(a.ms[n]).length));
-    const failed = names.map((n) => asked.reduce((s, a) => s + (a.failed[n] ?? 0), 0));
+    const failed = names.map((n) => {
+      const count = (by: Answer["failed"] = {}) => by[n] ?? 0;
+      const refused = asked.reduce((s, a) => s + count(a.refused), 0);
+      const all = asked.reduce((s, a) => s + count(a.failed), 0);
+      return refused ? `${all} (${refused} refused)` : `${all}`;
+    });
     if (!all.length) {
       rows.push(`| ${kind} | 0 |${" – |".repeat(3 * names.length - 2)} ${failed.join(" / ")} |`);
       continue;
@@ -139,6 +146,7 @@ export function merge(files: Array<{ label: string; answers: Answer[] }>): Answe
         const as = names.length > 1 ? `${label} ${n}` : label;
         o.ms[as] = a.ms[n] ?? [];
         o.failed[as] = a.failed[n] ?? 0;
+        if (a.refused?.[n]) o.refused = { ...o.refused, [as]: a.refused[n] };
       }
       out.set(a.id, o);
     }
@@ -162,7 +170,10 @@ export function isLive(t: Target): boolean {
   );
 }
 
-async function ask(t: Target, q: Question): Promise<{ ms: number; ok: boolean; json?: unknown }> {
+async function ask(
+  t: Target,
+  q: Question,
+): Promise<{ ms: number; status: number; json?: unknown }> {
   const url = address(t, q) as string;
   const t0 = performance.now();
   try {
@@ -179,9 +190,9 @@ async function ask(t: Target, q: Question): Promise<{ ms: number; ok: boolean; j
     });
     const text = await res.text();
     const ms = performance.now() - t0;
-    return { ms, ok: res.ok, ...(q.next && res.ok ? { json: JSON.parse(text) } : {}) };
+    return { ms, status: res.status, ...(q.next && res.ok ? { json: JSON.parse(text) } : {}) };
   } catch {
-    return { ms: performance.now() - t0, ok: false };
+    return { ms: performance.now() - t0, status: 0 };
   }
 }
 
@@ -239,7 +250,8 @@ async function main() {
         let now: Question | undefined = q;
         // a question that leads to another one ("Later" needs the plan's cursor)
         while (now) {
-          const { ms, ok, json } = await ask(t, now);
+          const { ms, status, json } = await ask(t, now);
+          const ok = status >= 200 && status < 300;
           const a: Answer = answers.get(now.id) ?? {
             id: now.id,
             kind: now.kind,
@@ -250,6 +262,8 @@ async function main() {
           a.ms[t.name] = rows;
           rows[r] = ok ? ms : null;
           if (!ok) a.failed[t.name] = (a.failed[t.name] ?? 0) + 1;
+          if (status === 429)
+            a.refused = { ...a.refused, [t.name]: (a.refused?.[t.name] ?? 0) + 1 };
           answers.set(now.id, a);
           // plans are what the gateway limits (one every two seconds)
           const wait = live && now.service === "transit" ? Math.max(pause, 2000 - ms) : pause;
@@ -272,6 +286,10 @@ async function main() {
   for (const a of all)
     for (const [n, k] of Object.entries(a.failed))
       if (k) console.log(`failed ${k}x at ${n}: ${a.id}`);
+  if (all.some((a) => a.refused))
+    console.log(
+      "Refused (429): the script asked for more than one client may. Set a longer --pause.",
+    );
   if (opts.out) {
     mkdirSync(dirname(opts.out), { recursive: true });
     writeFileSync(opts.out, `${JSON.stringify({ at: new Date().toISOString(), answers: all })}\n`);

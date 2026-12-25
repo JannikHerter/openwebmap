@@ -66,6 +66,22 @@ describe("waits", () => {
     expect(table(answers, true)).toContain("| 500 / 500 (900) | +498 |");
   });
 
+  it("says how many failures were refusals", () => {
+    const a: Answer = {
+      id: "a",
+      kind: "k",
+      ms: { live: [5, null, null] },
+      failed: { live: 2 },
+      refused: { live: 1 },
+    };
+    expect(table([a])).toContain("| 2 (1 refused) |");
+    const both = merge([
+      { label: "before", answers: [{ ...a, failed: {}, refused: {} }] },
+      { label: "after", answers: [a] },
+    ]);
+    expect(table(both)).toContain("| 0 / 2 (1 refused) |");
+  });
+
   it("is careful with every machine but this one", () => {
     expect(isLive(target("a=http://localhost:8080"))).toBe(false);
     expect(isLive(target("a=search=http://127.0.0.1:1"))).toBe(false);
