@@ -31,13 +31,13 @@ class QueuedRouteServerTest : ViewModelTestBase() {
     private val to = Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596))
     private val transit = "/api/transit/v6/plan"
 
-    private fun finishPreview() {
+    private fun finishPreview(load: RouteLoad = RouteLoad.READY) {
         // The worker publishes the preview on Main before asking for the optional details.
         repeat(4) {
             worker.scheduler.advanceUntilIdle()
             idle()
         }
-        assertEquals(RouteLoad.READY, vm.ui.value.routeLoad)
+        assertEquals(load, vm.ui.value.routeLoad)
     }
 
     @Test
@@ -98,12 +98,10 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         idle()
         http.on(transit) { HttpResponse(503, "") }
         vm.directionsTo(to)
-        finishPreview()
-        assertEquals(RouteLoad.BUSY, vm.ui.value.routeLoad)
+        finishPreview(RouteLoad.BUSY)
         http.on(transit) { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
         vm.loadRoutes()
         finishPreview()
-        assertEquals(RouteLoad.READY, vm.ui.value.routeLoad)
     }
 
     @Test
