@@ -123,7 +123,7 @@ describe("transit-feeds.jsonl", () => {
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc es-renfe es-renfe-cercanias".split(" "),
-      ..."hr-zagreb it-roma it-roma pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
+      ..."hr-zagreb it-roma pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
       ..."pl-szczecin pl-szczecin pl-szczecin".split(" "),
       "merged 281",
       "prepare 339",

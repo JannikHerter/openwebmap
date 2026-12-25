@@ -45,7 +45,8 @@ export class Recording {
 
   /** Today's recording of this upstream, or a new one. */
   static open(root: string, upstream: string, renew = false): Recording {
-    const parent = join(root, sha(upstream).slice(0, 12));
+    // (compressed answers: older checkouts share this folder and record unpacked ones)
+    const parent = join(root, sha(`${upstream} compressed`).slice(0, 12));
     mkdirSync(parent, { recursive: true });
     const now = Date.now();
     const kept = readdirSync(parent)
