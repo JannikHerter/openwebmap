@@ -16,7 +16,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus and parts of fifteen more countries
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus, Monaco and parts of fifteen more countries
   (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
