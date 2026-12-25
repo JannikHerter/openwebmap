@@ -19,6 +19,8 @@
  * connects the two sides, so there is no path over the line. The roads inside a closed area stay in
  * the graph on purpose: a stop there is put on one of them, and the router says "no path". Without
  * them it would be put on the nearest road outside, and the apps would show a route that ends there.
+ * That still happens in the small enclaves, whose few roads the router skips as an island: the apps
+ * know their outlines (closed-areas.ts).
  *
  * The input is OPL, the country relations and the areas with all their members, and the roads and
  * ferries with their nodes. `country` lines name the countries whose extracts may have the ways too.
