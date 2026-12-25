@@ -492,7 +492,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "pt-2025",
     regions: ["PT"],
     name: "Direção-Geral do Território",
-    attribution: "Ortofotos 2025: Direção-Geral do Território (CC BY 4.0)",
+    attribution: "Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0)",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
     url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025",

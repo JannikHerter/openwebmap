@@ -84,7 +84,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
-| `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Ortofotos 2025: Direção-Geral do Território (CC BY 4.0) | 25 cm, flown 2025 |
+| `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0) | 25 cm, flown 2025 |
 | `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
 | `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
@@ -107,8 +107,14 @@ cache and proxy) with the source named:
   4.0", with the right to "kopírovat, distribuovat, šířit"; view services must name the source
   as "ČÚZK, [rok]".
 - **Portugal**: DGT's [record of the 2025 photos](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025)
-  has the licence CC BY (`https://creativecommons.org/licenses/by/4.0/` in its RDF) and lists this WMS, whose
-  capabilities say "no conditions apply". Its [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
+  lists this WMS (whose capabilities say "no conditions apply") and has the licence `cc-by`. Its
+  constraints, in the [portal's API](https://dados.gov.pt/api/1/datasets/ortofotos-25-cm-portugal-continental-2025/):
+  "Licença de utilização - CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Em qualquer
+  utilização ou divulgação da informação, deve ser atribuída a respetiva autoria à Direção-Geral do
+  Território (DGT), através da menção «Fonte: Direção-Geral do Território (DGT)», acompanhada da
+  referência à licença CC BY 4.0 e da indicação de eventuais alterações efetuadas à informação."
+  The credit has that line. We change nothing in the photos: at the border a tile is put together
+  with Spain's. DGT's [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
   says of downloads: "A informação geográfica descarregada do Centro de Dados está sujeita a
   uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados".
 - **Faroe Islands**: the agency's [terms](https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english):
