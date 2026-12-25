@@ -611,7 +611,7 @@ class MapController(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
     ) {
-        // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
+        // (the street photos, contours, air quality and weather warnings are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
