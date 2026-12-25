@@ -213,7 +213,7 @@ timetables, three CPUs per server, p50 / p95. "Slow" are ten questions chosen be
   park and ride, long walks, `via`, one connection only, two pages later and two earlier): all 440 answers are identical.
   Each kind needs less CPU in total, from 7 % less (one connection only) to 50 % (villages). 44 of the 440 cost over 10 % and
   50 ms more, at worst 0.4 s.
-- **Still slow:** `via` (p95 5.2 s).
+- **Still slow:** `via` (p95 5.2 s). Our apps don't ask for it.
 
 The CPU work alone, from nigiri's own benchmark, which counts the same instructions on every run (24 trips each, in
 today's countries, with France, walks at both ends):
@@ -235,7 +235,7 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with all patches (310, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with all patches (311, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
@@ -277,28 +277,31 @@ from there.
 A page that the range search finishes quickly costs the same as before. It also does the whole page if one can walk
 to the destination, or for queries with `via`, `slowDirect`, a wheelchair or walks that change with time.
 
-Measured as above on one GitHub runner against the image before it (2026-12-24): the first two earlier pages of the
+Measured as above on one GitHub runner against the image before it (2026-12-25): the first two earlier pages of the
 same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the slow ones p50 / highest:
 
 | | without France, before | now | with France, before | now |
 |---|---|---|---|---|
-| in a city (80) | 26 / 1,323 ms | 25 / **597 ms** | 32 / 1,595 ms | 29 / **823 ms** |
-| 30–300 km (80) | 301 / 1,795 ms | 320 / **1,214 ms** | 303 / 1,980 ms | 315 / **1,359 ms** |
-| 300–900 km (80) | 776 / 3,114 ms | 800 / **2,106 ms** | 872 / 3,590 ms | 850 / **2,193 ms** |
-| slow, depart at (20) | 1.1 / 6.5 s | 1.1 / **3.4 s** | 1.3 / 7.6 s | 1.3 / **3.7 s** |
-| slow, arrive by (20) | 0.9 / 19.1 s | 0.9 / **2.0 s** | 1.1 / 20.1 s | 1.0 / **2.2 s** |
-| all 280 from four clients | 125 s | **77 s** | 148 s | **89 s** |
-| highest heap | 172 MiB | 231 MiB | 199 MiB | 285 MiB |
+| in a city (80) | 19 / 1,148 ms | 18 / **476 ms** | 22 / 1,406 ms | 20 / **636 ms** |
+| 30–300 km (80) | 236 / 1,575 ms | 239 / **1,055 ms** | 247 / 1,677 ms | 253 / **1,120 ms** |
+| 300–900 km (80) | 720 / 2,691 ms | 700 / **1,783 ms** | 754 / 3,201 ms | 749 / **1,883 ms** |
+| slow, depart at (20) | 0.9 / 5.5 s | 1.0 / **2.7 s** | 1.1 / 6.6 s | 1.1 / **3.0 s** |
+| slow, arrive by (20) | 0.9 / 18.5 s | 0.9 / **1.8 s** | 1.0 / 22.9 s | 1.0 / **2.2 s** |
+| all 280 from four clients | 112 s | **65 s** | 121 s | **77 s** |
+| highest heap | 167 MiB | 233 MiB | 223 MiB | 271 MiB |
 
-- **Same answers:** all 280 without France and 278 with it are identical. For the other two, the old search gave up after
-  MOTIS's 20 seconds, so its page ended earlier; the trips on it are the same.
-- **Hard cases** (the 440 questions from above): all identical. Two pages in each direction took 10.1 s before and take 2.0 s
+- **Same answers:** all 280 without France and 279 with it are identical. For the other one, the old search gave up after
+  MOTIS's 20 seconds, so its page ended earlier; neither has a trip on it.
+- **With live data** (saved, asked in turn): 274 of 280 are identical, the other six have the same trips and times. There one
+  of the two servers had missed a part of the live data, so delays are missing (either side).
+- **Hard cases** (the 440 questions from above): all identical. Two pages in each direction took 10.4 s before and take 2.1 s
   now (p95 of the slowest of the four); the other kinds cost the same as before.
-- **Dearer:** 16 of the 280 with France cost over 10 % and 50 ms more, at worst 0.5 s (1.7 instead of 1.2 s). The range
+- **Dearer:** 14 of the 280 with France cost over 10 % and 50 ms more, at worst 0.6 s (1.7 instead of 1.1 s). The range
   search was close to its end when the other one took over.
 - With a walk to the destination that limits the travel time, and a stop at one end (our apps always send
   places), the page can end at another departure: the range search counts a connection that takes too long and drops it
-  afterwards. No connection is lost, the next page has it (8 of 232,000 random questions, all with a stop at one end or a longest travel time).
+  afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
+  longest travel time).
 
 ## Optional build: compact import
 
