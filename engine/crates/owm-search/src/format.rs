@@ -1,7 +1,7 @@
 //! Photon's GeoJSON output (GeoJsonFormatter): a FeatureCollection whose features carry
 //! osm_type, osm_id, osm_key, osm_value, type, housenumber, name, local_name, street, locality, district,
 //! city, county, state, country, postcode, countrycode, extra, extent. Ours beside Photon's:
-//! street_names.
+//! street_names, other_names.
 
 use serde_json::{Map, Value, json};
 
@@ -29,6 +29,16 @@ fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) 
         .collect();
     if !others.is_empty() {
         m.insert("street_names".into(), json!(others));
+    }
+}
+
+/// A place's abbreviations and official names: the apps put what is called as typed first, and
+/// "KaDeWe" isn't in "Kaufhaus des Westens".
+fn other_names(m: &mut Map<String, Value>, names: &Names) {
+    let list: Vec<&str> =
+        ["short", "official"].iter().filter_map(|k| names.get(*k)).flat_map(|n| n.split(';')).collect();
+    if !list.is_empty() {
+        m.insert("other_names".into(), json!(list));
     }
 }
 
@@ -81,6 +91,7 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
             if local != name {
                 put(&mut m, "local_name", local);
             }
+            other_names(&mut m, &info.n);
             address(e, &mut m, &info, info.s.as_ref(), lang, (None, None))?;
             if info.hn.is_some() {
                 street_names(&mut m, info.s.as_ref(), lang);

@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import {
   compare,
@@ -18,8 +18,10 @@ import {
 import fixture from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 
-/** Metres per degree of longitude at 48° N (the synthetic routes lie there). */
-const LON_M = 111_320 * Math.cos((48 * Math.PI) / 180);
+/** Metres per degree of longitude. */
+const lonM = (lat: number) => 111_320 * Math.cos((lat * Math.PI) / 180);
+/** … at 48° N (the synthetic routes lie there). */
+const LON_M = lonM(48);
 const LAT_M = 110_540;
 
 /** A point `x` km east and `y` km north of 9° E, 48° N. */
@@ -106,6 +108,25 @@ describe("routeIndex", () => {
     expect(nearest([0, 20 / LAT_M], 20)).toEqual({ distanceM: 20, alongM: 0 });
     expect(nearest([0, 20.01 / LAT_M], 20)).toBeUndefined();
   });
+
+  it("files a long ferry only in the cells it runs through, not in all around it", () => {
+    const set = vi.spyOn(Map.prototype, "set");
+    // 300 km: 800 + 960 cells, in a box of 768,000
+    const nearest = routeIndex([km(0, 0), km(200, 240)], [0, 300_000]);
+    const filed = set.mock.calls.length;
+    set.mockRestore();
+    expect(filed).toBeLessThan(2_000);
+    // every kilometre is found where the route draws it (straight in longitude and latitude),
+    // and nothing 100 m beside it
+    const [a, b] = [km(0, 0), km(200, 240)];
+    for (let i = 0; i <= 300; i++) {
+      const lat = a[1] + ((b[1] - a[1]) * i) / 300;
+      const lon = a[0] + ((b[0] - a[0]) * i) / 300;
+      const at = (east: number): LngLat => [lon + east / lonM(lat), lat];
+      expect(nearest(at(0))?.alongM).toBeCloseTo(i * 1000, 0);
+      expect(nearest(at(100))).toBeUndefined();
+    }
+  });
 });
 
 describe("progress", () => {
@@ -158,6 +179,18 @@ describe("rejection on foot", () => {
 describe("compare", () => {
   it("finds no road of its own on the same route", () => {
     expect(compare(prepare(straight), prepare(straight))).toEqual({ ownM: 0, detours: [] });
+  });
+
+  it("finds a long, slanted ferry shared, so nearly the same trip is no choice", () => {
+    const ferry = route([km(0, 0), km(20, 0), km(200, 240), km(220, 240)]);
+    expect(compare(prepare(ferry), prepare(ferry))).toEqual({ ownM: 0, detours: [] });
+    // another street for 4 km on the way to the port
+    const street = route([
+      ...[km(0, 0), km(5, 0), km(5, 1), km(7, 1), km(7, 0)],
+      ...[km(20, 0), km(200, 240), km(220, 240)],
+    ]);
+    expect(Math.abs(compare(prepare(street), prepare(ferry)).ownM - 4_000)).toBeLessThan(50);
+    expect(rejection(prepare(street), [prepare(ferry)])).toBe("similar");
   });
 
   it("finds where a road leaving at a shallow angle parts, not where it is 20 m away", () => {

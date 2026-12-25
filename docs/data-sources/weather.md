@@ -3,7 +3,7 @@
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
-samples along a route). Browsers never contact the weather services.
+samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
 
 | Country | Source | Licence | Status |
 |---|---|---|---|
@@ -124,6 +124,56 @@ time only.
   red `Extreme`), each with a MultiPolygon area. Only `operational_status: Actual`,
   `warning_type: warning` and parts that aren't expired or cancelled are used.
 
+### On the map
+
+The layer "Weather warnings" (layers menu, off at first) draws the area of every warning in the
+colour of its severity, for now, the rest of today, tomorrow or the day after: services rarely
+warn further ahead. Web: `weather/WarningsLayer.tsx`, Android: `ui/WarningsLayer.kt`; what a view
+shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with the same cases
+(`packages/shared/src/fixtures/warnings-map.json`).
+
+- **`GET /api/places/v1/warnings/map?sources=…`** (`apps/places/src/weather/map.ts`): all
+  warnings in force or ahead, without texts, and their areas simplified as polylines of three
+  decimals. An area that several warnings share is sent once. The apps ask every 4 minutes.
+- **Size:** areas are simplified to 500 m. If a storm has more than 40,000 points after that, all
+  of them get coarser, up to 8 km, before anything is left out. Measured on 2026-12-25: 136 warnings of that
+  morning are 81 kB, **35 kB gzipped** (15 kB of it the outlines of the countries without
+  areas), built in 27 ms. A made-up storm of 400 warnings (that day's areas, copied and moved):
+  **74 kB gzipped**. All of Europe at once, 4,000 warnings: 245 kB, 0.6 s to build at the first
+  time and 0.35 s after a poll. An answer is kept for 30 s for all users.
+- **`GET /api/places/v1/warnings/areas?id=…`** (1 to 50 ids): the full texts and the areas as
+  published. A tap on the map asks for them, shows the texts uncut and draws the exact area as a
+  dashed line. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
+  exact areas the same way.
+- **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
+  show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
+  why, and the layer doesn't say "nothing here" while one is in view:
+
+  | `why` | When |
+  |---|---|
+  | `none` | We read no service for it: small states and neighbours of the region without a feed |
+  | `areas` | It has warnings now whose area we don't have, or may not pass on (below) |
+  | `old` | Its service hasn't answered for 10 min (MeteoAlarm), 20 min (DWD, GeoSphere) or 35 min (KNMI, MeteoLux) |
+
+  A country whose warnings name their area by a code only is no gap on a day without warnings:
+  then the empty map is right. On 2026-12-25 16 countries had some without an area. A neighbour
+  whose outline `countryAt` doesn't know (Russia with Kaliningrad) isn't hatched, but the legend says "no data" there.
+- **Age:** "Sources and age" in the legend says when each publisher was last asked with success
+  (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes,
+  or MeteoAlarm warnings the server had read more than 10 minutes ago, mark the layer as old.
+
+**May we show the areas?** Read again on 2026-12-25:
+
+| Publisher | Terms | What follows |
+|---|---|---|
+| DWD, KNMI, GeoSphere Austria | CC BY 4.0: name the source, link the licence, say what was changed | credit on the map and in the legend, "The areas are simplified" |
+| MeteoLux | CC0 | credited all the same |
+| MeteoAlarm, areas in the warnings | [§5](https://meteoalarm.org/en/live/page/terms-and-conditions) lets everyone redistribute the "Information". Modified, it "must be redistributed along with the same Information without any material change" | the simplified area only together with the exact one and the text, one tap away, with service, time of issue, link and disclaimer |
+| MeteoAlarm, outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | **never sent**, also not with `PLACES_METEOALARM_AREAS=1`: the country is a gap (`areas`). [Asked](licence-requests.md#meteoalarms-area-outlines) |
+
+MeteoAlarm's "at most ten minutes, five on average" holds: 4 minutes for our poll, 30 s for the
+kept answer, `max-age=30`, 4 minutes until an open map asks again.
+
 ## Forecast (DWD MOSMIX)
 
 - **Product:** MOSMIX_L, DWD's statistical point forecast: hourly values for 10 days for about
@@ -149,8 +199,12 @@ time only.
   numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
-  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
-  time stamp. Place cards show it under "Weather".
+  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). Rain and sky belong to the hour before
+  the time stamp, temperature and wind are at it. Place cards show it under "Weather": now, on a tap each of the 24 hours with
+  its rain and wind, and the days. People read "15:00" as the hour from three to four, so the
+  apps label an hour by its beginning: rain and sky from the value at its end, temperature and
+  wind from the one at its beginning (`hoursAhead`, web `weather/hours.ts`, Android
+  `core/model/ForecastHours.kt`). Wind is in mph for those who chose miles.
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
   is several degrees colder and much windier than the villages below it. So the place's
@@ -395,7 +449,8 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
 
 ### Map layer ("Air quality" in the layer picker)
 
-A dot per measuring station in the index colour, the five levels as a legend, and on click
+A dot per measuring station in the index colour, the five levels as a legend
+([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
 /api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
 ~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so

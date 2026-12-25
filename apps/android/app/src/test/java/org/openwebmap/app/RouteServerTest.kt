@@ -4,6 +4,7 @@ import android.os.Looper
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -12,6 +13,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.TripUse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Category
@@ -31,13 +33,13 @@ class QueuedRouteServerTest : ViewModelTestBase() {
     private val to = Place("test", "Rudolfplatz", LngLat(6.940605, 50.936596))
     private val transit = "/api/transit/v6/plan"
 
-    private fun finishPreview() {
+    private fun finishPreview(load: RouteLoad = RouteLoad.READY) {
         // The worker publishes the preview on Main before asking for the optional details.
         repeat(4) {
             worker.scheduler.advanceUntilIdle()
             idle()
         }
-        assertEquals(RouteLoad.READY, vm.ui.value.routeLoad)
+        assertEquals(load, vm.ui.value.routeLoad)
     }
 
     @Test
@@ -90,6 +92,18 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         idle()
         assertTrue(http.to(transit).isEmpty())
         assertEquals(RouteLoad.ERROR, vm.ui.value.routeLoad)
+    }
+
+    @Test
+    fun `a server with too many trips to plan is busy, not broken`() {
+        container.settings.update { it.copy(transit = true) }
+        idle()
+        http.on(transit) { HttpResponse(503, "") }
+        vm.directionsTo(to)
+        finishPreview(RouteLoad.BUSY)
+        http.on(transit) { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
+        vm.loadRoutes()
+        finishPreview()
     }
 
     @Test
@@ -202,8 +216,10 @@ class RouteServerTest : ViewModelTestBase() {
             ok(answer.toString())
         }
         val primary = CompletableDeferred<Unit>()
+        var named = 0
         http.on(labels) {
-            if (http.to(labels).size == 1) {
+            if ("mean_elevation" in it.json.toString()) ok("""{"edges":[]}""")
+            else if (++named == 1) {
                 primary.await()
                 ok("""{"edges":[{"names":["B 312"],"length":36}]}""")
             } else ok("""{"edges":[{"names":["B 312"],"length":35},{"names":["L 387"],"length":3}]}""")
@@ -224,6 +240,33 @@ class RouteServerTest : ViewModelTestBase() {
         assertEquals(listOf("L387", "B312"), shown.route?.via)
         assertSame(chosen.shape, shown.route?.shape)
         assertSame(shown.route, shown.ev?.route)
+    }
+
+    @Test
+    fun `an electric car's plan has the hills and the cold on the way, and asks for them once`() {
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
+        val forecast = "/api/places/v1/forecast"
+        http.on(route) { ok(fixture("route/koeln-car.json")) }
+        http.on(forecast) { ok("""{"source":"metno","hours":[{"time":"${java.time.Instant.now()}","tempC":-5}]}""") }
+        http.on(labels) {
+            if ("mean_elevation" !in it.json.toString()) null
+            else ok("""{"edges":[{"length":3,"mean_elevation":50},{"length":3,"mean_elevation":250}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        val plan = checkNotNull(vm.ui.value.ev)
+        assertTrue(plan.ready && !plan.needed)
+        assertEquals(listOf(50.0, 250.0), plan.trip.heights.map { it.heightM })
+        assertEquals(listOf(-5.0 to "metno"), plan.trip.warmth.map { it.tempC to it.source })
+        assertTrue(plan.trip.use.low.last() > TripUse(plan.route).use.high.last())
+        // the chart of its road types takes the same answer, and another charge changes nothing on the way
+        runBlocking { assertEquals(plan.trip.heights, vm.roadBreakdown(plan.route, container.settings.serverUrl)?.heights) }
+        vm.setOptions(container.settings.prefs.value.routeOptions.copy(evStartPct = 10))
+        idle()
+        assertTrue(vm.ui.value.ev?.trip === plan.trip)
+        assertEquals(true, vm.ui.value.ev?.needed)
+        assertEquals(1, http.to(labels).count { "mean_elevation" in it.json.toString() })
+        assertEquals(1, http.to(forecast).size)
     }
 
     @Test
@@ -256,7 +299,7 @@ class RouteServerTest : ViewModelTestBase() {
 
     @Test
     fun `a switch keeps the range warning and drops the old charging suggestions`() {
-        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 7)) }
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 10)) }
         http.on(route) { ok(fixture("route/koeln-car.json")) }
         http.on(stations) {
             val end = decodePolyline(checkNotNull(it.param("line")), 5).last()
@@ -280,7 +323,7 @@ class RouteServerTest : ViewModelTestBase() {
 
     @Test
     fun `a late station response cannot replace the unavailable warning after a switch`() {
-        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 7)) }
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 10)) }
         val held = CompletableDeferred<Unit>()
         http.on(route) { ok(fixture("route/koeln-car.json")) }
         http.on(stations) {
