@@ -473,6 +473,7 @@ class MapController(
     private val drawnStates = LinkedHashMap<String, DrawnState>()
     @Volatile private var watchedSources: Set<String> = emptySet()
     private var lookPending = false
+    private var retries = 0
     /** Something has changed since the last look at a map at rest: the view, the layers, their tiles. */
     private var lookDue = false
     /** Those whose first tile is waited for. */
@@ -531,8 +532,15 @@ class MapController(
             map.queryRenderedFeatures(RectF(0f, 0f, map.width, map.height), *ids).isNotEmpty()
     }
 
-    /** "Try again": MapLibre can't be told to ask for one source again, so the whole style starts over. */
+    /**
+     * "Try again" adds to the layers' addresses ("&again=1"). A new style alone doesn't do it:
+     * MapLibre keeps the tiles of a source that is the same in both, those that failed as well.
+     */
+    private var again = ""
+
+    /** "Try again", for all layers of tiles. The base map stays as it is. */
     fun retryLayers() {
+        again = "&again=${++retries}"
         styleKey = null
         restyle?.invoke()
     }
@@ -624,9 +632,10 @@ class MapController(
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
         // Reading the assets and building JSON can take several frames, particularly with a
         // region's local shield expressions. Only MapLibre calls belong on the main thread.
+        val again = again
         preparing = scope.launch {
             val (json, keys) = withContext(Dispatchers.IO) {
-                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields) to
+                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields, again) to
                     legends.ifEmpty { parseLegends(context.assets.open("style/legend.json").bufferedReader().use { it.readText() }) }
             }
             legends = keys
@@ -664,7 +673,7 @@ class MapController(
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?, again: String,
     ): String {
         var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
@@ -682,7 +691,7 @@ class MapController(
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
-        return if (serverUrl.isNotEmpty()) withArchiveTokens(json, archives::token) else json
+        return if (serverUrl.isNotEmpty()) withArchiveTokens(json) { archives.token(it) + if (it.endsWith("/basemap.pmtiles")) "" else again } else json
     }
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
@@ -931,7 +940,7 @@ class MapController(
         val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
         val dark = styleKind == MapStyleKind.DARK
         val color = if (satellite) "rgba(255,255,255,0.55)" else if (dark) "#8a7a62" else "#a0835a"
-        val set = TileSet("2.2.0", tiles).apply {
+        val set = TileSet("2.2.0", tiles + again).apply {
             minZoom = CONTOUR_MIN_ZOOM.toFloat()
             maxZoom = CONTOUR_MAX_ZOOM.toFloat()
         }
@@ -998,7 +1007,7 @@ class MapController(
         style.removeSource(SRC_VIEWPOINTS)
         style.removeSource(SRC_STREET)
         val server = streetServer ?: return
-        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}").apply {
+        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}${if (again.isEmpty()) "" else "?$again"}").apply {
             minZoom = STREET_TILES_MIN_ZOOM.toFloat()
             maxZoom = 15f
         }
