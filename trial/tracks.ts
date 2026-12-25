@@ -29,22 +29,22 @@ function twice(rows: any[]) {
   for (const r of rows) { const m = at(r) / 60000; for (const d of [-1, 0, 1]) for (const p of by.get(m + d) ?? []) if (feed(p) !== feed(r) && same(p, r) && Math.abs(starts(p) - starts(r)) <= 60000) o.push([p, r]); by.set(m, [...(by.get(m) ?? []), r]); }
   return o;
 }
-const T: Record<string, number> = { boards: 0, today: 0, withTrack: 0, noMatch: 0 }, eg: Record<string, string[]> = {};
-const track = (r: any) => r.place.scheduledTrack ?? r.place.track ?? "";
-const p = (r: any) => `${r.tripId.slice(0, 90)} ${r.routeShortName}[${r.tripShortName ?? ""}] to ${r.headsign} ${r.place.scheduledDeparture} ${r.place.stopId} track ${track(r)}`;
-const count = (k: string, a: any, b: any) => { T[k] = (T[k] ?? 0) + 1; (eg[k] ??= []).length < 25 && eg[k].push(`${p(a)}\n      -> ${p(b)}`); };
+// strictly: the same number of departures with the same time, line, number, direction, feed, stop, platform, wheelchair and bicycle flag
+const T: Record<string, number> = { boards: 0, today: 0, withTrack: 0, gone: 0 }, eg: Record<string, string[]> = {};
+const F: Record<string, (r: any) => any> = { time: (r) => r.place.scheduledDeparture, line: (r) => `${r.mode} ${r.routeShortName} ${r.tripShortName ?? ""} ${r.agencyName}`, headsign: (r) => r.headsign, stop: (r) => r.place.stopId, track: (r) => r.place.scheduledTrack ?? r.place.track ?? "", flags: (r) => `${r.wheelchairAccessible} ${r.bikesAllowed} ${r.pickupDropoffType} ${r.routeColor}` };
+const show = (r: any) => `${r.tripId.slice(0, 90)} | ${Object.values(F).map((f) => f(r)).join(" | ")}`;
 const jobs = days.flatMap((d) => (JSON.parse(readFileSync(zone, "utf8")) as number[][]).map((z) => [z, d] as const));
 await Promise.all([0, 1, 2, 3].map(async () => {
   for (let j = jobs.pop(); j; j = jobs.pop()) {
-    const [z, day] = j, A = departures(await board(today, z, day)) as any[], B = departures(await board(neu, z, day)) as any[]; T.boards++; T.today += A.length;
-    for (const r of A) {
-      if (track(r)) T.withTrack++;
-      const m = B.filter((o) => same(o, r) && Math.abs(at(o) - at(r)) <= 120000), o = m.find((x) => track(x) === track(r) && feed(x) === feed(r)) ?? m.find((x) => track(x) === track(r)) ?? m.find((x) => x.headsign === r.headsign) ?? m[0];
-      if (!o) { count("noMatch", r, r); continue; }
-      if (feed(o) !== feed(r)) count(`feed ${feed(r)} -> ${feed(o)}`, r, o);
-      if (track(o) !== track(r)) count(track(o) ? "other track" : "track lost", r, o); 
-      if (o.headsign !== r.headsign) count("headsign", r, o);
+    const [z, day] = j, [a, b] = [await board(today, z, day), await board(neu, z, day)]; T.boards++; T.today += a.length; T.new = (T.new ?? 0) + b.length;
+    const left = new Map<string, any[]>(), key = (r: any) => JSON.stringify(Object.values(F).map((f) => f(r))); for (const r of b) left.set(key(r), [...(left.get(key(r)) ?? []), r]);
+    const rest = a.filter((r: any) => { if (F.track!(r)) T.withTrack!++; const l = left.get(key(r)); return !l?.pop(); }), more = [...left.values()].flat();
+    for (const r of rest) { // the closest of those that are left over: what is another?
+      const o = more.filter((x) => F.time!(x) === F.time!(r) && x.mode === r.mode).map((x) => [Object.values(F).filter((f) => f(x) === f(r)).length, x] as const).sort((x, y) => y[0] - x[0])[0];
+      if (!o) { T.gone!++; (eg.gone ??= []).length < 25 && eg.gone.push(show(r)); continue; }
+      more.splice(more.indexOf(o[1]), 1); const k = `other ${Object.keys(F).filter((n) => F[n]!(o[1]) !== F[n]!(r)).join(", ")}`; T[k] = (T[k] ?? 0) + 1; (eg[k] ??= []).length < 25 && eg[k].push(`${show(r)}\n      -> ${show(o[1])}`);
     }
+    for (const r of more) { T.added = (T.added ?? 0) + 1; (eg.added ??= []).length < 25 && eg.added.push(show(r)); }
   }
 }));
 console.log(T); for (const [k, v] of Object.entries(eg)) console.log(`\n${k}: ${T[k]}\n   ${v.join("\n   ")}`);

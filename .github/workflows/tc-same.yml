@@ -12,7 +12,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 4, minutes: 50 }
+    with: { jobs: 3, minutes: 50 }
   set:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 120
     # drafts (the kept feeds, the trial's timetables) can't be read or written with less
     permissions: { contents: write }
-    strategy: { fail-fast: false, matrix: { set: [same, samegb] } }
+    strategy: { fail-fast: false, matrix: { set: [same] } }
     env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,6 +80,7 @@ jobs:
             timeout 900 node trial/boards.ts 8096 8095 "trial/zone-$z.json" "out/boards-$z.json" 2027-01-05 2027-01-09 >"out/boards-$z.txt" 2>&1 || tail -5 "out/boards-$z.txt"; cut -c1-300 "out/boards-$z.txt" | head -20
             for p in 8096 8095; do timeout 600 python3 -I trial/trippage.py $p "trial/zone-$z.json" 2027-01-05 2027-01-09 2027-01-10; done 2>&1 | tee "out/trips-$z.txt"
           done
+          [[ $SET != same ]] || { timeout 1200 node trial/tracks.ts 8096 8095 trial/zone-dach.json out/tracks.json 2026-12-28 2027-01-05 2027-01-09 >out/tracks.txt 2>&1 || true; head -c 5000 out/tracks.txt; }
           docker rm -f look now >/dev/null
       - name: Keep the timetable for the measurements (a draft release, never published)
         run: |
@@ -93,7 +94,7 @@ jobs:
   # every ride of every day, before and after the merging, counted by a script of its own
   rides:
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.part] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index + 1] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions: { contents: write }
