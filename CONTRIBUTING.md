@@ -3,8 +3,9 @@
 Thanks for wanting to help! Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - **Bugs**: use the [bug form](https://github.com/JannikHerter/openwebmap/issues/new?template=bug.yml).
-  It asks for a link, your device and the version (Settings → About). Issues are public, and a link
-  contains the map position and the route: don't post one that shows where you live.
+  It asks for a link, your device and the version (near the end of the settings). Issues are
+  public, and a link contains the map position and the route: don't post one that shows where you
+  live.
 - **Security holes**: privately, see [SECURITY.md](SECURITY.md).
 - **Features**: open an issue first so we can agree on the approach.
 - **Traffic sources**: very welcome — see "Adding a traffic source" in [AGENTS.md](AGENTS.md)

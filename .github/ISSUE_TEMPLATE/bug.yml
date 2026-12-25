@@ -44,7 +44,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: 'In the settings under "About", after the name OpenWebMap.'
+      description: Near the end of the settings, after the name OpenWebMap.
       placeholder: b87204e31 (website) or 0.9.0 (Android)
     validations:
       required: true
