@@ -803,7 +803,8 @@ scripts/backup.sh key                      # on the computer with the signing ke
 - **Copy the key's backup to a second place** (another computer, a USB stick). It is encrypted, so
   a cloud folder is fine too. On the same disk as the key it helps only against deleting it by mistake.
 - A run ends with an error when a history has shrunk to less than half since the last backup: the places service
-  starts afresh when it can't read the file. The older backups are still there.
+  starts afresh when it can't read the file. A new history is half as large as the old one after four or
+  five days, so a run later than that doesn't notice. The older backups are still there.
 - There is no timer: run it now and then, and before you change something on the box.
 - The feed archive (`data/archive`, PR #791) is copied to `~/openwebmap-backup/archive` as soon as
   the box has one: only new files, and not encrypted, since it is open data. What the

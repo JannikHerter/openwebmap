@@ -134,11 +134,11 @@ it("says so when the server lost what it had learnt", async () => {
   expect(backups()).toContain(before);
 });
 
-it("copies the feed archive once there is one, and keeps what the server deletes", async () => {
+it("copies the feed archive once there is one, and keeps what the server damages", async () => {
   write("server/openwebmap/data/archive/flow/2026-01-01.zst", "monday");
   expect(await run(["server", "owm@maps.example"])).toMatchObject({ code: 0 });
   yesterdays();
-  rmSync(at("server/openwebmap/data/archive/flow/2026-01-01.zst"));
+  write("server/openwebmap/data/archive/flow/2026-01-01.zst", "mon"); // cut short
   write("server/openwebmap/data/archive/flow/2026-01-02.zst", "tuesday");
   expect(await run(["server", "owm@maps.example"])).toMatchObject({ code: 0 });
   expect(readFileSync(at("backups/archive/flow/2026-01-01.zst"), "utf8")).toBe("monday");

@@ -109,7 +109,7 @@ for f in openwebmap/infra/.env .config/openwebmap \
   openwebmap/data/places-cache/{parking-history.json,venue-history.json,fuel-complaints.jsonl}; do
   if [ -e "$f" ]; then files+=("$f"); else echo "the server has no $f" >&2; fi
 done
-tar -cz "${files[@]}" || [ $? = 1 ]
+tar -czh "${files[@]}" || [ $? = 1 ] # (-h: the file, not a link to it)
 REMOTE
   look_into_part openwebmap/infra/.env
   finish
@@ -124,8 +124,9 @@ $shrunk" >&2
 
   # What the feeds said (PR #791, docs/data-sources/archive.md), once the server records it. Up to
   # 20 GB, so only what is new, and not encrypted: published open data, nothing secret in it.
+  # Its files only grow: one that is shorter on the server is damaged there, and the copy stays.
   [[ -d $DEST/archive ]] || new=(--ignore-missing-args)
-  rsync -a --partial "${new[@]}" "$1:openwebmap/data/archive" "$DEST/" ||
+  rsync -a --append-verify "${new[@]}" "$1:openwebmap/data/archive" "$DEST/" ||
     die "the feed archive wasn't copied (the backup above is saved)"
   [[ -z $shrunk ]] || exit 1
 }
