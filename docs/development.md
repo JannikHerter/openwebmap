@@ -1144,7 +1144,8 @@ new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot mo
 ### Dependency updates
 
 Dependabot opens **one pull request a week** (Mondays, `.github/dependabot.yml`) with all updates for npm,
-Cargo, Gradle, Docker images and actions that are at least a week old. One, because each costs a full CI run.
+Cargo, Gradle, Docker images and actions that are at least a week old (images on ghcr.io, which gives no dates, at
+once). One, because each costs a full CI run.
 
 - It mostly changes workflows too, and then can't take the [merge train](#merge-train). Set `ready-to-merge`, which starts
   the UI tests and the trial builds, and merge it by hand when those have passed as well: the required checks alone
