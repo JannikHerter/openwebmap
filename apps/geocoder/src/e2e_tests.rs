@@ -767,7 +767,7 @@ fn the_municipality_of_a_village_is_typed() {
     let has = |end: &str| terms.iter().any(|t| t.ends_with(end));
     assert!(has(r#""morlanwelz mariemont","wallonie","morlanwelz"]"#), "{terms:?}");
     assert!(has(r#""ougree","wallonie","seraing"]"#), "{terms:?}");
-    assert!(!terms.iter().any(|t| t.contains("rue basse") || t.contains("be wal")), "{terms:?}");
+    assert!(!terms.iter().any(|t| t.contains("basse") || t.contains("be wal")), "{terms:?}");
 }
 
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
