@@ -27,7 +27,9 @@ import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
-import { readMapLayers, useMapLayers } from "./layers.ts";
+import { keepLastView } from "./lastView.ts";
+import { layerNames, linkLayers, readMapLayers, useMapLayers } from "./layers.ts";
+import { openLastView } from "./openLastView.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
@@ -132,6 +134,8 @@ function MapStyle({
     };
   }, [map, region]);
   const [layers] = useMapLayers();
+  const link = layerNames(layers);
+  useEffect(() => linkLayers(link), [link]);
   const [detail] = useMapDetail();
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
@@ -239,7 +243,9 @@ function MapStyle({
   return null;
 }
 
-// Read once at startup, before the first map instance can rewrite the hash.
+// Read once at startup, before the first map instance can rewrite the hash. (On a phone the page
+// has done the first step already, src/first/first.ts.)
+openLastView();
 const INITIAL_VIEW = initialView();
 
 /**
@@ -586,10 +592,12 @@ export function MapView({
     // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
     trackBuildingParts(instance, trackLabelOcclusion(instance));
+    const forget = keepLastView(instance);
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 
     return () => {
+      forget();
       if (currentInstance === instance) currentInstance = null;
       instance.remove();
       setMap(null);

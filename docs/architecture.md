@@ -44,8 +44,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The start map** (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)): on a phone the
   page itself brings the default view's map and a search box that finds places, drawn before
   any file of the app has arrived. The app's map and search box take over in the same place
-  (`src/first/handover.ts`). `first-plugin.ts` puts it into `index.html` and writes its scripts'
+  (`src/first/handover.ts`). For any other view only the search box comes early, over an empty
+  map. `first-plugin.ts` puts it into `index.html` and writes its scripts'
   hashes for the gateway's Content-Security-Policy (`first-csp.txt`).
+- **The last view** (`src/map/lastView.ts`): leaving a tab keeps the map's centre and zoom in
+  `localStorage` (`owm:last-view`), and an address that doesn't say what to show gets it back as
+  its `#map=` (`openLastView.ts`), before anything reads the address. Links to a view, a place or
+  a trip win. The setting is on by default, as on Android, and switching it off deletes the view.
+  Not kept: the rotation and tilt, a view outside the region, and any view while somebody's live
+  location is watched. Words or a link shared to the installed app still open at the default
+  view: they are read from the part behind "#" after the view.
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above
@@ -796,6 +804,11 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
   Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
   forecast.
+- The layers that are on are in the address behind the view (`#map=…&layers=satellite,contours`,
+  `map/layers.ts`), so a copied link shows them. Whoever opens it sees them for that visit, and
+  their own choice stays stored as it was; the picker says so and goes back to it. A name an older
+  version doesn't know is ignored. The Android app ignores the part. A plain map adds nothing, so
+  such a link keeps the receiver's own layers. Not in the link: traffic switched off.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 

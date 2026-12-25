@@ -21,7 +21,8 @@ import { t } from "./i18n.ts";
 import { incomingFromSearch } from "./incoming.ts";
 
 /**
- * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
+ * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre), with
+ * the layers that are on (`&layers=satellite,contours`, map/layers.ts),
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
  *       (from the start page's search with &extent=west,north,east,south, read once)

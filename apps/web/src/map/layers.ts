@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { readStored, useStored } from "../lib/storage.ts";
 import type { BaseLayer } from "./style.ts";
 
@@ -72,13 +73,84 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
   };
 }
 
-/** Stored choice, tolerant of older/garbled values. */
+const names = Object.keys(DEFAULT_LAYERS) as (keyof MapLayers)[];
+
+/** What is on, for a link: "satellite2018,contours,streetPhotos". Empty for the plain map. */
+export function layerNames(layers: MapLayers): string {
+  const base = layers.base === "satellite" ? `satellite${layers.imageryYear || ""}` : "";
+  return [base, ...names.filter((name) => layers[name] === true)].filter(Boolean).join();
+}
+
+/** The layers a link names. One this version doesn't know is left out. */
+export function layersNamed(text: string): MapLayers {
+  const named = text.split(",");
+  const [, year] = /(?:^|,)satellite(\d*)(?:,|$)/.exec(text) ?? [];
+  return fromStored({
+    ...Object.fromEntries(named.map((name) => [name, true])),
+    base: year === undefined ? "map" : "satellite",
+    imageryYear: Number(year),
+  });
+}
+
+/*
+ * Layers in the address: `#map=…&layers=satellite,contours`, next to the view, so every link copied
+ * or shared has them and the server isn't told (the part behind "#" stays in the browser). Somebody
+ * who opens such a link sees its layers for this visit. What they switch then is for this visit
+ * too: their own choice stays stored as it was.
+ */
+let visiting: MapLayers | undefined;
+const listeners = new Set<() => void>();
+function visit(layers: MapLayers | undefined) {
+  visiting = layers;
+  for (const listener of listeners) listener();
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+function openLink() {
+  const linked = new URLSearchParams(location.hash.slice(1)).get("layers");
+  if (linked === null) return;
+  const layers = layersNamed(linked);
+  // a reload of the own map, or a link that shows the same: no visit
+  const own = layerNames(fromStored(readStored<Partial<MapLayers>>(KEY, {})));
+  visit(layerNames(layers) === own ? undefined : layers);
+}
+openLink();
+
+/** Writes them into the address. */
+export function linkLayers(layers: string) {
+  const parts = location.hash.slice(1).split("&");
+  const hash = parts.filter((part) => part && !part.startsWith("layers="));
+  if (layers) hash.push(`layers=${layers}`);
+  const next = hash.length ? `#${hash.join("&")}` : "";
+  if (next !== location.hash)
+    history.replaceState(history.state, "", location.pathname + location.search + next);
+}
+
+window.addEventListener("popstate", (event) => {
+  // a link pasted into this tab has no state yet. Back and forward bring an entry's old layers
+  if (!event.state) openLink();
+  linkLayers(layerNames(readMapLayers()));
+});
+
+/** Stored choice (or the link's), tolerant of older/garbled values. */
 export function readMapLayers(): MapLayers {
-  return fromStored(readStored<Partial<MapLayers>>(KEY, {}));
+  return visiting ?? fromStored(readStored<Partial<MapLayers>>(KEY, {}));
 }
 
 export function useMapLayers(): [MapLayers, (change: Partial<MapLayers>) => void] {
   const [stored, setStored] = useStored<Partial<MapLayers>>(KEY, {});
-  const layers = fromStored(stored);
-  return [layers, (change) => setStored((prev) => ({ ...prev, ...change }))];
+  const linked = useSyncExternalStore(subscribe, () => visiting);
+  return [
+    linked ?? fromStored(stored),
+    (change) =>
+      visiting ? visit({ ...visiting, ...change }) : setStored((prev) => ({ ...prev, ...change })),
+  ];
+}
+
+/** Ends the visit with a link's layers, or undefined where there is none. */
+export function useOwnLayers(): (() => void) | undefined {
+  return useSyncExternalStore(subscribe, () => visiting) && (() => visit(undefined));
 }
