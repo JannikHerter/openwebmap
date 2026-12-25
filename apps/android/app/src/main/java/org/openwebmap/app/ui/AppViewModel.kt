@@ -863,6 +863,8 @@ data class PlaceExtras(
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
     val reviews: ReviewsResponse? = null,
+    /** What was just published here, in words (a string resource): it stands alone until the new list is there. */
+    val reviewDone: Int? = null,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
 ) {
@@ -1844,6 +1846,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var extrasJob: Job? = null
+
+    private var reviewsJob: Job? = null
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
@@ -1857,6 +1861,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPlaceLoading() {
         placeJob?.cancel()
         extrasJob?.cancel()
+        reviewsJob?.cancel()
         weatherJob?.cancel()
         placeAirJob?.cancel()
         placePoint = null
@@ -1937,6 +1942,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         extrasJob?.cancel()
+        reviewsJob?.cancel()
         val from = placePoint?.takeIf { server == previous.server && (sameId || previous.id == resolvedFrom?.id) }
         placePoint = place.lngLat
         val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
@@ -1971,6 +1977,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!sameAir) placeAirJob = viewModelScope.launch {
             c.computeForServer(server) { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
         }
+        if (reviewable(place) && !c.offlineActive) loadReviews(place, server)
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
             if (!place.isPin) {
@@ -1982,9 +1989,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showCardMedia(place, server, pendingMedia ?: placeMedia(place, server), ::put)
                 }
             }
-            if (reviewable(place) && !c.offlineActive) launch {
-                c.computeForServer(server) { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }
-            }
             // (the phone's offline index has no venue outlines)
             if (extras.inside == null && isVenue(place) && !c.offlineActive) {
                 launch { c.computeForServer(server) { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
@@ -1993,6 +1997,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Also cancel a request started on the index worker if this card closes
         // before the UI coroutine has had a chance to start consuming it.
         if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
+    }
+
+    /** Asks for the open reviews of the open card. An earlier question's answer no longer counts. */
+    private fun loadReviews(place: Place, server: String) {
+        reviewsJob?.cancel()
+        reviewsJob = viewModelScope.launch {
+            val reviews = c.computeForServer(server) { c.placeInfo.reviews(place) } ?: return@launch
+            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = reviews)) else it }
+        }
     }
 
     private val _indoorLevel = Channel<String>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -2089,15 +2102,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             android.util.Log.w("OpenWebMap", "review not signed", e)
             return false
         }
-        return publishReview(place, jwt)
+        return publishReview(place, jwt, R.string.reviewThanks)
     }
 
-    /** A signed review, edit or deletion: published, then the place's reviews are asked for again. */
-    private suspend fun publishReview(place: Place, jwt: String): Boolean {
+    /**
+     * A signed review, edit or deletion: published, then the card says so (`done`) and asks for the
+     * place's reviews again. The old list goes at once: it would contradict the message.
+     */
+    private suspend fun publishReview(place: Place, jwt: String, done: Int): Boolean {
         if (!c.placeInfo.publishReview(jwt)) return false
         osmRef(place)?.let { c.reviewKeys.rememberRated(it) }
         c.placeInfo.forgetSummary(place)
-        c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
+        val extras = _ui.value.placeExtras
+        if (extras.id == place.id) {
+            _ui.update { it.copy(placeExtras = it.placeExtras.copy(reviews = null, reviewDone = done)) }
+            loadReviews(place, extras.server)
+        }
         return true
     }
 
@@ -2111,12 +2131,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun editReview(place: Place, edit: ReviewEdit, change: ReviewChange): EditResult {
         val jwt = signedWith(edit.review) { key -> signEdit(edit.review.id, edit.original, change, key, prefs.value.serverUrl, System.currentTimeMillis()) }
             .getOrElse { return EditResult.FAILED } ?: return EditResult.UNCHANGED
-        return if (publishReview(place, jwt)) EditResult.PUBLISHED else EditResult.FAILED
+        return if (publishReview(place, jwt, R.string.reviewChanged)) EditResult.PUBLISHED else EditResult.FAILED
     }
 
     suspend fun deleteReview(place: Place, review: OwnReview): Boolean {
         val jwt = signedWith(review) { key -> signDeletion(review.id, key, prefs.value.serverUrl, System.currentTimeMillis()) }.getOrElse { return false }
-        return publishReview(place, jwt)
+        return publishReview(place, jwt, R.string.reviewDeleted)
     }
 
     private suspend fun <T> signedWith(review: OwnReview, sign: (ReviewKey) -> T): Result<T> = withContext(Dispatchers.IO) {

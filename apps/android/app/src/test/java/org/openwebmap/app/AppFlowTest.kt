@@ -512,8 +512,50 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("reviewDeleteConfirm").performClick()
         waitForText(app.getString(R.string.reviewDeleted))
         assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
+        waitForText("Not mine.")
         compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
-        compose.onNodeWithText("Not mine.").assertExists()
+    }
+
+    @Test
+    fun aPublishedReviewIsConfirmedWithoutTheOldListWhileTheNewOneLoadsAndWhenItFails() {
+        val http = fakeHttp()
+        ReviewDesk(http)
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("writeReview")
+        tap("reviewStar2")
+        enterText("reviewOpinion", "As it was.")
+        tap("reviewPublish")
+        waitForText("As it was.")
+
+        tap("reviewEdit")
+        waitForTag("reviewForm")
+        enterText("reviewOpinion", "As it is.", replace = true)
+        val slow = CompletableDeferred<Boolean>()
+        http.reviewsHeld = slow
+        tap("reviewPublish")
+        // before the list has answered
+        waitForText(app.getString(R.string.reviewChanged))
+        compose.onNodeWithText("As it was.").assertDoesNotExist()
+        scrollToInSheet("placeReviews")
+        saveScreen("review-changed-list-loading")
+        slow.complete(true)
+        waitForText("As it is.")
+        compose.onNodeWithText(app.getString(R.string.reviewChanged)).assertExists()
+
+        http.reviewsHeld = CompletableDeferred(false)
+        tap("reviewDelete")
+        waitForText(app.getString(R.string.reviewDeleteAsk))
+        compose.onNodeWithTag("reviewDeleteConfirm").performClick()
+        waitForText(app.getString(R.string.reviewDeleted))
+        compose.onNodeWithText("As it is.").assertDoesNotExist()
+
+        // another place has nothing of it
+        http.reviewsHeld = null
+        compose.runOnIdle { model.showPlace(Place("tower", "Tower", COLOGNE, category = "tourism=attraction"), lookupAddress = false) }
+        waitForText("Not mine.")
+        compose.onNodeWithTag("reviewDone").assertDoesNotExist()
     }
 
     @Test
