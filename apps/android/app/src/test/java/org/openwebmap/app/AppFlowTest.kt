@@ -66,6 +66,7 @@ import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
@@ -3238,6 +3239,74 @@ open class AppFlowTest : AppTest() {
         waitForText("Stay informed.")
         waitForText(app.getString(R.string.wxSourceMeteoalarm))
         waitForText(app.getString(R.string.wxMeteoalarmDelay))
+    }
+
+    /** Web: weather/warningsLayer.app.test.ts. */
+    @Test
+    fun theWarningsLayerShowsAreasByTimeAndWhereNoneAreAvailable() {
+        fun box(w: Double, s: Double, e: Double, n: Double) =
+            org.json.JSONArray(listOf(org.json.JSONArray(listOf(encodePolyline(listOf(LngLat(w, s), LngLat(e, s), LngLat(e, n), LngLat(w, n), LngLat(w, s)), 3)))))
+        fun warning(id: String, severity: String, onset: String, expires: String) =
+            """{"id":"$id","group":"WIND","severity":"$severity","source":"meteoalarm","issuer":"MeteoSwiss","issued":"2026-11-20T09:00:00Z","onset":"$onset","expires":"$expires","shape":0"""
+        val now = warning("a", "moderate", "2026-11-20T09:00:00Z", "2026-11-20T19:00:00Z")
+        val tomorrow = warning("b", "extreme", "2026-11-21T06:00:00Z", "2026-11-21T19:00:00Z")
+        val map = """{"shapes":[${box(6.0, 50.0, 8.0, 52.0)}],"warnings":[$now},$tomorrow}],
+            "gaps":[{"country":"be","why":"areas","shape":${box(3.0, 50.0, 6.0, 51.4)}}],"checked":{"meteoalarm":"2026-11-20T17:42:00Z"}}"""
+        // (zoomed out: closer in, a tap opens the place there)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 6.0)) }
+        launch()
+        val vm = vm()
+        fun toggle() {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            tap("layerWarnings")
+            Espresso.pressBack()
+        }
+        fun shapes(source: String) = onMap { map, _ ->
+            map.style!!.getSource(source)?.let { Shadow.extract<ShadowGeoJsonSource>(it).shown?.features().orEmpty() }
+        }
+        fun levels() = shapes("owm-warnings")?.map { it.getNumberProperty("level").toInt() }
+        fun tapMap(at: LngLat) = InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapTapped(at) }
+
+        // the server has no answer: that is said, and never "nothing here"
+        toggle()
+        waitForText(app.getString(R.string.stateFailed))
+        fakeHttp().warningsMap = map
+        scrollToInSheet("legend-warnings")
+        compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
+        waitForTag("warningsTime-0")
+        compose.waitUntil(5_000) { levels() == listOf(0) }
+        assertEquals(1, shapes("owm-warnings-gaps")!!.size)
+        waitForText(app.getString(R.string.wxMapGaps, "Belgium"))
+        tap("warningsSources")
+        waitForText(app.getString(R.string.wxMapChecked, app.getString(R.string.minutesAgo, "3")))
+        saveScreen("warnings-legend")
+        tap("warningsTime-2")
+        compose.waitUntil(5_000) { levels() == listOf(2) }
+
+        // a tap: the publisher's texts, and the area as published
+        fakeHttp().warningAreas = """{"warnings":[$tomorrow,"headline":"Violent storm","lang":"en"}],
+            "areas":[[[[[6.001,50.0],[8.0,50.0],[8.0,52.0],[6.001,50.0]]]]]}"""
+        tapMap(COLOGNE)
+        waitForTag("warningsAt")
+        waitForText("MeteoSwiss, ")
+        compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.size == 1 }
+        tap("weatherWarning")
+        waitForText("Violent storm")
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        compose.waitUntil(5_000) { shown("warningsAt") == 0 }
+        assertNull(vm.ui.value.place)
+
+        // where there may be warnings we can't show, a tap says so
+        tapMap(LngLat(4.35, 50.85))
+        waitForTag("warningsGap")
+        waitForText(app.getString(R.string.wxGapAreas, "Belgium"))
+        compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.isEmpty() }
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+
+        toggle()
+        compose.waitUntil(5_000) { shapes("owm-warnings") == null && shown("legend-warnings") == 0 }
+        tapMap(COLOGNE)
+        compose.onNodeWithTag("warningsAt").assertDoesNotExist()
     }
 
     @Test

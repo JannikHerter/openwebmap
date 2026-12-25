@@ -93,14 +93,14 @@ private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.pars
  * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux), elsewhere from
  * the national services through MeteoAlarm; each opens to the publisher's texts when they are in
  * the UI language, else only the translated type shows ([WeatherWarning.textIn]; web:
- * WeatherWarnings.tsx). At most three.
+ * WeatherWarnings.tsx). At most `max`.
  */
 @Composable
-internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null) {
+internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null, max: Int = 3) {
     if (warnings.isEmpty()) return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("weatherWarnings")) {
-        for (w in warnings.take(3)) {
+        for (w in warnings.take(max)) {
             var open by remember(w.id) { mutableStateOf(false) }
             val color = if (w.severity == "moderate") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             Column(

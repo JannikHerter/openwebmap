@@ -437,7 +437,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imagery() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, imagery = imageryCredit)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, imagery = imageryCredit)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -523,7 +523,7 @@ internal fun NavigationMapButtons(
             }
         }
     }
-    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, imagery = note.takeIf { imageryNote is ImageryNote.Credit })
+    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, warnings = prefs.layers.warnings, imagery = note.takeIf { imageryNote is ImageryNote.Credit })
 }
 
 @Composable
@@ -576,6 +576,7 @@ private fun LayerList(
     SatelliteSwitch(satellite, onBaseLayer)
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
+    LayerSwitch(R.string.wxWarnings, R.drawable.ic_warning, layers.warnings, "layerWarnings") { onLayers(layers.copy(warnings = !layers.warnings)) }
     if (satellite) {
         // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
         Text(
@@ -696,10 +697,11 @@ fun MapCreditsButton(
     modifier: Modifier = Modifier,
     radar: Boolean = false,
     air: Boolean = false,
+    warnings: Boolean = false,
     imagery: String? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar, air, imagery) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air, warnings, imagery) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -718,7 +720,7 @@ fun MapCreditsButton(
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, imagery: String?, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, warnings: Boolean, imagery: String?, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -730,6 +732,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, i
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
+                if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
             }
         },
     )

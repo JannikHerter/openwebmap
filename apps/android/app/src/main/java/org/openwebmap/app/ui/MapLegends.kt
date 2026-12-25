@@ -7,6 +7,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.STREET_DOTS_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.airState
 import org.openwebmap.app.core.model.streetPhotosKey
 import org.openwebmap.app.data.BaseLayer
@@ -39,6 +40,8 @@ internal fun MapLegends(
     zoom: Double,
     tiles: Boolean,
     onRetryAir: () -> Unit,
+    /** Of the weather warnings layer, while it is on. */
+    warnings: ((view: BBox?, center: LngLat) -> LegendCard)?,
     onFold: (String, Boolean) -> Unit,
 ) {
     if (controller == null) return
@@ -51,6 +54,7 @@ internal fun MapLegends(
             val state = airState(air.stations, air.failed, view, controller.center, air.atMs)
             add(LegendCard("air", R.drawable.ic_wind, R.string.airQuality, state, onRetryAir, "airLegend") { AirScale(air) })
         }
+        if (warnings != null) add(warnings(view, controller.center))
         if (!tiles) return@buildList
         for ((id, icon, title) in STYLE_LAYERS) {
             val key = controller.legends[id]?.key?.get(look).orEmpty()

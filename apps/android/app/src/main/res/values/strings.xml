@@ -666,6 +666,24 @@
     <string name="wxIssued">issued %1$s</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
+    <string name="wxWarnings">Weather warnings</string>
+    <string name="wxMapTime">Time of the warnings</string>
+    <string name="wxMapLevels">Severity, from moderate to extreme</string>
+    <string name="wxMapModerate">Moderate</string>
+    <string name="wxMapSevere">Severe</string>
+    <string name="wxMapExtreme">Extreme</string>
+    <string name="wxMapNone">Not available</string>
+    <string name="wxMapGaps">No warnings available here, or not all: %1$s.</string>
+    <string name="wxMapNote">Tap an area to see its warnings. Minor warnings are left out. The areas are simplified.</string>
+    <string name="wxMapSources">Sources and age</string>
+    <string name="wxMapChecked">checked %1$s</string>
+    <string name="wxMapTextsFailed">The texts can\'t be loaded right now.</string>
+    <string name="wxGapNone">We have no weather warnings for %1$s.</string>
+    <string name="wxGapAreas">%1$s: there are warnings we can\'t show on the map.</string>
+    <string name="wxGapOld">%1$s: the warnings can\'t be loaded right now.</string>
+    <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
+    <string name="wxMapToday">Today</string>
+    <string name="wxMapTomorrow">Tomorrow</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
     <string name="airGood">Good</string>

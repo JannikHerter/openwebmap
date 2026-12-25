@@ -1041,6 +1041,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun retryAir() = syncAir(keep = true)
 
+    /** The weather warnings layer (WarningsLayer.kt). */
+    val warnings = WarningsFeed(c.placeInfo, viewModelScope, c.compute, ::now)
+
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
      * again (the loop's delay doesn't count while the phone sleeps).
@@ -2138,7 +2141,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
-        if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
+        // (zoomed out: the weather warnings there, when their layer is on)
+        if (nav.value == null && viewZoom < 9.0) return warnings.tap(at)
+        if (nav.value != null || _ui.value.panel in ROUTE_PANELS) return
         showPlace(pin(at), moveMap = false)
     }
 
