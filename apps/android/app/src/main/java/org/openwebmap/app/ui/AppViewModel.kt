@@ -303,7 +303,6 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
 import androidx.annotation.StringRes
-import org.openwebmap.app.R
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
 enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
