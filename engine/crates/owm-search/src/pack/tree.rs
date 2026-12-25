@@ -283,7 +283,7 @@ impl Pages {
     pub fn write(&self, out: &mut Vec<u8>) -> usize {
         owm_store::put_varint(out, self.0.len() as u64);
         let mut last = "";
-        for (key, link) in &self.0 {
+        for (key, _) in &self.0 {
             super::place::write::put_after(out, last, key);
             last = key;
         }
