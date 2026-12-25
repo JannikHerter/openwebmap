@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { asText, startApp } from "../../first-plugin.ts";
+import { APP_SEARCH_BOX, SEARCH_BOX } from "../../scripts/speed/page.ts";
 import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
 import { FakeMap } from "../test/fakeMap.ts";
 import { ROOM } from "./gestures.ts";
@@ -108,6 +109,15 @@ test.each([
   await openPage(start);
   expect(window.__owmFirst).toBeUndefined();
   expect(drawn).toEqual([]);
+  // `speed` and `bench` time when a search box can be seen: not this hidden one
+  expect(field()).not.toBeNull();
+  expect(document.querySelector(SEARCH_BOX)).toBeNull();
+});
+
+test("the speed tools don't take the start page's search box for the app's", async () => {
+  await openPage();
+  expect(document.querySelector(SEARCH_BOX)).toBe(field());
+  expect(document.querySelector(APP_SEARCH_BOX)).toBeNull();
 });
 
 test("reopens near the default view where it was left", async () => {
