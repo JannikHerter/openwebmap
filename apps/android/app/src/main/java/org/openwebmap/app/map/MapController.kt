@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -41,6 +44,7 @@ import org.maplibre.android.location.LocationPropertyFactory.location
 import org.maplibre.android.location.LocationPropertyFactory.perspectiveCompensation
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.tile.TileOperation
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.exponential
@@ -133,7 +137,14 @@ import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.DrawnLayer
+import org.openwebmap.app.core.model.DrawnState
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.LayerState
+import org.openwebmap.app.core.model.LegendLayer
+import org.openwebmap.app.core.model.NO_ANSWER_MS
+import org.openwebmap.app.core.model.STREET_COLOR
+import org.openwebmap.app.core.model.parseLegends
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.shields.shieldCountriesAround
@@ -185,6 +196,9 @@ private const val LABELS_START_LAYER = "water_waterway_label"
 internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
+/** The name of the street photos' legend: folded once a photo was opened from the map. */
+internal const val STREET_LEGEND = "street-photos"
+
 /** The street photos' coverage (Panoramax through the places service). */
 private const val SRC_STREET = "owm-street-photos"
 private const val SRC_VIEWPOINTS = "owm-street-viewpoints"
@@ -192,7 +206,6 @@ private const val LAYER_STREET_SEQUENCES = "owm-street-sequences"
 private const val LAYER_STREET_HIT = "owm-street-hit"
 private const val LAYER_STREET_PICTURES = "owm-street-pictures"
 private val STREET_LAYERS = listOf(LAYER_STREET_PICTURES, LAYER_STREET_HIT, LAYER_STREET_SEQUENCES)
-private const val STREET_COLOR = "#0284c7"
 
 /** Contour lines computed from the terrain tiles (web: map/contours.ts, style.ts `contourLayers`). */
 private const val SRC_CONTOURS = "owm-contours"
@@ -430,6 +443,8 @@ class MapController(
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
+                lookDue = true
+                lookAtLayers(rested = false)
             }
         }
         archives.onChange(onArchiveChange)
@@ -444,8 +459,118 @@ class MapController(
      * again while they stand up (web: `trackBuildingParts`, on "idle" after new tiles).
      */
     fun onMapIdle() {
+        // (idle comes after every frame that leaves nothing to do: a compass turn draws one, too)
+        if (lookDue) lookAtLayers(rested = true)
         // a newer style is loading: this one's layers can't be asked any more
         if (buildingsShown && !styleLoading) buildingParts.onIdle(style ?: return)
+    }
+
+    // ---- why a layer of tiles shows nothing (core/model/LayerState.kt) ---------------------------
+
+    /** What the style's layers mean, by their names in [MapLayers]; empty until the first style. */
+    var legends: Map<String, LegendLayer> = emptyMap()
+        private set
+    private val drawnStates = LinkedHashMap<String, DrawnState>()
+    @Volatile private var watchedSources: Set<String> = emptySet()
+    private var lookPending = false
+    private var retries = 0
+    /** Something has changed since the last look at a map at rest: the view, the layers, their tiles. */
+    private var lookDue = false
+    /** Those whose first tile is waited for. */
+    private val timed = HashSet<DrawnState>()
+    private val _layerStates = MutableStateFlow<Map<String, LayerState?>>(emptyMap())
+    /** The layers of tiles that are on, each with its state (null: drawn in view). */
+    val layerStates: StateFlow<Map<String, LayerState?>> = _layerStates.asStateFlow()
+
+    /** Another set of layers than before; `fresh`: a new style, which loads all of them anew. */
+    private fun syncLayerStates(fresh: Boolean = false) {
+        val wanted = buildMap {
+            for (id in styleLayers.styleGroups) legends[id]?.let { put(id, it.drawn) }
+            if (contourTiles != null) legends["contours"]?.let { put("contours", it.drawn) }
+            if (streetServer != null) put(STREET_LEGEND, DrawnLayer(SRC_STREET, listOf(LAYER_STREET_SEQUENCES), STREET_TILES_MIN_ZOOM.toDouble()))
+        }
+        if (fresh) drawnStates.clear()
+        drawnStates.keys.retainAll(wanted.keys)
+        for ((id, layer) in wanted) drawnStates.getOrPut(id) { DrawnState(layer) }
+        watchedSources = wanted.values.mapTo(HashSet()) { it.source }
+        lookDue = true
+        lookAtLayers(rested = false)
+    }
+
+    private fun lookAtLayers(rested: Boolean) {
+        val loaded = style.takeUnless { styleLoading } ?: return
+        // (on the way the map moves with every frame, and no legend is shown)
+        if (path?.moving == true) return
+        if (rested) lookDue = false
+        val zoom = map.cameraPosition.zoom
+        for (layer in drawnStates.values) {
+            layer.look(zoom, rested, { anythingDrawn(loaded, layer.layer.layers) }) {
+                countryAt(center)?.let { it in servedRegion.value.countries } ?: true
+            }
+        }
+        publishLayerStates()
+    }
+
+    private fun publishLayerStates() {
+        _layerStates.value = drawnStates.mapValues { it.value.state }
+        for (layer in drawnStates.values) if (layer.waiting && timed.add(layer)) {
+            mainHandler.postDelayed({
+                timed -= layer
+                layer.onNoAnswer()
+                if (layer in drawnStates.values) publishLayerStates()
+            }, NO_ANSWER_MS)
+        }
+    }
+
+    /** The middle first: a town at zoom 12 has thousands of transit lines, each made an object. */
+    private fun anythingDrawn(style: Style, layers: List<String>): Boolean {
+        val ids = layers.filter { style.getLayer(it) != null }.toTypedArray()
+        if (ids.isEmpty()) return false
+        val near = 50 * context.resources.displayMetrics.density
+        val middle = RectF(map.width / 2 - near, map.height / 2 - near, map.width / 2 + near, map.height / 2 + near)
+        return map.queryRenderedFeatures(middle, *ids).isNotEmpty() ||
+            map.queryRenderedFeatures(RectF(0f, 0f, map.width, map.height), *ids).isNotEmpty()
+    }
+
+    /**
+     * "Try again" adds to the layers' addresses ("&again=1"). A new style alone doesn't do it:
+     * MapLibre keeps the tiles of a source that is the same in both, those that failed as well.
+     */
+    private var again = ""
+
+    /** "Try again", for all layers of tiles. The base map stays as it is. */
+    fun retryLayers() {
+        again = "&again=${++retries}"
+        styleKey = null
+        restyle?.invoke()
+    }
+
+    /** The camera sets off. */
+    fun onMoveStarted() {
+        for (layer in drawnStates.values) layer.onMove()
+    }
+
+    /** The MapView's tile actions, on MapLibre's own threads. */
+    fun onTileAction(op: TileOperation, x: Int, y: Int, z: Int, source: String) {
+        if (source !in watchedSources) return
+        val tile = "$z/$x/$y"
+        val tell: DrawnState.() -> Unit = when (op) {
+            // (the cache is asked once, for a new tile)
+            TileOperation.RequestedFromCache, TileOperation.RequestedFromNetwork -> ({ onTileAsked(tile, op == TileOperation.RequestedFromCache) })
+            TileOperation.LoadFromCache, TileOperation.LoadFromNetwork, TileOperation.EndParse -> ({ onTileLoaded(tile) })
+            TileOperation.Error -> ({ onTileFailed(tile) })
+            else -> return
+        }
+        mainHandler.post {
+            for (layer in drawnStates.values) if (layer.layer.source == source) layer.tell()
+            lookDue = true
+            publishLayerStates()
+            // while the map never rests (tiles far off still load), what is drawn already counts
+            if (!lookPending && op == TileOperation.EndParse && _layerStates.value.containsValue(LayerState.Loading)) {
+                lookPending = true
+                mainHandler.postDelayed({ lookPending = false; lookAtLayers(rested = false) }, 300)
+            }
+        }
     }
 
     /** The MapView's "did finish rendering a frame". */
@@ -466,6 +591,7 @@ class MapController(
         styleKey = null
         styleRequest++
         overlays.clear()
+        drawnStates.clear()
         style = null
         buildingParts.stop()
     }
@@ -506,10 +632,13 @@ class MapController(
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
         // Reading the assets and building JSON can take several frames, particularly with a
         // region's local shield expressions. Only MapLibre calls belong on the main thread.
+        val again = again
         preparing = scope.launch {
-            val json = withContext(Dispatchers.IO) {
-                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields)
+            val (json, keys) = withContext(Dispatchers.IO) {
+                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields, again) to
+                    legends.ifEmpty { parseLegends(context.assets.open("style/legend.json").bufferedReader().use { it.readText() }) }
             }
+            legends = keys
             map.setStyle(Style.Builder().fromJson(json)) ready@{ loaded ->
                 // A later setStyle won, or the map went away.
                 if (request != styleRequest) return@ready
@@ -535,6 +664,7 @@ class MapController(
                 if (airStations != null) syncAir(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
+                syncLayerStates(fresh = true)
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
@@ -543,7 +673,7 @@ class MapController(
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?, again: String,
     ): String {
         var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
@@ -561,7 +691,7 @@ class MapController(
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
-        return if (serverUrl.isNotEmpty()) withArchiveTokens(json, archives::token) else json
+        return if (serverUrl.isNotEmpty()) withArchiveTokens(json) { archives.token(it) + if (it.endsWith("/basemap.pmtiles")) "" else again } else json
     }
 
     // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
@@ -796,7 +926,10 @@ class MapController(
     fun setContours(tilesUrl: String?) {
         if (tilesUrl == contourTiles) return
         contourTiles = tilesUrl
-        style?.let(::syncContours)
+        style?.let {
+            syncContours(it)
+            syncLayerStates()
+        }
     }
 
     private fun syncContours(style: Style) {
@@ -807,7 +940,7 @@ class MapController(
         val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
         val dark = styleKind == MapStyleKind.DARK
         val color = if (satellite) "rgba(255,255,255,0.55)" else if (dark) "#8a7a62" else "#a0835a"
-        val set = TileSet("2.2.0", tiles).apply {
+        val set = TileSet("2.2.0", tiles + again).apply {
             minZoom = CONTOUR_MIN_ZOOM.toFloat()
             maxZoom = CONTOUR_MAX_ZOOM.toFloat()
         }
@@ -848,7 +981,10 @@ class MapController(
         if (server == streetServer) return
         streetServer = server
         viewpoints = emptyMap()
-        style?.let(::syncStreetPhotos)
+        style?.let {
+            syncStreetPhotos(it)
+            syncLayerStates()
+        }
     }
 
     fun setViewpoints(pictures: List<StreetPicture>) {
@@ -871,7 +1007,7 @@ class MapController(
         style.removeSource(SRC_VIEWPOINTS)
         style.removeSource(SRC_STREET)
         val server = streetServer ?: return
-        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}").apply {
+        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}${if (again.isEmpty()) "" else "?$again"}").apply {
             minZoom = STREET_TILES_MIN_ZOOM.toFloat()
             maxZoom = 15f
         }

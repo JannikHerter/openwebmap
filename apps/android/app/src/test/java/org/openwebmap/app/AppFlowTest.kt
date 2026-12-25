@@ -3506,7 +3506,7 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
-    fun streetPhotoHintsLeaveTheReachableAreaClear() {
+    fun theStreetPhotosLegendLeavesTheReachableAreaClearAndStaysFolded() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
         launch()
         lateinit var vm: AppViewModel
@@ -3518,9 +3518,9 @@ open class AppFlowTest : AppTest() {
             Espresso.pressBack()
         }
         togglePhotos()
-        val hint = app.getString(R.string.streetPhotosHint)
-        val zoom = app.getString(R.string.streetPhotosZoomIn)
-        waitForText(hint)
+        val legend = "legend-street-photos"
+        val fold = "fold-street-photos"
+        waitForTag(legend)
 
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
@@ -3531,27 +3531,44 @@ open class AppFlowTest : AppTest() {
         waitForText(app.getString(R.string.reachTitle, 30))
         compose.waitUntil(10_000) { vm.ui.value.reach?.load == org.openwebmap.app.ui.Load.DONE }
         assertTrue(vm.prefs.value.layers.streetPhotos)
-        compose.onNodeWithText(hint).assertDoesNotExist()
-        compose.onNodeWithText(zoom).assertDoesNotExist()
+        compose.onNodeWithTag(legend).assertDoesNotExist()
 
         pressBack()
         waitForTag("placePanel")
         pressBack()
-        waitForText(hint)
-        compose.onNodeWithTag("dismissStreetHint").performClick()
-        compose.onNodeWithText(hint).assertDoesNotExist()
-        assertTrue(vm.prefs.value.layers.streetPhotos)
-
-        // Zooming out must not bring the other instruction back. Switching on again can.
+        waitForTag(fold)
+        // folded: a button that says the state, and stays folded
+        compose.onNodeWithTag(fold).performClick()
+        compose.onNodeWithTag(fold).assertDoesNotExist()
         scenario!!.onActivity { vm.zoomBy(-10.0) }
         compose.waitUntil(15_000) { vm.prefs.value.camera?.third?.let { it < STREET_TILES_MIN_ZOOM } == true }
-        compose.onNodeWithText(zoom).assertDoesNotExist()
-        togglePhotos()
-        togglePhotos()
-        waitForText(zoom)
-        compose.onNodeWithTag("dismissStreetHint").performClick()
-        compose.onNodeWithText(zoom).assertDoesNotExist()
+        val zoomIn = app.getString(R.string.stateZoom)
+        compose.waitUntil(5_000) {
+            compose.onNodeWithTag(legend).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) == zoomIn
+        }
+        compose.onNodeWithTag(fold).assertDoesNotExist()
+        compose.onNodeWithTag(legend).performClick()
+        waitForTag(fold)
+        compose.onNodeWithText(zoomIn, substring = true).assertExists()
         assertTrue(vm.prefs.value.layers.streetPhotos)
+    }
+
+    @Test
+    fun aLayerOfTheStyleSaysWhyTheMapShowsNothingOfIt() {
+        // (no tile ever comes in these tests: the map rests with nothing of the layer drawn)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0), layers = it.layers.copy(hiking = true)) }
+        launch()
+        val vm = vm()
+        waitForTag("legend-hiking")
+        fun waitForState(state: Int) = compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(app.getString(state), substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        waitForState(R.string.stateEmpty)
+        scenario!!.onActivity { vm.zoomBy(-10.0) }
+        waitForState(R.string.stateZoom)
+        // off: gone
+        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(hiking = false)) }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("legend-hiking").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

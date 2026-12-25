@@ -4796,6 +4796,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(layers = layers.checked()) }
         if (layers.air != air) syncAir()
     }
+    fun foldLegend(id: String, folded: Boolean) =
+        c.settings.update { it.copy(foldedLegends = if (folded) it.foldedLegends + id else it.foldedLegends - id) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
