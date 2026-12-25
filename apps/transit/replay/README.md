@@ -204,8 +204,8 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 `NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules.
 
 **Result (239 Swiss and 498 German trips on the try-out days, program of commit 3e4b00801):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
-**not good enough in Switzerland**. What is missing are trains that have left by the timetable but are late: a change onto them is impossible on paper, and no ordinary search
-names it. To follow a trip the service needs a search of its own.
+**not good enough in Switzerland**. What is missing are trains that have left by the timetable but are late: a change onto them is impossible on paper, and these searches
+don't name it. (We first wrote that no ordinary search does. Wrong: one that starts at the change a quarter of an hour before one gets there does, see the end of the next part.)
 
 ## And the answer at the start? (rules of 25 December 2026, 6:53, before the run)
 
@@ -243,15 +243,29 @@ narrower ranges the days are those of the sealed test (read since; nothing is tu
 | `asks` | 5.4 | 30.5 | | |
 | `strategy` | 3.6 | 27.6 | | |
 
-- **MOTIS' answers as they are don't do**, in neither country: not even the upper end of the range gets to nine tenths.
-- By the rule a hundred searches with a patch for the changes that look too short do. In Germany that is by a hair (90.4 %, and a few trips that end the next morning decide it), so it isn't proof
-  that they always would.
+- A hundred ordinary searches **asked this way** don't do, in neither country.
+- By the rule a hundred searches with a patch for the changes that look too short do. In Germany that is a coin toss (when whole days are drawn again, 55 % of the draws reach nine tenths; one
+  trip that ends the next morning is a third of the difference).
 
-So MOTIS has to be changed in any case, and to follow a trip it needs a search of its own (above). We build that one, for both: it looks at the timetable once instead of a hundred times.
+**The review found a better way to ask:** for each change one more ordinary search, from there and as of a quarter of an hour before one arrives. It names the trains that are late by then, and MOTIS can
+do it as it is. On the same questions the answer at the start kept 88 % (80 to 96) in Switzerland and 85 % (73 to 99) in Germany, and to follow a trip (seed 7) 30 searches kept 96 % (83 to 114) and
+95 % (86 to 105). That was thought of after seeing the results, on questions already used, so it needs new ones.
+
+**Known weakness:** where a line is closed for an evening and its trains are cancelled one by one, `asks` counts on each next one again and rides back and forth (16 November, question 4: 522 minutes late, against
+90 for `paper` and `strategy`). The apps must not send anybody back the way they came for a small gain.
+
+**What is built, and the rules for the last run (25 December 2026, 18:57, before the run).** The first version is built in the transit service, from MOTIS' answers as they are: that needs no new MOTIS and does no harm,
+and the weighing, the delay curves and the apps are the same whoever finds the trips. This is a choice by cost, not a result. The run (`EARLY=1`, seed 11, all days of the sealed test, 40 and 50 questions a day)
+says what it loses: `early100` of what `asks` wins, `net_early` (30 searches) of what `strategy` wins, against `today`, the lower of the two countries.
+
+- Following keeps less than nine tenths: following waits for a search of its own inside MOTIS.
+- The start keeps nine tenths or more: no search of its own is needed. Eight to nine tenths: the first version is built this way, and the search of its own stays on the list. Less: that comes first.
+  (Eight tenths was chosen after seeing the review's 88 and 85 %; nine was the rule before.)
 
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
 a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
-and 112 questions of the sealed test have the same rows as before, for every traveller, so the days already done stay, and so does the verdict.
+and 112 questions of the sealed test have the same rows as before, for every traveller. The review ran the first ten days of both countries again: all 500 German rows are the same, and in 400 Swiss ones 3 values
+differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no share. So the days already done stay, and so does the verdict.
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 

@@ -115,6 +115,8 @@ pub struct Scan<'a> {
     lag: Vec<i32>,
     /// whether `narrow` also searches as if a change could be too short
     pub late_too: bool,
+    /// whether `narrow` also searches from each change as of a quarter of an hour before one gets there: names the trains that are late by then
+    pub early: bool,
     pub best: i32,
     best_way: (u32, u32),
     pub scans: u64,
@@ -170,6 +172,7 @@ impl<'a> Scan<'a> {
             short: 0,
             lag: vec![0; trips],
             late_too: true,
+            early: false,
             best: NEVER,
             best_way: (NO, NO),
             scans: 0,
@@ -699,6 +702,13 @@ impl<'a> Scan<'a> {
                 // missed: one is where the ride before ended, or still at the start
                 let from = if i == 0 { at.stop } else { self.w.calls[way[i - 1].1 as usize].stop };
                 let now = leaves + 1;
+                if self.early && i > 0 {
+                    let off = way[i - 1].1 as usize;
+                    let start = (self.w.calls[off].arr + self.info[self.w.trip_of[off] as usize].late - MAYBE).max(here.now);
+                    if asked.insert((from, start, 0)) {
+                        todo.push_back((Here { now: start, stop: from, ready: start, aboard: None }, 0, 0));
+                    }
+                }
                 if i > 0 || later < 4 {
                     for short in [0, MAYBE] {
                         if (short == 0 || self.late_too) && asked.insert((from, now, short)) {

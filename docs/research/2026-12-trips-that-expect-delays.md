@@ -25,8 +25,9 @@ once, loses 7.8 and 34.5 minutes.
 - On four of five trips the strategy arrives at the same time as somebody who always takes what arrives first by the usual delays. A backup is worth showing only where it changes something.
 - **Most of it is a good answer at the start, with its backups.** Without any news on the way it keeps 80 % (71 to 88) of what the followed strategy wins against today's way of travelling in
   Switzerland and 73 % (65 to 80) in Germany. A better plan without its backups keeps 46 and 58 %. Following the trip comes second.
-- **To follow a trip, ordinary searches aren't enough:** a strategy among what 10 or 30 of them find keeps 78 % of the gain in Switzerland (95 % in Germany; we had asked for 90 %). They never name a train that
-  has left by the timetable but is late. Whether they are enough for the answer at the start is open.
+- **It depends on how one asks MOTIS.** A strategy among what ordinary searches find misses the trains that have left by the timetable but are late: 100 searches keep about two thirds of the gain of the answer at
+  the start. One more search per change, from there and as of a quarter of an hour before one arrives, names them: then it is 85 to 88 %, and to follow a trip 30 searches keep 95 % (first
+  numbers of a review; a run with new questions follows).
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
 ## What nearly fooled us
