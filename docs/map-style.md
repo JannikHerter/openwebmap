@@ -88,7 +88,7 @@ archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can s
 
 | In the archive | Web app | Android app |
 |---|---|---|
-| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0, online and with a downloaded region |
+| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0: online, with a downloaded region and in the 3D view |
 | no entry (open sea) | empty, as before | empty, as before |
 | a tile that fails to load | an error as before: never replaced by a coarser one through this, and asked for again | as before |
 
