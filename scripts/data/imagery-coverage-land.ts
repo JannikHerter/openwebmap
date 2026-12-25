@@ -28,6 +28,7 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   // without the Canaries, though Spain's photos cover them: the overview further out is a mosaic
   // of the European mainland and would paint them over with sea (OVERVIEW_SOURCE)
   ES: { relation: 1311341, only: [-10, 35, 5, 44] },
+  FO: { relation: 52939 },
   // European France: the relation's overseas parts aren't asked for (BOX)
   FR: { relation: 2202162 },
   MC: { relation: 1124039 },
