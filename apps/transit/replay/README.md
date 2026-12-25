@@ -232,9 +232,26 @@ narrower ranges the days are those of the sealed test (read since; nothing is tu
 - Only `asks30` or `asks100` does: the same, with a patch for the changes that look too short.
 - None does: a search of its own is needed for the start too. (To follow a trip it is needed already, see above.)
 
+**Result (seed 10; 879 Swiss trips on 22 days, 1,392 German ones on 28 days, with a change; programs of commits f7775ac19 and 3b3819f03):**
+
+| Minutes later than the timetable | Switzerland | Germany | kept of what `asks` wins, Switzerland | Germany |
+|---|---|---|---|---|
+| `today` | 11.9 | 41.5 | 0 % | 0 % |
+| `plain100` | 7.6 | 34.4 | 66 % (54 to 77) | 64 % (51 to 80) |
+| `asks30` | 6.4 | 31.7 | 85 % (75 to 93) | 89 % (81 to 98) |
+| `asks100` | 5.4 | 31.6 | 100 % (94 to 105) | 90.4 % (81 to 99) |
+| `asks` | 5.4 | 30.5 | | |
+| `strategy` | 3.6 | 27.6 | | |
+
+- **MOTIS' answers as they are don't do**, in neither country: not even the upper end of the range gets to nine tenths.
+- By the rule a hundred searches with a patch for the changes that look too short do. In Germany that is by a hair (90.4 %, and a few trips that end the next morning decide it), so it isn't proof
+  that they always would.
+
+So MOTIS has to be changed in any case, and to follow a trip it needs a search of its own (above). We build that one, for both: it looks at the timetable once instead of a hundred times.
+
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
-a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. The three days run again (129 questions)
-have the same rows as before, for every traveller, so the days already done stay.
+a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
+and 116 questions of the sealed test have the same rows as before, for every traveller, so the days already done stay, and so does the verdict.
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
