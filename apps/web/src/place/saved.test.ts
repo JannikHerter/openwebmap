@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
-  groupByList,
   MAX_SAVED,
   namesOnePlace,
   resolveTapped,
   type SavedPlace,
   sameName,
   savedTapped,
-  withDetails,
   withLabel,
+  withNote,
+  withOwnLabel,
   withResolved,
   withSaved,
 } from "./saved.ts";
@@ -31,17 +31,24 @@ describe("withLabel", () => {
   });
 });
 
-describe("withDetails and groupByList", () => {
-  it("stores trimmed notes and lists and groups by list", () => {
-    let saved: SavedPlace[] = [dom, office];
-    saved = withDetails(saved, "w1", { note: "  Tower closes at 5  ", list: " Trip  2027 " });
-    expect(saved[0]).toMatchObject({ note: "Tower closes at 5", list: "Trip 2027" });
-    expect(groupByList(saved)).toEqual([
-      { places: [office] },
-      { list: "Trip 2027", places: [saved[0]] },
-    ]);
-    saved = withDetails(saved, "w1", { note: "", list: "" });
-    expect(saved[0]).toEqual(dom);
+describe("withNote and withOwnLabel", () => {
+  it("trims a note, and empty text removes it", () => {
+    const saved = withNote([dom, office], "w1", "  Tower closes at 5  ");
+    expect(saved).toEqual([{ ...dom, note: "Tower closes at 5" }, office]);
+    expect(withNote(saved, "w1", " ")).toEqual([dom, office]);
+    expect(withNote(saved, "w1", "Tower closes at 5")).toBe(saved);
+  });
+
+  it("gives a place one label: home, work or the user's own", () => {
+    let saved = withOwnLabel([], office, " 🏋️  Gym ") ?? [];
+    expect(saved).toEqual([{ ...office, ownLabel: "🏋️ Gym" }]);
+    saved = withLabel(saved, office, "work") ?? [];
+    expect(saved).toEqual([{ ...office, label: "work" }]);
+    saved = withOwnLabel(saved, office, "Gym") ?? [];
+    expect(saved).toEqual([{ ...office, ownLabel: "Gym" }]);
+    expect(withOwnLabel(saved, office, "")).toEqual([office]);
+    // nothing typed for a place that isn't saved: not saved for it
+    expect(withOwnLabel([], office, " ")).toEqual([]);
   });
 });
 

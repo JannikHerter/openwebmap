@@ -11,12 +11,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.model.MAX_LIST_NAME
 import org.openwebmap.app.core.model.MAX_NOTE
+import org.openwebmap.app.core.model.MAX_OWN_LABEL
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.cleanName
+import org.openwebmap.app.core.model.listNamed
+import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.model.lists
+import org.openwebmap.app.core.model.withLists
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureRef
 import org.openwebmap.app.core.place.overtureTagsFromRef
@@ -71,8 +76,11 @@ fun toGeoJSON(places: List<SavedPlace>): String = pretty.encodeToString(
                                     // a place from Overture Maps: "<source>/<id>"
                                     overtureRef(p)?.let { put("overture", it) }
                                     s.note?.let { put("note", it) }
+                                    // (several lists: the first in `list`, which is all that older versions read)
                                     s.list?.let { put("list", it) }
+                                    if (s.moreLists.isNotEmpty()) put("moreLists", buildJsonArray { s.moreLists.forEach { add(JsonPrimitive(it)) } })
                                     s.label?.let { put("label", labelText(it)) }
+                                    s.ownLabel?.let { put("ownLabel", it) }
                                 },
                             )
                         },
@@ -128,8 +136,9 @@ private fun makePlace(
     osm: Pair<String, Long>? = null,
     overture: Map<String, String>? = null,
     note: String? = null,
-    list: String? = null,
+    lists: List<String> = emptyList(),
     label: PlaceLabel? = null,
+    ownLabel: String? = null,
 ): SavedPlace {
     val clean = name.orEmpty().replace(Regex("\\s+"), " ").trim().take(200)
     val place = Place(
@@ -144,7 +153,7 @@ private fun makePlace(
         osmId = osm?.second,
         tags = overture.orEmpty(),
     )
-    return SavedPlace(place, label, note, list)
+    return SavedPlace(place, label, note, ownLabel = ownLabel.takeIf { label == null }).withLists(lists)
 }
 
 private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -173,12 +182,14 @@ private fun fromGeoJSON(data: JsonElement): List<SavedPlace> {
             osm = osm,
             overture = if (osm == null) overtureTagsFromRef(props["overture"].string()) else null,
             note = props["note"].string()?.trim()?.ifEmpty { null }?.take(MAX_NOTE),
-            list = props["list"].string()?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null }?.take(MAX_LIST_NAME),
+            lists = (listOf(props["list"]) + (props["moreLists"] as? JsonArray).orEmpty())
+                .mapNotNull { it.string()?.let(::cleanName)?.ifEmpty { null } },
             label = when (props["label"].string()) {
                 "home" -> PlaceLabel.HOME
                 "work" -> PlaceLabel.WORK
                 else -> null
             },
+            ownLabel = props["ownLabel"].string()?.let { cleanName(it, MAX_OWN_LABEL) }?.ifEmpty { null },
         )
     }
     return out
@@ -252,25 +263,60 @@ private fun pointsOf(text: String, tag: String): List<LngLat> =
         LngLat(lon, lat).takeIf { valid(lon, lat) }
     }.toList()
 
+/** Search uses "N123" where GeoJSON uses "n123": the OSM type and number, not the saved id. */
+private fun importKey(p: Place) = if (p.osmType != null && p.osmId != null) "${p.osmType}${p.osmId}" else p.id
+
 /**
- * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
- * where they are: an imported label only counts if no saved place has it yet. Only as many as
- * fit into the saved places (MAX_SAVED).
+ * Adds imported places to the saved ones. One that is saved already stays as it is, and is put on
+ * the lists it is imported with too (`updated`): a list is imported whole, whatever was saved
+ * before. Home and work stay where they are: an imported label only counts if no saved place has
+ * it yet. Only as many as fit into the saved places (MAX_SAVED). `saved` itself when there is
+ * nothing to do.
  */
 fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): MergedPlaces {
-    val ids = saved.map { it.place.id }.toMutableSet()
-    val labels = saved.mapNotNull { it.label }.toMutableSet()
-    val fresh = imported.filter { ids.add(it.place.id) }
-    val room = (MAX_SAVED - saved.size).coerceAtLeast(0)
-    val added = fresh.take(room).map { p ->
-        val label = p.label ?: return@map p
-        if (!labels.add(label)) p.copy(label = null) else p
+    val names = listNames(saved).toMutableList()
+    // the lists each place comes with (a file may have it twice), as the user calls them
+    val into = HashMap<String, MutableList<String>>()
+    val fresh = LinkedHashMap<String, SavedPlace>()
+    val ids = saved.mapTo(HashSet()) { importKey(it.place) }
+    for (p in imported) {
+        val id = importKey(p.place)
+        if (id !in ids) fresh.getOrPut(id) { p }
+        val lists = into.getOrPut(id) { mutableListOf() }
+        for (typed in p.lists) {
+            val name = listNamed(names, typed) ?: typed
+            if (name !in names) names += name
+            lists += name
+        }
     }
-    return MergedPlaces(saved + added, added.size, fresh.size - added.size)
+    val labels = saved.mapNotNull { it.label }.toMutableSet()
+    val room = (MAX_SAVED - saved.size).coerceAtLeast(0)
+    val added = fresh.entries.take(room).map { (id, p) ->
+        val next = p.withLists(into[id].orEmpty())
+        if (next.label != null && !labels.add(next.label)) next.copy(label = null) else next
+    }
+    var updated = 0
+    val kept = saved.map { p ->
+        val all = (p.lists + into[importKey(p.place)].orEmpty()).distinct()
+        if (all.size == p.lists.size) return@map p
+        updated++
+        p.withLists(all)
+    }
+    return MergedPlaces(if (added.isEmpty() && updated == 0) saved else kept + added, added.size, updated, fresh.size - added.size)
 }
 
-/** The saved places after an import, how many of the imported ones were added, how many didn't fit. */
-data class MergedPlaces(val saved: List<SavedPlace>, val added: Int, val skipped: Int)
+/** The imported places that an import would add or put on a list. */
+fun newPlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): List<SavedPlace> {
+    val before = saved.associateBy { importKey(it.place) }
+    val after = mergePlaces(saved, imported).saved.associateBy { importKey(it.place) }
+    return imported.filter { p -> importKey(p.place).let { before[it] == null || before[it] != after[it] } }
+}
+
+/**
+ * The saved places after an import, how many of the imported ones were added, how many saved
+ * already went on a list, how many didn't fit.
+ */
+data class MergedPlaces(val saved: List<SavedPlace>, val added: Int, val updated: Int, val skipped: Int)
 
 /** A route as a GPX track (+ its waypoints), for bike computers, navigation apps, archive. */
 fun toGPXRoute(name: String, shape: List<LngLat>, waypoints: List<Pair<String, LngLat>>): String {

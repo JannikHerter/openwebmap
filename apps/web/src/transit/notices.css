@@ -1,0 +1,74 @@
+/* Service notices (Notices.tsx): on a ride, at a stop, above a departure board. */
+.notice {
+  margin-block: 4px;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+.notice.own > summary {
+  color: color-mix(in srgb, var(--warn) 90%, var(--fg));
+}
+.notice > summary {
+  display: flex;
+  gap: 6px;
+  padding-block: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.notice > summary::-webkit-details-marker {
+  display: none;
+}
+.notice > summary > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+.notice > summary::after {
+  flex: none;
+  margin-block-start: 2px;
+}
+.notice > summary > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.notice[open] > summary > span {
+  display: block;
+}
+.notice[open] > summary .notice-preview {
+  display: none;
+}
+.notice-body {
+  padding-inline-start: 20px;
+  color: var(--fg);
+}
+.notice-body p {
+  margin: 0 0 6px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.stop-notices {
+  margin-inline-start: 80px;
+}
+/* one line under a departure or a connection of the list */
+.notice-line {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.85rem;
+  color: color-mix(in srgb, var(--warn) 90%, var(--fg));
+}
+.itinerary-option .notice-line {
+  grid-column: 1 / -1;
+}
+.notice-line > svg {
+  flex: none;
+}
+.notice-line > span[dir] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

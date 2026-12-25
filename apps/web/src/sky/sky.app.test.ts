@@ -92,9 +92,9 @@ test("sun and shade on the streets, now and later", async () => {
 
     // away from the data it says so, and further out why there are no lines
     await act(async () => app.map.jumpTo({ center: [13.4, 52.5], zoom: 16 }));
-    expect(bar.textContent).toContain("No sun and shade data here yet.");
+    expect(bar.textContent).toContain("No data for this area yet.");
     await act(async () => app.map.jumpTo({ center: [7.6, 52], zoom: 11 }));
-    expect(bar.textContent).toContain("Zoom in to see the streets.");
+    expect(bar.textContent).toContain("Zoom in to see this layer.");
 
     await click(button("Sun and shade"));
     await waitFor(() => expect(app.map.getSource("owm-sky")).toBeUndefined());
@@ -119,7 +119,7 @@ test("a town the data leaves out, inside its bounds: no legend without lines", a
       routes: { [PATH]: SKY },
     });
     const bar = await screen.findByRole("region", { name: "Sun and shade" });
-    const none = "No sun and shade data here yet.";
+    const none = "No data for this area yet.";
     const line = {
       layer: { id: "owm-sky-middle" },
       properties: { c: 0, t: 0 },
@@ -128,15 +128,17 @@ test("a town the data leaves out, inside its bounds: no legend without lines", a
     const show = (features: (typeof line)[], lat: number, zoom = 16) =>
       act(async () => {
         app.map.features = features;
+        const source = app.map.getSource("owm-sky"); // (switched off: none)
+        if (source) source.tiles ??= []; // the archive's index is here
         app.map.jumpTo({ center: [7.63, lat], zoom });
       });
     await show([line], 51.961);
     expect(bar.textContent).not.toContain(none);
     await show([], 51.962);
     expect(bar.textContent).toContain(none);
-    expect(bar.querySelector(".sky-legend")).toBeNull();
+    expect(bar.querySelector(".legend-key")).toBeNull();
     await show([line], 51.963);
-    expect(bar.querySelector(".sky-legend")).toBeTruthy();
+    expect(bar.querySelector(".legend-key")).toBeTruthy();
 
     // zooming in to where there are lines: nothing is known until the map has drawn them
     await show([], 51.964, 11);
@@ -225,8 +227,8 @@ test("by bike there is no traffic to show: its button leaves sun and shade alone
 });
 
 test.each([
-  [204, "No sun and shade data here yet."],
-  [503, "Sun and shade can't be loaded right now."],
+  [204, "No data for this area yet."],
+  [503, "Can't be loaded right now."],
 ])("the layer left on, and the server answers %i: the traffic stays", async (status, text) => {
   const answer = later();
   await openApp(AT, {
@@ -279,7 +281,7 @@ test("a failed request can be tried again", async () => {
     stored: { "map-layers": { sky: true } },
     routes: { [PATH]: () => (down ? new Response("", { status: 503 }) : Response.json(SKY)) },
   });
-  const alert = await screen.findByText("Sun and shade can't be loaded right now.");
+  const alert = await screen.findByText("Can't be loaded right now.");
   down = false;
   await click(alert.parentElement?.querySelector("button") as HTMLElement);
   await waitFor(() => expect(app.map.getLayer("owm-sky-middle")).toBeDefined());
