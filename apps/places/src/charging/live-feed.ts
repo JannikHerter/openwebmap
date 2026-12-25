@@ -104,7 +104,6 @@ interface DxpOperator {
   tariffs?: OcpiTariff[];
 }
 
-<<<<<<< HEAD
 const BFE = "https://api.emobility-prod.prometheon.bfe.admin.ch/ocpi";
 const bfeOwner = (o: { country_code?: string; party_id?: string }) =>
   `${o.country_code}*${o.party_id}`;
@@ -166,7 +165,8 @@ async function swissStates(load: Load, onState: (state: PointState) => void, sin
     from = next;
   }
   throw new Error("states: no end after 20 pages");
-=======
+}
+
 /**
  * A tariff's price, none when the tariff was written within a day: some follow the power market, and we
  * read them every six hours. In Lithuania 15 of 914 (Stuart Energy) had another price 22 minutes later, in
@@ -176,7 +176,6 @@ function settledPrice(tariff: OcpiTariff, written: string | undefined, zone: str
   const price = ocpiPrice(tariff);
   const settled = Date.now() - timeOf(written, zone) > 86_400_000;
   return price && !settled ? null : price;
->>>>>>> t3/live-charging-fr-fi-lt-ie
 }
 
 export const LIVE_FEEDS: LiveFeedSpec[] = [
@@ -349,7 +348,11 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
     async sites(load, onStation) {
       const prices = new Map() as Prices;
       const adHoc = new Set<string>();
-      type Tariff = OcpiTariff & { country_code?: string; party_id?: string; last_updated?: string };
+      type Tariff = OcpiTariff & {
+        country_code?: string;
+        party_id?: string;
+        last_updated?: string;
+      };
       await eachSwiss<Tariff>(load, "tariffs", (tariff) => {
         const price = settledPrice(tariff, tariff.last_updated, "UTC");
         if (price === undefined) return;
