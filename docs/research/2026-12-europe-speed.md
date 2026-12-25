@@ -21,7 +21,7 @@ Milliseconds, middle / slowest 5 % (the slowest one with fewer than 20 questions
 | Car, bike and walk in a city | 22, 24, 7 | 21, 23, 7 | |
 | Car, 80–150 km | 396 / 592 | 171 / 236 | |
 | Car, 550–580 km, no alternative found ᶠ (two routes) | 549, 337 | 268, 93 | lower bounds (ADR 0023) |
-| Car, 650–1,000 km, with alternatives ᶠ (four routes) | 374, 466, 489, 647 | 553, 523, 588, 906 | #843 searches the best route apart from the alternatives |
+| Car, 650–1,000 km, with alternatives ᶠ (four routes) | 374, 466, 489, 647 | 553, 523, 588, 906 | #843 searches the best route apart from the alternatives. The last one, Groningen–Lugano, is also 7 min longer with the lower bounds (691 instead of 684): the PC's graph lacks the customs fix that the server's has |
 | Departure board | 2.7 | 2.2 | |
 | Trips between cities, over 400 km ᶠ (three) | 1,502, 763, 658 | 1,517, 1,820, 1,715 | longer walks (#786) and missed changes (#800), searched one after the other |
 | Trips across a border ᶠ (three) | 1,148, 233, 632 | 2,036, 472, 1,010 | the same |
@@ -30,8 +30,11 @@ Milliseconds, middle / slowest 5 % (the slowest one with fewer than 20 questions
 More data on the same code (one GitHub runner, seven countries → all): routes 0 to 15 % slower in the middle and up to
 35 % in the slowest 5 % for 150 to 600 km.
 
-**The web app** itself is as fast as before: CI's "Web speed" job says "same" for all it measures (map drawn 2,372 → 2,372 ms, 10
-rounds). **Android**'s host benchmarks of `core/` are the same but for one navigation step (0.68 → 0.77 ms) and search suggestions (0.085 → 0.097 ms).
+**The web app** itself is about as fast as before. CI's "Web speed" job ([10 rounds](https://github.com/JannikHerter/openwebmap/actions/runs/51752856167))
+says "same" for all it measures. `speed`, which counts the work of a simulated phone, says: the search box is there 20 %
+sooner (885 → 707 ms), and the card of a search result 11 to 14 % later (135 → 155 ms). The map at that result was 12 % later in one
+run and 3.5 % in the next, which counts as the same.
+**Android**'s host benchmarks of `core/` are the same but for one navigation step (0.68 → 0.77 ms) and search suggestions (0.085 → 0.097 ms).
 Sizes: the web app's first load has 596 → 601 kB of JavaScript, all of it 1,236 → 1,343 kB, the debug APK 87.8 → 86.3 MB.
 Map tiles are smaller in cities (zoom 14: 71 → 63 kB unpacked) and larger far out (zoom 4: 44 → 81 kB, terrain 46 → 170 kB), where more countries are in them.
 
@@ -74,8 +77,11 @@ internet between. Milliseconds: the first round, then the middle and slowest 5 %
 | trip, across a border | 6 | 2302 | 2015 | 3673 |
 | map tile | 24 | 60 | 56 | 63 |
 
-¹ The index fell out of memory during the run ([below](#the-index-falls-out-of-memory)): the first round, right after a deploy, is what search takes
-when it is in memory.
+¹ The index fell out of memory during the run ([below](#the-index-falls-out-of-memory)). The same 83 searches had been asked twice just before it, so their first
+round shows search from memory. The letters weren't, so theirs doesn't.
+
+The questions were corrected after this run (150 m instead of 300 m and today's board for departures, all charging sources, traffic as
+the map asks for it, the height profile of long bike rides, categories by their tag). So don't compare those rows with a later run.
 
 ### The index falls out of memory
 
@@ -89,10 +95,10 @@ Asked on the server itself, 83 searches, milliseconds:
 | known questions with #967 | 7 | 41 | 95 |
 
 It also happens without such a job. In the baseline above known addresses took 31 to 74 ms in the first round and 0.2 to 5 s in the
-second, a mistyped one 21 s: the routes, trips and tiles asked in between had pushed the index out. The geocoder then had 332 MB of
+second, a mistyped one 21 s: probably the routes, trips and tiles asked in between had pushed the index out. The geocoder then had 332 MB of
 its files in memory, all of them on the kernel's "inactive" list, 0 on the "active" one (Valhalla: 1,907 of 2,920 MB active).
 
-The reason is `MADV_RANDOM`, which the geocoder sets on its index so that the kernel doesn't read around every page. Linux 6.12
+The likely reason is `MADV_RANDOM`, which the geocoder sets on its index so that the kernel doesn't read around every page. Linux 6.12
 [ignores uses through such a mapping](https://github.com/torvalds/linux/blob/v6.12/include/linux/mm_inline.h) (`vma_has_recency`) when it looks
 for memory to free, so these pages look unused and go first. The setting is from 26 November; the bigger index and routes across 48
 countries make the memory short more often.

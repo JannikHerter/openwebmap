@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Answer, address, importing, merge, table, target } from "../waits.ts";
+import { type Answer, address, importing, isLive, merge, table, target } from "../waits.ts";
 import { questions, travelDay } from "../waits-questions.ts";
 
 const set = questions(false, "2026-12-29T07:00:00Z");
@@ -47,6 +47,30 @@ describe("waits", () => {
     );
     // the fastest rounds instead: 100 and 200, 130 and 230
     expect(table(answers, true)).toContain("| 150 / 200 (900) | 180 / 230 (900) | +30 |");
+  });
+
+  it("counts a failure without timing it, and keeps the first round apart", () => {
+    const answers: Answer[] = [
+      {
+        id: "a",
+        kind: "k",
+        ms: { old: [null, 500, 2], new: [900, null, 500] },
+        failed: { new: 1 },
+      },
+      { id: "b", kind: "none", ms: { old: [null], new: [5] }, failed: { old: 1 } },
+    ];
+    expect(table(answers).split("\n").slice(2)).toEqual([
+      "| k | 1 | 251 / 251 (–) | 500 / 500 (900) | +249 | – | 0 / 1 |",
+      "| none | 0 | – | – | – | – | 1 / 0 |",
+    ]);
+    expect(table(answers, true)).toContain("| 500 / 500 (900) | +498 |");
+  });
+
+  it("is careful with every machine but this one", () => {
+    expect(isLive(target("a=http://localhost:8080"))).toBe(false);
+    expect(isLive(target("a=search=http://127.0.0.1:1"))).toBe(false);
+    expect(isLive(target("a=https://openwebmap.org"))).toBe(true);
+    expect(isLive(target("a=http://192.0.2.1"))).toBe(true);
   });
 
   it("puts two files next to each other and leaves out what only one has", () => {

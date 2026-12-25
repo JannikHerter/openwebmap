@@ -1092,7 +1092,7 @@ First results, and why the rates are what they are:
 `scripts/bench/waits.ts` asks what the apps ask, one question at a time, and says how long each answer takes:
 letters typed, addresses with and without a mistake, places, categories, routes of all lengths, trips
 and "Later" pages, departure boards, weather, air, charging, fuel, traffic and map tiles. The questions are
-always the same (`waits-questions.ts`: about 660 for all of Europe, 540 for the seven countries of a small
+always the same (`waits-questions.ts`: about 700 for all of Europe, 570 for the seven countries of a small
 setup), so two runs can be compared. Run it before and after the region grows, the server moves or a
 service gets new code.
 
@@ -1108,16 +1108,19 @@ node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,ro
   --to new=search=http://localhost:23604,route=http://localhost:23704
 ```
 
-- **The live site has real users.** The script asks one thing at a time with pauses and refuses to run
-  while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
+- **The live site has real users.** The script asks one thing at a time with pauses, and doesn't start or
+  go on while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
   agree on a time first.
 - **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
   slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
   `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
 - **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
   hides what a cache does, so look at the middle too when a service remembers its last answers.
-- **The first round is what matters for search on the server.** Its index is much bigger than its memory. The same
-  question again finds everything in memory, a user's question often doesn't.
+- **Neither round is surely "from memory" on the server:** the search index and the routing graph are much bigger than its
+  memory, so what was asked in between decides. Look at the first round and the slowest 5 % too, and compare runs that
+  started the same way (not one right after a deploy).
+- **A search row is one request.** For each letter the web app asks up to five at once and waits up to 1.2 s for the
+  others, so people wait at least as long as the row says.
 - `--only` takes services (`search,route,transit,places,traffic,tiles`) or one row's name
   (`--only "car, over 900 km"`), several times if needed.
 - **Copy the server's settings** to a container you compare: `thor.lower_bounds` in `valhalla.json` makes routes without
