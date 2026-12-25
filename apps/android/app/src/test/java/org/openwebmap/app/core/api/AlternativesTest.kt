@@ -93,9 +93,9 @@ class AlternativesTest {
         for (i in 0..300) {
             val f = i / 300.0
             val lat = a.lat + (b.lat - a.lat) * f
-            val x = a.lon * lonM(a.lat) + (b.lon * lonM(b.lat) - a.lon * lonM(a.lat)) * f
-            assertEquals(i * 1000.0, index.nearest(LngLat(x / lonM(lat), lat))!!.alongM, 0.5)
-            assertNull(index.nearest(LngLat((x + 100) / lonM(lat), lat)))
+            val lon = a.lon + (b.lon - a.lon) * f
+            assertEquals(i * 1000.0, index.nearest(LngLat(lon, lat))!!.alongM, 0.5)
+            assertNull(index.nearest(LngLat(lon + 100 / lonM(lat), lat)))
         }
     }
 
@@ -152,6 +152,16 @@ class AlternativesTest {
     @Test
     fun `finds no road of its own on the same route`() {
         assertEquals(Comparison(0.0, emptyList()), compare(Prepared(straight), Prepared(straight)))
+    }
+
+    @Test
+    fun `finds a long, slanted ferry shared, so nearly the same trip is no choice`() {
+        val ferry = route(listOf(km(0, 0), km(20, 0), km(200, 240), km(220, 240)))
+        assertEquals(Comparison(0.0, emptyList()), compare(Prepared(ferry), Prepared(ferry)))
+        // another street for 4 km on the way to the port
+        val street = route(listOf(km(0, 0), km(5, 0), km(5, 1), km(7, 1), km(7, 0), km(20, 0), km(200, 240), km(220, 240)))
+        assertEquals(4_000.0, compare(Prepared(street), Prepared(ferry)).ownM, 50.0)
+        assertEquals(Rejection.SIMILAR, rejection(Prepared(street), listOf(Prepared(ferry))))
     }
 
     @Test

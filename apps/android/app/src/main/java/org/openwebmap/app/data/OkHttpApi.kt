@@ -214,7 +214,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
 
     override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
         val via = when (path) {
-            "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            "/api/search/api", "/api/search/reverse", "/api/search/brand", "/api/search/along" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient

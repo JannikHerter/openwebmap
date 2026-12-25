@@ -141,16 +141,24 @@ class SavedTest {
     }
 
     @Test
-    fun `stores trimmed notes and lists and groups by list`() {
-        var saved = listOf(SavedPlace(dom), SavedPlace(office))
-        saved = withDetails(saved, "w1", note = "  Tower closes at 5  ", list = " Trip  2027 ")
-        assertEquals(SavedPlace(dom, note = "Tower closes at 5", list = "Trip 2027"), saved[0])
-        assertEquals(listOf(SavedGroup(null, listOf(SavedPlace(office))), SavedGroup("Trip 2027", listOf(saved[0]))), groupByList(saved))
-        assertEquals(listOf("Trip 2027"), listNames(saved))
-        // only the note: the list stays
-        assertEquals("Trip 2027", withDetails(saved, "w1", note = "x")[0].list)
-        saved = withDetails(saved, "w1", note = "", list = "")
-        assertEquals(SavedPlace(dom), saved[0])
+    fun `trims a note, and empty text removes it`() {
+        val saved = withNote(listOf(SavedPlace(dom), SavedPlace(office)), "w1", "  Tower closes at 5  ")
+        assertEquals(listOf(SavedPlace(dom, note = "Tower closes at 5"), SavedPlace(office)), saved)
+        assertEquals(listOf(SavedPlace(dom), SavedPlace(office)), withNote(saved, "w1", " "))
+        assertSame(saved, withNote(saved, "w1", "Tower closes at 5"))
+    }
+
+    @Test
+    fun `gives a place one label, home, work or the user's own`() {
+        var saved = withOwnLabel(emptyList(), office, " 🏋️  Gym ")!!
+        assertEquals(listOf(SavedPlace(office, ownLabel = "🏋️ Gym")), saved)
+        saved = withLabel(saved, office, PlaceLabel.WORK)!!
+        assertEquals(listOf(SavedPlace(office, PlaceLabel.WORK)), saved)
+        saved = withOwnLabel(saved, office, "Gym")!!
+        assertEquals(listOf(SavedPlace(office, ownLabel = "Gym")), saved)
+        assertEquals(listOf(SavedPlace(office)), withOwnLabel(saved, office, ""))
+        // nothing typed for a place that isn't saved: not saved for it
+        assertEquals(emptyList<SavedPlace>(), withOwnLabel(emptyList(), office, " "))
     }
 
     @Test
@@ -197,9 +205,9 @@ class SavedTest {
     @Test
     fun `imports only what fits`() {
         val own = places("own", MAX_SAVED - 10)
-        val (saved, added, skipped) = mergePlaces(own, places("imp", 200) + own[0])
-        assertEquals(own + places("imp", 10), saved)
-        assertEquals(10 to 190, added to skipped)
+        val merged = mergePlaces(own, places("imp", 200) + own[0])
+        assertEquals(own + places("imp", 10), merged.saved)
+        assertEquals(10 to 190, merged.added to merged.skipped)
     }
 
     @Test

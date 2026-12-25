@@ -630,6 +630,56 @@ Rules (`src/sources/french-cities-flow.ts`):
   of Alsace: 388 of 391 (the other 3 lie on a one-way street against its direction), 95 % within 15 m.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.
 
+### Closures of Zagreb and Charente-Maritime (HR, FR) — `zagreb`, `charente-maritime`
+
+Two publishers, one format: CIFS, the JSON that Waze takes from cities and road authorities
+([specification](https://developers.google.com/waze/data-feed/cifs-specification)). It is written for
+navigation apps: a closed road comes with its line, its times and whether one or both directions
+are closed. One parser (`src/sources/cifs.ts`).
+
+| | `zagreb` | `charente-maritime` |
+|---|---|---|
+| Publisher | Grad Zagreb, ["Zatvaranje prometnica na području Grada Zagreba"](https://data.zagreb.hr/dataset/prometnice) | Département de la Charente-Maritime, ["Incidents et routes fermées"](https://www.data.gouv.fr/datasets/6a2952bcef9be60f2616f426/) |
+| Licence (read 2026-12-25) | **"Otvorena dozvola (OD)"** in the city's record: use for any purpose, naming the source with a link | **Licence Ouverte 2.0** (`lov2` on data.gouv.fr): naming the publisher |
+| File | Bare array, 5 KB, written every 3 minutes; asked every 10 | `{incidents: [{incident}]}`, 58 KB, written once a night; asked hourly, an unchanged file is a "304" |
+
+On 25 December 2026:
+
+| Area | Records | Closed now | With a line / only a point | Closed for the router (+ penalty only) | Placed on a road |
+|---|---|---|---|---|---|
+| Zagreb | 7 | 7 | 7 / 0 | 7 | 7 |
+| Charente-Maritime | 65 (54 closures) | 36 | 36 / 0 | 26 (+ 5) | 30 |
+
+(Five of Charente-Maritime's 36 are the same closure a second time, or the mouth of a side road next
+to a long closure.) All 37 placed ones were compared by hand with the street or number in the record:
+31 have it in OpenStreetMap too, the other six lie on the drawn road, which has no name there or
+another number (the Velika cesta twice, the D735eb1, D225e2 and D226e2, the Rue de la Barbotière).
+None is on a wrong road. The one that isn't placed is the Rue de Saintonge in Les Églises-d'Argenteuil: its middle is
+missing among the map's open roads, a match would lead round it.
+
+What closes a road: `ROAD_CLOSED` with a direction, a line, a start and an end. Shown only: every other type,
+a `schedule` (some hours of the day), a direction that is neither `BOTH_DIRECTIONS` nor
+`ONE_DIRECTION`. A penalty only: a text with "Phase" and a number (phases 1, 2 and 3 of "Travaux réseaux
+eaux potables" had the same dates, though they follow each other), and pipes or cables along more than
+a kilometre. What drivers report (`JAM`, `POLICE`, `CHIT_CHAT`) is left out, and so is a malformed record;
+when no record can be read, the poll fails. A different street name or road number contradicts a match
+(["The road's name and number"](#the-roads-name-and-number)): none of the 37 goes.
+
+Quirks:
+
+- `polyline` is "lat lon lat lon …" and runs in driving direction only for `ONE_DIRECTION`
+  (`maxSnapM`, [below](#lines-without-a-driving-direction)). None was in either file.
+- Zagreb has no ids and no dates of change: the id is made of the street and the start. The
+  file is written every 3 minutes, so the poll fails when its `Last-Modified` is more than a day old. A
+  job that keeps writing old content isn't noticed; the closures all have an end, the last one on
+  29 March.
+- 46 of Charente-Maritime's 65 records have the same `updatetime`, 1 December 2026, though some are
+  much older: the penalty for a record untouched for a year hardly works there. The D152e1, closed
+  since February 2025, is closed for the router.
+- Charente-Maritime's streets carry the part of the road: "D212e2" is a road of its own, "D735eb1"
+  a slip road of the D735. Only the number before the "e" is compared with the map's: a D226e2 on
+  the "D 226E3" counts as the same road.
+
 ### Traffic state of Barcelona (ES) — `barcelona-flow`
 
 | | |
@@ -840,6 +890,78 @@ have. The 358 different stretches take 887 edges: all motorway, none for both di
 time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
 the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
 
+### Closures in Berlin (DE) — `berlin`
+
+Closures and roadworks in Berlin's streets, from the city's traffic information centre (VIZ) and the
+state's reporting office (Landesmeldestelle, "TIC"). Two files of the same reports, asked hourly
+with conditional requests.
+
+| | |
+|---|---|
+| Files | [`tic3/baustellen_sperrungen_tic.json`](https://api.viz.berlin.de/tic3/baustellen_sperrungen_tic.json) (reporting office, 578 KB), [`daten/baustellen_sperrungen_viz.json`](https://api.viz.berlin.de/daten/baustellen_sperrungen_viz.json) (editors, 356 KB). GeoJSON, no registration, written every few minutes |
+| Licence | **dl-de/by-2-0** (`dcat-ap.de/def/licenses/dl-by-de/2.0` on both files in the [official record](https://data.europa.eu/data/datasets/06371f92-ebef-4769-a402-467e036c7a82), read 2026-12-25). The record prescribes the credit "Digitale Plattform Stadtverkehr Berlin / [Titel des Datensatzes]", here "Baustellen, Sperrungen und sonstige Störungen von besonderem verkehrlichem Interesse" |
+| Referencing | A point and, for nearly all, lines on the road |
+
+**These are not the dead file.** `daten/baustellen_sperrungen.json` stopped in July 2025. On
+25 December 2026:
+
+| File | `Last-Modified` | Newest change | Newest start |
+|---|---|---|---|
+| `daten/baustellen_sperrungen.json` (not used) | 2025-07-02 13:43 UTC | | |
+| `tic3/baustellen_sperrungen_tic.json` | 2026-12-25 08:20 UTC | 2026-12-25 06:59 UTC | 2026-12-23 |
+| `daten/baustellen_sperrungen_viz.json` | 2026-12-25 08:05 UTC | **2026-12-08** | 2026-12-08 |
+
+The editors' file is written anew all the time, but nothing in it had changed for 17 days, and it
+still had 11 reports the other had dropped. The record explains the pair: the editors' file is "a
+subset" of the other, "supplemented with details".
+
+**A road is closed only where both agree** (`src/sources/berlin.ts`), because each lacks what the
+other has:
+
+- The reporting office drops a report when it is over, but writes "gesperrt" for one direction as well as for both
+  (22 of the 42 closures that both files have are one direction only), and
+  "Vollsperrung" on the Heerstraße, one of the city's main roads, without saying which carriageway.
+- The editors say which direction (`direction`, "Richtung …" or "in beiden Richtungen", the text),
+  but nobody ends their reports in time.
+
+So: the report must still be a `Sperrung` for the reporting office, and all of the editors' fields
+must say the same part of the road. The office's own text must still say "gesperrt" and nothing that
+speaks against it (lorries only, narrowed, at night, "wieder frei"): its `tstore` is when a report began
+(it equals `validity.from` in 87 of 102 reports), so a change since the editors described the closure
+shows only there. What either text says about time is read as in the
+[German states](#closures-of-three-german-states-de--saxony-brandenburg-schleswig-holstein): a number
+or a listed word outside the known forms leaves a penalty (no closure on 25 December 2026). The editors' "Vollsperrung" on a street that their own text calls
+narrowed, a closed ramp or turn, and closures on some nights don't count. For one direction the
+two files must also draw the line the same way. (Of the editors' 30 such lines, 26 run towards the place
+named after "Richtung", a 27th as the other file's "stadtauswärts" says. The other three close
+nothing.) The rest is shown on the map and doesn't change routes.
+
+| On 25 December 2026 | |
+|---|---|
+| Reports, without motorways | 297 |
+| Of them closed now ("Sperrung") | 126 |
+| … with a line / only a point | 126 / 0 |
+| … whose extent the editors give too | 48 |
+| … closed for the router | 37, in 43 pieces |
+| Pieces placed on a road | 33 |
+
+All 33 were compared by hand with the street in the report and lie on it. One piece lies on another
+street, the Margarete-Steffin-Straße beside the Luisenstraße, and isn't placed
+([below](#the-roads-name-and-number)). The other 9 are streets that OpenStreetMap has already closed,
+or made one-way in the direction that is left.
+
+Quirks:
+
+- A closure ends at the first of the two files' ends and is shown until the reporting office's: they
+  differ by up to a year (Johanniterstraße 28 December 2026 and 15 July 2027), and the editors' often
+  ends a phase ("Im Anschluss folgen weitere Arbeiten"). On 2 January 2027 that leaves 21 placed.
+- Times are local, "05.10.2026 07:00" in one file and "2026-10-05T07:00" in the other. Nothing is
+  announced in advance.
+- **Motorways are left out**: the `autobahn` source has them.
+- The office gets new reports every day: after a week without one the poll fails (`verifyAlive`), so the
+  closures expire, however new the editors' file is. The monitor hears of it a day before
+  (`maxDataAgeS`), late enough for the holidays; of a server that doesn't answer after a day.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -1042,15 +1164,16 @@ compares the matched edges with the record, and a closure on another road is sho
 (`notPlaced`):
 
 - **A different road number** always contradicts. For `bw-roadworks`, `bw-incidents`, `hamburg` and the
-  three German states. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
+  three German states, Berlin and Charente-Maritime. In Baden-Württemberg none of 107 placed closures goes (25 December 2026);
   Hamburg's service was down that day. Not for `autobahn`: 72 of its 79 lie mostly on ramps, which have
   no number or the other road's. A ramp in the other sources can only speak for a closure.
-- **A different street name** contradicts for the three states, unless the number, or its letter where
+- **A different street name** contradicts for the three states, Berlin, Zagreb and Charente-Maritime, unless the number, or its letter where
   the record has only that, agrees or any edge of the line carries the name. The comparison is loose:
   case, accents, spaces and hyphens, "Str.", "Alte" and "Verlängerte" don't matter, nor do initials
   beside a whole word, or one wrong letter in a longer one ("Moorchausee"). A record without a street
   name or with "div. Straßen", or a road without a name, contradicts nothing; numbers ("S 46", "E 55")
-  are no names.
+  are no names. Of Berlin's reports only the street itself counts, not the cross streets and the
+  destination ("Richtung Attilastraße zwischen Prellerweg und Marienhöher Weg").
 
 ## Observability
 
@@ -1116,7 +1239,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (HH) | Hamburg "Baustellen" (Bauweiser, api.hamburg.de `baustellen`) | Planned roadworks (~135, plus ~540 of the grid operator), **points** with texts | Open, dl-de/by-2-0; points only, the closures are in the police reports: not read |
 | DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
-| DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
+| DE (BE) | Berlin VIZ, `baustellen_sperrungen_viz.json` and `…_tic.json` | Closures and roadworks | ✅ in use (`berlin`). An earlier note here, "not updated since 2025-07-02", was about the old file `daten/baustellen_sperrungen.json` |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
@@ -1127,6 +1250,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
 | FR | Bordeaux, Rennes, Strasbourg | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`, `strasbourg-flow`) |
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
+| FR, HR | Closures of Charente-Maritime and Zagreb | Closed roads with lines (CIFS) | ✅ in use (`charente-maritime`, `zagreb`) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
