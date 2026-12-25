@@ -46,7 +46,7 @@ After a new version of the rules or the format (`VERSION`) `records` makes them 
 
 The page views for the importance are in the store too (60 MB): of all Wikidata items, because the next edit can link any of
 them. They stay as they are until `records --views` brings newer ones, which makes all records again.
-When following, run it on `base`: `live` has them from the next day on.
+When following, stop `follow` and run it on `base`: `live` has them from the next day on.
 
 ## The dump
 
@@ -69,8 +69,8 @@ neighbours without the old ones around them, so the result isn't the same as fro
 How well known a place is decides which Paris comes first. The number is made by the address rules
 ([address-rules.md](../../../docs/address-rules.md)) from the place's kind, its population and the page views of its article. Those are
 [QRank](https://qrank.toolforge.org)'s, by Wikidata item (one file of 126 MB, CC0, made from Wikimedia's public statistics). `compute`
-and `records` read it unpacked: `zcat qrank.csv.gz | owm-places records --views /dev/stdin <store>`, with `set -o pipefail`, so that a
-broken file is noticed. Without it, only the kind and the population count.
+and `records` read it unpacked: `gzip -t qrank.csv.gz && zcat qrank.csv.gz | owm-places records --views /dev/stdin <store>` (they can't
+see that a file is cut off, `gzip -t` does). Without it, only the kind and the population count.
 
 The dumps' own numbers come from links between Wikipedia's articles. With ours the search finds a well-known place first a
 little more often: 88.4 % of 388 landmarks in Germany and Benelux, 86.3 % with the dumps' (December 2026).
