@@ -1,0 +1,1692 @@
+code,name,lat,lon,source
+123,Vidin Patnicheska,43.98430,22.87520,rinf
+936,Ungheni,47.20347,27.80003,wikidata
+09410,Nyirabrany,47.52377,22.01658,rinf
+09422,Biharkeresztes,47.13543,21.72187,rinf
+09461,Lokoshaza,46.43193,21.23779,rinf
+09711,Ruse,43.83310,25.95580,rinf
+10017,București Nord,44.44637,26.07421,wikidata
+10079,București Basarab,44.45044,26.06758,wikidata
+10081,Carpați,44.46827,26.04072,rinf-shifted
+10108,Bucureștii Noi,44.47567,26.01542,rinf-shifted
+10146,Chiajna,44.47067,25.98032,rinf-shifted
+10158,Parc Divertisment Chiajna,44.42140,25.93600,rinf
+10172,Domneștii de Sus,44.41448,25.90603,rinf-shifted
+10201,Grădinari,44.38195,25.82503,wikidata
+10225,Zorile,44.37329,25.80167,rinf-shifted
+10249,Vadu Lat,44.34284,25.70167,rinf-shifted
+10251,Anghelești,44.32299,25.64637,aiga
+10263,Zăvestreni,44.30268,25.59232,aiga
+10287,Videle,44.28444,25.53757,rinf-shifted
+10328,Ciolpani,44.24393,25.46036,aiga
+10342,Gălăteni,44.21069,25.37073,aiga
+10366,Olteni,44.19040,25.29225,aiga
+10380,Vârtoapele,44.16792,25.21299,wikidata
+10407,Rădoiești,44.15355,25.15985,aiga
+10421,Atârnați,44.13640,25.05644,rinf-shifted
+10445,Roșiori Nord,44.12309,24.97861,aiga
+10469,Măldăeni,44.11370,24.88354,aiga
+10483,Mihăești,44.11918,24.77168,aiga
+10500,Radomirești,44.11850,24.67049,rinf-shifted
+10524,Dăneasa,44.13311,24.57508,aiga
+10536,Drăgănești Olt,44.15434,24.54475,aiga
+10548,Stoenești,44.12039,24.49409,wikidata
+10550,Fărcașele,44.12142,24.45258,aiga
+10574,Caracal,44.11950,24.36452,wikidata
+10598,Cezieni,44.15293,24.31446,aiga
+10615,Grozăvești,44.14779,24.23420,aiga
+10639,Radomiru,44.15626,24.16261,aiga
+10641,Jianca,44.16406,24.13109,aiga
+10653,Țărțăl,44.17890,24.09309,aiga
+10677,Leu,44.20130,24.03425,wikidata
+10706,Pasaju Coșoveni,44.23445,23.95088,rinf-shifted
+10718,Malu Mare,44.25530,23.89669,wikidata
+10720,Viaductu Cârcea,44.26925,23.88648,wikidata
+10732,Banu Mărăcine,44.29726,23.85892,aiga
+10744,Bordei,44.31250,23.84320,rinf
+10770,Craiova,44.32870,23.81625,wikidata
+10782,Craiova Triaj,44.33490,23.79610,rinf
+10809,Cernele,44.34870,23.75800,rinf
+10811,Ișalnița (haltă),44.38570,23.72700,rinf
+10823,Ișalnița,44.40090,23.71900,rinf
+10835,Almăj,44.42630,23.70610,rinf
+10847,Coțofeni,44.46081,23.66664,wikidata
+10859,Km. 9+820,44.64330,23.41610,rinf
+10861,Brădești,44.49013,23.62067,rinf-shifted
+10873,Răcari,44.51483,23.57596,rinf-shifted
+10885,Termo Turceni,,,
+10897,Canton 282,44.53633,23.54056,rinf-shifted
+10902,Filiași,44.55243,23.51113,wikidata
+10926,Gura Motrului,44.57180,23.43260,rinf
+10938,Turceni,44.67700,23.38840,rinf
+10940,Butoiești,44.58310,23.35930,rinf
+10952,Ionești Gorj,44.61920,23.43760,rinf
+10964,Lunca Banului,44.59970,23.27940,rinf
+10976,Strehaia,44.61108,23.21974,aiga
+10988,Strehaia (haltă),44.61108,23.21974,aiga
+11009,Ciochiuța,44.60282,23.12704,rinf-shifted
+11023,Tâmna,44.59092,23.03890,wikidata
+11047,Igiroasa,44.58832,22.97644,rinf-shifted
+11059,Prunișor,44.60290,22.92590,rinf
+11073,Gârnița,44.61355,22.84892,wikidata
+11085,Balota,44.61734,22.80413,aiga
+11097,Valea Albă,44.60070,22.79470,rinf
+11102,Erghevița,44.61755,22.77631,aiga
+11126,Drobeta Tr.Sev Est,44.62200,22.68440,rinf
+11138,Drobeta Turnu Severin Mărfuri,44.60860,22.73220,rinf
+11140,Drobeta Tr. Severin,44.62210,22.64410,rinf
+11231,Orșova,44.73092,22.41649,aiga
+11267,Valea Cernei,44.76697,22.39101,aiga
+11281,Topleț,44.80653,22.38543,aiga
+11308,Băile Herculane,44.86264,22.38942,aiga
+11310,Mehadia Nouă,44.87875,22.38366,wikidata
+11322,Mehadia,44.89695,22.36908,wikidata
+11346,Iablanița,44.94136,22.32737,aiga
+11360,Crusovat,44.99585,22.32830,aiga
+11372,Cornea,45.03353,22.32025,rinf-shifted
+11384,Domașnea Cornea,45.05923,22.30855,aiga
+11396,Luncavița,45.09363,22.28870,rinf-shifted
+11401,Poarta,45.11142,22.29641,aiga
+11425,Teregova,45.15463,22.30441,wikidata
+11449,Armeniș,45.19671,22.30967,wikidata
+11463,Slatina Timiș,45.25015,22.30338,aiga
+11487,Vălișoara,45.30502,22.28216,aiga
+11499,Petroșnița,45.33363,22.26857,aiga
+11504,Valea Timișului,45.35418,22.25279,aiga
+11516,Balta Sărată,,,
+11528,Caransebeș haltă,45.40759,22.20472,aiga
+11554,Caransebeș,45.40759,22.20472,aiga
+11580,Tibiscu,45.45577,22.18276,aiga
+11592,Zăgujeni,45.48092,22.16731,aiga
+11619,Căvăran,45.54871,22.13882,aiga
+11621,Sacu,45.57339,22.11118,aiga
+11645,Jena,45.59026,22.08141,aiga
+11657,Găvojdia,45.62240,22.02420,wikidata
+11671,Tapia,45.65056,21.96723,aiga
+11695,Lugoj,45.68002,21.89699,wikidata
+11700,Lugoj Nord,45.71245,21.88403,rinf-shifted
+11724,Jabăr,45.72675,21.82649,aiga
+11748,Belinț,45.74433,21.76309,aiga
+11750,Chizătău,45.75025,21.71166,wikidata
+11774,Topolovăț,45.76865,21.62889,aiga
+11786,Șuștra,45.77672,21.58229,aiga
+11803,Recaș,45.79379,21.48939,aiga
+11815,Izvin,45.79428,21.46146,aiga
+11839,Remetea Mare,45.78643,21.36308,aiga
+11841,Ghiroda,45.77580,21.31100,rinf
+11877,Timișoara Est,45.76667,21.24444,wikidata
+11906,Timișoara Nord,45.75111,21.20750,wikidata
+11956,Săcălaz,45.76778,21.10503,wikidata
+11970,Beregsău,45.77443,21.00952,aiga
+11994,Cărpiniș,45.78380,20.90697,wikidata
+12003,Checea Sat,45.79175,20.84438,rinf-shifted
+12015,Clarii Vii,45.79280,20.79937,rinf-shifted
+12039,Jimbolia,45.80009,20.71792,rinf-shifted
+12326,Săbăreni,44.53167,25.93367,wikidata
+12340,Ciocănești,44.58023,25.85056,wikidata
+12364,Bâldana,44.61740,25.78510,rinf
+12388,Ghergani,44.64275,25.71636,rinf-shifted
+12405,Conțești,44.65688,25.65266,rinf-shifted
+12417,Boteni,44.66008,25.62486,rinf-shifted
+12431,Titu,44.66223,25.57465,rinf-shifted
+12443,Dâmbovicioara,44.67633,25.56085,rinf-shifted
+12455,Fusea,44.67363,25.50495,rinf-shifted
+12479,Mătăsaru,44.68684,25.44277,rinf-shifted
+12493,Cojocaru,44.70051,25.37834,rinf-shifted
+12508,Găești Sud,,,
+12510,Găești,44.71398,25.30387,wikidata
+12534,Pătroaia,44.74040,25.21180,rinf
+12558,Leordeni Argeș,44.78040,25.12770,rinf
+12572,Călinești,44.80700,25.06620,rinf
+12596,Golești,44.83662,24.96654,wikidata
+12613,Pitești,44.84730,24.88734,wikidata
+12637,Bradu de Sus,44.81334,24.91530,wikidata
+12687,Pârvu,44.77110,24.90498,rinf-shifted
+12699,Pârvu (haltă),44.73410,24.89679,rinf-shifted
+12704,Suseni,44.70432,24.89239,wikidata
+12728,Costești,44.66950,24.87786,rinf-shifted
+12742,Fâlfani,44.60929,24.82394,rinf-shifted
+12766,Stolnici,44.54919,24.78124,wikidata
+12778,Hârsești,44.51696,24.75547,rinf-shifted
+12792,Corbu,44.49579,24.70927,wikidata
+12819,Sinești,44.46548,24.67448,wikidata
+12833,Potcoava,44.47116,24.60327,wikidata
+12857,Bâlteni Olt,44.45439,24.52168,rinf-shifted
+12871,Recea,44.43789,24.45888,rinf-shifted
+12895,Slatina,44.42855,24.38878,wikidata
+12912,Milcov,44.38350,24.39150,rinf
+12924,Slătioara,44.38199,24.33320,wikidata
+12936,Criva,44.37350,24.31840,rinf
+12948,Piatra Olt,44.36791,24.25537,wikidata
+12974,Brăneț,44.33371,24.20587,wikidata
+12986,Canton 217,44.33220,24.15060,rinf
+12998,Balș,44.33660,24.11900,rinf
+13007,Spineni,44.35090,24.07730,rinf
+13021,Robănești,44.34110,24.01170,rinf
+13033,Toporaș,44.32201,23.96282,rinf-shifted
+13045,Pielești,,,
+13069,Cârcea,44.28350,23.88650,rinf
+13071,Plaiu Vulcănești,44.31081,23.85465,wikidata
+13112,Podu Rizii,44.71261,25.55671,rinf-shifted
+13124,Bănești,44.74111,25.56831,rinf-shifted
+13136,Movila Dâmbovița,44.76781,25.56284,rinf-shifted
+13148,Nucet,44.78819,25.55351,wikidata
+13150,Cazaci,,,
+13174,Văcărești,44.85991,25.49669,rinf-shifted
+13186,Valea Voievozilor,44.93381,25.50820,rinf-shifted
+13198,Târgoviște,44.91611,25.45488,wikidata
+13203,Romlux,44.93221,25.43240,rinf-shifted
+13215,TEIȘ,44.94421,25.44000,rinf-shifted
+13227,Aninoasa,44.95882,25.44246,wikidata
+13239,Doicești,44.99752,25.40166,rinf-shifted
+13241,Doicești (haltă),45.00822,25.40016,rinf-shifted
+13253,Vulcana Pandele P.M.Aj.,45.01612,25.40635,rinf-shifted
+13265,Scârlența,45.02900,25.42690,rinf
+13277,Trainica,45.04150,25.43980,rinf
+13289,Pucioasa,45.07532,25.43098,wikidata
+13291,Moțăieni,45.10320,25.42060,rinf
+13306,Fieni,45.12560,25.42066,wikidata
+13320,Țepeș Vodă,45.14490,25.44950,rinf
+13332,Pietroșița,45.18456,25.43910,wikidata
+13368,Ion C. Brătianu,44.86488,24.91695,rinf-shifted
+13370,Gropeni,44.88037,24.88485,rinf-shifted
+13382,Ciumești,44.92417,24.88445,rinf-shifted
+13394,Mioveni,44.95238,24.91114,wikidata
+13409,Clucereasa,44.98045,24.94466,wikidata
+13411,Bucșenești,45.01649,24.96655,wikidata
+13423,Stâlpeni,45.04727,24.98214,wikidata
+13435,Rădești,45.07177,24.99972,rinf-shifted
+13447,Drăghici,45.09957,25.00864,rinf-shifted
+13461,Lăzărești,45.14577,24.99144,rinf-shifted
+13485,Schitu Golești,45.20442,25.00301,wikidata
+13502,Parcul Krețulescu,45.27159,25.04827,rinf-shifted
+13514,Câmpulung,45.25948,25.03739,wikidata
+13576,Pitești Nord,44.86974,24.86101,wikidata
+13588,C.I.L.,,,
+13590,Bascov,44.89554,24.82126,wikidata
+13605,Borlești Argeș,44.94139,24.77245,wikidata
+13617,Merișani,44.96531,24.74965,wikidata
+13643,Băiculești,45.05509,24.69439,aiga
+13655,Zigoneni,45.07879,24.68004,rinf-shifted
+13667,Curtea de Argeș,45.13612,24.67252,wikidata
+13863,București Progresu,44.36050,26.09490,rinf
+13916,Grădiștea,44.20440,26.16700,rinf
+13928,Comana,44.17214,26.14717,wikidata
+13942,Vlad Țepeș,44.13872,26.12449,rinf-shifted
+13978,Băneasa Giurgiu,44.05219,26.04595,aiga
+13980,Tabanu,44.02604,26.01713,rinf-shifted
+14001,Daia,43.99064,25.99143,rinf-shifted
+14013,Frătești,43.96474,25.97173,rinf-shifted
+14037,Giurgiu Nord,43.92364,25.96535,wikidata
+14049,Giurgiu,43.89663,25.96185,rinf-shifted
+14104,Ruse Triaj,43.85780,25.99760,rinf
+14178,Rădulești,44.22644,25.54126,aiga
+14192,Târnavele,44.15733,25.54803,rinf-shifted
+14219,Vlașca,44.09623,25.58534,aiga
+14221,Răsuceni,,,
+14233,Toporu,44.03383,25.65565,rinf-shifted
+14257,Cetatea,43.93694,25.96343,rinf-shifted
+14269,Chiriacu,43.98132,25.76398,wikidata
+14283,Stănești,43.94973,25.84223,rinf-shifted
+14295,Oncești,43.94293,25.89413,rinf-shifted
+14300,Bălănoaia,43.94781,25.93063,wikidata
+14312,Roșiori,44.11070,25.00501,rinf-shifted
+14465,Peret,44.04722,25.09526,aiga
+14477,Plosca,44.03092,25.14258,wikidata
+14491,Buzescu,44.00690,25.22600,rinf
+14506,Alexandria Nord,43.97440,25.31015,wikidata
+14518,Alexandria,43.96429,25.32554,wikidata
+14685,Șopârlița,44.26800,24.30390,rinf
+14697,Vlăduleni,44.25504,24.32387,wikidata
+14702,Fălcoiu,44.22616,24.34522,aiga
+14726,Romula,44.17717,24.40079,aiga
+14738,Canton 239+700,44.11827,24.36509,rinf-shifted
+14740,Deveselu,44.05753,24.39441,aiga
+14752,Grupa Tehnică Caracal,44.08577,24.38029,rinf-shifted
+14764,Frăsinet,43.99880,24.42450,rinf
+14776,Studinița,,,
+14788,Studina,43.94014,24.42441,aiga
+14805,Vișina,43.88656,24.43565,aiga
+14817,Vișina Veche,43.86456,24.44138,aiga
+14855,Corabia,43.77276,24.49859,rinf-shifted
+14879,Jiu,44.30557,23.84543,wikidata
+14922,Podari,,,
+14946,Sălcuța,44.16577,23.70889,wikidata
+14958,Dealul Robului,44.11340,23.69020,rinf
+14960,Segarcea,44.08081,23.72389,wikidata
+14972,Segarcea Nord,44.09510,23.72790,rinf
+14984,Portărești,44.03803,23.64610,wikidata
+14996,Cerăt,,,
+15005,Urzica Mare,44.03073,23.60040,rinf-shifted
+15017,Afumați,44.03164,23.52549,rinf-shifted
+15029,Siliștea Crucii,44.03234,23.46719,rinf-shifted
+15031,Boureni,44.03544,23.43709,rinf-shifted
+15055,Băilești,44.03334,23.34898,wikidata
+15093,Moțăței,44.03515,23.18882,wikidata
+15110,Maglavit,44.01264,23.11468,rinf-shifted
+15134,Golenți,43.98049,23.05128,aiga
+15158,Ram. Golenți,43.97860,22.96720,rinf
+15172,Calafat,43.99070,22.92290,rinf
+15574,Valea Păltinișului,45.44879,22.15313,aiga
+15598,Cornuțel Banat,45.42951,22.09432,aiga
+15615,Valeadeni,45.42642,22.01212,rinf-shifted
+15639,Brebu,45.42862,21.97662,rinf-shifted
+15653,Ezeriș,45.39992,21.90702,rinf-shifted
+15677,Bănila Câlnic,45.35862,21.89172,aiga
+15706,Boldur,45.67668,21.79530,aiga
+15720,Sinia,45.68488,21.71774,aiga
+15732,Căpăt,45.69043,21.65773,aiga
+15756,Buziaș,45.65754,21.58081,wikidata
+15835,Gătaia,45.42271,21.42795,wikidata
+15914,Timișoara Sud,45.71596,21.20261,aiga
+15938,Timișoara C.E.T.,45.69685,21.19895,wikidata
+15940,Timișeni,45.65174,21.18009,aiga
+15964,Pădureni Timiș,45.59328,21.19299,aiga
+15988,Jebel,45.55638,21.19782,wikidata
+16009,Voiteni,45.47567,21.22387,wikidata
+16023,Birda,45.44242,21.32826,aiga
+16047,Măureni,45.42256,21.51134,aiga
+16061,Gherteniș,45.42127,21.58763,aiga
+16073,Berzovia,45.41790,21.63330,wikidata
+16114,Bocșa Română,45.37596,21.69444,rinf-shifted
+16126,Vasiova,45.38227,21.75574,rinf-shifted
+16140,Bocșa Montană,45.38210,21.77971,rinf-shifted
+16152,Colțan,45.36852,21.80093,rinf-shifted
+16164,Moniom,45.35302,21.82893,rinf-shifted
+16176,Câlnic,45.33472,21.85673,rinf-shifted
+16205,Reșița Nord,45.32254,21.87094,wikidata
+16281,Reșița Sud,45.29170,21.88703,wikidata
+16308,Giroc,45.70632,21.23497,wikidata
+16310,Semenic,,,
+16334,Urseni,45.69630,21.30713,wikidata
+16358,Uliuc,45.67979,21.36783,rinf-shifted
+16372,Sacoșu Mic,45.66467,21.42563,aiga
+16396,Chevereș,45.65479,21.49359,aiga
+16401,Bacova,45.65933,21.55349,rinf-shifted
+16607,Deta,45.39659,21.23068,wikidata
+16621,Denta,45.34518,21.23538,rinf-shifted
+16633,Stamora Germană,45.29289,21.24700,rinf-shifted
+16645,Stamora Moravita,45.27353,21.25524,aiga
+16841,Oravița,45.03710,21.68699,wikidata
+16968,Brădișoru de Jos,45.07660,21.70886,rinf-shifted
+16970,Lișava,45.10508,21.78066,aiga
+16982,Ciudanovița,45.12820,21.78798,wikidata
+17003,Gârliste,45.14602,21.82439,aiga
+17015,Anina,45.08944,21.85194,wikidata
+17053,Timișoara Vest,45.72426,21.16812,aiga
+17091,Utvin,45.70290,21.12710,rinf
+17106,Sânmihai,45.69070,21.10602,aiga
+17120,Parța,45.64490,21.13059,aiga
+17144,Peciu Nou,45.59740,21.05349,rinf-shifted
+17168,Cebza,45.56360,21.00019,rinf-shifted
+17170,Giulvăz,45.54600,20.99729,rinf-shifted
+17194,Rudna,45.50200,21.00579,rinf-shifted
+17211,Cruceni,45.47113,20.87077,aiga
+17417,București Nord Gr.B,44.45707,26.05512,rinf-shifted
+17479,București Triaj,44.47907,26.02352,wikidata
+17728,P. M. Ram. Ploiești Tj.,44.88679,26.01998,rinf-shifted
+18007,Gârbovu,44.72420,23.36200,rinf
+18019,Sărdănești,44.76680,23.36030,rinf
+18033,Plopșoru,44.79730,23.33820,rinf
+18069,Peșteana Jiu,44.84420,23.29500,rinf
+18071,Bâlteni,44.85800,23.27310,rinf
+18095,Vlăduleni Gorj,44.88504,23.23453,wikidata
+18100,Roșia Jiu,44.89420,23.19210,rinf
+18112,Rovinari Sud,44.89720,23.16790,rinf
+18667,Canton 97+770,44.82940,24.99720,rinf
+20012,Bartolomeu,45.66316,25.57597,aiga
+20036,Ghimbav,45.66988,25.50923,wikidata
+20050,Codlea,45.69356,25.45974,rinf-shifted
+20074,Dumbrăvița Bârsei,45.76253,25.43157,aiga
+20086,Vlădeni Ardeal,45.76369,25.37474,aiga
+20103,Valea Homorod,45.75100,25.31075,aiga
+20127,Brădet,45.75384,25.24960,aiga
+20141,Perșani,45.78658,25.19827,wikidata
+20165,Șercaia,45.81640,25.14927,aiga
+20177,Șercaia (haltă),45.81640,25.14927,aiga
+20206,Mândra Oltului,45.82433,25.04946,aiga
+20232,Făgăraș,45.82993,24.97630,rinf-shifted
+20244,Beclean pe Olt,45.83300,24.91717,rinf-shifted
+20268,Dridif,45.82500,24.87497,rinf-shifted
+20270,Voila,45.81940,24.83376,aiga
+20294,Olteț,45.80461,24.75820,aiga
+20309,Viștea,45.79765,24.71408,aiga
+20311,Ucea,45.79244,24.67711,aiga
+20359,Arpaș,45.78416,24.61155,aiga
+20361,Cârța,45.78333,24.57395,wikidata
+20373,Scoreiu,45.77115,24.52991,rinf-shifted
+20385,Sărata Colun,45.76285,24.50284,aiga
+20397,Porumbacu,45.76614,24.45522,aiga
+20414,Avrig,45.73213,24.37369,rinf-shifted
+20440,Mârșa,45.70188,24.36069,aiga
+20464,Racovița,45.68554,24.33572,rinf-shifted
+20476,Sebeș Olt,45.67044,24.31662,rinf-shifted
+20490,Podu Olt,45.66204,24.29823,aiga
+20517,Tălmaciu,45.66970,24.26770,rinf
+20531,Veștem,45.72224,24.22622,rinf-shifted
+20543,Mohu,45.74403,24.21033,rinf-shifted
+20567,Sibiu Gr. Șelimbăr,45.76884,24.19973,rinf-shifted
+20622,Sibiu Triaj,45.78193,24.18709,rinf-shifted
+20634,Atelier Zona h. (Tj.),45.78933,24.17629,rinf-shifted
+20658,Sibiu,45.79923,24.16287,rinf-shifted
+20713,Sibiu (haltă),45.81123,24.14837,rinf-shifted
+20749,Turnișor,45.80073,24.13035,wikidata
+20775,Cristian Sibiu,45.77635,24.02500,aiga
+20787,Orlat,45.76150,23.97155,aiga
+20799,Sibiel,45.76614,23.94074,wikidata
+20804,Săcelu Sibiului,45.78144,23.94781,wikidata
+20816,Săliște,45.80744,23.90014,aiga
+20830,Aciliu,45.81537,23.86718,rinf-shifted
+20842,Tilișca,45.82401,23.83527,rinf-shifted
+20866,Apoldu de Sus,45.85136,23.80292,aiga
+20880,Apoldu de Jos,45.87837,23.83258,aiga
+20892,Miercurea Sibiu,45.89201,23.79847,wikidata
+20919,Băile Miercurea,45.90848,23.73857,rinf-shifted
+20933,Cunța,45.92788,23.71917,rinf-shifted
+20945,Cut,45.92471,23.66202,rinf-shifted
+20957,Rahău,45.92468,23.62845,wikidata
+20971,Sebeș Alba,45.95792,23.58019,aiga
+21004,Sebeș Glod,45.97212,23.56042,wikidata
+21028,Vințu de Jos,45.98924,23.49813,wikidata
+21054,Blandiana,45.96677,23.44043,aiga
+21066,Tărtăria,45.94847,23.41073,rinf-shifted
+21078,Balomiru de Câmp,45.93340,23.36500,rinf
+21092,Șibot,45.92940,23.33060,rinf
+21121,Aurel Vlaicu,45.90266,23.27534,wikidata
+21133,Geoagiu,45.88242,23.24670,rinf-shifted
+21157,Orăștie,45.86142,23.21008,wikidata
+21183,Pricaz,45.85495,23.17253,wikidata
+21200,Turdaș,45.83613,23.10630,aiga
+21212,Simeria Veche,45.83739,23.05476,wikidata
+21236,Simeria,45.84623,23.01379,wikidata
+21286,Deva,45.88436,22.91006,wikidata
+21315,Mintia,45.92326,22.84616,rinf-shifted
+21327,Mintia (haltă),45.92256,22.83746,rinf-shifted
+21341,Vețel,,,
+21365,Brănișca,45.91856,22.77356,wikidata
+21389,Bretea Mureșeană,45.93086,22.71346,rinf-shifted
+21406,Ilia,45.93984,22.65741,wikidata
+21432,Gurasada,45.94353,22.58628,rinf-shifted
+21456,Câmpuri Surduc,45.93706,22.53436,rinf-shifted
+21468,Burjuc,45.94851,22.48938,rinf-shifted
+21482,Zam,46.00071,22.43998,rinf-shifted
+21509,Petriș pe Mureș,46.01391,22.39731,rinf-shifted
+21511,Ilteu,46.00701,22.35661,rinf-shifted
+21559,Săvârșin,46.00791,22.23231,wikidata
+21561,Lalașinț,46.07508,22.01972,rinf-shifted
+21573,Vărădia (haltă),46.01679,22.13267,aiga
+21597,Vărădia,46.01679,22.13267,aiga
+21640,Bârzava Nouă,46.10681,21.97767,rinf-shifted
+21664,Conop,46.09740,21.87890,rinf
+21688,Milova,46.09253,21.79061,aiga
+21705,Radna,46.09508,21.69237,wikidata
+21731,Păuliș,46.11170,21.59010,rinf
+21743,Păuliș (haltă),46.11400,21.58990,rinf
+21755,Ghioroc,46.15158,21.58377,wikidata
+21808,Glogovăț,46.17654,21.40607,wikidata
+21834,Arad,46.18959,21.32487,wikidata
+21901,Șofronea,46.27730,21.31490,rinf
+21925,Curtici,46.34105,21.29788,wikidata
+22010,Cristian,45.61778,25.48005,wikidata
+22034,Râșnov,45.59096,25.46043,rinf-shifted
+22046,Râșnov (haltă),45.58636,25.44313,rinf-shifted
+22060,Tohanu Vechi,45.57276,25.37683,rinf-shifted
+22072,G-ral T.Moșoiu,45.56606,25.35263,rinf-shifted
+22096,Zărnești,45.56006,25.33113,rinf-shifted
+22151,Găneasa,44.39570,24.27250,rinf
+22163,Găneasa Olt,44.41709,24.26320,rinf-shifted
+22175,Arcești,44.45373,24.25734,wikidata
+22199,Colibași,44.50481,24.25864,rinf-shifted
+22216,Strejești,44.55829,24.25936,wikidata
+22230,Zlătărei,44.60743,24.25943,rinf-shifted
+22254,Drăgășani,44.66275,24.25776,wikidata
+22278,Călina,44.72143,24.25513,rinf-shifted
+22280,Zăvideni,44.75431,24.24832,wikidata
+22292,Orlești,44.79821,24.24602,rinf-shifted
+22307,Fișcălia,44.81684,24.24641,wikidata
+22319,Bucșani Vâlcea,44.84370,24.24020,rinf
+22321,Ionești,44.86930,24.23460,rinf
+22345,Slăvitești,44.92020,24.22630,rinf-shifted
+22357,Băbeni,44.95922,24.23841,wikidata
+22369,Tătărani,44.99280,24.26100,rinf-shifted
+22371,Govora,45.02328,24.28240,wikidata
+22395,Râureni (haltă),45.03410,24.29580,rinf-shifted
+22400,Râureni,45.03930,24.30240,rinf-shifted
+22412,Răstoaca,,,
+22424,Ostroveni,,,
+22436,Râmnicu Vâlcea,45.10330,24.37240,wikidata
+22448,Râmnicu Vâlcea Nord,45.11295,24.37580,rinf-shifted
+22450,Bujoreni Vâlcea,45.13529,24.37908,wikidata
+22486,Dăești,45.18655,24.38260,aiga
+22498,Cozia,45.32941,24.28179,wikidata
+22503,Călimănești,45.23598,24.35499,wikidata
+22515,Păușa,45.26730,24.32300,rinf
+22539,Mânăstirea Turnu,45.28964,24.29997,aiga
+22565,Lotru,45.34698,24.27433,wikidata
+22589,Bețel,45.35720,24.29730,rinf
+22591,Cornet,,,
+22606,Balota (haltă),45.42040,24.29470,rinf
+22618,Robești,45.45040,24.29690,rinf
+22632,Câineni,45.49120,24.30220,aiga
+22656,Râu Vadului,45.52490,24.27178,aiga
+22668,Valea Fratelui,45.54200,24.27080,rinf
+22670,Valea Mărului,45.60132,24.26391,aiga
+22694,Turnu Roșu,45.64308,24.29594,wikidata
+22929,Coșlariu,46.17313,23.67739,wikidata
+22967,Sântimbru (haltă),46.13250,23.65420,rinf
+22981,Sântimbru,46.12670,23.63190,rinf
+22993,Bărăbanț Nord,46.10480,23.59700,rinf
+23002,Bărăbanț,46.09081,23.59894,wikidata
+23014,Antestație Bărăbanț,46.10470,23.60330,rinf
+23038,Alba Iulia,46.05630,23.57610,wikidata
+23155,Bungețel,44.57963,23.50166,rinf-shifted
+23167,Țânțăreni,44.59753,23.50436,rinf-shifted
+23179,Florești,44.62370,23.51407,wikidata
+23193,Gilort,44.65680,23.52338,rinf-shifted
+23210,Turburea,44.71482,23.51079,rinf-shifted
+23234,Bibești,44.77853,23.50055,aiga
+23258,Musculești,44.81857,23.51117,aiga
+23272,Bărbătești,44.87138,23.51179,rinf-shifted
+23296,Jupânești,44.90938,23.51898,wikidata
+23313,Cărbunești,,,
+23349,Pojogeni,45.00020,23.47490,rinf
+23351,Scoarța,,,
+23363,Copăcioasa,,,
+23387,Budieni,45.02115,23.39828,aiga
+23399,Lunca Budieni,45.02041,23.35908,aiga
+23428,Târgu Jiu,45.03191,23.28058,wikidata
+23430,Ramificația C.A.M.,45.05740,23.29990,rinf
+23454,Ecaterina Teodoroiu,45.06666,23.30141,wikidata
+23466,Ezureni,45.09380,23.33650,rinf
+23478,Parângu,45.11048,23.34292,aiga
+23492,Bumbești,45.15607,23.37648,aiga
+23507,Valea Sadului,45.18305,23.38472,aiga
+23521,Meri,45.22040,23.38222,aiga
+23533,Lainici,45.27023,23.38489,aiga
+23557,Pietrele Albe,45.30683,23.38365,aiga
+23569,Strâmbuța,45.35514,23.38164,aiga
+23583,Livezeni,45.37674,23.36680,aiga
+23612,Lunca Jiului,45.40163,23.37319,rinf-shifted
+23624,Petroșani,45.42315,23.36598,wikidata
+23636,Petrosani Triaj,45.43834,23.35730,rinf-shifted
+23715,Peștera Bolii,45.44794,23.32062,aiga
+23739,Bănița,45.44796,23.26230,wikidata
+23753,Merișor,45.45573,23.23178,wikidata
+23765,Crivadia,45.45960,23.20230,rinf
+23777,Baru Mare (haltă),45.47524,23.14412,aiga
+23789,Baru Mare,45.47524,23.14412,aiga
+23806,Livadia,45.49449,23.12862,rinf-shifted
+23818,Ponor,45.50515,23.11957,aiga
+23832,Pui,45.51935,23.08390,wikidata
+23844,Rușor,45.53129,23.02842,rinf-shifted
+23856,Băiești,45.54099,23.00802,aiga
+23868,Ohaba de sub Piatră,45.54866,22.98967,wikidata
+23870,Ciopea,45.56258,22.97664,aiga
+23894,Subcetate,45.59160,22.99570,rinf
+23923,Covragiu,45.60438,23.00181,wikidata
+23935,Plopi,45.63090,22.99794,aiga
+23947,Bretea Streiului,45.65317,22.99626,aiga
+23961,Măceu,45.66950,22.99540,rinf
+23973,Ruși,45.69681,22.98898,rinf-shifted
+23997,Călan,45.72889,22.98889,wikidata
+24020,Călan Băi,45.75931,23.00007,aiga
+24032,Batiz,45.77831,22.99727,rinf-shifted
+24044,Băcia,45.79211,23.00040,aiga
+24056,Băcia (haltă),45.79211,23.00040,aiga
+24082,Simeria Triaj,45.82839,23.01300,aiga
+24563,Vârț,44.94640,23.14230,rinf
+24575,Amaradia,44.98647,23.24659,wikidata
+24587,Drăguțești,44.97600,23.24010,rinf
+24599,Cârbești,44.94460,23.19200,rinf
+24604,Rogojelu,44.92350,23.13510,rinf
+24616,Rovinari,44.90300,23.14810,rinf
+24628,Km. 49+800,44.90850,23.14030,rinf
+24941,Margina,45.85682,22.26572,rinf-shifted
+24977,Făget,45.84903,22.16927,wikidata
+24991,Răchita,45.82929,22.10974,aiga
+25012,Mănăștur,45.82742,22.06663,rinf-shifted
+25024,Traian Vuia,45.81194,22.02407,aiga
+25036,Susani Bega,45.80819,22.00029,aiga
+25048,Cliciova,45.81242,21.95703,wikidata
+25050,Nevrincea,45.80528,21.90293,rinf-shifted
+25062,Balinț,45.79678,21.86383,aiga
+25074,Păru,45.76533,21.86095,aiga
+25086,Costeiu Mare,45.74849,21.85932,wikidata
+25103,Viile Giarmata,45.79490,21.29410,rinf
+25115,Giarmata,45.83030,21.31110,wikidata
+25127,Cerneteaz,45.83430,21.28940,rinf
+25141,Pișchia,45.89466,21.34267,aiga
+25153,Bencei,45.92390,21.38540,rinf
+25165,Fibiș,45.95394,21.41801,aiga
+25177,Remetea Mică,45.97107,21.46797,aiga
+25256,Ronaț Triaj,45.77368,21.17273,rinf-shifted
+25282,Ronaț Triaj Gr. D,45.79478,21.16253,rinf-shifted
+25309,Sânandrei,45.84884,21.14902,aiga
+25323,Băile Calacea,45.91184,21.17041,aiga
+25347,Orțișoara,45.96326,21.19012,wikidata
+25361,Vinga,46.01834,21.20081,rinf-shifted
+25385,Șag,46.05884,21.27041,wikidata
+25402,Valea Viilor,46.09756,21.31151,rinf-shifted
+25426,Aradu Nou,46.14136,21.33427,rinf-shifted
+25440,Arad Vest,46.19946,21.27599,wikidata
+25452,Ferma Ciala,46.19280,21.24300,rinf
+25476,Sântoma,46.18150,21.18580,rinf
+25488,Pecica,46.17050,21.09030,rinf
+25529,Semlac,46.11644,20.92521,rinf-shifted
+25543,Șeitin,46.11480,20.84640,rinf
+25567,Nădlac,46.15650,20.77130,rinf
+25646,Zădăreni,46.12906,21.22113,wikidata
+25658,Bodrogu Nou,46.12476,21.19677,rinf-shifted
+25672,Felnac,46.10966,21.13678,rinf-shifted
+25696,Sânpetru German,46.10174,21.05179,rinf-shifted
+25701,Munor,46.10039,21.01709,rinf-shifted
+25713,Secusigiu,46.08414,20.98770,rinf-shifted
+25725,Aranca,46.07504,20.96730,rinf-shifted
+25751,Periam,46.03634,20.87269,wikidata
+25787,Sânpetru,46.03811,20.81431,rinf-shifted
+25804,Saravale,46.05181,20.73951,rinf-shifted
+25828,Dudeștii Vechi,46.03130,20.47425,rinf-shifted
+25830,Vălcani,45.99259,20.40439,rinf-shifted
+25866,Hodoni,45.90314,21.08281,rinf-shifted
+25878,Chinezu,45.94595,21.05109,aiga
+25880,Bărăteaz,45.98114,21.06930,rinf-shifted
+25892,Gelu,46.00354,21.04440,rinf-shifted
+25919,Variaș,46.01644,20.96541,rinf-shifted
+25921,Satu Nou Nord,45.96711,20.81566,rinf-shifted
+25933,Pesac,45.99751,20.82711,rinf-shifted
+26042,Dudeștii Noi,45.82568,21.11046,aiga
+26066,Pescărețu Mic,45.82749,21.05113,aiga
+26080,Biled,45.88336,20.94932,wikidata
+26107,Șandra,45.91921,20.89732,rinf-shifted
+26121,Satu Nou,45.96275,20.81951,wikidata
+26145,Lovrin,45.96541,20.75555,wikidata
+26171,Tomnaticu,45.99171,20.67231,rinf-shifted
+26195,Sânnicolau Mare,46.05479,20.64028,aiga
+26212,Sânnicolau Nord,46.08251,20.62460,rinf-shifted
+26236,Cenad,46.13499,20.59534,wikidata
+27034,Șard Ighiu,46.11890,23.52500,rinf
+27046,Tăutu Ampoiului,46.09370,23.47030,rinf
+27058,Văleni Meteș,46.08770,23.42200,rinf
+27060,Poiana Ampoiului,46.08530,23.39730,rinf
+27072,Prisaca,46.09640,23.33240,rinf
+27084,Feneș,46.08950,23.30290,rinf
+27096,Zlatna Tehnică,46.08706,23.27237,wikidata
+27101,Zlatna (haltă),46.10320,23.23190,rinf
+27113,Zlatna (haltă),46.10430,23.22900,rinf
+27137,Ampoița,46.11290,23.50060,rinf
+27175,Glogoveț,46.13502,24.00456,rinf-shifted
+27735,Km. 106+800,,,
+27747,Km. 109+300,,,
+27917,Ram. Golești,44.82740,24.93380,rinf
+27955,Ram. Jiu,44.30330,23.84400,rinf
+28014,Km. 105+600,45.27093,23.38692,rinf-shifted
+30081,Otopeni Nord,44.58525,26.07531,rinf-shifted
+30108,Depoul Buc.Triaj,,,
+30110,Chitila,44.50224,25.98469,wikidata
+30146,Buftea,44.56405,25.95675,wikidata
+30158,Dârza,44.60025,25.95697,wikidata
+30172,Periș,44.67799,25.99714,wikidata
+30184,Scroviștea,44.72111,26.02421,wikidata
+30196,Crivina,44.75963,26.02577,wikidata
+30201,Prahova,44.80695,26.03038,wikidata
+30225,Brazi,44.86369,26.02693,wikidata
+30304,Ploiești Vest,44.92470,25.99450,rinf-shifted
+30378,Buda,44.96385,25.92560,wikidata
+30392,Florești Prahova,45.02976,25.80960,aiga
+30407,Bobolia,45.09105,25.74660,rinf-shifted
+30421,Câmpina,45.13225,25.71154,wikidata
+30457,Breaza,45.17295,25.68544,rinf-shifted
+30469,Nistorești,45.19455,25.67224,rinf-shifted
+30471,Breaza Nord,45.21486,25.64777,rinf-shifted
+30483,Comarnic,45.24236,25.63327,rinf-shifted
+30495,Posada,45.28116,25.61767,rinf-shifted
+30500,Valea Largă,45.30914,25.56830,aiga
+30512,Sinaia Sud,45.33817,25.55280,rinf-shifted
+30524,Sinaia,45.35267,25.55292,wikidata
+30536,Poiana Țapului,45.39070,25.54130,rinf
+30548,Bușteni,45.41580,25.53730,rinf
+30550,Azuga,45.44500,25.55250,rinf
+30615,Predeal,45.50070,25.57860,rinf
+30641,Timișu de Sus,45.54713,25.58815,aiga
+30653,Timișu de Jos,45.58475,25.62322,wikidata
+30665,Dârste,45.61915,25.65358,aiga
+30691,Brașov,45.65940,25.61100,rinf
+30756,Brașov Triaj,45.67049,25.65719,wikidata
+30835,Stupini,45.69980,25.59560,aiga
+30859,Bod,45.75890,25.60429,aiga
+30885,Feldioara,45.82557,25.58689,rinf-shifted
+30897,Rotbav,45.84147,25.56329,rinf-shifted
+30902,Vadu Roșu,45.87377,25.54449,rinf-shifted
+30914,Măieruș,45.89897,25.54578,wikidata
+30938,Apața,45.95281,25.53619,rinf-shifted
+30952,Ormeniș,46.00131,25.55669,rinf-shifted
+30988,Augustin,46.04791,25.54510,rinf-shifted
+31011,Racoș,46.02211,25.42270,wikidata
+31023,Mateiaș,46.02987,25.37131,aiga
+31047,Rupea,46.01744,25.27767,aiga
+31073,Cața,46.09217,25.27041,aiga
+31097,Paloș Ardeal,46.12232,25.21940,aiga
+31102,Beia,46.15371,25.18521,rinf-shifted
+31126,Archita,46.18232,25.09806,wikidata
+31140,Mureni,46.22581,24.99711,aiga
+31164,Vânători,46.24312,24.91997,rinf-shifted
+31190,Albești Târnava,46.23737,24.85508,aiga
+31217,Sighișoara,46.22629,24.79577,wikidata
+31243,Daneș,46.22490,24.70378,wikidata
+31255,Luna,46.22010,24.61940,rinf
+31279,Dumbrăveni,46.21608,24.56280,aiga
+31293,Ațel,46.19706,24.47444,aiga
+31308,Bratei,46.17467,24.42035,wikidata
+31334,Mediaș,46.16024,24.34930,wikidata
+31372,Târnava,46.12958,24.30080,rinf-shifted
+31401,Copșa Mică,46.11522,24.23652,wikidata
+31437,Micăsasa,46.08940,24.11190,rinf
+31449,Lunca,46.10307,24.05194,wikidata
+31451,Valea Lungă,46.12892,24.04656,rinf-shifted
+31463,Mănărade,46.14532,23.97519,wikidata
+31504,Câmpu Libertății,46.16842,23.94416,rinf-shifted
+31530,Blaj,46.17611,23.90930,wikidata
+31566,Crăciunel,46.17252,23.84406,wikidata
+31580,Cistei,46.18220,23.75490,rinf
+31619,Podu Mureș,46.17833,23.68876,rinf-shifted
+31645,Teiuș,46.20383,23.69090,wikidata
+31695,Aiud,46.30710,23.73880,rinf
+31712,Mirăslău,46.36152,23.72205,wikidata
+31724,Decea,46.37430,23.76840,rinf
+31748,Unirea,46.38760,23.80710,rinf
+31750,Unirea (haltă),46.39550,23.84020,rinf
+31774,Războieni,46.41180,23.88128,wikidata
+31786,Grindeni,,,
+31798,Călărași Turda,46.48310,23.88880,rinf
+31827,Câmpia Turzii,46.54730,23.87974,wikidata
+31853,Cânepiști,46.60761,23.84680,wikidata
+31865,Ploscoș,46.63720,23.85040,rinf-shifted
+31877,Valea Florilor,46.66391,23.85977,rinf-shifted
+31891,Boju,46.70121,23.83556,rinf-shifted
+31918,Tunel,46.73184,23.81341,wikidata
+31920,Cojocna,46.76687,23.79006,rinf-shifted
+31944,Apahida,46.79157,23.74106,rinf-shifted
+31968,Dezmir,46.78567,23.72165,rinf-shifted
+31982,Cluj Napoca Est,46.77882,23.67076,wikidata
+32015,Cluj Napoca,46.78437,23.58639,wikidata
+32053,Baciu Triaj,46.78400,23.52950,rinf
+32065,Baciu,46.79510,23.51600,rinf
+32091,Rădaia,46.80227,23.47656,rinf-shifted
+32106,Suceag,46.79690,23.50890,rinf
+32118,Mera,46.80647,23.44482,wikidata
+32120,Nădășel,46.81110,23.42950,rinf
+32144,Gârbău,46.83091,23.35866,wikidata
+32156,Macău,46.84737,23.31339,wikidata
+32168,Dorolțu,46.86084,23.30008,wikidata
+32182,Aghireș,46.86551,23.27786,rinf-shifted
+32194,Gălășeni,46.88115,23.17289,rinf-shifted
+32209,Aghireș (haltă),46.87349,23.24793,rinf-shifted
+32223,Stana,46.87259,23.14629,wikidata
+32235,Jebuc,46.86455,23.09229,rinf-shifted
+32261,Huedin,46.86701,23.03115,wikidata
+32285,Brăișoru,46.88105,22.92099,rinf-shifted
+32297,Bologa,46.89365,22.88109,rinf-shifted
+32302,Poieni,46.91415,22.86163,wikidata
+32314,Valea Drăganului,46.93485,22.84488,rinf-shifted
+32326,Ciucea,46.95476,22.81088,wikidata
+32338,Negreni,46.95565,22.78508,rinf-shifted
+32340,Lacu Crișului,46.95985,22.73748,rinf-shifted
+32352,Piatra Craiului,46.94715,22.70398,rinf-shifted
+32364,Bulz,46.93360,22.66238,wikidata
+32376,Stâna de Vale,46.92715,22.64819,rinf-shifted
+32388,Bratca,46.92882,22.60304,wikidata
+32390,Bălnaca,46.93278,22.58106,rinf-shifted
+32405,Șuncuiuș,46.94918,22.53805,rinf-shifted
+32431,Vadu Crișului,46.99488,22.49795,rinf-shifted
+32455,Vadu Crișului (haltă),46.97578,22.50725,rinf-shifted
+32479,Butan,47.02020,22.44378,rinf-shifted
+32481,Aleșd (haltă),47.03762,22.39135,rinf-shifted
+32508,Aleșd,47.03650,22.36110,rinf
+32522,Țețchea,47.03970,22.32030,rinf
+32534,Telechiu,47.04360,22.27050,rinf
+32558,Tileagd,47.05030,22.21500,rinf
+32572,Săbolciu,47.05230,22.14420,rinf
+32584,Săcădat,47.04780,22.11400,rinf
+32601,Oșorhei,47.03968,22.03415,wikidata
+32637,Oradea Est,47.04318,21.96210,wikidata
+32663,Oradea,47.07002,21.93571,wikidata
+32704,Oradea Vest,47.05962,21.89277,wikidata
+32742,Episcopia Bihor,47.09981,21.87670,wikidata
+32883,Crângu Lui Bot,44.92373,25.91686,wikidata
+32895,Crângu Lui Tei,44.91880,25.88800,rinf
+32900,Târgșoru Nou,44.91943,25.85743,wikidata
+32912,Brătășanca,44.91060,25.82470,rinf
+32924,P. mac. Zalhanaua,44.90789,25.78429,rinf-shifted
+32948,I. L. Caragiale,44.90785,25.72355,wikidata
+32950,I. L. Caragiale Vest,44.90889,25.69279,rinf-shifted
+32974,Mija,44.91269,25.65859,rinf-shifted
+32986,Bucșani,44.91041,25.62679,wikidata
+32998,Adânca,44.92149,25.59649,wikidata
+33007,Săcuieni,44.92441,25.57149,rinf-shifted
+33019,Răzvad,44.93071,25.52240,rinf-shifted
+33033,Târgoviște Nord,44.94831,25.46160,rinf-shifted
+33277,Găgeni,45.02415,25.93694,rinf-shifted
+33289,Plopeni,45.04575,25.95104,rinf-shifted
+33291,Plopeni Sat,45.06040,25.96932,wikidata
+33306,Găvănel,,,
+33318,Mălăești,45.12540,26.00350,rinf
+33320,Coțofenești,45.13580,25.99810,rinf
+33332,Poiana Slănic,45.15350,25.98560,aiga
+33344,Vărbilău,45.18396,25.95608,wikidata
+33356,Prăjani,45.20830,25.94710,rinf
+33368,Slănic,45.23188,25.93847,wikidata
+33370,Vlădești,45.18030,25.95980,rinf
+33473,Săcuienii Noi,46.25450,24.97520,rinf
+33485,Sântămaria,46.28034,25.00655,aiga
+33502,Cristur,46.29341,25.03980,wikidata
+33514,Betești Est,,,
+33526,Betești,46.29478,25.06829,aiga
+33538,Porumbenii Mici,46.27671,25.10322,aiga
+33540,Porumbenii Mari,46.26811,25.14034,rinf-shifted
+33552,Lutița,46.25731,25.17474,rinf-shifted
+33564,Dobeni,46.25676,25.20734,aiga
+33576,Feliceni,46.26731,25.26202,aiga
+33590,Odorhei Sud,46.30758,25.28907,wikidata
+33605,Odorhei,46.30941,25.30014,rinf-shifted
+33710,Ocna Sibiului,45.85812,24.06718,aiga
+33746,Băile Ocna Sibiului,45.87551,24.07027,aiga
+33758,Mândra,45.92291,24.07598,rinf-shifted
+33760,Loamneș,45.93865,24.08744,wikidata
+33772,Hașag,45.97125,24.10752,aiga
+33784,Veșeud,45.99113,24.14701,aiga
+33796,Șeica Mare (haltă),46.02245,24.15687,rinf-shifted
+33801,Șeica Mare,46.03375,24.16257,rinf-shifted
+33825,Agârbiciu,46.06825,24.18914,rinf-shifted
+33837,Axente Sever,46.09808,24.21590,rinf-shifted
+33875,Sâncel,46.19560,23.93800,rinf
+33887,Pănade,46.21400,23.96790,rinf
+33899,Șona,46.22209,24.01097,rinf-shifted
+33904,Sfântu Nicolae,46.23239,24.04937,aiga
+33928,Jidvei,46.23046,24.10936,rinf-shifted
+33930,Cetatea de Baltă,46.24489,24.16362,rinf-shifted
+33942,Cornești Târnava,46.30079,24.21161,aiga
+33954,Adămuș,46.31456,24.23626,aiga
+33966,Crăiești,46.28589,24.19722,rinf-shifted
+33978,Târnăveni Vest,46.32422,24.26910,wikidata
+34001,Târnăveni,46.32844,24.29892,wikidata
+34037,Gănești,46.34351,24.36531,aiga
+34049,Deaj,46.35209,24.39464,rinf-shifted
+34051,Mica,46.36019,24.41954,rinf-shifted
+34063,Bernadea,46.37379,24.44874,rinf-shifted
+34075,Bahnea,46.38389,24.49004,rinf-shifted
+34087,Laslău,46.39199,24.54244,aiga
+34099,Șoimuș,46.40319,24.61324,rinf-shifted
+34104,Coroiu,,,
+34128,Bălăușeri,46.40692,24.70015,aiga
+34257,Feisa,46.23289,24.13792,rinf-shifted
+35110,Utvinișu Nou,46.23570,21.35440,rinf
+35122,Utviniș,46.25960,21.36600,rinf
+35146,Zimandu Nou,46.27960,21.39570,rinf
+35184,Sântana,46.33200,21.51380,rinf
+35201,Comlăuș,46.35590,21.52580,rinf
+35213,Șimand,46.42392,21.46988,wikidata
+35249,Nădab,46.48634,21.50264,wikidata
+35263,Chișineu Criș,46.52416,21.53112,wikidata
+35287,Zerind,46.59329,21.54574,wikidata
+35299,Tămașda,46.65370,21.55770,rinf
+35316,Boiu Bihor,46.68990,21.58940,rinf
+35330,Ciumeghiu,46.72580,21.59484,wikidata
+35407,Salonta,46.80941,21.64220,rinf-shifted
+35421,Mădăraș Bihor,46.83430,21.66616,rinf-shifted
+35433,Cefa,46.90332,21.73121,wikidata
+35469,Leș Bihor,46.98100,21.80865,wikidata
+35536,Șiria,46.28317,21.63640,wikidata
+35548,Mâsca Măderat,46.29530,21.66760,rinf
+35562,Pâncota,46.32238,21.67824,rinf-shifted
+35574,Seleuș,46.34130,21.70180,rinf
+35598,Târnova Zarand,46.33894,21.79002,wikidata
+35615,Mocrea,46.38480,21.81510,rinf
+35639,Ineu,46.42098,21.82832,wikidata
+35665,Tămand,46.44495,21.91991,rinf-shifted
+35689,Bocsig,46.43918,21.96527,wikidata
+35691,Răpsig,46.42329,22.02686,rinf-shifted
+35720,Sebis,46.36423,22.12720,rinf-shifted
+35744,Paulian,46.32873,22.15581,rinf-shifted
+35768,Joia Mare,46.30304,22.18100,rinf-shifted
+35782,Almaș,46.29683,22.24681,rinf-shifted
+35809,Bonțești,46.28178,22.30851,rinf-shifted
+35823,Gurahonț,46.27394,22.34351,wikidata
+35847,Romanița,46.29318,22.40191,rinf-shifted
+35859,Aciuța,46.29413,22.43407,wikidata
+35885,Tălagiu,46.27888,22.47961,rinf-shifted
+35897,Vârfurile,46.29098,22.52088,wikidata
+35914,Cariera Leasa,46.26848,22.53971,rinf-shifted
+35926,Hălmagiu,46.25431,22.56878,wikidata
+35938,Ocișor,46.22268,22.55952,rinf-shifted
+35940,Ociu,46.20888,22.57028,rinf-shifted
+35952,Vața,46.18408,22.59951,wikidata
+35964,Birtin,46.17818,22.63668,rinf-shifted
+35976,Lunca Moților,46.18178,22.67918,rinf-shifted
+35988,Baia de Criș,46.18088,22.71248,rinf-shifted
+36009,Țebea,46.17268,22.73668,rinf-shifted
+36114,Ribița,46.16478,22.76368,rinf-shifted
+36126,Brad,46.13673,22.78208,wikidata
+36504,Dobrei,45.10530,21.75716,rinf-shifted
+36798,Dep Petroșani,45.43733,23.36859,rinf-shifted
+36815,Ronaț Triaj Cab.1,45.77148,21.17353,rinf-shifted
+36853,Canton Nr. 9,46.16586,20.98900,rinf-shifted
+40024,Hărman,45.69809,25.68697,wikidata
+40036,Ilieni,45.72644,25.76289,aiga
+40050,Prejmer,45.73857,25.77764,aiga
+40074,Chichiș,45.77069,25.80449,rinf-shifted
+40103,Ozun,45.79879,25.84019,rinf-shifted
+40139,Sfântu Gheorghe,45.86326,25.81022,wikidata
+40165,Arcuș,45.90582,25.82434,rinf-shifted
+40177,Bodoc,45.94452,25.84284,aiga
+40191,Malnaș,45.99900,25.84340,rinf
+40206,Malnaș Băi,46.03544,25.82518,wikidata
+40220,Bicsadu Oltului,46.09540,25.84950,rinf
+40256,Băile Tușnad,46.15105,25.86029,wikidata
+40270,Tușnad Sat,46.18660,25.89550,rinf
+40294,Vrabia,46.21706,25.88842,aiga
+40311,Sânsimion,46.26110,25.88810,rinf
+40335,Sântimbru Ciuc,46.28370,25.87790,rinf
+40347,Sâncrăieni,,,
+40373,Miercurea Ciuc,46.35440,25.79800,rinf
+40402,Siculeni,46.42895,25.77451,wikidata
+40414,Racu,46.44060,25.76480,rinf
+40464,Mădăraș Ciuc,46.48857,25.74197,aiga
+40476,Dănești,46.50600,25.75240,rinf
+40488,Cârțani,46.53224,25.76697,aiga
+40490,Izvoru Oltului,46.56761,25.79509,aiga
+40505,Tomești,46.55730,25.78430,rinf
+40517,Izvoru Mureșului,46.62689,25.71609,wikidata
+40529,Sândominic,,,
+40531,Voșlăbeni,46.64596,25.61821,wikidata
+40555,Valea Strâmbă,46.70046,25.58399,rinf-shifted
+40567,Șugău,46.67756,25.60029,rinf-shifted
+40579,Gheorgheni,46.71906,25.57359,aiga
+40593,Lăzarea,46.74860,25.51320,rinf
+40610,Ditrău,46.79773,25.47604,aiga
+40634,Subcetate Mureș,46.86255,25.44021,aiga
+40646,Sărmaș Runc,46.88848,25.43582,wikidata
+40658,Gălăuțaș,46.91094,25.40600,wikidata
+40684,Toplița,46.92429,25.34340,wikidata
+40696,Ciobotani,46.95084,25.26643,wikidata
+40701,Stânceni,46.95479,25.24037,aiga
+40713,Stânceni (haltă),46.96340,25.18860,rinf
+40725,Stânceni Neagra,46.96640,25.14400,rinf
+40749,Lunca Bradului,46.95431,25.10296,wikidata
+40763,Andreneasa,46.96216,25.02957,wikidata
+40787,Răstolița,46.97225,24.97019,aiga
+40799,Borzia,46.96840,24.94790,rinf
+40804,Deda Bistra,46.96087,24.90822,aiga
+40830,Deda,46.94160,24.86578,wikidata
+40866,Morăreni,46.92474,24.82158,rinf-shifted
+40878,Râpa de Jos,46.92394,24.78328,rinf-shifted
+40892,Monor Gledin,46.96112,24.70403,aiga
+40907,Șieuț,46.97540,24.64860,rinf
+40921,Șieu,47.00010,24.60990,rinf
+40933,Bârla pe Șieu,47.01210,24.54390,rinf
+40945,Mărișelu,47.01885,24.50056,aiga
+40957,Domnești pe Șieu,47.04287,24.47049,wikidata
+40971,Sărățel,47.06073,24.40248,aiga
+40983,Arcalia,47.08843,24.37037,wikidata
+40995,Măgheruș Șieu,47.10160,24.35238,aiga
+41016,Sfântu,47.13413,24.30121,wikidata
+41028,Caila,47.14380,24.29160,rinf
+41030,Șintereag,47.17692,24.26980,aiga
+41054,Beclean pe Someș,47.17684,24.18185,aiga
+41078,Coldău,47.18104,24.11895,aiga
+41080,Ciceu Cristur,47.18740,24.09250,rinf
+41092,Reteag (haltă),47.18758,24.02296,aiga
+41107,Reteag,47.18758,24.02296,aiga
+41119,Ciceu Mihăești,47.16990,23.97380,rinf
+41145,Dej Triaj,47.15628,23.91183,wikidata
+41195,Dej Călători,47.14164,23.89481,rinf-shifted
+41200,C. C. H. Dej,47.15444,23.87354,wikidata
+41224,Cășeiu,47.18875,23.85170,wikidata
+41236,Coplean,47.20102,23.82470,rinf-shifted
+41248,Câțcău,47.21284,23.77709,wikidata
+41262,Căpâlna pe Someș,47.24662,23.74380,rinf-shifted
+41274,Gâlgău (haltă),47.28232,23.67769,rinf-shifted
+41286,Gâlgău,47.28122,23.69619,rinf-shifted
+41298,Glodu Someșului,47.28122,23.64479,rinf-shifted
+41315,Rus,47.28444,23.59268,rinf-shifted
+41327,Ileanda,47.32632,23.60938,wikidata
+41341,Bizușa,47.34014,23.60398,rinf-shifted
+41365,Răstoci,47.35432,23.54049,wikidata
+41377,Letca,47.33798,23.46594,wikidata
+41389,Cuciulat,47.31931,23.41324,rinf-shifted
+41391,Băbuțeni,47.29706,23.39355,wikidata
+41406,Ciocmani,47.28561,23.35874,rinf-shifted
+41418,Surduc Sălaj,47.24841,23.33931,wikidata
+41420,Var,47.23771,23.29972,rinf-shifted
+41444,Jibou,47.25153,23.26327,wikidata
+41468,Someș Odorhei,47.33209,23.26919,wikidata
+41470,Inău,47.36361,23.27011,rinf-shifted
+41482,Aluniș Sălaj,47.38501,23.27820,rinf-shifted
+41494,Benesat,47.40704,23.29060,wikidata
+41511,Țicău,47.43980,23.30790,rinf
+41523,Ulmeni Sălaj,47.46187,23.29888,wikidata
+41547,Mireșu Mare,47.49690,23.34510,rinf
+41561,Fersig,47.54742,23.37980,wikidata
+41573,Satulung pe Someș,47.57440,23.42010,rinf
+41638,Baia Mare,47.64728,23.55256,wikidata
+41767,Bușag,47.66494,23.42842,wikidata
+41779,Cicârlău,47.68622,23.40104,wikidata
+41793,Ilba,47.71328,23.34656,rinf-shifted
+41808,Săbișa,47.72548,23.32596,rinf-shifted
+41822,Seini,47.73806,23.28476,wikidata
+41846,Apa,47.76780,23.18760,wikidata
+41860,Medieșu Aurit,47.77518,23.12073,wikidata
+41884,Odoreu,47.80128,22.99060,rinf-shifted
+42010,Budila,45.68649,25.81367,rinf-shifted
+42022,Teliu,45.69453,25.85333,wikidata
+42034,Valea Teliului,45.68909,25.88944,rinf-shifted
+42046,Poiana Florilor,45.68149,25.93434,rinf-shifted
+42058,Întorsura Buzăului,45.67491,26.02735,wikidata
+42125,Angheluș,45.86495,25.88861,aiga
+42137,Moacșa,45.85798,25.93888,aiga
+42149,Bița,45.84093,25.97236,aiga
+42151,Boroșneu Mare,45.82515,26.01061,rinf-shifted
+42163,Țufalău,45.83575,26.03881,rinf-shifted
+42175,Brateș,45.84235,26.07041,rinf-shifted
+42199,Covasna,45.85793,26.14671,wikidata
+42216,Zăbala,45.88973,26.16195,rinf-shifted
+42230,Imeci,45.93993,26.15790,wikidata
+42242,Cătălina,45.95423,26.15070,rinf-shifted
+42266,Târgu Secuiesc,45.99043,26.13740,rinf-shifted
+42280,Sânzieni,46.04220,26.14660,rinf
+42292,Poienița,46.06205,26.16725,aiga
+42307,Bălani,46.07871,26.18915,aiga
+42319,Mereni Lutoasa,46.07337,26.22998,aiga
+42321,Lemnia,46.05280,26.26020,rinf
+42333,Brețcu,46.04540,26.29600,wikidata
+42400,Rușii Munți,46.92884,24.84658,rinf-shifted
+42412,Aluniș Mureș,46.90029,24.82358,aiga
+42424,Halta Aluniș,46.88684,24.80748,rinf-shifted
+42436,Brâncovenești,46.85322,24.76911,wikidata
+42448,Ideciu de Jos,46.81649,24.76058,rinf-shifted
+42474,Reghin,46.78044,24.71916,wikidata
+42503,Petelea,46.73964,24.71348,wikidata
+42527,Periș Mureș,46.70160,24.67268,rinf-shifted
+42539,Gornești Mureș,46.67170,24.65689,rinf-shifted
+42541,Dumbrăvioara,46.64190,24.63961,wikidata
+42577,Târgu Mureș Nord,,,
+42606,Târgu Mureș,,,
+42620,Azomureș,,,
+42644,Târgu Mureș Sud,46.50608,24.49579,aiga
+42670,G-ral N. Dăscălescu,46.49097,24.46240,rinf-shifted
+42694,Vidrasău,46.47267,24.41470,rinf-shifted
+42709,Chirileu,46.46516,24.37702,aiga
+42711,Sânpaul,46.44765,24.33950,aiga
+42723,Ogra,46.44069,24.30410,rinf-shifted
+42735,Cipău,46.43436,24.27252,aiga
+42747,Iernut,46.44139,24.22430,rinf-shifted
+42761,Cuci,46.46089,24.15670,wikidata
+42785,Bogata Mureș,46.45890,24.12190,rinf
+42814,Luduș,46.46788,24.09036,wikidata
+42840,Chețani,46.46040,24.02060,rinf
+42852,Gligorești,46.43800,23.99810,rinf
+42864,Gura Arieșului,46.42350,23.95800,rinf
+42876,Lunca Mureșului,46.41490,23.92150,rinf
+42929,Sărata,47.07783,24.42628,rinf-shifted
+42943,Viișoara (haltă),,,
+42955,Bistrița,47.15250,24.52010,rinf
+42967,Bistrița Nord,47.13254,24.48418,wikidata
+42981,Livezile Bârgăului,47.17490,24.57150,rinf
+42993,Rusul Bârgăului,,,
+43026,Susenii Bârgăului,47.21779,24.71494,aiga
+43040,Josenii Bârgăului,47.21090,24.67140,rinf
+43052,Bistrița Bârgăului (haltă),47.17850,24.80880,rinf
+43064,Mijlocenii Bârgăului,47.21110,24.67190,rinf
+43076,Bistrița Bârgăului Sat,47.20330,24.76420,rinf
+43088,Prundul Bârgaului,47.21350,24.71830,rinf
+43090,Bistrița Bârgăului (haltă),47.19710,24.78000,rinf
+43105,Bârgău,47.21000,24.74000,rinf
+43117,Chintelnic,,,
+43129,Chiraleș,47.08243,24.31238,rinf-shifted
+43131,Țigău,47.06663,24.31308,rinf-shifted
+43143,Lechința,47.01823,24.33593,wikidata
+43155,Vermeș,46.99843,24.31809,rinf-shifted
+43167,Brăteni,46.93460,24.37079,rinf-shifted
+43179,Sângiorgiu Nou,46.96370,24.36329,rinf-shifted
+43181,Sânmihaiu de Câmpie,46.89550,24.33929,rinf-shifted
+43193,Miceștii de Câmpie,46.86380,24.31160,rinf
+43208,Budești Cluj,,,
+43210,Țagu,46.83510,24.23880,rinf
+43222,Țagu Sat,46.81340,24.22850,rinf
+43246,Sărmașel,46.77480,24.20650,rinf
+43258,Sărmășel Gaz Metan,46.76320,24.19250,rinf
+43260,Sărmașu,46.75275,24.15659,rinf-shifted
+43272,Balda,46.72690,24.14910,rinf
+43296,Bota Sat,,,
+43301,Miheșu de Câmpie Sat,,,
+43313,Miheșu de Câmpie,,,
+43325,Zau de Câmpie,46.60920,24.12780,rinf
+43337,Tăureni,46.58330,24.09296,aiga
+43349,Melini Valea Largă,46.59570,24.11940,rinf
+43351,Sânger Tăureni,46.54915,24.12177,aiga
+43375,Luduș Sat,,,
+43416,Cociu,47.19370,24.23120,rinf
+43428,Mogoșeni,47.20842,24.25107,wikidata
+43430,Nimigea (haltă),47.24764,24.29858,aiga
+43442,Nimigea,47.24764,24.29858,aiga
+43454,Mititei,47.29100,24.32750,rinf
+43466,Salva,47.30560,24.34860,rinf
+43480,Coșbuc,47.37361,24.39190,wikidata
+43492,Bichigiu,47.40300,24.39240,rinf
+43507,Telciu,47.42408,24.39471,wikidata
+43519,Fiad,47.49489,24.39069,wikidata
+43521,Romuli,47.54810,24.44000,rinf
+43533,Fiezel,47.45978,24.38986,wikidata
+43545,Dealu Ștefăniței,47.58830,24.41960,rinf
+43571,Săcel,47.62900,24.46610,rinf
+43595,Iza,47.65380,24.38150,rinf
+43612,Vișeu de Jos,47.71720,24.36960,rinf
+43624,Bocicoel,47.72800,24.33890,rinf
+43636,Leordina (haltă),47.78170,24.26240,rinf
+43648,Leordina,47.78090,24.26390,rinf
+43662,Petrova,47.82886,24.21156,wikidata
+43686,Vișeu Bistra,47.86030,24.19410,rinf
+43703,Valea Vișeului,47.91417,24.15306,wikidata
+43741,Lunca la Tisa,47.94530,24.04590,rinf
+43753,Bocicoi,47.95947,24.02060,wikidata
+43789,Crăciunești,47.95101,23.98384,wikidata
+43791,Tisa,47.93910,23.95980,rinf
+43806,Cămara Sighet,47.93960,23.91150,rinf
+43820,Sighetu Marmației,47.93561,23.88550,wikidata
+43997,Jucu de Jos,46.87650,23.77480,rinf
+44018,Apahida (haltă),46.82697,23.74025,rinf-shifted
+44020,Jucu,46.86083,23.76244,wikidata
+44032,Răscruci,46.89450,23.78320,rinf
+44044,Bonțida,46.92050,23.78790,rinf
+44056,Fundătura,46.94690,23.80020,rinf
+44068,Iclod,46.97430,23.81930,rinf
+44070,Livada Someș,47.00564,23.84193,rinf-shifted
+44094,Gherla,47.02664,23.91023,rinf-shifted
+44111,Bunești,47.06624,23.91343,rinf-shifted
+44123,Nima,47.09404,23.90441,rinf-shifted
+44173,Cuceu Sălaj,47.25441,23.20101,rinf-shifted
+44185,Poptelec,47.24730,23.17350,rinf
+44197,Mirșid,47.22820,23.13500,rinf
+44240,Zalău Nord,47.21800,23.04440,rinf
+44276,Guruslău,47.25749,22.97542,rinf-shifted
+44288,Borla,47.27459,22.94312,wikidata
+44290,Bocșa Sălaj,47.29560,22.92990,rinf
+44305,Câmpia Sălaj,47.31530,22.90290,rinf
+44329,Sărmășag,47.34314,22.82925,rinf-shifted
+44343,Sărmășag (haltă),47.36724,22.80765,rinf-shifted
+44355,Derșida,47.38464,22.79185,rinf-shifted
+44367,Supur,47.46794,22.79005,rinf-shifted
+44379,Supur Haltă,47.47630,22.79450,rinf
+44381,Giorocuța,,,
+44408,Acâș,47.52360,22.77870,rinf
+44434,Săcășeni,47.51000,22.64900,rinf
+44458,Tășnad,47.49655,22.57672,rinf-shifted
+44472,Santău,47.51528,22.51669,rinf-shifted
+44484,Hotoan,47.55639,22.50312,rinf-shifted
+44496,Tiream,47.60400,22.48740,rinf
+44525,Giurtelec,47.29839,22.78301,rinf-shifted
+44537,Uilacu Șimleului,47.27640,22.75792,rinf-shifted
+44563,Șimleu Silvaniei,47.24979,22.77000,wikidata
+44575,Măgura Șimleului,47.23309,22.78352,rinf-shifted
+44587,Nușfalău,47.21417,22.69221,wikidata
+44604,Ipu,47.22072,22.60797,rinf-shifted
+44616,Porți,47.22792,22.55297,rinf-shifted
+44628,Suplacu de Barcău,47.26205,22.54771,wikidata
+44630,Balc,47.29672,22.52431,rinf-shifted
+44654,Sădălbagiu,47.30514,22.45964,wikidata
+44666,Marginea Bihor,47.30372,22.41641,rinf-shifted
+44678,Abrami,47.31462,22.37996,wikidata
+44680,Chiribiș,47.32212,22.34301,rinf-shifted
+44707,Marghita,47.33951,22.32843,wikidata
+44721,Petreu,47.33389,22.29596,rinf-shifted
+44733,Abrămuț,47.32099,22.25526,wikidata
+44745,Făncica,47.32719,22.24116,rinf-shifted
+44757,Bolcaș,47.35099,22.23196,rinf-shifted
+44771,Târgușor Bihor,47.37499,22.17055,rinf-shifted
+44989,Biharia,47.15647,21.91232,wikidata
+45000,Tămășeu,47.21982,21.91337,wikidata
+45024,Roșiori Bihor,47.26471,21.94507,rinf-shifted
+45048,Diosig,47.29721,22.01217,rinf-shifted
+45062,Cadia,47.32662,22.06545,rinf-shifted
+45086,Săcuieni Bihor,47.36015,22.07787,wikidata
+45103,Șilindru,47.43579,22.04894,rinf-shifted
+45127,Simion,47.48399,22.09075,rinf-shifted
+45153,Valea lui Mihai,47.52720,22.13304,wikidata
+45232,Curtuiușeni,47.55849,22.20173,rinf-shifted
+45256,Resighea,47.60059,22.28281,rinf-shifted
+45270,Sanislău,47.62930,22.34160,rinf
+45294,Marna,47.65880,22.39190,rinf
+45323,Carei,47.69659,22.46023,wikidata
+45359,Domănești,47.69615,22.59103,rinf-shifted
+45361,Moftin,47.69380,22.64720,rinf
+45373,Gen. Gh. Avramescu,47.70620,22.70930,rinf
+45397,Sătmărel,47.74229,22.79502,rinf-shifted
+45438,Satu Mare Sud,47.77175,22.87054,wikidata
+45452,Satu Mare,47.79541,22.89341,wikidata
+45464,Ram. Botiz,47.84255,22.92014,rinf-shifted
+45488,Micula,47.90285,22.96313,rinf-shifted
+45505,Porumbești,47.95615,22.98733,rinf-shifted
+45531,Halmeu,47.98471,22.99801,wikidata
+47319,Botiz,47.82575,22.93620,wikidata
+47668,Clujana,46.78100,23.63380,rinf
+48014,Bistrița Fabrici,,,
+48076,Năsăud (haltă),47.27780,24.41390,rinf
+50017,Ploiești Sud,44.92540,26.02960,wikidata
+50079,Ploiești Est,44.93670,26.08123,wikidata
+50122,Valea Călugărească,44.95184,26.16590,wikidata
+50158,Muru,44.94716,26.20766,wikidata
+50160,Cricov,44.94411,26.23609,wikidata
+50172,Tomșani,44.95591,26.29670,rinf-shifted
+50184,Inotești,44.97164,26.34920,wikidata
+50213,Mizil,44.99454,26.43846,rinf-shifted
+50237,Săhăteni,45.02981,26.51810,wikidata
+50251,Clondiru,45.06730,26.60479,rinf-shifted
+50263,Ulmeni,45.08150,26.65149,wikidata
+50287,Băile Sarata Monteoru,45.09840,26.70670,rinf
+50342,Buzău,45.14280,26.82560,wikidata
+50392,Boboc,45.21045,26.92879,rinf-shifted
+50419,Zoita,45.28615,27.01276,wikidata
+50433,Râmnicu Sărat,45.37900,27.05808,wikidata
+50471,Voetin,45.44217,27.09609,aiga
+50495,Sihlea,45.50339,27.11319,aiga
+50512,Gugești,45.56694,27.13070,wikidata
+50548,Cotești,45.63117,27.14919,rinf-shifted
+50603,Focșani,45.70083,27.16944,wikidata
+50653,Putna Seacă,45.80534,27.19678,aiga
+50691,Mărășești,45.87574,27.21479,wikidata
+50732,Pădureni Putna,45.93201,27.21578,aiga
+50744,Călimănești Vrancea,45.96083,27.21065,wikidata
+50768,Pufești,46.00553,27.20068,aiga
+50770,Domnești Târg,46.02832,27.19162,wikidata
+50811,Adjud,46.09837,27.19150,wikidata
+50885,Adjudu Vechi,46.13106,27.16960,wikidata
+50902,Șișcani,46.15380,27.15300,rinf
+50926,Sascut,46.20732,27.10938,wikidata
+50940,Orbeni,46.27816,27.05778,rinf-shifted
+50964,Răcăciuni,46.33294,27.01222,rinf-shifted
+50988,Faraoani,46.39542,26.96480,rinf-shifted
+51009,Siretu Bacău,46.44330,26.93362,wikidata
+51011,Valea Seacă,46.47654,26.93500,aiga
+51035,Letea,46.50643,26.93919,wikidata
+51059,Bacău,46.56556,26.89528,wikidata
+51097,Itești,46.66758,26.89709,aiga
+51102,Șerbești Bacău,46.69490,26.88750,rinf
+51126,Galbeni,46.74748,26.88205,aiga
+51140,Săcuieni Roman,46.84410,26.87950,rinf
+51152,Trifești,46.87640,26.89610,rinf
+51190,Roman,46.93740,26.92015,wikidata
+51231,Săbăoani,47.00370,26.88683,aiga
+51255,Mircești,47.06117,26.84268,wikidata
+51267,Hălăucești,47.09372,26.81838,wikidata
+51281,Mogoșești,47.13164,26.77295,wikidata
+51293,Muncel,47.16611,26.74792,aiga
+51308,Stolniceni,47.20064,26.74978,wikidata
+51346,Pașcani Gr. Triaj,47.23078,26.73987,rinf-shifted
+51358,Pașcani,47.25696,26.72427,aiga
+51401,Lunca Siretului,47.30701,26.69515,wikidata
+51413,Lespezi,47.34492,26.67180,wikidata
+51437,Probota,47.38777,26.64297,rinf-shifted
+51451,Dolhasca,47.42697,26.60893,wikidata
+51475,Corni,47.47564,26.56503,rinf-shifted
+51499,Liteni,47.51765,26.53353,wikidata
+51516,Bănești Suceava,47.57020,26.50254,rinf-shifted
+51530,Verești,47.60774,26.43883,wikidata
+51554,Văratec,47.63174,26.35905,wikidata
+51607,Suceava,47.67056,26.26611,wikidata
+51645,Suceava Nord,47.67623,26.23576,wikidata
+51671,Dărmănești,47.71307,26.14114,wikidata
+51700,Milișăuți,47.77290,26.05147,wikidata
+51724,Țibeni,47.82296,26.02517,rinf-shifted
+51750,Dornești,47.86776,26.00407,rinf-shifted
+51920,Ploiesti Est Post 1,44.93952,26.05870,wikidata
+51932,Ploiești Nord,44.95333,26.02667,wikidata
+51968,Blejoi,44.98652,26.01587,wikidata
+51982,Scăieni,45.01577,26.02576,wikidata
+52003,Boldești,45.02510,26.02690,rinf
+52015,Lipănești,45.04993,26.02597,rinf-shifted
+52027,Măgurele Sud,45.08301,26.03398,wikidata
+52039,Măgurele Prahova,45.09353,26.04692,rinf-shifted
+52041,Făget Teleajen,45.13893,26.02767,wikidata
+52053,P.O Gura Vitioarei,45.16113,26.02892,rinf-shifted
+52077,Vălenii de Munte,45.17961,26.03432,wikidata
+52106,P.mac. Văleni Nord,45.20603,26.04222,rinf-shifted
+52118,Teișani,45.23684,26.02442,wikidata
+52120,Homorâciu,45.26805,26.01645,wikidata
+52132,Izvoarele,45.27850,26.00520,rinf
+52144,Măneciu Pamânteni,45.28960,25.99860,rinf
+52156,Măneciu,45.31539,25.99762,wikidata
+52168,Gheaba 2,45.31044,25.99673,rinf
+52170,Măgurele Nord,45.12123,26.03832,rinf-shifted
+52259,Buzău Nord,45.16647,26.77362,wikidata
+52261,Vernești,45.20130,26.73450,rinf
+52273,Cândești,45.23990,26.71800,rinf
+52297,Berca,45.27490,26.67840,rinf
+52314,Ojasca,45.27840,26.66740,rinf
+52338,Unguriu,,,
+52340,Măgura,,,
+52364,Pârscov,,,
+52376,Bădila,,,
+52390,Rușavățu,45.24265,26.49294,rinf-shifted
+52405,Viperești,45.23225,26.45644,rinf-shifted
+52431,Cislău,45.24741,26.38089,rinf-shifted
+52443,Gura Bascii,45.24881,26.37729,rinf-shifted
+52455,Mărunțișu P.mac.,45.28870,26.36510,rinf
+52467,Valea Seacă (haltă),45.27690,26.35850,rinf
+52479,Pătârlagele,45.32130,26.36040,rinf
+52481,Valea Sibiciului,45.34410,26.35110,rinf
+52508,Șețu,45.37660,26.32500,rinf
+52510,Păltineni,45.39620,26.32280,rinf
+52522,Nehoiu,45.41410,26.30980,rinf
+52546,Nehoiașu,45.43132,26.30592,wikidata
+52857,Urechești,46.13196,27.09049,wikidata
+52869,Cornățel Moldova,46.13266,27.04489,rinf-shifted
+52883,Bâlca,46.15701,26.98889,aiga
+52900,Căiuți,46.18639,26.92960,rinf-shifted
+52948,Borzești Bacău,46.22076,26.85629,rinf-shifted
+52986,Borzești Bacău (haltă),46.24294,26.81708,rinf-shifted
+53007,Onești,46.25861,26.77889,wikidata
+53033,Trotuș,46.27029,26.70619,aiga
+53045,Viișoara,46.27492,26.66929,aiga
+53069,Târgu Ocna,46.27924,26.62605,wikidata
+53071,Saline,46.27970,26.60830,rinf
+53083,Cireșoaia,46.29577,26.56198,aiga
+53095,Dofteana Bacău,46.33150,26.53406,aiga
+53124,Valea Uzului Haltă,46.36969,26.50004,rinf-shifted
+53150,Valea Uzului,46.37970,26.49315,rinf-shifted
+53174,Comănești,46.42060,26.45095,rinf-shifted
+53203,Asău,46.43411,26.38757,wikidata
+53227,Caralița,46.44369,26.33934,aiga
+53239,Goioasa,46.44950,26.29200,wikidata
+53241,Simbrea,46.48861,26.21756,rinf-shifted
+53253,Brusturoasa,46.52327,26.17066,rinf-shifted
+53265,Palanca,46.53492,26.12816,wikidata
+53291,Ghimeș,46.56809,26.08897,wikidata
+53318,Bolovăniș,46.58427,26.04914,aiga
+53332,Lunca de Mijloc,46.57869,25.99540,aiga
+53356,Tarcău,46.56370,25.97251,aiga
+53370,Lunca de Sus,46.53788,25.96365,wikidata
+53382,Utușoiu,46.54090,25.91990,rinf
+53394,Livezi Ciuc,46.52627,25.88963,aiga
+53409,Nădejdea Sat,,,
+53411,Nădejdea,46.51322,25.83240,aiga
+53423,Mihăileni,,,
+53435,Caracău,46.53170,25.85420,rinf
+53631,Hămeiuș,46.62998,26.85808,rinf-shifted
+53643,Gârleni,46.65683,26.81332,wikidata
+53655,Lespezi Bacău,46.66584,26.76835,aiga
+53667,Racova,46.68701,26.74212,wikidata
+53679,Buhuși,46.70898,26.70529,wikidata
+53693,Costișa,46.75329,26.65449,wikidata
+53710,Podoleni,46.79660,26.61563,wikidata
+53734,Zănești Neamț,46.82259,26.55032,rinf-shifted
+53758,Roznov,46.83827,26.50885,wikidata
+53760,Săvinești,46.86579,26.46962,wikidata
+53784,Dumbrava,46.90039,26.41862,rinf-shifted
+53813,Piatra Neamț,46.92733,26.36062,wikidata
+53851,Vaduri,46.92670,26.24200,rinf
+53863,Pângărați,46.91880,26.20480,rinf
+53875,Stejaru,46.91568,26.17657,wikidata
+53887,Tarcău Neamț,46.89346,26.14774,aiga
+53916,Bicaz,46.90850,26.09890,aiga
+54130,Bursuceni,47.66690,26.44864,wikidata
+54154,Bucecea,47.76140,26.44224,rinf-shifted
+54180,Leorda,47.81694,26.48196,wikidata
+54233,Botoșani,47.75290,26.64460,wikidata
+54374,Dorohoi,47.96183,26.39272,wikidata
+54439,Suceava Vest,47.64778,26.22278,wikidata
+54465,Stroiești,47.61632,26.11448,wikidata
+54489,Ciprian Porumbescu,47.55773,26.10814,wikidata
+54506,Lucăcești,47.50542,26.10152,wikidata
+54520,Berchișești,47.51673,26.01762,rinf-shifted
+54544,Gura Humorului,47.55313,25.94922,rinf-shifted
+54556,Gura Humorului Oraș,47.55097,25.88262,wikidata
+54570,Frasin,47.54163,25.79129,wikidata
+54594,Molid,47.56840,25.73190,wikidata
+54609,Vama,47.56506,25.69434,wikidata
+54611,Prisaca Dornei,47.53791,25.65711,wikidata
+54635,Câmpulung Est,47.51744,25.59449,wikidata
+54661,Câmpulung Moldov.,47.53150,25.55520,rinf
+54697,Sadova,47.53700,25.51125,wikidata
+54702,Pojorâta,47.52560,25.47549,wikidata
+54726,Valea Putnei,47.48970,25.38464,rinf-shifted
+54740,Mestecăniș,47.45233,25.34016,wikidata
+54764,Iacobeni,47.41830,25.30856,rinf-shifted
+54788,Argestru,47.38270,25.31977,wikidata
+54817,Vatra Dornei,47.35333,25.35694,wikidata
+54843,Vatra Dornei Băi,47.34632,25.35610,wikidata
+54867,Roșu,47.35372,25.30354,wikidata
+54879,Dorna Candrenilor,47.35736,25.25936,wikidata
+54881,Floreni,47.35913,25.22091,wikidata
+54908,Coșna,47.37089,25.15148,wikidata
+54922,Grădinița,47.34184,25.06329,wikidata
+54946,Larion,47.33167,25.01560,wikidata
+54958,Silhoasa,47.34742,25.01119,wikidata
+54972,Lunca Ilvei,47.36700,24.96150,rinf
+54996,Ilva Mare,47.36280,24.87120,rinf
+55005,Măgura Ilvei,47.37932,24.79233,aiga
+55017,Poiana Ilvei,47.36920,24.74118,aiga
+55031,Leșu Ilvei,47.31632,24.69195,wikidata
+55043,Strâmba,47.30710,24.66520,rinf
+55110,Ilva Mică,47.30558,24.63740,wikidata
+55134,Podereia Feldrului,47.28213,24.61575,wikidata
+55146,Feldru,47.27600,24.59380,wikidata
+55158,Nepos,47.27964,24.53636,wikidata
+55172,Rebrișoara,47.28793,24.47174,wikidata
+55184,Năsăud,47.27780,24.41360,rinf
+55237,Părhăuți,47.71750,26.08343,rinf-shifted
+55251,Todirești,,,
+55263,Soloneț,,,
+55275,Pârtești,47.64626,25.97617,rinf-shifted
+55287,Cacica,47.63864,25.93017,wikidata
+55770,Radauti Gara Mica,47.84623,25.91807,rinf-shifted
+55782,Rădăuți,47.83972,25.90917,wikidata
+55809,Horodnicu,47.86883,25.85903,rinf-shifted
+55823,Gălănești,47.90620,25.80163,wikidata
+55835,Vicov,47.90903,25.76403,rinf-shifted
+55847,Vicovu de Jos,47.90443,25.72423,rinf-shifted
+55859,Vicovu de Sus,47.91023,25.69318,aiga
+55861,Bivolăria,47.91438,25.65495,rinf-shifted
+55873,Gura Putnei,47.91503,25.62334,wikidata
+56035,Putna,47.87068,25.61475,rinf-shifted
+56047,Putna Centru,47.87418,25.61325,rinf-shifted
+56061,Putna Troita,47.90598,25.61145,rinf-shifted
+56114,Topile,47.27805,26.66954,rinf-shifted
+56126,Cristești Pașcani,47.26502,26.57380,rinf-shifted
+56138,Timișești,47.24188,26.52455,rinf-shifted
+56140,Plăieșu,47.23703,26.49498,rinf-shifted
+56152,Târgu Neamț,47.20001,26.37651,wikidata
+56164,Sfântu Mina,47.21217,26.43447,rinf-shifted
+57118,Șeica Mică,46.10850,24.16720,rinf
+57132,Saschiz,46.23957,24.94858,rinf-shifted
+57156,Țăgșor,46.79730,24.22210,rinf
+57182,Șeuca,46.33599,24.34441,rinf-shifted
+57223,Pav. CFR Brașov Triaj,45.67290,25.65200,rinf
+60309,Tecuci,45.83533,27.42336,wikidata
+60335,Tecuci Nord,45.84719,27.41136,wikidata
+60373,Frunzeasca,45.90120,27.41980,aiga
+60385,Rateș Munteni,45.92400,27.43310,rinf
+60402,Berheci,45.97481,27.43896,aiga
+60426,Nichișeni,46.05430,27.46365,wikidata
+60438,Ghidigeni,46.07561,27.47859,rinf-shifted
+60452,Tutova,46.11060,27.55417,wikidata
+60476,Dragalina,46.16125,27.59935,rinf-shifted
+60490,Bârlad,46.21525,27.67304,wikidata
+60517,Zorleni,46.27400,27.72807,rinf-shifted
+60531,Banca,46.33110,27.79280,rinf
+60555,Dodești,46.37468,27.82144,rinf-shifted
+60579,Roșiești,46.42460,27.83560,rinf
+60593,Crasna,46.50537,27.82400,rinf-shifted
+60610,Bulboaca,46.55938,27.78273,rinf-shifted
+60622,Munteni,46.59247,27.75626,rinf-shifted
+60658,Vaslui,46.62648,27.72754,wikidata
+60684,Bălteni,46.69027,27.64289,aiga
+60696,Brăhășoaia,46.71923,27.60787,aiga
+60701,Bârzești,46.74458,27.58775,aiga
+60725,Buhăiești,46.79705,27.56007,aiga
+60749,Rateșu Cuzei,46.83207,27.56454,rinf-shifted
+60751,Rebricea,46.87460,27.56720,aiga
+60775,Scânteia,46.92340,27.56771,wikidata
+60799,Grajduri,46.97953,27.55144,aiga
+60804,Bârnova,47.01333,27.56955,aiga
+60828,Picioru Lupului,47.04680,27.57860,rinf
+60842,Ciurea,47.09645,27.56712,aiga
+60878,Nicolina,47.14814,27.57929,aiga
+60921,Iași,47.16576,27.56986,wikidata
+61016,Socola,47.13935,27.61321,aiga
+61028,Remiza T Socola,47.13970,27.63520,rinf
+61066,Holboca,47.14807,27.69473,aiga
+61080,Cristești Jijia,47.17175,27.72479,aiga
+61092,Ungheni Prut,47.20140,27.77880,rinf
+61224,G-ral. E. Grigorescu,,,
+61250,Cosmești,45.85985,27.33566,aiga
+61327,Barboși Triaj,45.40308,27.96540,wikidata
+61339,Șendreni,45.41048,27.92292,wikidata
+61341,Șerbeștii Vechi,45.42221,27.87617,wikidata
+61377,Braniștea,45.43829,27.83391,rinf-shifted
+61418,Vasile Alecsandri,45.45075,27.79611,wikidata
+61420,Independența,45.47115,27.76601,rinf-shifted
+61444,Piscu,45.50682,27.72029,wikidata
+61456,Vameș,45.53441,27.70128,wikidata
+61470,Tudor Vladimirescu,45.56335,27.64961,rinf-shifted
+61494,Hanu Conachi,45.58159,27.59520,wikidata
+61509,Șerbănești,45.61415,27.55251,aiga
+61511,Liești,45.62942,27.53921,rinf-shifted
+61523,Bucești,45.66322,27.52704,wikidata
+61535,Ivești,45.68662,27.51771,rinf-shifted
+61559,Umbrărești,45.72397,27.49213,aiga
+61573,Barcea,45.76842,27.47481,wikidata
+61585,Malul Alb,45.78940,27.46430,rinf
+61755,Tulucești,45.56237,28.04931,wikidata
+61779,Șivița,45.60480,28.06390,rinf
+61793,Frumușița,45.65200,28.07350,rinf
+61810,Stoicani,45.69760,28.08490,rinf
+61822,Foltești,45.73847,28.07030,rinf-shifted
+61846,Chiraftei,45.77097,28.01389,rinf-shifted
+61858,Fârțănești,45.78977,27.98129,rinf-shifted
+61860,Băleni,45.81367,27.94819,rinf-shifted
+61872,Umbrărești Sat,45.84890,27.92100,rinf
+61884,Târgu Bujor,45.86680,27.92233,wikidata
+61896,Moscu,45.90200,27.93520,rinf
+61913,Roșcani,45.95347,27.93729,aiga
+61937,Balintești,46.02351,27.92295,rinf-shifted
+61949,Berești Tunel,46.10820,27.88072,rinf-shifted
+61951,Berești,46.08270,27.89172,rinf-shifted
+61963,Tălășmani,46.13029,27.84198,rinf-shifted
+61987,Docăneasa,46.11203,27.77754,aiga
+61999,Lungești,46.12290,27.74108,rinf-shifted
+62008,Bălăbănești,46.13395,27.69285,rinf-shifted
+62010,Grivița,46.16745,27.67025,rinf-shifted
+62498,Sagna,46.95909,27.00079,aiga
+62515,Vulpășești,46.98677,27.06172,aiga
+62527,Stănița,46.99080,27.09823,rinf-shifted
+62541,Piscu Rusului,46.95960,27.13383,rinf-shifted
+62565,Dagâța,46.91784,27.20361,wikidata
+62589,Suhuleț,46.86279,27.22270,rinf-shifted
+62591,Bălușești,46.88929,27.21520,rinf-shifted
+62606,Mareșal C-tin Prezan,46.82989,27.25990,rinf-shifted
+62618,Zece Prăjini,46.93669,27.18330,rinf-shifted
+62620,Dumești,46.83709,27.32930,aiga
+62644,Rafaila,46.83299,27.39813,aiga
+62656,Negrești Vaslui,46.82331,27.45340,aiga
+62759,Lețcani,47.19471,27.39183,aiga
+62773,Podu Iloaiei,47.20889,27.28306,wikidata
+62797,Budăi,47.21841,27.22153,rinf-shifted
+62814,Sârca,47.21546,27.15163,aiga
+62840,Târgu Frumos,47.20958,27.02331,aiga
+62864,Pietrișu,47.20895,26.95398,wikidata
+62876,Costești Iași,47.22968,26.92497,rinf-shifted
+62890,Ruginoasa,47.24108,26.84357,aiga
+62981,Erbiceni,47.24878,27.25037,rinf-shifted
+63002,Spinoasa,47.25598,27.18467,rinf-shifted
+63026,Belcești,47.29787,27.08177,aiga
+63038,Podu Ulmi,47.30750,27.05450,rinf
+63040,Hodora,47.32980,27.01430,rinf
+63064,Cotnari,47.34890,26.97150,rinf
+63088,Ceplenița,47.39127,26.96012,rinf-shifted
+63090,Bădeni,47.40600,26.94976,wikidata
+63105,Hârlău,47.41877,26.92055,wikidata
+63181,Movileni,47.26809,27.37386,rinf-shifted
+63193,Potângeni,47.32456,27.35382,wikidata
+63208,Larga Jijia,47.33194,27.38306,aiga
+63210,Biserica Larga Jijia,47.31846,27.38867,rinf-shifted
+63222,Vlădeni,47.40627,27.32358,aiga
+63246,Iacobenii Vechi,47.44647,27.30521,wikidata
+63258,Șoldana,47.48358,27.29948,aiga
+63260,Andrieșeni,47.51377,27.27388,rinf-shifted
+63272,Corlăteni,47.92433,26.54887,rinf-shifted
+63284,Rediu,47.54178,27.24554,aiga
+63296,Răuseni,47.56433,27.20558,rinf-shifted
+63325,Todireni,47.59818,27.15266,aiga
+63349,Jijia,47.65623,27.08875,rinf-shifted
+63363,Zlătunoaia,47.69378,27.05695,rinf-shifted
+63387,Trușești,47.76534,27.00425,wikidata
+63399,Buhăceni,47.80758,26.99575,rinf-shifted
+63416,Dângeni,47.85217,26.96015,wikidata
+63428,Dângeni Nord,,,
+63430,Ungureni,47.88504,26.79666,wikidata
+63442,Mândrești,47.90613,26.74728,wikidata
+63466,Vorniceni,47.92253,26.65725,rinf-shifted
+63478,Mateieni,47.91903,26.60085,rinf-shifted
+63480,Broscăuți,47.95963,26.45597,rinf-shifted
+63492,Carasa,47.92783,26.51819,wikidata
+69989,Aeroport H. Coanda T1,44.56917,26.07583,rinf-shifted
+69991,Patinoar,44.56676,26.06478,rinf-shifted
+70017,Pajura,44.47907,26.02352,wikidata
+70029,Parc Mogoșoaia,44.52107,26.00965,rinf-shifted
+70031,Mogoșoaia,44.53533,26.02285,wikidata
+70055,Balotești,44.59030,26.09891,wikidata
+70079,Căciulați,44.61031,26.15742,wikidata
+70110,Moara Vlăsiei,44.63715,26.21480,wikidata
+70134,Greci,44.65235,26.29341,rinf-shifted
+70158,Fierbinți,44.66625,26.36811,rinf-shifted
+70172,Dridu,44.68154,26.44823,wikidata
+70184,Moldoveni,44.71794,26.50893,rinf-shifted
+70201,Armășești,44.72894,26.56323,rinf-shifted
+70213,Bărbulești,44.72189,26.60243,rinf-shifted
+70237,Urziceni,44.71873,26.64501,wikidata
+70512,Făurei,45.08246,27.27468,wikidata
+70536,Găiseanca,45.09185,27.32230,wikidata
+70550,Dedulești,45.10897,27.39966,wikidata
+70574,Ianca,45.12789,27.48380,wikidata
+70586,Plopu,45.13979,27.52066,rinf-shifted
+70603,Urleasca,45.16797,27.62111,wikidata
+70627,Traian Sat,45.18753,27.73086,wikidata
+70677,Lacu Sărat,45.22690,27.86806,wikidata
+70706,Brăila,45.28139,27.95583,wikidata
+70768,Baldovinești,45.32547,27.90625,wikidata
+70782,Vădeni,45.36405,27.92000,wikidata
+70794,Zagna Vădeni,45.37964,27.96213,aiga
+70835,Barboși,45.40190,27.98790,rinf
+71011,Filești,45.44380,28.00729,wikidata
+71059,Galați,45.44556,28.06194,wikidata
+71516,Dâmbu,44.92320,26.07230,rinf-shifted
+71530,Corlătești,44.90020,26.11940,rinf-shifted
+71542,Râfov,44.89140,26.14000,rinf-shifted
+71554,Trestieni,44.87224,26.17844,rinf-shifted
+71566,Zănoaga,44.86267,26.20391,wikidata
+71578,Cornurile,44.84280,26.25544,rinf-shifted
+71580,Drăgănești Prahova,44.82818,26.30146,wikidata
+71592,Hătcărău,44.81304,26.32674,rinf-shifted
+71619,Ciorani,44.78884,26.38574,wikidata
+71621,Fulga,44.77314,26.43294,rinf-shifted
+71645,Ialomița,44.74874,26.50664,rinf-shifted
+71669,Alexeni,44.68629,26.70127,rinf-shifted
+71683,Broșteni,44.66810,26.76880,rinf
+71695,Malu,44.65120,26.82490,rinf
+71700,Km. 74+600,44.65167,26.86522,rinf-shifted
+71712,Sărățuica,44.63917,26.90252,rinf-shifted
+71724,Munteni Buzău,44.64687,26.97792,rinf-shifted
+71736,Căzănești,44.63417,27.00444,wikidata
+71748,Sărățeni Ialomița,44.64617,26.95212,rinf-shifted
+71750,Ciochina,44.60697,27.05982,rinf-shifted
+71774,Andrășești,44.58027,27.14812,rinf-shifted
+71786,Fundata,44.57740,27.19920,rinf
+71798,Perieți,44.58127,27.25534,rinf-shifted
+71889,Țăndărei,44.64490,27.64812,rinf-shifted
+72120,Buzău Sud,45.12390,26.86700,wikidata
+72144,Tăbărăști,45.08175,26.90700,rinf-shifted
+72156,Tăbărăști Sud,45.06712,26.94061,rinf-shifted
+72168,Bentu,45.05592,26.97931,rinf-shifted
+72170,Cilibia,45.04342,27.02281,rinf-shifted
+72182,Movila Oii,45.04382,27.07371,rinf-shifted
+72209,C.A.Rosetti,45.05855,27.15081,wikidata
+72223,Vizireni,45.06662,27.19211,wikidata
+72235,CTF Făurei,45.07646,27.22310,rinf-shifted
+72261,Cireșu,44.97076,27.36996,wikidata
+72273,Scărlătești,44.93956,27.39634,rinf-shifted
+72297,Dudești,44.88817,27.43674,wikidata
+72314,Spicu,44.81499,27.51205,wikidata
+72338,Murgeanca,44.74218,27.57312,rinf-shifted
+80036,București Băneasa,44.48528,26.07528,wikidata
+80074,București Obor,44.44860,26.14060,wikidata
+80098,Pantelimon Sud,44.47793,26.17915,wikidata
+80103,Pantelimon,44.47803,26.19185,rinf-shifted
+80115,Pantelimon Vest,44.47706,26.17746,rinf-shifted
+80139,Pasărea,44.46800,26.26550,rinf
+80153,Brănești,44.45800,26.35780,rinf
+80165,Brănești Sat,44.45960,26.33480,rinf
+80177,Fundulea,44.45072,26.51233,wikidata
+80189,Islaz,44.45730,26.38430,rinf
+80191,Mostiștea,44.44735,26.58103,wikidata
+80218,Sărulești,44.44518,26.65558,rinf-shifted
+80232,Preasna,44.44521,26.74802,wikidata
+80256,Lehliu,44.43825,26.85784,wikidata
+80268,Dor Mărunt Sat,44.43577,26.91043,rinf-shifted
+80270,Dor Mărunt,44.43507,26.95373,rinf-shifted
+80294,Dâlga,44.43327,27.04602,wikidata
+80309,Bogdana,,,
+80323,Dragoș Vodă,44.43079,27.18965,rinf-shifted
+80347,Ivănești,44.42968,27.24263,rinf-shifted
+80361,Ciulnița,44.42759,27.35281,rinf-shifted
+80397,Ogoarele,44.42555,27.46449,rinf-shifted
+80402,Perișoru,44.42419,27.50521,wikidata
+80414,Recolta,44.42395,27.53819,rinf-shifted
+80426,Jegălia,44.42271,27.58307,rinf-shifted
+80438,Ștefan cel Mare,44.42151,27.63857,rinf-shifted
+80440,Bărăganu,44.42045,27.68134,rinf-shifted
+80505,Fetești,44.41721,27.82177,wikidata
+80543,Ramificația Borcea,44.38545,27.84394,rinf-shifted
+80555,Ovidiu,44.37060,27.88360,rinf
+80579,Dunărea,44.34900,27.97210,rinf
+80581,Cernavodă Pod,44.33767,28.02576,wikidata
+80610,Saligny,44.28868,28.08022,rinf-shifted
+80634,Mircea Vodă,44.26558,28.14652,rinf-shifted
+80684,Medgidia,44.25181,28.27152,wikidata
+80737,Castelu,44.25178,28.33478,wikidata
+80749,Dorobanțu,44.23670,28.36670,rinf
+80751,Poarta Albă,44.20715,28.39028,wikidata
+80763,Basarabi,44.17162,28.41783,wikidata
+80775,Valul lui Traian,44.16150,28.50740,rinf
+80787,Murfatlar,44.16848,28.44202,rinf-shifted
+80830,Palas,44.16588,28.58367,wikidata
+80892,Constanța,44.16889,28.63083,wikidata
+81016,Agigea Nord,44.12619,28.63473,wikidata
+81054,Agigea Ecluză,44.08939,28.62417,wikidata
+81066,Eforie Nord,44.05795,28.63186,wikidata
+81080,Eforie Sud,44.03338,28.64487,wikidata
+81092,Costinești Tabără,43.94752,28.63145,wikidata
+81107,Tuzla,44.00170,28.64520,rinf
+81119,Costinești,43.95780,28.63630,rinf
+81121,Pescăruș,43.91480,28.62780,rinf
+81133,Neptun (haltă),,,
+81171,Neptun,43.87180,28.59720,rinf
+81183,Mangalia,43.82218,28.58195,wikidata
+81640,Luica,44.22520,26.56383,rinf-shifted
+81664,Titan Sud,44.43449,26.18263,wikidata
+81690,Buc. Sud Gr. Călători,44.42480,26.22580,rinf
+81717,Podu Pitarului,44.34280,26.37853,rinf-shifted
+81729,Cernica,44.40230,26.27920,rinf
+81731,Tânganu,44.39080,26.32300,rinf
+81743,Frunzănești,44.37890,26.34310,rinf
+81755,Plătărești,44.35540,26.37123,rinf-shifted
+81767,Cucuieți Sudiți,44.33140,26.38723,aiga
+81779,Gălbinași,44.31330,26.41333,rinf-shifted
+81781,Vasilați,44.28620,26.44231,rinf-shifted
+81793,Budești,44.23970,26.46593,rinf-shifted
+81808,Șoldanu,44.23260,26.51723,rinf-shifted
+81810,Curcani,44.20690,26.59263,rinf-shifted
+81822,Valea Roșie,44.16923,26.61544,aiga
+81846,Oltenița,44.08554,26.64509,wikidata
+82060,Căldăraru,44.41110,26.25810,rinf
+82072,Slobozia Veche,44.56577,27.34864,rinf-shifted
+82084,Negoiești,44.23370,26.50133,rinf-shifted
+82101,Slobozia Sud,44.51960,27.37390,rinf
+82125,Brâncoveni,44.47590,27.37110,rinf
+82163,Ștefan Vodă,44.32169,27.32661,rinf-shifted
+82175,Călărași Nord,44.26909,27.32372,rinf-shifted
+82199,Km. 25+700,44.21460,27.32180,rinf
+82204,Călărași Sud,44.19970,27.33403,wikidata
+82321,Platonești,44.59660,27.67923,rinf-shifted
+82345,Movila,44.53983,27.71790,wikidata
+82852,Nicolae Bălcescu,44.37682,28.38060,wikidata
+82890,Târgușor Dobrogea,44.46433,28.43873,wikidata
+82955,Cogealac,44.57061,28.56638,wikidata
+82993,Mihai Viteazu,44.65038,28.67896,wikidata
+83026,Baia Dobrogea,44.72834,28.68319,wikidata
+83040,Ceamurlia de Jos,44.76572,28.72232,wikidata
+83090,Babadag,44.89211,28.70642,wikidata
+83129,Zebil,44.96484,28.71929,rinf-shifted
+83143,Mihail Kogălniceanu,45.03792,28.74580,wikidata
+83167,Cataloi,45.10541,28.74895,wikidata
+83193,Tulcea Mărfuri,45.16225,28.76923,wikidata
+83222,Tulcea Oraș,45.18190,28.79080,wikidata
+89733,Ram. M.K.P. Aj. M.,44.42991,28.41078,rinf-shifted
