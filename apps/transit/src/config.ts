@@ -84,8 +84,8 @@ export const config = {
   limits: {
     planBurst: Number(env("TRANSIT_PLAN_BURST", "30")),
     planRate: Number(env("TRANSIT_PLAN_RATE", "0.5")),
-    sharingBurst: Number(env("TRANSIT_SHARING_BURST", "10")),
-    sharingRate: Number(env("TRANSIT_SHARING_RATE", "0.1")),
+    sharingBurst: Number(env("TRANSIT_SHARING_BURST", "20")),
+    sharingRate: Number(env("TRANSIT_SHARING_RATE", "0.2")),
   },
   userAgent: env("TRANSIT_USER_AGENT", "OpenWebMap-transit"),
 };

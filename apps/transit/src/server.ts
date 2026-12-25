@@ -46,10 +46,11 @@ export interface AppDeps extends PlanDeps {
 /**
  * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
- * plan with shared vehicles costs Valhalla seconds of CPU: 10 at once, then one per 10 s.
+ * plan with shared vehicles costs Valhalla seconds of CPU: 20 at once, then one per 5 s, for
+ * somebody who compares a few trips. How many run at a time is limited apart (Gate, RentalPlanner).
  */
 export function defaultLimits() {
-  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(10, 0.1) };
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(20, 0.2) };
 }
 
 function remoteOf(c: { env?: unknown }): string | undefined {

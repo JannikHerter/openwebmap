@@ -1376,7 +1376,7 @@ parameters and answer format, so the app didn't change.
 - **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
   (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
-  30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
+  30 plans at once then one per 2 s, plans with sharing 20 then one per 5 s (429 beyond).
 
 ### Longer walks
 
