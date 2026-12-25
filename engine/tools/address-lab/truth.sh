@@ -21,6 +21,12 @@ names() { local IFS=,; echo "array_to_string(list_distinct(list_filter([$*], lam
 post() { echo "regexp_replace(replace($1, '/', '|'), '(\s*\([^)]*\)|_)\$', '')"; }
 csv() { echo "read_csv('$1', delim='$2', header=$3, all_varchar=true, quote='\"', ignore_errors=true, union_by_name=true)"; }
 
+overture() { # a country's addresses as Overture hands them on (https://docs.overturemaps.org/guides/addresses/), as a.parquet
+  [[ -s $raw/a.parquet ]] || "$DUCKDB" -no-agent -c "INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='4GB';
+    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above
+      FROM read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')
+      WHERE country = '$1' AND street <> '' AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
+}
 hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone, the postcode, the municipality
   local f="read_csv('$1', delim=';', header=false, all_varchar=true, quote='', ignore_errors=true, null_padding=true)"
   sql "WITH a AS (SELECT *, replace(column18, ',', '.')::DOUBLE e, replace(column19, ',', '.')::DOUBLE n FROM $f
@@ -49,9 +55,15 @@ case $region in
         $(names municipality_name_fr municipality_name_nl municipality_name_de), postcode
       FROM $(csv "$raw/openaddress-${region/-/}.csv" , true) WHERE status = 'current' AND house_number <> ''" ;;
   de-nw)
-    get https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip nw.zip
-    unzip -qo "$raw/nw.zip" -d "$raw"
-    hauskoordinaten "$raw/gebref.txt" 25832 "''" ;;
+    if get https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip nw.zip; then
+      unzip -qo "$raw/nw.zip" -d "$raw"
+      hauskoordinaten "$raw/gebref.txt" 25832 "''"
+    else # the state's servers don't answer GitHub's runners; Overture's copy lacks 0.25 % of it (docs/data-sources/addresses.md)
+      overture DE "address_levels[1].value = 'NW' AND bbox.xmin BETWEEN 5.8 AND 9.5 AND bbox.ymin BETWEEN 50.3 AND 52.6"
+      sql "SELECT lon, lat, lower(number), $(names street "regexp_replace(street, '\s*\([^)]*\)\$', '')"), '',
+        $(names place "regexp_replace(place, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"), ''
+        FROM '$raw/a.parquet' WHERE regexp_matches(number, '^1?[0-9]{1,3}[^0-9]*\$')"
+    fi ;;
   de-rp)
     get https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip rp.zip
     unzip -qo "$raw/rp.zip" -d "$raw"
@@ -109,11 +121,8 @@ case $region in
     sql "SELECT lon, lat, numero || coalesce(rep, ''), nom_voie,
         $(names nom_ancienne_commune nom_commune), $(names nom_commune "regexp_replace(nom_commune, ' [0-9]+er? Arrondissement', '')"), code_postal
       FROM $(csv "$raw/*.csv.gz" ';' true) WHERE numero NOT IN ('', '0') AND nom_voie <> ''" ;;
-  nl | dk | si) # as Overture hands them on: https://docs.overturemaps.org/guides/addresses/
-    from="read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')"
-    [[ -s $raw/a.parquet ]] || "$DUCKDB" -no-agent -c "INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='4GB';
-      COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above
-        FROM $from WHERE country = upper('$region') AND street <> '' AND number <> '') TO '$raw/a.parquet'"
+  nl | dk | si)
+    overture "${region^^}"
     case $region in
       si) # "Prapreče - del": the part of a village that is in this municipality
         sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode FROM '$raw/a.parquet'" ;;
