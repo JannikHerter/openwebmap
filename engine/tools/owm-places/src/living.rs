@@ -42,7 +42,7 @@ use crate::postcodes::{Key, Place, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -183,10 +183,30 @@ fn raws(store: &Store, section: Section, cell: Cell) -> io::Result<BTreeMap<ObjI
 type Records = BTreeMap<ObjId, Written>;
 
 /// About an object: its lines, and the postcode it was counted for.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Default, PartialEq)]
 struct Written {
-    lines: Vec<u8>,
+    /// `"address":{…}` as it is in the lines. Most of a line is that, in every language there is, and the houses of a
+    /// place have the same: a block has each only once.
+    address: Rc<str>,
+    /// The lines with a zero in its place, which no line has.
+    rest: Rc<str>,
     stated: Option<(Key, Place)>,
+}
+
+impl Written {
+    fn new(lines: &[Value], stated: Option<(Key, Place)>) -> io::Result<Written> {
+        let mut text = vec![];
+        lines.iter().try_for_each(|line| dump::write(line, &mut text))?;
+        let text = String::from_utf8(text).map_err(io::Error::other)?;
+        let address = lines.iter().flat_map(dump::records).find_map(|r| r.get("address"));
+        let address = address.map_or(String::new(), |a| format!("\"address\":{a}"));
+        let rest = if address.is_empty() { text } else { text.replace(&address, "\0") };
+        Ok(Written { address: address.into(), rest: rest.into(), stated })
+    }
+
+    fn lines(&self) -> String {
+        self.rest.replace('\0', &self.address)
+    }
 }
 
 /// The lines of the postcodes whose middle is in a piece.
@@ -204,37 +224,55 @@ fn read_key(r: &mut Bytes) -> (Key, Spot) {
     (key, Spot { x: r.u() as u32, y: r.u() as u32 })
 }
 
-fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
+fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
     if records.is_empty() {
         return Ok(vec![]);
     }
-    let mut out = Writer::default();
+    // the addresses in the order they come, then the objects with the number of theirs
+    let mut numbers: HashMap<&str, usize> = HashMap::new();
+    let (mut addresses, mut out) = (vec![], Writer::default());
+    for written in records.values() {
+        numbers.entry(&written.address).or_insert_with(|| {
+            addresses.push(&written.address);
+            addresses.len() - 1
+        });
+    }
+    out.u(addresses.len() as u64);
+    addresses.into_iter().for_each(|a| out.bytes(a.as_bytes()));
     for (id, written) in records {
         out.u((id.kind as u64) << 1 | written.stated.is_some() as u64);
         out.i(id.id);
-        out.bytes(&written.lines);
+        out.u(numbers[&*written.address] as u64);
+        out.bytes(written.rest.as_bytes());
         if let Some((key, Place { at, size })) = &written.stated {
             write_key(&mut out, key, *at);
             size.iter().for_each(|v| out.u(*v as u64));
         }
     }
-    pack(&out.0)
+    pack(&out.0).map_err(|e| io::Error::other(format!("records of piece {}: {e}", piece.0)))
 }
 
 fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
+    store.kv.get((Section::Records, piece))?.map_or(Ok(Records::new()), |block| decode_records(&block))
+}
+
+fn decode_records(block: &[u8]) -> io::Result<Records> {
     let mut records = Records::new();
-    let Some(data) = store.kv.get((Section::Records, piece))? else { return Ok(records) };
-    let data = unpack(&data)?;
+    let data = unpack(block)?;
     let mut r = Bytes::new(&data);
+    // (another letter in place of a broken one would be written back, and nobody would see it)
+    let text = |bytes: &[u8]| std::str::from_utf8(bytes).map(Rc::<str>::from).map_err(|_| broken("records"));
+    let addresses = (0..r.count()).map(|_| text(r.bytes())).collect::<io::Result<Vec<_>>>()?;
     while !r.is_empty() && r.ok() {
         let head = r.u();
         let id = ObjId { kind: kind(head >> 1)?, id: r.i() };
-        let lines = r.bytes().to_vec();
+        let address = addresses.get(r.u() as usize).cloned().ok_or_else(|| broken("records"))?;
+        let rest = text(r.bytes())?;
         let stated = (head & 1 == 1).then(|| {
             let (key, at) = read_key(&mut r);
             (key, Place { at, size: [r.u() as u32, r.u() as u32] })
         });
-        records.insert(id, Written { lines, stated });
+        records.insert(id, Written { address, rest, stated });
     }
     if r.ok() { Ok(records) } else { Err(broken("records")) }
 }
@@ -476,14 +514,10 @@ impl<'a> Near<'a> {
             let Some(b) = objects.iter().map(|o| o.0).reduce(both) else { continue };
             self.know(b, settings, |know| {
                 for (_, object) in objects {
-                    let mut written = Written::default();
-                    if let Some(answer) = know.answer(&object) {
-                        for line in know.lines(&object, &answer)? {
-                            dump::write(&line, &mut written.lines)?;
-                        }
-                        written.stated = stated(&object.thing, &answer.country);
-                    }
-                    all.insert(obj_id(object.thing.id), written);
+                    let written = know.answer(&object).map(|answer| {
+                        Written::new(&know.lines(&object, &answer)?, stated(&object.thing, &answer.country))
+                    });
+                    all.insert(obj_id(object.thing.id), written.transpose()?.unwrap_or_default());
                 }
                 Ok(())
             })?;
@@ -706,7 +740,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         for (key, at) in records.values().filter_map(|w| w.stated.clone()) {
             counted.entry(key).or_default().add(at);
         }
-        Ok((encode_records(&records)?, counted))
+        Ok((encode_records(*piece, &records)?, counted))
     };
     on_all_cores(store, &pieces, ask, |piece, (block, some)| {
         for (key, sum) in some {
@@ -972,7 +1006,7 @@ pub fn update(
             }
         });
         all.extend(new);
-        Ok((Some(encode_records(&all)?), counted))
+        Ok((Some(encode_records(*piece, &all)?), counted))
     };
     let (mut blocks, mut counted) = (vec![], Sums::new());
     on_all_cores(store, &pieces, ask, |piece, (block, some)| {
@@ -1001,10 +1035,15 @@ fn differ<K: Ord, V: PartialEq>(
 
 /// What is different in `now` from `before`, of which one began as a fork of the other.
 pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
+    if [before, now].iter().any(|s| s.kv.records.is_some_and(|v| v != VERSION)) {
+        return Err(io::Error::other(
+            "the records of one store are of another version: make them again, and a new mark",
+        ));
+    }
     let mut changes = Changes::new();
     for piece in now.kv.may_differ(&before.kv, Section::Records)? {
         differ(&read_records(before, piece)?, &read_records(now, piece)?, |id, side, written| {
-            note(&mut changes, id_of(*id).to_string(), side, &written.lines);
+            note(&mut changes, id_of(*id).to_string(), side, written.lines().as_bytes());
         });
     }
     for piece in now.kv.may_differ(&before.kv, Section::PostcodeRecords)? {
@@ -1027,7 +1066,7 @@ pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<
     }
     dump::write(&countries(borders.iter()), &mut out)?;
     for piece in store.kv.numbers(Section::Records, 0, u64::MAX) {
-        read_records(store, piece)?.values().try_for_each(|w| out.write_all(&w.lines))?;
+        read_records(store, piece)?.values().try_for_each(|w| out.write_all(w.lines().as_bytes()))?;
     }
     for piece in store.kv.numbers(Section::PostcodeRecords, 0, u64::MAX) {
         read_postcodes(store, piece)?.values().try_for_each(|(_, line)| out.write_all(line))?;
@@ -1487,6 +1526,35 @@ mod tests {
         let [west, north, east, south] = bbox[..] else { panic!("{bbox:?}") };
         assert!((0.2..0.4).contains(&(east - west)) && (0.02..0.07).contains(&(north - south)), "{bbox:?}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_block_has_each_address_once() {
+        let record =
+            |id: i64, city: &str| json!({"address": {"city": city, "city:fr": "Ville"}, "object_id": id});
+        let line = |records: &[Value]| json!({"type": "Place", "content": records});
+        let without = json!({"type": "Place", "content": [{"name": {"name": "\0 \"address\":{"}}]});
+        let all = [
+            vec![line(&[record(1, "Dorf"), record(2, "Dorf")]), line(&[record(3, "Ort")])],
+            vec![line(&[record(4, "Dorf")])],
+            vec![without],
+            vec![],
+        ];
+        let mut records = Records::new();
+        for (id, lines) in (1..).zip(&all) {
+            records.insert(ObjId { kind: Kind::Node, id }, Written::new(lines, None).unwrap());
+        }
+        let block = encode_records(Cell(1), &records).unwrap();
+        let raw = unpack(&block).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert_eq!([text.matches("Dorf").count(), text.matches("Ort").count()], [1, 1]);
+        let read = decode_records(&block).unwrap();
+        assert!(read == records);
+        for (written, lines) in read.values().zip(&all) {
+            let mut text = vec![];
+            lines.iter().for_each(|l| dump::write(l, &mut text).unwrap());
+            assert_eq!(written.lines().as_bytes(), text);
+        }
     }
 
     #[test]
