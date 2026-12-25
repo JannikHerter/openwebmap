@@ -4,8 +4,8 @@ use std::cell::OnceCell;
 
 use crate::country::{self, Role, Town};
 use crate::evidence::{
-    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, TOWN, Witness, Word, centre, same_name,
-    spellings,
+    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, TOWN, Witness, Word, centre, is_farm,
+    same_name, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{abbreviates, alike, extends, key, numbered, titled};
@@ -701,7 +701,9 @@ impl<'a> Case<'a> {
             // a hamlet belongs to a village, and people write either; if the hamlet is known, the village has to be in the same
             // part of the municipality
             let village = || self.nearest_settlement(|s| s.size <= Size::Village && here(s));
-            let nearest = if unknown { self.nearest_settlement(here) } else { None };
+            // (what stands near a farm isn't in it)
+            let any = |s: &Settlement| here(s) && !s.farm;
+            let nearest = if unknown { self.nearest_settlement(any) } else { None };
             let village = if unknown || (part.is_some() && hamlet) { village() } else { None };
             let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
@@ -731,7 +733,7 @@ impl<'a> Case<'a> {
         });
         let size = |id| self.e.settlement(id).map(|s| s.size);
         let own = size(answer.seat.unwrap_or(self.thing.id));
-        let is_farm = matches!(self.thing.tags.get("place"), Some("farm" | "isolated_dwelling"));
+        let is_farm = is_farm(&self.thing.tags);
         answer.parts.retain(|(role, part)| {
             let larger = match part {
                 Named::Object(id) if *role > Role::Section && *id != self.thing.id => {

@@ -523,14 +523,34 @@ fn a_section_with_several_villages_does_not_say_which_one_it_is() {
         point(1, (2000.0, 0.0), "place=village, name=Dorf"),
         point(2, (100.0, 0.0), "place=village, name=Nachbardorf"),
         point(3, (50.0, 0.0), "place=hamlet, name=Weiler"),
+        point(4, (10.0, 0.0), "place=farm, name=Hof"),
     ];
     for own in ["", ", addr:suburb=Dorf"] {
         let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
         let parts = ask("de", &town, &[], &shop).parts;
         let has = |id| parts.iter().any(|p| p.1 == Named::Object(Id::Node(id)));
-        // the nearest village, and the hamlet that is nearer still
-        assert!(has(2) && has(3), "{own}: {parts:?}");
+        // the nearest village, and the hamlet that is nearer still; nobody lives in a farm because it is near
+        assert!(has(2) && has(3) && !has(4), "{own}: {parts:?}");
     }
+    // the hamlet is nearer, but in the next section
+    let shop = point(9, (-3010.0, 0.0), "shop=bakery, addr:city=Stadt");
+    let beside = [
+        &town[..],
+        &[
+            area(
+                Id::Relation(3),
+                (-5000.0, -3000.0),
+                (-3000.0, 3000.0),
+                &format!("{border}=9, name=Neudorf"),
+            ),
+            point(5, (-2990.0, 0.0), "place=hamlet, name=Grenzweiler"),
+            point(6, (-4000.0, 0.0), "place=hamlet, name=Neuweiler"),
+        ],
+    ]
+    .concat();
+    let parts = ask("de", &beside, &[], &shop).parts;
+    let has = |id| parts.iter().any(|p| p.1 == Named::Object(Id::Node(id)));
+    assert!(has(6) && !has(5), "{parts:?}");
     let shop = point(9, (1900.0, 0.0), "shop=bakery, addr:city=Stadt");
     assert!(ask("de", &town, &[], &shop).parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))));
     // but one that is called after a suburb is that suburb

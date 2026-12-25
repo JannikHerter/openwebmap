@@ -74,6 +74,8 @@ pub struct Settlement {
     bounds: Bounds,
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
+    /// A farm or a house on its own: as small as a hamlet, but only that.
+    pub farm: bool,
     /// As those of an [`Area`].
     pub called: [Option<Word>; 2],
     pub keys: Vec<Word>,
@@ -314,6 +316,10 @@ pub enum RoadUse {
     Never,
 }
 
+pub(crate) fn is_farm(tags: &Tags) -> bool {
+    matches!(tags.get("place"), Some("farm" | "isolated_dwelling"))
+}
+
 /// The kind of settlement, of a value of `place`. `None`: a square, a farm's field, an island.
 pub(crate) fn size(place: &str) -> Option<Size> {
     Some(match place {
@@ -507,7 +513,8 @@ impl Evidence {
         let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, called, keys, shown });
+        let farm = is_farm(&t.tags);
+        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, farm, called, keys, shown });
     }
 
     fn add_road(&mut self, t: &Thing) {
