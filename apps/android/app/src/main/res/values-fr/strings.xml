@@ -652,8 +652,9 @@
     <string name="wxFire">risque de feux de forêt</string>
     <string name="wxDrought">sécheresse</string>
     <string name="wxIssued">émis %1$s</string>
-    <string name="wxOsmArea">Zone nommée par le service : %1$s. Le contour vient des limites administratives d’OpenStreetMap.</string>
-    <string name="wxOsmAreaPart">Certaines de ces zones ne sont pas dessinées sur la carte, mais l’alerte les concerne toutes.</string>
+    <string name="wxOsmArea">Zone nommée par le service : %1$s.</string>
+    <string name="wxOsmOutline">Le contour vient des limites administratives d’OpenStreetMap.</string>
+    <string name="wxAreasMissing">Certaines zones de cette alerte ne sont pas dessinées sur la carte, mais elle les concerne toutes.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
     <string name="wxMapTime">Moment des alertes</string>

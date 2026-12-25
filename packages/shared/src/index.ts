@@ -752,10 +752,11 @@ export interface WeatherWarning {
   /**
    * MeteoAlarm: the area in the service's own words, where the warning names it by a code and its
    * outline is an administrative boundary from OSM. The apps show both facts with the warning.
+   * "" when the service gives no name.
    */
   osmArea?: string;
-  /** Not all of `osmArea` has an outline: the warning also holds where the map doesn't draw it. */
-  osmAreaPart?: true;
+  /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+  areasMissing?: true;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
@@ -884,7 +885,7 @@ export interface WarningsMapResponse {
 /** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
 export interface WarningAreasResponse {
   warnings: WeatherWarning[];
-  /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
+  /** GeoJSON `MultiPolygon` coordinates of the warnings' areas, one that several share once. */
   areas: Position[][][][];
 }
 

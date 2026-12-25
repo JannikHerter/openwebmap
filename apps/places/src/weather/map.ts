@@ -201,10 +201,17 @@ export class WarningsMap {
     for (const tolerance of TOLERANCES) {
       const shapes: WarningShape[] = [];
       const index = new Map<string, number>();
+      /** Short names for the areas' long keys: a warning can have hundreds. */
+      const names = new Map<string, number>();
+      const nameOf = ({ key }: Sent) => {
+        const name = names.get(key) ?? names.size;
+        names.set(key, name);
+        return name;
+      };
       let points = 0;
       const list = drawn.map(({ warning: w, areas }): MapWarning => {
         const parts = areas.map((area) => area.at(tolerance));
-        const key = parts.map((part) => part.key).join();
+        const key = parts.map(nameOf).join();
         let i = index.get(key);
         if (i === undefined) {
           i = shapes.push(parts.flatMap((part) => part.shape)) - 1;

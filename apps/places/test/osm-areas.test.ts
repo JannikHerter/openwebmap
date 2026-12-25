@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
-import { MeteoAlarm, parseCap } from "../src/weather/meteoalarm.ts";
+import { listNames, MeteoAlarm, parseCap } from "../src/weather/meteoalarm.ts";
 import {
   AREA_PRECISION,
   AREA_RULES,
@@ -127,9 +127,36 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     const { warnings, unplaced } = parseCap(cap, "x", undefined, { osm });
     expect(warnings).toMatchObject([{ warning: { osmArea: "powiat poznański, Zatoka" } }]);
     expect(unplaced).toEqual([ENDS]);
-    expect(warnings[0]?.warning.osmAreaPart).toBe(true);
+    expect(warnings[0]?.warning.areasMissing).toBe(true);
     const [whole] = parseCap(capFor(POZNAN), "x", undefined, { osm }).warnings;
-    expect(whole?.warning.osmAreaPart).toBeUndefined();
+    expect(whole?.warning.areasMissing).toBeUndefined();
+  });
+
+  it("tells of a missing area next to a polygon, and of OSM's outline without a name", () => {
+    const polygon = "<area><areaDesc>A</areaDesc><polygon>54,18 54,19 55,19 54,18</polygon></area>";
+    const cap = capFor(["Zatoka", "EMMA_ID:PL801"]).replaceAll("<area>", `${polygon}<area>`);
+    const [drawn] = parseCap(cap, "x", undefined, { osm }).warnings;
+    expect(drawn?.warning.areasMissing).toBe(true);
+    expect(drawn?.warning.osmArea).toBeUndefined();
+    const [unnamed] = parseCap(capFor(["", "NUTS3:BG411"]), "x", undefined, { osm }).warnings;
+    expect(unnamed?.warning).toMatchObject({ osmArea: "" });
+  });
+
+  it("keeps an area once that a file repeats, by code or as a polygon", () => {
+    const again = Array.from({ length: 500 }, () => POZNAN);
+    const [coded] = parseCap(capFor(...again), "x", undefined, { osm }).warnings;
+    expect(coded?.shapes).toHaveLength(1);
+    const [area = ""] = /<area>[\s\S]*?<\/area>/.exec(CAP) ?? [];
+    const repeated = CAP.replaceAll(area, area.repeat(500));
+    expect(parseCap(repeated, "x", undefined).warnings[0]?.shapes).toHaveLength(1);
+  });
+
+  it("ends a long list of names after a whole one", () => {
+    expect(listNames(["A", "B", "A"])).toBe("A, B");
+    const long = listNames(Array.from({ length: 200 }, (_, i) => `Bezirk ${i}`));
+    expect(long).toMatch(/^Bezirk 0, .*, Bezirk \d+, …$/);
+    expect(long.length).toBeLessThanOrEqual(1003);
+    expect(listNames(["x".repeat(2000)])).toBe(`${"x".repeat(1000)}…`);
   });
 
   it("doesn't look at a list of codes that is far too long", () => {

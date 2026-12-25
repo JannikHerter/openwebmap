@@ -210,8 +210,8 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   published, or [OSM's outline](#outlines-from-openstreetmap) of the administrative area the warning names. A tap on
   the map asks for them, shows the texts uncut and draws that area as a
   dashed line. A warning with OSM's outline has `osmArea`, the area in the service's own words: the card shows it and says
-  where the outline is from. `osmAreaPart` says that some of these areas have no outline: the card adds that the warning is
-  for all of them. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
+  where the outline is from. `areasMissing` says that some of its areas have no outline, wherever
+  the others' are from: the card adds that the warning holds for all of them. An area that several of the warnings share is sent once. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
   exact areas the same way.
 - **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
   show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
@@ -227,6 +227,13 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   then the empty map is right. In the recorded feeds of 2026-12-23, 8 countries have some without an area (12 without
   OSM's outlines): Greece, Spain, Croatia, Portugal, Serbia, Moldova, Ireland and Montenegro. A neighbour
   whose outline `countryAt` doesn't know (Russia with Kaliningrad) isn't hatched, but the legend says "no data" there.
+
+  **Open:** a place card in a hatched country says nothing about warnings we can't place. Decided on
+  2026-12-25: no line for it, because a notice that is nearly always there teaches people to ignore warnings.
+  One week after OSM's outlines are live, count how often each country is still hatched and whether it is
+  for a sea area, then decide again. To count: save `GET /api/places/v1/warnings/map?sources=meteoalarm` once an
+  hour and list the `gaps` with `why: "areas"`; no field says whether it is the sea, so look at the codes in that country's
+  Atom feed (in the recordings `EMMA_ID`s with an 8 after the country are sea and coast, like `HR802`).
 - **Age:** "Sources and age" in the legend says when each publisher was last asked with success
   (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes,
   or MeteoAlarm warnings the server had read more than 10 minutes ago, mark the layer as old.

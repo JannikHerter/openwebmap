@@ -95,18 +95,32 @@ test("a warning with an outline from OSM says so, with the area in the service's
   expect(card.textContent).toContain(
     "Area named by the service: powiat <b>poznański</b>. The outline comes from administrative boundaries in OpenStreetMap.",
   );
-  expect(card.textContent).not.toContain("Not all of these areas");
+  expect(card.textContent).not.toContain("Not all areas");
 });
 
 test("a warning of which only some areas have an outline says that it holds for all", async () => {
-  const cahul = { ...meteoalarm, osmArea: "Cahul, Comrat", osmAreaPart: true } as const;
+  const cahul = { ...meteoalarm, osmArea: "Cahul, Comrat", areasMissing: true } as const;
   await openApp("/?place=28.19,45.91&name=Cahul", {
     routes: { [WARNINGS]: { warnings: [cahul] } satisfies WarningsResponse },
   });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   expect(card.textContent).toContain(
-    "Cahul, Comrat. The outline comes from administrative boundaries in OpenStreetMap. Not all of these areas are drawn on the map, but the warning is for all of them.",
+    "Cahul, Comrat. The outline comes from administrative boundaries in OpenStreetMap. Not all areas of this warning are drawn on the map, but it holds for all of them.",
   );
+});
+
+test("the notes about a warning's areas stand alone", async () => {
+  const unnamed = { ...meteoalarm, id: "meteoalarm:a:0", osmArea: "" };
+  const polygon = { ...meteoalarm, id: "meteoalarm:b:0", areasMissing: true } as const;
+  await openApp("/?place=17.08,52.41&name=Swarz%C4%99dz", {
+    routes: { [WARNINGS]: { warnings: [unnamed, polygon] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  const [first, second] = [...card.querySelectorAll("details")].map((d) => d.textContent);
+  expect(first).toContain("The outline comes from administrative boundaries in OpenStreetMap.");
+  expect(first).not.toMatch(/Area named by the service|Not all areas/);
+  expect(second).toContain("Not all areas of this warning are drawn on the map");
+  expect(second).not.toContain("OpenStreetMap");
 });
 
 test("a MeteoAlarm warning without the UI's language or English shows its own text", async () => {

@@ -223,6 +223,16 @@ function fromEumetnet(ids: string[], codes: CodeAreas): Placed {
 
 /** More codes than this in one `<area>` are no list of areas: it counts as one without an outline. */
 const MAX_CODES = 1_000;
+/** The most of a warning's area names an answer has; the longest list seen has 435 characters. */
+const MAX_NAMES = 1_000;
+
+/** Names as a list, which ends after a whole one when it is too long. */
+export function listNames(names: Iterable<string>): string {
+  const all = [...new Set(names)].join(", ");
+  if (all.length <= MAX_NAMES) return all;
+  const end = all.lastIndexOf(", ", MAX_NAMES);
+  return end > 0 ? `${all.slice(0, end)}, …` : `${all.slice(0, MAX_NAMES)}…`;
+}
 
 /** An info block's areas: polygons, or (a file may ask for them) the outlines of its codes. */
 function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean) {
@@ -230,14 +240,19 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
   const key: string[] = [];
   /** The areas named by codes, in the service's words. */
   const names: string[] = [];
+  /** Polygons read so far: a file may repeat them. */
+  const read = new Set<string>();
   let unplaced = 0;
   let coded = false;
   let osmUsed = false;
   for (const area of childrenOf(info, "area")) {
-    const texts = childrenOf(area, "polygon").map((p) => p.text.trim());
+    const texts = [...new Set(childrenOf(area, "polygon").map((p) => p.text.trim()))];
     const ids = codesOf(area);
     if (texts.length && (usePolygon || !ids.length)) {
-      key.push(...texts);
+      const same = texts.join(" ");
+      if (read.has(same)) continue;
+      read.add(same);
+      key.push(same);
       const rings = texts.map(parsePolygon).filter((r) => r !== undefined);
       if (rings.length < texts.length) unplaced++;
       if (rings.length) parts.push([shapeOf(rings.map((r) => [r]))]);
@@ -269,10 +284,10 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
   }
   const [only] = parts;
   return {
-    // (OSM's outlines are shared by all warnings for an area)
-    shapes: parts.length === 1 && only ? only : parts.flat(),
+    // (OSM's outlines are shared by all warnings for an area, and a file may repeat one)
+    shapes: parts.length === 1 && only ? only : [...new Set(parts.flat())],
     key: key.join(" "),
-    osmArea: osmUsed ? [...new Set(names)].join(", ") : "",
+    osmArea: osmUsed ? listNames(names) : undefined,
     unplaced,
     coded,
   };
@@ -379,8 +394,8 @@ export function parseCap(
       issuer: service ?? textOf(english.info, "senderName") ?? "",
       issued,
       // the outline isn't the service's, so its own words for the area belong to it
-      ...(area.osmArea ? { osmArea: area.osmArea.slice(0, 1000) } : {}),
-      ...(area.osmArea && area.unplaced ? { osmAreaPart: true } : {}),
+      ...(area.osmArea === undefined ? {} : { osmArea: area.osmArea }),
+      ...(area.unplaced ? { areasMissing: true } : {}),
       lang: primary(own.lang),
       ...(Object.keys(translations).length ? { translations } : {}),
       ...(onset ? { onset } : {}),
