@@ -116,6 +116,9 @@ fn town(border: &tags::Row, admin_level: i16, seat: &Thing) -> tags::Row {
     for (_, other) in names.filter(|(k, v)| border.name.get(*k).is_some_and(|own| own != *v)) {
         row.also_called(other);
     }
+    if let Some(full) = seat.tags.full_name() {
+        row.also_called(&full);
+    }
     row
 }
 
@@ -309,10 +312,15 @@ mod tests {
         assert_eq!(names, expected);
 
         // (what only the point has stays too)
-        let point = [("place", "suburb"), ("name", "Ville Haute"), ("alt_name", "Centre")];
+        let point = [
+            ("place", "suburb"),
+            ("name", "Ville Haute"),
+            ("name:suffix", "(Mitte)"),
+            ("alt_name", "Centre"),
+        ];
         let seat = Thing { tags: thing::Tags::new(point), ..seat };
         let border = [("name", "Ville-Haute"), ("boundary", "administrative"), ("admin_level", "9")];
         let border = tags::read(border.into_iter(), false, true).rows.remove(0);
-        assert_eq!(town(&border, 9, &seat).name["alt_name"], "Centre;Ville Haute");
+        assert_eq!(town(&border, 9, &seat).name["alt_name"], "Centre;Ville Haute;Ville Haute (Mitte)");
     }
 }
