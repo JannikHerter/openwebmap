@@ -796,7 +796,11 @@ describe("answers come from stored facts only", () => {
     ] as Array<[string, string]>)
       expect(proves({ description }, wanted), description).toBe(false);
     expect(proves({ description: "Burgerrestaurant. Kein Döner" }, "burger")).toBe(true);
-    expect(proves({ description: "Döner, Pizza - kein Alkohol" }, "döner")).toBe(true);
+    for (const [description, wanted] of [
+      ["Döner, Pizza - kein Alkohol", "döner"],
+      ["Alles, was das Herz begehrt: Pizza, Pasta", "pizza"],
+    ] as Array<[string, string]>)
+      expect(proves({ description }, wanted), description).toBe(true);
     expect(proves({ cuisine: "kebab" }, "döner")).toBe(true);
     expect(proves({ cuisine: "soup;crepe" }, "crepe")).toBe(true);
   });

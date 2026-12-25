@@ -715,6 +715,10 @@ const ITS_OWN: Partial<Record<string, TraitId>> = {
   "amenity=parking": "parking",
   "amenity=toilets": "toilets",
 };
+/** What is said right behind those is about them: "with a car park that is free". */
+const OF_ITS_OWN = new Set<TraitId>([
+  ...(["free", "lit", "quiet", "wheelchair", "indoor", "outdoor", "fenced", "shade"] as const),
+]);
 /** "Eintritt frei", "entrée gratuite": the place itself, whatever stands in front. */
 const ADMISSION = /eintritt|entr[ée]e|entry|admission/;
 
@@ -1058,6 +1062,21 @@ function isNeedless(parts: Piece[], not: number): boolean {
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
 const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
+
+const lastOf = (parts: Piece[], i: number) => parts[i]?.words.at(-1)?.text ?? "";
+/** The car park or the wifi a place has, if the word at `i` is said of it, and the piece it is in. */
+function thingAt(parts: Piece[], i: number): TraitId | undefined {
+  for (let j = i; j > 0; j--) {
+    const word = parts[j]?.words[0];
+    if (word?.sign || (word?.comma && !RELATIVE.test(word.text))) return undefined;
+    const front = parts[j - 1] as Piece;
+    const id = has(front, "trait")?.id ?? ITS_OWN[has(front, "kind")?.find.join() ?? ""];
+    if (id) return id;
+    const said = front.words[0]?.text ?? "";
+    if (!has(front, "stop") || AND.test(said) || OR.test(said) || WITH.test(said)) return undefined;
+  }
+  return undefined;
+}
 /** Where one drinks, and may get nothing to eat. */
 const pours = (f: string) => /^amenity=(bar|pub|nightclub|biergarten)$/.test(f);
 const DINNER = /^(dinner|abendessen|avondeten|diner)$|^zu abend essen$/;
@@ -1152,6 +1171,7 @@ function readStop(
       return undefined;
     })();
     const word = p.words.map((t) => t.text).join(" ");
+    const ofPlace = target === stop;
     // "not a chain", "but no pizzeria"
     if (has(p, "not")) {
       // "no, Greek", "no I want a bar": it is about the answer before, not about the wish
@@ -1416,6 +1436,22 @@ function readStop(
         !has(then, "nearMe") &&
         !nextToIt
       ) {
+        // "mit einem Parkplatz oder einer Tiefgarage" is one wish, any other "or" none we know
+        let to = kindNext;
+        let other = false;
+        for (let link = linkAt(parts, to + 1); link?.by === "or"; link = linkAt(parts, to + 1)) {
+          to = link.at;
+          while (to < parts.length - 1 && !speaks(parts[to] as Piece) && has(parts[to], "stop"))
+            to++;
+          const q = parts[to];
+          if ((has(q, "trait")?.id ?? ITS_OWN[has(q, "kind")?.find.join() ?? ""]) !== own)
+            other = true;
+        }
+        if (other) {
+          left.push(rawOf(parts.slice(i, to + 1)));
+          i = to;
+          continue;
+        }
         if (!stop.traits.some((t) => t.id === own)) {
           const wish: AskTrait = { id: own, ...(optional ? { optional } : {}) };
           stop.traits.push(wish);
@@ -1423,7 +1459,7 @@ function readStop(
             wish.optional = true;
           };
         }
-        i = kindNext;
+        i = to;
         continue;
       }
       const pool = poolOf(parts[kindNext]?.words.map((w) => w.text).join(" ") ?? "");
@@ -1632,12 +1668,21 @@ function readStop(
         continue;
       }
       // "Hôtel avec parking gratuit": the same with the word behind it
-      const front = p.words[0]?.comma || ADMISSION.test(word) ? undefined : parts[i - 1];
-      const its = has(front, "trait")?.id ?? ITS_OWN[has(front, "kind")?.find.join() ?? ""];
-      const here = front && has(front, "kind")?.find.some((f) => stop.find.includes(f));
-      if (trait.id === "free" && its && !here && stop.find.length && !ADJECTIVES.has(its)) {
-        left.push(rawOf([p]));
-        continue;
+      // (or behind "that is": "Museum mit einem Parkplatz, der kostenlos ist")
+      const its = ADMISSION.test(word) ? undefined : thingAt(parts, i);
+      const wish = its && ofPlace && stop.traits.find((t) => t.id === its);
+      if (wish && its && !ADJECTIVES.has(its)) {
+        // ("Restaurant mit Toilette, das barrierefrei ist": the restaurant, by the grammar)
+        const house =
+          parts[i - 1]?.words[0]?.text === "das" && !/^(wc|klo)$/.test(lastOf(parts, i - 2));
+        if (its === "toilets" && trait.id === "wheelchair" && !house) {
+          wish.id = "wheelchairToilet";
+          continue;
+        }
+        if (trait.id === "free" || (OF_ITS_OWN.has(trait.id) && /^(parking|toilets)$/.test(its))) {
+          left.push(rawOf([p]));
+          continue;
+        }
       }
       const target = about(trait.id, i);
       // "See mit Frühstück", "Spielplatz mit Kuchen": there is none
@@ -1696,7 +1741,7 @@ function readStop(
         if (poolOf(word) || target.traits.some((t) => t.id === "indoor" || t.id === "outdoor"))
           left.push(rawOf([p]));
         // ("Café mit WLAN oder Bar": what the bar needn't have, no query can say)
-        else if (has(parts[join.at], "kind"))
+        else if (has(parts[join.at], "kind")?.find.some((f) => target.find.includes(f)))
           target.find = [...new Set([...target.find, ...kind.find])];
         else left.push(rawOf([p]));
       }

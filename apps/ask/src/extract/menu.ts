@@ -286,9 +286,9 @@ const ADD_ONS =
   /^\W*extras?( (beilagen?|zutaten|toppings?|so(ß|ss)en|saucen|sauces))?\s*:|(?<!ohne |without )\b(mit|gegen) aufpreis\s*:/iu;
 /** "Mittags-Menü", "Mittagstisch / Business Lunch", "HAUPTGERICHTE MITTAGS": what follows is lunch. */
 const AT_LUNCH =
-  /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü](e|es|s|karte)?|specials?|angebote?|gerichte?|speisen?|speisekarte|essen|empfehlung(en)?|auswahl)|(business|quick|express)[- ]lunch|lunch[- ]?(men[uü](e|es|s|karte|kaart)?|specials?|deals?|time|karte|kaart|gerechten|angebote?|gerichte?|speisen|speisekarte|tisch)?|(menus?|cartes?|formules?|plats?|suggestions?) ((du |de )?midi|(du |de )?d[ée]jeuner)|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
+  /^\W*(alle |unsere? ?|each |weekday |week ?day |daily |our )?(mittags?[- ]?(tisch|karte|men[uü](e|es|s|karte)?|specials?|angebote?|gerichte?|speisen?|speisekarte|essen|empfehlung(en)?|auswahl)|(business|quick|express)[- ]lunch|lunch[- ]?(men[uü](e|es|s|karte|kaart)?|specials?|deals?|time|karte|kaart|gerechten|angebote?|gerichte?|speisen|speisekarte|tisch)?|(menus?|cartes?|formules?|plats?|suggestions?) ((du |de )?midi|(du |de )?d[ée]jeuner)|(mittag|middag|noon|(le )?d[ée]jeuner)(?=\s*(\W*$|:|\(|\d))|middag(menu|kaart|gerechten)|midi(?=\s*(\W*$|(du|de|en) ))|(mittags|(am|zu) mittag|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)(?=\W*$))(?!\p{L})(?!\s*(und|and|en|et|&|\+|\/|-)\s*(abend|dinner|diner|d[îi]ner))|\smittags:?$/iu;
 const JUST_NOON =
-  /^\W*((am |zu )?mittags?|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)\W*$/iu;
+  /^\W*((am |zu )?mittags?|middag|noon|(le )?d[ée]jeuner|zur mittagszeit|le midi|’?'?s middags|tussen de middag|at (lunch|noon)|lunchtime)\W*$/iu;
 /** "/uploads/Weinkarte.pdf", "getraenke-11-22.pdf" */
 const DRINKS_FILE =
   /(?<!sch)wein(karte|e\b|liste)|getr(ae|a|%c3%a4|a%cc%88|ä)nke|drinks|wine-?(list|card)|cocktail|dranken|boissons|vins\b/i;
@@ -308,7 +308,7 @@ const NEXT_PART =
  * abends 17:30 - 22:00 Uhr": the evening's dishes follow.
  */
 const EVENING_HEADING =
-  /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|soir(?=\s*(:|\W*$|\d))|(((aktuell|klein|gro(ß|ss)|wechselnd)en?|speisen|gerichte|hauptgerichte|hauptspeisen|specials?|(speise|menü)?karte|menü|menus?|cartes?|formules?|plats?|suggestions?|sp[ée]cialit[ée]s|gerechten|kaart|dishes|mains|main courses) ){0,2}(am abend|abends|(du |le )?soir|’?'?s avonds|(in|for) the evening)|((aktuell|klein|gro(ß|ss)|wechselnd)en? )?(abend|avond)(?!(essen )?(brot|teller|platte|vesper))-?\p{L}+|diner[- ]?(men[uü]s?|gerechten|kaart|karte|suggesties)|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|dinner[- ]?(men[uü](e|es|s|karte)?|karte|angebote?|gerichte?|speisen|specials?)?|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
+  /^\W*((unsere?|our|onze?|nos|notre|la|les?|die|das|the|de|het) )?(abends|(abend|avond)(?=\s*(\W*$|:|\(|\d))|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|soir(?=\s*(:|\W*$|\d))|(((aktuell|klein|gro(ß|ss)|wechselnd)en?|speisen|gerichte|hauptgerichte|hauptspeisen|specials?|(warme )?k[üu]che|(speise|menü)?karte|menü|menus?|cartes?|formules?|plats?|suggestions?|sp[ée]cialit[ée]s|gerechten|kaart|dishes|mains|main courses)[\s(:–-]+){0,2}(am abend|abends|f[üu]r den abend|(du |le )?soir|(du )?d[îi]ner|’?'?s avonds|(in|for) the evening)|((aktuell|klein|gro(ß|ss)|wechselnd)en? )?(abend|avond)-?(karte|kaart|essen|eten|men[uü]|gericht|gerecht|angebot|aanbod|speise|spe[zc]ial|empfehlung|auswahl|suggest|buffet|k[üu]che|service|tisch)\p{L}*|diner[- ]?(men[uü]s?|gerechten|kaart|karte|suggesties)|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|dinner[- ]?(men[uü](e|es|s|karte)?|karte|angebote?|gerichte?|speisen|specials?)?|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
 /** "Di - Sa", "Von Dienstag bis Samstag", "Täglich", "Warme Küche", "Du mardi au samedi" */
 const DAYS_FIRST =
   /^\W*((montags?|dienstags?|mittwochs?|donnerstags?|freitags?|sams?tags?|sonntags?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|mon|tues?|wed|thur?s?|fri|sat|sun|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|lun|mar|mer|jeu|ven|sam|dim|t[äa]gl(ich)?|daily|every (day|evening)|dagelijks|tous les (jours|soirs)|jeden (tag|abend)|(warme )?k[üu]che|von|vom|bis|to|t\/m|tot|du|au|le|und|and|en|et)(?!\p{L})[\s.,:;&+|()/–-]*)+/iu;
@@ -481,7 +481,7 @@ export function extractMenu(doc: Doc): Dish[] {
       !TILL_NIGHT.test(line) &&
       !late([i + 1, i + 2, i + 3]) &&
       pricedIn(i + 1, i + 7) > 0 &&
-      (/mittags|middag|lunch|(?<!\p{L})midi/iu.test(line) ||
+      (/mittag(?!s?(pause|ruhe))|middag|lunch|(?<!\p{L})midi|noon|d[ée]jeuner/iu.test(line) ||
         (named && !late([i - 3, i - 2, i - 1])) ||
         (!costs[i]?.length && lastEvening > i && pricedIn(i, lastEvening) > 0))
     );

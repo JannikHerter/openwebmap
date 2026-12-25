@@ -452,6 +452,30 @@ it("wants a house's own car park and toilets, with an article too", () => {
   expect(sure("hotel with a car park if possible")?.traits).toEqual([
     { id: "parking", optional: true },
   ]);
+  // what is said behind them is about them, not about the house
+  for (const said of [
+    ...["Restaurant mit einer Toilette, die barrierefrei ist", "restaurant avec wc accessible"],
+    ...["restaurant with a toilet that is wheelchair accessible"],
+  ])
+    expect(sure(said), said).toMatchObject({ traits: [{ id: "wheelchairToilet" }], nearby: [] });
+  for (const said of [
+    ...["hotel with a car park that is free", "Museum mit Parkplatz, der kostenlos ist"],
+    ...["Hotel mit einem Parkplatz, der beleuchtet ist", "hotel with a car park which is quiet"],
+    ...["Restaurant mit einer Toilette, das barrierefrei ist"],
+    // and "or" never adds a kind of place
+    ...["Restaurant mit einer Toilette oder einem Spielplatz"],
+    ...["Restaurant mit einem Parkplatz oder einer Toilette", "hotel with a car park or wifi"],
+  ]) {
+    const { query, left } = parseRules(said, undefined, lexicon);
+    expect(left, said).not.toEqual([]);
+    expect(query?.stops[0]?.find, said).toHaveLength(1);
+  }
+  for (const said of ["Hotel mit einem Parkplatz oder einer Tiefgarage", "hotel met parking"])
+    expect(sure(said), said).toMatchObject({
+      find: ["tourism=hotel"],
+      traits: [{ id: "parking" }],
+    });
+  expect(sure("Hotel mit einem Parkplatz und ruhig")?.traits).toHaveLength(2);
   // a playground has none
   for (const said of [
     ...["Spielplatz mit einer Toilette", "restaurant with a car park close by"],
