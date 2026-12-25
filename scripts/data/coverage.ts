@@ -88,7 +88,8 @@ const WARNING_OUTLINES: Record<string, Cell> = {
 
 /**
  * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
- * Less than a tenth missing doesn't count (Serbia, Moldova).
+ * Less than a tenth missing doesn't count (Serbia, Moldova). A country that isn't listed counts as
+ * whole: measure a new one first.
  */
 const RADAR_GAPS: Record<string, Cell> = {
   it: "part",
@@ -98,6 +99,7 @@ const RADAR_GAPS: Record<string, Cell> = {
   gr: undefined,
   mk: undefined,
   cy: undefined, // outside the composite
+  tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
   va: undefined,
 };
@@ -164,7 +166,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {

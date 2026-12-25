@@ -8,11 +8,14 @@
 #   scripts/data/region-update.sh             start a run, or go on with the one under way
 #   scripts/data/region-update.sh <step …>    only these steps of the one under way
 #   scripts/data/region-update.sh disk        what each step needs, and what is free
+#   GENERATION=data-… scripts/data/region-update.sh wait <step …>
+#                                             these steps with that release, to go back to it
+#                                             for example. (Without steps: all but start)
 #
 # Steps, in this order. Each fetches right before its swap and frees the disk after it, so only
 # one part is there twice at any time:
-#   start    start the workflow on GitHub (GENERATION=data-…: take that release instead, to
-#            go back to it for example)
+#   start    start the workflow on GitHub. Refused with GENERATION=data-… (that one is built) and
+#            while there is an update under way
 #   wait     until its release is published; failed jobs are started again there, twice
 #   search   the search index (first: its health check must pass before the map changes)
 #   layers   our own map layers and the car park, route and zone lists
@@ -77,6 +80,10 @@ if [[ -z $repo ]]; then
   repo="${repo%.git}"
 fi
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "no repository (REGION_UPDATE_REPO=owner/repo in $CONF)"
+
+# (a build that nobody wants takes hours, and the place of a kept release)
+[[ -z ${GENERATION:-} || " $* " != *" start "* ]] ||
+  fail "$GENERATION is a release to take, there is nothing to start: name the steps from wait on (wait search …)"
 
 mkdir -p "$STATE"
 if [[ ${1:-} != disk ]]; then
@@ -185,6 +192,11 @@ swap() { env "$@"; }
 
 start() {
   local image inputs=() new
+  if [[ -n $generation ]]; then
+    [[ ! -s $RUN/state.json || -s $RUN/generation.json ]] ||
+      fail "GitHub still builds $generation: wait for it (the step wait), or cancel it there and forget it: rm $STATE/current"
+    fail "$generation is under way, not all of its steps are done: go on with it, or forget it: rm $STATE/current"
+  fi
   [[ -n ${REGION_UPDATE_TOKEN:-} ]] || fail "no REGION_UPDATE_TOKEN in $CONF (docs/hosting.md#region-data-from-github-actions)"
   new="data-$(date -u +%Y%m%d-%H%M)"
   image="$(serving_image)"
@@ -195,6 +207,7 @@ start() {
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
   generation=$new RUN="$STATE/$new"
+  touch "$RUN/start.done" # (before the next line: a cut between them must not start another)
   echo "$generation" >"$STATE/current"
 }
 
@@ -249,10 +262,21 @@ check_layers() {
   }
 }
 
+# stage_whole <folder>: every file its .done lists is still there, or already in data/tiles
+# (gone after somebody put back a copy of the files before)
+stage_whole() {
+  local name identity
+  [[ -s $1/.done ]] || return 1
+  while read -r name identity; do
+    [[ $(stat -c '%i %s' "$1/$name" 2>/dev/null || stat -c '%i %s' "$DATA/tiles/$name" 2>/dev/null) == "$identity" ]] || return 1
+  done <"$1/.done"
+}
+
 layers() {
   has_part layers || { log "layers: not part of $generation"; return 0; }
   local up="$DATA/tiles/.upload" f
-  if [[ $(cat "$up/.request" 2>/dev/null) != "$generation" || ! -s $up/.done ]]; then
+  # (the builder is in $RUN, which another GENERATION in between deleted)
+  if [[ $(cat "$up/.request" 2>/dev/null) != "$generation" || ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] || ! stage_whole "$up"; then
     # (cut after the rename below: from the start)
     [[ -d $RUN/layers/tiles ]] || rm -rf "${RUN:?}/layers"
     fetch_part layers
@@ -293,6 +317,9 @@ layers() {
 STAGE="$DATA/tiles/.next"
 # what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
 stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
+# Is every file of the stage still there, or in service from it? (Not after going back with a copy
+# of the previous map: then they have to come again.)
+tiles_staged() { [[ $(cat "$STAGE/.request" 2>/dev/null) == "$(stage_request "$1")" ]] && stage_whole "$STAGE"; }
 tiles_stage() {
   local what=$1 files=(terrain.pmtiles) keep=() build
   local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
@@ -304,7 +331,7 @@ tiles_stage() {
   # a swap waits until the stage is complete
   exec 6>>"$DATA/.region-stage.lock"
   flock -s 6
-  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$(stage_request "$what")" || ! -s $STAGE/.done ]]; then
+  if ! tiles_staged "$what"; then
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
@@ -382,6 +409,7 @@ graph() {
 
 # Back to data/valhalla-previous. A cut one goes on: $BACK is there until the old graph answers.
 graph_back() {
+  local left=$generation
   if [[ ! -e $BACK ]]; then
     [[ -d $PREVIOUS ]] ||
       fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
@@ -399,9 +427,11 @@ graph_back() {
     [[ -z $(compose ps -q traffic) ]] || compose restart traffic
   fi
   rm -f "$RUN/graph.done"
+  # (not $generation when steps of another release ran in between)
+  if ours valhalla-next valhalla-next; then left="$(cut -d' ' -f2 "$(note valhalla-next)")"; fi
   bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
   rm -f "$BACK"
-  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again. $FORGET"
+  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): GENERATION=$left $0 wait graph puts it in again. $FORGET"
 }
 
 # The room that deleting it gives back: not that of files with another link (a copy in data/keep)

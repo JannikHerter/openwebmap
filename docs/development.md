@@ -58,7 +58,7 @@ for Belgium. With images built here (`--build`, or after a change to a service) 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
-- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 48 countries.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 49 countries.
 - **It is one stack per machine** (compose project `openwebmap`). The script refuses to
   start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
   shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
@@ -79,7 +79,7 @@ For several countries, or to run the steps one by one. For a single country the 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 48 countries, more than 100 GB of
+# 1. Download data for the region in scripts/data/regions.sh: 49 countries, more than 100 GB of
 #    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).
@@ -1188,7 +1188,15 @@ pnpm --filter @openwebmap/web build && pnpm budgets
 
 When a metric is over its budget, first look for what grew (`vite build` prints every
 chunk): a library imported eagerly that a view could load on first use, a layer that could
-share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+share another's.
+
+For `web.initial.js`, look for whole files before you make a view lazy. The build moves files
+between chunks, not functions: a file that `App.tsx` reaches through its static imports is in the
+first download completely, also the parts only a lazy view calls. One small helper imported from a
+view's file brings the view along. Give the helper a file of its own (`directions/trace.ts`,
+`charging/sources.ts`): that costs no request, and nothing loads later than before.
+
+If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
 of its own and give the reason in the PR, so the review sees the trade. A budget far above its
 value guards little: the job says when a value is 10 % or more below, lower the budget then.
 A new metric needs a budget too, or the job fails.

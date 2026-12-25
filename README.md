@@ -16,7 +16,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Ireland and parts of fourteen more countries
+  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus and parts of fifteen more countries
   (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
@@ -62,12 +62,12 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current coverage: 49 countries of Europe, all but Belarus, Georgia, Russia and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden and Ireland, and parts of Austria (ÖBB's trains), France (not the local transport of
+Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
 Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
-buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), and long-distance
 coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
 **much better in the Netherlands than in Germany for now**, see below.
@@ -156,7 +156,7 @@ It says first how much it will download, and stops when disk or memory are too s
 [scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
 Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
 
-**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+**All 49 countries** are more than 100 GB of downloads and several times that on the disk while the data
 is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
 ([several countries, step by step](docs/development.md#first-time-setup)).
 

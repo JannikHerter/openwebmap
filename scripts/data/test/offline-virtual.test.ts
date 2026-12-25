@@ -603,6 +603,12 @@ PY
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(files(readdirSync(out), "two")).toHaveLength(complete);
     expect(files(readdirSync(out), "luxembourg")).toHaveLength(complete);
+
+    // a region whose files somebody deleted leaves the list with the next run of another one
+    for (const f of files(readdirSync(out), "two")) rmSync(join(out, f));
+    const without = build({ REGION: "" });
+    expect(without.status, without.stdout + without.stderr).toBe(0);
+    expect(listed().map((r) => r.id)).toEqual(["luxembourg"]);
   }, 90_000);
 
   it("takes the search files of a release, only whole ones of the index that is live here", () => {

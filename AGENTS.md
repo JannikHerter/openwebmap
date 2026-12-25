@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current region: **49 countries of Europe**, all but Belarus, Georgia, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
@@ -115,6 +115,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
 scripts/dev/update-stack.sh              # the shared Docker stack to origin/main, CI's images (docs/development.md#the-docker-stack)
+scripts/backup.sh server|key|check|restore   # encrypted copy of the few files that can't be rebuilt (docs/hosting.md#backup)
 scripts/dev/stack-version.sh             # which commit the stack runs, how far behind origin/main
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)

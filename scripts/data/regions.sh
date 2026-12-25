@@ -55,6 +55,7 @@ rs
 se
 sk
 sm
+tr
 va
 xk
 "
@@ -65,7 +66,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -199,7 +200,7 @@ fi
 # ferry lines from one to the other (closed-ferries.ts). It does nothing until both are served.
 # cy-tr: all ferries from Türkiye to Cyprus go to ports in its north. Cyprus' government counts
 # entering there as illegal, and without this Athens – Limassol went that way too
-# (docs/rollout-europe.md#türkiye-prepared). To open them: CLOSED_FERRIES="", then a new graph.
+# (docs/rollout-europe.md#türkiye). To open them: CLOSED_FERRIES="", then a new graph.
 CLOSED_FERRIES="${CLOSED_FERRIES-cy-tr}"
 CLOSED_FERRY_PAIRS=() CLOSED_FERRY_EXTRACTS=()
 for pair in $CLOSED_FERRIES; do
