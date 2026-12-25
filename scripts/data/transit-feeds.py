@@ -110,6 +110,12 @@ LICENCES = {
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    # the city's transport authority allows every use, changes and showing it to others included
+    "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
+    # "an open licence, for commercial use too, if the source is named", without a name of its own
+    "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
+    # Estonia's ministry: open data "without restrictions that hinder use and distribution"
+    "EE-open-data": ("open data", "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
