@@ -1844,6 +1844,34 @@ benchmark (2.5 GB) ran on the box at the same time, so part of the drop is its s
 cache refills from the live requests; to see how fast, run
 `page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar` a day later.
 
+### Closed areas and borders
+
+OSM often doesn't say that a border is closed: the roads over it have no access tag, or one that lets cars through.
+So `scripts/data/regions.sh` lists the lines that no route may cross, and `download.sh osm` leaves the roads, paths and
+ferries over them out of the routing graph (`closed-lines.ts`). Map and search keep everything. An entry does nothing until its country is served.
+
+| Setting | What it closes |
+|---|---|
+| `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
+| `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
+| `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
+| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+
+- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number.
+- **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
+  which every app version says. Without them the router would put it on the nearest road outside and lead people there.
+- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+- **To open one:** take it out of the list, then a new graph.
+
+**Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
+
+| Entry | Last look | Source |
+|---|---|---|
+| `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
+
 ### Building on your own machine
 
 ```bash
