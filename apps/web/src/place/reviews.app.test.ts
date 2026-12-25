@@ -8,6 +8,7 @@ import {
   button,
   click,
   fill,
+  later,
   openApp,
   type Routes,
   screen,
@@ -214,6 +215,45 @@ test("a review written here can be edited and deleted, also with the key's backu
   expect((await region()).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     expect.stringContaining("Not mine."),
   ]);
+});
+
+test("a change is confirmed while the list loads again, and when it can't", async () => {
+  const { routes } = placesService();
+  const service = routes[REVIEWS] as (request: Request, url: URL) => object;
+  /** Set: the list waits for it, true lets it through, false fails it. */
+  let list: ReturnType<typeof later<boolean>> | undefined;
+  routes[REVIEWS] = async (request: Request, url: URL) =>
+    request.method === "POST" || !list || (await list.promise)
+      ? service(request, url)
+      : new Response("", { status: 503 });
+  await openApp(DOM, { routes });
+  await click(await screen.findByRole("button", { name: "4 stars" }));
+  await fill(screen.getByLabelText("What was it like? (optional)"), "As it was.");
+  list = later<boolean>();
+  await click(button("Publish review"));
+  await screen.findByText(/review is published/);
+  await list.resolve(true);
+
+  await click(await screen.findByRole("button", { name: "Edit your review" }));
+  await fill(await screen.findByLabelText("What was it like? (optional)"), "As it is.");
+  list = later<boolean>();
+  await click(button("Save changes"));
+  await screen.findByText("Your changes are published.");
+  // the review as it was is not shown next to that
+  expect(screen.queryByText("As it was.")).toBeNull();
+  await list.resolve(true);
+  await screen.findByText("As it is.");
+  screen.getByText("Your changes are published.");
+
+  list = later<boolean>();
+  await click(button("Delete your review"));
+  await click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Delete your review" }),
+  );
+  await screen.findByText("Your review is deleted.");
+  await list.resolve(false);
+  screen.getByText("Your review is deleted.");
+  expect(screen.queryByText("As it is.")).toBeNull();
 });
 
 test("a review that can't be changed right now says so and stays", async () => {
