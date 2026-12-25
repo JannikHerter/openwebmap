@@ -242,13 +242,20 @@ describe("station departures", () => {
     for (const rows of pairs) expect(await board(...rows)).toEqual(rows);
   });
 
-  it("merges nothing when one file has the number twice", async () => {
+  it("keeps both when one file has the number twice, but not the other file's third", async () => {
     const berlin = { ...delfi, tripId: "y", headsign: "Berlin Hbf" };
-    for (const rows of [
-      [delfi, berlin, swiss],
-      [swiss, berlin, delfi],
-    ])
-      expect(await board(...rows)).toEqual(rows);
+    const on7 = (row: typeof delfi) => ({
+      ...row,
+      place: { ...row.place, track: "7", scheduledTrack: "7" },
+    });
+    expect(await board(delfi, berlin, swiss)).toEqual([on7(delfi), on7(berlin)]);
+    expect(await board(swiss, berlin, delfi)).toEqual([on7(berlin), on7(delfi)]);
+    // it says something of its own, or goes further
+    const late = { ...swiss, realTime: true };
+    expect(await board(delfi, berlin, late)).toEqual([delfi, berlin, late]);
+    const milan = { ...swiss, tripTo: { stopId: "x", lat: 45.486, lon: 9.204 } };
+    const short = [delfi, berlin].map((row) => ({ ...row, tripTo: swiss.tripTo }));
+    expect(await board(...short, milan)).toEqual([...short, milan]);
   });
 
   // Annemasse on 29 Dec 2026: the town's own file and the Swiss one
