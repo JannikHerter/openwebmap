@@ -66,7 +66,7 @@ const cut = (env: Record<string, string> = {}, ...regions: string[]) =>
 const list = () => JSON.parse(readFileSync(at("out/offline-search.json"), "utf8"));
 const cuts = () => readFileSync(at("cuts"), "utf8").trim().split("\n").sort();
 
-// `answers` is Python: what the API says to a URL (`q`: its query, `n`: the how manieth request)
+// `answers` is Python: what the API says to a URL (`q`: its query, `n`: the number of the request)
 function fill(answers: string, ...args: string[]) {
   writeFileSync(
     at("fill.py"),
@@ -84,10 +84,11 @@ def urlopen(req, timeout):
     n += 1
     url = req.full_url
     q = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+    name = "Ort"
 ${answers.replace(/^/gm, "    ")}
     print("asked", q.get("ids") or urlparse(url).hostname[:2] + " " + q["titles"])
     if "ids" in q:
-        body = {"entities": {i: {"sitelinks": {"dewiki": {"title": "Ort " + i}}} for i in q["ids"].split("|")}}
+        body = {"entities": {i: {"sitelinks": {"dewiki": {"title": f"{name} {i}"}}} for i in q["ids"].split("|")}}
     else:
         body = {"query": {"pages": [{"title": t, "extract": f"Text von {t}."} for t in q["titles"].split("|")]}}
     return io.BytesIO(json.dumps(body).encode())
@@ -182,6 +183,37 @@ db.commit()`;
   const often = fill("if n % 3 == 0: refuse(url, 503)");
   expect(often.code).toBe(1);
   expect(often.out).toContain("keeps refusing (HTTP 503)");
+});
+
+it("waits as long as Wikipedia asks, also when the time for old texts ends meanwhile", () => {
+  expect(cut({}, "luxembourg").code).toBe(0);
+  expect(fill("").code).toBe(0);
+  const r = fill(
+    // (the articles have new titles, so their texts are missing after that)
+    `
+name = "Neu"
+print("at", clock[0])
+if "ids" in q: clock[0] += 2600
+elif n == 2: raise urllib.error.HTTPError(url, 429, "no", {"Retry-After": "240"}, None)`,
+    ...["--minutes", "60", "--max-age-days", "-1"],
+  );
+  expect(r.code, r.out).toBe(0);
+  const times = [...r.out.matchAll(/^at (.*)$/gm)].map((m) => Number(m[1]));
+  expect(times.length).toBeGreaterThan(2);
+  expect((times[2] ?? 0) - (times[1] ?? 0)).toBeGreaterThan(239);
+});
+
+it("offers the regions when only the refresh of old texts is refused", () => {
+  expect(cut({}, "luxembourg").code).toBe(0);
+  expect(fill("").code).toBe(0);
+  const old = ["--minutes", "300", "--max-age-days", "-1"];
+  const r = fill("refuse(url, 503)", ...old);
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("The other old texts next time");
+  expect(addTexts().code).toBe(0);
+  // a text that is missing is another matter
+  sql(at("cache.sqlite"), "DELETE FROM extract");
+  expect(fill("refuse(url, 503)", ...old).code).toBe(1);
 });
 
 it("keeps its time limit when Wikipedia asks to wait longer", () => {
