@@ -624,7 +624,7 @@ PY
       join(root, "curl"),
       `#!/bin/bash
 while [[ $1 != -o ]]; do args+=("$1"); shift; done
-echo "$(stat -c %s "$2" 2>/dev/null || echo 0)" >>downloads
+[[ " \${args[*]} " == *" -C - "* ]] && echo "$(stat -c %s "$2" 2>/dev/null || echo 0)" >>downloads
 if [[ ! -e $2 ]]; then head -c 1000 "\${3#file://}" >"$2"; exit 18; fi
 exec ${curl} "\${args[@]}" "$@"
 `,

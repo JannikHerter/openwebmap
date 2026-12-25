@@ -925,7 +925,7 @@ own machine and pushed to the box; the box downloads the basemap and terrain its
 the search index itself and cuts the offline regions. One command, from your checkout:
 
 ```bash
-scripts/data/monthly-update.sh owm@62.83.174.116
+OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@62.83.174.116   # (empty: the box cuts the search files itself)
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
@@ -952,7 +952,7 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
-   build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+   build is listed. Only this step again: `OFFLINE_SEARCH= ... monthly-update.sh owm@62.83.174.116 offline`.
 
 #### Region data from GitHub Actions
 
@@ -1231,7 +1231,7 @@ read-only checks on the box. Remove `DRY_RUN=1` to run it.
 ```bash
 UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
   STEPS='download tiles terrain overture worship search routing overlays venues' \
-  DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
+  OFFLINE_SEARCH= DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 - `UPDATE_SERIAL=1` runs one step at a time. Here the builder finishes first. The box
@@ -1252,7 +1252,7 @@ UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
   The update stops before building offline regions on any failure.
 - To resume this example after a successful build, repeat the same settings with
   `scripts/data/remote-build.sh local owm@maps.example.org places search tiles fetch swap`.
-  After a successful swap run `scripts/data/monthly-update.sh owm@maps.example.org offline`.
+  After a successful swap run `OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org offline`.
   Only a matching detached job can be followed. Wait for a different job to finish
   before retrying.
 
