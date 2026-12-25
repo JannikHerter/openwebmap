@@ -245,7 +245,7 @@ for line in $CLOSED_AREAS $CLOSED_BORDERS; do
   [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+:[0-9]+)?$' name=CLOSED_BORDERS
   code=${line:0:2}
   if [[ ! $line =~ $form || $(awk -v a="$code" 'NF == 5 && $1 == a' <<<"$EUROPE_TABLE" | wc -l) != 1 ]]; then
-    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" for a border)" >&2
+    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" or \"am-az:3:trunk:1\" for a border)" >&2
     false
   fi
   # shellcheck disable=SC2034 # download.sh

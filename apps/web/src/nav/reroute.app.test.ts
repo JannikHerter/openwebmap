@@ -14,6 +14,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
+import { noPath } from "../test/router.ts";
 
 const ROUTE = "/api/route/route";
 
@@ -54,16 +55,27 @@ test("a driver on the road through an enclave gets a new route from there", asyn
   // Armenia's M2 in Karki, where no stop can be
   const here: [number, number] = [44.955, 39.79];
   const region = { countries: ["am"], bounds: [43.4, 38.8, 46.7, 41.4], roadLimitM: 1_500_000 };
+  let driving = false;
   const { $, asked, device } = await openApp(
     "/?dir=44.7,39.83;45.33,39.76&names=Ararat|Yeghegnadzor&mode=auto",
     {
       position: here,
       stored: { region },
-      routes: { ...driveRoutes, "/tiles/region.json": region },
+      routes: {
+        ...driveRoutes,
+        "/tiles/region.json": region,
+        // the destination of the new route is one no car gets to, only near it
+        [ROUTE]: async (request) => {
+          const { locations } = await bodyOf(request);
+          if (driving && !locations[1].radius) return noPath();
+          return { trip: recorded.trip };
+        },
+      },
     },
   );
   await click(await screen.findByRole("button", { name: "Start" }));
   await waitFor(() => expect($(".navigation")).not.toBeNull());
+  driving = true;
   const before = asked(ROUTE).length;
   for (let i = 1; i <= 3; i++) await device.move([here[0] + i * 0.00001, here[1]]);
   await waitFor(() => expect(asked(ROUTE).length).toBeGreaterThan(before));

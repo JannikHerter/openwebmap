@@ -1167,9 +1167,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         timesAhead(p.remainingS, route.legTimesS ?? [], visits, reachedAsked, Date.now()),
       );
       asking = true;
-      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, {
-        arriveBy: false,
-        waitsS,
+      const when = { arriveBy: false, waitsS };
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, when, {
+        underway: true,
       });
       const stops = stopShapeIndices(route.maneuvers, p.snap.index);
       // without it a closure can still be gone round

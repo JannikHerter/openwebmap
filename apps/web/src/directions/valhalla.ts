@@ -783,7 +783,7 @@ async function request(
    */
   extra: {
     weights?: Record<string, unknown>;
-    elevation?: boolean;
+    elevation?: boolean | undefined;
     nearby?: number[] | undefined;
     throughClosures?: boolean;
     /** Only walks with at most this many stretches of busy road (`busyRoads`). */
@@ -903,7 +903,7 @@ async function request(
       // never any way for a car: from and to a road nearby. Not round `exclude`: a stop behind
       // a planned closure stays, and the route says the closure can't be avoided
       if (costing !== "truck" && !extra.nearby && !exclude.length) {
-        const nearby = await unreachableStops(waypoints, mode, options, signal);
+        const nearby = await unreachableStops(waypoints, mode, options, extra.underway, signal);
         const moved = nearby && (await again(true, { nearby }, true));
         if (moved?.trip) return { ...moved, nearby };
       }
@@ -1114,6 +1114,7 @@ async function unreachableStops(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
+  underway: boolean | undefined,
   signal?: AbortSignal,
 ): Promise<number[] | undefined> {
   const found = (nearby: number[]) =>
@@ -1129,7 +1130,7 @@ async function unreachableStops(
       [],
       false,
       false,
-      { nearby },
+      { nearby, underway },
     ).catch(noPath);
   const all = waypoints.map((_, i) => i);
   if (!(await found(all))) return undefined;
@@ -1213,6 +1214,7 @@ async function withoutSteps(
   exclude: ExcludedSpot[],
   signal?: AbortSignal,
   when?: TransitTime,
+  underway?: boolean,
 ): Promise<ValhallaResponse> {
   let best = first;
   const avoided = [...exclude];
@@ -1239,9 +1241,7 @@ async function withoutSteps(
       avoided,
       true,
       true,
-      {
-        elevation: true,
-      },
+      { elevation: true, underway },
     ).catch(() => undefined);
     if (!next?.trip) return best;
     best = next;
@@ -1350,8 +1350,9 @@ export async function fetchLiveRoute(
   /** A drive planned for a time (an Outing's): no live traffic, the usual one then. And the
    * seconds at its stops. */
   when?: TripTime,
-  /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
-  elevation = false,
+  /** `elevation`: with the heights along a bike or walking route (a designed Tour's DIN 33466
+   * time). `underway`: from where the user is on the way, as in `request`. */
+  { elevation, underway }: { elevation?: boolean; underway?: boolean } = {},
 ): Promise<Route> {
   const planned = when?.time !== undefined;
   const data = await request(
@@ -1365,9 +1366,7 @@ export async function fetchLiveRoute(
     [],
     true,
     true,
-    {
-      elevation,
-    },
+    { elevation, underway },
   );
   if (!data.trip) throw new RoutingError("no route", true);
   const borders = await bordersFor([data.trip]);
@@ -1566,7 +1565,7 @@ export async function fetchRoutes(
   let live = await main;
   signal?.throwIfAborted();
   if (mode === "pedestrian" && options.wheelchair)
-    live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when);
+    live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when, underway);
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
     (t): t is ValhallaTrip => !!t,
   );
