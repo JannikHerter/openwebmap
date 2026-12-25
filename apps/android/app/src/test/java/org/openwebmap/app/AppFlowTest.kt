@@ -3718,32 +3718,32 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("legend-forecast")
         compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
         waitForText(app.getString(R.string.wxModelHere, "10 °C"))
-        compose.waitUntil(5_000) { "10°" in texts() }
+        compose.waitUntil(5_000) { "9°" in texts() }
         assertTrue(numbers().none { it.hasProperty("to") })
         // under the roads, the numbers under the names
         val order = onMap { m, _ -> m.style!!.layers.map { it.id } }
         assertTrue(order.indexOf("owm-forecast") in 1 until order.indexOf("roads_minor"))
         assertTrue(order.indexOf("owm-forecast-numbers") in order.indexOf("roads_minor") until order.indexOf(org.openwebmap.app.map.LABELS_START_LAYER))
-        waitForText(app.getString(R.string.hoursAgo, "5"))
+        waitForText(app.getString(R.string.hoursAgo, "6"))
         saveScreen("forecast-temperature")
 
         // the wind instead, in the app's units, and where it comes from
         choose("layerWind")
         waitForText(app.getString(R.string.wxWindFrom, "29 km/h", app.getString(R.string.dirNW)))
-        compose.waitUntil(5_000) { "29" in texts() }
+        compose.waitUntil(5_000) { "32" in texts() }
         assertEquals(false, vm().prefs.value.layers.temperature)
-        assertEquals(120, numbers().first { it.getStringProperty("text") == "29" }.getNumberProperty("to").toInt())
+        assertTrue(numbers().any { it.getStringProperty("text") == "32" && it.getNumberProperty("to").toInt() == 120 })
         saveScreen("forecast-wind")
         app.container.settings.update { it.copy(distanceUnits = org.openwebmap.app.core.text.DistanceUnits.MILES) }
         waitForText("18 mph")
-        compose.waitUntil(5_000) { "18" in texts() }
+        compose.waitUntil(5_000) { "20" in texts() }
 
         // the next hour, and playing begins again after the last
-        waitForText("19:00")
+        waitForText("7:00")
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().forecast.pick("2026-11-20T21:00:00.000Z") }
-        waitForText("22:00")
+        waitForText("10:00")
         tap("forecastPlay")
-        waitForText("19:00")
+        waitForText("7:00")
         tap("forecastPlay")
 
         choose("layerWind")

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -290,6 +292,8 @@ private fun ForecastLegend(ui: ForecastUi, answer: ForecastMapAnswer, center: Ln
                 onValueChange = { v -> answer.hours.getOrNull(v.roundToInt())?.let { if (it != hour) feed.pick(it.time) } },
                 valueRange = 0f..(answer.hours.size - 1).coerceAtLeast(1).toFloat(),
                 steps = (answer.hours.size - 2).coerceAtLeast(0),
+                // (40 marks would run together)
+                colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
                 modifier = Modifier.weight(1f).height(28.dp).testTag("forecastSlider").semantics {
                     contentDescription = timeLabel
                     stateDescription = label
