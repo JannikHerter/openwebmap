@@ -143,6 +143,7 @@ describe("datesIn", () => {
     "Arbeiten im Bereich der Muldebrücke A 14",
     "Grundhafter Ausbau der K 7803 - zweiter Bauabschnitt",
     "Grundhafter Straßenausbau in 4 Verkehrssicherungsabschnitten",
+    "Vollsperrung für Kfz-Verkehr, Pappelallee nicht betroffen",
     "Demontage, Erneuerung Trinkwasserleitung DN 150, Ausbau 110 KV",
     "0 - nicht frei fuer Blaulichtfahrzeuge Vollsperrung - kein Winterdienst",
     "das Enddatum ist technisch bedingt und sagt nichts über die tatsächliche Verkehrsfreigabe aus.",

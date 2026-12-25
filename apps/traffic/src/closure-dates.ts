@@ -81,7 +81,7 @@ const TIME = new RegExp(
     String.raw`weihnacht|\bOstern|pfingst|silvester|dreikönig|karneval|fasching|advent|himmelfahrt|ferien\b`,
     String.raw`\b(danach|dann|darauf|anschließend|zuvor|vorher|vorab|zunächst|zuerst|erst|während|solange|sobald|bevor|nachdem|sofort|weiteres|demnächst|heute|derzeit|momentan|aktuell|vorerst|vorübergehend|noch|bereits|schon|bald|voraussichtlich|vstl|ca|circa)\b|\bseit\b|in Kürze`,
     String.raw`\b(bau|sperr|gesamt|rest)?dauer\b|\bzeit|zeit(en|raum)?\b|termin|datum|beginn|fertig|abschluss|abgeschlossen|beendet`,
-    String.raw`offen\b|öffn|\bfrei\b|freigabe|freigegeben|pause|unterbr[eo]ch|\bruh(en|t)\b|außer\b|ausgenommen|\bkeine?\b|aufheb|aufgehob`,
+    String.raw`(?<!\p{L})offen\b|öffn|\bfrei\b|freigabe|freigegeben|pause|unterbr[eo]ch|\bruh(en|t)\b|außer\b|ausgenommen|\bkeine?\b|aufheb|aufgehob`,
   ].join("|"),
   "iu",
 );
