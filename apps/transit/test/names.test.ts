@@ -42,7 +42,8 @@ describe("nameTrains", () => {
       { ...train },
       { ...train, mode: "LONG_DISTANCE", agencyName: "Öresundståg", displayName: "1033" },
       { ...train, mode: "REGIONAL_RAIL" }, // a line for all we know
-      { ...train, displayName: "43" }, // DELFI's lines
+      { ...train, mode: "NIGHT_RAIL", displayName: "94" }, // Stockholm to Narvik
+      { ...train, displayName: "43", tripShortName: "000104" }, // DELFI's lines: "ICE 104" in the apps
       { ...train, tripShortName: "000104" },
       { ...train, agencyName: undefined },
     ];
@@ -51,7 +52,8 @@ describe("nameTrains", () => {
       ["SJ 385", "385"],
       ["Öresundståg 1033", "1033"],
       ["385", undefined],
-      ["43", undefined],
+      ["SJ 94", "94"],
+      ["43", "000104"],
       ["385", "000104"],
       ["385", undefined],
     ]);

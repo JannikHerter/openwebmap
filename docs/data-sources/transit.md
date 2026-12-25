@@ -130,9 +130,9 @@ feed's fault.
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
 monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
-or was last confirmed longer ago than its `max_age_days` (the Dutch 1, Prague's, SNCF's, FlixBus' and Iceland's 7, the other three 3),
+or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: The four with 7 days aren't required, so without them the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
+those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -378,7 +378,7 @@ it). The legal notices link to the page too.
   bus 7300) used DELFI's buses, the Swiss stop's departure board lists the Swiss copies.
   `stopCountry` reads both kinds as German (and UIC 84, 88, 82 as NL, BE, LU), so such a ride
   keeps its Deutschlandticket. Likewise 1,739 Austrian bus stops (DiDok 12, Vorarlberg mostly)
-  with 9,594 trips: Austria's "only lines crossing the border" note undersells them there.
+  with 9,594 trips, more than Austria's note promises.
   MOTIS takes a transfer row's time for the stop, whatever trips the row names (the smallest
   per stop): 67 stops of the 2027 file, nearly all German border bus stops, get 0–1 instead of
   1–5 min.
@@ -568,12 +568,13 @@ on 2026-12-24 (Tuesday, 12 January 2027):
 | IE | 25,400 with the ferries | 880 | Northern Ireland but the trains to Belfast: its file is no longer on the publisher's page |
 | AT | 6,800 | ÖBB's 6,296, Montafonerbahn's 58 | the cities, Postbus, Westbahn (partly in DELFI's file): `PARTLY` |
 
-- **Names and classes.** Norway's long-distance lines are F4 to F7, Ireland's lines are all called "rail" (now "Irish Rail"):
+- **Names and classes.** Norway's long-distance lines are F4 to F7, Ireland calls most of its lines "rail" (now "Irish Rail"):
   `rail_lines` in the list. ÖBB's lines are codes ("A3") that trains of several classes share, but every train's number has its
-  class: `"rail_class": "numbers"`, and the apps show "RJX 662". Sweden has the number of a long-distance train as its line ("385"), which
+  class: `"rail_class": "numbers"`, and the apps show "RJX 662", "IR 585" and, for a regional train without a line ("202-T"), its number. Sweden has the number of a long-distance train as its line ("385"), which
   the apps would call "ICE 385": the transit service puts the operator before it, "SJ 385" (`apps/transit/src/names.ts`).
 - **Trains that two files have.** Norway's file has 112 of Sweden's (SJ, Öresundståg, Snälltåget), without numbers and none
-  longer: they are left out while Sweden's file is good, and Vy's four Göteborg trains from Sweden's file (`replaces`). DELFI has 717 of ÖBB's,
+  longer: they are left out while Sweden's file is good, and Vy's four Göteborg trains from Sweden's file (`replaces`). With them go about four
+  short trips a day that Sweden's file lacks (Boden to Luleå, Göteborg to Halmstad). DELFI has 717 of ÖBB's,
   607 with the same number: the boards show those once. Of the others most are night trains whose parts have numbers of their own.
 - **Two trains, one departure:** ÖBB's coupled trains (RJX 162 and RJX 562 between Vienna and Innsbruck) are two trains with two destinations, and stay two.
 - **Sweden's licence** names "Data from the GTFS Sverige 2 API". We take the file from the publisher's open archive of the same

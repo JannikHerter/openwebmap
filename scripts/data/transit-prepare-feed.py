@@ -125,8 +125,10 @@ CLASS = {
 NUMBERED_CLASS = {**CLASS, "ic": "102", "ics": "102"}
 NUMBERED = re.compile(r"(\D+) \d+")
 # the same in a file whose numbers name every train's class (--rail-class numbers): "D 733" and
-# "RJ 110" are only clear there
-NUMBER_CLASS = {**NUMBERED_CLASS, "rjx": "101", "rj": "101", "fr": "101", "d": "102"}
+# "RJ 110" are only clear there. An InterRegio (103) is regional for MOTIS, but known by its number
+NUMBER_CLASS = {**NUMBERED_CLASS, "rjx": "101", "rj": "101", "fr": "101", "d": "102", "ir": "103"}
+# ÖBB's code for a regional train without a line: "202-T". Its number says more
+OEBB_NO_LINE = re.compile(r"\d+-[A-Z]")
 # DELFI's line (route_short_name, route_type) for the long-distance trains of operators without
 # lines of their own: night trains, WESTbahn, charter trains. ("DRB" are the regional ones.)
 DELFI_LONG_DISTANCE = ("DRF", "106")
@@ -596,7 +598,8 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
     `operators`: agency_id → agency_name. `rail_class`: the route_type of all plain rail,
     `rail_name` its new short name, `bus_class` the route_type of all plain buses. `types`: the
     route_types of a route_id's trips (sncf_classes, number_classes), whose row comes once for each;
-    `by_number`: the ones that aren't regional without a short name. `rail_lines`: rail_lines_of()."""
+    `by_number`: the ones that aren't plain rail, or have no line, without a short name (MOTIS then
+    shows the train's number). `rail_lines`: rail_lines_of()."""
     first = src.readline()
     dst.write(first)
     head = header(first)
@@ -628,6 +631,10 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
             dst.write(csv_line(r, line))
             continue
         route, short = r[rid], r[name]
+        if by_number and name != rid and OEBB_NO_LINE.fullmatch(trim(short)):
+            changed.append(short.strip())
+            r[name] = short = ""
+            line = csv_line(r, line)
         classes = (types or {}).get(route) or [rail_class or class_of(r[name]) or "2"]
         for i, cls in enumerate(classes):
             if cls == "2" and not i:
