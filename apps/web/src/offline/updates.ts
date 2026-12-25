@@ -19,6 +19,15 @@ const pending = "offline-replacing";
 const hour = 60 * 60 * 1000;
 const lock = "owm-map-updates";
 
+export function supportsUpdates() {
+  return (
+    "caches" in window &&
+    "serviceWorker" in navigator &&
+    !!navigator.locks &&
+    !!navigator.storage?.estimate
+  );
+}
+
 export function updateNetwork(
   network: Pick<Connection, "type" | "saveData" | "metered"> | undefined = connection(),
 ) {
