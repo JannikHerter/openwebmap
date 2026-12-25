@@ -1324,15 +1324,34 @@ and buses, trams and metros (7 %) are late less often, and how fast it gets less
 minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
 they come from the timetable, with live times where a feed has them.
 
-**What it costs.** One MOTIS search per change with `timetableView=false` (one departure time
-instead of an hour of them), first up to 2 hours after the trip's own arrival, the whole day only
-if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a train
-several trips change to once, at most 12 per plan (the likeliest to fail), 4 at a time. After 2.5 s the plan goes out
-with what is known. The time on the Transit tab, Outings and designed Tours don't ask for it.
-Measured on 22 trips (17 between cities, 5 in and around one) against openwebmap.org's MOTIS on
-2026-12-24 with `apps/transit/scripts/missed.ts`: 9.1 searches
-more per plan, MOTIS' computing time 0.55 → 1.44 s, the answer after 0.6 → 1.0 s (over an SSH tunnel;
-slowest 3.4 s, Trier–Greifswald). 15 of the trips MOTIS found were left out.
+**What it costs.** One departure per change, searched for up to 2 hours after the trip's own arrival, and
+without that limit only if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a
+train several trips change to once, at most 12 per plan (the likeliest to fail). They go to MOTIS in one
+request ([several departures in one
+request](../../scripts/data/transit-motis/README.md#several-departures-in-one-request)), which prepares
+the search for the destination once and works on it with up to four threads; those with nothing go into a
+second one. After 2.5 s, or 12 s after the plan began, the plan goes out with what is known. The time on the Transit
+tab, Outings and designed Tours don't ask for it. An older MOTIS image gets one request per change, 4 at a
+time, as before 2026-12-25: right, but without the saving.
+
+Measured on 2026-12-24 with 571 plans, the timetable with France, live times and MOTIS on a GitHub
+runner with 4 processors (villages, cities and long trips; "before" is one request per change):
+
+| | All trains | Regional only |
+|---|---|---|
+| MOTIS' computing time per plan without missed changes | 0.59 s | 0.66 s |
+| … what missed changes add, one person at a time, before → now | 0.48 → 0.30 s | 0.55 → 0.34 s |
+| … what they add with four people at once, before → now | 0.46 → 0.32 s | 0.52 → 0.30 s |
+| Requests to MOTIS for them per plan, before → now | 6.8 → 1.0 | 6.4 → 0.9 |
+| Answer, one person at a time, mean, before → now | 0.78 → 0.76 s | 0.92 → 0.90 s |
+| … the slowest 5 % take at least | 3.2 → 3.2 s | 4.2 → 4.1 s |
+| Answer, four people at once, mean, before → now | 1.6 → 1.5 s | 1.8 → 1.5 s |
+| … the slowest 5 % take at least | 5.4 → 5.2 s | 6.6 → 6.0 s |
+
+Without a time limit both find the same: the same trips, warnings, suggestion and ways on in all 1,142
+plans. With the 2.5 s, one person at a time, 7 of them differ, long or roundabout trips whose searches don't
+fit in: 12 ways on are known that weren't, 15 no longer are (of 6,134; trips with a warning 1,199 → 1,194).
+`apps/transit/scripts/missed.ts` measures this against any MOTIS.
 
 Tried and left out: a second search with at least 15 minutes at every change, for the safer
 trips MOTIS drops. It added one trip in 66 plans.
@@ -1354,14 +1373,8 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 | Changes per listed trip | 1.1 | 2.8 |
 | Listed trips with a warning, each change judged alone (≥ 20 %, ≥ 30 min) | 41 of 132 | 18 of 135 |
 | … the changes of a trip judged together, as now | 42 of 132 | 45 of 135 |
-| MOTIS' computing time per plan | 0.33 → 0.73 s | 1.07 → 2.36 s |
-| Answer (over an SSH tunnel, without the longer walks) | 0.4 → 0.8 s | 1.2 → 1.8 s |
 
-With the [walks between stops](#walks-between-stops), later that day, 7 of the trips at 9:00 took MOTIS
-0.49 → 1.05 s and 1.35 → 2.91 s.
-
-Of the 202 regional changes that fail in 3 % of cases or more, 24 were left without an answer,
-none of them one that fails in 10 % or more. A second search with 5 minutes more at every change found a better
+A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
 
 ## Bikes

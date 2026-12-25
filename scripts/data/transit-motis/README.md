@@ -265,17 +265,19 @@ changes](../../../docs/data-sources/transit.md#missed-changes) with it.
   alternatives from the request's stops, not from the departure's).
 - **Answer:** `departure` on every itinerary is the index of its departure.
   `debugOutput.n_departures` is how many were searched. `departuresTimeout` (milliseconds, in the
-  body) ends the request between two of them: a single search of nigiri's doesn't look at the time.
+  body) ends the request between two of them. A single search of nigiri's doesn't look at the time, so
+  none starts if the longest one so far wouldn't fit in: an answer that comes too late would lose
+  what the others found.
 - **An older MOTIS** ignores the field and leaves `n_departures` out. The service then asks for one
   departure at a time, as it used to (`Motis.departures`), until it restarts.
 
 Each departure is a search of its own and finds what it would find alone. Only the preparation is
 shared: the destination's stops, the lower bounds of the travel times to them, and the memory. That
-was a third of the work. What takes longer than 0.1 s is finished by up to four threads, as four
-requests at a time were before. Departures without a `maxTravelTime` get them from the start: these
-are long searches. All requests together get at most half as many extra threads as there are
-processors. There's no [search with less time](#search-by-time-first-then-back) first, because these
-searches have a short time limit anyway.
+was more than a quarter of the work. What takes longer than 0.1 s is finished by up to four threads,
+as four requests at a time were before. Departures without a `maxTravelTime` get them from the start:
+these are long searches. All requests together get at most half as many extra threads as there are
+processors, but never fewer than the three of one request. There's no [search with less
+time](#search-by-time-first-then-back) first, because these searches have a short time limit anyway.
 
 Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
 
@@ -290,9 +292,10 @@ Tried and left out (129 plans with 1,025 departures, the timetable with France, 
   second request: 2 to 4 % more.
 - **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
 
-The ways on after those 1,025 departures were all as good as with a search each, in two thirds of
-the processor time. nigiri's test asks for random departures on 150 random timetables, half of them
-with delayed and cancelled trips, and compares each with a search of its own.
+The ways on after those 1,025 departures were all as good as with a search each, in 70 % (all trains)
+to 75 % (regional) of the processor time with one thread. nigiri's test asks for random departures on
+150 random timetables, half of them with delayed and cancelled trips, and compares each with a search
+of its own.
 
 ## Optional build: compact import
 
