@@ -123,10 +123,14 @@ class LiveTripTest {
 
     @Test
     fun `asks about the rides not over, and about the way on only when it is needed`() {
-        assertEquals(listOf(rb.tripId, ice.tripId), runsToAsk(found, at("17:45")))
-        assertEquals(listOf(ice.tripId), runsToAsk(found, at("18:00")))
-        assertEquals(emptyList<String>(), runsToAsk(found, at("18:30")))
-        assertEquals(listOf(rb.tripId, ice.tripId, next.tripId), runsToAsk(now(run(rb, departs = 5)), at("17:45")))
+        fun ask(trip: TransitItinerary, now: String, known: String = now) = runsToAsk(trip, at(now), at(known))
+        assertEquals(listOf(rb.tripId, ice.tripId), ask(found, "17:45"))
+        assertEquals(listOf(ice.tripId), ask(found, "18:00"))
+        assertEquals(emptyList<String>(), ask(found, "18:30"))
+        // last known on the train, looked at again later: it may have got late since
+        assertEquals(listOf(rb.tripId, ice.tripId), ask(found, "18:01", "17:55"))
+        assertEquals(listOf(ice.tripId), ask(found, "21:00", "17:55"))
+        assertEquals(listOf(rb.tripId, ice.tripId, next.tripId), ask(now(run(rb, departs = 5)), "17:45"))
         // seldom for a trip of tomorrow
         assertEquals(listOf(60_000L, 600_000L), listOf(refreshMs(found, at("17:00")), refreshMs(found, at("10:00"))))
     }

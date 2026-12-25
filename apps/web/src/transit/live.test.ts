@@ -164,11 +164,15 @@ test("what changed is said for the rides still to come, and nothing after a chan
 });
 
 test("asks about the rides not over, and about the way on only when it is needed", () => {
-  expect(runsToAsk(found, at("17:45"))).toEqual([RB.tripId, ICE.tripId]);
-  expect(runsToAsk(found, at("18:00"))).toEqual([ICE.tripId]);
-  expect(runsToAsk(found, at("18:30"))).toEqual([]);
+  const ask = (trip: typeof found, now: string, known = now) => runsToAsk(trip, at(now), at(known));
+  expect(ask(found, "17:45")).toEqual([RB.tripId, ICE.tripId]);
+  expect(ask(found, "18:00")).toEqual([ICE.tripId]);
+  expect(ask(found, "18:30")).toEqual([]);
+  // last known on the train, looked at again later: it may have got late since
+  expect(ask(found, "18:01", "17:55")).toEqual([RB.tripId, ICE.tripId]);
+  expect(ask(found, "21:00", "17:55")).toEqual([ICE.tripId]);
   const late = withRuns(found, new Map([run(RB, { departs: 5 })]));
-  expect(runsToAsk(late, at("17:45"))).toEqual([RB.tripId, ICE.tripId, NEXT.tripId]);
+  expect(ask(late, "17:45")).toEqual([RB.tripId, ICE.tripId, NEXT.tripId]);
   // seldom for a trip of tomorrow
   expect([refreshMs(found, at("17:00")), refreshMs(found, at("10:00"))]).toEqual([60_000, 600_000]);
 });

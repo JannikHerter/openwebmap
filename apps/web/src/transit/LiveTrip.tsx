@@ -56,14 +56,14 @@ export function useLiveTrips(open: TransitItinerary | undefined, foundAt: number
       if (document.hidden || busy) return;
       const { trip, at, askedAt } = latest.current.get(open) ?? asFound(open, foundAt);
       const now = Date.now();
-      if (!runsToAsk(trip, now).length) return;
+      if (!runsToAsk(trip, now, at).length) return;
       const due = askedAt + refreshMs(trip, now) - now;
       if (due > 0 && !force) {
         timer = setTimeout(load, due, false);
         return;
       }
       busy = true;
-      const next = await refreshTrip(trip, now, controller.signal);
+      const next = await refreshTrip(trip, now, at, controller.signal);
       busy = false;
       if (controller.signal.aborted) return;
       const live = { ...next, at: next.failed ? at : now, askedAt: now };
@@ -137,7 +137,7 @@ function WayOnText({ trip }: { trip: TransitItinerary }) {
 /** Above the open connection: what changed since it was found, and how old its times are. */
 export function LiveStatus({
   found,
-  live: { trip, at, failed },
+  live: { trip, at, askedAt, failed },
   retry,
 }: {
   found: TransitItinerary;
@@ -148,7 +148,7 @@ export function LiveStatus({
   const rides = trip.legs.filter((l) => l.kind === "transit");
   if (!rides.length) return null;
   const failure = failureOf(trip);
-  const changes = changesSince(found, trip, at);
+  const changes = changesSince(found, trip, askedAt);
   const live = rides.filter((l) => l.realTime).length;
   const time = formatTime(at);
   return (

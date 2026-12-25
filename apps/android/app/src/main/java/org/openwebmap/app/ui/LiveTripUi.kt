@@ -87,7 +87,7 @@ internal fun LiveStatus(found: TransitItinerary, live: LiveTrip, onSearch: () ->
     val rides = live.trip.legs.filter { it.kind == LegKind.TRANSIT }
     if (rides.isEmpty()) return
     val failure = failureOf(live.trip)
-    val changes = changesSince(found, live.trip, live.at)
+    val changes = changesSince(found, live.trip, maxOf(live.at, live.askedAt))
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("liveTrip")) {
         // read out when something changes, not once a minute for the new time below

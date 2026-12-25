@@ -941,8 +941,8 @@ Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 row
 A plan's delays are those of the moment of the search. While a connection is open and visible, both apps ask again how its
 trains run (web `transit/live.ts` and `LiveTrip.tsx`, Android `core/api/LiveTrip.kt` and `ui/LiveTripUi.kt`):
 
-- One `/v6/trip` (about 1 kB, 30 to 100 ms) for each ride that isn't over, every minute, every 10 minutes if the trip starts in more
-  than 3 hours. Nothing is asked for the other connections, for a hidden page or app, or after the arrival. MOTIS can also refresh a whole
+- One `/v6/trip` (about 1 kB, 30 to 100 ms) for each ride that wasn't over when the times were last known, every minute, every 10 minutes if the trip starts in more
+  than 3 hours. Nothing is asked for the other connections, for a hidden page or app, or after the arrival (at the latest 3 hours after it). MOTIS can also refresh a whole
   connection (`refresh-itinerary`), but calls that experimental, and the gateway doesn't forward it.
 - The answer is the whole run. The ride's two stops are found in it by their planned time together with the stop's id or a place within
   500 m. If they aren't there (after an import an id can be another run's), the ride stays as it was and counts as not updated.

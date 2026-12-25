@@ -206,20 +206,28 @@ const REFRESH_EARLY_MS = 10 * MIN;
 const SOON_MS = 3 * 60 * MIN;
 /** A ride that should be over may still be late. */
 const OVER_MS = 5 * MIN;
+/** … but not about a run that never answers, all day long. */
+const GIVE_UP_MS = 3 * 60 * MIN;
 
 export const refreshMs = (trip: TransitItinerary, now: number) =>
   trip.start - now > SOON_MS ? REFRESH_EARLY_MS : REFRESH_MS;
 
-/** The runs worth asking about: those not over, and of the way on if a change fails. */
-export function runsToAsk(trip: TransitItinerary, now: number): string[] {
+/**
+ * The runs worth asking about: those not over when the times were last known (`at`), and of the
+ * way on if a change fails. Not those over by now: after an hour in the pocket a train that got
+ * late since then would keep its old times.
+ */
+export function runsToAsk(trip: TransitItinerary, now: number, at: number): string[] {
   const legs = [...trip.legs, ...(failureOf(trip)?.leg.ifMissed?.trip?.legs ?? [])];
-  return [...new Set(legs.flatMap((l) => (l.run && now < l.end + OVER_MS ? [l.run.id] : [])))];
+  const open = legs.filter((l) => at < l.end + OVER_MS && now < l.end + GIVE_UP_MS);
+  return [...new Set(open.flatMap((l) => l.run?.id ?? []))];
 }
 
-/** The trip as it goes now. `failed`: not all of it is known, the rest is as it was. */
+/** The trip as it goes now, last known `at`. `failed`: not all of it is known, the rest is as it was. */
 export async function refreshTrip(
   trip: TransitItinerary,
   now: number,
+  at: number,
   signal: AbortSignal,
 ): Promise<{ trip: TransitItinerary; failed: boolean }> {
   const runs: Runs = new Map();
@@ -227,7 +235,7 @@ export async function refreshTrip(
   let latest = trip;
   // (a second round only when the first shows that a change fails: the trains of the way on)
   for (;;) {
-    const ids = runsToAsk(latest, now).filter((id) => !asked.has(id));
+    const ids = runsToAsk(latest, now, at).filter((id) => !asked.has(id));
     if (!ids.length) break;
     await Promise.all(
       ids.map(async (id) => {

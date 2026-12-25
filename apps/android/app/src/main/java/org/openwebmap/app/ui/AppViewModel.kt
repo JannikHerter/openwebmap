@@ -2093,7 +2093,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val server = _ui.value.routeServer ?: return
             val known = _ui.value.transitSearch?.live(found) ?: return
-            if (runsToAsk(known.trip, now()).isEmpty()) return
+            if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
             delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
             val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
             _ui.update {

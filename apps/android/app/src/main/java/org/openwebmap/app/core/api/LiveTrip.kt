@@ -177,12 +177,19 @@ private const val SOON_MS = 3 * 60 * MIN
 /** A ride that should be over may still be late. */
 private const val OVER_MS = 5 * MIN
 
+/** … but not about a run that never answers, all day long. */
+private const val GIVE_UP_MS = 3 * 60 * MIN
+
 fun refreshMs(trip: TransitItinerary, now: Long): Long = if (trip.start - now > SOON_MS) REFRESH_EARLY_MS else REFRESH_MS
 
-/** The runs worth asking about: those not over, and of the way on if a change fails. */
-fun runsToAsk(trip: TransitItinerary, now: Long): List<String> =
+/**
+ * The runs worth asking about: those not over when the times were last known ([at]), and of the
+ * way on if a change fails. Not those over by now: after an hour in the pocket a train that got
+ * late since then would keep its old times.
+ */
+fun runsToAsk(trip: TransitItinerary, now: Long, at: Long): List<String> =
     (trip.legs + failureOf(trip)?.leg?.ifMissed?.trip?.legs.orEmpty())
-        .filter { now < it.end + OVER_MS }.mapNotNull { it.run?.id }.distinct()
+        .filter { at < it.end + OVER_MS && now < it.end + GIVE_UP_MS }.mapNotNull { it.run?.id }.distinct()
 
 /** What is known of a connection since it was found. */
 data class LiveTrip(
@@ -201,7 +208,7 @@ internal suspend fun refreshTrip(live: LiveTrip, now: Long, ask: suspend (id: St
     var latest = live.trip
     // (a second round only when the first shows that a change fails: the trains of the way on)
     while (true) {
-        val ids = runsToAsk(latest, now).filter(asked::add)
+        val ids = runsToAsk(latest, now, live.at).filter(asked::add)
         if (ids.isEmpty()) break
         coroutineScope { ids.map { async { it to ask(it) } }.awaitAll() }.forEach { (id, run) -> if (run != null) runs[id] = run }
         latest = withRuns(live.trip, runs)
