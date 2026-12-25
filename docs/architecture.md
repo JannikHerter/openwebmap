@@ -625,8 +625,13 @@ An index of many countries needs four more rules, none of them about single plac
   the index is opened, so the index format is the same.
 - **A place abroad loses up to 0.3 of its location score**, in full from 100 km on. Zoomed out, a
   "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
-- **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
-  while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
+- **What is far away loses up to 0.5 while the word may go on**, in part from 600 km, in full from 900 km
+  on: a village of just the typed name ("Ton" in Italy, from Cologne: rather "Tongasse"), or, for up to four
+  letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
+  a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
+  with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  the distance grows with it, and with the continent in view names that only begin so lose nothing.
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.

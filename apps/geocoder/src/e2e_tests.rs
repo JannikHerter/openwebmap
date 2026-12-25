@@ -1362,6 +1362,34 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// In the country and zoomed in, the nearest of what was typed is beyond the next towns: it still
+/// comes before places hundreds of kilometres away of just that name, or whose name begins so.
+#[test]
+fn the_nearest_in_the_country() {
+    let doctors = [(9.725, 48.283), (9.79, 48.409), (9.61, 47.782), (8.963, 48.352), (9.01, 47.80)];
+    let mut places: Vec<_> = (1..)
+        .zip(doctors)
+        .map(|(id, at)| dumped("de", id, "amenity=doctors", 0.0, &format!("HNO Praxis {id}"), at))
+        .collect();
+    places.extend((0..10).flat_map(|i| {
+        let east = i as f64 * 0.3;
+        [
+            dumped("sk", 100 + i, "place=village", 0.49, &format!("Hnojné {i}"), (20.0 + east, 48.7)),
+            dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
+        ]
+    }));
+    let (_dir, e) = index_of("country", places);
+    for zoom in [14, 16] {
+        let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        let mut found = ids(&e, &format!("q=hno{at}"));
+        found.truncate(5);
+        found.sort_unstable();
+        assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
+        // the village itself is found from there
+        assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
+    }
+}
+
 /// The house number is no word of the street, so a typo in the street or the town used to end
 /// without the house.
 #[test]
