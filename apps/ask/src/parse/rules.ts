@@ -673,6 +673,11 @@ const POURED =
   /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
 const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
 const SEATED = /ice_cream|bakery|pastry|confectionery|biergarten|coffee/;
+const ALL_IN_THE_OPEN =
+  /^((und|and|en|et|oder|or|lieber|auch|aber|but|maar|mais) )*(im freien|draussen|outside|outdoors?|buiten|dehors|en plein air)\W*$/;
+/** Whether one sits down there, or it is a pool, whose water may be in the open. */
+const sits = (find: string[]) =>
+  cooks(find) || find.some((f) => STAYS.test(f) || SEATED.test(f) || f === "sport=swimming");
 const COCKTAILS = /^(cocktails?|longdrinks?)$/;
 const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
@@ -1598,8 +1603,7 @@ function readStop(
         trait.id === "outdoorSeating" &&
         IN_THE_OPEN.test(word) &&
         target.find.length &&
-        !cooks(target.find) &&
-        !target.find.some((f) => STAYS.test(f) || SEATED.test(f) || f === "sport=swimming")
+        !sits(target.find)
       ) {
         left.push(rawOf([p]));
         continue;
@@ -1989,6 +1993,11 @@ function readStop(
       left.push(rawOf([p]));
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;
     if (!p.meanings.length && lexicon.isDish(word)) {
+      // ("Park mit Enten": nobody eats those there)
+      if (stop.find.length && !cooks(stop.find)) {
+        left.push(rawOf([p]));
+        continue;
+      }
       stop.dish = [...(stop.dish ?? []), rawOf([p])];
       continue;
     }
@@ -2132,7 +2141,26 @@ const VAGUE = new Set([W.EATING.join(), W.TRIP[0]]);
 const ALWAYS =
   /(?<!\p{L})(rund um die uhr|a?round the clock|jour et nuit|nuit et jour|dag en nacht|tag und nacht|day and night|(?<!(om|tot|vanaf|tegen) )24 ?(uur|h)(?! ?[/.]| ?\d)( per dag| op een dag)?|24 ?h ?(\/|sur) ?24)(?!\p{L})/iu;
 
+/** "Kino", "und im Freien?", "Museum", "draußen": where it is, not where one sits. */
+function inTheOpen(question: string, previous: AskQuery): RulesResult | undefined {
+  const stop = previous.stops.at(-1);
+  if (!stop || !ALL_IN_THE_OPEN.test(fold(question).trim())) return undefined;
+  if (stop.find.includes("sport=swimming")) {
+    const traits = [...stop.traits.filter((t) => t.id !== "outdoor"), { id: "outdoor" as const }];
+    return {
+      query: { ...previous, stops: [...previous.stops.slice(0, -1), { ...stop, traits }] },
+      left: [],
+    };
+  }
+  if (sits(stop.find)) return undefined;
+  const left = [question.replace(/[\s?!.]+$/u, "")];
+  const notUnderstood = [...new Set([...previous.notUnderstood, ...left])];
+  return { query: { ...previous, notUnderstood }, left };
+}
+
 export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+  const open = previous && inTheOpen(question, previous);
+  if (open) return open;
   const always = ALWAYS.exec(question)?.[0];
   const spoken = spokenOut(question.slice(0, 500).replace(always ?? "", " "));
   const { query, left } = readSpoken(question, spoken, previous, lexicon);

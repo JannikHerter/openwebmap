@@ -475,6 +475,8 @@ Gutschein 50,00 €`,
       const both = `Karte\n${noon}\n${four}\nAbends\nRostbraten 24,90 €\nZander 26,90 €`;
       expect(read(both), noon).toEqual([...all("lunch"), "main", "main"]);
     }
+    const open = `Karte\nMo - Fr 11:30 - 14:00 Uhr\nHauptgerichte\n${four}\nAbends bitten wir um Reservierung`;
+    expect(read(open)).not.toContain("lunch");
     // (soups in front are the lunch menu's own)
     const soups = `Karte\nMittagskarte 11:30 - 14:00 Uhr\nSuppen\nBrühe 4,90 €\nGulaschsuppe 5,90 €\nTomatensuppe 5,50 €\nHauptgerichte\nLinsen 8,50 €`;
     expect(read(soups).at(-1)).toBe("lunch");
@@ -563,21 +565,33 @@ Gutschein 50,00 €`,
     const letters = (s: string) => s.toLowerCase().replace(/\P{L}/gu, "");
     let seed = 7;
     const below = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return Math.floor((seed / 2147483648) * n);
+      // (mulberry32: a simpler one soon writes the same menus again)
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n);
     };
-    const right = { own: 0, front: 0, behind: 0, column: 0 };
-    for (let menu = 0; menu < 400; menu++) {
-      const how = (["own", "front", "behind", "column"] as const)[menu % 4] ?? "own";
+    const right = { own: 0, front: 0, behind: 0, column: 0, sides: 0, codes: 0 };
+    const sides = [
+      "Pommes und Salat",
+      "Kartoffelsalat",
+      "Käsespätzle und Salat",
+      "Reis und Gemüse",
+    ];
+    for (let menu = 0; menu < 600; menu++) {
+      const how =
+        (["own", "front", "behind", "column", "sides", "codes"] as const)[menu % 6] ?? "own";
       const [number, code] = [["", "", "#", ". ", " - "][below(5)] ?? "", ["", " a,c,g"][below(2)]];
       const dishes = names.slice(below(8)).map((name, i) => ({
         name: `${number === "#" ? `#${i + 1} ` : number ? `${i + 1}${number}` : ""}${name}${code}`,
-        text: inside[below(inside.length)] ?? "",
+        text:
+          how === "sides" ? (i % 2 && sides[below(4)]) || "" : (inside[below(inside.length)] ?? ""),
         price: 5.9 + i,
       }));
       const cost = (price: number) => `${price.toFixed(2).replace(".", ",")} €`;
       const lines = dishes.flatMap(({ name, text, price }) => {
         const all = how === "own" ? [`${name} ${cost(price)}`, text] : [name, text, cost(price)];
+        if (how === "codes") all.push(`(${["A,C", "A,C,G,L", "G", "A,C,M"][below(4)]})`);
         return (how === "behind" ? [name, cost(price), text] : all).filter(Boolean);
       });
       const block = [...dishes.map((d) => d.name), ...dishes.map((d) => cost(d.price))];
@@ -596,7 +610,60 @@ Gutschein 50,00 €`,
     expect(right.own).toBeGreaterThan(1000);
     expect(right.behind).toBeGreaterThan(900);
     expect(right.front).toBeGreaterThan(700);
+    expect(right.sides).toBeGreaterThan(700);
+    expect(right.codes).toBeGreaterThan(700);
   }, 60_000);
+
+  it("reads sides below a dish, codes on lines of their own and a heading above", () => {
+    const read = (lines: string[]) =>
+      extractMenu(doc(["Karte", ...lines].join("\n"))).map((d) => `${d.name} ${d.price}`);
+    const soups = ["Flädlesuppe", "5,50 €", "Tomatensuppe", "5,90 €", "Kürbissuppe", "6,50 €"];
+    const mains = [
+      ...["Wiener Schnitzel", "Pommes und Salat", "19,90 €", "Cordon bleu", "Kartoffelsalat"],
+      ...["18,90 €", "Hähnchenbrust", "Käsespätzle und Salat", "18,50 €"],
+    ];
+    expect(read([...soups, ...mains]).slice(3)).toEqual([
+      ...["Wiener Schnitzel 19.9", "Cordon bleu 18.9", "Hähnchenbrust 18.5"],
+    ]);
+    // (but below "Beilagen" the sides are what is sold)
+    const only = ["Beilagen", "Pommes frites", "4,00 €", "Salate", "Gemischter Salat", "4,50 €"];
+    expect(read([...soups, ...only]).slice(-2)).toEqual([
+      ...["Pommes frites 4", "Gemischter Salat 4.5"],
+    ]);
+    const names = ["Wiener Schnitzel", "Zwiebelrostbraten", "Käsespätzle", "Gulasch", "Linsen"];
+    const codes = ["(A,C)", "(A,C,G,L)", "(A,G)", "(A,C,M)", "(G)"];
+    for (const order of [0, 1, 2])
+      expect(
+        read(
+          names.flatMap((name, i) => {
+            const [price, code] = [`${14 + i},90 €`, codes[i] as string];
+            if (!order) return [name, price, code];
+            const text = "mit Pommes und Salat";
+            return order === 1 ? [name, text, code, price] : [name, price, text, code];
+          }),
+        ),
+        `${order}`,
+      ).toEqual(names.map((name, i) => `${name} ${14 + i}.9`));
+    const parts = ["Schwein", "Sahnelendchen", "mit Spätzle", "24,90 €", "Rind"].concat(
+      ...["Zwiebelrostbraten", "mit Spätzle", "28,90 €", "Pfeffersteak", "mit Rösti", "29,90 €"],
+      ...["Weitere anzeigen", "Tafelspitz", "mit Meerrettich", "21,90 €"],
+    );
+    expect(read(parts)).toEqual([
+      ...["Sahnelendchen 24.9", "Zwiebelrostbraten 28.9", "Pfeffersteak 29.9", "Tafelspitz 21.9"],
+    ]);
+  });
+
+  it("takes a small menu for everybody's, and what stands above a shared plate for children's", () => {
+    const four = "Gulasch 9,90 €\nSchnitzel 11,90 €\nLinsen 8,90 €\nMaultaschen 9,50 €";
+    const read = (text: string) => extractMenu(doc(`Karte\n${text}`)).map((d) => d.course);
+    for (const heading of [
+      ...["Unsere kleine Mittagskarte", "Unsere kleine Vesperkarte", "Unsere kleinen Klassiker"],
+      ...["Für die kleine Auszeit", "Onze kleine lunchkaart", "Für den kleinen Hunger"],
+    ])
+      expect(read(`${heading}\n${four}`), heading).not.toContain("kids");
+    const plate = `Hauptgerichte\nRostbraten 24,90 €\nZander 21,90 €\n${four}\nRäuberteller 0,00 €`;
+    expect(read(plate)).toEqual(["main", "main", "kids", "kids", "kids", "kids"]);
+  });
 
   it("knows a part for children by its heading", () => {
     for (const heading of [

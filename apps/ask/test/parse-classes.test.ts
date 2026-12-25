@@ -1981,6 +1981,22 @@ it("goes on beside and near what was asked before", () => {
 });
 
 it("looks for no terrace at a table tennis table in the open", () => {
+  // (nor as a further wish)
+  for (const [before, wish] of [
+    ...[["Kino", "und im Freien?"] as const, ["Spielplatz", "und draußen"] as const],
+    ...[["Museum", "im Freien"] as const, ["Tischtennis", "draußen"] as const],
+  ]) {
+    const { query, left } = parseRules(wish, parseRules(before, undefined, lexicon).query, lexicon);
+    expect(left, before).toEqual([wish.replace("?", "")]);
+    expect(query?.stops[0]?.traits, before).toEqual([]);
+    expect(query?.stops[0]?.find, before).toEqual(
+      parseRules(before, undefined, lexicon).query?.stops[0]?.find,
+    );
+  }
+  const pool = parseRules("Schwimmbad", undefined, lexicon).query;
+  expect(parseRules("und draußen?", pool, lexicon).query?.stops[0]?.traits).toEqual([
+    { id: "outdoor" },
+  ]);
   for (const question of ["Tischtennisplatte im Freien", "Kino im Freien", "Klettern im Freien"])
     expect(parseRules(question, undefined, lexicon).left, question).toEqual(["im Freien"]);
   for (const question of ["Restaurant im Freien", "Eisdiele draußen", "Museum mit Terrasse"])
