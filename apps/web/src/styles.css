@@ -5909,8 +5909,16 @@ details[open] > summary:not(.plain)::after {
 .departures {
   margin: 4px 0 16px;
 }
-.departures h3 {
-  margin: 0 0 6px;
+.departures .route-toolbar {
+  margin-block-end: 6px;
+}
+.departures .route-toolbar .chip-button {
+  padding: 5px 10px;
+}
+/* the rows from here on are of another day */
+.departure-list h4 {
+  margin: 10px 0 2px;
+  font-size: 0.85em;
 }
 .departure-list {
   list-style: none;
