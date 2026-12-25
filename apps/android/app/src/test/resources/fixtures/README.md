@@ -66,3 +66,6 @@ texts added by `scripts/data/offline-wiki-texts.py`, then stored with 4 KB pages
 district Rollingen and a shop and a house on one of them whose address city is Rollingen),
 built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offline --index
 <dir> --bbox 6.09,49.72,6.19,49.75 --region hn-city` and stored with 4 KB pages (57 KB).
+
+`offline/country.search.sqlite` is made the same way from `offline/country.jsonl` (the places of the
+geocoder's test `the_nearest_in_the_country`), with `--bbox 8,35,25,55 --region country`.

@@ -126,6 +126,26 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the nearest in the country comes before what is called so far away`() {
+        // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
+        // near Berlin, villages in Slovakia whose name begins so
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
+        fun ids(q: String): List<String?> {
+            val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
+            val answer = local.answer("/api", query)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals(setOf("1", "2", "3", "4", "5"), ids("hno").take(5).toSet())
+        assertEquals("103", ids("Hnojné 3").first())
+        // nothing in the city the query names is too far away, also with the city in its own name
+        assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
+        // the village, not the stop in it
+        assertEquals("303", ids("il-marsa").first())
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))
