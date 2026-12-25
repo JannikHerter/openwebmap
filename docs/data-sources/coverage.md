@@ -193,7 +193,7 @@ The web app's build makes it, in the six full languages (`apps/web/coverage-page
 for a new source. A place a source is limited to (`TRAFFIC_PARTS`) shows by its English name until
 `places` in `coverage-texts.ts` translates it.
 
-How fresh the data is, only the running services know. The page asks them (`src/coverage/live.ts`) and says
+How fresh the data is, only the running services know. The page asks them (`src/coverage-page/live.ts`) and says
 nothing where they don't:
 
 - **The map's date**: `version` in `/tiles/region.json` is the Protomaps build, named after the day of its

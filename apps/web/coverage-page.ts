@@ -5,14 +5,14 @@
  * The build writes it from scripts/data/coverage.ts, that is from the lists the services run with:
  * a new source is on it without a change here, and there is no file in the repository that two
  * pull requests could both change. How fresh the data is only the running services know:
- * src/coverage/live.ts asks them.
+ * src/coverage-page/live.ts asks them.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Plugin } from "vite";
 import { type CoverageTexts, TEXTS } from "./coverage-texts.ts";
-import type { LiveTexts } from "./src/coverage/live.ts";
+import type { LiveTexts } from "./src/coverage-page/live.ts";
 
 /** The columns of scripts/data/coverage.ts. */
 export type Topic =
@@ -136,6 +136,7 @@ export function page(rows: CountryCoverage[], lang: Language, script = "/coverag
     timetableFiles: t.timetableFiles,
     quiet: t.quiet,
     quietFrom: t.quietFrom,
+    quietSome: t.quietSome,
   };
   const [before = "", after = ""] = html(t.lead).split("{n}");
   const [dateBefore = "", dateAfter = ""] = html(t.mapDate).split("{date}");
@@ -197,7 +198,7 @@ ${(countries[0]?.topics ?? []).map((x) => topic(x.topic)).join("\n")}
 `;
 }
 
-const LIVE = "src/coverage/live.ts";
+const LIVE = "src/coverage-page/live.ts";
 
 /**
  * What the lists in the code say now. By its address, not as an import: Vite would put the

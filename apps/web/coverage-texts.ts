@@ -31,6 +31,7 @@ export interface CoverageTexts {
   timetableFiles: string;
   quiet: string;
   quietFrom: string;
+  quietSome: string;
   more: string;
   timetableList: string;
   details: string;
@@ -71,6 +72,7 @@ export const TEXTS = {
     timetableFiles: "The operators’ files are from {date}",
     quiet: "No current data at the moment",
     quietFrom: "No current data at the moment from: {names}",
+    quietSome: "No current data at the moment from some of the sources",
     more: "More",
     timetableList: "Whose timetables these are, and from which day",
     details: "All sources in detail (English)",
@@ -171,6 +173,7 @@ export const TEXTS = {
     timetableFiles: "Dateien der Betreiber: {date}",
     quiet: "Im Moment keine aktuellen Daten",
     quietFrom: "Im Moment keine aktuellen Daten von: {names}",
+    quietSome: "Im Moment keine aktuellen Daten von einigen Quellen",
     more: "Mehr",
     timetableList: "Von wem die Fahrpläne sind und von welchem Tag",
     details: "Alle Quellen im Einzelnen (Englisch)",
@@ -280,6 +283,7 @@ export const TEXTS = {
     timetableFiles: "Bestanden van de vervoerders: {date}",
     quiet: "Op dit moment geen actuele gegevens",
     quietFrom: "Op dit moment geen actuele gegevens van: {names}",
+    quietSome: "Op dit moment geen actuele gegevens van sommige bronnen",
     more: "Meer",
     timetableList: "Van wie de dienstregelingen zijn en van welke dag",
     details: "Alle bronnen in detail (Engels)",
@@ -389,6 +393,7 @@ export const TEXTS = {
     timetableFiles: "Fichiers des opérateurs : {date}",
     quiet: "Pas de données actuelles en ce moment",
     quietFrom: "Pas de données actuelles en ce moment de : {names}",
+    quietSome: "Pas de données récentes de certaines sources pour le moment",
     more: "En savoir plus",
     timetableList: "De qui viennent les horaires, et de quel jour",
     details: "Toutes les sources en détail (en anglais)",
@@ -506,6 +511,7 @@ export const TEXTS = {
     timetableFiles: "İşletmecilerin dosyaları: {date}",
     quiet: "Şu anda güncel veri yok",
     quietFrom: "Şu anda güncel veri gelmeyen kaynaklar: {names}",
+    quietSome: "Bazı kaynaklardan şu anda güncel veri yok",
     more: "Daha fazla",
     timetableList: "Tarifeler kimden geliyor ve hangi güne ait",
     details: "Ayrıntılı olarak tüm kaynaklar (İngilizce)",
@@ -616,6 +622,7 @@ export const TEXTS = {
     timetableFiles: "تاريخ ملفات المشغّلين: {date}",
     quiet: "لا توجد بيانات حالية الآن",
     quietFrom: "لا توجد الآن بيانات حالية من: {names}",
+    quietSome: "لا توجد بيانات حديثة من بعض المصادر حاليًا",
     more: "المزيد",
     timetableList: "مصادر جداول المواعيد وتاريخ كل منها",
     details: "جميع المصادر بالتفصيل (بالإنجليزية)",
