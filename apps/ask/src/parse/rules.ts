@@ -2214,6 +2214,12 @@ function readSpoken(
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
   const before = previous?.stops.at(-1)?.find ?? [];
   const talk = foldWords(spoken.text).join(" ");
+  // "gibt es in der Nähe einen Supermarkt, der sonntags offen hat?" asks for the supermarket, and
+  // not for a museum near one
+  // ("in der Nähe eines Parks" is near one)
+  if (IS_THERE.test(talk) && !/ nahe (eines|einer) /.test(talk))
+    for (const p of all)
+      if (has(p, "nearMe")) p.meanings = p.meanings.filter((m) => m.is !== "beside");
   // ("for lunch" after a museum is something new)
   const eatsThere =
     FOR_MEAL.test(talk) &&
@@ -2380,7 +2386,8 @@ function readSpoken(
   // ("Museum in Ulm", "und ein Café in der Nähe?")
   if (
     where.is?.kind === "me" &&
-    (previous?.where.kind === "place" || previous?.where.kind === "route") &&
+    previous &&
+    /^(place|route|reach)$/.test(previous.where.kind) &&
     (kind || all.some((p) => isFare(p, words))) &&
     all.some((p) => has(p, "nearMe")) &&
     !all.some((p) => aboutMe(p) || has(p, "nearest"))
@@ -2508,8 +2515,9 @@ const RIGHT_THERE =
 const SOMEWHERE =
   /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist)|where (can|could|do|is|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
 /** "is there a playground nearby?" */
-const IS_THERE =
-  /^((und|and|en|et) )?(gibt|gibts|wo|is there|are there|where|is er|zijn er|waar|y a|il y a|est ce qu il y a|ou) /;
+const IS_THERE = folded(
+  /^((und|and|en|et) )?(gibt|gibts|was|wo|welche[rs]?|ist|sind|kann|konnen|is|are|can|could|what|which|where|zijn|waar|wat|welke|kan|kunnen|y a|il y a|est ce qu|ou|que|quels?|quelles?|peut|puis) /,
+);
 /** "eine Pizzeria", "a steakhouse": a place by its name. */
 const EATERY =
   /(pizzeria|trattoria|osteria|taverne?|creperie|brasserie|bistro|steak ?(haus|house)|imbiss|bude|grill|laden|sushi ?bar|restaurant)$/;

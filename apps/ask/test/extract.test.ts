@@ -390,7 +390,12 @@ Gutschein 50,00 €`,
       extractTraits(doc(text)).map((f) => (f.type === "trait" ? f.trait : ""));
     for (const name of ["Cosy One", "Cosy Einzelzimmer", "Cosy Double Room"])
       expect(traits(`${name} mit Bad`), name).not.toContain("cozy");
+    for (const name of ["Cosy Comfort Zimmer", "Cosy Standard Doppelzimmer", "Cosy Family Room"])
+      expect(traits(`${name} mit Bad`), name).not.toContain("cozy");
+    expect(traits("Cosy Twin")).not.toContain("cozy");
     expect(traits("Our cosy pub has a fireplace.")).toContain("cozy");
+    expect(traits("Cosy single malt bar")).toContain("cozy");
+    expect(traits("Fragen zur Kinderkarte beantworten wir gern.")).not.toContain("kidsMenu");
     expect(
       traits("Bei Fragen, etwa zu Kinderportionen, lohnt sich eine kurze Rückfrage."),
     ).not.toContain("kidsMenu");

@@ -313,7 +313,11 @@ function inOne(check: AskCheck, place: Known, { dish, traits }: AskStop, now: Da
   // "Wir haben auch veganen Kuchen", "Burger auch vegetarisch": the two words side by side, and
   // not in a list
   const text = check.detail?.dish ? "" : (check.evidence?.quote ?? "");
-  const one = text.split(/[^\p{L}\s–-]+/u).some((part) => {
+  const plain = text
+    // ("Pizza (vegan möglich)", "Blumenkohl-Steak – vegan", but "Pasta - Vegetarisch - Burger")
+    .replace(/\s\((?=(auch )?(vegan|vegetar|veggie))/giu, " ")
+    .replace(/^([^–|,;-]+|\S+)\s[–-]\s(?=(vegan|vegetar|veggie)\p{L}*\W*$)/iu, "$1 ");
+  const one = plain.split(/[^\p{L}\s–-]+|\s[–-]+\s/u).some((part) => {
     const said = part.split(/[^\p{L}]+/u).filter((w) => w && !BETWEEN.test(w));
     return said.some(
       (w, i) => DIET[diet].test(w) && [said[i - 1], said[i + 1]].some((x) => !!x && isIt(x)),

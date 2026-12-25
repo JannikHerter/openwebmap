@@ -1668,3 +1668,65 @@ it("looks for food nearby where the place before is, too", () => {
   for (const question of ["Café in der Nähe", "gibt es ein Café in meiner Nähe?"])
     expect(parseRules(question, ask("Zoo in Ulm"), lexicon).query?.where).toEqual({ kind: "me" });
 });
+
+it("looks for the thing nearby, wherever in the question 'nearby' stands", () => {
+  const near = [
+    ["gibt es in der Nähe einen Supermarkt, der sonntags offen hat?", ["shop=supermarket"], "su"],
+    ["gibt es in der Nähe einen Spielplatz?", ["leisure=playground"]],
+    ["welche Cafés gibt es in der Nähe?", ["amenity=cafe"]],
+    ["ist ein Café in der Nähe?", ["amenity=cafe"]],
+    ["quels cafés y a-t-il à proximité ?", ["amenity=cafe"]],
+    ["welke cafés zijn er in de buurt?", ["amenity=cafe"]],
+    ["was gibt es in der Nähe zu essen?"],
+    ["wo können wir in der Nähe was essen?"],
+    ["what is there to eat nearby?"],
+    ["can I get pizza nearby?"],
+    ["kan ik in de buurt pizza eten?"],
+  ] as const;
+  for (const [before, where] of [
+    ["Museum in Ulm", { kind: "place", text: "Ulm" }],
+    ["Hotel in Ulm", { kind: "place", text: "Ulm" }],
+    ["Tagesausflug mit dem Zug in ein Museum", { kind: "reach", mode: "transit", withinMin: 120 }],
+  ] as const)
+    for (const [question, find, day] of near) {
+      const said = `${before} > ${question}`;
+      const { query, left } = parseRules(question, ask(before), lexicon);
+      expect([left, query?.where, query?.stops.length], said).toEqual([[], where, 1]);
+      const stop = query?.stops[0];
+      expect([stop?.nearby, stop?.time?.day], said).toEqual([[], day]);
+      if (find) expect(stop?.find, said).toEqual(find);
+      else expect(stop?.find, said).toContain("amenity=restaurant");
+    }
+  const cafe = parseRules(
+    "und danach ein Café in der Nähe",
+    ask("Tagesausflug mit dem Zug in ein Museum"),
+    lexicon,
+  ).query;
+  expect([cafe?.where.kind, cafe?.stops.length, cafe?.stops[1]?.where]).toEqual([
+    "reach",
+    2,
+    undefined,
+  ]);
+  // (near something is still near it)
+  for (const question of [
+    "wo gibt es ein Hotel in der Nähe eines Parks?",
+    "gibt es ein Hotel in der Nähe von einem Park?",
+    "is there a hotel near a park?",
+  ])
+    expect(sure(question)?.nearby, question).toHaveLength(1);
+});
+
+it("means the evening by 'still open after ten'", () => {
+  for (const [question, at] of [
+    ["Restaurant, das nach zehn Uhr noch offen hat", "22:00"],
+    ["Restaurant dat na tien uur nog open is", "22:00"],
+    ["restaurant encore ouvert après dix heures", "22:00"],
+    ["Restaurant nach 22 Uhr noch offen", "22:00"],
+    ["Restaurant nach 14 Uhr noch offen", "14:00"],
+    ["Restaurant nach 10 Uhr morgens noch offen", "10:00"],
+    ["bakery still open after 11 am", "11:00"],
+    ["Frühstück, das nach 11 Uhr noch offen ist", "11:00"],
+    ["Bäckerei nach 8 Uhr offen", "08:00"],
+  ] as const)
+    expect(sure(question)?.time?.at, question).toBe(at);
+});

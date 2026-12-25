@@ -542,6 +542,43 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("proves a vegetarian burger by its own words, and by no list it stands in", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const verdict = (quote: string, id: "vegan" | "vegetarian", food: string) => {
+      db.add(
+        { id: quote, lon: 10, lat: 48.4, tags: { amenity: "restaurant", name: quote } },
+        [{ ...trait("vegan"), trait: id, quote } as Fact],
+        [],
+      );
+      const traits = [{ id }];
+      const stop = { find: ["amenity=restaurant"], nearby: [], dish: [food], traits };
+      const query = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer(
+        { query: query as unknown as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      const all = [...(stops[0]?.fits ?? []), ...(stops[0]?.closest ?? [])];
+      const checks = all.find((p) => p.id === quote)?.checks ?? [];
+      return checks.find((c) => c.wish.type === "trait")?.verdict;
+    };
+    for (const [quote, id, food] of [
+      ["Pizza - Pasta - Vegetarisch - Burger", "vegetarian", "burger"],
+      ["Salate vegetarisch - Burger mit Rind", "vegetarian", "burger"],
+      ["Burger – Vegetarisch – Salate", "vegetarian", "burger"],
+      ["Pizza, Pasta (vegan)", "vegan", "pizza"],
+    ] as const)
+      expect(verdict(quote, id, food), quote).toBe("unknown");
+    for (const [quote, id, food] of [
+      ["Blumenkohl Steak – vegan", "vegan", "steak"],
+      ["Pizza (vegan möglich)", "vegan", "pizza"],
+      ["Burger auch vegetarisch", "vegetarian", "burger"],
+      ["Wir haben vegane Burger - und Salate", "vegan", "burger"],
+    ] as const)
+      expect(verdict(quote, id, food), quote).toBe("yes");
+    db.close();
+  });
+
   it("looks at everything in reach of a day out by train, the nearest first", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[5,50,8,52]");

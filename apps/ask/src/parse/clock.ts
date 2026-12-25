@@ -116,6 +116,12 @@ export const FOR_MANY =
   /(?<!\p{L})(?:for|für|voor|pour)\s+(?:um|gegen|etwa|around|about|rond|vers)\s*$/iu;
 /** With one of these a twelve may be midnight. */
 const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
+const STILL =
+  /(?<!\p{L})(noch|nog|still|encore)\s+(auf|offen|geöffnet|open|ouvert\p{L}*)(?!\p{L})/iu;
+const isStill = (before: string, text: string) =>
+  /(?<!\p{L})(nach|na|after|past|après)\s*$/iu.test(before) &&
+  STILL.test(text) &&
+  !BRUNCH.test(text);
 /** Nothing is open from nine until five the next morning. */
 const LONG_MIN = 16 * 60;
 
@@ -248,6 +254,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
       } else if (BREAKFAST.test(after))
         h = (part && part !== "morning") || typed < 5 ? undefined : typed;
+      // "das nach zehn noch offen hat": at ten in the morning nobody says "still"
+      else if (!until && !part && typed > 4 && typed < 12 && isStill(before, text)) h = typed + 12;
       // "4 Uhr morgens", but "vormittags bis 1 Uhr"
       else if (behind === "morning") h = typed < 12 ? typed : undefined;
       else if (until && typed < 5 && FORENOON.test(before.slice(0, lead?.index))) h = typed + 12;
