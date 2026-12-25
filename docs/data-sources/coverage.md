@@ -13,29 +13,29 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Austria | ◐ | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
 | Belgium | – | – | ◐ | ◐ | ◐ | ✅ | ◐ | ◐ | ◐ | ✅ | – | ✅ |
 | Bosnia & Herzegovina | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Bulgaria | – | – | – | – | – | – | – | – | – | – | – | ◐ |
+| Bulgaria | ◐ | ◐ | – | – | – | – | – | – | – | – | – | ◐ |
 | Croatia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Cyprus | – | – | – | – | – | – | – | – | – | – | – | – |
+| Cyprus | ✅ | – | – | – | – | – | – | – | – | – | – | – |
 | Czechia | ◐ | – | – | – | – | ✅ | – | – | – | – | – | ✅ |
-| Denmark | – | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Denmark | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Estonia | – | – | – | – | – | ✅ | – | – | – | – | ✅ | ✅ |
-| Faroe Islands | – | – | – | – | – | – | – | – | – | – | – | – |
-| Finland | ✅ | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
-| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | ◐ | ✅ |
+| Faroe Islands | – | – | – | – | – | ✅ | – | – | – | – | – | – |
+| Finland | ✅ | – | – | ✅ | ✅ | – | ✅ | – | – | – | – | ✅ |
+| France | ◐ | ◐ | – | ◐ | ◐ | ✅ | ◐ | ✅ | – | – | ◐ | ✅ |
 | Germany | ✅ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | – | ◐ | ✅ | ✅ | ✅ |
 | Gibraltar | – | – | – | – | – | – | – | – | – | – | – | ✅ |
-| Greece | – | – | – | – | – | – | – | – | – | – | – | – |
+| Greece | – | – | – | – | – | – | ✅ | – | – | – | – | – |
 | Guernsey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Hungary | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Iceland | ◐ | – | – | ✅ | – | – | – | – | – | – | – | ✅ |
-| Ireland | ✅ | – | – | – | – | – | – | – | – | – | – | ✅ |
+| Ireland | ✅ | – | – | – | – | – | ✅ | – | – | – | – | ✅ |
 | Isle of Man | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Italy | ◐ | – | – | ◐ | – | – | – | ✅ | – | – | – | ◐ |
 | Jersey | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Kosovo | – | – | – | – | – | – | – | – | – | – | – | ◐ |
 | Latvia | ◐ | – | – | – | – | – | – | – | – | – | ◐ | ✅ |
 | Liechtenstein | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
-| Lithuania | – | – | – | ✅ | ✅ | – | – | – | – | – | – | ✅ |
+| Lithuania | ✅ | – | – | ✅ | ✅ | – | ✅ | – | – | – | – | ✅ |
 | Luxembourg | ✅ | – | ◐ | ◐ | ◐ | ✅ | ✅ | ◐ | – | – | ✅ | ✅ |
 | Malta | – | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Moldova | – | – | – | – | – | – | – | – | – | – | – | ✅ |
@@ -51,13 +51,13 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 | Serbia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Slovakia | ◐ | – | – | – | – | – | – | – | – | – | – | ✅ |
 | Slovenia | ◐ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
-| Spain | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | – | – | – | – | ✅ |
+| Spain | ◐ | ◐ | – | ◐ | ◐ | ✅ | – | ✅ | – | – | – | ✅ |
 | Sweden | ✅ | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Switzerland | ✅ | – | – | – | – | ✅ | ✅ | – | – | – | ✅ | ✅ |
 | Türkiye | – | – | – | – | – | – | – | – | – | – | – | – |
 | United Kingdom | – | – | – | – | – | – | – | – | – | – | ✅ | ✅ |
 | Vatican City | – | – | – | – | – | – | – | – | – | – | – | – |
-| **All 49** | 9 ✅ 14 ◐ | 1 ✅ 4 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 12 ✅ 1 ◐ | 4 ✅ 2 ◐ | 3 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
+| **All 49** | 12 ✅ 15 ◐ | 1 ✅ 5 ◐ | 0 ✅ 3 ◐ | 4 ✅ 6 ◐ | 3 ✅ 5 ◐ | 13 ✅ 1 ◐ | 8 ✅ 3 ◐ | 4 ✅ 2 ◐ | 0 ✅ 3 ◐ | 2 ✅ 0 ◐ | 12 ✅ 2 ◐ | 39 ✅ 4 ◐ |
 
 <!-- /table -->
 
@@ -76,10 +76,10 @@ What the columns mean, and what ◐ stands for:
 - **Closures**: closures, queues and roadworks that the router knows; **Speeds**: measured speeds or
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on ([imagery.md](imagery.md)). Further out, Sentinel-2
-  shows a box around all of them, up to a degree beyond: nothing north of about 60.7° N
-  (Iceland, the Faroe Islands, most of Norway, Sweden and Finland), and not Cyprus.
-- **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany) or none (Belgium)
-  ([charging.md](charging.md)).
+  shows a box around all of them, up to a degree beyond: nothing north of about 63.4° N
+  (Iceland, the north of Norway, Sweden and Finland), and not Cyprus.
+- **Charging**: ✅ says whether a charger is free, ◐ only some of them do (Germany,
+  France) or none (Belgium) ([charging.md](charging.md)).
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of

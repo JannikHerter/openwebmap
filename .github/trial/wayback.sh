@@ -101,4 +101,24 @@ cp -alf data/keep/tiles/. data/tiles/; want "basemap file" "$(ino data/tiles/bas
 say "and the update once more, over all that: the graph of the step back is still there as the previous one"
 scripts/data/packed-files.sh drop data/valhalla-previous; before_b
 $U_B wait search layers terrain graph basemap; want graph "$(graph)" "$GB"; want index "$(index)" "$IB"; want layers "$(layers)" "$LB"; answers
+say "back to a once more, then b without its map; in the pause a's search, a's graph, and forward to b again"
+GENERATION=data-a ALLOW_SHRINK=1 $U wait search layers graph; want graph "$(graph)" "$GA"
+cp -alf data/keep/tiles/. data/tiles/; scripts/data/packed-files.sh drop data/valhalla-previous; before_b
+FK=$(ino data/tiles/basemap.pmtiles)
+$U_B wait search layers terrain graph; want graph "$(graph)" "$GB"
+O=$($U start 2>&1 || true); grep "data-b is under way" <<<"$O"; want "still under way" "$(cat data/jobs/region-update/current)" data-b
+GENERATION=data-a $U wait search; want index "$(index)" "$IA"; [[ ! -e $R ]]
+$U graph-back 2>&1 | tee back.txt; grep -q 'GENERATION=data-b ' back.txt; want graph "$(graph)" "$GA"; answers
+$U_B wait search layers terrain graph; [[ -s $R/tools/build-shield-tiles.bundle.mjs ]]; want "basemap stays" "$(ino data/tiles/basemap.pmtiles)" "$FK"
+$U basemap; [[ $(ino data/tiles/basemap.pmtiles) != "$FK" && ! -e data/valhalla-previous ]]
+want graph "$(graph)" "$GB"; want index "$(index)" "$IB"; want layers "$(layers)" "$LB"; answers
+
+say "a release of the search index alone, and back to b's"
+mkdir -p web/web/data-s; cp web/web/data-a/search* web/web/data-s/
+python3 -I scripts/data/region-release.py seal web/web/data-s web/web/data-s/generation.json search generation=data-s countries=lu bbox="$box" \
+  routing_inputs="$inputs" basemap_build="$BASEMAP" url="$RELEASE_URL/data-s"
+jq -n --argjson s "$(stat -c %s web/web/data-s/generation.json)" '{assets:[{name:"generation.json",size:$s}]}' >web/repos/owner/map/releases/tags/data-s
+now() { ino data/tiles/basemap.pmtiles; ino data/tiles/overlays.pmtiles; ino data/tiles/terrain.pmtiles; ino data/valhalla/valhalla_tiles.tar; }
+N=$(now); GENERATION=data-s $U wait search; want index "$(index)" "$IA"; want "the rest" "$(now)" "$N"; answers
+$U_B wait search; want index "$(index)" "$IB"; want "the rest" "$(now)" "$N"; answers
 say "all ways work"; docker ps --format '{{.Names}} {{.Status}}'; ls data
