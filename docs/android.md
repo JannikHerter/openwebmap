@@ -684,6 +684,8 @@ charging stops also count the climbs and the temperature on the selected route, 
 ([what a trip uses](data-sources/charging.md#what-a-trip-uses), `core/api/EvUse.kt`). The heights are from the same
 answer as the road types (`AppViewModel.roadBreakdown` asks once for both).
 
+A car's litres or kWh are also shown as [money](data-sources/fuel.md#trip-cost) (`core/api/TripCost.kt`).
+
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
 distance and time to look up consumption at its average speed, then sum the amounts.
 They model a typical mid-size car. For diesel and hybrid engines we estimate

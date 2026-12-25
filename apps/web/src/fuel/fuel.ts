@@ -63,6 +63,26 @@ export function reportedAt(station: FuelStation, kind: FuelKind): string {
   return Number.isNaN(time) ? "" : clockFmt.format(time);
 }
 
+const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+
+/** "2026-12-05" → "5 Dec" / "5. Dez." */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+}
+
+/** Who publishes the maximum prices, named as their licences ask. */
+export const MAX_SOURCES: Record<FuelMaxPrices["source"], { name: string; url: string }> = {
+  statbel: {
+    name: "FPS Economy / Statbel (CC BY 4.0)",
+    url: "https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum",
+  },
+  statec: {
+    name: "STATEC (CC0)",
+    url: "https://lustat.statec.lu/vis?df[ds]=ds-release&df[id]=DSD_PRIX_ESSENCE@DF_E5301&df[ag]=LU1",
+  },
+};
+
 /** The stations with prices and the maximum prices in a box. Throws when the request fails. */
 export async function fetchFuel(
   [w, s, e, n]: [number, number, number, number],

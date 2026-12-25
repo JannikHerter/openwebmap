@@ -36,6 +36,8 @@
 - Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
   one feed at a time; timetables refreshed daily), "local and regional transport only"
   (Deutschlandticket) on the web and Android (2026-12-04)
+- What a trip costs next to its litres or kWh, with the own price or a published one, per person if wanted
+  ([data-sources/fuel.md](data-sources/fuel.md#trip-cost)) (2026-12)
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
