@@ -11,7 +11,7 @@ import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, useTripRefit } from "../ui/layout.ts";
+import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
@@ -310,7 +310,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
     const pts = JSON.parse(endsKey) as LngLat[];
     if (pts.length < 2) return;
-    fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 });
+    fitWhenTaller(map, () => fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 }));
   }, [map, routeStatus, endsKey]);
 
   useEffect(() => {

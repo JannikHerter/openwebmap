@@ -186,10 +186,11 @@ export class FakeMap extends Evented {
     super();
     this.container = options.container;
     // as large as the map, or the app takes every pin for hidden and centres on it
-    Object.defineProperties(this.container, {
-      clientWidth: { configurable: true, get: () => this.width },
-      clientHeight: { configurable: true, get: () => this.height },
-    });
+    for (const el of [this.container, this.canvas])
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, get: () => this.width },
+        clientHeight: { configurable: true, get: () => this.height },
+      });
     const start = options.bounds
       ? this.cameraForBounds(options.bounds, options.fitBoundsOptions)
       : options;

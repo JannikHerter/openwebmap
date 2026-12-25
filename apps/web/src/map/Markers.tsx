@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitPadding, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
@@ -108,14 +108,10 @@ export function Markers() {
       // over a trip, the map stays where the trip and the place are in view
       const seen = map.getBounds().contains(place.lngLat) && !underPanel(map.project(place.lngLat));
       if (overTrip && seen) return;
-      if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
-        map.fitBounds(
-          [
-            [place.bbox[0], place.bbox[1]],
-            [place.bbox[2], place.bbox[3]],
-          ],
-          { ...fitPadding(map), duration, maxZoom: 15 },
-          TO_PIN,
+      const { bbox } = place;
+      if (bbox && bbox[2] - bbox[0] > 0.01) {
+        fitWhenTaller(map, () =>
+          map.fitBounds(bbox, { ...fitPadding(map), duration, maxZoom: 15 }, TO_PIN),
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
