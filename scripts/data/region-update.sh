@@ -41,6 +41,8 @@
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
+#      OFFLINE_SEARCH (where the offline regions' search files are; default: the release
+#      offline-<generation> of offline-search.yml; empty: cut here, slow and at the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
 #      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
@@ -436,7 +438,9 @@ basemap() {
 offline() {
   local site
   site="$(setting OWM_SITE)"
-  WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+  # (their search files are made on GitHub: cutting them here pushes the live search out of memory)
+  OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$generation}" \
+    WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
     OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }

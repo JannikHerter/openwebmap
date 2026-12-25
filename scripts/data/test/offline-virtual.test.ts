@@ -605,6 +605,93 @@ PY
     expect(files(readdirSync(out), "luxembourg")).toHaveLength(complete);
   }, 90_000);
 
+  it("takes the search files of a release, only whole ones of the index that is live here", () => {
+    const root = join(dir, "taking");
+    const out = join(root, "data/tiles/offline");
+    const release = join(root, "release");
+    mkdirSync(join(root, "data/geocoder/index"), { recursive: true });
+    mkdirSync(release);
+    const live = (built: string) =>
+      writeFileSync(join(root, "data/geocoder/index/meta.json"), JSON.stringify({ built }));
+    live("7");
+    // nothing may be cut
+    writeFileSync(join(root, "docker"), "#!/bin/bash\ntouch cut-here\nexit 1\n", { mode: 0o755 });
+    const file = join(release, "two.search.sqlite");
+    py(
+      `import json, sqlite3, sys, zlib
+db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE meta(k, v)")
+box = json.dumps(list(map(float, sys.argv[2].split(","))))
+db.executemany("INSERT INTO meta VALUES (?,?)", {"format": "2", "region": "two", "bbox": box, "docs": "1", "word_block": "16", "doc_block": "16"}.items())
+for name in "rec doc hn part pc nw npx cw cpx wl rev tri".split():
+    db.execute(f"CREATE TABLE {name}(i,z,b,id,j,s,w,k,n,p,c,d,t)")
+db.execute("INSERT INTO rec(i,z) VALUES (0,?)", [zlib.compress(bytes(16))])
+db.execute("INSERT INTO doc(b,z) VALUES (0,?)", [zlib.compress(b'{}')])
+db.commit()
+`,
+      file,
+      BBOX,
+    );
+    const entry = {
+      id: "two",
+      bbox: BBOX.split(",").map(Number),
+      size: readFileSync(file).length,
+      sha256: sha(file),
+    };
+    const offer = (change: object = {}, list: object = {}) =>
+      writeFileSync(
+        join(release, "offline-search.json"),
+        JSON.stringify({ format: 1, index: "7", regions: [{ ...entry, ...change }], ...list }),
+      );
+    const build = (env: Record<string, string> = {}) =>
+      spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "two"], {
+        env: {
+          PATH: `${root}:${process.env.PATH}`,
+          OFFLINE_SEARCH: `file://${release}`,
+          OFFLINE_ROOT: root,
+          REGION: `two\tTwo\t${BBOX}`,
+          BASEMAP: join(dir, "basemap.pmtiles"),
+          VALHALLA_TILES_TAR: join(dir, "valhalla_tiles.tar"),
+          PACK_JOBS: "1",
+          ...env,
+        },
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+    const refused = (error: string, env: Record<string, string> = {}) => {
+      const r = build(env);
+      expect(r.status, r.stdout).not.toBe(0);
+      expect(r.stderr).toContain(error);
+    };
+
+    refused("no search files at file://");
+    offer();
+    const first = build();
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const catalog = readFileSync(join(out, "regions.json"), "utf8");
+    const [listed] = JSON.parse(catalog).regions;
+    expect(listed.searchBytes).toBe(entry.size);
+    const taken = join(out, `two.${listed.built}.search.sqlite`);
+    expect(sha(taken)).toBe(entry.sha256);
+
+    // back at the index of the month before
+    live("6");
+    refused("are of the search index 7, live is 6");
+    live("7");
+    offer({ bbox: [1, 2, 3, 4] });
+    refused("two: cut with another box");
+    offer({}, { regions: [] });
+    refused("two: missing");
+    offer({ sha256: "0".repeat(64) });
+    refused("differs from its checksum");
+    offer();
+    refused("not enough disk for two", { DISK_MARGIN_GB: "9999999" });
+    refused("not with OFFLINE_SEARCH", { SEARCH_ONLY: "1" });
+    expect(readFileSync(join(out, "regions.json"), "utf8")).toBe(catalog);
+    expect(sha(taken)).toBe(entry.sha256);
+    expect(existsSync(join(root, "cut-here"))).toBe(false);
+  }, 90_000);
+
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
   it.skipIf(!existsSync(PMTILES))("cuts the map as pmtiles extract does, same bytes", () => {
     execFileSync(

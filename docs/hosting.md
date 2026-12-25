@@ -963,8 +963,16 @@ gh workflow run offline-search.yml -f generation=data-…
 
 It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
 as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
-size and SHA-256. The box doesn't read them yet: `build-offline.sh` still cuts its own. Until it does, start it there
-with `OFFLINE_WIKI=cached`, so that not two of them ask Wikipedia at once.
+size and SHA-256. The step `offline` takes the files of its generation from there (`OFFLINE_SEARCH` in
+`build-offline.sh`), one region at a time, and lists each region when its files are complete. Start the
+workflow when the release `data-…` is there; all other steps can go ahead meanwhile. The step stops before
+it changes anything when the files aren't there, or belong to another search index than the live one.
+
+- **After going back to an older generation**: `OFFLINE_SEARCH=https://github.com/<owner>/<repo>/releases/download/offline-data-<the older one>
+  scripts/data/build-offline.sh` (with `DISK_MARGIN_GB=10`).
+- **Without the workflow**: `OFFLINE_SEARCH= scripts/data/region-update.sh offline` cuts them on the box, as before,
+  each cut with at most 2 GB of memory (`CUT_MEMORY`). It takes hours. How much it slows the live search down with
+  that limit isn't measured.
 
 - **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
   One job after the other asks, one request at a time, and stops before its six hours are over; what

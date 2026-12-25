@@ -5,6 +5,9 @@ each region's box, file size and SHA-256.
 
     offline-search-files.py list <index>/meta.json <dir> <lines of "region<tab>box">
         checks that each <region>.search.sqlite is of this index, region and box, and writes the list
+    offline-search-files.py offered <url> <index>/meta.json <lines of "region<tab>box">
+        of a published list: "region<tab>size<tab>SHA-256" for these regions; fails if it is of another
+        index than this one, or lacks one of them
     offline-search-files.py texts <dir> <offline-wiki cache> [<jobs>]
         adds Wikipedia's texts out of the cache to every file of the list (asks nobody, and fails
         if the cache lacks some), and writes the list anew
@@ -15,10 +18,12 @@ each region's box, file size and SHA-256.
 import hashlib
 import json
 import os
+import re
 import runpy
 import sqlite3
 import subprocess
 import sys
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
@@ -50,6 +55,30 @@ def list_files(meta, folder, lines):
         built = str(json.load(f)["built"])
     regions = [line.split("\t") for line in lines.splitlines()]
     save(folder, built, [(rid, [float(v) for v in box.split(",")]) for rid, box in regions])
+
+
+def offered(url, meta, lines):
+    try:
+        with urllib.request.urlopen(f"{url}/offline-search.json", timeout=60) as answer:
+            listed = json.load(answer)
+    except OSError as error:
+        sys.exit(f"no search files at {url} ({error}): .github/workflows/offline-search.yml makes them, OFFLINE_SEARCH= cuts them here")
+    if listed["format"] != 1:
+        sys.exit(f"the search files at {url} need a newer checkout here")
+    with open(meta, encoding="utf-8") as f:
+        built = str(json.load(f)["built"])
+    # (also after going back to an older generation: a region's places are those of the live search)
+    if listed["index"] != built:
+        sys.exit(f"the search files at {url} are of the search index {listed['index']}, live is {built}")
+    regions = {r["id"]: r for r in listed["regions"]}
+    for line in lines.splitlines():
+        rid, box = line.split("\t")
+        r = regions.get(rid)
+        if not r or r["bbox"] != [float(v) for v in box.split(",")]:
+            sys.exit(f"{rid}: {'cut with another box' if r else 'missing'} at {url}")
+        if type(r["size"]) is not int or not re.fullmatch(r"[0-9a-f]{64}", r["sha256"]):
+            sys.exit(f"{rid}: unexpected entry at {url}")
+        print(rid, r["size"], r["sha256"], sep="\t")
 
 
 def add_texts(folder, cache, jobs="4"):
@@ -89,7 +118,7 @@ def merge(cache, *others):
 
 
 if __name__ == "__main__":
-    commands = {"list": (list_files, (3,)), "texts": (add_texts, (2, 3)), "merge": (merge, range(2, 9))}
+    commands = {"list": (list_files, (3,)), "offered": (offered, (3,)), "texts": (add_texts, (2, 3)), "merge": (merge, range(2, 9))}
     command, arguments = commands.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, ()))
     if not command or len(sys.argv) - 2 not in arguments:
         sys.exit(__doc__)

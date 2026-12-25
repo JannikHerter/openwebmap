@@ -193,7 +193,7 @@ cd "${root}/data"
 if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
 else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   );
-  script("scripts/data/build-offline.sh", LOG);
+  script("scripts/data/build-offline.sh", `${LOG}\necho "$OFFLINE_SEARCH" >"${root}/search-files"`);
   // every service runs; what is restarted goes to the log
   script(
     "bin/docker",
@@ -359,6 +359,10 @@ it("stops with the new graph live and the previous one kept, until the basemap's
   }
   const r = await run(["basemap", "offline"], wait);
   expect(r.code, r.out).toBe(0);
+  // the regions' search files of the same generation, not cut here
+  expect(readFileSync(join(root, "search-files"), "utf8")).toMatch(
+    new RegExp(`^https://github.com/[^/]+/[^/]+/releases/download/offline-${GENERATION}\n$`),
+  );
   expect(r.out).toContain("Deleting the previous one, data/valhalla-previous");
   expect(log()).toMatch(/check 20261223.pmtiles with [1-9]\d* freed, previous: old graph/);
   expectInService();
