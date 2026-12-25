@@ -359,6 +359,68 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** A field of a protobuf message: text or another message. */
+const field = (n: number, value: string | Buffer) => {
+  const b = Buffer.from(value as string);
+  return Buffer.concat([Buffer.from([(n << 3) | 2, b.length]), b]);
+};
+/** A GTFS-RT message with one entity of these fields. */
+const live = (...entity: Buffer[]) =>
+  Buffer.concat([field(1, field(1, "2.0")), field(2, Buffer.concat([field(1, "e1"), ...entity]))]);
+const TRIP = field(1, "t7");
+const LINE = field(5, field(2, "r"));
+
+describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60_000 }, () => {
+  const merged = async () => (await run(["shell"])).out.includes("prepare a|--same-trips|merge");
+  const marked = () => ({ rt: [`${host}/rt`], rt_licence: "CC0-1.0", rt_trips: false as const });
+  const today = { date: "2026-12-20", etag: '"1"' };
+
+  it("goes on while its messages name only lines and stops, and when none can be read", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    for (const body of [
+      live(field(5, LINE)),
+      live(field(4, field(2, "a vehicle on no trip"))),
+      Buffer.from("<html>Too many requests</html>"),
+      Buffer.from(""),
+      live(field(3, TRIP)).subarray(0, -2),
+    ]) {
+      files["/rt"] = { body };
+      expect((await run(["download"])).code).toBe(0);
+      expect(await merged(), body.toString()).toBe(true);
+      expect((await run(["report"])).code).toBe(0);
+    }
+  });
+
+  it.each([
+    ["a delay", field(3, field(1, TRIP))],
+    ["a vehicle", field(4, field(1, TRIP))],
+    ["a notice", field(5, Buffer.concat([LINE, field(5, field(4, TRIP))]))],
+  ])("stops for good once %s names a trip, and asks somebody to look", async (_, entity) => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    files["/rt"] = { body: live(entity) };
+    expect((await run(["download"])).out).toContain("a: ITS REALTIME NAMES A TRIP (e1)");
+    expect(await merged()).toBe(false);
+    // the next day has a new file, and no such message
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-21", etag: '"2"' };
+    files["/rt"] = { body: live(LINE) };
+    expect((await run(["download"])).code).toBe(0);
+    expect(state().a.date).toBe("2026-12-21");
+    expect(await merged()).toBe(false);
+    const out = join(root, "out");
+    mkdirSync(out);
+    const report = await run(["report", out]);
+    expect(report.code).toBe(1);
+    expect(report.out).toContain("a: its realtime names a trip");
+    expect(readFileSync(join(out, ".stale-feeds"), "utf8")).toBe("a\n");
+    // until the list is right again
+    list({ id: "a", ...marked(), rt_trips: undefined });
+    expect(await merged()).toBe(false);
+    expect((await run(["report", out])).code).toBe(0);
+  });
+});
+
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
   it("downloads a feed once, then asks only for a newer one", async () => {
     list({ id: "a" });

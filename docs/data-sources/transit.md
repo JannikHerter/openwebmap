@@ -132,7 +132,8 @@ It ends up on the workflow run's page and in the box's log. It calls for a look 
 monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
 or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
+those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed.
+It also calls for a look when realtime names trips of a feed marked `rt_trips: false` ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -769,7 +770,9 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
 - Germany's is, although it has notices: they name lines and stops, never a trip (none of 31,060 references
   on 2026-12-25). Its entry says so (`rt_trips: false`). **With delays for Germany that has to go**, or
-  most of them find no trip.
+  most of them find no trip. Nobody has to remember that either: every download reads the feed's live messages.
+  Once one names a trip, the feed is imported unmerged from then on, as before, and the report calls for a look
+  until the field is gone.
 
 **Shapes.** Of `shapes.txt` only the shapes of imported trips stay, and of equal ones the first.
 If a file can't be read for one of these two steps, the feed is imported without them, and the
