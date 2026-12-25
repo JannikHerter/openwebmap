@@ -533,7 +533,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Apotheke") or a question for one ("pizza near me"; `parseQuery` in
   `core/model/QueryIntent.kt`, the web app's word lists) puts "Butchers nearby" first.
   Butchers, bakeries, hairdressers, doctors, banks, museums and bars are such search-only
-  categories (no chip). A category list with fewer than three places widens its
+  categories (no chip). Some 245 more kinds ("Spielplatz", "dentist") come from the table shared
+  with the web app (`core/model/KindData.kt`, generated; `PlaceKinds.kt`), and "Köln Apotheke" looks
+  around Köln (`core/api/TownGuess.kt`). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
   `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Countries.kt`; the web app's

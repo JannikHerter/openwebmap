@@ -2,13 +2,10 @@ package org.openwebmap.app.core.model
 
 /** "Nearby" categories: the same ids and search filters as the web app's ui/categories.ts. */
 enum class Category(
-    /** OSM key:value filters for the search index (`osm_tag`). */
-    val osmTags: List<String>,
-    /** Only asked for by a word in the search ("Metzger"): no chip of its own. */
-    val searchOnly: Boolean = false,
-    /** Places people choose between: notable ones first (NearbyRank.kt); else nearest first. */
-    val ranked: Boolean = false,
-) {
+    override val osmTags: List<String>,
+    override val searchOnly: Boolean = false,
+    override val ranked: Boolean = false,
+) : ListedKind {
     RESTAURANT(listOf("amenity:restaurant", "amenity:fast_food", "amenity:food_court"), ranked = true),
     CAFE(listOf("amenity:cafe", "shop:bakery", "amenity:ice_cream"), ranked = true),
 
@@ -45,7 +42,7 @@ enum class Category(
  * the list of several categories gives each row its own icon (web: CategoryPanel.tsx `tagToDef`,
  * where a later category's tag wins).
  */
-fun categoryOf(place: Place, chosen: List<Category>): Category? {
+fun <T : ListedKind> categoryOf(place: Place, chosen: List<T>): T? {
     val tag = place.category?.replace('=', ':') ?: return null
     return chosen.lastOrNull { tag in it.osmTags }
 }

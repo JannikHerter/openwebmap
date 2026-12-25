@@ -107,6 +107,8 @@ import org.openwebmap.app.core.place.OVERTURE_SOURCE
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.ListedKind
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
@@ -311,6 +313,7 @@ import org.openwebmap.app.core.api.PaidEnergy
 import org.openwebmap.app.core.api.TripPrices
 import org.openwebmap.app.core.api.boxAtStart
 import org.openwebmap.app.core.api.openPrice
+import org.openwebmap.app.core.api.isTownOf
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -462,6 +465,8 @@ data class UiState(
     /** The list of saved places that SAVED_LIST shows. */
     val savedList: String? = null,
     val query: String = "",
+    /** Queries like "Köln Apotheke" whose Köln was found to be a town (`ParsedQuery.guess`). */
+    val townQueries: Set<String> = emptySet(),
     val results: List<Place> = emptyList(),
     val searchLoad: Load = Load.IDLE,
     /** The results are the phone's own (its downloaded regions), not the server's. */
@@ -482,7 +487,7 @@ data class UiState(
     /** Expanded "At this place", retained while looking at one of its results. */
     val directory: VenueDirectory? = null,
     /** The categories of the "nearby" list: one or more, chosen by their chips (web: `categories`). */
-    val categories: List<Category> = emptyList(),
+    val categories: List<ListedKind> = emptyList(),
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
@@ -684,7 +689,7 @@ data class UiState(
         get() = track?.takeIf { t -> via.isEmpty() && from?.lngLat == t.first() && to?.lngLat == t.last() }
 
     /** The first of the list's categories (its panel is open with at least one). */
-    val category: Category? get() = categories.firstOrNull()
+    val category: ListedKind? get() = categories.firstOrNull()
 
     /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
     val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
@@ -771,15 +776,15 @@ fun isChargingStation(place: Place) = place.category == "amenity=charging_statio
 const val TRANSIT_TAB = "TRANSIT"
 
 /** A charging station of a "nearby" list (with charging alone: every row). */
-fun chargingRow(place: Place, categories: List<Category>) =
+fun chargingRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.CHARGING) || (Category.CHARGING in categories && isChargingStation(place))
 
 /** A car park of a "nearby" list (with parking alone: every row). */
-fun parkingRow(place: Place, categories: List<Category>) =
+fun parkingRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
 
 /** A gas station of a "nearby" list (with gas stations alone: every row). */
-fun fuelRow(place: Place, categories: List<Category>) =
+fun fuelRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
 fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
@@ -1693,7 +1698,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** `near`: a search around that place (from its card), not around where the map looks. */
     fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null, shared: Incoming.SharedDirections? = null) {
         closeSearch()
-        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE, near = near, sharedDirections = shared) }
+        _ui.update { it.copy(searchTarget = target, query = "", townQueries = emptySet(), results = emptyList(), searchLoad = Load.IDLE, near = near, sharedDirections = shared) }
+        // the words of the kinds of place, before the first key
+        viewModelScope.launch(Dispatchers.Default) { kindWords(c.strings.language) }
         push(Panel.SEARCH)
     }
 
@@ -1760,10 +1767,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
                 // code's town is a place, not a chain
                 val found = findSuggestions(request, byName = town == null) { geocoder ->
-                    val parsed = parseQuery(query)
+                    val parsed = parseQuery(query, kindWords(c.strings.language))
                     val text = town ?: if (parsed.intent?.location != null) query else parsed.searchText
                     c.ensureServer(request.server)
-                    geocoder.find(text, request.center, request.zoom, brands = town == null)
+                    coroutineScope {
+                        // "Köln Apotheke": Köln is the town and no place has that name (web: PlaceInput)
+                        val place = parsed.guess?.location?.takeIf { town == null && _ui.value.searchTarget == SearchTarget.EXPLORE }?.let { location ->
+                            async {
+                                runCatching { geocoder.find(location, request.center, request.zoom, limit = 1).places.firstOrNull() }
+                                    .getOrElse { if (it is CancellationException) throw it else null }
+                            }
+                        }
+                        geocoder.find(text, request.center, request.zoom, brands = town == null).also { found ->
+                            val isTown = place != null && isTownOf(place.await(), parsed.guess.location, query, found.places)
+                            if (isTown) _ui.update { it.copy(townQueries = it.townQueries + query) }
+                        }
+                    }
                 }
                 if (plus == null || town == null) found else {
                     val places = listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
@@ -2464,10 +2483,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
     fun openCategory(
-        category: Category,
+        category: ListedKind,
         near: Place? = null,
         ask: NearbyAsk? = null,
-        also: List<Category> = emptyList(),
+        also: List<ListedKind> = emptyList(),
         /** The search said "nearest" ("nächste Apotheke"): nearest first, not notable first. */
         nearest: Boolean = false,
     ) {
@@ -2546,7 +2565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * that list. (A second search of the area keeps it: Back skips the areas in between, where
      * the web app has a history entry for each.)
      */
-    private var areaFrom: Pair<Place, List<Category>>? = null
+    private var areaFrom: Pair<Place, List<ListedKind>>? = null
 
     /** A search answered entirely on the phone still describes this area after a server change. */
     private fun UiState.withoutServerList(): UiState {
@@ -2559,7 +2578,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
-    fun toggleCategory(category: Category) {
+    fun toggleCategory(category: ListedKind) {
         val s = _ui.value
         val (center, zoom) = categoryCenter ?: return
         val categories = if (category in s.categories) s.categories - category else s.categories + category
@@ -2599,7 +2618,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
 
-    private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
+    private fun loadCategory(categories: List<ListedKind>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
         val gesturesBefore = userGestures
         val server = c.settings.serverUrl
@@ -2777,7 +2796,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (MTS-K) that the search index doesn't have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
      * Also whether parking refreshes should keep using only counts stored by the server.
      */
-    private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): Pair<List<Place>, Boolean> = coroutineScope {
+    private suspend fun withFeedPlaces(categories: List<ListedKind>, places: List<Place>, center: LngLat, radiusKm: Double): Pair<List<Place>, Boolean> = coroutineScope {
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         // These lookups are independent. Join in the same order as the list's tie-breaks.
@@ -2842,7 +2861,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Live "2 of 4 free" for the list's charging stations and car parks, prices for its gas
      * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
      */
-    private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>, cachedParking: Boolean) {
+    private suspend fun loadCategoryLive(categories: List<ListedKind>, places: List<Place>, cachedParking: Boolean) {
         categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }

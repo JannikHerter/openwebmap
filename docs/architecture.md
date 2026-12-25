@@ -73,6 +73,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (docs/data-sources/charging.md) are added, since many stations have no name in OSM and are missing
   from the search index.
+- **Kinds of place** ("Spielplatz", "apteka", "dentist"): `parseQuery` (`search/intent.ts`) has the
+  words of the categories with an icon and a label of their own. The ~245 other kinds come from one
+  generated table for web and Android, `packages/shared/src/place-kinds.json` (a chunk of its own
+  here, loaded when the search field is focused; [development.md](development.md#the-kinds-of-place-the-search-knows)).
+  Such a kind is known by its OSM tag, which is also its filter in the lookup. "Köln Apotheke"
+  can be a pharmacy's name or a question: the client asks the geocoder for "Köln" as well, and
+  offers the pharmacies there if it is a town and nothing found has exactly the name typed.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
   selected car route is coloured by traffic: one `trace_attributes` request per 150 km asks
