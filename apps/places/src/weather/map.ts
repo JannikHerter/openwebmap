@@ -123,10 +123,15 @@ function gapsOf(feeds: MapFeed[], countries: readonly string[], now: number): Wa
     return feed.missing ? "areas" : undefined;
   };
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
-  return [...new Set([...countries, ...KNOWN_COUNTRIES])].flatMap((country) => {
-    const reason = why(country);
-    return reason ? [{ country, why: reason, shape: gapShape(country) }] : [];
-  });
+  return (
+    [...new Set([...countries, ...KNOWN_COUNTRIES])]
+      .flatMap((country) => {
+        const reason = why(country);
+        return reason ? [{ country, why: reason, shape: gapShape(country) }] : [];
+      })
+      // the large ones first, as a legend has room for a few names (more border: larger)
+      .sort((a, b) => JSON.stringify(b.shape).length - JSON.stringify(a.shape).length)
+  );
 }
 
 export class WarningsMap {

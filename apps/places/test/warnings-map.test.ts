@@ -98,25 +98,26 @@ describe("countries the map can't show", () => {
       .map((g) => [g.country, g.why]);
 
   it("tells why, and leaves out those without a warning", () => {
-    expect(
-      gaps(
-        [
-          feed("ch"),
-          feed("be", { missing: true }),
-          feed("fr", { checked: undefined }),
-          feed("si", { checked: NOW - 11 * MINUTE }),
-          feed("de", { source: "dwd", checked: NOW - 11 * MINUTE }),
-          feed("nl", { source: "knmi", checked: NOW - 60 * MINUTE }),
-        ],
-        ["ch", "be", "fr", "si", "de", "nl", "xk"],
-      ),
-    ).toEqual([
-      ["be", "areas"],
-      ["fr", "old"],
-      ["si", "old"],
-      ["nl", "old"],
-      ["xk", "none"],
-    ]);
+    const found = gaps(
+      [
+        feed("ch"),
+        feed("be", { missing: true }),
+        feed("fr", { checked: undefined }),
+        feed("si", { checked: NOW - 11 * MINUTE }),
+        feed("de", { source: "dwd", checked: NOW - 11 * MINUTE }),
+        feed("nl", { source: "knmi", checked: NOW - 60 * MINUTE }),
+      ],
+      ["ch", "be", "fr", "si", "de", "nl", "xk"],
+    );
+    expect(Object.fromEntries(found)).toEqual({
+      be: "areas",
+      fr: "old",
+      si: "old",
+      nl: "old",
+      xk: "none",
+    });
+    // a legend names only a few: the large countries first
+    expect(found[0]?.[0]).toBe("fr");
   });
 
   it("has an outline for each, and names the neighbours we don't serve too", () => {

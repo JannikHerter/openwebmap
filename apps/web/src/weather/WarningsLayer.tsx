@@ -7,6 +7,7 @@ import { formatAgo } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
+import { isDark } from "../lib/theme.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
@@ -113,7 +114,7 @@ function addLayers(map: MapLibreMap) {
       type: "line",
       source: EXACT,
       metadata,
-      paint: { "line-color": "#1f2937", "line-width": 2, "line-dasharray": [2, 1] },
+      paint: { "line-width": 2, "line-dasharray": [2, 1] },
     },
     before,
   );
@@ -293,54 +294,57 @@ export function WarningsLayer() {
   const names = [...new Set(seen?.gaps.map((g) => countryName(g.country) ?? g.country))];
   return (
     <>
-      <LayerLegend
-        id="warnings"
-        icon="warning"
-        title={t("wxWarnings")}
-        state={state}
-        onRetry={load}
-        always={Boolean(data)}
-        className="warnings-legend"
-      >
-        <fieldset className="warnings-times">
-          <legend className="visually-hidden">{t("wxMapTime")}</legend>
-          {spans.map((s, i) => (
-            <button
-              // biome-ignore lint/suspicious/noArrayIndexKey: always the same four
-              key={i}
-              type="button"
-              aria-pressed={i === picked}
-              onClick={() => setPicked(i)}
-            >
-              {spanName(i, s)}
-            </button>
-          ))}
-        </fieldset>
-        <LegendScale
-          label={t("wxMapLevels")}
-          colors={[...WARNING_COLORS, "var(--hatch)"]}
-          steps={[...LEVELS, "wxMapNone" as const].map((key) => t(key))}
-        />
-        {names.length ? (
-          <p className="air-note">
-            {t("wxMapGaps", {
-              countries:
-                names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : ""),
-            })}
-          </p>
-        ) : null}
-        <p className="air-note">{t("wxMapNote")}</p>
-        <details className="warnings-sources">
-          <summary>{t("wxMapSources")}</summary>
-          <SourceCredits
-            sources={Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]}
-            note={(source) => {
-              const at = data?.read.checked[source];
-              return at ? ` · ${t("wxMapChecked", { ago: formatAgo(at, now) })}` : "";
-            }}
+      {/* (a tap's popup says it all itself, and needs the room) */}
+      {tapped ? null : (
+        <LayerLegend
+          id="warnings"
+          icon="warning"
+          title={t("wxWarnings")}
+          state={state}
+          onRetry={load}
+          always={Boolean(data)}
+          className="warnings-legend"
+        >
+          <fieldset className="warnings-times">
+            <legend className="visually-hidden">{t("wxMapTime")}</legend>
+            {spans.map((s, i) => (
+              <button
+                // biome-ignore lint/suspicious/noArrayIndexKey: always the same four
+                key={i}
+                type="button"
+                aria-pressed={i === picked}
+                onClick={() => setPicked(i)}
+              >
+                {spanName(i, s)}
+              </button>
+            ))}
+          </fieldset>
+          <LegendScale
+            label={t("wxMapLevels")}
+            colors={[...WARNING_COLORS, "var(--hatch)"]}
+            steps={[...LEVELS, "wxMapNone" as const].map((key) => t(key))}
           />
-        </details>
-      </LayerLegend>
+          {names.length ? (
+            <p className="air-note">
+              {t("wxMapGaps", {
+                countries:
+                  names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : ""),
+              })}
+            </p>
+          ) : null}
+          <p className="air-note">{t("wxMapNote")}</p>
+          <details className="warnings-sources">
+            <summary>{t("wxMapSources")}</summary>
+            <SourceCredits
+              sources={Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]}
+              note={(source) => {
+                const at = data?.read.checked[source];
+                return at ? ` · ${t("wxMapChecked", { ago: formatAgo(at, now) })}` : "";
+              }}
+            />
+          </details>
+        </LayerLegend>
+      )}
       {map && tapped ? (
         <WarningsPopup key={tapped.id} map={map} tapped={tapped} onChange={setTapped} />
       ) : null}
@@ -370,7 +374,9 @@ function WarningsPopup({
       onChange((now) => (now?.id === tapped.id ? next && { ...now, ...next } : now));
     const closed = () => change(undefined);
     popup.on("close", closed);
-    const draw = (areas: LngLat[][][][]) =>
+    const draw = (areas: LngLat[][][][]) => {
+      if (!map.getLayer(EXACT)) return;
+      map.setPaintProperty(EXACT, "line-color", isDark() ? "#f9fafb" : "#1f2937");
       map.getSource<GeoJSONSource>(EXACT)?.setData({
         type: "FeatureCollection",
         features: areas.map((coordinates) => ({
@@ -379,6 +385,7 @@ function WarningsPopup({
           properties: {},
         })),
       });
+    };
     const controller = new AbortController();
     if (tapped.warnings.length)
       fetchWarningAreas(
