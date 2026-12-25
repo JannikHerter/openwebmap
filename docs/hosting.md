@@ -546,9 +546,9 @@ outside the heap (`apps/places/src/charging/packed.ts`):
 - the German charge points' states are a table (`ocpdb-sites.ts`): a poll changes a number,
   and a site's free counts are written into its text when somebody asks for it;
 - the files are parsed as they arrive, straight into that form. The German register's rows
-  wait as text until its end. The Dutch, Luxembourg and German register files are downloaded
-  one after the other; the German live states, Switzerland and Eco-Movement keep timers of
-  their own;
+  wait as text until its end. The feeds that come as whole files are downloaded
+  one after the other (`in-turn.ts`); the German live states and Eco-Movement, read page by
+  page, keep timers of their own;
 - `--max-semi-space-size=16`: V8 let new objects take ~130 MB before it looked for garbage.
 
 Measured in a container with 768 MB, 2 CPUs and the feeds of 2026-12-23. "Three times" is every
@@ -575,6 +575,11 @@ started with the caches of the others and downloading these five, on a desktop w
 |---|---|---|
 | Kept after a garbage collection (heap + buffers) | 111 MB | 133 MB |
 | Peak RSS in the first minute | 292 MB | 486 MB |
+
+Switzerland's new API (2026-12-25, 6,060 sites) replaced files that had been empty for a week. The whole
+service with everything on, measured twice like the table: **149 MB** kept (heap + buffers), 256 and
+276 MB of RSS when idle, a peak of **435 MB** in the first minute with six feeds downloaded, of the
+container's 768 MB.
 
 The peak is France's file, once a day: 133 MB, parsed as it arrives, but its rows aren't sorted by
 station, so the sites (~100 MB of heap) wait for its end. _Not measured_: the German snapshot at the

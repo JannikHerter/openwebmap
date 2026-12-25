@@ -64,20 +64,20 @@ export function isIn(country: string, [lon, lat]: readonly [number, number]): bo
 /**
  * Puts a feed's stations together into sites with their charge points. Operators give the chargers
  * of one car park as stations of their own, some metres apart: a card would show only one of them.
- * Positions outside the country are errors of the feed (or places we don't show): swapped back when
+ * Positions outside the countries are errors of the feed (or places we don't show): swapped back when
  * latitude and longitude changed places, else left out.
  */
 export class SiteCollector {
   /** Stations left out because of their position. */
   misplaced = 0;
   private readonly source: ChargeLocation["source"];
-  private readonly country: string;
+  private readonly countries: readonly string[];
   private readonly sites: OcpdbSite[] = [];
   private readonly grid = new Map<string, Array<{ owner: string; site: OcpdbSite }>>();
 
-  constructor(source: ChargeLocation["source"], country: string) {
+  constructor(source: ChargeLocation["source"], ...countries: string[]) {
     this.source = source;
-    this.country = country;
+    this.countries = countries;
   }
 
   add(station: Station): void {
@@ -108,8 +108,8 @@ export class SiteCollector {
     let [lon, lat] = station.lngLat;
     let near = this.near(owner, lon, lat);
     if (near) return near;
-    if (!isIn(this.country, [lon, lat])) {
-      if (!isIn(this.country, [lat, lon])) {
+    if (!this.covers([lon, lat])) {
+      if (!this.covers([lat, lon])) {
         this.misplaced++;
         return undefined;
       }
@@ -137,6 +137,10 @@ export class SiteCollector {
     if (there) there.push({ owner, site });
     else this.grid.set(key, [{ owner, site }]);
     return site;
+  }
+
+  private covers(position: [number, number]): boolean {
+    return this.countries.some((country) => isIn(country, position));
   }
 
   private near(owner: string, lon: number, lat: number): OcpdbSite | undefined {

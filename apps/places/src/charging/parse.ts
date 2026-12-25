@@ -236,17 +236,6 @@ export class JsonArrayItems {
   }
 }
 
-/** `JsonArrayItems` for a document in one piece. */
-export function forEachJsonArrayItem(
-  json: Uint8Array,
-  key: string,
-  onItem: (text: string) => void,
-): void {
-  const items = new JsonArrayItems(key, onItem);
-  items.push(json);
-  items.end();
-}
-
 function xmlText(s: string): string {
   return s
     .replace(/&lt;/g, "<")

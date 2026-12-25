@@ -25,7 +25,7 @@ credit line.
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
 | DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0, the others Datenlizenz Deutschland 2.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
-| CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,200 public sites. |
+| CH, LI | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OCPI 2.3.0 API (`api.emobility-prod.prometheon.bfe.admin.ch/ocpi/`) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point, and ad-hoc prices | See [Switzerland](#switzerland). 6,060 sites, 17,900 charge points (2026-12-25). |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
 | FR | "Base nationale des IRVE" (transport.data.gouv.fr): one CSV for the charge points, one for the states | Licence Ouverte 2.0 | ✅ per charge point | See [National access points](#national-access-points). 40,500 sites, 182,000 charge points, 48 % with a state. |
 | FI | Fintraffic's AFIR API (`afir.digitraffic.fi`) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 5,500 sites, 33,900 charge points. |
@@ -171,55 +171,59 @@ the time of the last *change*, so a quiet AC charger's state can be days old and
 
 ## Switzerland
 
-The SFOE collects the operators' data (Move, eCarUp, swisscharge, Tesla, IONITY, …) for its
-map ich-tanke-strom.ch and publishes it as two OICP files (`apps/places/src/charging/bfe.ts`):
+The Swiss Federal Office of Energy (SFOE/BFE) collects the operators' data for its map
+ich-tanke-strom.ch and publishes it since December 2026 as an OCPI 2.3.0 API, open and without
+registration ([documentation](https://github.com/SFOE/ichtankestrom_Documentation)). The two OICP files
+on `data.geo.admin.ch` that we read before are retired: since 2026-12-18 they are empty lists, with status
+200. The API runs through the same code as the [national access points](#national-access-points)
+(`live-feed.ts`, source `bfe`), and what is written there about states, sites, prices and
+failures holds here too.
 
-- **Charge points**, ~1 MB gzipped (27 MB of JSON, 20,000 records), regenerated every minute
-  but fetched every **6 hours**: sites change rarely. One record per charge point; the service
-  groups them into sites by operator and position, and per plug and power. Operators give
-  the points of one car park or hub positions a few metres apart: a point within 25 m of an
-  operator's site joins it (measured from the site's first point, so chargers along a street
-  don't chain), 7,640 sites become ~5,200 (5,172 on 2026-12-11). Records
-  with `Accessibility: "Restricted access"` (private and company chargers, ~4,600) and test
-  stations are left out. A charge point with several plugs is in the group of each standard
-  (CCS and CHAdeMO: found by either plug filter; a household socket next to a standard plug
-  doesn't count), as in the OCPDB feed. Tesla's own plug (`Tesla Connector`, 444 records) is
-  "other plug"; where the point also has CCS, only CCS is shown. A station's total adds up its groups, so such a point
-  counts twice there (~100 of 15,500 points have two standards). OICP doesn't say which facility powers which plug: a
-  DC plug gets the fastest DC facility, an AC plug the fastest AC one. Power comes from
-  `power`, else amperage × voltage; ~1,150 records have neither (the cards then show no kW).
-  Positions: some operators send "lon lat" instead of "lat lon" (26 records, swapped back),
-  and a few lie far outside Switzerland (dropped).
-- **States**, ~180 kB gzipped, fetched every **2 minutes**. `Available` is free (`Occupied`,
-  `Reserved` and `OutOfService` are not); a plug group with one charge point `Unknown`,
-  `EvseNotFound` or without a state shows no live count (not "0 of 2 free"). Roaming partners
-  report some points too (459 ids twice, mostly Energie 360° copying Move, its copy often
-  `Unknown`): a known state wins, of two known ones the owning operator's (the EVSE id begins
-  with its OperatorID), which gives ~170 more sites a count (4,800 of 5,200). In the charge
-  points' file the same copies (548 ids) are dropped: the owner's record is kept (also a
-  "Restricted access" one: a company charger isn't public because a partner lists it) unless
-  it has no position, else the first public one with a position. The owner rule decides few
-  of them (86 of 548 in December 2026): operators publish under other prefixes than their
-  OperatorID (Move as `CH*CCI` and `CH*SOC`, Tesla as `CH*TSL`), so mostly the first public
-  copy wins, e.g. 179 `CH*CCI` points Move lists as public and Energie 360° as restricted. A record of an unexpected
-  shape is skipped (logged), not the file. Power from amperage × voltage: three phases at
-  400 V count √3 × U × I (32 A: 22 kW; from 10 kW on rounded to whole kW, as the operators that give a power write it). A plug of its own (Tesla) on a facility without a type counts as DC above 43 kW when the point has no AC facility (36 sites in December 2026: Tesla's 150 and 250 kW). When the polls fail for **15 minutes** the counts go (the sites stay): old
-  counts would look live, also after the next download of the charge points.
-- Without charge points (a first start whose download failed, no cache) the states aren't
-  fetched; the charge points are tried again every 10 minutes instead of in 6 hours.
-- Both files are kept on disk (`charging-bfe-*.json`): after a restart the charge points
-  (up to a week old) and states (up to 15 minutes) are served until the next poll. The charge
-  points are downloaded again 6 hours after the cached file was, not at each restart (the
-  cached file is parsed at each start).
-  `PLACES_CHARGING_BFE=0` leaves the source out.
-- **Terms.** geocat.ch's metadata says "Opendata BY ASK: free use, the source must be named,
-  commercial use only with the data provider's permission"; BFE's own guide
-  (github.com/SFOE/ichtankestrom_Documentation) asks the source as "author, title and link
-  to the dataset". OpenWebMap is non-commercial (no ads, fees or sponsors), and the card
-  says 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)', the
-  title linked to the dataset on opendata.swiss and the terms to theirs
-  (`@openwebmap/shared/licenses`). If that ever
-  changes, ask the SFOE first. For the same reason the test fixtures are hand-written.
+| Asked | Size (gzip) | How often |
+|---|---|---|
+| `/tariffs?limit=1000&offset=…` | 5 pages, 0.1 MB | 6 h |
+| `/locations?limit=1000&offset=…` | 11 pages, 1.5 MB | 6 h ("updated several times a day") |
+| `/status?limit=5000&date_from=…`, all | 4 pages, 2.7 MB (not compressed) | 6 h, with the locations |
+| … the changes since the last poll | ~70 to 160 states, ~25 kB | 2 min |
+
+That is ~33 requests an hour. The limit is 2,000 in 5 minutes per IP address (answer: HTTP 403).
+
+- **States** come from `/status` only: those inside `/locations` are days to weeks old (of 2,051 charge
+  points that had changed in the last hour, 633 had another state there). `date_from` filters by when
+  a state reached the SFOE, which isn't in the answer. An answer has at most 5,000 states and doesn't say
+  that there are more (the documentation promises a `Link` header), so the next page begins a
+  minute before the median operator's time of the last hundred. No change in the whole country for an
+  hour means that the table isn't written any more: the counts go.
+- **Sites** are one operator code's charge points within 25 m. Their ids (`bfe:CH*EXA@8.53512,47.37524`)
+  have the same form as before the API, so a saved place finds its site where code and position are
+  the same. Elsewhere the apps take the nearest site within 60 m. The card names the `suboperator` where there is one:
+  "JOYA (swisscharge)" is the operator of EWZ's and IWB's chargers too.
+- **Liechtenstein** is in it with 4 sites (12 charge points). A few positions elsewhere (Malta, Munich) are
+  left out.
+- **Private** locations aren't returned at all. Some that are in the list say in their names that they
+  aren't for everyone ("Mitarbeiterparkplatz 1", "Parkplatz 44 (Privat)", "Testumgebung"): 88 sites, left out.
+- **Prices** in francs, new with the API. Where a plug has a tariff of type `AD_HOC_PAYMENT`, only that one
+  counts (Migrol has one without a type next to it). eCarUp's include VAT; most others are net with
+  8.1 % and make whole cents (0.4625 → 0.50). `tax_included: "N/A"` isn't a price with VAT. The
+  tariffs don't follow the hour: one of 4,301 had changed within a day.
+- **Fewer operators than before**: Move and TCS are hidden in the SFOE's own list of operators with data
+  still at zero, and Tesla isn't in it (2026-12-25).
+- `PLACES_CHARGING_BFE=0` leaves the source out.
+
+| 2026-12-25, 08:36 UTC | |
+|---|---|
+| Sites, charge points | 6,057, 17,908 |
+| Charge points with a live state | 86 % (14 % have none at the SFOE: eCarUp 1,169, `EPO` 835, AVIA 389, …) |
+| Sites with a price | 41 % |
+
+**Terms**, read on 2026-12-25 in the documentation ("How to access the data"): "Open use. Must provide the
+source. Use for commercial purposes requires permission of the data owner." and "You must provide the
+source (author, title and link to the dataset)." opendata.swiss has the dataset as "Opendata BY ASK"
+(`terms_by_ask`), still with the old files. These are the terms we had before. OpenWebMap
+is non-commercial (no ads, fees or sponsors), and the card says 'Bundesamt für Energie BFE,
+"Ladestationen für Elektroautos" (Opendata BY ASK)', the title linked to the dataset on opendata.swiss
+and the terms to theirs (`@openwebmap/shared/licenses`). If that ever changes, ask the SFOE first. For
+the same reason the test fixtures are written by hand.
 
 ## Belgium
 
@@ -270,7 +274,7 @@ no live states.
 ## National access points
 
 France, Finland, Lithuania, Ireland and Greece publish all their operators' charge points in
-one place, openly and without registration. They share the code: `live-feed.ts` (addresses and
+one place, openly and without registration. They share the code, also with [Switzerland](#switzerland): `live-feed.ts` (addresses and
 polling), `irve.ts` (France's CSV), `ocpi.ts` (the others), `live-states.ts` (which states
 are believed) and `site-collector.ts` (which charge points are one site).
 

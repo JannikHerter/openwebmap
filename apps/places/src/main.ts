@@ -5,7 +5,6 @@ import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
-import { BfeFeed } from "./charging/bfe.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
 import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
@@ -63,10 +62,8 @@ if (process.env.PLACES_CHARGING !== "0") {
   // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
   if (process.env.PLACES_CHARGING_OCPDB !== "0")
     startFeed(new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir));
-  // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
-  if (process.env.PLACES_CHARGING_BFE !== "0")
-    startFeed(new BfeFeed(charging, config.userAgent, fetch, config.cacheDir));
-  // France's, Finland's, Lithuania's, Ireland's and Greece's, each while we serve the country
+  // France's, Finland's, Lithuania's, Ireland's, Greece's and Switzerland's, each while we serve
+  // the country
   for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
     startFeed(feed);
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token

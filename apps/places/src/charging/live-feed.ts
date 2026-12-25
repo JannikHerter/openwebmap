@@ -37,9 +37,10 @@ import { type OnStation, SiteCollector } from "./site-collector.ts";
 import { type ChargingStore, readInPieces } from "./store.ts";
 
 /**
- * The countries whose access point has all operators' charge points in one file and their states
- * in another: France, Finland, Lithuania, Ireland and Greece (docs/data-sources/charging.md). Sites are read a
- * few times a day, states every five minutes, and only while the country is on our map.
+ * The countries that publish all operators' charge points in one place and their states in
+ * another: France, Finland, Lithuania, Ireland, Greece and Switzerland
+ * (docs/data-sources/charging.md). Sites are read a few times a day, states every few minutes, and
+ * only while the country is on our map.
  */
 
 /** Downloads a file into a parser, piece by piece, and returns the answer's headers. */
@@ -54,10 +55,14 @@ export interface LiveFeedSpec {
   source: LiveSource;
   /** ISO code, lower case. */
   country: string;
+  /** Neighbours the feed has too. */
+  also?: string[];
   sitesEveryS: number;
   statesEveryS: number;
   sites: (load: Load, onStation: OnStation) => Promise<void>;
-  states: (load: Load, onState: (state: PointState) => void) => Promise<void>;
+  /** All states; those that came in since `since` (ms, 0: all) from a feed that has `changesOnly`. */
+  states: (load: Load, onState: (state: PointState) => void, since: number) => Promise<void>;
+  changesOnly?: boolean;
 }
 
 /** The items of a JSON file's array, one by one. */
@@ -97,6 +102,69 @@ interface DxpOperator {
   trading_name?: string;
   locations?: OcpiLocation[];
   tariffs?: OcpiTariff[];
+}
+
+const BFE = "https://api.emobility-prod.prometheon.bfe.admin.ch/ocpi";
+const bfeOwner = (o: { country_code?: string; party_id?: string }) =>
+  `${o.country_code}*${o.party_id}`;
+
+/** All of the SFOE's locations or tariffs. A page may have fewer than it was asked for. */
+async function eachSwiss<T>(load: Load, what: string, onItem: (item: T) => void): Promise<void> {
+  for (let offset = 0, total = 1; offset < total; ) {
+    let count = 0;
+    const headers = await load(
+      `${BFE}/${what}?limit=1000&offset=${offset}`,
+      items<T>("data", (item) => {
+        count++;
+        onItem(item);
+      }),
+    );
+    total = Number(headers.get("x-total-count"));
+    if (!(total > 0 && total < 1_000_000)) throw new Error(`${what}, x-total-count: ${total}`);
+    if (!count) throw new Error(`${what}: nothing from ${offset} on, of ${total}`);
+    offset += count;
+  }
+}
+
+interface SwissState {
+  country_code?: string;
+  party_id?: string;
+  location_id?: string;
+  evse_uid?: string;
+  status?: string;
+  last_updated?: string;
+}
+
+/** The most states an answer has. It doesn't say that there are more. */
+const BFE_STATES = 5000;
+/** How far back all states are asked for: older ones only say "out of order". */
+const BFE_BACK_MS = 60 * 86_400_000;
+
+/**
+ * The states that reached the SFOE since a time, oldest first. Its time of arrival isn't in the
+ * answer, only the operator's, and some are late or have a wrong clock: the next page begins a
+ * minute before the median of the last hundred.
+ */
+async function swissStates(load: Load, onState: (state: PointState) => void, since: number) {
+  let from = since ? since - 2 * 60_000 : Date.now() - BFE_BACK_MS;
+  for (let page = 0; page < 20; page++) {
+    const times: number[] = [];
+    await load(
+      `${BFE}/status?limit=${BFE_STATES}&date_from=${new Date(from).toISOString()}`,
+      items<SwissState>("data", (s) => {
+        const at = timeOf(s.last_updated, "UTC");
+        times.push(at);
+        const owner = bfeOwner(s);
+        onState({ id: `${owner}:${s.location_id}/${s.evse_uid}`, status: s.status, at, owner });
+      }),
+    );
+    if (times.length < BFE_STATES) return;
+    const last = times.slice(-101).filter(Number.isFinite);
+    const next = (last.sort((a, b) => a - b)[last.length >> 1] ?? 0) - 60_000;
+    if (next <= from) throw new Error(`states: no way on from ${new Date(from).toISOString()}`);
+    from = next;
+  }
+  throw new Error("states: no end after 20 pages");
 }
 
 export const LIVE_FEEDS: LiveFeedSpec[] = [
@@ -259,6 +327,46 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
       );
     },
   },
+  {
+    source: "bfe",
+    country: "ch",
+    also: ["li"],
+    sitesEveryS: 6 * 3600,
+    statesEveryS: 120,
+    changesOnly: true,
+    async sites(load, onStation) {
+      const prices = new Map() as Prices;
+      const adHoc = new Set<string>();
+      type Tariff = OcpiTariff & { country_code?: string; party_id?: string };
+      await eachSwiss<Tariff>(load, "tariffs", (tariff) => {
+        const price = ocpiPrice(tariff);
+        if (price === undefined) return;
+        const key = `${bfeOwner(tariff)}/${tariff.id}`;
+        prices.set(key, price);
+        if (tariff.type) adHoc.add(key);
+      });
+      await eachSwiss<OcpiLocation>(load, "locations", (loc) => {
+        const owner = bfeOwner(loc);
+        // a tariff that says it is the ad-hoc one counts before those that don't say what they are
+        for (const e of loc.evses ?? [])
+          for (const c of e.connectors ?? []) {
+            const said = c.tariff_ids?.filter((id) => adHoc.has(`${owner}/${id}`));
+            if (said?.length) c.tariff_ids = said;
+          }
+        // "JOYA (swisscharge)" is the operator of EWZ's and IWB's chargers too
+        const operator = loc.suboperator?.name ? loc.suboperator : (loc.operator ?? null);
+        const station = ocpiStation(
+          { ...loc, operator },
+          (e) => `${owner}:${loc.id}/${e.uid}`,
+          pricesOf(prices, owner),
+        );
+        // the ids as before the API (2026-12): the operator's code and the position
+        if (station) onStation({ ...station, owner });
+      });
+    },
+    // what /locations says about the states is days old
+    states: swissStates,
+  },
 ];
 
 /** The prices of one operator: tariff ids are only its own ("6"). */
@@ -279,6 +387,8 @@ const MAX_UNPACKED = 200 << 20;
 const SITES_MAX_AGE_MS = 30 * 86_400_000;
 /** Counts stay this long without news, however often a feed is asked. */
 const MIN_STATES_MAX_AGE_MS = 15 * 60_000;
+/** A country where no charger has changed for this long has stopped (15 minutes happen at night). */
+const NO_CHANGES_MS = 3_600_000;
 
 export class LiveFeed {
   private readonly spec: LiveFeedSpec;
@@ -293,6 +403,8 @@ export class LiveFeed {
   private due = 0;
   private busy = false;
   private failures = 0;
+  /** The last state of every charge point, of a feed that sends changes only. */
+  private latest = new Map<string, PointState>();
   /** The sites that are shown with counts, and when their states were downloaded. */
   private counted: { sites: OcpdbSites; at: number; matched: number } | undefined;
   private readonly status: { sites: Feed; live: Feed };
@@ -341,7 +453,8 @@ export class LiveFeed {
 
   /** Downloads the sites; they are shown from the next `poll` on, with their states. */
   private async refreshSites(): Promise<void> {
-    const collector = new SiteCollector(this.spec.source, this.spec.country);
+    const { source, country, also = [] } = this.spec;
+    const collector = new SiteCollector(source, country, ...also);
     await this.spec.sites(this.load, (station) => collector.add(station));
     const sites = collector.finish();
     const before = this.sites?.added ?? 0;
@@ -349,11 +462,7 @@ export class LiveFeed {
     // stays, for a month; a smaller one that lasts as long is the truth
     const old = Date.now() - this.sitesAt > SITES_MAX_AGE_MS;
     if (!sites.added || (sites.added < before / 2 && !old))
-      throw new Error(
-        before
-          ? `the list has only ${sites.added} sites, keeping the ${before} of ${new Date(this.sitesAt).toISOString()}`
-          : "the list has no sites",
-      );
+      throw new Error(`the list has ${sites.added} sites, before ${before}`);
     if (sites.added < before * 0.9) this.warn(`only ${sites.added} sites now, before ${before}`);
     if (collector.misplaced)
       this.log(`${collector.misplaced} stations outside ${this.spec.country}`);
@@ -365,10 +474,14 @@ export class LiveFeed {
 
   /** The states of all charge points, in place of the last ones. */
   private async refreshStates(): Promise<void> {
-    const { sites } = this;
+    const { sites, counted } = this;
     if (!sites) return;
-    const states: PointState[] = [];
+    const { changesOnly } = this.spec;
     const at = Date.now();
+    // all of them for new sites, then what came in since the last answer
+    const since = changesOnly && counted?.sites === sites ? counted.at : 0;
+    const latest = since ? this.latest : new Map<string, PointState>();
+    const list: PointState[] = [];
     let written = at;
     await this.spec.states(
       async (url, parser) => {
@@ -377,16 +490,22 @@ export class LiveFeed {
         if (modified < written) written = modified;
         return headers;
       },
-      (state) => states.push(state),
+      (state) => (changesOnly ? latest.set(state.id, state) : list.push(state)),
+      since,
     );
     if (at - written > this.maxAgeMs)
       throw new Error(`states from ${new Date(written).toISOString()}`);
-    // (checked before the last states are overwritten)
-    const least = this.counted ? Math.ceil(this.counted.matched / 2) : 1;
-    const { known, matched } = applyStates(sites, states, at, least);
-    this.counted = { sites, at, matched };
+    const states = changesOnly ? [...latest.values()] : list;
     let dataAt = 0;
     for (const s of states) if (s.at <= at && s.at > dataAt) dataAt = s.at;
+    // (an answer without changes is empty, as one from a table that nobody writes any more)
+    if (changesOnly && at - dataAt > NO_CHANGES_MS)
+      throw new Error(`no change since ${new Date(dataAt).toISOString()}`);
+    // (checked before the last states are overwritten)
+    const least = counted ? Math.ceil(counted.matched / 2) : 1;
+    const { known, matched } = applyStates(sites, states, at, least);
+    this.counted = { sites, at, matched };
+    this.latest = latest;
     this.status.live.ok(known, { dataAt });
   }
 
@@ -410,7 +529,10 @@ export class LiveFeed {
       } catch (err) {
         const [first, most] = this.sites ? [RETRY_S, 86_400] : [FIRST_RETRY_S, RETRY_S];
         this.due = Date.now() + Math.min(first * 2 ** this.failures++, most) * 1000;
-        this.warn(`failed: ${String(err)}`);
+        const kept = this.sites
+          ? `, keeping the ${this.sites.added} sites of ${new Date(this.sitesAt).toISOString()}`
+          : ", there are no sites";
+        this.warn(`sites failed: ${String(err)}${kept}`);
       }
     }
     const { sites } = this;
@@ -418,7 +540,7 @@ export class LiveFeed {
     try {
       await this.status.live.watch(() => this.refreshStates());
     } catch (err) {
-      this.warn(`failed: ${String(err)}`);
+      this.warn(`states failed: ${String(err)}`);
     }
     // new sites whose states didn't come: the old ones have no counts to keep
     if (this.counted?.sites !== sites) this.counted = undefined;

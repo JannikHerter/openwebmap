@@ -473,9 +473,9 @@ export function createApp(
     new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
 
   /**
-   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH: BFE, whose file
-   * has only a couple of sites in LI) in a bbox `?bbox=w,s,e,n` — at most 0.25 square degrees
-   * (a city), so it's no bulk download. `?sources=`: see `chargingSources`.
+   * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH and LI: BFE, …) in a
+   * bbox `?bbox=w,s,e,n` — at most 0.25 square degrees (a city), so it's no bulk download.
+   * `?sources=`: see `chargingSources`.
    */
   app.get("/v1/charging", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);

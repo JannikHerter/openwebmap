@@ -12,7 +12,8 @@ import { isIn, type Point, SiteCollector } from "../src/charging/site-collector.
 import { ChargingStore } from "../src/charging/store.ts";
 import { statusOf } from "../src/feeds.ts";
 
-// trimmed entries of the real files of 2026-12-25 (contact details taken out)
+// trimmed entries of the real files of 2026-12-25 (contact details taken out); Switzerland's are
+// written by hand in the API's structure: its terms don't allow every use
 const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
 
 /** A ZIP archive with one file, as Greece's. */
@@ -44,6 +45,9 @@ const FILES: Array<[string, string]> = [
   ["tii.ie/ocpi/dynamic", "ocpi-ie-dynamic.json"],
   ["GR.IDRO.static", "ocpi-gr-static.json"],
   ["GR.IDRO.dynamic", "ocpi-gr-dynamic.json"],
+  ["bfe.admin.ch/ocpi/tariffs", "ocpi-ch-tariffs.json"],
+  ["bfe.admin.ch/ocpi/locations", "ocpi-ch-locations.json"],
+  ["bfe.admin.ch/ocpi/status", "ocpi-ch-statuses.json"],
 ];
 
 const NOW = Date.parse("2026-12-25T08:15:00Z");
@@ -149,6 +153,202 @@ describe("France (IRVE)", () => {
     expect(powerOf("43.47")).toEqual({ type2: 43 });
     expect(powerOf("300")).toEqual({ type2: 0 });
     expect(powerOf("300", "true")).toEqual({ ccs: 300, type2: 0 });
+  });
+});
+
+describe("Switzerland (SFOE)", () => {
+  const json = (name: string) => JSON.parse(read(`ocpi-ch-${name}.json`).toString());
+  const total = (data: unknown[], count = data.length) =>
+    Response.json({ data }, { headers: { "x-total-count": String(count) } });
+  /** `total`s for the lists; the states as the API gives them, by the time they came in. */
+  const setUpSwiss = (states?: (from: number) => unknown[] | undefined) =>
+    setUp("bfe", (url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/tariffs")) return total(json("tariffs").data);
+      // a page can have fewer than it was asked for
+      if (pathname.endsWith("/locations")) {
+        const offset = Number(searchParams.get("offset"));
+        const all = json("locations").data;
+        return total(all.slice(offset, offset + 4), all.length);
+      }
+      const own = states?.(Date.parse(searchParams.get("date_from") ?? ""));
+      return own && Response.json({ data: own });
+    });
+  const free = (s: Array<{ connectors: Array<{ available?: number | undefined }> }>) =>
+    s.map((l) => l.connectors.map((c) => c.available));
+
+  it("reads sites, prices in francs and states, Liechtenstein's too", async () => {
+    const { feed, sites, asked } = setUpSwiss();
+    await feed.poll();
+    const byId = new Map(sites().map((s) => [s.id, s]));
+    // the ids as from the files before the API: released apps have them in their saved places.
+    // Not here: the staff's car park, Hamburg
+    expect([...byId.keys()].sort()).toEqual([
+      "bfe:CH*EXA@8.53512,47.37524",
+      "bfe:CH*EXB@7.43910,46.94880",
+      "bfe:CH*EXB@7.92750,46.10830",
+      "bfe:CH*EXB@9.52090,47.14100",
+    ]);
+    // two locations of one car park; the ad-hoc tariff before the one that says nothing; a tariff
+    // whose tax is "N/A" isn't a price; the states in /locations are old
+    expect(byId.get("bfe:CH*EXA@8.53512,47.37524")).toEqual({
+      id: "bfe:CH*EXA@8.53512,47.37524",
+      lngLat: [8.535116, 47.375245],
+      operator: "Example Energie AG",
+      name: "Parkhaus Beispiel",
+      address: "Beispielgasse 1, 8001 Zürich",
+      source: "bfe",
+      connectors: [
+        {
+          plug: "type2",
+          powerKw: 22,
+          dc: false,
+          total: 2,
+          price: { currency: "CHF", kWh: 0.48 },
+          available: 1,
+        },
+        { plug: "ccs", powerKw: 150, dc: true, total: 1, available: 1 },
+        { plug: "chademo", powerKw: 50, dc: true, total: 1, available: 1 },
+      ],
+      updated: "2026-12-25T08:12:51Z",
+    });
+    // free for four hours, then 3.00 an hour
+    expect(byId.get("bfe:CH*EXB@9.52090,47.14100")?.connectors).toEqual([
+      {
+        plug: "type2",
+        powerKw: 22,
+        dc: false,
+        total: 2,
+        price: { currency: "CHF", kWh: 0.45 },
+        available: 1,
+      },
+    ]);
+    expect(byId.get("bfe:CH*EXB@7.92750,46.10830")).toMatchObject({
+      operator: "Muster AG",
+      address: "Dorfstrasse 6, 3906 Beispieldorf, Schweiz",
+      connectors: [{ powerKw: 22, total: 1 }],
+    });
+    // "free" for three weeks
+    expect(byId.get("bfe:CH*EXB@7.43910,46.94880")?.connectors).toEqual([
+      { plug: "type2", powerKw: 22, dc: false, total: 1 },
+    ]);
+    expect(asked.map((u) => u.split("/ocpi/")[1])).toEqual([
+      "tariffs?limit=1000&offset=0",
+      "locations?limit=1000&offset=0",
+      "locations?limit=1000&offset=4",
+      "status?limit=5000&date_from=2026-10-26T08:15:00.000Z",
+    ]);
+  });
+
+  it("then asks for what changed, and keeps the other states", async () => {
+    let changes: unknown[] | undefined;
+    const { feed, sites, asked } = setUpSwiss(() => changes);
+    await feed.poll();
+    const before = free(sites());
+    const [first] = json("statuses").data.filter((s: { evse_uid: string }) => s.evse_uid === "11");
+    changes = [{ ...first, status: "CHARGING", last_updated: "2026-12-25T08:16:20Z" }];
+    vi.setSystemTime(NOW + 2 * 60_000);
+    asked.length = 0;
+    await feed.poll();
+    expect(asked.map((u) => u.split("/ocpi/")[1])).toEqual([
+      "status?limit=5000&date_from=2026-12-25T08:13:00.000Z",
+    ]);
+    expect(before).toContainEqual([1, 1, 1]);
+    expect(free(sites())).toEqual(
+      before.map((counts) => (counts.length === 3 ? [0, 1, 1] : counts)),
+    );
+    // nothing changed: the same states; for more than an hour: the table isn't written any more
+    changes = [];
+    vi.setSystemTime(NOW + 4 * 60_000);
+    await feed.poll();
+    expect(free(sites())).toContainEqual([0, 1, 1]);
+    for (let min = 15; min <= 90; min += 15) {
+      vi.setSystemTime(NOW + min * 60_000);
+      await feed.poll();
+    }
+    expect(
+      free(sites())
+        .flat()
+        .every((n) => n === undefined),
+    ).toBe(true);
+    expect(statusOf([feed])[1]?.lastError).toContain("no change since 2026-12-25T08:16:20.000Z");
+  });
+
+  it("walks through all states, 5000 at a time, although some arrive late", async () => {
+    const own = json("statuses").data;
+    const minute = 60_000;
+    // one arrives every 10 s; every 50th was reported two days before, and one clock is a year ahead
+    const table = Array.from({ length: 12_000 }, (_, i) => {
+      const arrived = NOW - (12_000 - i) * 10_000;
+      const at = i % 50 ? arrived - 5_000 : arrived - 2880 * minute;
+      const last_updated = new Date(i === 4_990 ? NOW + 365 * 1440 * minute : at).toISOString();
+      const known = own[(12_000 - 1 - i) / 2_000];
+      return {
+        arrived,
+        state: known
+          ? { ...known, last_updated: new Date(arrived).toISOString() }
+          : { ...own[0], location_id: `x${i}`, last_updated },
+      };
+    });
+    const { feed, sites, asked } = setUpSwiss((from) =>
+      table
+        .filter((s) => s.arrived >= from)
+        .slice(0, 5000)
+        .map((s) => s.state),
+    );
+    await feed.poll();
+    expect(asked.filter((u) => u.includes("status"))).toHaveLength(3);
+    // own[0] to own[5], from the first page to the last; the fourth site has no state
+    expect(
+      free(sites())
+        .flat()
+        .filter((n) => n === undefined),
+    ).toHaveLength(1);
+  });
+
+  it("gives up on states that lead nowhere, and shows the sites without", async () => {
+    const [state] = json("statuses").data.slice(-1);
+    const { feed, sites, asked } = setUpSwiss(() => Array.from({ length: 5000 }, () => state));
+    await feed.poll();
+    expect(asked.filter((u) => u.includes("status"))).toHaveLength(2);
+    expect(sites()).toHaveLength(4);
+    expect(
+      free(sites())
+        .flat()
+        .every((n) => n === undefined),
+    ).toBe(true);
+    expect(statusOf([feed])[1]?.lastError).toContain("no way on");
+  });
+
+  it("keeps the last sites when the list is empty, as it was for a week in 2026, and says so", async () => {
+    let empty = false;
+    const { feed, sites, restarted } = setUp("bfe", (url) =>
+      url.includes("status")
+        ? undefined
+        : url.includes("locations")
+          ? empty
+            ? total([])
+            : total(json("locations").data)
+          : total(json("tariffs").data),
+    );
+    mkdirSync(dir, { recursive: true });
+    await feed.poll();
+    expect(sites()).toHaveLength(4);
+    empty = true;
+    vi.setSystemTime(NOW + 8 * 86_400_000);
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    await feed.poll();
+    expect(sites()).toHaveLength(4);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(
+      /sites failed: .*keeping the 4 sites of 2026-12-25T08:15:00/,
+    );
+    const after = restarted();
+    await after.poll();
+    expect(sites()).toHaveLength(4);
+    const [status] = statusOf([after]);
+    expect(status?.lastSuccessAt).toBe("2026-12-25T08:15:00.000Z");
+    expect(status?.lastError).toBeTruthy();
   });
 });
 
