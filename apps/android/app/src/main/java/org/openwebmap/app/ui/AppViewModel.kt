@@ -154,7 +154,9 @@ import org.openwebmap.app.core.api.placeFromLocation
 import org.openwebmap.app.core.api.sameCarPark
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.nav.walkBackMin
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.LivePosition
 import org.openwebmap.app.core.live.LiveViewResult
@@ -320,6 +322,7 @@ import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import androidx.annotation.StringRes
@@ -624,6 +627,8 @@ data class UiState(
     val measure: List<LngLat>? = null,
     /** "Add a missing place": its pin (web: state.tsx `addPlace`). */
     val addPlace: AddPlaceUi? = null,
+    /** "Move" on the parked car's card is on (web: parked.ts `moving`). */
+    val movingParked: Boolean = false,
     /** The traffic feeds and how fresh they are (the traffic panel); null until they came. */
     val trafficSources: SourcesResponse? = null,
     /** The last look at them failed. */
@@ -648,6 +653,8 @@ data class UiState(
     val takesCardStop: Boolean get() = overTrip && to != null && Panel.RENTALS !in stack
     /** What the panel shows: beside a small card still the trip. */
     val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
+    /** A tap on the map puts the parked car there (not from its small card, which doesn't say so). */
+    val movesCar: Boolean get() = movingParked && panel == Panel.PLACE && !tripCard && place?.id == PARKED_ID
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
@@ -750,11 +757,9 @@ data class PlaceLive(
     val fuelMax: FuelMaxPrices? = null,
 )
 
-/** The parked car as a place to show and go to (its id "parking", as the web app's). */
+/** The parked car as a place to show and go to. */
 fun parkedPlace(parked: ParkedCar, name: String, since: String) =
     Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
-
-const val PARKED_ID = "parking"
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
 
@@ -1140,6 +1145,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onStarted() {
         started = true
+        followWalk()
         resumeLiveViewer()
         val at = _air.value.atMs
         // (0: the first answer is still on its way)
@@ -1148,6 +1154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStopped() {
         started = false
+        walkJob?.cancel()
         liveJob?.cancel()
     }
 
@@ -1995,7 +2002,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             air = if (sameAir) previous.air else null,
         )
         _ui.update { it.copy(placeExtras = extras) }
-        if (place.isMyLocation) return
+        // (nothing about the parked car's spot is asked of the server)
+        if (place.isMyLocation || place.id == PARKED_ID) return
         fun put(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
             if (it.placeExtras.id == place.id) it.copy(placeExtras = change(it.placeExtras)) else it
         }
@@ -2334,6 +2342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (nav.value != null) return
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
+        if (_ui.value.movesCar) return moveParked(at)
         showPlace(pin(at), moveMap = false)
     }
 
@@ -2657,10 +2666,98 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNearestFirst(on: Boolean) = _ui.update { it.copy(nearestFirst = on) }
 
+    // ---- the parked car (web: parking/parked.ts) ---------------------------------------------
+
+    /** For its card: whether the reminder can come, and on the minute. */
+    val parkingReminder get() = c.parkingReminder
+
+    fun parkingEnds(): Boolean = prefs.value.parked?.untilMs?.let { it > now() } == true
+
+    private fun parkedNow(): Place? = prefs.value.parked?.let { car ->
+        val app = getApplication<Application>()
+        val since = clockSpan(app, car.atMs, java.time.ZoneId.systemDefault(), now = now())
+        parkedPlace(car, app.getString(org.openwebmap.app.R.string.parkedCar), app.getString(org.openwebmap.app.R.string.parkedSince, since))
+    }
+
+    /** "I parked here": a new spot, without the last one's note and end. */
+    fun parkHere(at: LngLat) {
+        c.settings.update { it.copy(parked = ParkedCar(at.lon, at.lat, now())) }
+        showParkedCar(moveMap = false)
+    }
+
+    fun showParkedCar(moveMap: Boolean = true) {
+        val place = parkedNow() ?: return
+        // (from a whole card over a trip: a whole one too)
+        val whole = _ui.value.let { it.overTrip && it.placeDetails }
+        _ui.update { it.copy(movingParked = false) }
+        showPlace(place, moveMap = moveMap)
+        if (whole) showPlaceDetails()
+    }
+
+    fun walkToCar() {
+        parkedNow()?.let { directionsTo(it, NavigationMode.WALK) }
+    }
+
+    /** From the reminder. */
+    fun openParkedCar(walk: Boolean) {
+        if (nav.value != null) {
+            _notices.trySend(Notice.TRIP_RUNNING)
+            return
+        }
+        home()
+        if (walk) walkToCar() else showParkedCar()
+    }
+
+    fun setMovingParked(on: Boolean) = _ui.update { it.copy(movingParked = on) }
+
+    fun moveParked(at: LngLat) {
+        editParked { it.copy(lon = at.lon, lat = at.lat) }
+        val place = parkedNow() ?: return
+        _ui.update { if (it.place?.id == PARKED_ID) it.copy(place = place) else it }
+    }
+
+    /** "Use my position" while moving; false without one. */
+    fun moveParkedToMe(): Boolean {
+        val here = if (c.location.hasPermission && c.location.isEnabled) c.location.recentFix() else null
+        if (here == null) _notices.trySend(Notice.NO_LOCATION) else moveParked(here.lngLat)
+        return here != null
+    }
+
+    fun editParked(change: (ParkedCar) -> ParkedCar) =
+        c.settings.update { p -> p.copy(parked = p.parked?.let { withWalk(change(it)) }) }
+
+    /**
+     * How long the walk back takes from here, for the reminder. Only while the app is on the
+     * screen: it doesn't follow anybody for a parking ticket.
+     */
+    private fun withWalk(car: ParkedCar): ParkedCar {
+        val here = c.location.recentFix() ?: return car
+        if (car.untilMs == null || (here.accuracyM ?: 0.0) > WALK_MAX_ACCURACY_M) return car
+        val minutes = walkBackMin(here.lngLat, car.lngLat)
+        // (a position that wavers by a few metres sets no new alarm every second)
+        if (minutes > 0 && car.walkMin > 0 && abs(minutes - car.walkMin) <= 1) return car
+        return car.copy(walkMin = minutes)
+    }
+
+    private var walkJob: Job? = null
+
+    private fun followWalk() {
+        walkJob?.cancel()
+        walkJob = viewModelScope.launch {
+            prefs.map { it.parked?.untilMs != null }.distinctUntilChanged().collectLatest { ends ->
+                // (not while driving off with it)
+                if (ends) fixes.collect { if (nav.value?.route?.mode != TravelMode.CAR) editParked { it } }
+            }
+        }
+    }
+
     /** Forgets where the car was parked, and closes its card. */
     fun forgetParking() {
         c.settings.update { it.copy(parked = null) }
-        if (_ui.value.place?.id == PARKED_ID) back()
+        if (_ui.value.place?.id != PARKED_ID) return
+        // (over a trip: not to the small card this one was opened from)
+        if (_ui.value.let { it.sidePanel && it.overTrip && it.placeDetails }) back()
+        back()
     }
 
     /**
@@ -5246,6 +5343,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** A vaguer position says nothing about a walk of minutes. */
+private const val WALK_MAX_ACCURACY_M = 200.0
 
 /** Following a GPX file (web: FollowTrack's errors). */
 enum class TrackResult { OK, INVALID, TOO_LONG }

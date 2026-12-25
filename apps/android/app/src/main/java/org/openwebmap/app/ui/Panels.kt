@@ -150,6 +150,7 @@ import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
@@ -197,6 +198,7 @@ internal fun PanelContent(
         Panel.PLACE -> ui.place?.let { place ->
             val directory = ui.directory
             if (directory != null && directory.venue.id == place.id) VenueDirectoryPanel(vm, directory)
+            else if (place.id == PARKED_ID) ParkedPanel(vm, prefs.parked, ui.movingParked, prefs.serverUrl)
             else PlacePanel(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
@@ -914,16 +916,6 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
         } else {
             Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton"), content = directions)
         }
-        if (place.id == PARKED_ID) {
-            OutlinedButton(
-                onClick = { vm.forgetParking() },
-                Modifier.testTag("forgetParking"),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                OwmIcon(R.drawable.ic_close, null, size = 18.dp)
-                Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
-            }
-        }
         // the secondary actions share one look: outlined, the saved state in the brand's green
         OutlinedButton(
             onClick = { vm.toggleSaved(place) },
@@ -979,6 +971,14 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
             modifier = Modifier.testTag("reachChip"),
         )
+        if (place.isPin || isCarPark(place)) {
+            AssistChip(
+                onClick = { vm.parkHere(place.lngLat) },
+                label = { Text(stringResource(R.string.parkedHere)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_parking, null, size = 18.dp) },
+                modifier = Modifier.testTag("parkedHere"),
+            )
+        }
         // a spot or a house without a place: the one the user looks for may be missing (web:
         // PlaceCard's "Add a place here")
         if (place.isPin || place.category == "place=house" || place.category?.startsWith("building=") == true) {
