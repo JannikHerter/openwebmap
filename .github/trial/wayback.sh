@@ -15,7 +15,7 @@ answers() {
   curl -fsS http://127.0.0.1:8080/api/route/route -H 'content-type: application/json' -d '{"locations":[{"lat":49.6116,"lon":6.1319},{"lat":49.4958,"lon":5.9806}],"costing":"auto"}' | jq -ce '.trip.summary|{length,time}'
   # the gateway serves the file that is there now
   [[ $(curl -fsS -r 0-1000000 http://127.0.0.1:8080/tiles/basemap.pmtiles | sha256sum) == "$(head -c 1000001 data/tiles/basemap.pmtiles | sha256sum)" ]] && echo "  the gateway has this basemap"
-  curl -fsS http://127.0.0.1:8080/tiles/region.json; [[ $(docker ps -q | wc -l) -ge 3 ]]
+  curl -fsS http://127.0.0.1:8080/tiles/region.json; [[ $(docker ps -q | wc -l) -ge 5 ]]
 }
 want() { [[ $2 == "$3" ]] && echo "  ok: $1 $2" || { echo "::error::$1 is $2, not $3"; exit 1; }; }
 
@@ -29,7 +29,10 @@ for g in a:$RUN_A b:$RUN_B; do
     countries=lu bbox="$box" routing_inputs="$inputs" basemap_build="$BASEMAP" url="$RELEASE_URL/$n"
   jq -n --argjson s "$(stat -c %s "web/web/$n/generation.json")" '{assets:[{name:"generation.json",size:$s}]}' >"web/repos/owner/map/releases/tags/$n"
 done
-python3 -I -m http.server 9100 -d web >web.log 2>&1 & scripts/dev/wait-http.sh http://127.0.0.1:9100/web/data-a/generation.json
+# (Caddy, as GitHub: a download that was cut goes on where it was)
+docker run -d --name releases -p 127.0.0.1:9100:9100 -v "$PWD/web:/releases:ro" --entrypoint caddy "$OWM_IMAGES/gateway:$OWM_VERSION" file-server --root /releases --listen :9100
+scripts/dev/wait-http.sh http://127.0.0.1:9100/web/data-a/generation.json
+curl -fsS http://127.0.0.1:9100/repos/owner/map/releases/tags/data-a; [[ $(curl -s -o /dev/null -w '%{http_code}' -r 5-9 http://127.0.0.1:9100/web/data-a/generation.json) == 206 ]]
 
 say "a serving host with the data of release a"
 mkdir -p data/geocoder data/tiles/offline data/assets data/jobs
