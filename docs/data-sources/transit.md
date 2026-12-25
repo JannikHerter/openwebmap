@@ -1784,7 +1784,8 @@ trips that no other beats stay (leaves later, arrives earlier, fewer changes). S
 stops and not with the combinations. "Arrive by" does the same from the destination backwards. If nothing
 can be there in time, or one had to leave before now, the trip is planned forwards and is late (and has no
 earlier and later pages). After a stop one walks on when one is there on foot before the
-next vehicle leaves, or when only the walk is there in time.
+next vehicle leaves, or when only the walk is there in time. The section with the pages (below) keeps its
+connections next to the walk.
 Times are instants (UTC) all the way, so midnight and a change of the clock need no rule.
 
 - **Earlier and later** move the first section with a connection (the last one for "arrive by"), and the others are planned

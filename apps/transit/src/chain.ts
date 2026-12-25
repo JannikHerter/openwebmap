@@ -347,9 +347,8 @@ export async function planChain(
     const { by } = visit(k + 1);
     const goes = (r: Pick) => (back ? r.to > from : r.from < to && (r.to <= by || to > by));
     if (!other && rides.some(goes)) return rides;
-    // only walks up to here then: the pages are those of a later section
-    if (isPaged) paged = undefined;
-    return [moved(onFoot, from)];
+    // (the section with the pages keeps its rides next to it)
+    return [moved(onFoot, from), ...(isPaged ? rides : [])];
   };
 
   /** All that is as good as it gets from point `lo` at `at` to point `n`. */

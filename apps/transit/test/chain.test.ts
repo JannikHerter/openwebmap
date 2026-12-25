@@ -280,7 +280,8 @@ describe("a trip with stops", () => {
     // also when the way to the stop is a walk too, and by the time one has to be there
     const both = { ...world, walks: { "Home>Doctor": 10, "Doctor>Shop": 15 } };
     const first = await go(both, names, { stay: "1-20", after: `1-${at(30)}` });
-    expect(first.trips).toEqual(["0-10 30-45"]);
+    expect(first.trips.slice(0, 2)).toEqual(["0-10 30-45", "44-54 74-84"]);
+    expect(first.res.nextPageCursor).toBeDefined();
     // (the bus at 74 leaves sooner, and is there at 84)
     const visits = { after: `1-${at(60)}`, by: `2-${at(80)}` };
     expect((await go(both, [...names, "Home"], visits)).trips[0]).toMatch(/ 60-75 /);
