@@ -33,6 +33,21 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
   },
   {
+    name: "De Lijn – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "STIB-MIVB – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "LETEC – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
     name: "Sofia Municipality",
     licence: "CC BY 4.0",
     url: "https://www.sofia.bg/bg/transport-data",

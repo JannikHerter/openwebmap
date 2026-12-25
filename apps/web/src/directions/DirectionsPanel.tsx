@@ -723,6 +723,7 @@ const MODES: Array<{
 /** What to say about a country's missing timetables. */
 const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
   noTrains: "transitNoTrains",
+  noTrainsButLocal: "transitNoTrainsButLocal",
   noTrainsOrMetros: "transitNoTrainsOrMetros",
   noTrainsOrWarsawMetro: "transitNoTrainsOrWarsawMetro",
   noCities: "transitNoCities",

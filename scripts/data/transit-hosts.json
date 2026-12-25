@@ -6,6 +6,6 @@
   "api-management-discovery-production.azure-api.net": {
     "downloads": 1,
     "retries": 1,
-    "why": "Belgium's portal: 100 requests a day and 10 a minute without an account, failed ones and our trials included (docs/data-sources/transit.md#belgium)"
+    "why": "Belgium's portal: 100 requests a day and 10 a minute without an account, failed ones and our trials included (docs/data-sources/transit.md#belgium-be)"
   }
 }

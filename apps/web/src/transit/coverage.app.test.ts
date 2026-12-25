@@ -6,18 +6,32 @@ import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "j
 
 const PLAN = "/api/transit/v6/plan";
 
-test("public transport in Belgium says why there is no connection, or not all of them", async () => {
+test("a country without timetables says why there is no connection, or not all of them", async () => {
+  const ANKARA_ISTANBUL =
+    "/?dir=32.8597,39.9334;28.9784,41.0082&names=Ankara|Istanbul&mode=transit";
+  await openApp(ANKARA_ISTANBUL, { routes: driveRoutes });
+  expect(await screen.findByText(/Türkiye: public transport is not available yet/)).toBeTruthy();
+  // only cross-border lines from the neighbours' timetables
+  const { $ } = await openApp(ANKARA_ISTANBUL, {
+    routes: { ...driveRoutes, [PLAN]: connections },
+  });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(
+    await screen.findByText(/Türkiye: local buses, trams and trains aren't included yet/),
+  ).toBeTruthy();
+});
+
+test("a trip in Belgium says that a train may exist, and that the local transport is all there", async () => {
   const BRUSSELS_ANTWERP =
     "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
-  await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
-  expect(await screen.findByText(/Belgium: public transport is not available yet/)).toBeTruthy();
-  // only cross-border trains from the neighbours' timetables
   const { $ } = await openApp(BRUSSELS_ANTWERP, {
     routes: { ...driveRoutes, [PLAN]: connections },
   });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Belgium: local buses, trams and trains aren't included yet/),
+    await screen.findByText(
+      /Belgium: most trains are missing here.* Buses, trams and metros are included\./,
+    ),
   ).toBeTruthy();
 });
 
@@ -101,8 +115,7 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   );
   await click(box("Start"));
   await click(await option("Your location"));
-  const warning = () =>
-    screen.queryByText(/Belgium: local buses, trams and trains aren't included yet/);
+  const warning = () => screen.queryByText(/Belgium: most trains are missing here/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
