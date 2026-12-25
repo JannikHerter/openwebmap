@@ -1148,7 +1148,7 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
   },
   {
-    name: "BKK Zrt.",
+    name: "Data source: BKK Zrt.",
     licence: "CC BY 4.0",
     url: "https://opendata.bkk.hu/data-sources",
   },
