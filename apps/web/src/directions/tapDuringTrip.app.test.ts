@@ -8,6 +8,7 @@ import {
   click,
   type FakeFeature,
   goBack,
+  goForward,
   later,
   openApp,
   press,
@@ -74,6 +75,20 @@ test("on a phone a spot tapped with a trip planned opens over it, and can become
     ],
   });
   await waitFor(() => expect(names()).toBe("Origin|Via|X|Destination"));
+});
+
+test("Forward from a card over the trip goes to the directions asked for there", async () => {
+  const app = await openApp(trip("auto"), { mobile: true, routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  await tap(app, SPOT);
+  // (the search bar has one of the same name)
+  await click(app.$$(".place-card button").find((b) => b.textContent === "Directions"));
+  const there = new URL(location.href).searchParams.get("dir");
+  expect(there).toBe(";13.410000,52.511000");
+  await goBack();
+  expect(heading()).toBe("Dropped pin");
+  await goForward();
+  expect(new URL(location.href).searchParams.get("dir")).toBe(there);
 });
 
 test("a town's name tapped with a trip planned opens over it, also while it is looked up", async () => {

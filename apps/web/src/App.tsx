@@ -229,10 +229,11 @@ function UrlSync() {
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
-      // is now comes along.
+      // is now comes along. Not forward to other directions, asked for from the page left now.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
-      if (overTrip && (restored.overTrip || restored.view === "directions"))
-        restored = { ...restored, waypoints, mode, options, transitTime };
+      const sameTrip =
+        restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
+      if (overTrip && sameTrip) restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
       dispatch({ type: "restore", snapshot: restored });
     };
