@@ -42,7 +42,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   GeoSphere Austria, MeteoLux; MeteoSwiss through EUMETNET's MeteoAlarm), also along your route,
   and a forecast on every place card (DWD, and MET Norway where DWD has no station near). (KNMI
   needs a free API key in production: the anonymous one's quota is shared.)
-- **EV charging**: live availability (NL, LU, DE, CH), the German charger register, Belgium's
+- **EV charging**: live availability (NL, LU, DE, CH, FR, FI, LT, IE, GR), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.
 - **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
@@ -66,7 +66,7 @@ Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Tür
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland and Cyprus, and parts of Austria (ÖBB's trains), France (not the local transport of
-Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (all trains, Bratislava), Romania (trains), Slovenia (not the city
+Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (all trains, Bratislava), Slovenia (not the city
 buses), Croatia (Zagreb), Serbia (Belgrade, Niš, Kragujevac), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon, Madeira, some buses near Porto), Monaco, Italy and Poland (some cities, no trains), and long-distance
 coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
@@ -133,19 +133,32 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Node ≥ 24, pnpm, Docker with Compose, ~75 GB free disk (~100 GB with public
-transport), 16 GB RAM (32 GB with public transport).
+**To change the web app** you need Node ≥ 24 and pnpm, no Docker and no map data. The app on your
+machine asks openwebmap.org for the map, search and routes:
 
 ```bash
 pnpm install
-scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, terrain, fonts (~20 GB)
-scripts/data/import-geocoder.sh # build the search index (~20 min)
-scripts/data/build-routing.sh   # build the routing graph (~25 min) and start Valhalla
-pnpm infra:up                   # Valhalla, geocoder, MOTIS + transit service, gateway
-pnpm dev:traffic                # traffic service
-pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
-pnpm dev:web                    # http://localhost:5173
+OWM_GATEWAY=https://openwebmap.org pnpm dev:web   # http://localhost:5173
 ```
+
+It is one small server for everybody: fine for looking at your change, not for load tests or
+downloads in bulk.
+
+**To run all of it yourself, start with one small country.** This needs Linux on x86-64, Docker with
+Compose, 5 GB of free disk and 4 GB of free memory for Luxembourg. It downloads 2 GB and takes about
+5 minutes on four cores with a fast connection:
+
+```bash
+scripts/quickstart.sh lu        # http://localhost:8080
+```
+
+It says first how much it will download, and stops when disk or memory are too small. Any country in
+[scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
+Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
+
+**All 48 countries** are more than 100 GB of downloads and several times that on the disk while the data
+is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
+([several countries, step by step](docs/development.md#first-time-setup)).
 
 Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 [docs/hosting.md](docs/hosting.md).

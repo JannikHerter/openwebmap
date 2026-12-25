@@ -609,11 +609,13 @@ Only what is open, read on 2026-12-24:
 | PL | Kraków, Gdańsk, Szczecin | **all trains** but those in the neighbours' files; Warsaw and the other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Portugal, Italy or Poland, and in Croatia, Serbia and Bulgaria, says that most
-  trains are missing and there may be one (`noTrains` in both coverage lists). In Spain, Austria, Slovakia and Romania it's the other way round: trains, but few cities and regions (`noCities`).
+  trains are missing and there may be one (`noTrains` in both coverage lists). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
   Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
   Such a train can be on a board twice.
+  Where a train goes on as another trip of the suburban file (`block_id`), its part is left out only if the regional train also has every ride from and to the other parts. Compared ride by ride
+  from 18 December 2026 to 1 March 2027, none is missing. The price: about ten more trains a day can be on a board twice, between Vinaròs and Castelló and around El Escorial.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
@@ -713,6 +715,9 @@ Read, counted and prepared as the import does on 2026-12-25 (Tuesday, 12 January
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
 ### Romania (RO)
+
+**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s). Everything else is ready: both feeds are `off` in
+`transit-feeds.jsonl`, and `ro` isn't in `TIMETABLES`.
 
 The trains of all seven railway companies, from the official timetable: one XML file per company and year on
 [data.gov.ro](https://data.gov.ro/organization/sc-informatica-feroviara-sa), by S.C. Informatică Feroviară S.A. under the
@@ -1533,8 +1538,8 @@ find one of the 35, with more long walks in the results.
 
 The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in turns, before plans also
 looked for [longer walks](#longer-walks): with those both columns are higher. Nearly all of the
-extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [quick
-search](../../scripts/data/transit-motis/README.md#quick-search-first) works with the walks too.
+extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [search by
+time](../../scripts/data/transit-motis/README.md#search-by-time-first-then-back) works with the walks too.
 
 For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
 asks our server for 15 minutes, two at a time, so that takes about four days, and longer with
@@ -1613,15 +1618,40 @@ and buses, trams and metros (7 %) are late less often, and how fast it gets less
 minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
 they come from the timetable, with live times where a feed has them.
 
-**What it costs.** One MOTIS search per change with `timetableView=false` (one departure time
-instead of an hour of them), first up to 2 hours after the trip's own arrival, the whole day only
-if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a train
-several trips change to once, at most 12 per plan (the likeliest to fail), 4 at a time. After 2.5 s the plan goes out
-with what is known. The time on the Transit tab, Outings and designed Tours don't ask for it.
-Measured on 22 trips (17 between cities, 5 in and around one) against openwebmap.org's MOTIS on
-2026-12-24 with `apps/transit/scripts/missed.ts`: 9.1 searches
-more per plan, MOTIS' computing time 0.55 → 1.44 s, the answer after 0.6 → 1.0 s (over an SSH tunnel;
-slowest 3.4 s, Trier–Greifswald). 15 of the trips MOTIS found were left out.
+**What it costs.** One departure per change, searched for up to 2 hours after the trip's own arrival, and
+without that limit only if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a
+train several trips change to once, at most 12 per plan (the likeliest to fail). They go to MOTIS in one
+request ([several departures in one
+request](../../scripts/data/transit-motis/README.md#several-departures-in-one-request)), which prepares
+the search for the destination once and works on it with up to four threads; those with nothing go into a
+second one. After 2.5 s, or 12 s after the plan began, the plan goes out with what is known. The time on the Transit
+tab, Outings and designed Tours don't ask for it. An older MOTIS image gets one request per change, 4 at a
+time, as before 2026-12-25: right, but without the saving.
+
+Measured on 2026-12-25 with 571 plans, the timetable with France, live times and MOTIS on a GitHub
+runner with 4 processors (villages, cities and long trips; "before" is one request per change):
+
+| | All trains | Regional only |
+|---|---|---|
+| MOTIS' computing time per plan without missed changes | 0.53 s | 0.57 s |
+| … what missed changes add, one person at a time, before → now | 0.44 → 0.27 s | 0.49 → 0.29 s |
+| … what they add with four people at once, before → now | 0.40 → 0.28 s | 0.44 → 0.28 s |
+| Requests to MOTIS for them per plan, before → now | 6.1 → 0.9 | 5.9 → 0.9 |
+| Answer, one person at a time, mean, before → now | 0.71 → 0.69 s | 0.78 → 0.74 s |
+| Answer, four people at once, mean, before → now | 1.6 → 1.4 s | 1.5 → 1.3 s |
+| … the slowest 5 % take at least | 5.4 → 5.1 s | 6.1 → 5.8 s |
+
+Without a time limit both find the same trips, warnings, suggestions and ways on (286 plans, and all 1,142
+before the last change to the patch). With the 2.5 s it depends on what fits in. One person at a time: 6,131 →
+6,141 ways on known, 1,197 → 1,198 trips with a warning, 4 plans differ. Four at once, all processors
+busy: 5,970 → 5,914 and 1,140 → 1,098, probably because one request gets less of a busy machine
+than several side by side.
+
+MOTIS' searches got faster right after that ([one look-up per
+line](../../scripts/data/transit-motis/README.md#one-look-up-per-line)). With it, one person at a time and
+286 of the plans, missed changes add 0.28 → 0.19 s (all trains) and 0.44 → 0.24 s (regional only), and the
+mean answer takes 0.55 → 0.57 s and 0.76 → 0.73 s. The ways on are the same.
+`apps/transit/scripts/missed.ts` measures this against any MOTIS.
 
 Tried and left out: a second search with at least 15 minutes at every change, for the safer
 trips MOTIS drops. It added one trip in 66 plans.
@@ -1643,14 +1673,8 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 | Changes per listed trip | 1.1 | 2.8 |
 | Listed trips with a warning, each change judged alone (≥ 20 %, ≥ 30 min) | 41 of 132 | 18 of 135 |
 | … the changes of a trip judged together, as now | 42 of 132 | 45 of 135 |
-| MOTIS' computing time per plan | 0.33 → 0.73 s | 1.07 → 2.36 s |
-| Answer (over an SSH tunnel, without the longer walks) | 0.4 → 0.8 s | 1.2 → 1.8 s |
 
-With the [walks between stops](#walks-between-stops), later that day, 7 of the trips at 9:00 took MOTIS
-0.49 → 1.05 s and 1.35 → 2.91 s.
-
-Of the 202 regional changes that fail in 3 % of cases or more, 24 were left without an answer,
-none of them one that fails in 10 % or more. A second search with 5 minutes more at every change found a better
+A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
 
 ## Bikes
@@ -1999,7 +2023,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia:** [trains](#slovakias-trains) and Bratislava. **Romania:** only [trains](#romania-ro). **Slovenia, Croatia, Serbia, Albania,
+- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia:** [trains](#slovakias-trains) and Bratislava. **Romania:** nothing yet, its trains [are prepared](#romania-ro). **Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
   **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without (most of) the trains.
   **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).

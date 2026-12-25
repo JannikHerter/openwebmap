@@ -1253,16 +1253,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195",
   },
   {
-    name: "S.C. Informatică Feroviară S.A.",
-    licence: "CC BY 4.0",
-    url: "https://data.gov.ro/organization/sc-informatica-feroviara-sa",
-  },
-  {
-    name: "S.C. Informatică Feroviară S.A.",
-    licence: "OGL-ROU-1.0",
-    url: "https://data.gov.ro/organization/sc-informatica-feroviara-sa",
-  },
-  {
     name: "Grad Beograd",
     licence: "SODL",
     url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
@@ -1754,20 +1744,4 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
 ];
 
 /** Who the stations' positions are from, where the timetable has none. */
-export const POSITIONS: Array<{ name: string; licence: string; url: string }> = [
-  {
-    name: "European Union Agency for Railways (ERA), RINF",
-    licence: "CC BY 4.0",
-    url: "https://doi.org/10.5281/zenodo.16413403",
-  },
-  {
-    name: "Agenția de Informații Geospațiale a Apărării",
-    licence: "CC BY 4.0",
-    url: "https://data.gov.ro/dataset/denumiri-geografice-pentru-teritoriul-romaniei",
-  },
-  {
-    name: "GeoNames",
-    licence: "CC BY 4.0",
-    url: "https://www.geonames.org/",
-  },
-];
+export const POSITIONS: Array<{ name: string; licence: string; url: string }> = [];

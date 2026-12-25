@@ -135,8 +135,8 @@ export function valhallaHeight(baseUrl: string, fetchImpl: typeof fetch = fetch)
   };
 }
 
-/** The first file of a ZIP archive (a KMZ holds one KML). */
-export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
+/** The first file of a ZIP archive, still packed (`method` 8: deflate, 0: as it is). */
+export function firstEntry(zip: Buffer, maxBytes: number): { data: Buffer; method: number } {
   // end of central directory: at least 22 bytes from the end (more with a comment)
   let eocd = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--)
@@ -154,9 +154,14 @@ export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
   if (unpacked > maxBytes) throw new Error("zip entry too large");
   if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error("bad zip entry");
   const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-  const data = zip.subarray(start, start + size);
+  if (method !== 0 && method !== 8) throw new Error(`zip method ${method}`);
+  return { data: zip.subarray(start, start + size), method };
+}
+
+/** The first file of a ZIP archive (a KMZ holds one KML). */
+export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
+  const { data, method } = firstEntry(zip, maxBytes);
   if (method === 0) return Buffer.from(data);
-  if (method !== 8) throw new Error(`zip method ${method}`);
   return inflateRawSync(data, { maxOutputLength: maxBytes });
 }
 

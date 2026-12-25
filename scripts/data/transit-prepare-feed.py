@@ -438,9 +438,10 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     """The trips of `keep` that another file has too, for everybody who takes them:
     with every stop (by its id) at the same minute in one of its trips, on each of their days in [lo, hi],
     and boarding and leaving allowed wherever they allow it. (Renfe's regional trains often don't between
-    a city's stations: the suburban file has those rides.) Trips of one block, which people can stay on from one to
-    the next, only if a trip of the other file has them all. With `metres` the other file is another
-    publisher's: only trains, and its stops at most that far away instead of those with the same id."""
+    a city's stations: the suburban file has those rides.) Where people can stay on from one trip to the
+    next (block_id), that trip also needs every ride between this one and the others of its block. With
+    `metres` the other file is another publisher's: only trains, and its stops at most that far away
+    instead of those with the same id."""
 
     def times(r):
         return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
@@ -479,32 +480,42 @@ def trips_in(z, other, keep, lo, hi, metres=None):
         if trip in keep and same.get(trip) != set():
             here = set(there(r["stop_id"], times(r)))
             same[trip] = here & same[trip] if trip in same else here
-    same = {t: us for t, us in same.items() if us}
-    calls = {t: [] for t in same}
+    ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
+    days, blocks = {}, {}
+    for r in read_rows(z, "trips.txt"):
+        if r.get("trip_id") and ours.get(r.get("service_id")):
+            days[r["trip_id"]] = ours[r["service_id"]]
+            if block := trim(r.get("block_id", "")):
+                blocks.setdefault(block, []).append(r["trip_id"])
+    same = {t: us for t, us in same.items() if us and t in days}
+    rest = {t: [] for t in same}  # the other trips of its block on its days
+    for block in blocks.values():
+        for t in block:
+            if t in same:
+                rest[t] = [o for o in block if o != t and days[o] & days[t]]
+    calls = {t: [] for t in {*same}.union(*rest.values())}
     for r in read_rows(z, "stop_times.txt"):
         if r.get("trip_id") in calls:
             calls[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], times(r), allows(r)))
-    for trip, stops in calls.items():
+    for stops in calls.values():
         stops.sort(key=lambda c: c[0])
-        for i, (_, stop, minutes, ours) in enumerate(stops):
-            # nobody leaves at the first stop or boards at the last
-            need = ours[0] and i < len(stops) - 1, ours[1] and i > 0
-            found = there(stop, minutes)
-            for u in list(same[trip]):
-                can = found[u]
-                if any(n and not c for n, c in zip(need, can)):
-                    same[trip].discard(u)
-    ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
-    chains = {}  # (block, or the trip's own id) → {trip: its days}
-    for r in read_rows(z, "trips.txt"):
-        if days := ours.get(r.get("service_id")):
-            block = trim(r.get("block_id", ""))
-            chains.setdefault((bool(block), block or r["trip_id"]), {})[r["trip_id"]] = days
     found = set()
-    for chain in chains.values():
-        whole = set.intersection(*(same.get(t, set()) for t in chain))
-        if whole and set().union(*chain.values()) <= set().union(*(running[u] for u in whole)):
-            found |= chain.keys()
+    for trip, us in same.items():
+        # nobody leaves at the first stop or boards at the last
+        need = [(stop, minutes, (ours[0] and i < len(calls[trip]) - 1, ours[1] and i > 0))
+                for i, (_, stop, minutes, ours) in enumerate(calls[trip])]
+        for other in filter(None, map(calls.get, rest[trip])):
+            # from the stops before this trip people come, to those after it they go on
+            if min(other[0][2], default="") < min(calls[trip][0][2], default=""):
+                need += [(stop, minutes, (can[0], False)) for _, stop, minutes, can in other[:-1]]
+            else:
+                need += [(stop, minutes, (False, can[1])) for _, stop, minutes, can in other[1:]]
+        for stop, minutes, (board, leave) in need:
+            if board or leave:
+                can = there(stop, minutes)
+                us = {u for u in us if u in can and can[u][0] >= board and can[u][1] >= leave}
+        if days[trip] <= set().union(*(running[u] for u in us)):
+            found.add(trip)
     return found
 
 
