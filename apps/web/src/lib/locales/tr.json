@@ -646,6 +646,7 @@
   "layersOverlays": "Harita ayrıntıları",
   "imageryNote": "Ulusal ve eyalet harita kurumlarının hava fotoğrafları yakınlaştırma düzeyi 11'den itibaren, daha uzakta uydu görüntüleri (Copernicus Sentinel-2). Saarland'da henüz hava fotoğrafı yok.",
   "imageryCredit": "Görüntüler",
+  "imageryCreditUnknown": "Hava ve uydu görüntüleri: kaynaklara bakın",
   "imageryZoomIn": "Uydu görüntülerini görmek için yakınlaştırın",
   "minutesAgo": "{n} dk önce",
   "justNow": "az önce",

@@ -1089,6 +1089,7 @@
     <string name="networkLocal">Lokale Route</string>
     <string name="routesHere">Routen hier</string>
     <string name="imageryCredit">Luftbild</string>
+    <string name="imageryCreditUnknown">Luft- und Satellitenbilder: siehe Bildnachweise</string>
     <string name="imageryZoomIn">Für Satellitenbilder hineinzoomen</string>
     <string name="imageryNoneHere">Für dieses Gebiet gibt es noch keine offenen Luftbilder.</string>
     <string name="activeNow">Aktuell</string>

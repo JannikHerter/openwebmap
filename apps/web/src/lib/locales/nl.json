@@ -646,6 +646,7 @@
   "layersOverlays": "Kaartdetails",
   "imageryNote": "Luchtfoto's van de nationale en regionale karteringsdiensten vanaf zoomniveau 11, verder uitgezoomd satellietbeelden (Copernicus Sentinel-2). In Saarland nog geen luchtfoto's.",
   "imageryCredit": "Luchtfoto",
+  "imageryCreditUnknown": "Lucht- en satellietfoto's: zie bronvermelding",
   "imageryZoomIn": "Zoom in voor satellietbeelden",
   "minutesAgo": "{n} min geleden",
   "justNow": "zojuist",
