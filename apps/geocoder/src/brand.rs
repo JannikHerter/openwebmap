@@ -20,9 +20,10 @@ use tantivy::Term;
 use tantivy::query::{BooleanQuery, Occur, Query, TermQuery};
 use tantivy::schema::IndexRecordOption;
 
+use crate::deadline;
 use crate::dump::Place;
 use crate::engine::Engine;
-use crate::search::{Hit, Target, dist_km, past_deadline};
+use crate::search::{Hit, Target, dist_km};
 use crate::store;
 use crate::text;
 
@@ -265,7 +266,7 @@ pub fn stores(e: &Engine, p: &BrandParams) -> Vec<Hit> {
     let mut found: Vec<(f64, (u32, f64, f64))> = Vec::with_capacity(ids.len());
     let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for (i, id) in ids.iter().copied().enumerate() {
-        if i % 4096 == 4095 && past_deadline() {
+        if i % 4096 == 4095 && deadline::past() {
             break;
         }
         let Some(d) = e.doc(id) else { continue };

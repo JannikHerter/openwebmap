@@ -18,8 +18,14 @@ From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-upd
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
 The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
-(~2 h for Baden-Württemberg), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
-basemap stays on the disk. `OFFLINE_WIKI=0` in front of `region-update.sh` leaves the texts out (a few hours _(estimate)_). The next update without it fetches them, and takes that long then.
+(~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
+[10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
+basemap stays on the disk. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
+whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
+(a few hours _(estimate)_). It stops if a region would have clearly fewer texts than the one the app offers now. The cache can be filled
+meanwhile: `offline-wiki-texts.py` on search files cut for it alone (`geocoder offline`, outside `data/tiles/offline`). The new regions
+get these texts with the next update, because a published region's files never change.
+`OFFLINE_WIKI=0` leaves out all texts, also those of the regions people have today.
 To renew only some countries, name them: `REGION_UPDATE_COUNTRIES="de nl …" scripts/data/region-update.sh`. The others are gone from the map then.
 
 | Step | Where | Takes | Brings into service |
@@ -274,7 +280,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    - *Timetables:* none, until the country is also in `TIMETABLES` in `scripts/data/regions.sh`
      ([in which order](#timetables)).
    - *Traffic:* its feeds start with the next deploy.
-   - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
+   - *Fuel prices:* those of France, Italy, Portugal and Spain start with the country, without a deploy (#747).
    - *Search:* a name alone can now find a namesake there. #748 keeps the own country's places in front: with all 53 countries of
      Europe the first result was right for 75.2 % of 13,978 queries, today 74.8 %. Short beginnings of a name got slightly worse.
      For one more country this wasn't measured.
@@ -311,7 +317,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Türkiye, Georgia | The map's box is a rectangle: it would reach to 46.8° E, over Syria, Iraq and the Caucasus. House numbers on Türkiye's numbered streets are often not found ([addresses](research/2026-12-european-addresses.md)) | extracts 0.76 GB, basemap +5, terrain +7 |
+| Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
+| Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. Abkhazia and South Ossetia need a decision first | extract 0.1 GB, terrain +1 more than Türkiye |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -341,6 +348,48 @@ For the 48, box −24.6,34.5,34.7,71.2:
 - **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
+### Türkiye, prepared
+
+Everything in the code is there, and waits for `tr` in `SERVED` (only
+[three small rules of the search](research/2026-12-european-addresses.md#türkiyes-numbered-streets) are for every country). **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+`tr`, and "48 countries … Türkiye" in the texts that name the countries (`git grep "Türkiye and Ukraine"`).
+
+**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_:
+
+| | Added | How |
+|---|---|---|
+| Basemap | +5 GB before slimming, +4.2 e after | `pmtiles extract --dry-run`, box −24.6,34.5,44.9,71.2 instead of 34.7 in the east: 45 → 50 |
+| Terrain | +6 GB before, +4.8 e after | the same: 20 → 26 |
+| Routing graph | +1.20 GB, `traffic.tar` +0.10 | a graph of Türkiye alone on GitHub, 4 min |
+| Its lower bounds | +0.85 GB | the same, 9 min. Packed on the server, graph and bounds take ~1.0 e together: that is in the sum |
+| Search index | +0.30 GB | an index of Türkiye alone, with 441,000 shops from Overture (on a laptop) |
+| Our layers | +0.07 GB | boundaries, routes, transit lines, POIs and floor plans, built on GitHub |
+| Offline region | +0.65 GB e on the server, ~2 GB e on a phone | its search file is 150 MB m, the rest by the other regions' ratios |
+| Kept downloads | +0.35 GB | Photon's dump and the shops |
+| **In use** | **~11.5 GB e** | and ~5.5 GB e more at the update's tightest moment |
+
+- **Most of it is the rectangle, not Türkiye.** It reaches north to 71° N, so it also gets western Russia with Moscow, eastern Ukraine, Georgia, Armenia, Syria and
+  parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
+  with 0.5° around it only 0.8 and 1.1 m.
+- **Smaller with [#958](https://github.com/JannikHerter/openwebmap/pull/958):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
+  coarser tile there. It switches on together with `tr`. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. Without #958 Türkiye needs the room for the whole map.
+- **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
+  Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
+  line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.
+- **Nothing leads through a neighbour we don't serve.** Of 1,032 drives between places near the borders with Syria, Iraq, Iran, Armenia and Georgia none leaves
+  Türkiye by more than 268 m, and our borders are only exact to 330 m. The extract has the first kilometres of some roads in Syria and Iraq. A route *to* a place there
+  ends at the last road it has, like one to Ukraine today. Batumi is reached by the ferry from Burgas, which is live already.
+- **Ferries from Türkiye to Cyprus are left out** (`CLOSED_FERRIES="cy-tr"` in `regions.sh`). All five in OSM go to ports in the north (Kyrenia, Famagusta), and
+  Cyprus' government counts entering there as illegal. With them the router also sent Athens – Limassol that way, 23 h instead of the 32 h with the ferry
+  from Piraeus. The checkpoints on the Green Line stay open to routes, as today. The rule is by country pair, for any pair of served countries. To
+  open the ferries: an empty list, then a new graph. The owner decided on 2026-12-25 that they stay out. In a graph without them (2026-12-25, same four
+  countries) Athens – Limassol takes the ferry from Piraeus again (32.6 h). From Türkiye's south coast to Cyprus there is only that way round:
+  Taşucu – Kyrenia is 2,416 km and 54 h.
+- **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
+- **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
+  weather warnings (not in MeteoAlarm), and Turkish in the Android app.
+
 ### Timetables
 
 A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries
@@ -350,22 +399,23 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) | 383 feeds, at most 11.7 GB |
-| 1 | SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 19 feeds, 0.6 GB |
-| 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
-| 3 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
-| 4 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 | 424 feeds, at most 19.7 GB |
+| 1, what is left | CY 7, 44 (its access point's logo, an open question) · BG 1, 62 · LT 1, 87 (licence not readable at the publisher) · LV 1 (buses: refuses GitHub's runners), 6 | 10 feeds, 0.2 GB |
+| 2 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
 - **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   A trial import together with today's four: [France](data-sources/transit.md#feeds).
-- **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
-- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
-  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
-  report doesn't name `eu-flixbus`: without its file they would be missing everywhere (later its last good file is used). What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
+- **Nothing usable yet**, because of the licence or an account: AT but ÖBB's trains, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
+  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
+  import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
+- **MOTIS' memory** (600 searches of all kinds on a runner, 2026-12-25)**:** give it 3 GB, `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)).
+  With all of today's countries it then reads next to nothing twice from disk; at 2.5 GB it answers as fast, but read 7 GB again.
+  With only the seven small countries 2.5 GB are enough, at 2 GB it read 3.7 GB again. With Great Britain 3 GB don't do: old searches took 1.2 to 1.6 times the CPU.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
-  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in `PARTLY` there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
+  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in the list of gaps there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.
 - **Go back:** take the codes out again and run the import.
 

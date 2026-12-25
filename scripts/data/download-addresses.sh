@@ -15,7 +15,7 @@
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
 # being down doesn't stop the import. A source that fails and has no previous conversion is tried
-# twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
+# twice more after all the others (ADDRESSES_ROUNDS, default 3), with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
 # 2026-12-23 two minutes without an answer from one portal cost a build its hour). A German
 # state's register that still can't be downloaded then comes from Overture, whose addresses are
 # copies of the same registers: North Rhine-Westphalia's portal doesn't answer GitHub's runners at
@@ -23,7 +23,7 @@
 # a download that doesn't convert, fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
-# without such a source.
+# without such a source; on GitHub Actions the step's output "missing" names them.
 #
 # Env: ADDRESSES_DIR (default data/addresses), ADDRESSES_MAX_AGE_DAYS, FORCE=1 (download
 #      everything again), ADDRESSES_ALLOW_MISSING=1 (exit 0 although a source has no
@@ -277,7 +277,7 @@ for s in "${SOURCES[@]}"; do
     missing+=("$s")
   fi
 done
-for again in 1 2; do
+for ((again = 1; again < ${ADDRESSES_ROUNDS:-3}; again++)); do
   ((${#missing[@]} > 0)) || break
   log "trying again in ${ADDRESSES_RETRY_WAIT_S:-300} s: ${missing[*]%%|*}"
   sleep "${ADDRESSES_RETRY_WAIT_S:-300}"
@@ -300,7 +300,9 @@ done
 missing=("${left[@]}")
 missing=("${missing[@]%%|*}")
 failed+=("${missing[@]}")
-((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+((asked > 0 || $# == 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+# (a region of countries without a register, like Türkiye alone: OSM's house numbers only)
+((asked > 0)) || log "no address register for: ${COUNTRY_CODES[*]}"
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 if ((${#copies[@]} > 0)); then
   # (::warning:: shows it on the run's page of GitHub Actions. On stdout: it has to start a line,
@@ -315,13 +317,15 @@ if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/pu
     "(legal-notice.html, impressum.html, aboutAddresses in the Android strings)" >&2
 fi
 if ((${#missing[@]} > 0)); then
+  # for the next job, which tries them on another runner (region-data.yml)
+  [[ -z ${GITHUB_OUTPUT:-} ]] || echo "missing=${missing[*]}" >>"$GITHUB_OUTPUT"
   if [[ ${ADDRESSES_ALLOW_MISSING:-0} != 1 ]]; then
     echo "ERROR: no conversion of: ${missing[*]}. An index built now would lack their house" \
       "numbers. Fix the source (see above; the publisher may have changed the download), or" \
       "go on without it: ADDRESSES_ALLOW_MISSING=1" >&2
     exit 1
   fi
-  echo "WARNING: no conversion of: ${missing[*]} (ADDRESSES_ALLOW_MISSING=1: the index is built" \
-    "without their house numbers)" >&2
+  echo "WARNING: no conversion of: ${missing[*]} (going on, ADDRESSES_ALLOW_MISSING=1: an index" \
+    "built now would lack their house numbers)" >&2
 fi
 log "address registers ready: $DIR/jsonl"

@@ -23,6 +23,7 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { describeError } from "@openwebmap/shared/errors";
 import { PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import type { GbfsStore, SnapshotManifest } from "./store.ts";
@@ -519,7 +520,7 @@ function dropFile(f: FeedState, name: FeedFileName): void {
 function errorText(e: unknown): string {
   if (e instanceof Error) {
     if (e.name === "TimeoutError") return "timeout";
-    return e.message.slice(0, 200);
+    return describeError(e).slice(0, 200);
   }
   return String(e).slice(0, 200);
 }

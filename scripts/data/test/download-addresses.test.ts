@@ -120,12 +120,12 @@ function serveBev(...records: string[]) {
 
 function download(
   env: Record<string, string> = {},
-  source = "de-be",
+  sources = "de-be",
 ): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     execFile(
       "bash",
-      [SCRIPT, source],
+      [SCRIPT, ...sources.split(" ").filter(Boolean)],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -209,17 +209,41 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     expect(lines(jsonl())).toBe(1200);
   });
 
+  it("tries as many rounds as ADDRESSES_ROUNDS says, three if it doesn't", async () => {
+    writeFileSync(join(root, "bin/sleep"), "#!/bin/bash\necho waited\n");
+    chmodSync(join(root, "bin/sleep"), 0o755);
+    const waits = async (env: Record<string, string>) =>
+      (await download(env)).out.match(/^waited$/gm)?.length ?? 0;
+    expect(await waits({})).toBe(2);
+    expect(await waits({ ADDRESSES_ROUNDS: "2" })).toBe(1);
+    expect(await waits({ ADDRESSES_ROUNDS: "1" })).toBe(0);
+  });
+
   it("goes on without the register with ADDRESSES_ALLOW_MISSING=1", async () => {
-    const r = await download({ ADDRESSES_ALLOW_MISSING: "1" });
+    const output = join(root, "output");
+    const env = { ADDRESSES_ALLOW_MISSING: "1", GITHUB_OUTPUT: output };
+    const r = await download(env, "be-wal de-be");
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("WARNING: no conversion of: de-be");
+    expect(r.out).toContain("WARNING: no conversion of: be-wal de-be");
     expect(existsSync(jsonl())).toBe(false);
+    // region-data.yml's next job asks for these on another runner, for none if all are there
+    expect(readFileSync(output, "utf8")).toBe("missing=be-wal de-be\n");
+    rmSync(output);
+    serve("adressen-be.txt", houses(1200));
+    expect((await download(env)).code).toBe(0);
+    expect(existsSync(output)).toBe(false);
   });
 
   it("fails for a source it doesn't know", async () => {
     const r = await download({}, "de-berlin");
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain("ERROR: no such source: de-berlin");
+  });
+
+  it("has nothing to do for countries without a register", async () => {
+    const r = await download({ REGION_COUNTRIES: "tr" }, "");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("no address register for: tr");
   });
 
   it("keeps the previous conversion of a register that fails", async () => {

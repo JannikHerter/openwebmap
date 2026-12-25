@@ -286,6 +286,21 @@ it("starts a run and puts all of it into service, one part after the other", asy
   expect(existsSync(data("jobs/region-update/current"))).toBe(false);
 });
 
+it("changes nothing while the web app can't show the new map", async () => {
+  const about = join(root, "web", GENERATION, "generation.json");
+  publish();
+  const release = JSON.parse(readFileSync(about, "utf8"));
+  writeFileSync(about, JSON.stringify({ ...release, countries: "bg tr", bbox: "" }));
+  const env = { GENERATION, WEB_URL: `${url}/old-web-app` };
+  const refused = await run([], env);
+  expect(refused.code).not.toBe(0);
+  expect(refused.out).toContain("can't show a map with tiles left out around tr");
+  expect(read("geocoder/index/data")).toBe("old index");
+  // the whole map needs no newer one
+  const r = await run(["search"], { ...env, COARSE_AROUND: "" });
+  expect(r.out).not.toContain("can't show");
+});
+
 it("goes back to the previous index when the new one fails, and stops there", async () => {
   publish();
   const r = await run([], { GENERATION, BROKEN: "search" });

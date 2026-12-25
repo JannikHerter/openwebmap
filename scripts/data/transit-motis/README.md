@@ -55,6 +55,40 @@ nigiri's `master` still has the old rule (2026-12-23). An image built before thi
 images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
 build doesn't run them.
 
+## Alerts for a train without its day
+
+`nigiri-alerts.patch` (`src/rt/gtfsrt_alert.cc`, for the server only) finds the trains that SNCF's alerts name. Such an alert has only
+the beginning of the trip id ("OCESN7375F", in the timetable "OCESN7375F1187_F:OUI:…") and no day, so nigiri found none of the 4,534
+trains of a feed (2026-12-24, [#837](https://github.com/JannikHerter/openwebmap/issues/837)). Its active period doesn't say the day either: it starts when the alert was
+written, often the evening before.
+
+When no trip has the alert's trip id and the alert has no day or time, the patch looks at the trips of the same feed whose ids begin that
+way (never cutting a number in two). If exactly **one run** of them is in the alert's period, with the period's last day counted whole,
+the alert belongs to it. With several, or without a period, nothing is shown: a train that runs must not look cancelled.
+Alerts for weeks (works, carriage positions) are left out that way.
+
+The timetable begins the day before the import, so earlier runs are missing in the count: an alert for weeks would look clear on its
+last day. That's why a period may begin at most three days before the timetable does. Measured on SNCF's feed of 24 December with
+the timetable of that day: of the older notices 57 named other days than the train's and none its own. Of the others 136 named the
+train's day, 58 another one or a range of days. With a timetable that begins one day later the older ones were 508 to 28.
+
+An alert alone doesn't make a train "on time" (`has_rt_data`).
+
+**A cancelled train stays cancelled.** nigiri kept an alert with the train's real-time copy, and made one if there was none. That copy
+doesn't know of a cancellation, and the search uses it: on 2026-12-24 it offered cancelled Eurostar trains, and with SNCF's alerts found, 7
+of its cancelled trains ran again. The other way
+round, a train cancelled after its alert was read was still offered. The patch keeps an alert with the scheduled train (`alerts::transport_`),
+for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none of, still do). `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
+
+The same happened without an alert, when a train had a real-time copy from a delay and was then cancelled in the same round, by the same
+feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the trip's stops in
+the copy too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Other trips of the same block (`block_id`: one
+stays seated) share the copy and are still offered. (The flag is the whole copy's,
+so boards show them as cancelled until they get an update of their own, as before the patch.) A cancellation without a copy takes the whole block out, as nigiri does it.
+If a feed reports on the train again after that, in the same round, the last message counts: the stops it names are open again (one alone isn't enough
+for a train), and a train without a copy gets a new one with all its stops. Tests:
+`cancel_after_delay.*`.
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
@@ -99,7 +133,7 @@ on how big the timetable is. The answers stay the same.
 | Patch | Before | Now |
 |---|---|---|
 | `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more. And it searches by time first, then back from the arrival ([below](#search-by-time-first-then-back)) |
-| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
+| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed. (The patch also has the fix for [trains cancelled after a delay](#alerts-for-a-train-without-its-day)) |
 
 All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
 GitHub runners: 125 plans with walks to several stops at both ends (92 within a city, 19
@@ -162,8 +196,8 @@ walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our ap
 those don't do this.
 
 Earlier pages of a "depart at" search and later pages of an "arrive by" one work differently: MOTIS
-runs nigiri's range search for them, which goes through the departures one by one. For the first one
-it tries short time limits: twice the lower bound of the travel time plus an hour, then three times as much,
+runs nigiri's range search for them, which goes through the departures one by one, further and further
+away ([below](#earlier-and-later-pages)). For the first one it tries short time limits: twice the lower bound of the travel time plus an hour, then three times as much,
 after a day the full limit. If no vehicle gets to the destination within the longest travel time (a village with only
 a school bus, in the holidays), it skips the departure. Searches with a station on the way (`via`) or with
 nigiri's wheelchair profile use none of this.
@@ -188,7 +222,7 @@ timetables, three CPUs per server, p50 / p95. "Slow" are ten questions chosen be
   park and ride, long walks, `via`, one connection only, two pages later and two earlier): all 440 answers are identical.
   Each kind needs less CPU in total, from 7 % less (one connection only) to 50 % (villages). 44 of the 440 cost over 10 % and
   50 ms more, at worst 0.4 s.
-- **Still slow:** `via` (p95 5.2 s) and earlier and later pages (9.8 s for the slowest of the four pages, p95).
+- **Still slow:** `via` (p95 5.2 s). Our apps don't ask for it.
 
 The CPU work alone, from nigiri's own benchmark, which counts the same instructions on every run (24 trips each, in
 today's countries, with France, walks at both ends):
@@ -210,7 +244,7 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with all patches (300, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with all patches (312, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
@@ -227,6 +261,91 @@ timetable with 350,000 walks, 254 questions with them (depart at, arrive by, nig
 and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
+
+### One look-up per line
+
+At each stop that one reaches in time, the search asked for the line's next vehicle again: 5 times per line in Germany,
+28 times in Britain, where the buses run often. Now it remembers what the last look-up found, and which vehicle was just missed.
+Vehicles of a line never overtake each other (the loader puts one that does on a line of its own). So the next one stays the
+same until the missed one can be caught again (`is_same_search()`).
+
+And it skips lines without service on the days from the start to the latest arrival that is still of use: about a third of
+all lines it looked at.
+
+Measured on one GitHub runner against the image before it (2026-12-25), three CPUs per server, p50 / p95:
+
+| | without France, before | now | with France, before | now |
+|---|---|---|---|---|
+| in a city (60) | 27 / 243 ms | 25 / 208 ms | 29 / 271 ms | 28 / 241 ms |
+| 30–300 km (60) | 221 / 731 ms | **188 / 568 ms** | 247 / 792 ms | **216 / 618 ms** |
+| 300–900 km (60) | 522 / 1,499 ms | **419 / 1,156 ms** | 587 / 1,626 ms | **483 / 1,230 ms** |
+| slow, depart at (10): p50 / highest | 1.3 / 2.4 s | **1.0 / 1.8 s** | 1.5 / 3.1 s | **1.1 / 2.1 s** |
+| all 200 from four clients | 36.4 s | **28.3 s** | 43.1 s | **33.5 s** |
+
+The timetables of 23 countries (441 feeds, 3 GB per server) cost less this way, too. 420 trips in the countries served today,
+CPU time of the server:
+
+| | today's timetable | 441 feeds, before | 441 feeds, now |
+|---|---|---|---|
+| p50 / p95 | 197 / 945 ms | 268 / 1,369 ms | **238 / 1,013 ms** |
+| highest | 2.8 s | 4.1 s | **2.8 s** |
+| all 420 | 125 s | 171 s | **138 s** |
+
+- **Same answers:** all 2,140 are identical: these, the hard cases from above, 140 with (saved) live data and 560 earlier
+  or later pages. So are 159,000 random questions on small timetables. Of 809 million times that it used the last look-up's
+  result, none was another vehicle than a new look-up would have found.
+- **Dearer:** one of the 2,140 cost over 10 % and 50 ms more (+85 ms). Hard cases need 11 to 22 % less CPU, `via` too, and
+  earlier or later pages 21 to 28 % less.
+
+### Earlier and later pages
+
+The range search asks for every departure near the start: is one there sooner than with the departures after it? Each
+question is cheap, because it keeps the times of the last one. But where few of them lead to a connection, it asks
+hundreds: from a city centre to a village it searched for up to 20 seconds.
+
+So it stops when it doesn't get ahead: after 200,000 lines, once each connection it has found cost more than its first
+departure did. A search from the other end goes on (`page_search()`). It takes the arrivals of what is known so
+far, and asks, as above by time and then back: who leaves last to be there before that? It never looks at a departure that isn't
+part of a connection.
+
+1. The first turn only finds the quickest connection for each arrival. That tells how far the page goes.
+2. The second turn finds those with fewer lines within the page.
+
+A page can reach further than the five days a trip may take. So at a stop, this search looks for the next ride as many
+days ahead as the page may need (`set_max_wait()`, at least 6). Otherwise it can miss a trip on a line without service
+for days.
+
+If MOTIS's time limit (20 seconds) ends the search, the page ends where everything is known, and the next one goes on
+from there.
+
+A page that the range search finishes quickly costs the same as before. It also does the whole page if one can walk
+to the destination, or for queries with `via`, `slowDirect`, a wheelchair or walks that change with time.
+
+Measured as above on one GitHub runner against the image before it (2026-12-25): the first two earlier pages of the
+same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the slow ones p50 / highest:
+
+| | without France, before | now | with France, before | now |
+|---|---|---|---|---|
+| in a city (80) | 19 / 1,148 ms | 18 / **476 ms** | 22 / 1,406 ms | 20 / **636 ms** |
+| 30–300 km (80) | 236 / 1,575 ms | 239 / **1,055 ms** | 247 / 1,677 ms | 253 / **1,120 ms** |
+| 300–900 km (80) | 720 / 2,691 ms | 700 / **1,783 ms** | 754 / 3,201 ms | 749 / **1,883 ms** |
+| slow, depart at (20) | 0.9 / 5.5 s | 1.0 / **2.7 s** | 1.1 / 6.6 s | 1.1 / **3.0 s** |
+| slow, arrive by (20) | 0.9 / 18.5 s | 0.9 / **1.8 s** | 1.0 / 22.9 s | 1.0 / **2.2 s** |
+| all 280 from four clients | 112 s | **65 s** | 121 s | **77 s** |
+| highest heap | 167 MiB | 233 MiB | 223 MiB | 271 MiB |
+
+- **Same answers:** all 280 without France and 279 with it are identical. For the other one, the old search gave up after
+  MOTIS's 20 seconds, so its page ended earlier; neither has a trip on it.
+- **With live data** (saved, asked in turn): 274 of 280 are identical, the other six have the same trips and times. There one
+  of the two servers had missed a part of the live data, so delays are missing (either side).
+- **Hard cases** (the 440 questions from above): all identical. Two pages in each direction took 10.4 s before and take 2.1 s
+  now (p95 of the slowest of the four); the other kinds cost the same as before.
+- **Dearer:** 14 of the 280 with France cost over 10 % and 50 ms more, at worst 0.6 s (1.7 instead of 1.1 s). The range
+  search was close to its end when the other one took over.
+- With a walk to the destination that limits the travel time, and a stop at one end (our apps always send
+  places), the page can end at another departure: the range search counts a connection that takes too long and drops it
+  afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
+  longest travel time).
 
 ## Optional build: compact import
 

@@ -129,7 +129,7 @@ images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
-`apps/traffic`, `apps/transit`, `infra` or `packages`; a T3 scheduled task runs it every
+`apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
 evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is
 behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
 `pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
@@ -318,8 +318,8 @@ memory after a job releases its slot.
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
 - **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, on a pull request once it is labelled
-  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
+  runners) when the web app changes, before a merge on the [merge train](#merge-train) or once the
+  pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
@@ -375,6 +375,41 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
+### Merge train
+
+Finished pull requests with the label `merge-train` are tested together and merged together
+(`scripts/ci/merge-train.ts`, started by `merge-train.yml`), so that the long tests run once for
+several of them, and main can't go red because two that are fine alone don't fit together:
+
+1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
+   or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
+   request with a conflict). One that conflicts with another in the train takes the next.
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+   pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
+3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
+   gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
+   meanwhile, the pull requests are merged one by one instead.
+4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
+   the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
+
+The commit status `merge train` on a pull request says where it is. While main is red no train departs.
+
+- **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
+  the label. Drafts, forks and other bases than main are ignored without a comment.
+- **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
+  needs that trial build to pass (`ready-to-merge` starts it).
+- **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
+  deployed: merge that one by hand and deploy it right after, because until then every train that runs the web e2e
+  suite fails.
+- **The label stays on after a push.** The push ends the train, and the new commit takes a later one once its CI is
+  green. So take the label off before you change something.
+
+If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
+off one of its pull requests and start that workflow. A cancelled `next-step` on a pull request is no failure: a newer
+one looks at everything.
+
+### Main's rules
+
 Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
 `budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
@@ -389,7 +424,8 @@ finishes.
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
-#84 fixed it), or go over a size budget together. Main's own CI shows that a few minutes after the merge:
+#84 fixed it), or go over a size budget together. The [merge train](#merge-train) tests them together first.
+For a merge by hand, main's own CI shows it a few minutes later:
 
 - Merging a pull request whose CI is older than main's last change to the same code (a type,
   a helper, a test fixture both use): `gh pr update-branch <n>` first, then wait for CI.
@@ -400,8 +436,9 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
-it only to repositories owned by an organisation.
+e2e suite only on a merge train or with the `ready-to-merge` label. A train waits for those it needs; before a
+merge by hand you do. GitHub's own merge queue would do what the merge train does, but
+GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
 
@@ -414,7 +451,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 
 - **The speed jobs** (`web-perf`, `android-perf`) run when a pull request gets the `perf` label, and
   once more when it gets `ready-to-merge`, not on pushes. Set it when the change could make something
-  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`.
+  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`. One that goes straight to the
+  merge train doesn't get `ready-to-merge`: take `perf` off and set it again on the final commit.
 - **The data builds** (`region-data.yml`, `transit-import.yml`, `dev-routing.yml`) try a change of their
   scripts with the `ready-to-merge` label only, like the UI tests below. On 2026-12-24, when every push
   started them, they and the speed jobs took as many runner minutes as all required checks together.
@@ -426,18 +464,21 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
     -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
   ```
-- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
-  label only: when it is set, and on every push after that. Set it when the change is finished
-  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+- **The UI tests** (`web-e2e`, `android-ui`) run on the merge train, once for all its pull requests, if one of
+  them touches their paths. On a pull request they run with the `ready-to-merge` label only: when it is
+  set, and on every push after that. Set it when the change is finished and reviewed, but can't take the
+  train or waits for the user's decision (`gh pr edit <n> --add-label ready-to-merge`). When they have
+  finished, the first is merged by hand. The second gets `merge-train` when the user agrees. One that only needs a trial build gets it after that.
   A push without the label leaves an older run alone. So if you take the label off to go on
   working, cancel the run yourself (`gh run cancel <id>`).
   These tests were three quarters of the runner minutes, mostly for commits that were replaced before
   the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
-  runs on the JVM in the `android` job, at a phone's and a tablet's width:
+  runs on the JVM in the `android` job, in a pull request at a phone's width:
   [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on main. When your change is about the map on a wide screen, run both before merging:
+  and tablet on the merge train and on main. When your change is about the map on a wide screen, run both
+  before you merge by hand:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
 - **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
@@ -457,15 +498,25 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   changes nothing they check: they are required, so they always start. `geocoder` and `android`
   list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+  `geocoder` and `android` also end early when exactly the same files passed them in the last 7 days, on an
+  earlier push or in another pull request: a job that passes uploads an artifact named after the hash of its
+  files. On 2026-12-23 and 12-24 that was so for 23 % of the pull requests' `android` minutes (mostly pushes that
+  changed something else) and 58 % of `geocoder`'s. Forks' results don't count, and main
+  always does the full work. Delete the artifact `passed-<job>-<hash>` to run a job anyway.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
-  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  ~95 MB) and redoes only what the change needs. The unit tests always all run, but for one class: the
+  journeys at a tablet's width (`AppFlowTabletTest`) and lint of the tests' own code are left to the merge
+  train and main (`-Powm.quick`). They were a third of the job (353 → 221 s of Gradle on 2026-12-24), and
+  none of the 23 failed `android` jobs of 2026-12-21, 23 and 24 failed only there. Run
+  `./gradlew :app:testDebugUnitTest --tests '*AppFlowTabletTest'` yourself when you change the layout. Main doesn't
   continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
   reuse shows up there.
   In a pull request the UI tests on an emulator continue the same build, while the emulator boots
   next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
-  failure. If a run fails and the last green one is several merges back, look at all of them.
+  failure. After a merge train only `ci.yml` runs: the UI tests ran on the
+  train (they run again if somebody merged by hand meanwhile). If a run fails and the last green one is several merges back, look at all of them.
   A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
   newer main, a deploy takes the newest commit that has them
   ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
@@ -600,7 +651,7 @@ country and category and inspect any losses. Keep the four-country suite above
 for its other categories, including reverse lookup. Keep queries and reports
 local because they include addresses and coordinates.
 
-A new country's addresses are a row in `apps/geocoder/src/countries.json` (each field is explained
+A new country's addresses are a row in `engine/crates/owm-search/src/countries.json` (each field is explained
 in `countries.rs`): postcode patterns, the languages spoken there beside German, Dutch, English
 and French, the order of an address, abbreviations and street words. The order also goes into
 `packages/shared/src/addresses.ts` and Android's `core/text/AddressOrder.kt` when it isn't
@@ -616,7 +667,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/europe.jsonl \
 ```
 
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
-container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
+container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
@@ -681,7 +732,9 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ## Useful things
 
-- `http://localhost:8090/v1/sources` — status of every traffic source.
+- `http://localhost:8090/v1/sources` — status of every traffic source. The places service
+  (`http://localhost:8091/v1/sources`) and the transit service
+  (`http://localhost:8096/api/v1/sources`) have the same for their feeds.
 - `http://localhost:8096/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — a plan
   from the transit service (MOTIS + walks); `http://localhost:8096/health` shows the sharing
   feeds. MOTIS directly: `http://localhost:8095/api/v1/health`, departures
@@ -731,8 +784,8 @@ is due, a frame is drawn, a key is pressed. After each of these the tool waits u
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
 clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day and shared by all worktrees, so
-both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
+take longer. The answers of the backend are recorded for a day, as compressed as the gateway
+sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
@@ -806,6 +859,8 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 - when exactly a request left. One of the page's `fetch` counts from the instruction that sent
   it. One from a worker counts from when that worker got its work, one of the HTML parser or an
   `import()` from the start of the task.
+- a worker's own timers: they run in real time. The tool knows the one that matters, the first
+  tiles' worker telling the page that it is alive, and lets the page's clock do that (`page.ts`).
 - a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
   asks for the app's files before it runs, so it falls into the wait for the network. It shows in
   `reload`.

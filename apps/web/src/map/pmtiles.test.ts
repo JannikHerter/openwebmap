@@ -1,3 +1,4 @@
+import { COARSER_TILE } from "@openwebmap/shared/coarser-tile";
 import { EtagMismatch } from "pmtiles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rangeKey } from "../offline/ranges.ts";
@@ -208,11 +209,45 @@ describe("RangeSource", () => {
     // and the service worker offers no saved copy of the old version for it
     expect(fetches.map((f) => new Headers(f.headers).has("x-owm-newer"))).toEqual([false, true]);
   });
+
+  /** Answers from this list, one after the other, each said to be the 4 bytes from 8 on. */
+  function serve(...answers: Array<{ bytes: number; etag: string }>) {
+    const asked: Array<RequestCache | undefined> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      asked.push(init.cache);
+      const { bytes, etag } = answers.shift() ?? { bytes: 0, etag: "" };
+      return new Response(new Uint8Array(bytes), {
+        status: 206,
+        headers: { etag, "content-range": "bytes 8-11/100", "content-length": "4" },
+      });
+    });
+    return asked;
+  }
+
+  it("asks again past the browser cache for an answer that Chromium cut short", async () => {
+    const asked = serve({ bytes: 2, etag: '"build"' }, { bytes: 4, etag: '"build"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    const { data } = await source.getBytes(8, 4, undefined, '"build"');
+    expect(data.byteLength).toBe(4);
+    expect(asked).toEqual(["default", "reload"]);
+  });
+
+  it("notices that the archive changed when an answer of the old one was cut short", async () => {
+    serve({ bytes: 2, etag: '"old"' }, { bytes: 4, etag: '"new"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    await expect(source.getBytes(8, 4, undefined, '"old"')).rejects.toBeInstanceOf(EtagMismatch);
+  });
+
+  it("never hands out half a tile", async () => {
+    serve({ bytes: 2, etag: '"build"' }, { bytes: 2, etag: '"build"' });
+    const source = new RangeSource("https://x.org/a.pmtiles");
+    await expect(source.getBytes(8, 4, undefined, '"build"')).rejects.toThrow("cut short");
+  });
 });
 
 /** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
-function archiveBytes() {
-  const bytes = new Uint8Array(16390);
+function archiveBytes(tile = new Uint8Array([42])) {
+  const bytes = new Uint8Array(16389 + tile.length);
   const header = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("PMTiles\x03"));
   header.setUint32(8, 127, true); // root directory
@@ -224,15 +259,15 @@ function archiveBytes() {
   header.setInt32(110, 150000000, true); // east 15°
   header.setInt32(114, 600000000, true); // north 60°
   bytes.set([1, 4, 0, 5, 1], 127); // one directory at offset 0, length 5
-  bytes.set([1, 4, 1, 1, 1], 16384); // one tile at offset 0, length 1
-  bytes[16389] = 42;
+  bytes.set([1, 4, 1, tile.length, 1], 16384); // one tile at offset 0
+  bytes.set(tile, 16389);
   return bytes;
 }
 
 function serveArchive(
   beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
+  bytes = archiveBytes(),
 ) {
-  const bytes = archiveBytes();
   const reads: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get("range") ?? "";
@@ -262,6 +297,49 @@ function holdRange(offset: number) {
   });
   return { reads, ready, finish: (response?: Response) => release(response) };
 }
+
+describe("a tile left out on purpose", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const load = (url: string) =>
+    pmtilesTile({ url: `pmtiles://${url}`, type: "arrayBuffer" }, new AbortController());
+  /** What MapLibre gets to decide by: the error's status, or the tile's bytes. */
+  const outcome = (url: string) =>
+    load(url).then(
+      ({ data }) => [...(data as Uint8Array)],
+      (e: Error & { status?: number }) => e.status ?? e.message,
+    );
+
+  it("is a 404 for MapLibre, which then takes the coarser tile", async () => {
+    serveArchive(undefined, archiveBytes(COARSER_TILE));
+    expect(await outcome("https://x.org/coarse.pmtiles/1/1/0")).toBe(404);
+    // from the kept tiles too
+    expect(await outcome("https://x.org/coarse.pmtiles/1/1/0")).toBe(404);
+    // only a source that says so looks for it
+    const json = await pmtilesTile(
+      { url: "pmtiles://https://x.org/coarse.pmtiles", type: "json" },
+      new AbortController(),
+    );
+    expect(json.data).toMatchObject({ sparse: true, maxzoom: 1 });
+  });
+
+  it("isn't a place without a tile: that one stays empty, like the open sea", async () => {
+    serveArchive(undefined, archiveBytes(COARSER_TILE));
+    expect(await outcome("https://x.org/sea.pmtiles/1/0/0")).toEqual([]);
+  });
+
+  it("isn't a request that failed: that one stays an error and is asked for again", async () => {
+    let failures = 0;
+    serveArchive(async (start) => {
+      if (start !== 16389 || failures === 2) return;
+      failures++;
+      // (a 404 of the server's is no mark either)
+      return new Response(null, { status: failures === 1 ? 503 : 404 });
+    });
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toBe("tile range: HTTP 503");
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toBe("tile range: HTTP 404");
+    expect(await outcome("https://x.org/failing.pmtiles/1/1/0")).toEqual([42]);
+  });
+});
 
 describe("preparing a view", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -388,14 +466,19 @@ describe("areas saved from different versions", () => {
   const HEADER = "bytes=0-16383";
   const DIRECTORY = "bytes=16384-16388";
   const TILE = "bytes=16389-16389";
+  const LONG_TILE = `bytes=16389-${16388 + COARSER_TILE.length}`;
 
   /** Areas with these ranges, by version. As offline, the worker answers with the first one's. */
-  function saveAreas(url: string, areas: Record<string, string[]>) {
-    const bytes = archiveBytes();
+  function saveAreas(
+    url: string,
+    areas: Record<string, string[]>,
+    tiles: Record<string, Uint8Array<ArrayBuffer>> = {},
+  ) {
     const [pinned = ""] = Object.keys(areas);
     const copy = (version: string, range: string | null) => {
       if (!range || !areas[version]?.includes(range)) return undefined;
       const [start = 0, end = 0] = range.slice("bytes=".length).split("-").map(Number);
+      const bytes = archiveBytes(tiles[version]);
       return new Response(bytes.slice(start, end + 1), { headers: { etag: `"${version}"` } });
     };
     vi.stubGlobal("navigator", { onLine: false });
@@ -407,7 +490,7 @@ describe("areas saved from different versions", () => {
     vi.stubGlobal("caches", {
       keys: async () => Object.keys(areas).map((version) => `owm-area-${version}`),
       match: async (key: string, { cacheName }: { cacheName: string }) =>
-        [HEADER, DIRECTORY, TILE]
+        [HEADER, DIRECTORY, TILE, LONG_TILE]
           .filter((range) => rangeKey(url, range) === key)
           .map((range) => copy(cacheName.slice("owm-area-".length), range))[0],
     });
@@ -426,6 +509,22 @@ describe("areas saved from different versions", () => {
     expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
     // it may lie outside what the picked version covers
     expect((await read(url)).data).toMatchObject({ bounds: undefined });
+  });
+
+  it("takes a whole tile rather than one left out, whichever version it is in", async () => {
+    const whole = COARSER_TILE.map((byte) => byte + 1);
+    const all = [HEADER, DIRECTORY, LONG_TILE];
+    for (const [name, tiles] of Object.entries({
+      "whole-first": { a: whole, b: COARSER_TILE },
+      "whole-last": { a: COARSER_TILE, b: whole },
+    })) {
+      const url = `https://x.org/${name}.pmtiles`;
+      saveAreas(url, { a: all, b: all }, tiles);
+      expect((await read(`${url}/1/1/0`)).data).toEqual(whole);
+    }
+    const url = "https://x.org/both-left-out.pmtiles";
+    saveAreas(url, { a: all, b: all }, { a: COARSER_TILE, b: COARSER_TILE });
+    await expect(read(`${url}/1/1/0`)).rejects.toMatchObject({ status: 404 });
   });
 
   it("never completes one version's tile with another's bytes", async () => {

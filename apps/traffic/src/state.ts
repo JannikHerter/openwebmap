@@ -14,6 +14,7 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
   type Coords,
@@ -289,9 +290,9 @@ export class TrafficState {
     if (s) s.status.lastAttemptAt = new Date(at).toISOString();
   }
 
-  markError(id: string, error: Error): void {
+  markError(id: string, error: unknown): void {
     const s = this.sources.get(id);
-    if (s) s.status.lastError = error.message;
+    if (s) s.status.lastError = describeError(error);
   }
 
   update(id: string, snapshot: SourceSnapshot, at: number): void {
@@ -327,12 +328,29 @@ export class TrafficState {
       this.shapesVersion++;
       this.checkSegmentIds();
     }
-    s.status.lastSuccessAt = new Date(at).toISOString();
+    this.noteNews(s, at);
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;
     s.status.unmatchedCount = snapshot.unmatched.length;
     s.status.unmatchedSample = snapshot.unmatched.slice(0, 20);
-    delete s.status.lastError;
+  }
+
+  /**
+   * An answer is a success, but a source of speeds alone is as new as its measurements: a file
+   * that has stopped has old ones, or none once its parser leaves those out.
+   */
+  private noteNews({ status, flow }: SourceState, at: number): void {
+    if (status.provides?.every((p) => p === "flow")) {
+      if (!flow.length) {
+        status.lastError = "no current speeds";
+        return;
+      }
+      let newest = 0;
+      for (const f of flow) newest = Math.max(newest, Date.parse(f.measuredAt) || 0);
+      if (newest) status.dataAt = new Date(Math.min(newest, at)).toISOString();
+    }
+    status.lastSuccessAt = new Date(at).toISOString();
+    delete status.lastError;
   }
 
   /** Drops data of sources that failed to update for too long, and returns their ids. */
