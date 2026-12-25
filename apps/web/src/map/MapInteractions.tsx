@@ -16,6 +16,7 @@ import {
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
+import { tapWarnings } from "../weather/warningsTap.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
@@ -399,7 +400,8 @@ export function MapInteractions() {
         return;
       }
       // zoomed out to a country, a pin "here" is a random field: nothing to show
-      if (!poi && map.getZoom() < 9) return;
+      // (but the weather warnings there, when their layer is on)
+      if (!poi && map.getZoom() < 9) return tapWarnings(lngLat);
 
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a

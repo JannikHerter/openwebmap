@@ -50,6 +50,7 @@ import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
+import { WarningsLayer } from "./weather/WarningsLayer.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -653,6 +654,7 @@ export function App() {
           <OfflineNotice />
           <RadarLayer />
           <AirQualityLayer />
+          <WarningsLayer />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>

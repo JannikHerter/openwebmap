@@ -82,6 +82,7 @@ export function LayerLegend({
   onRetry,
   className = "",
   alert = false,
+  always = false,
   children,
 }: {
   id?: string;
@@ -93,6 +94,8 @@ export function LayerLegend({
   className?: string;
   /** Before all other cards. */
   alert?: boolean;
+  /** The legend stays in every state: it has controls, like the time to look at. */
+  always?: boolean;
   children?: ReactNode;
 }) {
   const [folded, setFolded] = useFolded();
@@ -115,7 +118,8 @@ export function LayerLegend({
         </button>
       </InLayerStack>
     );
-  const body = !state || state === "loading" || typeof state === "object" ? children : null;
+  const body =
+    always || !state || state === "loading" || typeof state === "object" ? children : null;
   if (navigating && !text && !body) return null;
   return (
     <InLayerStack alert={alert}>
