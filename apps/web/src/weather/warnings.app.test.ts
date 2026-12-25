@@ -118,3 +118,30 @@ test("a place card shows the air quality at the nearest station, credited", asyn
     "https://www.govdata.de/dl-de/by-2-0",
   );
 });
+
+test("a British station is credited to Defra, in the words it asks for", async () => {
+  const { $ } = await openApp(DOM, {
+    routes: {
+      "/api/places/v1/air": {
+        air: {
+          index: 0,
+          measuredAt: "2026-12-25T12:00:00.000Z",
+          station: "Belfast Centre",
+          distanceM: 82,
+          components: [{ code: "NO2", value: 5.4, unit: "µg/m³" }],
+          source: "© Crown 2026 copyright Defra via uk-air.defra.gov.uk",
+          license: "OGL 3.0",
+        },
+      } satisfies AirQualityResponse,
+    },
+  });
+  await waitFor(() =>
+    expect($(".air-quality")?.textContent).toContain(
+      "© Crown 2026 copyright Defra via uk-air.defra.gov.uk (OGL 3.0)",
+    ),
+  );
+  expect($(".air-quality")?.textContent).not.toContain("Umweltbundesamt");
+  expect(screen.getByRole("link", { name: "OGL 3.0" }).getAttribute("href")).toBe(
+    "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+  );
+});

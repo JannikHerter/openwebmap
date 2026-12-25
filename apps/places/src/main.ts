@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { terrainHeight } from "@openwebmap/shared/terrain";
-import { IrcelStore } from "./air/irceline.ts";
+import { IRCEL } from "./air/irceline.ts";
+import { SosStore } from "./air/sos.ts";
 import { AirQualityStore } from "./air/uba.ts";
+import { UK_AIR } from "./air/ukair.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
 import { liveFeeds } from "./charging/live-feed.ts";
@@ -110,13 +112,15 @@ if (process.env.PLACES_FUEL !== "0") {
 }
 if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
-// air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE), hourly; PLACES_AIR=0 disables polling
-const air = new AirQualityStore(config.userAgent);
-const airBe = new IrcelStore(config.userAgent);
+// air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE, GB: UK-AIR); PLACES_AIR=0 disables polling
+const air = [
+  new AirQualityStore(config.userAgent),
+  new SosStore(IRCEL, config.userAgent),
+  new SosStore(UK_AIR, config.userAgent),
+];
 if (process.env.PLACES_AIR !== "0") {
-  air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
-  airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
-  readers.push(air, airBe);
+  for (const store of air) store.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(...air);
 }
 // the countries and the area of the map; the reviews below load what is in it
 watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
@@ -212,7 +216,7 @@ const app = createApp({
     limiter: new NoteLimiter(10, 1000),
   },
   warnings,
-  air: [air, airBe],
+  air,
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)

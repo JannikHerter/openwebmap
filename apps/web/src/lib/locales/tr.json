@@ -345,7 +345,7 @@
   "airAttributionBe": "IRCEL-CELINE (Belçika Bölgelerarası Çevre Ajansı)",
   "attrAir": "Hava kalitesi:",
   "airLegend": "Hava kalitesi endeksi, çok iyiden çok kötüye",
-  "airLayerNote": "Almanya ve Belçika'daki istasyonlarda saatlik ölçülür. Aralarında hiçbir değer tahmin edilmez.",
+  "airLayerNote": "İstasyonlarda saatlik ölçülür. Aralarında hiçbir değer tahmin edilmez.",
   "airMeasuredAt": "Ölçüm saati {time}",
   "airLatest": "En son ölçüm {time}",
   "airOld": "Soluk noktalar: 2 saatten eski ölçüm",

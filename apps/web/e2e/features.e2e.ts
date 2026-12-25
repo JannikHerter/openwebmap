@@ -16,7 +16,7 @@ test("short landscape screens keep both turns, speed and position in view", {
     localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true, air: true })),
   );
   await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
-  await page.route("**/api/places/v1/air/stations", (r) => r.fulfill({ json: { stations: [] } }));
+  await page.route("**/api/places/v1/air/stations?*", (r) => r.fulfill({ json: { stations: [] } }));
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [

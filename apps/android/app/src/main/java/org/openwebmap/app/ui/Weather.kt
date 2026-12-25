@@ -166,10 +166,16 @@ private val AIR_COLORS = org.openwebmap.app.core.model.AIR_COLORS.map { Color(("
 private fun componentsText(components: List<org.openwebmap.app.core.api.AirComponent>) =
     components.joinToString(" · ") { "${it.code} ${if (it.value == Math.floor(it.value)) it.value.toLong() else it.value} ${it.unit}" }
 
-/** The publisher of a station's reading, as the place card names it. */
+/** Our text for a station's publisher; null: its name is shown as the server gives it (Defra's credit line). */
+internal fun airSourceRes(source: String): Int? = when (source) {
+    "Umweltbundesamt" -> R.string.airAttribution
+    "IRCEL-CELINE" -> R.string.airAttributionBe
+    else -> null
+}
+
+/** The publisher of a station's reading, as the place card names it (web: airCredit). */
 @Composable
-private fun airSource(source: String, license: String) =
-    stringResource(if (source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " ($license)"
+private fun airSource(source: String, license: String) = (airSourceRes(source)?.let { stringResource(it) } ?: source) + " ($license)"
 
 /**
  * What the air quality layer's legend says (web: AirQualityLayer.tsx): the five levels, that the

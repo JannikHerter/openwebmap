@@ -128,6 +128,8 @@ export function airQualityUrl(now: number): string {
 }
 
 export class AirQualityStore {
+  /** What clients name in `?sources=`. */
+  readonly id = "uba";
   private readonly feed = feedOf("uba");
   private stations: Station[] = [];
   private stationsAt = 0;

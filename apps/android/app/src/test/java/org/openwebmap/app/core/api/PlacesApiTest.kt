@@ -193,6 +193,8 @@ class PlacesApiTest {
         assertEquals("Köln Turiner Straße", air.station)
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
+        // a server leaves out the networks an app doesn't name
+        assertEquals("uba,ircel,uk-air", http.to("/api/places/v1/air").single().param("sources"))
         http.on("/api/places/v1/air") { ok("{}") }
         assertEquals(null, api.air(dom.lngLat))
     }
@@ -245,6 +247,7 @@ class PlacesApiTest {
         assertEquals(1, cottbus.index)
         assertEquals("NO2", cottbus.components.last().code)
         assertEquals("IRCEL-CELINE", stations.last().source)
+        assertEquals("uba,ircel,uk-air", http.to("/api/places/v1/air/stations").single().param("sources"))
         // no answer: nothing to show, not an empty map
         http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
         assertNull(api.airStations())

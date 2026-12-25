@@ -708,7 +708,7 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>
     <string name="airLegend">Luftqualitätsindex, von sehr gut bis sehr schlecht</string>
-    <string name="airLayerNote">Stündliche Messwerte der Stationen in Deutschland und Belgien. Dazwischen wird nichts geschätzt.</string>
+    <string name="airLayerNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt.</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
     <string name="airOld">Blasse Punkte: Messwert älter als 2 Stunden</string>

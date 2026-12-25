@@ -434,30 +434,86 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
 - **What we show:** the UBA air quality index (0 very good … 4 very poor) and the measured
   components of the nearest active station within 15 km, if its reading is at most 4 h old.
   Times in the API are German local time.
+- **One index for every country.** Each country has an index of its own, with other limits, steps
+  and averaging times: Belgium's BelAQI has ten levels, the British DAQI ten in four bands. We
+  judge every station by UBA's five levels, so a colour means the same everywhere, and we don't
+  show the others. UBA's limits are for hourly means, of particles too (API v4:
+  `/thresholds/json?use=airquality`, checked against 5,400 of its readings on 2026-12-25), and
+  what we get from the others are hourly means:
+
+  | µg/m³, up to | very good | good | moderate | poor |
+  |---|---|---|---|---|
+  | NO2 | 10 | 30 | 60 | 100 |
+  | O3 | 24 | 72 | 144 | 240 |
+  | PM10 | 9 | 27 | 54 | 90 |
+  | PM2.5 | 5 | 15 | 30 | 50 |
+
+  The worst pollutant counts. A station that measures fewer is judged by those it has.
 - **Belgium: IRCEL-CELINE**, SOS REST API `https://geo.irceline.be/sos/api/v1/timeseries?phenomenon=…&expanded=true`
   (latest value of every station for NO2 `8`, O3 `7`, PM10 `5`, PM2.5 `6001`; four
   requests an hour). Licence CC BY 4.0 ("All data on this website is published via open
   data endpoints under the Creative Commons Attribution 4.0 license",
-  irceline.be/en/documentation/open-data). IRCEL's own index (BelAQI) has ten levels;
-  we compute UBA's five levels from the same thresholds so the card reads the same on both
-  sides of the border (UBA applies the PM limits to 24 h means, we to the hourly value).
-- The nearest station of either country within 15 km wins.
+  irceline.be/en/documentation/open-data).
+- The nearest station of any country within 15 km wins.
+- **Credit:** a client names the networks it can credit, `?sources=uba,ircel,uk-air`. One that
+  names none is an app from before UK-AIR, which would show British values under the UBA's name:
+  it gets the German and Belgian stations.
 - **Not included:** Netherlands — Luchtmeetnet's API works (`api.luchtmeetnet.nl/open_api`,
   fair use 100 requests / 5 min), but neither the API docs nor luchtmeetnet.nl state a
   licence (checked 2026-11-25; RIVM's StatLine tables of the same network are CC BY 4.0).
   Ask RIVM before adding it (asked 2026-12-05, licence-requests.md). Luxembourg: see below.
+
+### United Kingdom
+
+- **Source:** Defra's UK-AIR, the national network (AURN). It is one network for England,
+  Scotland, Wales and Northern Ireland, funded by all four governments. Three of them also have
+  sites of their own with more, local stations, which we don't read:
+  [Scotland](https://www.scottishairquality.scot/about) and
+  [Northern Ireland](https://www.airqualityni.co.uk/about/copyright) under the Open Government
+  Licence, [Wales](https://www.airquality.gov.wales/copyright-statement) only "for personal or
+  in-house use".
+- **API:** the same software as Belgium's (52°North SOS, `air/sos.ts`):
+  `https://uk-air.defra.gov.uk/sos-ukair/api/v1/timeseries?phenomenon=…&expanded=true`, four
+  requests of about 14 kB every 30 minutes. A new hour is there about half an hour after it ended.
+  UK-AIR states no request limit, and its robots.txt leaves this path open.
+- **Licence:** Open Government Licence 3.0. The service says so itself, so it covers the live
+  values, which are not ratified yet: "Published under the OGL version-3"
+  ([GetCapabilities](https://uk-air.defra.gov.uk/sos-ukair/service?service=SOS&request=GetCapabilities),
+  AccessConstraints). The REST API's `extras` name a licence `http://special-licensing.lic/`: an
+  example value of the software. Credit as [UK-AIR asks](https://uk-air.defra.gov.uk/about-these-pages):
+  "© Crown 2026 copyright Defra via uk-air.defra.gov.uk", with a link to the licence.
+- **Coverage** (2026-12-25): 179 stations with a value: 142 measure NO2, 89 O3, 128 PM10, 139
+  PM2.5. 53 % of the UK's 4,656 towns and villages in GeoNames have one within 15 km, with 79 % of
+  their people (England 82 %, Scotland 61 %, Wales 59 %, Northern Ireland 58 %).
+- **Quirks:**
+  - In summer time every timestamp is an hour early: the service takes its GMT times for British
+    local time. The London Air Quality Network's values of the same stations show it (they match
+    in February and are an hour apart in July), and the hours of the clock changes (29 March 2026: 01:00 UTC
+    twice; 25 October: no 00:00 UTC). `ukAirTime` corrects it. **Check it in April**: if
+    `lastValue` is then less than an hour old at half past, they have repaired it.
+  - Each pollutant is a "station" of its own; we join them by name. Latitude comes first.
+  - −99 means no value.
+  - About 35 newer stations have neither name nor position (`GB_StationProcess_missingProcess`,
+    `GB_SamplingFeature_missingFOI`). We leave them out.
+- **Not used:** the RSS feed `current_site_levels.xml` has all stations, but only the DAQI number,
+  no values and no licence of its own.
+- **It will move:** "Starting in 2026, all the information, data and reports on UK-AIR will be moved
+  to new sites" (the DAQI page). The new [Get air pollution data](https://get-air-pollution-data.service.gov.uk/)
+  is a beta without a documented live interface. When this one stops, the monitor reports the
+  feed `uk-air` after a day, and the stations disappear after four hours. Contact:
+  `aqie.correspondence@defra.gov.uk`.
 
 ### Map layer ("Air quality" in the layer picker)
 
 A dot per measuring station in the index colour, the five levels as a legend
 ([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
-/api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
-~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so
+/api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE, BE and
+GB, ~690 stations, 240 kB or 24 kB gzipped, `max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
 while the layer is on and the tab is visible (the Android app: every 15 minutes while it is
 on, not offline). A reading older than 2 hours is drawn faded, and the legend then says
-so: IRCEL-CELINE's readings come about two hours after UBA's.
+so: some networks deliver later than others.
 
 **Measured, not modelled.** Nothing is drawn between stations, and the legend says so
 ("Nothing is estimated between them"). Google's layer is a coloured surface everywhere; a
@@ -472,5 +528,5 @@ to be a separate, labelled mode. Options checked on 2026-12-06:
 | **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". Left out (decided 2026-12-09) until there is a live feed |
 | **UBA maps** | Assessment maps (optimal interpolation of RCG model + stations) on umweltbundesamt.de | No live open service found | — |
 | **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Add as stations once the licence is clear |
-| **EEA up-to-date data / European AQ Index** | All EU stations incl. NL and LU, hourly (E2a, unvalidated) | Parquet download API; no licence statement found for E2a; EEA's map services were down on 2026-12-06 | A possible route to NL/LU stations: check the terms |
+| **EEA up-to-date data / European AQ Index** | All EU stations incl. NL and LU, hourly (E2a, unvalidated) | Parquet files per measuring point (`eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/urls`, `dataset: 1`), no account. The [legal notice](https://www.eea.europa.eu/en/legal-notice) puts "EEA materials" under CC BY, but data of third parties under their own terms, and the countries own this data. No statement for E2a itself (2026-12-25) | The route to about 25 more countries. Ask first: [draft](licence-requests.md#air-quality-for-the-rest-of-europe) |
 

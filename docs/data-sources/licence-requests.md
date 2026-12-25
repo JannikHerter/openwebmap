@@ -13,7 +13,8 @@ are not kept here.
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
-| Copernicus Atmosphere Data Store account (free) + API key | ECMWF, ads.atmosphere.copernicus.eu | Not started | A modelled air quality surface for all four countries (CAMS Europe, weather.md#map-layer) |
+| Copernicus Atmosphere Data Store account (free) + API key | ECMWF, ads.atmosphere.copernicus.eu | **To register**, steps [below](#air-quality-for-the-rest-of-europe) | A modelled air quality surface and a four-day forecast for all of Europe (CAMS Europe, weather.md#map-layer) |
+| Licence of the up-to-date (E2a) air quality data | European Environment Agency, [enquiry form](https://www.eea.europa.eu/en/about/contact-us/ask) | **To send**, text [below](#air-quality-for-the-rest-of-europe) | Measured air quality in about 25 more countries, the Netherlands and Austria among them (weather.md) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
 | Licence of the open OCPI locations file (live EVSE states, Belgium) | Road (E-Flux), `roaming-dev@road.io` | Sent 2026-12-10, no answer yet. Road's German AFIR feed on Mobilithek is open data: ask for the same terms in Belgium | Live charging for 3,580 Belgian locations (charging.md#belgium) |
@@ -129,6 +130,62 @@ repository. To send to `meteoalarm@geosphere.at`:
 
 If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
 places. (4 matters because the file's name has its date: `meteoalarm-areas.ts`.)
+
+## Air quality for the rest of Europe
+
+Two sources, for two different things. The EEA has **measurements** at stations, as we show them
+now. CAMS has a **model**: values everywhere and a forecast, but nothing measured at that place, so
+it needs a labelled view of its own ([weather.md](weather.md#map-layer-air-quality-in-the-layer-picker)).
+
+### EEA: ask for the licence
+
+Its [legal notice](https://www.eea.europa.eu/en/legal-notice) (read 2026-12-25) puts "EEA materials"
+under CC BY, but "for material where the copyright lies with a third party, one should consult the
+accompanying notice". The hourly values belong to the countries that report them, and neither the
+notice nor the download service names a licence for them. To send through the
+[enquiry form](https://www.eea.europa.eu/en/about/contact-us/ask):
+
+> **Subject: Licence of the up-to-date (E2a) air quality data for an open-source map**
+>
+> Dear EEA team,
+>
+> OpenWebMap (https://openwebmap.org) is a free, open-source map of Europe. It shows the air
+> quality measured at stations in Germany, Belgium and the United Kingdom, from the national
+> services. We would like to add the other countries with the up-to-date hourly data (dataset
+> E2a) of your Air Quality Download Service.
+>
+> 1. Under which licence is the up-to-date data? Does the CC BY licence of your legal notice cover
+>    it, or do the terms of each reporting country apply? If so, where can we find them?
+> 2. May our server download the latest values every hour, keep them in memory and show them
+>    publicly (value, time, station, and an index computed from them)?
+> 3. Which credit do you ask for: the EEA, the reporting country's agency, or both?
+> 4. Is the Parquet download the right interface for the latest values of all stations, and is
+>    there a limit on requests? A single file with the last hours of all stations would spare both
+>    sides many requests.
+>
+> We would mark the values as not validated.
+>
+> Kind regards
+
+If they say yes: a new store in `apps/places/src/air`. First measure how old the values are per
+country, since each country delivers at its own pace.
+
+### CAMS: register
+
+Nothing to ask: the dataset [European air quality forecasts](https://ads.atmosphere.copernicus.eu/datasets/cams-europe-air-quality-forecasts)
+is CC BY 4.0 (its catalogue entry, 2026-12-25), but "download of Content requires prior
+registration", and a licence accepted there "only applies to its named holder". So it has to be the
+operator:
+
+1. Create a free ECMWF account at [ads.atmosphere.copernicus.eu](https://ads.atmosphere.copernicus.eu/)
+   (name, email, country, sector).
+2. Open the dataset's download form while logged in and accept its licence. Without that the
+   API refuses every request.
+3. Copy the API key from the profile page. It is a secret: into the server's `.env`, never into the
+   repository. No code reads it yet, so tell the thread that builds the layer.
+
+Before building: read the current request limits in the ADS documentation, and how the credit has
+to name Copernicus and ECMWF.
 
 ## Mobilithek
 
