@@ -65,6 +65,8 @@ export async function deviceKey(): Promise<CryptoKeyPair> {
   }
   const pair = await crypto.subtle.generateKey(P256, true, ["sign", "verify"]);
   writeStored(KEY, await crypto.subtle.exportKey("jwk", pair.privateKey));
+  // nobody could ever change or delete what a key signed that isn't kept
+  if (!asKey(readStored(KEY, null))) throw new Error("the review key can't be kept");
   return pair;
 }
 
@@ -132,7 +134,7 @@ export function addKeys(keys: StoredKey[]): boolean {
     if (first) writeStored(KEY, first);
   }
   if (fresh.length)
-    writeStored(OTHERS, [...list(null, readStored(OTHERS, [])), ...fresh].slice(0, MAX_KEYS));
+    writeStored(OTHERS, [...list(null, readStored(OTHERS, [])), ...fresh].slice(0, MAX_KEYS - 1));
   const now = new Set(storedKeys().map(kidOf));
   return keys.every((k) => now.has(kidOf(k)));
 }

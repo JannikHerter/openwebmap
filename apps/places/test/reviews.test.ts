@@ -343,7 +343,7 @@ describe("editing and deleting a review", () => {
     expect(await card()).toMatchObject({ count: 1, average: 100 });
   });
 
-  it("a deleted review doesn't come back with a reload that asked for it before, and its photos go", async () => {
+  it("a reload that asked before an edit or a deletion doesn't undo it, and a deleted review's photos go", async () => {
     const mine = signer();
     const written = mine({ sub, rating: 100, images: [{ src: photo }] });
     const row = {
@@ -355,7 +355,13 @@ describe("editing and deleting a review", () => {
     mangrove.reviews.push(row);
     await mirror?.refresh();
     expect((await card()).reviews[0]?.photos).toHaveLength(1);
-    expect(await post(mine({ sub: `urn:maresi:${row.signature}`, action: "delete" }))).toBe(200);
+    const about = `urn:maresi:${row.signature}`;
+    const edit = { rating: 50, images: [{ src: photo }], iat: row.payload.iat + 1 };
+    expect(await post(mine({ sub: about, action: "edit", ...edit }))).toBe(200);
+    mangrove.reviews.pop();
+    await mirror?.refresh();
+    expect(await card()).toMatchObject({ count: 1, average: 50 });
+    expect(await post(mine({ sub: about, action: "delete" }))).toBe(200);
     expect(forgotten).toEqual([photo]);
     mangrove.reviews.push(row);
     await mirror?.refresh();

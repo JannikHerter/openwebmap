@@ -11,8 +11,6 @@ import org.openwebmap.app.core.api.parseReviewKeys
 import org.openwebmap.app.core.api.reviewKeyBackup
 import org.openwebmap.app.core.api.signingKey
 import org.openwebmap.app.core.api.withRated
-import java.io.IOException
-import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.interfaces.ECPublicKey
@@ -89,7 +87,10 @@ class ReviewKeys(context: Context) {
 
     /** Adds the keys of a backup to the phone's, whose own stays the one that signs. False when they weren't kept. */
     @Synchronized
-    fun add(keys: List<StoredReviewKey>): Boolean = store((stored() + keys).distinct().take(MAX_REVIEW_KEYS))
+    fun add(keys: List<StoredReviewKey>): Boolean {
+        val all = (stored() + keys).distinct()
+        return all.size <= MAX_REVIEW_KEYS && store(all)
+    }
 
     /** The key an earlier version made in the Android keystore. */
     private fun boundKey(): ReviewKey? = try {
@@ -97,10 +98,8 @@ class ReviewKeys(context: Context) {
         val private = store.getKey(ALIAS, null) as? PrivateKey
         val public = store.getCertificate(ALIAS)?.publicKey as? ECPublicKey
         if (private != null && public != null) signingKey(public, private) else null
-    } catch (_: GeneralSecurityException) {
-        null
-    } catch (_: IOException) {
-        null
+    } catch (_: Exception) {
+        null // some phones' keystore also throws unchecked exceptions
     }
 
     private companion object {

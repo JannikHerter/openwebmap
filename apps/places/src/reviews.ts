@@ -260,6 +260,7 @@ const PAGE = 1000;
 /** 40 000 reviews: far more than the region has (about 7 000 in December 2026). */
 const MAX_PAGES = 40;
 const CELL = 0.01;
+const iatOf = (r: MangroveReview) => (typeof r.payload?.iat === "number" ? r.payload.iat : 0);
 const cellKey = (lat: number, lon: number) => `${Math.floor(lat / CELL)}|${Math.floor(lon / CELL)}`;
 
 /**
@@ -280,6 +281,8 @@ export class ReviewMirror {
    * deletion must not bring one back for a day.
    */
   private readonly deleted = new Set<string>();
+  /** The last edits made through us, by `idOf`: such a reload must not undo one either. */
+  private readonly edits = new Map<string, MangroveReview>();
   /** The area of the last full load: a region that has grown since isn't covered yet. */
   private bounds = reviewBounds();
   /** When the last full load finished (ms); 0 until then. */
@@ -372,6 +375,7 @@ export class ReviewMirror {
   /** A review we just passed on to Mangrove: shown at once, not after the next update. */
   add(r: MangroveReview): void {
     const edited = editedBy(r);
+    if (edited) this.edits.set(edited, r);
     const before = edited ? this.find(edited) : undefined;
     const place = before && subjectOf(before);
     if (this.ready)
@@ -389,6 +393,7 @@ export class ReviewMirror {
   /** Its author deleted it through us. Returns what we had of it. */
   remove(id: string): MangroveReview | undefined {
     this.deleted.add(id);
+    this.edits.delete(id);
     const r = this.find(id);
     if (r) this.unfile(r, this.bySignature, this.grid);
     return r;
@@ -419,7 +424,13 @@ export class ReviewMirror {
     const sub = subjectOf(r);
     const at = sub ? geoSubject(sub) : undefined;
     if (!r.signature || !at || !inBounds(bounds, at.lat, at.lon)) return 0;
-    if (this.deleted.has(idOf(r) ?? "")) return 0;
+    const id = idOf(r) ?? "";
+    if (this.deleted.has(id)) return 0;
+    const edit = this.edits.get(id);
+    if (edit && iatOf(edit) > iatOf(r)) {
+      this.put({ ...edit, original_sub: sub }, bySignature, grid, bounds);
+      return iatOf(r);
+    }
     // An edit replaces the version we have of the review it names (Mangrove lists only the
     // latest version; a later edit names the original too, not the edit before it)
     const original = editedBy(r);
@@ -432,7 +443,7 @@ export class ReviewMirror {
     bySignature.set(r.signature, r);
     const key = cellKey(at.lat, at.lon);
     grid.set(key, [...(grid.get(key) ?? []), r]);
-    return typeof r.payload?.iat === "number" ? r.payload.iat : 0;
+    return iatOf(r);
   }
 
   private cellOf(r: MangroveReview): string | undefined {

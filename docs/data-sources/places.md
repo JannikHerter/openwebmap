@@ -129,7 +129,9 @@ Both are JWTs like a review, sent to the same `POST /v1/reviews`: `sub: urn:mare
 
 `validateReviewJwt` accepts for an edit what another app may have written (1,000 characters,
 photos, longer metadata), and for a new review still no photos. Our copy of a deleted review and of
-its photos goes at once; the review can't come back with a reload that was under way.
+its photos goes at once, and a reload that was under way brings back neither the review nor the
+version before an edit. (Without the copy, with `PLACES_REVIEWS_MIRROR=0` or before it has loaded,
+the photos stay in the image cache until it needs the space.)
 
 Never test this on Mangrove itself: `apps/places/test/mangrove-stand-in.ts` has its rules, and the
 tests of the service and of the web app run against it.
