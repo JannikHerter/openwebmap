@@ -889,7 +889,7 @@ and the offline regions follow from it. The apps learn it from the server:
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
-**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
 instead of a request to the router.

@@ -1,6 +1,6 @@
 /**
- * Writes the outlines of the areas that no route may enter (CLOSED_AREAS in regions.sh) for the
- * apps, which say so instead of asking the router (packages/shared/src/closed-areas.ts and its
+ * Writes the outlines of the areas that no route may enter (CLOSED_AREAS in regions.sh, and the
+ * enclaves of CLOSED_BORDERS) for the apps, which say so instead of asking the router (packages/shared/src/closed-areas.ts and its
  * Android port):
  *
  *   node scripts/data/closed-areas.ts [overpass.json]
@@ -8,6 +8,9 @@
  * Without a file it asks Overpass once (~0.5 MB; `OVERPASS` names another server). They are the
  * same boundary relations that closed-lines.ts cuts out of the routing graph. Rerun it when the
  * setting or an outline changes.
+ *
+ * The enclaves need it although the graph has no way in: their few roads are islands so small that
+ * the router puts a stop there on the next larger road, outside, and the route ends kilometres off.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -26,15 +29,13 @@ export interface ClosedArea {
   outline: Position[];
 }
 
-/** `entries`: as in CLOSED_AREAS, "ge:2". */
+/** `entries`: as in CLOSED_AREAS, "ge:2", or CLOSED_BORDERS, "am-az:3" (its enclaves). */
 export function closedAreas(elements: (Way | Relation)[], entries: string[]): ClosedArea[] {
   const ways = new Map(elements.flatMap((e) => (e.type === "way" ? [[e.id, e] as const] : [])));
-  const areas = elements.flatMap((relation) => {
-    if (relation.type !== "relation") return [];
-    const left = relation.members
-      .filter((m) => m.type === "way" && (m.role === "outer" || m.role === ""))
-      .map((m) => ways.get(m.ref))
-      .filter((w) => w !== undefined);
+  const relations = elements.filter((e) => e.type === "relation");
+  /** The closed lines that these members of a relation make. */
+  const rings = (relation: Relation, members: Relation["members"]): Position[][] => {
+    const left = members.map((m) => ways.get(m.ref)).filter((w) => w !== undefined);
     const outlines: Position[][] = [];
     while (left.length) {
       const first = left.shift() as Way;
@@ -55,6 +56,14 @@ export function closedAreas(elements: (Way | Relation)[], entries: string[]): Cl
       }
       outlines.push(line);
     }
+    return outlines;
+  };
+  const areas = relations.flatMap((relation) => {
+    if (relation.tags?.status !== "partially_recognized_state") return [];
+    const outlines = rings(
+      relation,
+      relation.members.filter((m) => m.type === "way" && (m.role === "outer" || m.role === "")),
+    );
     // whose it is: most of its outline runs through that country's land
     const count = new Map<string, number>();
     for (const p of outlines.flat()) {
@@ -64,16 +73,31 @@ export function closedAreas(elements: (Way | Relation)[], entries: string[]): Cl
     const country = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
     return country ? outlines.map((outline) => ({ country, outline, id: relation.id })) : [];
   });
+  /** The neighbour's land inside the country: a hole in the one, and part of the other. */
+  const enclaves = (country: string, neighbour: string) => {
+    const [around, inside] = [country, neighbour].map((code) =>
+      relations.find((r) => r.tags?.["ISO3166-1"]?.toLowerCase() === code),
+    );
+    if (!around || !inside) throw new Error(`no country relation of ${country} or ${neighbour}`);
+    const theirs = new Set(inside.members.map((m) => m.ref));
+    const holes = around.members.filter(
+      (m) => m.type === "way" && m.role === "inner" && theirs.has(m.ref),
+    );
+    return rings(around, holes).map((outline, id) => ({ country, outline, id }));
+  };
   return entries.flatMap((entry) => {
-    const [country, wanted] = entry.split(":");
-    const own = areas.filter((a) => a.country === country);
+    const [, country = "", neighbour, wanted] =
+      /^([a-z]{2})(?:-([a-z]{2}))?:(\d+)$/.exec(entry) ?? [];
+    const own = neighbour
+      ? enclaves(country, neighbour)
+      : areas.filter((a) => a.country === country);
     const found = new Set(own.map((a) => a.id)).size;
     if (found !== Number(wanted)) throw new Error(`${entry}: OSM has ${found} such areas`);
     return own.map(({ outline }) => {
       // (a closed line has no direction to simplify along: from its middle, then)
       const half = Math.floor(outline.length / 2);
       return {
-        country: country as string,
+        country,
         outline: [
           ...simplifyLine(outline.slice(0, half + 1), TOLERANCE_M),
           ...simplifyLine(outline.slice(half), TOLERANCE_M).slice(1),
@@ -118,9 +142,11 @@ ${rows.map((r) => `    "${r.country}" to ${r.line.replaceAll("$", "\\$")},\n`).j
   return { boxes, outlines, kt };
 }
 
-async function overpass(): Promise<string> {
+/** `countries`: those whose enclaves we need. */
+async function overpass(countries: string[]): Promise<string> {
   const query = `[out:json][timeout:90];
-rel[boundary=administrative][status=partially_recognized_state]->.r;.r out body;way(r.r);out geom;`;
+rel[boundary=administrative][status=partially_recognized_state]->.r;.r out body;way(r.r);out geom;
+${countries.map((c) => `rel[boundary=administrative][admin_level=2]["ISO3166-1"="${c.toUpperCase()}"]->.c;.c out body;way(r.c:"inner");out geom;`).join("\n")}`;
   const res = await fetch(process.env.OVERPASS ?? "https://overpass-api.de/api/interpreter", {
     method: "POST",
     headers: { "User-Agent": "OpenWebMap data pipeline" },
@@ -130,24 +156,35 @@ rel[boundary=administrative][status=partially_recognized_state]->.r;.r out body;
   return res.text();
 }
 
-/** CLOSED_AREAS, also of countries we don't serve yet: the apps ask whether we do. */
+/**
+ * CLOSED_AREAS and the CLOSED_BORDERS with enclaves, also of countries we don't serve yet: the apps
+ * ask whether we do. Not where larger roads stay open through the enclaves ("am-az:3:trunk"): who
+ * drives there needs a route from there.
+ */
 export const closedAreaEntries = (): string[] =>
   execFileSync(
     "bash",
-    ["-ec", 'source "$1"; echo "$CLOSED_AREAS"', "bash", join(import.meta.dirname, "regions.sh")],
+    [
+      "-ec",
+      'source "$1"; echo "$CLOSED_AREAS $CLOSED_BORDERS"',
+      "bash",
+      join(import.meta.dirname, "regions.sh"),
+    ],
     { encoding: "utf8" },
   )
     .split(/\s+/)
-    .filter(Boolean);
+    .filter((entry) => /:[1-9]\d*$/.test(entry));
 
 if (import.meta.main) {
   const file = process.argv[2];
-  const answer = JSON.parse(file ? readFileSync(file, "utf8") : await overpass()) as {
+  const entries = closedAreaEntries();
+  const borders = entries.flatMap((e) => /^(..)-(..):/.exec(e)?.slice(1) ?? []);
+  const answer = JSON.parse(file ? readFileSync(file, "utf8") : await overpass(borders)) as {
     remark?: string;
     elements: (Way | Relation)[];
   };
   if (answer.remark) throw new Error(`Overpass: ${answer.remark}`);
-  const areas = closedAreas(answer.elements, closedAreaEntries());
+  const areas = closedAreas(answer.elements, entries);
   const { boxes, outlines, kt } = closedAreaFiles(areas);
   const root = join(import.meta.dirname, "../..");
   writeFileSync(join(root, "packages/shared/src/closed-boxes.ts"), boxes);
