@@ -83,6 +83,14 @@ describe("licenseParts", () => {
       ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
     ]);
+    expect(urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified")).toEqual([
+      ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
+      ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
+    ]);
+    expect(urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified")[0]).toEqual([
+      "ev.vialietuva.lt",
+      "https://ev.vialietuva.lt/en/data-provision",
+    ]);
   });
 
   it("links MeteoAlarm's site, as its terms ask", () => {
