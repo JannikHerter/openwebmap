@@ -1486,9 +1486,11 @@ parameters and answer format, so the app didn't change.
   (at most 8 far ones; 64 far and 64 near ones waiting, then 503) and
   [6 searches in MOTIS](#how-many-searches-at-once). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
-  30 plans at once then one per 2 s, plans with sharing 14 then one per 5 s (429 beyond):
-  one less than the 15 places that trips in cities can have, so that one client's burst leaves one free
-  (its far ones can take all 8). A sharing plan gives its turn back before it waits in MOTIS' line.
+  30 plans at once then one per 2 s, plans with sharing 10 then one per 5 s (429 beyond): trips in
+  cities can have 15 places, so one client's burst leaves 5 to others, also when they ask for shared
+  vehicles (its far ones can take all 8). A sharing plan gives its turn back before it waits in
+  MOTIS' line. One whose clients have all gone away when its turn comes is skipped; one that has
+  begun is finished.
 
 ### How many searches at once
 

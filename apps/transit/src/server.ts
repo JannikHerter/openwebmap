@@ -53,12 +53,13 @@ export const MAX_PLANS = 16;
 /**
  * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
- * plan with shared vehicles costs Valhalla seconds of CPU: 14 at once, then one per 5 s. Not more
+ * plan with shared vehicles costs Valhalla seconds of CPU: 10 at once, then one per 5 s. Not more
  * at once: each holds one of the MAX_PLANS places while it waits for its turn (RentalPlanner), and
- * trips in cities get all but one of them (Line): one client's burst has to leave one free.
+ * trips in cities get all but one of them (Line). One client's burst has to leave some of those to
+ * others, whose plans with shared vehicles hold a place for as long.
  */
 export function defaultLimits() {
-  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(14, 0.2) };
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(10, 0.2) };
 }
 
 function remoteOf(c: { env?: unknown }): string | undefined {

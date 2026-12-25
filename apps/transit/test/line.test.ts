@@ -219,10 +219,15 @@ describe("plans at once", () => {
       ...(rental && { rental: rental(motis) }),
       ...more,
     });
-    const ask = (to: "near" | "far", signal?: AbortSignal, extra = "") => {
+    const ask = (to: "near" | "far", signal?: AbortSignal, extra = "", client = "192.0.2.1") => {
       const p = to === "near" ? NEAR : FAR;
       const query = `fromPlace=${A.lat},${A.lon}&toPlace=${p.lat},${p.lon}&numItineraries=1${extra}`;
-      return Promise.resolve(app.request(`/api/v6/plan?${query}`, signal ? { signal } : {}));
+      return Promise.resolve(
+        app.request(`/api/v6/plan?${query}`, {
+          headers: { "x-client-ip": client },
+          ...(signal && { signal }),
+        }),
+      );
     };
     const health = async () =>
       (await (await app.request("/health")).json()) as Record<
@@ -251,8 +256,13 @@ describe("plans at once", () => {
     const s = setup(more, planner);
     let minute = 10;
     /** A trip of its own each time: the same one at the same minute is computed only once. */
-    const share = (to: "near" | "far") =>
-      s.ask(to, undefined, `&preTransitModes=WALK,RENTAL&time=2027-01-12T07:${minute++}:00Z`);
+    const share = (to: "near" | "far", client?: string) =>
+      s.ask(
+        to,
+        undefined,
+        `&preTransitModes=WALK,RENTAL&time=2027-01-12T07:${minute++}:00Z`,
+        client,
+      );
     return { ...s, rental, share, release };
   };
 
@@ -331,6 +341,14 @@ describe("plans at once", () => {
     const { active } = (await health()).plans;
     expect(rental.computing).toBe(3);
     expect(await health()).toMatchObject({ searches: { active: 0, waiting: 0 } });
+    // 10 of the 15 places for trips in a city: with more, a few others who want shared vehicles
+    // too, and hold their places for as long, would have to wait in line, up to a 503
+    expect(active).toBe(10);
+    const others = ["192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"].map((c) =>
+      share("near", c),
+    );
+    await settled();
+    expect(await health()).toMatchObject({ plans: { active: 14, waiting: 0 } });
     // the free place is for a trip in a city as well as for a far one
     for (const to of ["near", "far"] as const) {
       const onFoot = ask(to);
@@ -341,6 +359,7 @@ describe("plans at once", () => {
     }
     release();
     await motis.answerAll();
+    for (const r of await Promise.all(others)) expect(r.status).toBe(200);
     const all = (await Promise.all(plans)).map((r) => r.status);
     expect(all.filter((status) => status === 200)).toHaveLength(active);
     expect(all.filter((status) => status === 429)).toHaveLength(20 - active);

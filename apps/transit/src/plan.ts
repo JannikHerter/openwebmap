@@ -493,7 +493,13 @@ export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
  * Shared-vehicle options being computed, per trip: the app asks for a quick and a full plan
  * of the same trip at once. Only while in flight: a finished one holds its Valhalla trees.
  */
-const rentalInFlight = new Map<string, { waiting: number; trip?: Promise<RentalTrip> }>();
+const rentalInFlight = new Map<string, RentalJob>();
+
+interface RentalJob {
+  /** Requests that want its answer now, from when they join until they have it or go away. */
+  waiting: number;
+  trip?: Promise<RentalTrip>;
+}
 
 async function cachedRental(
   rental: RentalPlanner,
@@ -518,29 +524,35 @@ async function cachedRental(
     !q.feeds,
     Math.floor(q.time.getTime() / 60_000),
   ].join(",");
-  let job = rentalInFlight.get(key);
-  if (!job) {
-    job = { waiting: 0 };
-    rentalInFlight.set(key, job);
-  }
+  const job: RentalJob = rentalInFlight.get(key) ?? { waiting: 0 };
+  rentalInFlight.set(key, job);
+  // (after a skipped one there may be a new one for the same trip already)
+  const forget = () => {
+    if (rentalInFlight.get(key) === job) rentalInFlight.delete(key);
+  };
+  // Asked when its turn comes. Whoever joins until then gets this one's answer; if nobody waits,
+  // it is forgotten in the same step, so nobody can join it and get the skip's error.
+  const wanted = () => {
+    if (!job.waiting) forget();
+    return job.waiting > 0;
+  };
   // Join before waiting so a request that needs a fresh walking tree can still use
   // a ride that finishes first. Each request can cancel its own wait for the walks.
-  if (!job.trip) {
-    job.waiting++;
-    try {
+  job.waiting++;
+  try {
+    if (!job.trip) {
       const [walkFrom, walkTo] = await Promise.all([walkFromP, walkToP]);
       signal?.throwIfAborted();
       if (!job.trip) {
-        job.trip = detach(() => rental.plan({ ...q, walkFrom, walkTo }));
-        const done = () => rentalInFlight.delete(key);
-        job.trip.then(done, done);
+        job.trip = detach(() => rental.plan({ ...q, walkFrom, walkTo }, wanted));
+        job.trip.then(forget, forget);
       }
-    } finally {
-      job.waiting--;
-      if (!job.waiting && !job.trip) rentalInFlight.delete(key);
     }
+    return await (signal ? raceAbort(job.trip, signal) : job.trip);
+  } finally {
+    job.waiting--;
+    if (!job.waiting && !job.trip) forget();
   }
-  return signal ? raceAbort(job.trip, signal) : job.trip;
 }
 
 /** Parameters MOTIS must not see: we do the street routing. */
