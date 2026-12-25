@@ -39,6 +39,7 @@ import {
   BASEMAP_SOURCE,
   BUILDINGS_3D_LAYER,
   buildStyle,
+  CONTOUR_SOURCE,
   carryOverOverlays,
   JUNCTION_COLORS,
   type StyleOptions,
@@ -156,7 +157,11 @@ function MapStyle({
     let cancelled = false;
     loadContours(map)
       .then((url) => !cancelled && setContoursUrl(url))
-      .catch((err: unknown) => console.warn("contour lines unavailable", err));
+      .catch((error: unknown) => {
+        console.warn("contour lines unavailable", error);
+        // their legend says so, as for a source that fails to load (layerState.ts)
+        map.fire("error", { error, sourceId: CONTOUR_SOURCE });
+      });
     return () => {
       cancelled = true;
     };

@@ -690,6 +690,28 @@ doesn't count which pages are used again. So the server keeps them itself (`keep
 a page a search has touched is locked in memory, up to a limit
 ([hosting](hosting.md#search-memory)).
 
+**From the disk** (`ahead.rs`): the index of 48 countries has 16 GB, the container 1.28 GB, so
+what a new address needs is mostly on the disk: ~220 pages, and tantivy finds each through the
+one before. These keep that from being 220 waits:
+
+- The two large sorted tables (`revcells.bin`, `hnstreets.bin`) have a key per 32 KB in memory,
+  read on start, where the binary search begins.
+- Once a search had to wait for the disk, the ranking gets `Stop::Miss` for what isn't there,
+  as on a device, where a read is a download. It goes on and asks for all it can, the
+  geocoder reads that side by side (16 threads, `MADV_WILLNEED`) and lets it start again.
+  A search that finds everything in memory asks the engine directly.
+- `batches.rs` looks the documents of a rare word up in a common word's list, from the disk up to 256 at a
+  time, in memory one by one. In memory it almost never needs a page that the batches didn't: with tantivy's own way,
+  which reads others, an address asked again waited for the disk again.
+- The typo search reads the word list a letter at a time: all nodes of that length at once.
+
+The answers don't depend on it: the end-to-end tests ask every question both ways. When the time is over
+between two rounds, the ranking goes on to its end with all that was read, but asks nothing new.
+
+What a search uses is locked in memory (`keep.rs`), and with it neighbours (up to 64 KB) that are in memory
+because they were asked for. That is why nothing is read ahead at the start. We tried it with the dictionary
+(300 MB): it filled half of `--keep-mb` with pages no search had used and displaced better ones after a restart.
+
 **At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
 the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
 hospitals, universities, exhibition centres, stadiums) come from the OSM extract
@@ -819,6 +841,34 @@ router's `admins`, a stop's id.
 A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
 LU). One static file,
 cacheable by any CDN; no tile server process.
+
+#### Tile cache
+
+The web app reads the archive's header (its first 16 KiB) with a normal range request, kept for a
+day. It names the archive's build by its ETag. Everything after that (directories and tiles) comes
+as **slices**: `/tiles/basemap.pmtiles?s=<first>-<last>&b=<build>`. The gateway answers with
+exactly these bytes as a file of its own (200, `infra/caddy/Caddyfile`), and the browser keeps it
+for 30 days. A new build has other URLs. The reader (`src/map/pmtiles.ts`) also compares the ETag of
+every answer with the header's, so bytes of two builds never meet, also when the archive is swapped
+between two requests.
+
+Slices instead of range requests because browsers cache 206 answers badly (December 2026):
+
+- Firefox keeps none ([PMTiles #272](https://github.com/protomaps/PMTiles/issues/272)).
+- Chrome and Edge on Windows keep them in the "blockfile" cache. It fails requests with
+  `ERR_CACHE_OPERATION_NOT_SUPPORTED` ([crbug 40542704](https://issues.chromium.org/issues/40542704),
+  open), also with one URL per range, and doesn't keep a range's first and last part of a KiB, so
+  every read asks the server anyway. The app asks there with `no-store`.
+- Elsewhere Chrome's cache can end an answer early after a cancelled download and a new build.
+  The reader checks the length.
+
+A slice has no `Content-Range`: Firefox takes the archive's size from it and keeps no file that big.
+It names its bytes in `X-Owm-Slice`, and the reader takes no others.
+
+An answer's `X-Owm-Slices` says that the gateway has slices. Without it (an older gateway, areas
+saved for offline use) the app sends range requests as before. The Android app does so always.
+
+The [limits per client](decisions/0030-limits-per-client.md) price a slice like the range it is.
 
 ### OSM as a store that takes changes (`engine/tools/owm-living`, not in use yet)
 

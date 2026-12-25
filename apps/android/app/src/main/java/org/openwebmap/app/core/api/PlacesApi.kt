@@ -494,6 +494,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         )?.warnings.orEmpty()
     }
 
+    /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
+    suspend fun warningsMap(): WarningsMapAnswer? =
+        get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(",")))
+
+    /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
+    suspend fun warningAreas(ids: List<String>): WarningAreas? =
+        get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
+
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
         get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air

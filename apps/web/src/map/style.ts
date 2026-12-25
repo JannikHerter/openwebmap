@@ -127,16 +127,26 @@ function withWorld(list: LayerSpecification[]): LayerSpecification[] {
   return out;
 }
 
-const ROUTE_KINDS = {
+/** The colours of the waymarked routes, on the light and the dark map. */
+export const ROUTE_KINDS = {
   hiking: { routes: ["hiking", "foot"], color: "#c2410c", dark: "#fb923c" },
   cycling: { routes: ["bicycle", "mtb"], color: "#7c3aed", dark: "#c4b5fd" },
 } as const;
 
 /** Line width by network: international/national thick, local thin. */
+export const NETWORK_WIDTHS = { long: 2.4, regional: 1.8, local: 1.2 };
 const NETWORK_WIDTH = (scale: number): ExpressionSpecification => [
   "*",
   scale,
-  ["match", ["get", "network"], ["iwn", "icn", "nwn", "ncn"], 2.4, ["rwn", "rcn"], 1.8, 1.2],
+  [
+    "match",
+    ["get", "network"],
+    ["iwn", "icn", "nwn", "ncn"],
+    NETWORK_WIDTHS.long,
+    ["rwn", "rcn"],
+    NETWORK_WIDTHS.regional,
+    NETWORK_WIDTHS.local,
+  ],
 ];
 
 function routeLayers(kind: keyof typeof ROUTE_KINDS, dark: boolean): LayerSpecification[] {
@@ -308,9 +318,13 @@ export const terrainAttribution = (): string =>
   `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>, ` +
   `Copernicus © DLR, Airbus (<a href="${legalPage("legal-notice")}#terrain" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
+/** Names every publisher of the aerial photos with the licence (the legal notice doesn't). */
+export const IMAGERY_SOURCES =
+  "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md";
+
 // the Copernicus source note ends attrImagery and wants the year
 const imageryAttribution = (): string =>
-  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
   return {
@@ -365,8 +379,11 @@ function hillshade(dark: boolean, satellite: boolean): LayerSpecification {
   };
 }
 
+export const contourColor = (dark: boolean, satellite: boolean): string =>
+  satellite ? "rgba(255,255,255,0.55)" : dark ? "#8a7a62" : "#a0835a";
+
 function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] {
-  const color = satellite ? "rgba(255,255,255,0.55)" : dark ? "#8a7a62" : "#a0835a";
+  const color = contourColor(dark, satellite);
   return [
     {
       id: "owm-contour-lines",

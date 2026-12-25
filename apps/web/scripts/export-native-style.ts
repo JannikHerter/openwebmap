@@ -24,6 +24,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { desktopCameraBounds } from "../src/config.ts";
 import { POI_LAYERS } from "../src/map/basemap/pois.ts";
+import { LEGEND_LAYERS } from "../src/map/legend.ts";
 import {
   BASEMAP_SOURCE,
   buildStyle,
@@ -179,6 +180,15 @@ export function nativeAssets(): Record<string, string> {
   return { ...assets, "local-shields": `${JSON.stringify(template)}\n` };
 }
 
+/** The map layers' legends (map/legend.ts) in each look, for the app's (core/model/Legends.kt). */
+export function legendAsset(): string {
+  const legends = Object.entries(LEGEND_LAYERS).map(([id, { key, ...layer }]) => [
+    id,
+    { ...layer, key: { light: key("light"), dark: key("dark"), satellite: key("satellite") } },
+  ]);
+  return `${JSON.stringify(Object.fromEntries(legends))}\n`;
+}
+
 /**
  * The app gets each language by replacing the placeholder in the label expressions (the
  * English fallbacks in them stay). That only holds while the label expressions name the
@@ -199,7 +209,7 @@ if (import.meta.main) {
   checkLanguageSwap();
   if (!check) mkdirSync(outDir, { recursive: true });
   let stale = false;
-  for (const [name, json] of Object.entries(nativeAssets())) {
+  for (const [name, json] of Object.entries({ ...nativeAssets(), legend: legendAsset() })) {
     const file = new URL(`${name}.json`, outDir);
     if (check) {
       let current = "";
