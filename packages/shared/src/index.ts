@@ -45,7 +45,10 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
-  | "sct";
+  | "sct"
+  | "saxony"
+  | "brandenburg"
+  | "schleswig-holstein";
 
 export type TrafficEventKind =
   | "closure"
