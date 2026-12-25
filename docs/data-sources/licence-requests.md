@@ -44,6 +44,7 @@ are not kept here.
 | Free API key for the orthophoto WMTS | National Land Survey of Finland, `maanmittauslaitos.fi` | Not started (2026-12-23) | Aerial photos of Finland |
 | Access to the orthophoto service without its watermark (registered users), and whether a public app may use it | Državna geodetska uprava, `geoportal.dgu.hr` | Not started (2026-12-23); the licence itself is open | Aerial photos of Croatia |
 | Whether a public app may show the orthophoto service through a cache | GUGiK (`geoportal.gov.pl`), NŽT (`geoportal.lt`), LGIA (`lgia.gov.lv`), Lantmäteriet (`lantmateriet.se`) | Not started (2026-12-23); what each says now: [imagery.md](imagery.md#not-available-yet) | Aerial photos of Poland, Lithuania, Latvia, Sweden |
+| Whether CC BY 4.0 also holds for the photos of Emilia-Romagna (in the 2023 service) and Calabria (in 2024's), which the records don't name | AGEA, `geoportale@agea.gov.it` | Not started (2026-12-25); what the records say: [imagery.md](imagery.md#italy) | Aerial photos of Emilia-Romagna and Calabria |
 | Nothing to ask, look again: the services of Slovenia (`si`, off: hangs) and Slovakia (down, terms not read) | GURS, `ipi.eprostor.gov.si`; ÚGKK, `zbgisws.skgeodesy.sk` | Checked 2026-12-23 | Aerial photos of Slovenia, Slovakia |
 
 Answered:
