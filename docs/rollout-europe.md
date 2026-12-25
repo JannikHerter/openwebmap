@@ -317,8 +317,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
 | Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
-| Georgia | Prepared, [below](#georgia-and-armenia-prepared): after Türkiye | about +1.3 GB in use e |
-| Armenia | Prepared as far as it goes, [below](#georgia-and-armenia-prepared): after Georgia, and after a decision on its main road south | about +0.45 GB in use e |
+| Georgia | Prepared, [below](#georgia-and-armenia-prepared): after Türkiye | about +1.2 GB in use e |
+| Armenia | Prepared as far as it goes, [below](#georgia-and-armenia-prepared): after Georgia, and after a decision on its main road south | about +0.4 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -401,10 +401,10 @@ Switched off like Türkiye, and meant to follow it: Georgia first, then Armenia.
 |---|---|---|
 | Basemap, before slimming (`pmtiles extract --dry-run`) | 310 m | 53 m |
 | Terrain, before slimming (the same) | 480 m | 106 m |
-| Routing graph, lower bounds, `traffic.tar` | 340 e | 180 e |
+| Routing graph, lower bounds, `traffic.tar` | 230 m | 120 e |
 | Search index | 60 e | 30 e |
 | Layers, offline region, kept downloads | 140 e | 70 e |
-| **In use** | **~1,300 e** | **~450 e** |
+| **In use** | **~1,200 e** | **~400 e** |
 
 - **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
   Armenia. Armenia's main road south (M2) runs through one of them, so whether that road opens has to be decided before Armenia is served.
