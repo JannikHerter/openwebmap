@@ -64,6 +64,11 @@ const { positionals, values: opts } = parseArgs({
     factor: { type: "string", default: "1" },
     /** (trial) connection searches and departure boards: so many times the usual ones */
     plans: { type: "string", default: "1" },
+    /** (trial) next to it so many requests of --set-always without a pause, one after another each */
+    always: { type: "string", default: "0" },
+    "set-always": { type: "string" },
+    /** (trial) every single answer, one line of JSON each */
+    raw: { type: "string" },
     seconds: { type: "string", default: "120" },
     "tile-file": { type: "string" },
     before: { type: "string" },
@@ -261,7 +266,8 @@ async function phase(mode: "pass" | "rate") {
   let empty = 0;
   const waiting: Partial<Record<Stream, number>> = {};
   // `since`: when it should have started, so that waiting behind a busy test counts as latency
-  const run = async (a: Arrival, since: number) => {
+  const raw: string[] = [];
+  const run = async (a: Arrival, since: number, name?: string) => {
     waiting[a.stream] = (waiting[a.stream] ?? 0) + 1;
     const results = await Promise.all(a.calls.map(send));
     waiting[a.stream] = (waiting[a.stream] ?? 1) - 1;
@@ -276,7 +282,14 @@ async function phase(mode: "pass" | "rate") {
     if (error) errors[`${a.kind}: ${error}`] = (errors[`${a.kind}: ${error}`] ?? 0) + 1;
     const found = results[0]?.json as { itineraries?: unknown[] } | undefined;
     if (a.stream === "plan" && found && !found.itineraries?.length) empty++;
-    answers.push({ kind: a.kind, ms: performance.now() - since, ok: !error });
+    const kind = name ?? a.kind;
+    const ms = performance.now() - since;
+    answers.push({ kind, ms, ok: !error });
+    if (opts.raw) {
+      const at = Math.round(since - start);
+      const line = { phase: opts.label, kind, name: a.name, at, ms: Number(ms.toFixed(2)) };
+      raw.push(JSON.stringify(error ? { ...line, error } : line));
+    }
   };
   const cpu = process.cpuUsage();
   const stop = watch();
@@ -302,6 +315,18 @@ async function phase(mode: "pass" | "rate") {
       Number(opts.seconds),
     );
     const running: Array<Promise<void>> = [];
+    const always: Arrival[] = opts["set-always"]
+      ? JSON.parse(readFileSync(opts["set-always"], "utf8"))
+      : [];
+    const end = start + Number(opts.seconds) * 1000;
+    for (let w = 0; w < Number(opts.always); w++) {
+      const worker = async () => {
+        // (each has a share of the list to itself)
+        for (let i = w; performance.now() < end; i += Number(opts.always))
+          await run(always[i % always.length] as Arrival, performance.now(), "always running");
+      };
+      running.push(worker());
+    }
     for (const { at, stream } of plan) {
       const wait = start + at - performance.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -316,6 +341,7 @@ async function phase(mode: "pass" | "rate") {
     writeFileSync(`${opts.set}.position`, JSON.stringify(position));
   }
   const seconds = (performance.now() - start) / 1000;
+  if (opts.raw) appendFileSync(opts.raw, `${raw.join("\n")}\n`);
   const usage = stop();
   const used = process.cpuUsage(cpu);
   const result = summarize({

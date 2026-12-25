@@ -32,6 +32,8 @@ export interface Call {
 export interface Arrival {
   stream: Stream;
   kind: string;
+  /** (trial) which request it is */
+  name?: string;
   calls: Call[];
 }
 

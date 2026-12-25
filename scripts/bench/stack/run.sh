@@ -216,7 +216,7 @@ PY
       "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl" \
         --without "${without[*]}"
     done
-    for rate in ${RATES:-1 5 10}; do
+    for rate in ${RATES-1 5 10}; do
       "${load[@]}" rate --set "$out/$name.json" --label "$rate×" --out "$out/$name.jsonl" \
         --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}" --without "${without[*]}"
     done
@@ -224,6 +224,17 @@ PY
     if [[ -n ${PLAN_FACTOR:-} ]]; then
       "${load[@]}" rate --set "$out/$name.json" --label "1×, plans $PLAN_FACTOR×" --out "$out/$name.jsonl" \
         --factor 1 --plans "$PLAN_FACTOR" --seconds "${PLAN_SECONDS:-240}" --without "${without[*]}"
+    fi
+    # (trial: phases of one's own, <label>|<factor>|<plans>|<seconds>|<long car routes at all times>;…)
+    if [[ -n ${PHASES:-} ]]; then
+      local phases p factor plans seconds always
+      IFS=';' read -r -a phases <<<"$PHASES"
+      for p in "${phases[@]}"; do
+        IFS='|' read -r label factor plans seconds always <<<"$p"
+        "${load[@]}" rate --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl" --raw "$out/$name.raw" \
+          --factor "$factor" --plans "$plans" --seconds "$seconds" --always "$always" --set-always "$SETS_DIR/always.json" \
+          --without "${without[*]}"
+      done
     fi
     if [[ -n ${AFTER_SET:-} ]]; then { echo "after $set:"; bash -c "$AFTER_SET"; } | tee -a "$out/start.txt"; fi
     local before=()

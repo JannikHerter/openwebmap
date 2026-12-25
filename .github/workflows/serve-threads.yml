@@ -1,0 +1,114 @@
+name: Trial - main's Valhalla against PR 997's, under load
+# Not for main. PR 997 searches a car route and its alternatives on two threads at once. Do searches, trips and short
+# routes next to it get slower? Both images in turns on one runner, the same requests (threads.py). To start it:
+# edit .github/trial/threads.run, commit, push. ORDERS: a runner each.
+on: { push: { branches: [t3/europe-serve-timetables], paths: [.github/trial/threads.run] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GITHUB_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+  SMOKE: ${{ contains(github.event.head_commit.message, '[smoke]') }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 55 || 110 }}" }
+  image:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - id: old
+        run: |
+          . .github/trial/threads.run
+          # built by an earlier run already?
+          id="$(gh api "repos/$GH_REPO/actions/artifacts?name=valhalla-$NEW&per_page=5" --jq '[.artifacts[]|select(.expired|not)][0].workflow_run.id // empty')"
+          echo "run=$id" | tee -a "$GITHUB_OUTPUT"; echo "new=$NEW" >>"$GITHUB_OUTPUT"
+      - if: steps.old.outputs.run == ''
+        uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: "${{ steps.old.outputs.new }}", path: new, sparse-checkout: infra/valhalla }
+      - if: steps.old.outputs.run == ''
+        run: |
+          docker build -q -t trial-valhalla:new new/infra/valhalla
+          docker save trial-valhalla:new | zstd -T0 -5 -o valhalla.tar.zst; ls -l valhalla.tar.zst
+      - if: steps.old.outputs.run == ''
+        uses: actions/upload-artifact@v7
+        with: { name: "valhalla-${{ steps.old.outputs.new }}", path: valhalla.tar.zst, retention-days: 7, compression-level: 0 }
+  load:
+    needs: [slots, image]
+    # (a draft release can't be read with less)
+    permissions: { contents: write, actions: read }
+    strategy: { fail-fast: false, matrix: { runner: [0, 1] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.runner] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: A serving host
+        run: |
+          sed "s/^\([A-Z_]*\)='\?\([^']*\)'\?$/\1=\2/" .github/trial/threads.run | grep -E '^[A-Z_]+=' | tee -a "$GITHUB_ENV"
+          . .github/trial/threads.run
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio >/dev/null
+          mkdir -p out
+          { cat .github/trial/threads.run; lscpu | grep "Model name"; uname -r; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+          docker tag "$OWM_IMAGES/valhalla:$OWM_VERSION" trial-valhalla:main
+      - name: Everything the stack serves
+        run: |
+          get() { # <run id>/<artifact> <folder>, the artifact's newest run without an id
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/${1%/*}/artifacts?name=${1##*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; return 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in/new" "$in/parts" "$in/timetable" requests
+          id="$(gh api "repos/$GH_REPO/actions/artifacts?name=valhalla-$NEW&per_page=5" --jq '[.artifacts[]|select(.expired|not)][0].id')"
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$in/new"
+          zstd -dc "$in/new/valhalla.tar.zst" | docker load; rm -r "$in/new"
+          docker image inspect -f '{{.RepoTags}} {{.Id}} {{.Created}}' trial-valhalla:main trial-valhalla:new | tee -a out/host.txt
+          [[ $(docker image inspect -f '{{.Id}}' trial-valhalla:main) != $(docker image inspect -f '{{.Id}}' trial-valhalla:new) ]]
+          get "runs/$MOTIS" "$in/motis"
+          image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+          [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
+          echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          get "runs/$REQUESTS" "$in/requests"
+          python3 -I .github/trial/threads.py "$in/requests/g49/mix.json" requests | tee -a out/host.txt; rm -r "$in/requests"
+          gh release download "${TIMETABLE%%/*}" -p "${TIMETABLE#*/}*" -D "$in/parts"
+          find "$in/parts" -type f | sort -V | xargs cat | tar -C "$in/timetable" --zstd -xf -; rm -r "$in/parts"
+          scripts/bench/stack/run.sh data "$in/timetable"
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
+          for part in search routing; do
+            scripts/data/region-release.py fetch "$in/generation.json" "$part" "$in/$part"
+            scripts/bench/stack/run.sh data "$in/$part"
+          done
+          { ls -l data/valhalla data/valhalla/lower-bounds; du -sh data/transit/live data/geocoder/index; df -h /; } | tee -a out/host.txt
+          [[ -s data/valhalla/lower-bounds/road.bounds && -s data/geocoder/index/meta.json && -s data/transit/live/tt.bin ]]
+      - name: In turns
+        run: |
+          . .github/trial/threads.run
+          read -r -a orders <<<"$ORDERS"
+          n=0 failed=0
+          for variant in ${orders[${{ matrix.runner }}]//,/ }; do
+            n=$((n + 1))
+            echo "::group::turn $n: $variant"
+            .github/trial/turn.sh "$n" "$variant" || failed=1
+            echo "::endgroup::"
+          done
+          python3 -I .github/trial/threads-report.py out | tee out/threads.md
+          cat out/threads.md >>"$GITHUB_STEP_SUMMARY"
+          exit $failed
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "serve-threads-${{ matrix.runner }}", path: out, retention-days: 30 }
