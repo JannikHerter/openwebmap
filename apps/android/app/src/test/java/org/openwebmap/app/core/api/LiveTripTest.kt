@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.testing.fixture
 import java.time.Instant
 
@@ -140,11 +141,112 @@ class LiveTripTest {
         val first = LiveTrip(found, at("17:40"))
         val runs = mapOf(run(rb, departs = 5), run(ice), run(next))
         val asked = mutableListOf<String>()
-        val live = refreshTrip(first, at("17:45")) { asked += it; runs[it] }
+        val live = refreshTrip(first, at("17:45"), noBoard) { asked += it; Answer(runs[it]) }
         assertEquals(listOf(rb.tripId, ice.tripId, next.tripId), asked)
         assertEquals(listOf(at("17:45"), at("17:45"), false), listOf(live.at, live.askedAt, live.failed))
         assertEquals(FailureKind.MISSED, failureOf(live.trip)!!.why)
-        val down = refreshTrip(live, at("17:46")) { null }
+        val down = refreshTrip(live, at("17:46"), noBoard) { null }
         assertEquals(LiveTrip(live.trip, at("17:45"), at("17:46"), failed = true), down)
+    }
+
+    // ---- after an import of new timetables the ids are other ones ------------------------------
+
+    private val noBoard: suspend (LngLat, BoardQuery) -> Answer<List<Departure>>? = { _, _ -> null }
+
+    /** On the board of the ride's stop. */
+    private fun row(id: String, at: String, line: String? = ice.displayName, number: String? = ice.tripShortName, headsign: String? = ice.headsign) = MotisStopTime(
+        tripId = id, mode = ice.mode, headsign = headsign.orEmpty(), displayName = line, tripShortName = number,
+        place = ice.from.copy(scheduledDeparture = "2026-11-20T$at:00Z"),
+    )
+
+    /** The ICE's run, moved in the timetable by so many minutes. */
+    private fun planned(departs: Long = 0, arrives: Long = departs) = run(
+        ice, departs, arrives,
+        from = { it.copy(scheduledDeparture = later(ice.scheduledStartTime, departs)) },
+        to = { it.copy(scheduledArrival = later(ice.scheduledEndTime, arrives)) },
+    ).second
+
+    private val regio = run(rb)
+    private val questions = mutableListOf<String>()
+
+    /** Asks a service with these rows on the board (null: it doesn't answer) and these runs. */
+    private suspend fun refreshed(rows: List<MotisStopTime>?, vararg runs: Pair<String, MotisItinerary>): LiveTrip {
+        questions.clear()
+        val known = mapOf(regio, *runs)
+        return refreshTrip(
+            LiveTrip(found, at("17:40")), at("17:45"),
+            board = { _, _ -> questions += "stoptimes"; rows?.let { Answer(parseDepartures(MotisStopTimesResponse(it))) } },
+        ) { questions += "trip"; Answer(known[it]) }
+    }
+
+    private fun LiveTrip.ice() = trip.legs[3]
+    private fun LiveTrip.why() = failureOf(trip)?.let { it.index to it.why }
+    private val gone = 3 to FailureKind.GONE
+
+    @Test
+    fun `a ride whose id is no longer its own is found again on the board of its stop, with the delay it has now`() = runTest {
+        val live = refreshed(listOf(row("new", "17:58")), "new" to run(ice, departs = 4).second)
+        assertEquals(false, live.failed)
+        assertEquals(Run("new", at("17:58"), at("18:24"), "118"), live.ice().run)
+        assertEquals("18:02", clock(live.ice().start))
+        // the two ids, the board, the train on it
+        assertEquals(listOf("trip", "trip", "stoptimes", "trip"), questions)
+    }
+
+    @Test
+    fun `its id may also be another train's, that one isn't taken for it`() = runTest {
+        val rows = listOf(row(ice.tripId!!, "17:59", "ICE", "7"), row("new", "17:58"))
+        assertEquals("new", refreshed(rows, ice.tripId to planned(1), "new" to planned()).ice().run!!.id)
+    }
+
+    @Test
+    fun `a train with a number may leave up to an hour earlier or later in the new timetable`() = runTest {
+        val live = refreshed(listOf(row("new", "18:28")), "new" to planned(30, 35))
+        val changes = changesSince(found, live.trip, at("17:45"))
+        assertEquals(listOf(true, true), listOf(changes[0] is TripChange.Departure, changes[1] is TripChange.Arrival))
+        assertEquals(listOf("18:28", "19:01"), listOf(clock(live.ice().start), clock(live.trip.end)))
+        assertNull(live.why())
+        // so early that the train before gets there too late
+        assertEquals(3 to FailureKind.MISSED, refreshed(listOf(row("new", "17:50")), "new" to planned(-8)).why())
+    }
+
+    @Test
+    fun `the number tells it, whatever a file calls the line`() = runTest {
+        val rows = listOf(row("a", "17:58", "ICE 7", "7"), row("new", "17:58", "ICE"))
+        assertEquals("new", refreshed(rows, "a" to planned(), "new" to planned()).ice().run!!.id)
+        val moved = listOf(row("a", "17:59", number = "7"), row("new", "18:20"))
+        assertEquals("new", refreshed(moved, "a" to planned(1), "new" to planned(22)).ice().run!!.id)
+    }
+
+    @Test
+    fun `it is gone when there is no such train, or one that goes elsewhere`() = runTest {
+        assertEquals(gone, refreshed(emptyList()).why())
+        assertEquals(gone, refreshed(listOf(row("new", "17:58", "ICE 9", "9")), "new" to planned()).why())
+        val elsewhere = run(ice, to = { it.copy(stopId = "x", lat = 48.1) }).second
+        val live = refreshed(listOf(row("new", "17:58")), "new" to elsewhere)
+        assertEquals(gone to false, live.why() to live.failed)
+        // the trains before it are as they were
+        assertEquals(false, live.trip.legs[1].gone)
+    }
+
+    @Test
+    fun `nobody guesses between two trains`() = runTest {
+        val two = listOf(row("a", "17:58"), row("b", "17:58"))
+        assertEquals(gone, refreshed(two, "a" to planned(), "b" to planned()).why())
+        // one gets there when ours does, or goes where ours goes
+        assertEquals("b", refreshed(two, "a" to planned(0, 9), "b" to planned()).ice().run!!.id)
+        val signs = listOf(row("a", "17:58", headsign = "Emden"), row("b", "17:58"))
+        assertEquals("b", refreshed(signs, "a" to planned(), "b" to planned()).ice().run!!.id)
+        // and at other times there must be only one
+        val moved = listOf(row("a", "17:50"), row("b", "18:06"))
+        assertEquals(gone, refreshed(moved, "a" to planned(-8, 0), "b" to planned(8)).why())
+    }
+
+    @Test
+    fun `without an answer nothing is said to be gone`() = runTest {
+        val live = refreshed(null)
+        assertEquals(true to null, live.failed to live.why())
+        // the train is on the board, but can't be asked for
+        assertEquals(true, refreshed(listOf(row("new", "17:58"))).failed)
     }
 }

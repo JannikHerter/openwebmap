@@ -375,7 +375,14 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot }
+  /** A saved connection, as it was found: exactly that one, nothing is searched for. */
+  | {
+      type: "openConnection";
+      snapshot: import("./lib/url.ts").HistorySnapshot;
+      found: TransitItinerary;
+      foundAt: number;
+    };
 
 const OPTIONS_KEY = "route-options";
 
@@ -480,7 +487,14 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const {
+    transitCursors: _cursors,
+    destinationQuery: _query,
+    rentals: _rentals,
+    // (it was for the routes that go: coming back to the trip, it has to be asked for)
+    takenRoute: _taken,
+    ...rest
+  } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -1213,6 +1227,17 @@ export function reducer(state: AppState, action: Action): AppState {
       const { track: _track, ...rest } = state;
       const beforeTour = { options: state.options, transitTime: state.transitTime };
       return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+    }
+    case "openConnection": {
+      const { snapshot, found, foundAt } = action;
+      const opened = clearRoutes(reducer(state, { type: "openPinnedRoute", snapshot }));
+      return {
+        ...opened,
+        itineraries: [found],
+        transitRequestedAt: foundAt,
+        routeStatus: "ready",
+        takenRoute: routeRequestKey(opened),
+      };
     }
     case "restore": {
       const {

@@ -52,7 +52,7 @@ fun DataSettings(vm: AppViewModel) {
     val places by vm.places.collectAsStateWithLifecycle()
     val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
     val saved = places.saved
-    val nothing = saved.isEmpty() && places.trips.isEmpty()
+    val nothing = saved.isEmpty() && places.trips.isEmpty() && places.connections.isEmpty()
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     val date = LocalDate.now().toString()
 
@@ -71,7 +71,7 @@ fun DataSettings(vm: AppViewModel) {
             if (!ok) message = resources.getString(R.string.exportFailed)
         }
     }
-    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it, toGeoJSON(vm.places.value.saved, vm.places.value.trips)) }
+    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { vm.places.value.let { now -> write(it, toGeoJSON(now.saved, now.trips, now.connections)) } }
     val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it, toGPX(vm.places.value.saved)) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -90,7 +90,7 @@ fun DataSettings(vm: AppViewModel) {
                     }
                 }.getOrNull().orEmpty()
             }
-            val (merged, trips) = vm.importPlaces(text)
+            val (merged, trips, connections) = vm.importPlaces(text)
             val (_, added, updated, skipped) = merged
             // (also those saved already that came with a list)
             val n = added + updated
@@ -98,10 +98,11 @@ fun DataSettings(vm: AppViewModel) {
                 when {
                     skipped > 0 -> resources.getString(R.string.importFull, MAX_SAVED.toString(), n.toString(), skipped.toString())
                     n > 0 -> resources.getString(R.string.importedN, n.toString())
-                    trips == 0 -> resources.getString(R.string.importNone)
+                    trips + connections == 0 -> resources.getString(R.string.importNone)
                     else -> null
                 },
                 if (trips > 0) resources.getString(R.string.pinnedRoutesN, trips.toString()) else null,
+                if (connections > 0) resources.getString(R.string.savedConnectionsN, connections.toString()) else null,
             ).joinToString(" ")
         }
     }
@@ -116,7 +117,7 @@ fun DataSettings(vm: AppViewModel) {
         // (the web app shows a QR code for a phone to scan; the phone shares the link instead)
         TextButton(
             onClick = {
-                val link = transferLink(saved, prefs.serverUrl, places.trips)
+                val link = transferLink(saved, prefs.serverUrl, places.trips, places.connections)
                 if (link == null) {
                     message = resources.getString(R.string.transferTooLong)
                 } else {
@@ -169,6 +170,7 @@ fun ImportOfferDialog(vm: AppViewModel) {
                 for (p in offer.places.take(5)) Text("• ${p.place.name}", Modifier.padding(top = 4.dp))
                 if (n > 5) Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (offer.trips.isNotEmpty()) Text(stringResource(R.string.pinnedRoutesN, offer.trips.size.toString()), Modifier.padding(top = 8.dp))
+                if (offer.connections.isNotEmpty()) Text(stringResource(R.string.savedConnectionsN, offer.connections.size.toString()), Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = { TextButton(onClick = vm::acceptImport, Modifier.testTag("transferAdd")) { Text(stringResource(R.string.transferAdd)) } },

@@ -48,6 +48,7 @@ import {
   type TransitGap,
 } from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
+import { SaveConnection } from "../transit/SaveConnection.tsx";
 import {
   RentalResults,
   TransitDateTime,
@@ -1256,6 +1257,7 @@ export function DirectionsPanel() {
         <TransitResults
           actions={
             <>
+              <SaveConnection />
               <PinRoute />
               <LiveShareSection />
             </>

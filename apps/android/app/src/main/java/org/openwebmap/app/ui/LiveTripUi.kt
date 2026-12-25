@@ -29,6 +29,7 @@ import org.openwebmap.app.core.api.TripChange
 import org.openwebmap.app.core.api.TripFailure
 import org.openwebmap.app.core.api.changesSince
 import org.openwebmap.app.core.api.failureOf
+import org.openwebmap.app.core.api.runsToAsk
 import org.openwebmap.app.core.geo.zoneAt
 
 internal val TransitLeg.shownName: String get() = (line ?: headsign ?: to.name).forDisplay(40)
@@ -40,6 +41,7 @@ internal fun failureText(failure: TripFailure): String {
     val leg = failure.leg
     val line = leg.shownName
     return when (failure.why) {
+        FailureKind.GONE -> stringResource(R.string.tripRideGone, line, clockTime(context, leg.start, zoneAt(leg.from.lngLat)), leg.from.name.forDisplay(60))
         FailureKind.CANCELLED -> stringResource(R.string.tripRideCancelled, line, leg.from.name.forDisplay(60))
         FailureKind.SKIPPED -> stringResource(R.string.tripStopSkipped, line, (if (leg.from.cancelled) leg.from else leg.to).name.forDisplay(60))
         FailureKind.MISSED -> {
@@ -81,15 +83,28 @@ private fun wayOnText(trip: TransitItinerary): String? {
     )
 }
 
-/** Above the open connection: what changed since it was found, and how old its times are (web: LiveTrip.tsx). */
+/**
+ * Above the open connection: what changed since it was found, and how old its times are (web:
+ * LiveTrip.tsx). `saved`: it was opened from the saved ones, there are no others beside it.
+ */
 @Composable
-internal fun LiveStatus(found: TransitItinerary, live: LiveTrip, onSearch: () -> Unit, onRetry: () -> Unit) {
+internal fun LiveStatus(found: TransitItinerary, live: LiveTrip, saved: Boolean, now: Long, onSearch: () -> Unit, onRetry: () -> Unit) {
     val rides = live.trip.legs.filter { it.kind == LegKind.TRANSIT }
     if (rides.isEmpty()) return
     val failure = failureOf(live.trip)
     val changes = changesSince(found, live.trip, maxOf(live.at, live.askedAt))
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("liveTrip")) {
+        val others = @Composable {
+            TextButton(onClick = onSearch, modifier = Modifier.testTag("tripSearchAgain"), contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(R.string.tripSearchAgain))
+            }
+        }
+        if (live.trip.end < now && runsToAsk(live.trip, now, live.at).isEmpty()) {
+            Text(stringResource(R.string.connectionOver), Modifier.testTag("tripOver"))
+            others()
+            return@Column
+        }
         // read out when something changes, not once a minute for the new time below
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             if (failure != null) {
@@ -105,12 +120,9 @@ internal fun LiveStatus(found: TransitItinerary, live: LiveTrip, onSearch: () ->
             }
             changes.forEach { Text("• ${changeText(it)}", style = MaterialTheme.typography.bodyMedium) }
         }
-        if (failure != null) {
-            TextButton(onClick = onSearch, modifier = Modifier.testTag("tripSearchAgain"), contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(R.string.tripSearchAgain))
-            }
-        }
-        val time = clockTime(LocalContext.current, live.at)
+        if (failure != null || saved) others()
+        val context = LocalContext.current
+        val time = clockOrDay(context, live.at, now)
         val known = rides.count { it.realTime }
         val text = when {
             live.failed -> R.string.tripStale

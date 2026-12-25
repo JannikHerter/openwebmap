@@ -1,9 +1,14 @@
 import { distanceM } from "../lib/geo.ts";
 import {
+  type Departure,
+  fetchBoard,
   fetchRun,
+  lineLabel,
   type MotisItinerary,
+  type MotisLeg,
   type MotisPlace,
   parseLeg,
+  TransitError,
   type TransitItinerary,
   type TransitLeg,
   type TransitStop,
@@ -12,7 +17,8 @@ import {
 /**
  * How an open connection goes now: its runs are asked for again (`/v6/trip`, one small answer
  * each) and their times, platforms and cancellations put into the trip that was found. The rides
- * stay the ones of the search. Kotlin port: core/api/LiveTrip.kt.
+ * stay the ones of the search. The ids change with every import of new timetables: a ride whose id
+ * is no longer its own is looked for on the board of its stop. Kotlin port: core/api/LiveTrip.kt.
  */
 
 const MIN = 60_000;
@@ -21,6 +27,8 @@ const MIN = 60_000;
 export type Runs = Map<string, MotisItinerary>;
 
 const isRide = (leg: TransitLeg) => leg.kind === "transit";
+const lineOf = (leg: TransitLeg) => leg.line ?? "";
+const placesOf = (run: MotisLeg) => [run.from, ...(run.intermediateStops ?? []), run.to];
 
 /** A changed platform is another stop of the station: near is enough, the planned time is equal. */
 const isAt = (p: MotisPlace, stop: TransitStop) =>
@@ -29,8 +37,11 @@ const isAt = (p: MotisPlace, stop: TransitStop) =>
 /** The ride as its run goes now; undefined if the run doesn't have it (its id is another's now). */
 function rideNow(leg: TransitLeg, { legs: [run] }: MotisItinerary): TransitLeg | undefined {
   if (!run || !leg.run) return undefined;
-  const { start, end } = leg.run;
-  const places = [run.from, ...(run.intermediateStops ?? []), run.to];
+  const { old, ...planned } = leg.run;
+  const { start, end } = planned;
+  // (a train that changes its line on the way has the first one's name here: the board knows)
+  if (old && lineLabel(run) !== lineOf(leg)) return undefined;
+  const places = placesOf(run);
   const on = places.findIndex(
     (p) => Date.parse(p.scheduledDeparture ?? "") === start && isAt(p, leg.from),
   );
@@ -49,10 +60,11 @@ function rideNow(leg: TransitLeg, { legs: [run] }: MotisItinerary): TransitLeg |
     scheduledEndTime: to.scheduledArrival,
     intermediateStops: places.slice(on + 1, off),
   });
-  const { departureDelayMin: _dep, arrivalDelayMin: _arr, ...found } = leg;
+  const { departureDelayMin: _dep, arrivalDelayMin: _arr, gone: _gone, ...found } = leg;
   if (now.cancelled || now.from.cancelled) delete found.secondClassDepartureForecast;
   return {
     ...found,
+    run: planned,
     from: stopNow(leg.from, now.from),
     to: stopNow(leg.to, now.to),
     intermediateStops: now.intermediateStops,
@@ -117,8 +129,8 @@ export interface Failure {
   /** Of the ride one can't take, in the trip's legs. */
   index: number;
   leg: TransitLeg;
-  /** Its stop is left out, or the ride before gets there too late. */
-  why: "cancelled" | "skipped" | "missed";
+  /** Not in the timetable any more; its stop is left out; the ride before gets there too late. */
+  why: "gone" | "cancelled" | "skipped" | "missed";
   /** When one can be at its stop, epoch ms; none for the first ride. */
   ready?: number;
   /** The way on that was found with the trip (`ifMissed`), if one can still take that. */
@@ -134,13 +146,15 @@ export function failureOf({ legs }: TransitItinerary): Failure | undefined {
       continue;
     }
     const late = ready !== undefined && !leg.stayOn && leg.start < ready;
-    const why = leg.cancelled
-      ? "cancelled"
-      : leg.from.cancelled || leg.to.cancelled
-        ? "skipped"
-        : late
-          ? "missed"
-          : undefined;
+    const why = leg.gone
+      ? "gone"
+      : leg.cancelled
+        ? "cancelled"
+        : leg.from.cancelled || leg.to.cancelled
+          ? "skipped"
+          : late
+            ? "missed"
+            : undefined;
     if (why) {
       const way = leg.ifMissed?.trip;
       const first = way?.legs.find(isRide);
@@ -232,6 +246,10 @@ export async function refreshTrip(
 ): Promise<{ trip: TransitItinerary; failed: boolean }> {
   const runs: Runs = new Map();
   const asked = new Set<string>();
+  /** No answer about these: nothing is known, not even that the id is gone. */
+  const unknown = new Set<string>();
+  let failed = false;
+  let known = trip;
   let latest = trip;
   // (a second round only when the first shows that a change fails: the trains of the way on)
   for (;;) {
@@ -240,15 +258,117 @@ export async function refreshTrip(
     await Promise.all(
       ids.map(async (id) => {
         asked.add(id);
-        const run = await fetchRun(id, signal).catch(() => undefined);
+        const run = await answer(fetchRun(id, signal));
         if (run) runs.set(id, run);
+        else if (run === undefined) unknown.add(id);
       }),
     );
-    latest = withRuns(trip, runs);
+    const legs = await Promise.all(
+      known.legs.map(async (leg) => {
+        const id = leg.run?.id;
+        if (!id || !ids.includes(id) || unknown.has(id)) return leg;
+        const run = runs.get(id);
+        if (run && rideNow(leg, run)) return leg;
+        const again = await findAgain(leg, now, runs, signal);
+        if (!again) failed = true;
+        return again ?? leg;
+      }),
+    );
+    for (const leg of legs) if (leg.run) asked.add(leg.run.id);
+    known = { ...known, legs };
+    latest = withRuns(known, runs);
   }
-  const unknown = (leg: TransitLeg) => {
-    const run = leg.run && runs.get(leg.run.id);
-    return run !== undefined && !rideNow(leg, run);
-  };
-  return { trip: latest, failed: asked.size > runs.size || trip.legs.some(unknown) };
+  return { trip: latest, failed: failed || unknown.size > 0 };
+}
+
+/** null: the service doesn't know that (any more); undefined: no answer. */
+const answer = <T>(request: Promise<T>): Promise<T | null | undefined> =>
+  request.catch((err: unknown) => (err instanceof TransitError && err.noRoute ? null : undefined));
+
+// ---- Finding a ride again ----------------------------------------------------------------
+
+/** How far a new timetable may move a train that has a number … */
+const SAME_NUMBER_MS = 60 * MIN;
+/** … and the only one of a line around then. Any further, and it is another one. */
+const SAME_LINE_MS = 10 * MIN;
+/** With more trains of the line than this around then, nobody can say which one it is. */
+const MAX_ALIKE = 6;
+
+/**
+ * The ride under the id it has now: a train with its number, or of its line, that leaves its stop
+ * at the planned time and goes to where one gets off, or the only one that does at about that time
+ * (then with the new times). Two countries' files can call one train "ICE" and "ICE 121", hence
+ * the number. `gone` when there is none, or several: rather none than a wrong one. Undefined: the
+ * service didn't say. What it asks for is kept in `runs`.
+ */
+async function findAgain(
+  leg: TransitLeg,
+  now: number,
+  runs: Runs,
+  signal: AbortSignal,
+): Promise<TransitLeg | undefined> {
+  const { run, vehicle, from } = leg;
+  if (!run) return leg;
+  const range = vehicle === "train" ? SAME_NUMBER_MS : SAME_LINE_MS;
+  const rows = await answer(
+    fetchBoard(
+      from.lngLat,
+      {
+        arrivals: false,
+        time: run.start - range,
+        // a late train is on the board at the time it leaves now
+        windowS:
+          (Math.max(run.start, Math.min(now, run.start + GIVE_UP_MS)) - run.start + 2 * range) /
+          1000,
+        n: 20,
+        ...(vehicle ? { kind: vehicle } : {}),
+      },
+      signal,
+    ),
+  );
+  if (!rows) return undefined;
+  const off = (d: Departure) => Math.abs(d.scheduled - run.start);
+  const numbered = (d: Departure) => !!run.number && d.number === run.number;
+  const alike = rows.filter(
+    (d, i) =>
+      (numbered(d) ||
+        (d.line === lineOf(leg) &&
+          (d.line || d.headsign === leg.headsign) &&
+          off(d) <= SAME_LINE_MS)) &&
+      off(d) <= range &&
+      rows.findIndex((o) => o.tripId === d.tripId && o.scheduled === d.scheduled) === i,
+  );
+  const exact = alike.filter((d) => off(d) === 0);
+  const own = alike.filter(numbered);
+  const choices = [exact.filter(numbered), exact, own].find((some) => some.length > 0) ?? alike;
+  const gone: TransitLeg = { ...leg, gone: true, realTime: false };
+  if (choices.length > MAX_ALIKE) return gone;
+  const rides: Array<NonNullable<TransitLeg["run"]> & { headsign: string }> = [];
+  for (const d of choices) {
+    const whole = runs.get(d.tripId) ?? (await answer(fetchRun(d.tripId, signal)));
+    const [first] = whole?.legs ?? [];
+    // (it is on the board: that it can't be asked for says nothing about it)
+    if (!whole || !first) return undefined;
+    runs.set(d.tripId, whole);
+    const places = placesOf(first);
+    const on = places.findIndex(
+      (p) => Date.parse(p.scheduledDeparture ?? "") === d.scheduled && isAt(p, from),
+    );
+    const planned = run.end - run.start;
+    // (a line that comes by twice: where one got off at the time it took)
+    const [end] = places
+      .filter((p, i) => on >= 0 && i > on && p.scheduledArrival && isAt(p, leg.to))
+      .map((p) => Date.parse(p.scheduledArrival ?? ""))
+      .sort((a, b) => Math.abs(a - d.scheduled - planned) - Math.abs(b - d.scheduled - planned));
+    if (end !== undefined)
+      rides.push({ id: d.tripId, start: d.scheduled, end, headsign: d.headsign });
+  }
+  // two at the planned time: the one that gets there as planned, or goes where it says
+  const there = exact.length ? rides.filter((r) => r.end === run.end) : [];
+  const only = [rides, there, there.filter((r) => r.headsign === leg.headsign)].find(
+    (some) => some.length === 1,
+  )?.[0];
+  if (!only) return gone;
+  const { headsign: _, ...ride } = only;
+  return { ...leg, run: { ...ride, ...(run.number ? { number: run.number } : {}) } };
 }

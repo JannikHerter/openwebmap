@@ -64,6 +64,8 @@ import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
 import org.openwebmap.app.core.text.pinName
+import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.transferIn
 import org.openwebmap.app.core.text.transferLink
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
@@ -3451,6 +3453,130 @@ open class AppFlowTest : AppTest() {
         tap("tripSearchAgain")
         waitForTag("itinerary-0")
         compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    private val rb = "20261120_18:52_de_3485890759"
+    private val ice = "20261120_12:00_de_3486155551"
+
+    /** Saves the first connection found at 17:46, under a name, and leaves it. */
+    private fun saveTheConnection(): AppViewModel {
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 0)
+        clock("17:46")
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        // the way in general is another thing, and says so
+        waitForText(app.getString(R.string.pinTripNow))
+        tap("itinerary-0")
+        assertEquals(0, shown("nameConnection"))
+        tap("saveConnection")
+        tap("nameConnection")
+        waitForTag("nameDialog")
+        enterText("nameField", "To Grandma")
+        compose.onNodeWithTag("nameSave").performClick()
+        compose.waitUntil(5_000) { connections().singleOrNull()?.name == "To Grandma" }
+        saveScreen("connection-save")
+        val model = vm()
+        assertFalse("Grandma" in model.tripLink()!!)
+        compose.runOnIdle { model.home() }
+        return model
+    }
+
+    private fun connections() = app.container.places.places.value.connections
+
+    private fun openTheConnection(model: AppViewModel) {
+        fakeHttp().runsAsked.clear()
+        fakeHttp().boardAsked.clear()
+        compose.runOnIdle {
+            model.home()
+            model.openSaved()
+        }
+        waitForTag("connection-To Grandma")
+        compose.onNodeWithTag("connection-To Grandma").performClick()
+        waitForTag("transitTripPanel")
+    }
+
+    @Test
+    fun aSavedConnectionOpensAsExactlyItsTrainsAndSaysWhatChanged() {
+        val model = saveTheConnection()
+        val searches = fakeHttp().planQueries.size
+        waitForTag("connectionChip")
+        saveScreen("connection-chip")
+        clock("17:48")
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        openTheConnection(model)
+        waitForText(app.getString(R.string.tripLive, at("17:48")))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        assertEquals(setOf(rb, ice), fakeHttp().runsAsked.toSet())
+        assertEquals(0, fakeHttp().boardAsked.size)
+        saveScreen("connection-open")
+
+        // no answer: what was known then, and when that was. Not the timetable as if all was well
+        clock("17:50")
+        fakeHttp().runsLate = emptyMap()
+        openTheConnection(model)
+        waitForText(app.getString(R.string.tripStale, at("17:48")))
+        waitForText(app.getString(R.string.tripDepartureChanged, "ICE 118", "Köln Messe/Deutz Bf", at("18:04"), at("17:58")))
+        assertEquals("nothing was searched for", searches, fakeHttp().planQueries.size)
+        tap("tripSearchAgain")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+    }
+
+    @Test
+    fun aSavedConnectionFindsItsTrainsAgainAfterAnImport() {
+        val model = saveTheConnection()
+        clock("17:48")
+        fakeHttp().imported = mapOf(rb to "rb-new", ice to "ice-new")
+        openTheConnection(model)
+        waitForText(app.getString(R.string.tripLive, at("17:48")))
+        assertEquals(0, shown("tripFails"))
+        compose.waitUntil(5_000) { connections().single().now?.legs.orEmpty().mapNotNull { it.tripId } == listOf("rb-new", "ice-new") }
+
+        // the next import has the ICE no longer: said here and never "on time"
+        clock("17:50")
+        fakeHttp().imported = mapOf(rb to "rb-3")
+        openTheConnection(model)
+        waitForTag("tripFails")
+        waitForText(app.getString(R.string.tripRideGone, "ICE 118", at("17:58"), "Köln Messe/Deutz Bf"))
+        saveScreen("connection-gone")
+    }
+
+    @Test
+    fun aSavedConnectionOfYesterdayIsOver() {
+        val model = saveTheConnection()
+        val searches = fakeHttp().planQueries.size
+        app.container.clock = { ofThatDay("17:48") + 24 * 3_600_000L }
+        openTheConnection(model)
+        waitForTag("tripOver")
+        assertEquals(0, shown("tripAsOf"))
+        assertEquals(emptyList<String>(), fakeHttp().runsAsked.toList())
+        // others from now on, not from yesterday
+        tap("tripSearchAgain")
+        compose.waitUntil("a new search", 5_000) { fakeHttp().planQueries.size > searches }
+        assertNull(fakeHttp().planQueries.last()["time"])
+        compose.runOnIdle { model.home() }
+        waitForTag("shortcutRow")
+        assertEquals(0, shown("connectionChip"))
+        compose.runOnIdle { model.openSaved() }
+        waitForTag("connection-To Grandma")
+        saveScreen("connection-over")
+        compose.onNodeWithContentDescription(app.getString(R.string.removePlace, "To Grandma")).performClick()
+        compose.waitUntil(5_000) { connections().isEmpty() }
+    }
+
+    @Test
+    fun aTransferLinkBringsASavedConnectionAndItIsStoredWithTheOthers() {
+        saveTheConnection()
+        val link = transferLink(emptyList(), "http://localhost:8080", emptyList(), connections())!!
+        app.container.places.update { it.copy(connections = emptyList()) }
+        compose.runOnIdle { vm().onIncoming(Incoming.Import(transferIn(link)!!)) }
+        waitForTag("importOffer")
+        waitForText(app.getString(R.string.savedConnectionsN, "1"))
+        compose.onNodeWithTag("transferAdd").performClick()
+        compose.waitUntil(5_000) { connections().singleOrNull()?.name == "To Grandma" }
     }
 
     private fun ofThatDay(utc: String) = java.time.Instant.parse("2026-11-20T$utc:00Z").toEpochMilli()

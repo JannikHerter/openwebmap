@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.openwebmap.app.core.api.SavedConnection
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.tidyHidden
@@ -31,10 +32,12 @@ data class Places(
     val hiddenLists: Set<String> = emptySet(),
     /** The pinned trips, with the user's names for them (core/text/Pins.kt). */
     val trips: List<String> = emptyList(),
+    /** The connections saved for their day (core/api/Connections.kt). */
+    val connections: List<SavedConnection> = emptyList(),
 )
 
 /**
- * Saved places, pinned trips and recent destinations, in one small JSON file in the app's private storage
+ * Saved places, pinned trips, saved connections and recent destinations, in one small JSON file in the app's private storage
  * (never sent anywhere, and left out of cloud backups: see data_extraction_rules.xml).
  */
 class PlaceStore(context: Context, private val scope: CoroutineScope) {
@@ -45,11 +48,11 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
     private val _places = MutableStateFlow(read())
     val places: StateFlow<Places> = _places.asStateFlow()
 
-    /** The saved places and pinned trips as they are in the file. */
+    /** What the user saved, as it is in the file. */
     private var stored = kept(_places.value)
     private val _notStored = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** Changed saved places or trips couldn't be written (a full disk): they last until the app ends. */
+    /** Changed saved places, trips or connections couldn't be written (a full disk): they last until the app ends. */
     val notStored: Flow<Unit> = _notStored
 
     private fun read(): Places = try {
@@ -68,7 +71,7 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
         return Places()
     }
 
-    private fun kept(places: Places) = places.saved to places.trips
+    private fun kept(places: Places) = Triple(places.saved, places.trips, places.connections)
 
     fun update(change: (Places) -> Places) {
         // A map label resolving to an unsaved place often leaves the list unchanged.

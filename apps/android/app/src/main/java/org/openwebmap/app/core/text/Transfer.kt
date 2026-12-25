@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.SavedConnection
+import org.openwebmap.app.core.api.connectionsIn
 import org.openwebmap.app.core.model.SavedPlace
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -9,7 +11,7 @@ import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /*
- * Moving saved places and pinned trips to another device without a server, a port of the web app's
+ * Moving saved places, pinned trips and saved connections to another device without a server, a port of the web app's
  * lib/transfer.ts: they travel compressed (raw deflate, as the browser's
  * CompressionStream("deflate-raw")) in the link's #fragment (`#import=…`), which is never sent
  * to any server. A link made on the phone opens in a browser and the other way round.
@@ -68,19 +70,23 @@ fun unpackText(value: String): String? {
 }
 
 /** Null for more places than a link can carry (MAX_TRANSFER_LENGTH, or `unpackText` refuses it). */
-fun transferLink(places: List<SavedPlace>, origin: String, trips: List<String> = emptyList()): String? {
-    val text = toGeoJSON(places, trips)
+fun transferLink(places: List<SavedPlace>, origin: String, trips: List<String> = emptyList(), connections: List<SavedConnection> = emptyList()): String? {
+    val text = toGeoJSON(places, trips, connections)
     if (text.toByteArray().size > MAX_UNPACKED) return null
     return "${origin.trimEnd('/')}/#$TRANSFER_PARAM=${packText(text)}".takeIf { it.length <= MAX_TRANSFER_LENGTH }
 }
 
-/** What a transfer link carries: saved places and pinned trips. */
-data class Transfer(val places: List<SavedPlace> = emptyList(), val trips: List<String> = emptyList()) {
-    val isEmpty get() = places.isEmpty() && trips.isEmpty()
+/** What a transfer link carries: saved places, pinned trips and saved connections. */
+data class Transfer(
+    val places: List<SavedPlace> = emptyList(),
+    val trips: List<String> = emptyList(),
+    val connections: List<SavedConnection> = emptyList(),
+) {
+    val isEmpty get() = places.isEmpty() && trips.isEmpty() && connections.isEmpty()
 }
 
-/** The places and pinned trips in a transfer value; none for anything broken (it's user input). */
-fun readTransfer(value: String): Transfer = unpackText(value)?.let { Transfer(parsePlaces(it), readPins(it)) } ?: Transfer()
+/** What is in a transfer value; none for anything broken (it's user input). */
+fun readTransfer(value: String): Transfer = unpackText(value)?.let { Transfer(parsePlaces(it), readPins(it), connectionsIn(it)) } ?: Transfer()
 
 private val IMPORT_IN_LINK = Regex("\\bhttps?://[^\\s#]*#(?:[^\\s]*&)?$TRANSFER_PARAM=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
 

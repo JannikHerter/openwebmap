@@ -1,5 +1,6 @@
 import { readPins } from "../directions/pins.ts";
 import type { Place } from "../search/photon.ts";
+import { connectionsIn, type SavedConnection } from "../transit/connections.ts";
 import { parsePlaces, toGeoJSON } from "./exchange.ts";
 
 /**
@@ -85,16 +86,24 @@ export async function unpackText(value: string): Promise<string | undefined> {
 export async function transferLink(
   places: Place[],
   trips: string[] = [],
+  connections: SavedConnection[] = [],
   origin = window.location.origin,
 ): Promise<string | undefined> {
-  const text = toGeoJSON(places, trips);
+  const text = toGeoJSON(places, trips, connections);
   if (new TextEncoder().encode(text).length > MAX_UNPACKED) return undefined;
   const link = `${origin}/#${TRANSFER_PARAM}=${await packText(text)}`;
   return link.length <= MAX_TRANSFER_LENGTH ? link : undefined;
 }
 
-/** The places and pinned trips in a transfer value; none for anything broken (it's user input). */
-export async function readTransfer(value: string): Promise<{ places: Place[]; trips: string[] }> {
+export interface Transfer {
+  places: Place[];
+  /** Pinned trips. */
+  trips: string[];
+  connections: SavedConnection[];
+}
+
+/** What a transfer value has; nothing for anything broken (it's user input). */
+export async function readTransfer(value: string): Promise<Transfer> {
   const text = (await unpackText(value)) ?? "";
-  return { places: parsePlaces(text), trips: readPins(text) };
+  return { places: parsePlaces(text), trips: readPins(text), connections: connectionsIn(text) };
 }

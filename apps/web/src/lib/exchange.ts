@@ -2,6 +2,7 @@ import { cleanName, listNamed, listNames, listsOf, withLists } from "../place/li
 import { OVERTURE_ID, overtureRef, overtureTagsFromRef } from "../place/overture.ts";
 import { MAX_NOTE, MAX_OWN_LABEL, MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
+import type { SavedConnection } from "../transit/connections.ts";
 import type { LngLat } from "./geo.ts";
 
 /**
@@ -15,9 +16,14 @@ const osmId = (osm: NonNullable<Place["osm"]>) => `${OSM_TYPES[osm.type]}${osm.i
 
 /**
  * All that the user saved, for another device: the places as features, and the pinned trips
- * (directions/pins.ts `readPins`) beside them, where other apps and older versions pass over them.
+ * (directions/pins.ts `readPins`) and saved connections (transit/connections.ts `connectionsIn`)
+ * beside them, where other apps and older versions pass over them.
  */
-export function toGeoJSON(places: SavedPlace[], trips: string[] = []): string {
+export function toGeoJSON(
+  places: SavedPlace[],
+  trips: string[] = [],
+  connections: SavedConnection[] = [],
+): string {
   return JSON.stringify(
     {
       type: "FeatureCollection",
@@ -40,6 +46,9 @@ export function toGeoJSON(places: SavedPlace[], trips: string[] = []): string {
         },
       })),
       ...(trips.length ? { trips } : {}),
+      ...(connections.length
+        ? { connections: connections.map(({ now: _, nowAt: _at, ...c }) => c) }
+        : {}),
     },
     null,
     2,

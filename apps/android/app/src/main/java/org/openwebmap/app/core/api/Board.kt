@@ -25,8 +25,14 @@ internal val MODES_OF = mapOf(
     VehicleKind.CABLE to "FUNICULAR,AERIAL_LIFT,CABLE_CAR",
 )
 
-/** `time`: epoch ms, none: from now on. `n`: rows. */
-data class BoardQuery(val arrivals: Boolean = false, val time: Long? = null, val kind: VehicleKind? = null, val n: Int = LOADED_ROWS)
+/** `time`: epoch ms, none: from now on. `n`: rows; with `windowS`, all within so many seconds and `n` at least. */
+data class BoardQuery(
+    val arrivals: Boolean = false,
+    val time: Long? = null,
+    val kind: VehicleKind? = null,
+    val n: Int = LOADED_ROWS,
+    val windowS: Long? = null,
+)
 
 /** What a board can be filtered by; `service`: [Departure.service]. */
 data class BoardLine(val vehicle: VehicleKind, val service: String) : Serializable

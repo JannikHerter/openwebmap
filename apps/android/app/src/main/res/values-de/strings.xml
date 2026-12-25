@@ -826,7 +826,7 @@
     <string name="yourData">Ihre Daten</string>
     <string name="rememberRecent">Zuletzt gesuchte Orte merken</string>
     <string name="rememberRecentHint">Orte auf diesem Gerät speichern, die Sie in der Suche auswählen oder zu denen Sie navigieren. Beim Ausschalten bleiben bisherige Einträge erhalten.</string>
-    <string name="dataHint">Gespeicherte Orte und angepinnte Routen liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen. Angepinnte Routen stehen nur in der GeoJSON-Datei.</string>
+    <string name="dataHint">Gespeicherte Orte, angepinnte Routen und gespeicherte Verbindungen liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen. Routen und Verbindungen stehen nur in der GeoJSON-Datei.</string>
     <string name="yourReviews">Ihre Bewertungen</string>
     <string name="reviewKeyHint">Ihre Bewertungen sind mit einem Schlüssel signiert, den nur dieses Telefon hat, und nur damit können Sie sie bearbeiten oder löschen. Sichern Sie ihn, sonst geht er verloren, wenn Sie die App entfernen.</string>
     <string name="reviewKeyBackUp">Bewertungsschlüssel sichern</string>
@@ -1043,6 +1043,16 @@
     <string name="unpinTrip">Route lösen</string>
     <string name="pinnedRoutes">Angepinnte Routen</string>
     <string name="pinnedRoutesN">Angepinnte Routen: %1$s.</string>
+    <string name="pinTripNow">Route anpinnen (immer ab jetzt)</string>
+    <string name="saveConnection">Diese Verbindung speichern</string>
+    <string name="unsaveConnection">Gespeicherte Verbindung entfernen</string>
+    <string name="savedConnections">Gespeicherte Verbindungen</string>
+    <string name="savedConnectionsN">Gespeicherte Verbindungen: %1$s.</string>
+    <string name="nameConnection">Verbindung benennen</string>
+    <string name="connectionPast">vorbei</string>
+    <string name="connectionOver">Diese Verbindung ist vorbei.</string>
+    <string name="connectionStart">Start</string>
+    <string name="tripRideGone">%1$s um %2$s ab %3$s ist im Fahrplan nicht mehr zu finden. Die Fahrt wurde vielleicht verlegt oder gestrichen.</string>
     <string name="nameRoute">Route benennen</string>
     <string name="nameRouteHint">z. B. Mein Weg zur Arbeit</string>
     <string name="tripTools">Routen-Werkzeuge</string>

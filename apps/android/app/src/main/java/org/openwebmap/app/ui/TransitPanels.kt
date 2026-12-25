@@ -449,7 +449,8 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("transitTripPanel")) {
-        PanelHeader(clockSpan(context, itinerary), onBack = { vm.back() })
+        val saved = ui.transitSearch?.saved == true
+        PanelHeader(if (saved) daySpan(context, itinerary) else clockSpan(context, itinerary), onBack = { vm.back() })
         Text(
             listOfNotNull(
                 formatDuration(itinerary.durationS, strings),
@@ -460,16 +461,17 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LiveStatus(
-            found, live,
+            found, live, saved, vm.now(),
             onSearch = {
                 vm.back()
-                vm.loadRoutes(keepShown = true, refreshLocation = true)
+                vm.searchOthers()
             },
             onRetry = {
                 vm.retryTrip(found)
                 attempt++
             },
         )
+        SaveConnectionButtons(vm, found)
         LocalTimesNote(
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },

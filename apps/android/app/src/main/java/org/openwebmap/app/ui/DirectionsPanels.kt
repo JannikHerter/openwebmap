@@ -318,7 +318,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     )
                 }
                 TransitResults(vm, ui)
-                FlowRow(Modifier.padding(horizontal = 8.dp)) { PinTripButtons(vm, ui.to, R.drawable.ic_train) }
+                FlowRow(Modifier.padding(horizontal = 8.dp)) { PinTripButtons(vm, ui.to, R.drawable.ic_train, now = true) }
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)

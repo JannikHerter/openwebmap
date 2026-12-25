@@ -44,6 +44,7 @@ import {
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
+import { knownBefore, useKeepLive, useSavedConnection } from "./SaveConnection.tsx";
 import { transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
@@ -1226,8 +1227,13 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { busy, load, cursors: pages } = usePaging();
   const cursors = rentals ? undefined : pages;
   const found = itineraries[selectedRoute];
-  const { known, retry } = useLiveTrips(found, transitRequestedAt);
-  const live = found && (known.get(found) ?? asFound(found, transitRequestedAt));
+  const own = useSavedConnection(rentals ? undefined : found);
+  /** Opened from the saved ones, not searched for. */
+  const saved = !!own && state.takenRoute === routeRequestKey(state);
+  const before = saved ? knownBefore(found as TransitItinerary, own) : undefined;
+  const { known, retry } = useLiveTrips(found, transitRequestedAt, before);
+  const live = found && (known.get(found) ?? before ?? asFound(found, transitRequestedAt));
+  useKeepLive(own, live);
   const selected = live?.trip;
   const countryAt = useCountryAt(true);
   // (in the order of the search: a delay doesn't move them)
@@ -1246,7 +1252,8 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const searched = transitTime.time ?? transitRequestedAt;
   const searchZone = place ? zoneAt(place.lngLat) : undefined;
   const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
-  const showDates = !rentals && departures.some((at) => !sameDay(at, [searched, searchZone]));
+  const showDates =
+    saved || (!rentals && departures.some((at) => !sameDay(at, [searched, searchZone])));
   const days = departures.map((at, i) => {
     const before = departures[i - 1];
     return showDates && !(before && sameDay(at, before)) ? formatDate(...at) : undefined;
@@ -1321,7 +1328,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
             </p>
           ) : null}
-          {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
+          {live ? <LiveStatus found={found} live={live} saved={saved} retry={retry} /> : null}
           <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
         </div>
       ) : null}

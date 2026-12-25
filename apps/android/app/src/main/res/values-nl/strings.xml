@@ -826,7 +826,7 @@
     <string name="yourData">Je gegevens</string>
     <string name="rememberRecent">Recente plaatsen onthouden</string>
     <string name="rememberRecentHint">Bewaar op dit apparaat de plaatsen die je kiest in de zoekresultaten of waar je naartoe navigeert. Als je dit uitzet, blijven eerdere plaatsen staan.</string>
-    <string name="dataHint">Bewaarde plaatsen en vastgezette routes staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten. Vastgezette routes staan alleen in het GeoJSON-bestand.</string>
+    <string name="dataHint">Bewaarde plaatsen, vastgezette routes en bewaarde reizen staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten. Routes en reizen staan alleen in het GeoJSON-bestand.</string>
     <string name="yourReviews">Je beoordelingen</string>
     <string name="reviewKeyHint">Je beoordelingen zijn ondertekend met een sleutel die alleen deze telefoon heeft, en alleen daarmee kun je ze bewerken of verwijderen. Maak er een back-up van, anders gaat hij verloren als je de app verwijdert.</string>
     <string name="reviewKeyBackUp">Back-up van beoordelingssleutel maken</string>
@@ -1043,6 +1043,16 @@
     <string name="unpinTrip">Route losmaken</string>
     <string name="pinnedRoutes">Vastgezette routes</string>
     <string name="pinnedRoutesN">Vastgezette routes: %1$s.</string>
+    <string name="pinTripNow">Route vastzetten (vertrekt altijd nu)</string>
+    <string name="saveConnection">Deze reis bewaren</string>
+    <string name="unsaveConnection">Bewaarde reis verwijderen</string>
+    <string name="savedConnections">Bewaarde reizen</string>
+    <string name="savedConnectionsN">Bewaarde reizen: %1$s.</string>
+    <string name="nameConnection">Reis een naam geven</string>
+    <string name="connectionPast">voorbij</string>
+    <string name="connectionOver">Deze reis is voorbij.</string>
+    <string name="connectionStart">Start</string>
+    <string name="tripRideGone">%1$s om %2$s uit %3$s staat niet meer in de dienstregeling. De rit is misschien verplaatst of vervallen.</string>
     <string name="nameRoute">Route een naam geven</string>
     <string name="nameRouteHint">bijv. Mijn weg naar het werk</string>
     <string name="tripTools">Routehulpmiddelen</string>

@@ -27,10 +27,10 @@ const withoutTrip = (pins: string[], trip: string) => {
   return pins.filter((p) => p !== own);
 };
 
-function Failed() {
+export function Failed({ text }: { text: string }) {
   return (
     <p role="alert" className="fact error">
-      {t("routePinFailed")}
+      {text}
     </p>
   );
 }
@@ -43,11 +43,45 @@ const NAME_BUTTONS = {
 
 /** Names a pinned trip, in a dialog of its own: pinning stays one tap. */
 function NamePin({ pin, as }: { pin: string; as: keyof typeof NAME_BUTTONS }) {
+  return (
+    <NameButton
+      as={as}
+      text={t("nameRoute")}
+      name={pinName(pin)}
+      otherwise={stateFromUrl(pin).waypoints.at(-1)?.name ?? ""}
+      failure={t("routePinFailed")}
+      onSave={(name) =>
+        changePinned((pins) => {
+          const own = pinOf(pins, pin);
+          return pins.map((p) => (p === own ? renamedPin(p, name) : p));
+        })
+      }
+    />
+  );
+}
+
+/** Asks for the user's name of a pinned trip or a saved connection. */
+export function NameButton({
+  as,
+  text,
+  name,
+  otherwise,
+  failure,
+  onSave,
+}: {
+  as: keyof typeof NAME_BUTTONS;
+  text: string;
+  name: string;
+  /** What it is called without a name. */
+  otherwise: string;
+  failure: string;
+  /** False: it couldn't be stored. */
+  onSave: (name: string) => boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState(false);
-  const to = stateFromUrl(pin).waypoints.at(-1)?.name ?? "";
-  const label = t("offlineRename", { name: pinName(pin) || to });
+  const label = t("offlineRename", { name: name || otherwise });
   return (
     <>
       <button
@@ -56,7 +90,7 @@ function NamePin({ pin, as }: { pin: string; as: keyof typeof NAME_BUTTONS }) {
         {...(as === "icon" ? { "aria-label": label, title: label } : {})}
         onClick={() => {
           if (!input.current) return;
-          input.current.value = pinName(pin);
+          input.current.value = name;
           setFailed(false);
           dialog.current?.showModal();
           input.current.select();
@@ -69,7 +103,7 @@ function NamePin({ pin, as }: { pin: string; as: keyof typeof NAME_BUTTONS }) {
             <span className={as === "tile" ? "tile-icon" : undefined}>
               <Icon name="edit" size={18} />
             </span>
-            <span>{t("nameRoute")}</span>
+            <span>{text}</span>
           </>
         )}
       </button>
@@ -77,12 +111,7 @@ function NamePin({ pin, as }: { pin: string; as: keyof typeof NAME_BUTTONS }) {
         <form
           method="dialog"
           onSubmit={(event) => {
-            const name = input.current?.value ?? "";
-            const done = changePinned((pins) => {
-              const own = pinOf(pins, pin);
-              return pins.map((p) => (p === own ? renamedPin(p, name) : p));
-            });
-            if (!done) {
+            if (!onSave(input.current?.value ?? "")) {
               event.preventDefault();
               setFailed(true);
             }
@@ -99,8 +128,8 @@ function NamePin({ pin, as }: { pin: string; as: keyof typeof NAME_BUTTONS }) {
               placeholder={t("nameRouteHint")}
             />
           </label>
-          <p className="dialog-note">{t("offlineNameHint", { name: to })}</p>
-          {failed ? <Failed /> : null}
+          <p className="dialog-note">{t("offlineNameHint", { name: otherwise })}</p>
+          {failed ? <Failed text={failure} /> : null}
           <div className="report-actions">
             <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
               {t("cancel")}
@@ -149,10 +178,11 @@ export function PinRoute() {
         <span className={transit ? undefined : "tile-icon"}>
           <Icon name="star" size={18} filled={!!pin} />
         </span>
-        <span>{t(pin ? "unpinRoute" : "pinRoute")}</span>
+        {/* (beside "Save this connection": what makes the two different) */}
+        <span>{t(pin ? "unpinRoute" : transit ? "pinRouteNow" : "pinRoute")}</span>
       </button>
       {pin ? <NamePin pin={pin} as={transit ? "link" : "tile"} /> : null}
-      {failed ? <Failed /> : null}
+      {failed ? <Failed text={t("routePinFailed")} /> : null}
     </>
   );
 }
@@ -214,7 +244,7 @@ export function PinnedRoutes() {
           );
         })}
       </ul>
-      {failed ? <Failed /> : null}
+      {failed ? <Failed text={t("routePinFailed")} /> : null}
     </section>
   );
 }

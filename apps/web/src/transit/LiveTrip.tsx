@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
-import { formatTime } from "../lib/format.ts";
+import { formatDateTime, formatTime, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
+import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type Change,
@@ -37,10 +38,17 @@ export const asFound = (trip: TransitItinerary, at: number): Live => ({
  * minute for each ride still to come. `foundAt`: when it was searched for. The answers are by
  * connection, for the list too: one that was open before keeps what is known of it.
  */
-export function useLiveTrips(open: TransitItinerary | undefined, foundAt: number) {
+export function useLiveTrips(
+  open: TransitItinerary | undefined,
+  foundAt: number,
+  /** What is known of it already (a saved one). */
+  before?: Live,
+) {
   const [known, setKnown] = useState<ReadonlyMap<TransitItinerary, Live>>(new Map());
   const latest = useRef(known);
   latest.current = known;
+  const start = useRef(before);
+  start.current = before;
   const [attempt, setAttempt] = useState(0);
   const lastAttempt = useRef(0);
 
@@ -54,7 +62,8 @@ export function useLiveTrips(open: TransitItinerary | undefined, foundAt: number
     const load = async (force: boolean) => {
       clearTimeout(timer);
       if (document.hidden || busy) return;
-      const { trip, at, askedAt } = latest.current.get(open) ?? asFound(open, foundAt);
+      const { trip, at, askedAt } =
+        latest.current.get(open) ?? start.current ?? asFound(open, foundAt);
       const now = Date.now();
       if (!runsToAsk(trip, now, at).length) return;
       const due = askedAt + refreshMs(trip, now) - now;
@@ -91,6 +100,12 @@ export function FailureText({ failure }: { failure: Failure }) {
   const zoneAt = useZoneAt();
   const { leg, why, ready } = failure;
   const line = nameOf(leg);
+  if (why === "gone")
+    return t("tripRideGone", {
+      line,
+      stop: leg.from.name,
+      time: formatTime(leg.start, zoneAt(leg.from.lngLat)),
+    });
   if (why === "cancelled") return t("tripRideCancelled", { line, stop: leg.from.name });
   if (why === "skipped")
     return t("tripStopSkipped", { line, stop: (leg.from.cancelled ? leg.from : leg.to).name });
@@ -138,19 +153,43 @@ function WayOnText({ trip }: { trip: TransitItinerary }) {
 export function LiveStatus({
   found,
   live: { trip, at, askedAt, failed },
+  saved,
   retry,
 }: {
+  /** It was opened from the saved ones: there are no others beside it. */
+  saved: boolean;
   found: TransitItinerary;
   live: Live;
   retry: () => void;
 }) {
   const { refresh } = useRefreshRoute();
+  const { transitTime } = useAppState();
+  const dispatch = useDispatch();
   const rides = trip.legs.filter((l) => l.kind === "transit");
   if (!rides.length) return null;
   const failure = failureOf(trip);
   const changes = changesSince(found, trip, askedAt);
   const live = rides.filter((l) => l.realTime).length;
-  const time = formatTime(at);
+  const now = Date.now();
+  const time = sameDay([at], [now]) ? formatTime(at) : formatDateTime(at);
+  // others than one that has left by now: from now on
+  const search = () => {
+    const past = !transitTime.arriveBy && (transitTime.time ?? now) < now;
+    if (past) dispatch({ type: "setTransitTime", time: { arriveBy: false } });
+    else void refresh();
+  };
+  const others = (
+    <button type="button" className="link-button" onClick={search}>
+      {t("tripSearchAgain")}
+    </button>
+  );
+  if (trip.end < now && !runsToAsk(trip, now, at).length)
+    return (
+      <div className="live-trip">
+        <p>{t("connectionOver")}</p>
+        {others}
+      </div>
+    );
   return (
     <div className="live-trip">
       {/* read out when something changes, not once a minute for the new time below */}
@@ -176,11 +215,7 @@ export function LiveStatus({
           </ul>
         ) : null}
       </div>
-      {failure ? (
-        <button type="button" className="link-button" onClick={refresh}>
-          {t("tripSearchAgain")}
-        </button>
-      ) : null}
+      {failure || saved ? others : null}
       <p className={failed ? "delay small" : "muted small"}>
         {failed ? (
           <>

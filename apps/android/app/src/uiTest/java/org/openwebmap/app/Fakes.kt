@@ -215,6 +215,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             // the server names a publisher the app wasn't built with, and its page with all of them
+            path == "/api/transit/v6/stoptimes" && imported != null -> rideBoard()
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replace(
                 // (recorded without the trips' first stops)
                 """"headsign":""",
@@ -232,7 +233,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v6/trip" -> {
                 val id = query.toMap()["tripId"].orEmpty()
                 runsAsked += id
-                run(id) ?: return HttpResponse(503, "")
+                val own = imported?.let { ids -> ids.entries.firstOrNull { it.value == id }?.key ?: return HttpResponse(404, "{}") } ?: id
+                run(own) ?: return HttpResponse(503, "")
             }
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
@@ -324,14 +326,28 @@ class FakeHttp(private val context: Context) : Http {
     /** The runs asked about, in order. */
     val runsAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** After an import of new timetables: the trip ids the rides of [transitPlan] have now. The others are gone. */
+    @Volatile
+    var imported: Map<String, String>? = null
+
+    private fun rides(): List<org.json.JSONObject> {
+        fun legs(trip: org.json.JSONObject): List<org.json.JSONObject> = trip.getJSONArray("legs").let { legs -> (0 until legs.length()).map(legs::getJSONObject) }
+            .flatMap { leg -> listOf(leg) + leg.optJSONObject("ifMissed")?.optJSONObject("itinerary")?.let(::legs).orEmpty() }
+        val trips = org.json.JSONObject(fixture(transitPlan)).getJSONArray("itineraries")
+        return (0 until trips.length()).flatMap { legs(trips.getJSONObject(it)) }.filter { it.has("tripId") }
+    }
+
+    /** The rides of [transitPlan] under their new ids, as rows of a board. */
+    private fun rideBoard(): String {
+        val rows = rides().mapNotNull { leg -> imported?.get(leg.getString("tripId"))?.let { leg.put("tripId", it).put("place", leg.getJSONObject("from").put("scheduledDeparture", leg.getString("scheduledStartTime"))) } }
+        return org.json.JSONObject().put("stopTimes", org.json.JSONArray(rows)).toString()
+    }
+
     /** The run of a ride of [transitPlan] as `/v6/trip` answers it: with live times, from platform 12. */
     private fun run(id: String): String? {
         val late = runsLate[id] ?: return null
         fun later(time: String) = java.time.Instant.parse(time).plusSeconds(late * 60L).toString()
-        fun legs(trip: org.json.JSONObject): List<org.json.JSONObject> = trip.getJSONArray("legs").let { legs -> (0 until legs.length()).map(legs::getJSONObject) }
-            .flatMap { leg -> listOf(leg) + leg.optJSONObject("ifMissed")?.optJSONObject("itinerary")?.let(::legs).orEmpty() }
-        val trips = org.json.JSONObject(fixture(transitPlan)).getJSONArray("itineraries")
-        val leg = (0 until trips.length()).flatMap { legs(trips.getJSONObject(it)) }.first { it.optString("tripId") == id }
+        val leg = rides().first { it.getString("tripId") == id }
         leg.getJSONObject("from").put("departure", later(leg.getString("startTime"))).put("track", "12")
         leg.getJSONObject("to").put("arrival", later(leg.getString("endTime")))
         leg.put("realTime", true).put("startTime", later(leg.getString("startTime"))).put("endTime", later(leg.getString("endTime")))

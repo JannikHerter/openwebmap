@@ -95,16 +95,19 @@ private fun PinNameDialog(vm: AppViewModel, pin: String, onDismiss: () -> Unit) 
     vm.namePin(pin, it)
 }
 
-/** Pins the planned trip in the app with one tap, a name is offered after; and puts it on the phone's home screen. */
+/**
+ * Pins the planned trip in the app with one tap, a name is offered after; and puts it on the phone's home screen.
+ * `now`: says that it always leaves now, where a connection can be saved too.
+ */
 @Composable
-fun PinTripButtons(vm: AppViewModel, to: Place?, @DrawableRes icon: Int, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun PinTripButtons(vm: AppViewModel, to: Place?, @DrawableRes icon: Int, modifier: Modifier = Modifier, enabled: Boolean = true, now: Boolean = false) {
     val trip = vm.tripPin() ?: return
     val places by vm.places.collectAsStateWithLifecycle()
     val pin = remember(places.trips, trip) { pinOf(places.trips, trip) }
     var naming by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { vm.togglePin(trip) }, enabled = enabled, modifier = modifier.testTag("pinTrip")) {
         OwmIcon(if (pin != null) R.drawable.ic_star_filled else R.drawable.ic_star, null, size = 16.dp)
-        Text(stringResource(if (pin != null) R.string.unpinTrip else R.string.pinTrip), Modifier.padding(start = 6.dp))
+        Text(stringResource(if (pin != null) R.string.unpinTrip else if (now) R.string.pinTripNow else R.string.pinTrip), Modifier.padding(start = 6.dp))
     }
     if (pin != null) {
         TextButton(onClick = { naming = true }, enabled = enabled, modifier = modifier.testTag("nameTrip")) {

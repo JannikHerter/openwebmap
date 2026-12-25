@@ -231,7 +231,17 @@ export interface TransitLeg {
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
   /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
-  run?: { id: string; start: number; end: number };
+  run?: {
+    id: string;
+    start: number;
+    end: number;
+    /** The train's own ("104"), which no other has that day. Buses and others have none. */
+    number?: string;
+    /** From a saved connection: after a new import the id may be another train's (live.ts). */
+    old?: true;
+  };
+  /** The timetable has this ride no longer, or more than one that could be it (live.ts). */
+  gone?: true;
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -313,6 +323,8 @@ export interface Departure {
   line: string;
   /** What the board can be filtered by: the line, or "ICE" for the ICE 104. */
   service: string;
+  /** Like a leg's `run.number`. */
+  number?: string;
   headsign: string;
   origin: string;
   vehicle: VehicleKind;
@@ -442,6 +454,12 @@ export function lineLabel(
   return code ? `${code[1]} ${code[2]}` : raw;
 }
 
+/** "104" of a trip named "000104". */
+function trainNumber(trip: Pick<MotisLeg, "tripShortName" | "mode">): string | undefined {
+  if (vehicleKind(trip.mode) !== "train") return undefined;
+  return /^0*([1-9]\d*)$/.exec(trip.tripShortName ?? "")?.[1];
+}
+
 /**
  * A platform word some publishers write into the code ("Gl. 3", "Gl3", "Bstg. B", "Pos. 4",
  * "Plattform 3"): the label adds one in the user's language. Only before a number or a single
@@ -562,7 +580,13 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     out.mode = leg.mode;
     if (leg.tripId) {
       const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
-      out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
+      const number = trainNumber(leg);
+      out.run = {
+        id,
+        start: Date.parse(scheduledStartTime),
+        end: Date.parse(scheduledEndTime),
+        ...(number ? { number } : {}),
+      };
     }
     const line = lineLabel(leg);
     if (line) out.line = line;
@@ -718,6 +742,8 @@ export function parseDepartures(res: MotisStopTimesResponse, arrival = false): D
       stopName: p.name,
       notices: noticesOf(st.notices),
     };
+    const number = trainNumber(st);
+    if (number) dep.number = number;
     const track = platformOf(p);
     if (track) dep.track = track;
     if (st.realTime) {
@@ -1029,12 +1055,14 @@ export interface BoardQuery {
   kind?: VehicleKind;
   /** Rows, at most `MAX_ROWS` (board.ts). */
   n: number;
+  /** All of the time until so many seconds later, even if those are more rows. */
+  windowS?: number;
 }
 
 /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
 export async function fetchBoard(
   at: LngLat,
-  { arrivals, time, kind, n }: BoardQuery,
+  { arrivals, time, kind, n, windowS }: BoardQuery,
   signal?: AbortSignal,
 ): Promise<Departure[]> {
   const params = new URLSearchParams({
@@ -1045,6 +1073,7 @@ export async function fetchBoard(
   });
   if (time !== undefined) params.set("time", new Date(time).toISOString());
   if (kind) params.set("mode", MODES_OF[kind]);
+  if (windowS) params.set("window", String(windowS));
   if (arrivals) {
     params.set("arriveBy", "true");
     // (else MOTIS lists the arrivals before the time)

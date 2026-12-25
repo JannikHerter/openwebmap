@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import plans from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
-import { changesSince, failureOf, refreshMs, runsToAsk, withRuns } from "./live.ts";
+import { changesSince, failureOf, refreshMs, refreshTrip, runsToAsk, withRuns } from "./live.ts";
 import {
   type MotisItinerary,
   type MotisLeg,
@@ -175,4 +175,156 @@ test("asks about the rides not over, and about the way on only when it is needed
   expect(ask(late, "17:45")).toEqual([RB.tripId, ICE.tripId, NEXT.tripId]);
   // seldom for a trip of tomorrow
   expect([refreshMs(found, at("17:00")), refreshMs(found, at("10:00"))]).toEqual([60_000, 600_000]);
+});
+
+/*
+ * After an import of new timetables: the ids are other ones. `rows` is the board of the ride's stop,
+ * `trips` the runs the service knows, by id.
+ */
+type Row = { id: string; line?: string; at: string; number?: string; headsign?: string };
+
+/** What was asked for, in order. `rows` undefined: the board doesn't answer. */
+function service(rows: Row[] | undefined, trips: Map<string, MotisItinerary>) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const { pathname, searchParams } = new URL(url, "https://owm.test");
+    asked.push(pathname.split("/").at(-1) ?? "");
+    if (pathname.endsWith("/stoptimes")) {
+      if (!rows) return new Response("", { status: 503 });
+      const stopTimes = rows.map(({ id, line, at: time, number, headsign }) => ({
+        tripId: id,
+        mode: ICE.mode,
+        realTime: false,
+        headsign: headsign ?? ICE.headsign,
+        displayName: line ?? ICE.displayName,
+        tripShortName: number ?? ICE.tripShortName,
+        cancelled: false,
+        tripCancelled: false,
+        place: { ...ICE.from, scheduledDeparture: `2026-11-20T${time}:00Z` },
+      }));
+      return Response.json({ stopTimes });
+    }
+    const trip = trips.get(searchParams.get("tripId") ?? "");
+    return trip ? Response.json(trip) : new Response("{}", { status: 404 });
+  });
+  return asked;
+}
+/** The ICE's run, moved in the timetable by so many minutes. */
+const planned = (departs = 0, arrives = departs): MotisItinerary =>
+  run(
+    ICE,
+    { departs, arrives },
+    {
+      from: { scheduledDeparture: later(ICE.scheduledStartTime, departs) as string },
+      to: { scheduledArrival: later(ICE.scheduledEndTime, arrives) as string },
+    },
+  )[1];
+const refreshed = () => refreshTrip(found, at("17:45"), at("17:40"), new AbortController().signal);
+const REGIO = run(RB);
+
+describe("when a ride's id is no longer its own", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("it is found again on the board of its stop, with the delay it has now", async () => {
+    const late = run(ICE, { departs: 4 })[1];
+    const asked = service([{ id: "new", at: "17:58" }], new Map([REGIO, ["new", late]]));
+    const { trip, failed } = await refreshed();
+    expect(failed).toBe(false);
+    expect(trip.legs[3]?.run).toEqual({
+      ...{ id: "new", number: "118", start: at("17:58"), end: at("18:24") },
+    });
+    expect(clock(trip.legs[3]?.start)).toBe("18:02");
+    // the two ids, the board, the train on it
+    expect(asked).toEqual(["trip", "trip", "stoptimes", "trip"]);
+  });
+
+  test("its id may also be another train's: that one isn't taken for it", async () => {
+    const other = planned(1);
+    const known = new Map([REGIO, [ICE.tripId ?? "", other], ["new", planned()]] as const);
+    service(
+      [
+        { id: ICE.tripId ?? "", at: "17:59", number: "7", line: "ICE" },
+        { id: "new", at: "17:58" },
+      ],
+      known,
+    );
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("new");
+  });
+
+  test("a train with a number may leave up to an hour earlier or later in the new timetable", async () => {
+    service([{ id: "new", at: "18:28" }], new Map([REGIO, ["new", planned(30, 35)]]));
+    const { trip } = await refreshed();
+    expect(changesSince(found, trip, at("17:45")).map((c) => c.kind)).toEqual([
+      "departure",
+      "arrival",
+    ]);
+    expect([clock(trip.legs[3]?.start), clock(trip.end)]).toEqual(["18:28", "19:01"]);
+    expect(failureOf(trip)).toBeUndefined();
+    // so early that the train before gets there too late
+    service([{ id: "new", at: "17:50" }], new Map([REGIO, ["new", planned(-8)]]));
+    expect(failureOf((await refreshed()).trip)).toMatchObject({ index: 3, why: "missed" });
+  });
+
+  test("the number tells it, whatever a file calls the line", async () => {
+    const rows = [
+      { id: "a", at: "17:58", line: "ICE 7", number: "7" },
+      { id: "new", at: "17:58", line: "ICE" },
+    ];
+    const moved = [
+      { id: "a", at: "17:59", number: "7" },
+      { id: "new", at: "18:20" },
+    ];
+    service(rows, new Map([REGIO, ["a", planned()], ["new", planned()]]));
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("new");
+    service(moved, new Map([REGIO, ["a", planned(1)], ["new", planned(22)]]));
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("new");
+  });
+
+  test("it is gone when there is no such train, or one that goes elsewhere", async () => {
+    const gone = { index: 3, why: "gone" };
+    service([], new Map([REGIO]));
+    expect(failureOf((await refreshed()).trip)).toMatchObject(gone);
+    service([{ id: "new", at: "17:58", number: "9" }], new Map([REGIO, ["new", planned()]]));
+    expect(failureOf((await refreshed()).trip)).toMatchObject(gone);
+    const elsewhere = run(ICE, {}, { to: { stopId: "x", lat: 48.1 } })[1];
+    service([{ id: "new", at: "17:58" }], new Map([REGIO, ["new", elsewhere]]));
+    const { trip, failed } = await refreshed();
+    expect([failureOf(trip)?.why, failed]).toEqual(["gone", false]);
+    // the trains before it are as they were
+    expect(trip.legs[1]?.gone).toBeUndefined();
+  });
+
+  test("nobody guesses between two trains", async () => {
+    const two = [
+      { id: "a", at: "17:58" },
+      { id: "b", at: "17:58" },
+    ];
+    service(two, new Map([REGIO, ["a", planned()], ["b", planned()]]));
+    expect(failureOf((await refreshed()).trip)).toMatchObject({ index: 3, why: "gone" });
+    // one gets there when ours does, or goes where ours goes
+    service(two, new Map([REGIO, ["a", planned(0, 9)], ["b", planned()]]));
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("b");
+    const [a, b] = [
+      { id: "a", at: "17:58", headsign: "Emden" },
+      { id: "b", at: "17:58" },
+    ];
+    service([a, b], new Map([REGIO, ["a", planned()], ["b", planned()]]));
+    expect((await refreshed()).trip.legs[3]?.run?.id).toBe("b");
+    // and at other times there must be only one
+    const moved = [
+      { id: "a", at: "17:50" },
+      { id: "b", at: "18:06" },
+    ];
+    service(moved, new Map([REGIO, ["a", planned(-8, 0)], ["b", planned(8)]]));
+    expect(failureOf((await refreshed()).trip)?.why).toBe("gone");
+  });
+
+  test("without an answer nothing is said to be gone", async () => {
+    service(undefined, new Map([REGIO]));
+    const { trip, failed } = await refreshed();
+    expect([failed, failureOf(trip)]).toEqual([true, undefined]);
+    // the train is on the board, but can't be asked for
+    service([{ id: "new", at: "17:58" }], new Map([REGIO]));
+    expect((await refreshed()).failed).toBe(true);
+  });
 });

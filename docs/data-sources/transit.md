@@ -1080,7 +1080,7 @@ trains run (web `transit/live.ts` and `LiveTrip.tsx`, Android `core/api/LiveTrip
   than 3 hours. Nothing is asked for the other connections, for a hidden page or app, or after the arrival (at the latest 3 hours after it). MOTIS can also refresh a whole
   connection (`refresh-itinerary`), but calls that experimental, and the gateway doesn't forward it.
 - The answer is the whole run. The ride's two stops are found in it by their planned time together with the stop's id or a place within
-  500 m. If they aren't there (after an import an id can be another run's), the ride stays as it was and counts as not updated.
+  500 m. If they aren't there, or the service doesn't know the id, the ride is [looked for again](#a-ride-after-an-import).
 - Walks move with their trains, as in a new search. A change **no longer works** when the train before arrives too late for the walk, or when a
   ride is cancelled or leaves out the stop. The apps then offer the way on from [Missed changes](#missed-changes) that came with the plan, but only
   after asking about its trains too: not if one of them is cancelled or gone by then. Otherwise they offer a new search.
@@ -1088,6 +1088,24 @@ trains run (web `transit/live.ts` and `LiveTrip.tsx`, Android `core/api/LiveTrip
   feeds are up to about 2.5 minutes older than that. If a request fails, the old times stay with their age.
 
 Notices, forecasts and fares stay those of the search: `/v6/trip` doesn't have them.
+
+### A ride after an import
+
+A trip's id is only good for one import of the timetables: after the next one it is unknown, or another run's. An open
+connection, and above all a [saved one](../architecture.md#web-app-appsweb), then looks for its ride by what a person knows of it
+(`findAgain` in `live.ts`, ported to `LiveTrip.kt`): one request for the board of its stop (`/v6/stoptimes` with `window`), and `/v6/trip`
+for each row that could be it.
+
+- A train with a number (`tripShortName`, the 118 of the ICE 118) is that number's, up to an hour earlier or later than it was. Two
+  countries' files can call the same train "ICE" and "ICE 121", so the number counts and not the label.
+- Without a number, or when the number isn't on the board, it is the run of the same line at the planned minute, else the only one
+  within 10 minutes.
+- Each one must also leave this stop and go to where one gets off. Of two at the planned minute it is the one that also gets there as
+  planned, or that has the same destination sign.
+- If none is left, or several, the ride **can't be found any more**. The apps say so and offer a new search; they don't guess. If the
+  service doesn't answer, nothing is said to be gone: the old times stay with their age.
+
+Checked on 24 December 2026 with the ids of 52 rides over two days made unusable, against openwebmap.org: all 52 found again, none wrong.
 
 ### Service notices
 
