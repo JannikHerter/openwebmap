@@ -91,7 +91,7 @@ A German site that a live feed has too shows the live feed's fields, not the reg
 
 **The Dutch fields** are not in the GeoJSON we read every five minutes. NDW's OCPI file on the same host
 (`charging_point_locations_ocpi.json.gz`, 17 MB, 190 MB unpacked) has them, with the same ids
-(`<country_code>-<party_id>-<id>`, all 76,046 match). It is read once a day, piece by piece, in ~1.2 s of CPU
+(`<country_code>-<party_id>-<id>`, all 76,046 match). It is read once a day, piece by piece, in ~3 s of CPU
 (`charging/ndw-details.ts`), and only the 17,722 sites that say something are kept (`charging-ndw-details.json`;
 `ndw-details` in `/v1/sources`).
 
