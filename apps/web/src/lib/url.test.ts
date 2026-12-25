@@ -206,6 +206,13 @@ describe("charging stops in shared links", () => {
     expect(s.waypoints[3]?.charger).toBeUndefined();
   });
 
+  it("keep the charge they were planned with, or the usual one", () => {
+    const options = (query: string) => stateFromUrl(`?dir=6,51;7,51&ev=250${query}`).options;
+    expect(options("&evs=45&evr=10")).toMatchObject({ evStartPct: 45, evReservePct: 10 });
+    expect(options("")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
+    expect(options("&evs=0&evr=abc")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
+  });
+
   it("keep being charging stations", async () => {
     const { stateFromUrl } = await import("./url.ts");
     const state = stateFromUrl(

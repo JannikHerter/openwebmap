@@ -14,6 +14,7 @@ import { coveragePage } from "./coverage-page.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
+import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
@@ -304,6 +305,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    maplibreLabelDirection(),
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),

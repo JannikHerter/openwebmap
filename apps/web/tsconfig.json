@@ -19,6 +19,8 @@
     "dictionaries.test.ts",
     "security-txt.ts",
     "security-txt.test.ts",
+    "maplibre-label-direction.ts",
+    "maplibre-label-direction.test.ts",
     "third-party-licenses.ts",
     "third-party-licenses.test.ts"
   ]

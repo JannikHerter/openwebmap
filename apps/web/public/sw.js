@@ -390,8 +390,9 @@ async function tileRange(event, range) {
   const { request } = event;
   const { origin, pathname, searchParams } = new URL(request.url);
   const archive = origin + pathname;
-  // not the map (`r`, src/map/pmtiles.ts) but a download, or the look whether the server is back
-  if (!searchParams.has("r")) return liveRange(request, range, archive);
+  // not the map (`r` or `s`, src/map/pmtiles.ts) but a download, or the look whether the server is
+  // back
+  if (!searchParams.has("r") && !searchParams.has("s")) return liveRange(request, range, archive);
   if (range !== HEADER) {
     const same = await sameRange(archive, range);
     if (same) return same;
@@ -454,7 +455,9 @@ self.addEventListener("fetch", (event) => {
   } else if (url.pathname.startsWith("/map-assets/")) {
     event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
-    const range = request.headers.get("range");
+    // a slice (sliceUrl in src/map/pmtiles.ts) names its range in the URL
+    const slice = url.searchParams.get("s");
+    const range = request.headers.get("range") ?? (slice && `bytes=${slice}`);
     if (range) event.respondWith(tileRange(event, range));
   }
 });
