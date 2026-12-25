@@ -224,7 +224,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, local and regional transport only, earlier
   and later connections; an open one follows its trains,
-  [An open connection](data-sources/transit.md#an-open-connection)). A walk of
+  [An open connection](data-sources/transit.md#an-open-connection); up to four stops on the way with a stay at
+  each, one trip over all of them, planned by the service and not by the app. Where it doesn't know them, the app says
+  that they are left out). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   as the server names them with the answer (`TransitCredits`) and link to its page with all of
@@ -844,7 +846,7 @@ as text to OpenWebMap. The app reads `origin` (current location if omitted), up 
 `waypoints` separated by `|`, and `destination` in order. Coordinates are latitude, longitude.
 For each name, pick a match in the usual search or edit the words. Back cancels the import.
 Directions opens in the requested mode (driving by default, walking, bicycling or transit).
-Transit only supports two endpoints. The app does not register for Google domains, follow
+Transit takes up to four waypoints. The app does not register for Google domains, follow
 links or send the URL to search. Only the place names go through the normal search path.
 
 ## Building and running
