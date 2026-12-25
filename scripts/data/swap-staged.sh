@@ -414,6 +414,8 @@ prepare_routing() {
   read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
   read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
   run drop "$DATA/valhalla-old.deleted"
+  # (Docker can make an empty one at a reboot between a swap's renames, for the traffic container)
+  run rmdir "$DATA/valhalla" 2>/dev/null || true
   if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
     log "data/valhalla missing, data/valhalla-old present: rolling back (interrupted swap)"
     run "${routing_rollback[@]}" || return 1

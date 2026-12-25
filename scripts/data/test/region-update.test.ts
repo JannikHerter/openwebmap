@@ -390,7 +390,11 @@ it("goes back to the previous graph, also after a cut, and forward again", async
   expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   expect(read("valhalla-next/valhalla_tiles.tar")).toBe("new graph");
   expect((await run(["basemap"], wait)).out).toContain("the step graph comes first");
+  // a run without a step (the timer) must not undo it
+  expect((await run([], { GENERATION })).out).toContain("you went back to the previous graph");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   writeFileSync(join(root, "log"), "");
+  expect((await run(["graph"], wait)).code).toBe(0);
   const forward = await run([], { GENERATION });
   expect(forward.code, forward.out).toBe(0);
   expectInService();

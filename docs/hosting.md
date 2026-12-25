@@ -946,6 +946,9 @@ rm -rf data/keep
 df -h data    # with the 48 countries in service: 75 GB free (estimate; the table below)
 ```
 
+With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
+as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
+
 A copy of links (`cp -al`) of the live graph in `data/keep` holds the previous graph on the disk after its step: then the
 basemap has no room. The graph needs no such copy, the update keeps the previous one itself (next paragraph).
 
@@ -965,9 +968,6 @@ From the graph's swap to the basemap's, the new graph and the old map are live t
 routes, traffic and junctions by their coordinates, live traffic and rental walks follow the graph's build, the shields come with
 the basemap, and the offline regions read their own copies until the step `offline`. A road that is new in OSM can be in a route before the map shows it.
 
-With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
-as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
-
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and
 done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
@@ -982,6 +982,9 @@ itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Late
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
 GENERATION=data-20261203-2004 scripts/data/region-update.sh wait graph   # only the routing graph
 ```
+
+Afterwards the next run without a step would go on with that older release. Begin a new update instead:
+`region-update.sh start`. (After `graph-back` a run without a step refuses by itself.)
 
 The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
 listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
