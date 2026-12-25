@@ -1,5 +1,6 @@
 import type { TravelMode } from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
+import { MAX_TRANSIT_STOPS } from "../transit/motis.ts";
 
 /** Names still need a choice. A missing origin offers the browser's location. */
 export interface SharedDirections {
@@ -27,7 +28,7 @@ export function sharedDirections(link: string): TripImport | undefined {
   const mode = modes.get(params.get("travelmode") ?? "driving");
   const via = params.get("waypoints")?.split("|") ?? [];
   const destination = params.get("destination");
-  if (!mode || !destination || via.length > 8 || (mode === "transit" && via.length))
+  if (!mode || !destination || via.length > (mode === "transit" ? MAX_TRANSIT_STOPS : 8))
     return "unsupported";
   const stops: SharedDirections["stops"] = [];
   for (const raw of [params.get("origin"), ...via, destination]) {

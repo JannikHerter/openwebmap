@@ -208,21 +208,6 @@ test("switch direct departures from the results and the journey details", async 
   expect(cards()).toEqual([expect.stringContaining("Pl. 5")]);
 });
 
-test("removing a skipped stop keeps the chosen transit connection", async () => {
-  const { $, $$, asked, row, pressed } = await openPlan(
-    undefined,
-    "/?dir=6.9583,50.9430;6.99,51;6.7942,51.2199&names=Köln|Via|Düsseldorf&mode=transit",
-  );
-  await click(row(1));
-  expect(pressed()).toEqual([false, true, false]);
-  const before = asked(PLAN).length;
-  const skipped = within($(".waypoint.skipped") as HTMLElement);
-  await click(skipped.getByRole("button", { name: "Remove stop" }));
-  await waitFor(() => expect($$(".waypoint")).toHaveLength(2));
-  expect(pressed()).toEqual([false, true, false]);
-  expect(asked(PLAN)).toHaveLength(before);
-});
-
 test("the walk is shown when there is no connection, with later ones a tap away", async () => {
   const [first] = structuredClone(connections).itineraries;
   const legs = [{ ...leg(first?.legs, 0), duration: 3993, distance: 4700 }];

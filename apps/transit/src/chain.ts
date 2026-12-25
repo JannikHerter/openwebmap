@@ -159,6 +159,8 @@ export interface ChainSection {
   legs: number;
   startTime: string;
   endTime: string;
+  /** Minutes asked to stay at the stop it leads to. */
+  stayMin?: number;
   /** There is no connection. The times are those of a car, or none are known (no time passes). */
   missing?: true;
 }
@@ -200,6 +202,8 @@ export async function planChain(
     q.set("preTransitModes", "WALK");
     q.set("postTransitModes", "WALK");
     q.set("directModes", "WALK");
+    // (the apps ask for less with shared vehicles)
+    q.set("maxDirectTime", "3600");
     for (const [key, value] of Object.entries(o)) q.set(key, value);
     try {
       return await deps.plan(q, signal);
@@ -428,7 +432,7 @@ export async function planChain(
           signal,
         })
       : undefined;
-  const answered = trips.map((picks) => answer(picks, losses));
+  const answered = trips.map((picks) => answer(picks, visits, losses));
   const rated = weigh(
     // (how long one is on the way: the stays are the same in all)
     answered.map((it, i) => ({ ...it, duration: travelS(trips[i] ?? []) })),
@@ -451,6 +455,8 @@ export async function planChain(
     pages && motis ? `${pages.k}${pages.section.long ? "l" : ""}~${motis}` : undefined;
   const [earlier, later] = [page(pages?.section.earlier), page(pages?.section.later)];
   return {
+    // (also with nothing found: a service from before `stops` doesn't say it)
+    stops: n - 1,
     direct: [],
     itineraries,
     ...(earlier ? { previousPageCursor: earlier } : {}),
@@ -690,7 +696,7 @@ function legsOf({ way, it, from }: Pick): MotisLeg[] {
 }
 
 /** The whole trip as one itinerary, with the sections its legs belong to. */
-function answer(picks: Pick[], losses?: Losses): MotisItinerary {
+function answer(picks: Pick[], visits: Visit[], losses?: Losses): MotisItinerary {
   const [first, last] = [picks[0], picks.at(-1)] as [Pick, Pick];
   const parts = picks.map(legsOf);
   const whole: MotisItinerary = {
@@ -736,6 +742,7 @@ function answer(picks: Pick[], losses?: Losses): MotisItinerary {
     legs: parts[k]?.length ?? 0,
     startTime: iso(p.from),
     endTime: iso(p.to),
+    ...(visits[k + 1]?.stay ? { stayMin: (visits[k + 1] as Visit).stay / MIN } : {}),
     ...(p.way === "none" ? { missing: true } : {}),
   }));
   return { ...whole, legs: parts.flat(), sections };

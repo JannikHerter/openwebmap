@@ -14,7 +14,7 @@ import {
   type Vehicle,
 } from "../directions/valhalla.ts";
 import { anyVehicle } from "../directions/vehicles.ts";
-import { visitFrom, visitParam } from "../directions/visits.ts";
+import { setVisits, visitFrom } from "../directions/visits.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
@@ -72,12 +72,6 @@ function transitTimeFrom(params: URLSearchParams): TransitTime {
   if (Number.isFinite(at)) time.time = at;
   return time;
 }
-
-const VISIT_PARAMS = [
-  ["stay", "stayMin"],
-  ["after", "leaveAfter"],
-  ["by", "arriveBy"],
-] as const;
 
 /** Start URLs from the app's manifest and other apps, removed once the app has read them. */
 const INCOMING_KEYS = ["geo", "share_title", "share_text", "share_url", "q", "view"];
@@ -400,11 +394,10 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
       });
       if (powers.some(Boolean)) params.set("chgKw", powers.join(","));
     }
-    const visits = trip.map((w) => w?.visit);
-    for (const [key, field] of VISIT_PARAMS) {
-      const value = visitParam(visits, field);
-      if (value) params.set(key, value);
-    }
+    setVisits(
+      params,
+      trip.map((w) => w?.visit),
+    );
     params.set("mode", state.mode);
     for (const [k, v] of routeOptionParams(state.options, state.mode)) params.set(k, v);
     if (state.outing) {

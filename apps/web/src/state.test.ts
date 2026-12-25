@@ -867,42 +867,27 @@ describe("routeRequestKey", () => {
     mode: "transit" as const,
     waypoints: [place(6.9), place(6.8)],
   };
-  it("keeps a transit selection and its pages when only skipped stops change", () => {
-    const before = {
-      ...trip,
-      view: "directions" as const,
-      waypoints: [place(6), place(7), place(8), place(9)],
-      routeStatus: "ready" as const,
-      itineraries: [{} as never, {} as never],
-      selectedRoute: 1,
-      transitCursors: { later: "next" },
-    };
-    const moved = reducer(before, {
-      type: "setWaypoints",
-      waypoints: [place(6), place(8), place(7), place(9)],
-    });
-    const replaced = reducer(moved, { type: "setWaypoint", index: 1, place: place(5) });
-    const removed = reducer(replaced, { type: "removeWaypoint", index: 2 });
-    const back = reducer(removed, { type: "restore", snapshot: snapshotOf(before) });
-    for (const edited of [moved, replaced, removed, back]) {
-      expect(routeRequestKey(edited)).toBe(routeRequestKey(before));
-      expect(edited.itineraries).toBe(before.itineraries);
-      expect(edited.selectedRoute).toBe(1);
-      expect(edited.transitCursors).toBe(before.transitCursors);
-    }
-    expect(tripKey(removed)).not.toBe(tripKey(before));
+  it("asks for a transit trip again when a stop, or what is at it, changes", () => {
+    const before = { ...trip, waypoints: [place(6), place(7), place(8), place(9)] };
+    const stay = reducer(before, { type: "setVisit", index: 1, visit: { stayMin: 30 } });
+    const by = reducer(before, { type: "setVisit", index: 1, visit: { arriveBy: 9e11 } });
     for (const edited of [
-      reducer(removed, { type: "setWaypoint", index: 1, place: null }),
-      reducer(removed, { type: "removeWaypoint", index: 0 }),
-      reducer(removed, { type: "swapWaypoints" }),
-    ]) {
+      stay,
+      // (a drive that leaves now can't leave earlier for it)
+      by,
+      reducer(before, { type: "setWaypoints", waypoints: [6, 8, 7, 9].map((lon) => place(lon)) }),
+      reducer(before, { type: "removeWaypoint", index: 2 }),
+    ])
       expect(routeRequestKey(edited)).not.toBe(routeRequestKey(before));
-      expect(edited.itineraries).toEqual([]);
-    }
-    const street = { ...before, mode: "auto" as const };
-    expect(routeRequestKey({ ...street, waypoints: moved.waypoints })).not.toBe(
-      routeRequestKey(street),
+    expect(routeRequestKey({ ...by, mode: "auto" })).toBe(
+      routeRequestKey({ ...before, mode: "auto" }),
     );
+    expect(JSON.parse(routeRequestKey(stay))[3].visits).toEqual([
+      null,
+      { stayMin: 30 },
+      null,
+      null,
+    ]);
   });
 
   it("changes with the transit options, not with the others", () => {

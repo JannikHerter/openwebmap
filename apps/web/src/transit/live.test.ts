@@ -176,3 +176,45 @@ test("asks about the rides not over, and about the way on only when it is needed
   // seldom for a trip of tomorrow
   expect([refreshMs(found, at("17:00")), refreshMs(found, at("10:00"))]).toEqual([60_000, 600_000]);
 });
+
+/** RB 48 to a stop, 5 min there, then the ICE and its walks: what is between them was a change. */
+function withStop(stayMin: number, last?: "missing"): TransitItinerary {
+  const [walk, , change, , out] = [0, 1, 2, 3, 4].map((i) => legOf(0, i));
+  const second = last ? [] : [change, { ...ICE, ifMissed: wayOn() }, out];
+  return parseItinerary({
+    ...(plan[0] as MotisItinerary),
+    legs: [walk, RB, ...second] as MotisLeg[],
+    sections: [
+      { legs: 2, startTime: "2026-11-20T17:50:00Z", endTime: "2026-11-20T17:54:00Z", stayMin },
+      last
+        ? { ...{ legs: 0, missing: true }, startTime: RB.endTime, endTime: "2026-11-20T19:00:00Z" }
+        : { legs: 3, startTime: RB.endTime, endTime: "2026-11-20T18:26:00Z" },
+    ],
+  });
+}
+
+test("with a stop on the way a delay moves only its own section, if the stay takes it in", () => {
+  const trip = withRuns(withStop(0), new Map([run(RB, { departs: 0, arrives: 1 }), run(ICE)]));
+  // one leaves the stop a minute later, and its train goes as planned
+  expect(trip.legs.map((l) => clock(l.start))).toEqual([
+    "17:50",
+    "17:52",
+    "17:55",
+    "17:58",
+    "18:24",
+  ]);
+  expect(trip.sections?.map((s) => `${clock(s.start)}-${clock(s.end)}`)).toEqual([
+    "17:50-17:55",
+    "17:55-18:26",
+  ]);
+  expect(failureOf(trip)).toBeUndefined();
+});
+
+test("the stay belongs to the time one needs to catch the ride after it", () => {
+  expect(failureOf(withRuns(withStop(2), new Map([run(RB)])))).toBeUndefined();
+  const late = failureOf(withRuns(withStop(2), new Map([run(RB, { arrives: 1 })])));
+  expect(late).toMatchObject({ index: 3, why: "missed" });
+  expect(clock(late?.ready)).toBe("17:59");
+  // a way that is missing at the end has no ride to miss
+  expect(failureOf(withStop(2, "missing"))).toBeUndefined();
+});

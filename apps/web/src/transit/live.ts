@@ -4,8 +4,10 @@ import {
   type MotisItinerary,
   type MotisPlace,
   parseLeg,
+  partsOf,
   type TransitItinerary,
   type TransitLeg,
+  type TransitSection,
   type TransitStop,
 } from "./motis.ts";
 
@@ -77,27 +79,60 @@ function stopNow({ track: _, ...found }: TransitStop, now: TransitStop): Transit
   };
 }
 
-/** The trip with its rides, and the ways on after a missed change, as those runs go now. */
-export function withRuns(trip: TransitItinerary, runs: Runs): TransitItinerary {
-  const rides = trip.legs.map((leg) => {
+/** The legs of a trip (of one section), and the ways on after a missed change, as those runs go now. */
+function legsNow(found: TransitLeg[], runs: Runs): TransitLeg[] {
+  const rides = found.map((leg) => {
     const run = leg.run && runs.get(leg.run.id);
     return (run && rideNow(leg, run)) || leg;
   });
-  const legs = rides.map((leg, i) => {
+  return rides.map((leg, i) => {
     if (isRide(leg)) {
       const way = leg.ifMissed?.trip;
       return way ? { ...leg, ifMissed: { ...leg.ifMissed, trip: withRuns(way, runs) } } : leg;
     }
     // As in a new search: one walks to the first stop when its train comes, and on from every
     // other when one gets there
-    const before = trip.legs.findLastIndex((l, at) => at < i && isRide(l));
-    const next = trip.legs.findIndex(isRide);
+    const before = found.findLastIndex((l, at) => at < i && isRide(l));
+    const next = found.findIndex(isRide);
     const later =
       before >= 0
-        ? (rides[before]?.end ?? 0) - (trip.legs[before]?.end ?? 0)
-        : (rides[next]?.start ?? 0) - (trip.legs[next]?.start ?? 0);
-    return later ? { ...leg, start: leg.start + later, end: leg.end + later } : leg;
+        ? (rides[before]?.end ?? 0) - (found[before]?.end ?? 0)
+        : (rides[next]?.start ?? 0) - (found[next]?.start ?? 0);
+    return later ? movedBy(leg, later) : leg;
   }) as TransitLeg[];
+}
+
+const movedBy = <T extends { start: number; end: number }>(x: T, ms: number): T => ({
+  ...x,
+  start: x.start + ms,
+  end: x.end + ms,
+});
+
+/** The trip as those runs go now. With stops on the way each section by itself. */
+export function withRuns(trip: TransitItinerary, runs: Runs): TransitItinerary {
+  const parts = partsOf(trip).map((part) => legsNow(part, runs));
+  const sections: TransitSection[] = [];
+  for (const [k, found] of (trip.sections ?? []).entries()) {
+    const part = parts[k] ?? [];
+    const old = trip.legs[found.from];
+    const last = trip.legs[found.from + part.length - 1];
+    const now = {
+      ...found,
+      start: found.start + ((part[0]?.start ?? 0) - (part.length ? (old?.start ?? 0) : 0)),
+      end: found.end + ((part.at(-1)?.end ?? 0) - (part.length ? (last?.end ?? 0) : 0)),
+    };
+    // one leaves the stop before when the stay there is over, however late one came
+    const before = sections[k - 1];
+    const late = before ? before.end + before.stayMin * MIN - now.start : 0;
+    if (late > 0) {
+      const ride = part.findIndex(isRide);
+      parts[k] = part.map((leg, i) => (ride < 0 || i < ride ? movedBy(leg, late) : leg));
+      now.start += late;
+      if (ride < 0) now.end += late;
+    }
+    sections.push(now);
+  }
+  const legs = parts.flat();
   const start = trip.start + ((legs[0]?.start ?? 0) - (trip.legs[0]?.start ?? 0));
   const end = trip.end + ((legs.at(-1)?.end ?? 0) - (trip.legs.at(-1)?.end ?? 0));
   return {
@@ -108,6 +143,7 @@ export function withRuns(trip: TransitItinerary, runs: Runs): TransitItinerary {
     legs,
     realTime: legs.some((l) => l.realTime),
     cancelled: legs.some((l) => l.cancelled),
+    ...(trip.sections ? { sections } : {}),
   };
 }
 
@@ -126,9 +162,19 @@ export interface Failure {
 }
 
 /** The first thing that goes wrong. What comes after it doesn't matter any more. */
-export function failureOf({ legs }: TransitItinerary): Failure | undefined {
+export function failureOf({ legs, sections = [] }: TransitItinerary): Failure | undefined {
   let ready: number | undefined;
+  let section = 0;
   for (const [index, leg] of legs.entries()) {
+    // on from a stop on the way: after the stay there (and the way there, if that has no legs)
+    for (
+      let next = sections[section + 1];
+      next && next.from <= index;
+      next = sections[section + 1]
+    ) {
+      const { start, end, stayMin, missing } = sections[section++] as TransitSection;
+      if (ready !== undefined) ready += stayMin * MIN + (missing ? end - start : 0);
+    }
     if (!isRide(leg)) {
       if (ready !== undefined) ready += leg.durationS * 1000;
       continue;

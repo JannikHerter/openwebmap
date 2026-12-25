@@ -122,12 +122,13 @@ function ChangeText({ change }: { change: Change }) {
     : t("tripDepartureChanged", { line, stop: leg.from.name, ...times });
 }
 
-function WayOnText({ trip }: { trip: TransitItinerary }) {
+/** `toStop`: it leads to the next stop on the way, not to the destination. */
+function WayOnText({ trip, toStop }: { trip: TransitItinerary; toStop: boolean }) {
   const zoneAt = useZoneAt();
   const first = trip.legs.find((l) => l.kind === "transit");
   const last = trip.legs.at(-1);
   if (!first || !last) return null;
-  return t("tripGoOnWith", {
+  return t(toStop ? "tripGoOnToStop" : "tripGoOnWith", {
     line: nameOf(first),
     time: formatTime(first.start, zoneAt(first.from.lngLat)),
     arrival: formatTime(trip.end, zoneAt(last.to.lngLat)),
@@ -162,7 +163,7 @@ export function LiveStatus({
               <strong>
                 <FailureText failure={failure} />
               </strong>{" "}
-              {failure.wayOn ? <WayOnText trip={failure.wayOn} /> : null}
+              {failure.wayOn ? <WayOnText trip={failure.wayOn} toStop={!!trip.sections} /> : null}
             </span>
           </p>
         ) : null}

@@ -5,6 +5,7 @@ import { useSaved } from "../place/savedStore.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
+import { MAX_TRANSIT_STOPS } from "../transit/motis.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { moveItem } from "./order.ts";
 import { RideButton } from "./RideButton.tsx";
@@ -213,6 +214,11 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
     else focusAfterMove.current = index;
   };
 
+  const stops = mode === "transit" ? waypoints.length - 2 : 0;
+  // a transit service from before stops on the way answers without them
+  const [planned] = state.itineraries;
+  const skipped = stops > 0 && !!planned && !planned.sections;
+  const { sharing, parkRide, wheelchair, bikeOnBoard } = state.options;
   const [from, to] = waypoints;
   const ride =
     waypoints.length === 2 && from && to && !state.outing && !activeTrack(state) ? (
@@ -258,8 +264,7 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
         const dy = offset(i);
         return (
           <div
-            // public transport goes start → destination: stops in between are left out
-            className={`waypoint${mode === "transit" && !isFirst && !isLast ? " skipped" : ""}${drag?.from === i ? " lifted" : ""}`}
+            className={`waypoint${skipped && !isFirst && !isLast ? " skipped" : ""}${drag?.from === i ? " lifted" : ""}`}
             // biome-ignore lint/suspicious/noArrayIndexKey: a new stop takes the destination's index
             key={`${i}-${isLast}`}
             style={dy ? { transform: `translateY(${dy}px)` } : undefined}
@@ -370,25 +375,27 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
       {/* two stops: beside the fields, between them; more: in the row below (the × column
           is taken), where it reverses the whole trip */}
       {waypoints.length === 2 ? swap : null}
-      {mode !== "transit" || waypoints.length > 2 || ride ? (
-        <div className="waypoint-tools">
-          {mode !== "transit" ? (
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => dispatch({ type: "addWaypoint" })}
-            >
-              <Icon name="plus" size={16} /> {t("addStop")}
-            </button>
-          ) : null}
-          {ride}
-          {optimize}
-          {waypoints.length > 2 ? swap : null}
-        </div>
-      ) : null}
+      <div className="waypoint-tools">
+        {stops < MAX_TRANSIT_STOPS ? (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => dispatch({ type: "addWaypoint" })}
+          >
+            <Icon name="plus" size={16} /> {t("addStop")}
+          </button>
+        ) : null}
+        {ride}
+        {optimize}
+        {waypoints.length > 2 ? swap : null}
+      </div>
       {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
-      {mode === "transit" && waypoints.length > 2 ? (
+      {stops > MAX_TRANSIT_STOPS ? (
+        <p className="hint">{t("transitMaxStops", { n: MAX_TRANSIT_STOPS })}</p>
+      ) : skipped ? (
         <p className="hint">{t("transitNoStops")}</p>
+      ) : stops > 0 && !wheelchair && (parkRide || (sharing && !bikeOnBoard)) ? (
+        <p className="hint">{t("transitStopsOnFoot")}</p>
       ) : null}
       <span className="visually-hidden" id={hintId}>
         {t("moveStopHint")}

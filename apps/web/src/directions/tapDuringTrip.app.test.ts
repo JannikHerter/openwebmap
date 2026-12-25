@@ -162,12 +162,15 @@ test("on a phone Back returns to the trip from a tapped house, and from places a
   expect(names()).toBe("Origin|Via|Destination");
 });
 
-test("public transport takes no stops: a spot's card doesn't offer it", async () => {
-  const app = await openApp(trip("transit"), { routes: straightRoutes() });
+test("public transport takes four stops: a spot's card offers no more", async () => {
+  const url = trip("transit").replace(`${VIA}`, [VIA, VIA, VIA].join(";"));
+  const app = await openApp(url.replace("Via", "A|B|C"), { routes: straightRoutes() });
   await waitFor(() => expect(app.$(".directions")).not.toBeNull());
   await tap(app, SPOT);
-  expect(heading()).toBe("Dropped pin");
-  expect(addStop(app)).toBeNull();
+  await click(addStop(app));
+  expect(names()?.split("|")).toHaveLength(6);
+  await tap(app, OTHER);
+  expect(addStop(app)?.hasAttribute("disabled")).toBe(true);
 });
 
 const OTHER: LngLat = [13.39, 52.511];

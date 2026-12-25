@@ -35,7 +35,9 @@ import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
   directRentals,
   optionsQuery,
+  partsOf,
   planTransit,
+  stopsQuery,
   TransitError,
   type TransitItinerary,
   type TransitLeg,
@@ -254,70 +256,91 @@ export function LineChip({
   );
 }
 
-/** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
+/** Compact leg summary for the list: 🚶 4 › RE 1 › ① 45 min › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
-  const onFoot = itinerary.legs.length === 1;
-  // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
-  // S 41") shown once: it is one ride for the passenger
-  const legs = itinerary.legs
-    .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
-    .filter(
-      (l, i, all) =>
-        !(
-          l.kind === "transit" &&
-          all[i - 1]?.kind === "transit" &&
-          all[i - 1]?.line === l.line &&
-          all[i - 1]?.end === l.start
-        ),
-    );
+  const { sections = [] } = itinerary;
+  const parts = partsOf(itinerary).map((part) =>
+    part
+      // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
+      // S 41") shown once: it is one ride for the passenger
+      .filter((l) => directRental || part.length === 1 || l.kind !== "walk" || l.durationS >= 120)
+      .filter(
+        (l, i, all) =>
+          !(
+            l.kind === "transit" &&
+            all[i - 1]?.kind === "transit" &&
+            all[i - 1]?.line === l.line &&
+            all[i - 1]?.end === l.start
+          ),
+      ),
+  );
+  /** How long one is at the stop before section `k`. */
+  const stay = (k: number) => {
+    const s = ((sections[k]?.start ?? 0) - (sections[k - 1]?.end ?? 0)) / 1000;
+    return s < 60 ? "" : ` ${formatDuration(s)}`;
+  };
   // read out as words ("walk 4 min, line RE 1, line S 6"), not as the chips' bare numbers
-  const spoken = legs
-    .map((l) => {
-      const min = Math.round(l.durationS / 60);
-      if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
-      return t(
-        l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
-        { min },
-      );
-    })
+  const spoken = parts
+    .flatMap((legs, k) => [
+      k > 0 ? `${t("via")} ${k}:${stay(k)}` : "",
+      ...legs.map((l) => {
+        const min = Math.round(l.durationS / 60);
+        if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
+        return t(
+          l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
+          { min },
+        );
+      }),
+    ])
     .filter(Boolean)
     .join(", ");
+  const chips = parts.flatMap((legs, k) => {
+    const { start, missing } = sections[k] ?? {};
+    const stop =
+      k > 0 ? (
+        <span className="walk-chip" key={`stop-${start}`}>
+          {/* ① ② … as the numbers of the stops above */}
+          <strong>
+            {String.fromCodePoint(0x245f + k)}
+            {stay(k)}
+          </strong>
+        </span>
+      ) : undefined;
+    const gap = missing ? <Icon name="warning" size={14} key={`missing-${start}`} /> : undefined;
+    const ways = legs.map((l) => <LegChip leg={l} key={`${l.start}-${l.kind}-${l.line ?? ""}`} />);
+    return [stop, gap, ...ways].filter((chip) => chip !== undefined);
+  });
   return (
     <>
       <span className="visually-hidden">{spoken}</span>
       <span className="leg-chips" aria-hidden>
-        {legs.map((l, i) => (
-          <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
+        {chips.map((chip, i) => (
+          <Fragment key={chip.key}>
             {i > 0 ? (
               <span className="leg-sep" aria-hidden>
                 ›
               </span>
             ) : null}
-            {l.kind === "transit" ? (
-              <LineChip leg={l} />
-            ) : (
-              <span
-                className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
-                title={
-                  l.kind === "rental"
-                    ? (l.rental?.system ?? "")
-                    : l.kind === "car"
-                      ? t("car")
-                      : t("walk")
-                }
-              >
-                <Icon
-                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
-                  size={14}
-                />
-                <span>{Math.round(l.durationS / 60)}</span>
-              </span>
-            )}
+            {chip}
           </Fragment>
         ))}
       </span>
     </>
+  );
+}
+
+function LegChip({ leg: l }: { leg: TransitLeg }) {
+  if (l.kind === "transit") return <LineChip leg={l} />;
+  const { kind, rental } = l;
+  return (
+    <span
+      className={`walk-chip${kind === "rental" ? " rental-chip" : ""}`}
+      title={kind === "rental" ? (rental?.system ?? "") : t(kind === "car" ? "car" : "walk")}
+    >
+      <Icon name={kind === "rental" ? rentalIcon(l) : kind === "car" ? "car" : "walk"} size={14} />
+      <span>{Math.round(l.durationS / 60)}</span>
+    </span>
   );
 }
 
@@ -344,7 +367,8 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
 /** The service checks the first and last walks, even ones too short for LegChips. */
 function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
-  const onFoot = itinerary.legs.length === 1;
+  // (with stops on the way there are more of them than a first and a last one)
+  const onFoot = itinerary.legs.length === 1 || !!itinerary.sections;
   return itinerary.legs.map((leg, i) => {
     if (!leg.steps && !leg.stepsUnchecked) return null;
     return (
@@ -358,14 +382,38 @@ function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   });
 }
 
+/** When a trip arrives that goes on by `leg.ifMissed`; undefined: not known. */
+const endIfMissed = (itinerary: TransitItinerary, { ifMissed }: TransitLeg) =>
+  // (the way on leads to the next stop: what that means for the rest is worked out by the service)
+  itinerary.sections ? ifMissed?.end : ifMissed?.trip?.end;
+
 /** Minutes a trip arrives later when it goes on by `leg.ifMissed` (none: the next day or never). */
 function laterMin(itinerary: TransitItinerary, leg: TransitLeg): number {
-  const trip = leg.ifMissed?.trip;
-  return trip ? (trip.end - itinerary.end) / 60_000 : Number.POSITIVE_INFINITY;
+  if (!leg.ifMissed?.trip) return Number.POSITIVE_INFINITY;
+  return ((endIfMissed(itinerary, leg) ?? itinerary.end) - itinerary.end) / 60_000;
+}
+
+/** "No connection from the doctor's to the shop", for the ways between stops that have none. */
+function MissingSections({ itinerary, only }: { itinerary: TransitItinerary; only?: number }) {
+  const { waypoints } = useAppState();
+  return itinerary.sections?.map((s, k) =>
+    s.missing && (only === undefined || only === k) ? (
+      <span className="leg-alert" key={s.start}>
+        <Icon name="warning" size={14} />
+        <span>
+          {t("noSection", { from: waypoints[k]?.name ?? "", to: waypoints[k + 1]?.name ?? "" })}
+          {only !== undefined && s.end > s.start
+            ? ` ${t("car")}: ${formatDuration((s.end - s.start) / 1000)}`
+            : null}
+        </span>
+      </span>
+    ) : null,
+  );
 }
 
 /** The change that costs most when it fails, if that is likely enough to say so in the list. */
 function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
+  const { waypoints } = useAppState();
   const failure = failureOf(itinerary);
   // (that a ride is cancelled is said below the chips)
   if (failure && failure.why !== "cancelled")
@@ -384,13 +432,25 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
   if (!worst || !before) return null;
   const change = { stop: worst.from.name, min: minutesBetween(before.end, worst.start) };
   const later = laterMin(itinerary, worst);
+  const legs = itinerary.legs.slice(0, itinerary.legs.indexOf(worst));
+  const section = (itinerary.sections ?? []).findLastIndex((s) => s.from <= legs.length);
+  // the first ride after a stop: how little time there is depends on the stay
+  const stop =
+    section > 0 &&
+    !legs.slice(itinerary.sections?.[section]?.from).some((l) => l.kind === "transit")
+      ? { stop: waypoints[section]?.name ?? "", line: worst.line ?? worst.headsign ?? "" }
+      : undefined;
   return (
     <span className="leg-alert">
       <Icon name="warning" size={14} />
       <span>
-        {Number.isFinite(later)
-          ? t("riskyChange", { ...change, later: formatDuration(later * 60) })
-          : t("riskyLastChange", change)}
+        {stop
+          ? Number.isFinite(later)
+            ? t("riskyAfterStop", { ...stop, later: formatDuration(later * 60) })
+            : t("riskyLastAfterStop", stop)
+          : Number.isFinite(later)
+            ? t("riskyChange", { ...change, later: formatDuration(later * 60) })
+            : t("riskyLastChange", change)}
       </span>
     </span>
   );
@@ -438,16 +498,21 @@ function IfMissed({
     );
   }
   const later = laterMin(itinerary, leg);
-  const time = journeyTime(endsOf(trip, zoneAt)[1], endsOf(itinerary, zoneAt)[1]);
+  const last = endsOf(itinerary, zoneAt)[1];
+  const end = endIfMissed(itinerary, leg);
+  // (without the arrival of the whole trip: when one is at the next stop)
+  const time = journeyTime(end === undefined ? endsOf(trip, zoneAt)[1] : [end, last[1]], last);
   return (
     <li className="leg walk-leg if-missed">
       <Icon name={risky ? "warning" : "clock"} size={18} />
       <div>
         <details className="leg-stops" open={failure !== undefined}>
           <summary className={risky ? "leg-alert" : undefined}>
-            {later >= 1
-              ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
-              : t("ifMissedOnTime", { line, time })}
+            {end === undefined
+              ? t("ifMissedNextStop", { line, time })
+              : later >= 1
+                ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
+                : t("ifMissedOnTime", { line, time })}
           </summary>
           <ol>
             {trip.legs.map((l) =>
@@ -969,6 +1034,29 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
+/** At a stop on the way: when one is there, and how long. */
+function VisitRow({ itinerary, index }: { itinerary: TransitItinerary; index: number }) {
+  const { waypoints } = useAppState();
+  const zoneAt = useZoneAt();
+  const place = waypoints[index];
+  const [came, goes] = [itinerary.sections?.[index - 1]?.end, itinerary.sections?.[index]?.start];
+  if (!place || came === undefined || goes === undefined) return null;
+  const zone = zoneAt(place.lngLat);
+  const stays = goes - came >= 60_000;
+  return (
+    <li className="leg visit-leg">
+      <span className="waypoint-dot via">{index}</span>
+      <strong>
+        <bdi>{place.name}</bdi>
+      </strong>
+      <span className="muted">
+        {stays ? formatSpan([came, zone], [goes, zone]) : formatTime(came, zone)}
+        {stays ? ` · ${formatDuration((goes - came) / 1000)}` : null}
+      </span>
+    </li>
+  );
+}
+
 /** `found`: the connection as the search found it, to mark what is different now. */
 function ItineraryDetails({
   itinerary,
@@ -979,6 +1067,21 @@ function ItineraryDetails({
 }) {
   const zoneAt = useZoneAt();
   const failure = failureOf(itinerary);
+  const { sections = [] } = itinerary;
+  /** The stops on the way right before leg `index`, and the ways between them that are missing. */
+  const stopsBefore = (index: number) =>
+    sections.map((s, k) =>
+      s.from === index ? (
+        <Fragment key={s.start}>
+          {k > 0 ? <VisitRow itinerary={itinerary} index={k} /> : null}
+          {s.missing ? (
+            <li className="leg walk-leg">
+              <MissingSections itinerary={itinerary} only={k} />
+            </li>
+          ) : null}
+        </Fragment>
+      ) : null,
+    );
   return (
     <>
       <LocalTimesNote
@@ -998,12 +1101,17 @@ function ItineraryDetails({
           const fails = failure?.index === i ? failure : undefined;
           // waiting/changing time between two vehicles (no walk leg in between)
           const transfer =
-            prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn && !fails
+            prev?.kind === "transit" &&
+            leg.kind === "transit" &&
+            !leg.stayOn &&
+            !fails &&
+            !sections.some((s) => s.from === i)
               ? minutesBetween(prev.end, leg.start)
               : undefined;
           return (
             // (as it was found: a delay must not close what the user opened)
             <Fragment key={`${was.start}-${leg.kind}-${leg.line ?? ""}`}>
+              {stopsBefore(i)}
               {fails?.why === "missed" ? (
                 <li className="leg walk-leg">
                   <Icon name="warning" size={18} />
@@ -1027,6 +1135,7 @@ function ItineraryDetails({
             </Fragment>
           );
         })}
+        {stopsBefore(itinerary.legs.length)}
       </ol>
       {itinerary.legs[0] ? (
         <GeneralNotices
@@ -1115,10 +1224,9 @@ export function TransitAttribution({
 function usePaging() {
   const state = useAppState();
   const { waypoints, transitTime, transitCursors, options } = state;
+  const places = waypoints.filter((w) => w !== null);
   const dispatch = useDispatch();
   const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
-  const from = waypoints[0];
-  const to = waypoints[waypoints.length - 1];
   // the trip a page belongs to: an answer for another trip (swapped ends, new time, other
   // options such as "local and regional only") that arrives late must not be merged into it
   const trip = routeRequestKey(state);
@@ -1134,7 +1242,7 @@ function usePaging() {
   }, [trip]);
   const load = (page: "earlier" | "later") => {
     const cursor = transitCursors?.[page];
-    if (!from || !to || !cursor) return;
+    if (places.length < waypoints.length || !cursor) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -1142,8 +1250,10 @@ function usePaging() {
     setBusy(page);
     planTransit(
       {
-        from: from.lngLat,
-        to: to.lngLat,
+        ...stopsQuery(
+          places.map((w) => w.lngLat),
+          places.map((w) => w.visit ?? null),
+        ),
         arriveBy: transitTime.arriveBy,
         cursor,
         missedChanges: true,
@@ -1262,6 +1372,8 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       {itineraries.length ? (
         <>
           {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
+          {/* (the same in all of them) */}
+          {found ? <MissingSections itinerary={found} /> : null}
           {cursors?.earlier ? (
             <button
               type="button"

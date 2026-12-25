@@ -476,7 +476,7 @@ export function activeTrack(state: AppState): LngLat[] | undefined {
 
 /**
  * End the map picker unless its row is still known. Keep a route if the request is
- * unchanged, for example when removing a stop that transit skips.
+ * unchanged.
  */
 function withWaypoints(
   state: AppState,
@@ -494,7 +494,7 @@ function clearRoutes(state: AppState): AppState {
 }
 
 /**
- * The trip as the user sees it: the route request plus every stop row, even skipped stops.
+ * The trip as the user sees it: the route request plus every stop row, even empty ones.
  * A late result (optimised order, junction plan) made for another trip is dropped.
  */
 export function tripKey(state: AppState): string {
@@ -519,11 +519,9 @@ export function routeRequestKey(state: AppState): string {
     carFuel: _fuel,
     ...street
   } = options;
-  // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
-  const points = waypoints.map((w) => w?.lngLat ?? null);
-  const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);
   return JSON.stringify([
-    endpointsOnly ? [points[0], points.at(-1)] : points,
+    // (empty fields pause RouteController)
+    waypoints.map((w) => w?.lngLat ?? null),
     mode,
     // transit uses only these options: other changes mustn't plan the trip again
     mode === "transit"
@@ -535,22 +533,18 @@ export function routeRequestKey(state: AppState): string {
           parkRide: options.parkRide,
         }
       : street,
-    mode === "transit"
-      ? transitTime
-      : mode === "auto"
-        ? { ...transitTime, ...visitsOf(state) }
-        : null,
+    mode === "transit" || mode === "auto" ? { ...transitTime, ...visitsOf(state) } : null,
     state.routeAttempt ?? 0,
   ]);
 }
 
 /**
- * What moves a drive's departures from its stops, by their place in the trip; nothing without
- * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
- * it is nothing to ask the router about.
+ * What moves a trip's departures from its stops, by their place in the trip; nothing without
+ * any. A time to be there by moves a drive only on the way to an arrival (it leaves earlier): else
+ * it is nothing to ask the router about. Among trains it always decides.
  */
-function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
-  const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
+function visitsOf({ waypoints, transitTime, mode }: AppState): Pick<TripTime, "visits"> {
+  const toArrival = mode === "transit" || (transitTime.arriveBy && transitTime.time !== undefined);
   const visits = waypoints.map((w, i) => {
     if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
     const { arriveBy, ...visit } = w.visit;

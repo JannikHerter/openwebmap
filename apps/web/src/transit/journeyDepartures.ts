@@ -15,7 +15,12 @@ function station(stop: TransitStop) {
 }
 
 function directRide(trip: TransitItinerary, countryAt?: CountryAt) {
-  if (trip.cancelled || trip.transfers || trip.legs.some((l) => l.steps || l.stepsUnchecked))
+  if (
+    trip.cancelled ||
+    trip.sections ||
+    trip.transfers ||
+    trip.legs.some((l) => l.steps || l.stepsUnchecked)
+  )
     return;
   const rides = trip.legs.filter((l) => l.kind !== "walk");
   const ride = rides[0];

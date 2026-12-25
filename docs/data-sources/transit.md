@@ -1768,12 +1768,13 @@ between `fromPlace` and `toPlace` and answers whole trips (`src/chain.ts`).
 - `stops=lat,lon;lat,lon`: at most 4, more are refused with 422.
 - By a stop's number, in the format of the apps' links: `stay=1-60,2-20` (minutes),
   `after=1-2026-12-28T10:00Z` (not leaving before), `by=…` (to be there by).
-- Each itinerary has all legs in one list and `sections: [{ legs, startTime, endTime, missing? }]`: that
-  many of the legs belong to the section to the next stop. `transfers` are the sections' together.
+- Each itinerary has all legs in one list and `sections: [{ legs, startTime, endTime, stayMin?, missing? }]`: that
+  many of the legs belong to the section to the next stop, `stayMin` is the stay asked for there. `transfers` are the sections' together.
 - `missing`: no connection for this section. It has no legs, and the trip goes on after the time a car
   takes. The other sections are planned as always, and the apps say which one is missing. Only a trip
   without any connection is "no route".
-- A service from before it ignores `stops` and answers without `sections`: the apps see that and say that
+- The answer has the number of `stops` too, also when nothing was found. A service from before it ignores the parameter and answers without
+  both: the apps see that and say that
   the stops are left out.
 
 **One plan per section.** Each section is a plan like that of a trip without stops, with the same options
@@ -1792,6 +1793,13 @@ Times are instants (UTC) all the way, so midnight and a change of the clock need
   (none: not known). A long stay or a wait before the next train may take the delay in: then it costs nothing.
 - **Only walks to and from the stops.** Nobody knows whether a shared bike stands there in two hours, and a car left at
   a station isn't at the next stop. The apps say so when such options are on.
+
+In the web app a stay is entered where the car's are, in the times below the stops (`StopTimes.tsx`), and shown in
+the connection between the ways to and from the stop. [Live times](#an-open-connection) are per section: a
+late train moves the next section only when the stay doesn't take the delay in. A price is said when all
+sections have the same kind: free, the Deutschlandticket, or the Dutch estimates added up. The Transit
+tab has no time for a trip with stops until it is opened, so that a drive with four stops doesn't cost five plans.
+The Android app still leaves the stops out and says so.
 
 ### Why not MOTIS' `via`
 
