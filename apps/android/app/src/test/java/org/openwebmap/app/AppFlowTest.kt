@@ -3310,6 +3310,8 @@ open class AppFlowTest : AppTest() {
     fun aSpotTappedOverATripOpensItsCardAndCanBecomeAStop() {
         launch()
         val vm = vm()
+        // (closing everything doesn't move the panel)
+        compose.runOnIdle { vm.home() }
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")

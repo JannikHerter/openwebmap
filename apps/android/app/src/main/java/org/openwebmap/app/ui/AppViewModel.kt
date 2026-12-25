@@ -1353,7 +1353,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         following = now.following, offline = now.offline, canGoOnline = now.canGoOnline,
         offlineMap = now.offlineMap, offlineCovered = now.offlineCovered,
         offlineAvailable = now.offlineAvailable, offlineLoad = now.offlineLoad, liveView = now.liveView,
-        trafficCountries = now.trafficCountries,
+        trafficCountries = now.trafficCountries, sidePanel = now.sidePanel,
     )
 
     fun setCollapsed(collapsed: Boolean) = _ui.update { it.copy(collapsed = collapsed) }
