@@ -36,7 +36,8 @@ import org.junit.Test
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ChargingStop
-import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.testing.GermanStrings
@@ -59,6 +60,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.testing.EnglishStrings
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.FakeVoice
@@ -366,16 +368,17 @@ class NavigationSessionTest {
         val stops = (1..6).map { i ->
             ChargingStop(ChargeLocation("c$i", listOf(0.0, shape[i].lat)), line[i], 150.0)
         }
-        val minutes = chargingMinutes(stops, line.last(), 112_000.0)
-        assertEquals(58, minutes.sum())
-        assertEquals(59, chargingMinutes(stops, drive.lengthM, 112_000.0).sum())
+        val battery = RouteOptions(evRangeKm = 140).battery
+        val minutes = chargePlan(stops, line.last(), battery).minutes
+        assertEquals(79, minutes.sum())
+        assertEquals(82, chargePlan(stops, drive.lengthM, battery).minutes.sum())
         val via = stops.mapIndexed { i, stop -> stop.waypoint("Laden", minutes[i]) }
         val points = listOf(start.copy(lngLat = shape.first())) + via + goal.copy(lngLat = drive.shape.last())
         session.start(drive, points, RouteOptions(evRangeKm = 140))
-        assertEquals(drive.timeS + 58 * 60, state.remainingS, 0.01)
+        assertEquals(drive.timeS + 79 * 60, state.remainingS, 0.01)
         session.onFix(fix(shape.first()))
         val german = GermanStrings()
-        assertEquals("8 Std. 53 Min.", formatDuration(state.remainingS, german))
+        assertEquals("9 Std. 14 Min.", formatDuration(state.remainingS, german))
         for (i in 1..6) {
             session.onFix(fix(shape[i]))
             session.onFix(fix(shape[i]))
@@ -405,6 +408,39 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(5_000.0)))
         session.onFix(fix(onRoute(4_900.0)))
         assertEquals(state.progress!!.remainingS, state.remainingS, 0.01)
+    }
+
+    @Test
+    fun `the time to charge is spent at the charger, not on the way to the stop before it`() = navTest {
+        val hour = 3_600_000L
+        val drive = route.copy(timeS = 3 * 3600.0, legTimesS = listOf(3600.0, 3600.0, 3600.0))
+        val shop = start.copy(name = "Shop", lngLat = onRoute(1_500.0), visit = Visit(leaveAfter = 2 * hour))
+        val charger = start.copy(name = "Charger", lngLat = onRoute(3_000.0), plannedChargingMinutes = 30)
+        session.start(drive, listOf(start, shop, charger, goal), RouteOptions(evRangeKm = 140))
+        assertEquals(
+            listOf(0L to 0L, hour to 2 * hour, 3 * hour to 7 * hour / 2, 9 * hour / 2 to 9 * hour / 2),
+            state.timesAhead(0).map { it.arrive to it.leave },
+        )
+    }
+
+    @Test
+    fun `the arrival has the stays ahead in it, and a reroute asks with them`() = navTest {
+        val drive = route.copy(legTimesS = listOf(route.timeS / 2, route.timeS / 2))
+        val shop = start.copy(name = "Shop", lngLat = onRoute(3_000.0), visit = Visit(stayMin = 45))
+        session.start(drive, listOf(start, shop, goal), RouteOptions())
+        assertEquals(route.timeS + 45 * 60, state.arrivesAt(0) / 1000.0, 1.0)
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        session.onFix(fix(onRoute(1_000.0)))
+        repeat(3) { session.onFix(fix(beside(2_000.0))) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertEquals(45 * 60.0, state.arrivesAt(0) / 1000.0 - state.remainingS, 1.0)
+        settle()
+        assertEquals("2700", http.to("/api/route/route").last().json["locations"]!!.jsonArray[1].jsonObject["waiting"].text)
+        // reached: done
+        session.start(drive, listOf(start, shop, goal), RouteOptions())
+        session.onFix(fix(onRoute(3_000.0)))
+        assertEquals(0, state.stopsAhead)
+        assertEquals(state.remainingS, state.arrivesAt(0) / 1000.0, 1.0)
     }
 
     @Test

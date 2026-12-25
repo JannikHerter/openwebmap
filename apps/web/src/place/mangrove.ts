@@ -1,14 +1,14 @@
-import { readStored, writeStored } from "../lib/storage.ts";
+import type { ReviewOriginal } from "@openwebmap/shared";
+import { withTimeout } from "../lib/http.ts";
+import { deviceKey, keyFor } from "./reviewKeys.ts";
 
 /**
  * Writing open reviews (Mangrove Review Standard, https://open-reviews.net/standard) without
- * an account: the device makes its own P-256 key, signs the review with it (an ES256 JWT)
- * and our places service checks and passes it on. The private key stays in this browser;
- * reviews written with it can be told apart from others' but carry no name unless given.
+ * an account: the device makes its own P-256 key (reviewKeys.ts), signs the review with it (an
+ * ES256 JWT) and our places service checks and passes it on. The private key stays in this
+ * browser; reviews written with it can be told apart from others' but carry no name unless given.
+ * An edit and a deletion are signed the same way, with the key that signed the review.
  */
-
-const KEY = "mangrove-key";
-const P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
 
 export interface ReviewDraft {
   /** The place as shown (local name) and where it is. */
@@ -34,42 +34,22 @@ const b64urlText = (text: string) => b64url(new TextEncoder().encode(text));
 /** Mangrove ratings: one star is 0, five stars are 100. */
 export const starsToRating = (stars: number) => Math.round(25 * (stars - 1));
 export const ratingToStars = (rating: number) => rating / 25 + 1;
+/** How many of five stars are filled: 0 is one star, 100 is five. */
+export const filledStars = (rating: number) =>
+  Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
+
+export const MAX_OPINION = 500;
+export const MAX_NICKNAME = 40;
 
 /** `geo:` subject as the standard wants it: position, the name as `q`, uncertainty in m. */
 export function geoSubject(name: string, [lon, lat]: [number, number]): string {
   return `geo:${lat.toFixed(6)},${lon.toFixed(6)}?q=${encodeURIComponent(name.trim())}&u=30`;
 }
 
-/** This device's reviewer key (made on first use). */
-export async function deviceKey(): Promise<CryptoKeyPair> {
-  const stored = readStored<JsonWebKey | null>(KEY, null);
-  if (stored?.d) {
-    try {
-      const privateKey = await crypto.subtle.importKey("jwk", stored, P256, true, ["sign"]);
-      const { d: _d, ...pub } = stored;
-      const publicKey = await crypto.subtle.importKey(
-        "jwk",
-        { ...pub, key_ops: ["verify"] },
-        P256,
-        true,
-        ["verify"],
-      );
-      return { privateKey, publicKey };
-    } catch {
-      // a broken key: make a new one
-    }
-  }
-  const pair = await crypto.subtle.generateKey(P256, true, ["sign", "verify"]);
-  writeStored(KEY, await crypto.subtle.exportKey("jwk", pair.privateKey));
-  return pair;
-}
-
-/** The signed review (JWT) for a draft. */
-export async function signReview(
-  draft: ReviewDraft,
+/** A payload as Mangrove takes it (JWT). */
+export async function signPayload(
+  payload: Record<string, unknown>,
   keys: CryptoKeyPair,
-  origin: string,
-  now = Date.now(),
 ): Promise<string> {
   const spki = await crypto.subtle.exportKey("spki", keys.publicKey);
   const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
@@ -80,8 +60,24 @@ export async function signReview(
     kid: pem,
     jwk: JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }),
   };
+  const data = `${b64urlText(JSON.stringify(header))}.${b64urlText(JSON.stringify(payload))}`;
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    keys.privateKey,
+    new TextEncoder().encode(data),
+  );
+  return `${data}.${b64url(signature)}`;
+}
+
+/** The signed review (JWT) for a draft. */
+export function signReview(
+  draft: ReviewDraft,
+  keys: CryptoKeyPair,
+  origin: string,
+  now = Date.now(),
+): Promise<string> {
   const metadata: Record<string, string | boolean> = { client_id: origin };
-  const nickname = draft.nickname?.trim().slice(0, 40);
+  const nickname = draft.nickname?.trim().slice(0, MAX_NICKNAME);
   if (nickname) metadata.nickname = nickname;
   if (draft.osm) metadata.osm_id = draft.osm;
   // the standard's flag for a first-hand experience
@@ -93,24 +89,106 @@ export async function signReview(
   };
   if (draft.stars !== undefined) payload.rating = starsToRating(draft.stars);
   const opinion = draft.opinion?.trim();
-  if (opinion) payload.opinion = opinion.slice(0, 500);
-  const data = `${b64urlText(JSON.stringify(header))}.${b64urlText(JSON.stringify(payload))}`;
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    keys.privateKey,
-    new TextEncoder().encode(data),
-  );
-  return `${data}.${b64url(signature)}`;
+  if (opinion) payload.opinion = opinion.slice(0, MAX_OPINION);
+  return signPayload(payload, keys);
+}
+
+/** What the form changes of a review. */
+export interface ReviewChange {
+  stars?: number;
+  opinion: string;
+  nickname: string;
+}
+
+/**
+ * The edit of a review (`id`: its first version's signature). It replaces the whole review, so it
+ * repeats what the form doesn't show: photos, the place's OSM id, that it was a visit. Undefined
+ * when nothing is changed, which Mangrove refuses.
+ */
+export function editPayload(
+  id: string,
+  original: ReviewOriginal,
+  change: ReviewChange,
+  origin: string,
+  now = Date.now(),
+): Record<string, unknown> | undefined {
+  const { stars } = change;
+  const before = original.rating === undefined ? undefined : filledStars(original.rating);
+  // other apps rate finer than in stars: only another star changes the rating
+  const rating =
+    stars === before ? original.rating : stars === undefined ? undefined : starsToRating(stars);
+  const opinion = change.opinion.trim();
+  const nickname = change.nickname.trim();
+  const { nickname: named = "", ...metadata } = original.metadata;
+  if (
+    rating === original.rating &&
+    opinion === (original.opinion ?? "").trim() &&
+    nickname === String(named).trim()
+  )
+    return undefined;
+  return {
+    sub: `urn:maresi:${id}`,
+    action: "edit",
+    // the newest edit counts, also when the clock went back
+    iat: Math.max(Math.floor(now / 1000), original.iat + 1),
+    ...(rating !== undefined ? { rating } : {}),
+    ...(opinion ? { opinion } : {}),
+    ...(original.images ? { images: original.images } : {}),
+    metadata: { ...metadata, client_id: origin, ...(nickname ? { nickname } : {}) },
+  };
+}
+
+/** A review on the place card that one of this device's keys signed. */
+export interface OwnReview {
+  id: string;
+  kid: string;
+}
+
+/** The review as it was signed: the card's text has lost its line breaks, an edit must not. */
+export async function reviewToEdit({ id }: OwnReview, signal?: AbortSignal) {
+  const res = await fetch(`/api/places/v1/reviews/original/${id}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as ReviewOriginal;
+}
+
+/** False when nothing was changed: there is nothing to publish then. */
+export async function publishEdit(
+  review: OwnReview,
+  original: ReviewOriginal,
+  change: ReviewChange,
+): Promise<boolean> {
+  const payload = editPayload(review.id, original, change, location.origin);
+  if (payload) await publishWith(review.kid, payload);
+  return !!payload;
+}
+
+export async function deleteReview(review: OwnReview): Promise<void> {
+  await publishWith(review.kid, {
+    sub: `urn:maresi:${review.id}`,
+    action: "delete",
+    iat: Math.floor(Date.now() / 1000),
+    metadata: { client_id: location.origin },
+  });
+}
+
+async function publishWith(kid: string, payload: Record<string, unknown>): Promise<void> {
+  const keys = await keyFor(kid);
+  if (!keys) throw new Error("no key for this review");
+  await publish(await signPayload(payload, keys));
 }
 
 /** Signs a review on this device and publishes it through the places service. */
-export async function publishReview(draft: ReviewDraft, signal?: AbortSignal): Promise<void> {
-  const jwt = await signReview(draft, await deviceKey(), location.origin);
+export async function publishReview(draft: ReviewDraft): Promise<void> {
+  await publish(await signReview(draft, await deviceKey(), location.origin));
+}
+
+async function publish(jwt: string): Promise<void> {
   const res = await fetch("/api/places/v1/reviews", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jwt }),
-    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     const error = ((await res.json().catch(() => ({}))) as { error?: string }).error;

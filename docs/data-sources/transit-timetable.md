@@ -169,8 +169,8 @@ pairs of stops, without a time. The list is fixed: a file that gets a `transfers
 
 ## What CC BY-SA asks
 
-Two timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
-(`si-nap`) and Tirana's (`al-tirana`). Section 4 b makes a database with a substantial part of theirs
+Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
+(`si-nap`), Tirana's (`al-tirana`) and Rome's (`it-roma`). Section 4 b makes a database with a substantial part of theirs
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
