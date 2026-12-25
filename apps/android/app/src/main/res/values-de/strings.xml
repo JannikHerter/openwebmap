@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
@@ -150,6 +150,7 @@
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Markierter Ort</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Höhenprofil</string>
     <string name="elevationRange">Tiefster Punkt %1$s m, höchster %2$s m</string>
     <string name="exitNumber">Ausfahrt %1$s</string>
@@ -160,6 +161,9 @@
     <string name="shortest">Kürzeste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
+    <string name="forecastHours">Nächste Stunden</string>
+    <string name="forecastRain">Niederschlag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
     <string name="forecastSourceMetno">Vorhersage: auf Grundlage von Daten von MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Startpunkt</string>
@@ -308,6 +312,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto von %1$s</string>
     <string name="placeRemoved">%1$s entfernt</string>
+    <string name="savedFull">Nicht gespeichert: Sie haben bereits %1$s gespeicherte Orte, mehr passen nicht. Entfernen Sie zuerst einen, den Sie nicht mehr brauchen.</string>
+    <string name="savedNotStored">Ihre gespeicherten Orte konnten nicht gesichert werden: Der Speicher dieses Telefons ist voll. Die letzten Änderungen gehen verloren, wenn die App beendet wird. Schaffen Sie Platz und speichern Sie dann noch einmal.</string>
     <string name="platform">Gleis %1$s</string>
     <string name="platformChanged">Gleis %1$s (geändert)</string>
     <string name="pointMoved">%1$s auf Position %2$s von %3$s verschoben</string>
@@ -345,6 +351,7 @@
     <string name="saved">Gespeichert</string>
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
+    <string name="tooManyRequests">Von deinem Anschluss kamen zu viele Anfragen. Warte eine Minute und versuche es dann noch einmal.</string>
     <string name="searchOfflineHint">Offline-Ergebnisse aus gespeicherten Karten</string>
     <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
@@ -421,6 +428,20 @@
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="legDurationFrom">%1$s ab %2$s</string>
+    <string name="stopTimesAt">Zeiten bei %1$s</string>
+    <string name="addStay">Aufenthalt hinzufügen</string>
+    <string name="stay">Aufenthalt</string>
+    <string name="noStay">Keiner</string>
+    <string name="stayFor">%1$s Aufenthalt</string>
+    <string name="beThereBy">Spätestens dort um</string>
+    <string name="thereByTime">spätestens %1$s dort</string>
+    <string name="leaveNotBefore">Nicht weiter vor</string>
+    <string name="leaveFromTime">weiter ab %1$s</string>
+    <string name="removeStopTimes">Zeiten entfernen</string>
+    <string name="atStops">inkl. %1$s an Stopps</string>
+    <string name="stopTooLate">Ankunft bei %1$s %2$s zu spät.</string>
+    <string name="closedOnArrival">%1$s ist bei der Ankunft um %2$s geschlossen</string>
+    <string name="closesDuringStay">%1$s schließt während des Aufenthalts, um %2$s.</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
@@ -474,6 +495,7 @@
     <string name="transit">ÖPNV</string>
     <string name="transitEarlier">Früher</string>
     <string name="transitError">Die ÖPNV-Auskunft ist gerade nicht erreichbar.</string>
+    <string name="transitBusy">Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.</string>
     <string name="transitLater">Später</string>
     <string name="transitNone">Keine Verbindung gefunden.</string>
     <string name="transitSearching">Suche Verbindungen…</string>
@@ -781,9 +803,20 @@
     <string name="rememberRecent">Zuletzt gesuchte Orte merken</string>
     <string name="rememberRecentHint">Orte auf diesem Gerät speichern, die Sie in der Suche auswählen oder zu denen Sie navigieren. Beim Ausschalten bleiben bisherige Einträge erhalten.</string>
     <string name="dataHint">Gespeicherte Orte liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.</string>
+    <string name="yourReviews">Ihre Bewertungen</string>
+    <string name="reviewKeyHint">Ihre Bewertungen sind mit einem Schlüssel signiert, den nur dieses Telefon hat, und nur damit können Sie sie bearbeiten oder löschen. Sichern Sie ihn, sonst geht er verloren, wenn Sie die App entfernen.</string>
+    <string name="reviewKeyBackUp">Bewertungsschlüssel sichern</string>
+    <string name="reviewKeyWarning">Wer diese Datei hat, kann Ihre Bewertungen ändern und löschen und neue in Ihrem Namen schreiben. Bewahren Sie sie nur dort auf, wo niemand sonst Zugriff hat, und schicken Sie sie niemandem.</string>
+    <string name="reviewKeySave">Datei speichern</string>
+    <string name="reviewKeyRestore">Bewertungsschlüssel wiederherstellen</string>
+    <string name="reviewKeyRestored">Schlüssel wiederhergestellt: Sie können die damit signierten Bewertungen bearbeiten und löschen.</string>
+    <string name="reviewKeyInvalid">In dieser Datei ist kein Bewertungsschlüssel.</string>
+    <string name="reviewKeyNotKept">Der Schlüssel konnte auf diesem Telefon nicht gespeichert werden.</string>
+    <string name="reviewKeyBound">Bewertungen, die Sie mit einer älteren Version der App geschrieben haben, können Sie nur auf diesem Telefon bearbeiten und löschen: Android gibt ihren Schlüssel nicht heraus.</string>
     <string name="exportGeoJSON">Gespeicherte Orte exportieren (GeoJSON)</string>
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
     <string name="transferSend">An anderes Gerät senden</string>
+    <string name="transferTooLong">Zu viele Orte für einen Link. Nutzen Sie stattdessen den Datei-Export.</string>
     <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s Orte importiert.</string>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
@@ -799,6 +832,7 @@
     <string name="shareListNoHome">Zuhause und Arbeit werden weggelassen.</string>
     <string name="shareListNotes">Meine Notizen mitschicken</string>
     <string name="shareListLong">Dieser Link ist lang: Manche Apps kürzen lange Nachrichten (Telegram, SMS). Lassen Sie die Notizen weg oder schicken Sie die Liste als Datei.</string>
+    <string name="shareListTooMany">Diese Liste hat %1$s Orte, in einen Link passen höchstens %2$s. Teilen Sie die Liste auf oder exportieren Sie Ihre Orte in den Einstellungen als Datei.</string>
     <string name="sharedList">Geteilte Liste</string>
     <string name="sharedListPlaces">%1$s Orte</string>
     <string name="sharedListOnePlace">1 Ort</string>
@@ -856,6 +890,14 @@
     <string name="searchReviews">Bewertungen durchsuchen (%1$d)</string>
     <string name="noMatchingReviews">Keine passenden Bewertungen.</string>
     <string name="writeReview">Bewertung schreiben</string>
+    <string name="reviewEdit">Ihre Bewertung bearbeiten</string>
+    <string name="reviewDelete">Ihre Bewertung löschen</string>
+    <string name="reviewDeleteAsk">Sie verschwindet hier und bei Mangrove, mit ihren Fotos. Kopien, die andere schon gemacht haben, können bleiben.</string>
+    <string name="reviewSave">Änderungen speichern</string>
+    <string name="reviewChanged">Ihre Änderungen sind veröffentlicht.</string>
+    <string name="reviewDeleted">Ihre Bewertung ist gelöscht.</string>
+    <string name="reviewChangeFailed">Die Bewertung konnte nicht geändert werden. Bitte später erneut versuchen.</string>
+    <string name="reviewPhoto">Foto aus dieser Bewertung</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewModified">Für die Anzeige bearbeitet</string>
     <string name="reviewAverage">%1$s von 5 Sternen</string>
@@ -1089,6 +1131,7 @@
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
     <string name="localTime">%1$s Ortszeit</string>
+    <string name="localTimeLabel">Ortszeit</string>
     <string name="localTimes">Zeiten in der Ortszeit der jeweiligen Haltestelle.</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

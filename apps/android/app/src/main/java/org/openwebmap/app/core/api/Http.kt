@@ -105,7 +105,18 @@ open class HttpResponse(
 }
 
 /** A request that got no usable answer (no connection, timeout, an error status). */
-class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** The server has had more than its share of requests from this connection (429, ADR 0030). */
+class TooManyRequestsException : ApiException("too many requests")
+
+/** Whether a failed request is that, however it is wrapped (`RoutingException`, `TransitException`). */
+val Throwable.tooManyRequests: Boolean get() = generateSequence(this) { it.cause }.any { it is TooManyRequestsException }
+
+/** For every answer of routing and search, before it is read (web: http.ts `checkShare`). */
+fun HttpResponse.checkShare() {
+    if (status == 429) throw TooManyRequestsException()
+}
 
 /**
  * In the context of a route request for a far ride or walk somebody waits for (Router.kt

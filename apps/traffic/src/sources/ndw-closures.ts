@@ -2,6 +2,7 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
+import { contradicts, type NamedRoad } from "../road-names.ts";
 import { closedRoadsOf, type MatchedEdge, type MatchResult } from "../valhalla.ts";
 import {
   child,
@@ -43,6 +44,8 @@ export interface NdwClosure {
   rampOnly: boolean;
   /** The speed of a penalized one (not blocking), if not `PENALTY_SPEED_KPH`. */
   penaltyKph?: number;
+  /** The road the publisher names: a line matched to another one closes nothing. */
+  road?: NamedRoad;
 }
 
 export function parsePosList(text: string | undefined): Position[] {
@@ -218,6 +221,9 @@ const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
  * direction (both carriageways drawn the same way). In each direction of the line the edges this
  * close to it count, whatever the other direction gave: a line drawn against the traffic of its
  * carriageway only matches reversed, forwards it lands on the opposite one.
+ *
+ * `closure.road`: a line that lies on a road with another number or name is not placed
+ * (`contradicts`).
  */
 export async function closureEdges(
   closure: NdwClosure,
@@ -231,12 +237,23 @@ export async function closureEdges(
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
   const { maxSnapM } = opts;
   const roads = new Map<Position[], string[]>();
-  const close = (line: Position[], match: MatchResult, edges: readonly MatchedEdge[]) => {
-    const closed = edges.filter(keep);
-    for (const edge of closed) result.edges.set(edge.id, speed);
-    if (closed.length) result.applied = true;
-    const named = closedRoadsOf(match, closed);
-    if (named.length) roads.set(line, [...(roads.get(line) ?? []), ...named]);
+  const close = (line: Position[], ...matched: Array<[MatchResult, readonly MatchedEdge[]]>) => {
+    const found = matched.map(([match, edges]) => ({ match, closed: edges.filter(keep) }));
+    // A ramp may have either road's number, or none: it can speak for the closure, not against.
+    const all = found.flatMap(({ closed }) => closed);
+    const other = (edges: readonly MatchedEdge[]) =>
+      !!closure.road &&
+      contradicts(
+        closure.road,
+        edges.map((e) => e.names ?? []),
+      );
+    if (other(all) && other(all.filter((e) => !isRamp(e)))) return;
+    for (const { match, closed } of found) {
+      for (const edge of closed) result.edges.set(edge.id, speed);
+      if (closed.length) result.applied = true;
+      const named = closedRoadsOf(match, closed);
+      if (named.length) roads.set(line, [...(roads.get(line) ?? []), ...named]);
+    }
   };
 
   for (const line of closure.lines) {
@@ -245,8 +262,9 @@ export async function closureEdges(
     const request = (c: Position[]): MatchRequest => ({
       coords: c,
       expectedLengthM,
+      ...(closure.road ? { options: { names: true } } : {}),
     });
-    const road = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
+    const drawn = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
     let forward: MatchResult | undefined;
     try {
       forward = await matcher.match(request(coords));
@@ -254,25 +272,24 @@ export async function closureEdges(
       result.errors++;
       continue;
     }
-    if (!forward && !road) continue;
-    if (forward) close(line, forward, road ? edgesOnLine(forward, road) : forward.edges);
-    if (opts.oneWay) continue;
+    if (!forward && !drawn) continue;
+    const matched: Array<[MatchResult, readonly MatchedEdge[]]> = [];
+    if (forward) matched.push([forward, drawn ? edgesOnLine(forward, drawn) : forward.edges]);
 
     let reverse: MatchResult | undefined;
     try {
-      reverse = await matcher.match(request([...coords].reverse()));
+      if (!opts.oneWay) reverse = await matcher.match(request([...coords].reverse()));
     } catch {
       result.errors++;
-      continue;
     }
-    if (!reverse?.edges.length) continue;
-    if (road) {
-      close(line, reverse, edgesOnLine(reverse, road));
-      continue;
+    if (reverse && drawn) matched.push([reverse, edgesOnLine(reverse, drawn)]);
+    else if (reverse?.edges.length) {
+      // same physical road ⇔ every reversed edge lies on one of the forward ways
+      const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
+      if (reverse.edges.every((e) => forwardWays.has(e.wayId)))
+        matched.push([reverse, reverse.edges]);
     }
-    // same physical road ⇔ every reversed edge lies on one of the forward ways
-    const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
-    if (reverse.edges.every((e) => forwardWays.has(e.wayId))) close(line, reverse, reverse.edges);
+    close(line, ...matched);
   }
   // naming only some of them would tell the apps that the rest is open
   if (roads.size && closure.lines.every((line) => roads.has(line)))

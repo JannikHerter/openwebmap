@@ -118,6 +118,7 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.EnergySaving
+import org.openwebmap.app.core.api.StopTime
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.fastestRouteIndex
@@ -202,8 +203,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             if (ui.to != null && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null) {
                 RideButton(vm, ui.from, ui.to)
             }
-            // with two stops or more, the quickest order of them
-            if (!prefs.transit && ui.to != null && ui.via.size >= 2) {
+            // with two stops or more, the quickest order of them (which knows nothing of the times to
+            // be somewhere)
+            if (!prefs.transit && ui.to != null && ui.via.size >= 2 && ui.via.none { it.visit?.isFixed == true }) {
                 TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {
                     OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
                     Text(stringResource(if (ui.optimizeLoad == Load.LOADING) R.string.optimizing else R.string.optimizeStops), Modifier.padding(start = 6.dp))
@@ -218,6 +220,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
         val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
         ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
@@ -332,7 +335,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         ?: stringResource(R.string.outsideRoutingArea),
                 )
             ui.routeLoad == RouteLoad.ERROR ->
-                StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+                StatusRow(ui.failed(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+            ui.routeLoad == RouteLoad.BUSY ->
+                StatusRow(stringResource(R.string.transitBusy), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
                 stringResource(R.string.routeNeedsLocation),
                 onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
@@ -1127,6 +1132,8 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
+        // (a trip with stops has one route)
+        val times = ui.stopTimes(prefs)
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
@@ -1145,7 +1152,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 estimate = energy?.tenths?.get(i)?.let {
                     stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, String.format(locale, "%.1f", it / 10.0))
                 },
-                arrives = !withOuting(ui, prefs),
+                arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
         }
         energy?.saving?.let { saving ->
@@ -1245,7 +1252,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         when {
             along == null -> Unit
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
-            along.load == Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = {
+            along.load == Load.ERROR -> StatusRow(ui.failed(R.string.searchError), onRetry = {
                 vm.searchAlong(null)
                 vm.searchAlong(along.category)
             })
@@ -1300,8 +1307,11 @@ private fun RouteCard(
     traffic: TrafficSummary?,
     estimate: String?,
     arrives: Boolean,
+    /** When it is at its stops, on a trip with stops. */
+    times: List<StopTime>?,
     onClick: () -> Unit,
 ) {
+    val stayS = times.stayedS()
     // several: one to choose, the chosen one green and outlined; a single one only to read
     val chosen = selected && choice
     val border by animateColorAsState(if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, label = "routeBorder")
@@ -1330,8 +1340,11 @@ private fun RouteCard(
                 val context = LocalContext.current
                 val at = route.departAt
                 if (at != null || arrives) Text(
-                    if (at != null) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
-                    else stringResource(R.string.arriveAround, localClock(context, System.currentTimeMillis() + (route.timeS * 1000).toLong(), route.endZone)),
+                    if (at != null && stayS == 0) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
+                    else {
+                        val arrival = arrivalClock(context, times, System.currentTimeMillis() + (route.timeS * 1000).toLong(), route.endZone)
+                        if (at != null) "${clockSpan(context, at, route.startZone)} – $arrival" else stringResource(R.string.arriveAround, arrival)
+                    },
                     Modifier.testTag("routeClock"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1340,6 +1353,7 @@ private fun RouteCard(
                 if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
+                if (stayS >= 60) add(stringResource(R.string.atStops, formatDuration(stayS.toDouble(), strings)))
                 if (estimate != null) add(estimate)
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
@@ -1555,7 +1569,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
                     // a trip planned ahead arrives after its own departure, not after now
-                    val arrival = localClock(context, (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
+                    val arrival = arrivalClock(context, ui.stopTimes(prefs), (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
                     // one line, as the web app's: the time first, then how far and when it arrives
                     Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
                         Text(
