@@ -28,6 +28,7 @@ export type SourceId =
   | "gipod"
   | "bw-roadworks"
   | "bw-incidents"
+  | "berlin"
   | "hamburg"
   | "hamburg-flow"
   | "miv"

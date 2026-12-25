@@ -1,6 +1,7 @@
 import { createA22Source } from "./a22.ts";
 import { createAutobahnSource } from "./autobahn.ts";
 import { createBarcelonaFlowSource } from "./barcelona-flow.ts";
+import { createBerlinSource } from "./berlin.ts";
 import { createBisonFuteSource } from "./bison-fute.ts";
 import { createBisonFuteFlowSource } from "./bison-fute-flow.ts";
 import { createBwIncidentsSource } from "./bw-incidents.ts";
@@ -41,6 +42,7 @@ export const createSources = (): TrafficSource[] => [
   createGipodSource(),
   createBwRoadworksSource(),
   createBwIncidentsSource(),
+  createBerlinSource(),
   createHamburgSource(),
   createHamburgFlowSource(),
   createMivSource(),

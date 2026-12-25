@@ -745,6 +745,70 @@ have. The 358 different stretches take 887 edges: all motorway, none for both di
 time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
 the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
 
+### Closures in Berlin (DE) — `berlin`
+
+Closures and roadworks in Berlin's streets, from the city's traffic information centre (VIZ) and the
+state's reporting office (Landesmeldestelle, "TIC"). Two files of the same reports, asked hourly
+with conditional requests.
+
+| | |
+|---|---|
+| Files | [`tic3/baustellen_sperrungen_tic.json`](https://api.viz.berlin.de/tic3/baustellen_sperrungen_tic.json) (reporting office, 578 KB), [`daten/baustellen_sperrungen_viz.json`](https://api.viz.berlin.de/daten/baustellen_sperrungen_viz.json) (editors, 356 KB). GeoJSON, no registration, written every few minutes |
+| Licence | **dl-de/by-2-0** (`dcat-ap.de/def/licenses/dl-by-de/2.0` on both files in the [official record](https://data.europa.eu/data/datasets/06371f92-ebef-4769-a402-467e036c7a82), read 2026-12-25). The record prescribes the credit "Digitale Plattform Stadtverkehr Berlin / [Titel des Datensatzes]", here "Baustellen, Sperrungen und sonstige Störungen von besonderem verkehrlichem Interesse" |
+| Referencing | A point and, for nearly all, lines on the road |
+
+**These are not the dead file.** `daten/baustellen_sperrungen.json` stopped in July 2025. On
+25 December 2026:
+
+| File | `Last-Modified` | Newest change | Newest start |
+|---|---|---|---|
+| `daten/baustellen_sperrungen.json` (not used) | 2025-07-02 13:43 UTC | | |
+| `tic3/baustellen_sperrungen_tic.json` | 2026-12-25 08:20 UTC | 2026-12-25 06:59 UTC | 2026-12-23 |
+| `daten/baustellen_sperrungen_viz.json` | 2026-12-25 08:05 UTC | **2026-12-08** | 2026-12-08 |
+
+The editors' file is written anew all the time, but nothing in it had changed for 17 days, and it
+still had 11 reports the other had dropped. The record explains the pair: the editors' file is "a
+subset" of the other, "supplemented with details".
+
+**A road is closed only where both agree** (`src/sources/berlin.ts`), because each lacks what the
+other has:
+
+- The reporting office is up to date, but writes "gesperrt" for one direction as well as for both
+  (22 of the 42 closures that both files have are one direction only), and
+  "Vollsperrung" on the Heerstraße, one of the city's main roads, without saying which carriageway.
+- The editors say which direction (`direction`, "Richtung …" or "in beiden Richtungen", the text),
+  but nobody ends their reports in time.
+
+So: the report must still be a `Sperrung` for the reporting office, and all of the editors' fields
+must say the same part of the road. A report that the reporting office changed two days or more after
+the editors did isn't used. Their "Vollsperrung" on a street that their own text calls
+narrowed, a closed ramp or turn, and closures on some nights don't count. For one direction the
+two files must also draw the line the same way. (Of the editors' 30 such lines, 26 run towards the place
+named after "Richtung", a 27th as the other file's "stadtauswärts" says. The other three close
+nothing.) The rest is shown on the map and doesn't change routes.
+
+| On 25 December 2026 | |
+|---|---|
+| Reports, without motorways | 297 |
+| Of them closed now ("Sperrung") | 126 |
+| … with a line / only a point | 126 / 0 |
+| … whose extent the editors give too | 48 |
+| … closed for the router | 37, in 43 pieces |
+| Pieces placed on a road | 34 |
+
+All 34 were compared by hand with the street in the report: 33 lie on it, one on a street beside it
+(Margarete-Steffin-Straße) that the report's own second line draws. The other 9 pieces are streets
+that OpenStreetMap has already closed, or made one-way in the direction that is left.
+
+Quirks:
+
+- The end is the reporting office's (it is the newer one), but where the editors write "Im Anschluss
+  folgen weitere Arbeiten" the closure ends with their date and the works go on.
+- Times are local, "05.10.2026 07:00" in one file and "2026-10-05T07:00" in the other. Nothing is
+  announced in advance.
+- **Motorways are left out**: the `autobahn` source has them.
+- A file without a change for three weeks fails the poll (`verifyAlive`), so its closures expire.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -1002,7 +1066,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (HH) | Hamburg "Baustellen" (Bauweiser, api.hamburg.de `baustellen`) | Planned roadworks (~135, plus ~540 of the grid operator), **points** with texts | Open, dl-de/by-2-0; points only, the closures are in the police reports: not read |
 | DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
-| DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
+| DE (BE) | Berlin VIZ, `baustellen_sperrungen_viz.json` and `…_tic.json` | Closures and roadworks | ✅ in use (`berlin`). An earlier note here, "not updated since 2025-07-02", was about the old file `daten/baustellen_sperrungen.json` |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |

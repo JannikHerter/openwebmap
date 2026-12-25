@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Beeldbronnen en licenties</string>
     <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg</item>
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg en de stad Hamburg</item>
         <item>Nederland – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
