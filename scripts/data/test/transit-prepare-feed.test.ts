@@ -858,14 +858,6 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
-  it("leaves out empty lines, where MOTIS stops reading", () => {
-    const stops = "stop_id,stop_name,stop_lat,stop_lon\ns1,One,50,7\n";
-    const long = `s3,${"x".repeat(1 << 20)},50,7\n`;
-    const zip = feed({ ...FILES, "stops.txt": `\n${stops}\n\ns2,Two,50.1,7.1\n${long}\n\n` });
-    expect(run(zip)).toContain("empty lines left out of stops.txt:");
-    expect(out("stops.txt")).toBe(`${stops}s2,Two,50.1,7.1\n${long}`);
-  });
-
   it("keeps each shape once, and only those of the imported trips", () => {
     const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
     const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;
@@ -1089,5 +1081,34 @@ describe("transit-prepare-feed.py", () => {
     const log = run(zip);
     expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));
     expect(log).toContain(`${codes.length} trips have a code as headsign`);
+  });
+
+  it.each([
+    ["\n", "stops.txt: empty lines left out, MOTIS would not read the 4 rows after the first"],
+    // MOTIS reads on there, with a row without values
+    ["\r\n", undefined],
+  ])("leaves out empty lines (%j)", (end, message) => {
+    const rows = [
+      "stop_id,stop_name,stop_lat,stop_lon",
+      "s1,One,50,7",
+      "s2,Two,50.1,7.1",
+      "s3, ,50,7",
+    ];
+    const [head, one, two, three] = rows;
+    const file = (...lines: unknown[]) => lines.map((line) => `${line}${end}`).join("");
+    const log = run(
+      feed({
+        ...FILES,
+        "stops.txt": file("", head, one, "", "", two, three, ""),
+        // only at the end: nothing is lost
+        "agency.txt": file("agency_id,agency_name", "A,Bus", ""),
+        "feed_info.txt": "",
+      }),
+    );
+    expect(out("stops.txt")).toBe(file(...rows));
+    expect(out("agency.txt")).toBe(file("agency_id,agency_name", "A,Bus"));
+    expect(log.match(/^.*empty line.*$/gm)?.map((line) => line.trim())).toEqual(
+      message && [message],
+    );
   });
 });
