@@ -4,10 +4,10 @@ use std::cell::OnceCell;
 
 use crate::country::{self, Role, Town};
 use crate::evidence::{
-    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, Witness, Word, centre, spellings,
+    self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, Witness, Word, centre, same_name, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
-use crate::names::{abbreviates, alike, extends, key, numbered};
+use crate::names::{abbreviates, alike, extends, key, numbered, titled};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, area_postcode, uses};
 
@@ -615,7 +615,10 @@ impl<'a> Case<'a> {
                     };
                     self.custom == Town::Municipality
                         && (numbered(&name, its_name)
-                            || no_other && (extends(&name, its_name) || abbreviates(&name, its_name)))
+                            || no_other
+                                && (extends(&name, its_name)
+                                    || abbreviates(&name, its_name)
+                                    || titled(&name, its_name)))
                 });
                 // (the post's town says nothing about the village)
                 vague |= whole.is_some() || self.custom == Town::Post;
@@ -667,7 +670,8 @@ impl<'a> Case<'a> {
                 found.push((Role::Suburb, Named::Text(name)));
             }
         }
-        // "Hohenlepte" is a section with four villages: that somebody names it too says nothing about which of them this is
+        // "Hohenlepte" is a section with four villages: that somebody names it too says nothing about which of them this is.
+        // (a hamlet nearby is no news then: it belongs to one of them)
         let unknown = !found.iter().any(|(_, name)| seat.is_none_or(|s| *name != Named::Object(s.id)));
         // and the nearest, where the town is only as exact as the municipality
         if vague {
@@ -677,7 +681,8 @@ impl<'a> Case<'a> {
             // a hamlet belongs to a village, and people write either; if the hamlet is known, the village has to be in the same
             // part of the municipality
             let village = || self.nearest_settlement(|s| s.size <= Size::Village && here(s));
-            let nearest = if unknown { self.nearest_settlement(here) } else { None };
+            let any = |s: &Settlement| here(s) && (seat.is_none() || s.size != Size::Hamlet);
+            let nearest = if unknown { self.nearest_settlement(any) } else { None };
             let village = if unknown || (part.is_some() && hamlet) { village() } else { None };
             let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
@@ -801,7 +806,7 @@ impl<'a> Case<'a> {
             // the larger one has to be able to stand for it: with the same settlement, or as something people write
             let same = |a: &&&Area| {
                 a.level < own.level
-                    && own.called.is_some_and(|k| a.called == Some(k))
+                    && same_name(&own.called, &a.called)
                     && match seat {
                         Some(s) => self.can_be_seat(s, a),
                         None => country::role(&self.country, a.level).is_some(),
@@ -817,13 +822,14 @@ impl<'a> Case<'a> {
 
     /// The settlement that is the same place as a border. Whoever asks gets the same.
     fn seat_of(&self, area: &Area) -> Option<&'a Settlement> {
-        let named = self.e.by_name.get(&area.called?)?.iter().map(|n| &self.e.settlements[*n as usize]);
+        let named = area.called.iter().flatten().filter_map(|k| self.e.by_name.get(k)).flatten();
+        let named = named.map(|n| &self.e.settlements[*n as usize]);
         named.filter(|s| self.can_be_seat(s, area)).min_by_key(|s| (s.size, s.id))
     }
 
     fn can_be_seat(&self, s: &Settlement, area: &Area) -> bool {
         s.id != area.id
-            && s.called == area.called
+            && same_name(&s.called, &area.called)
             && distance2(s.at, area.middle) <= units(area.middle, SEAT).powi(2)
             && self.e.is_in(s.at, area)
     }

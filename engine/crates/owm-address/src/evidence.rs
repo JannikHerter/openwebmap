@@ -45,8 +45,8 @@ pub struct Area {
     pub middle: Spot,
     pub level: u8,
     pub name: Option<Word>,
-    /// The key of `name` alone: Vienna's `name:pl` "Wiedeń" is the name of its 4th district.
-    pub called: Option<Word>,
+    /// The keys of `name` alone, without and with its suffix: Vienna's `name:pl` "Wiedeń" is the name of its 4th district.
+    pub called: [Option<Word>; 2],
     /// The value of a postcode's area.
     pub postcode: Option<Word>,
     /// Keys of all its names.
@@ -75,7 +75,7 @@ pub struct Settlement {
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
     /// As those of an [`Area`].
-    pub called: Option<Word>,
+    pub called: [Option<Word>; 2],
     pub keys: Vec<Word>,
     pub shown: Vec<Word>,
 }
@@ -189,6 +189,11 @@ fn cross(a: Spot, b: Spot, squares: &mut HashSet<(u32, u32)>) {
         let wide = |from: u32, to: u32| from.saturating_sub(1)..=to + 1;
         squares.extend(wide(min.0, max.0).flat_map(|x| wide(min.1, max.1).map(move |y| (x, y))));
     }
+}
+
+/// Whether two are called the same: "Bernau" + "bei Berlin" is "Bernau bei Berlin", and is "Bernau".
+pub(crate) fn same_name(a: &[Option<Word>; 2], b: &[Option<Word>; 2]) -> bool {
+    a.iter().flatten().any(|k| b.contains(&Some(*k)))
 }
 
 /// Tags with a name of a place or road: the local one, those in other languages, and other names in use.
@@ -433,8 +438,11 @@ impl Evidence {
         around
     }
 
-    fn called(&mut self, tags: &Tags) -> Option<Word> {
-        tags.first(&["name"]).map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k))
+    /// The keys of `name` and of [`Tags::full_name`].
+    fn called(&mut self, tags: &Tags) -> [Option<Word>; 2] {
+        let name = tags.first(&["name"]).map(key);
+        [name, tags.full_name().map(|n| key(&n))]
+            .map(|k| k.filter(|k| !k.is_empty()).map(|k| self.words.number(&k)))
     }
 
     /// Keys of all names, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't "Zlín").

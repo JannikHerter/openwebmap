@@ -76,6 +76,12 @@ pub fn extends(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
 }
 
+/// Whether a name is another one with something before it: "Hansestadt Kyritz" and "Kyritz".
+pub fn titled(name: &str, town: &str) -> bool {
+    let (name, town) = (words(name), words(town));
+    !town.is_empty() && name.len() > town.len() && name.iter().rev().zip(town.iter().rev()).all(same_word)
+}
+
 /// Whether a name is another one with words shortened: "St. Jakob" for "Sankt Jakob", not the other way round.
 pub fn abbreviates(short: &str, full: &str) -> bool {
     let (short, full) = (words(short), words(full));
@@ -154,6 +160,8 @@ mod tests {
         assert!(numbered("Praha 4 - Háje", "Praha") && !numbered("Praha", "Praha"));
         assert!(!numbered("Praha-Kunratice", "Praha") && !numbered("Lyon 3", "Praha"));
         assert!(!numbered("Kostelec v Horách", "Kostelec"));
+        assert!(titled("Hansestadt Kyritz", "Kyritz") && !titled("Kyritz", "Kyritz"));
+        assert!(!titled("Neuruppin", "Ruppin") && !titled("Kyritz an der Knatter", "Kyritz"));
     }
 
     #[test]

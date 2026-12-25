@@ -474,11 +474,13 @@ fn a_section_with_several_villages_does_not_say_which_one_it_is() {
         area(Id::Relation(2), (-3000.0, -3000.0), (3000.0, 3000.0), &format!("{border}=9, name=Dorf")),
         point(1, (2000.0, 0.0), "place=village, name=Dorf"),
         point(2, (100.0, 0.0), "place=village, name=Nachbardorf"),
+        point(3, (50.0, 0.0), "place=hamlet, name=Weiler"),
     ];
     for own in ["", ", addr:suburb=Dorf"] {
         let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
         let parts = ask("de", &town, &[], &shop).parts;
-        assert!(parts.iter().any(|p| p.1 == Named::Object(Id::Node(2))), "{own}: {parts:?}");
+        let has = |id| parts.iter().any(|p| p.1 == Named::Object(Id::Node(id)));
+        assert!(has(2) && !has(3), "{own}: {parts:?}");
     }
     let shop = point(9, (1900.0, 0.0), "shop=bakery, addr:city=Stadt");
     assert!(ask("de", &town, &[], &shop).parts.iter().all(|p| p.1 != Named::Object(Id::Node(2))));
@@ -494,6 +496,17 @@ fn a_part_of_the_name_can_be_mapped_apart() {
     let far = point(1, (9000.0, 0.0), "place=village, name=Blankenburg (Harz)");
     let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Blankenburg (Harz)");
     let town = ask("de", &[border.clone(), far], &[], &shop).town.map(|t| t.0);
+    assert_eq!(town, Some(Named::Object(border.id)));
+    // the point with either name is the same place
+    for name in ["Blankenburg", "Blankenburg (Harz)"] {
+        let point = point(2, (100.0, 0.0), &format!("place=town, name={name}"));
+        let things = [border.clone(), point.clone()];
+        assert_eq!(ask("de", &things, &[], &border).seat, Some(point.id), "{name}");
+        assert_eq!(ask("de", &things, &[], &point).same_as, Some(border.id), "{name}");
+    }
+    // a title before it is no other town
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Hansestadt Blankenburg");
+    let town = ask("de", std::slice::from_ref(&border), &[], &shop).town.map(|t| t.0);
     assert_eq!(town, Some(Named::Object(border.id)));
     // whoever answers for the neighbours has to ask again when it changes
     let mut plain = border.clone();
