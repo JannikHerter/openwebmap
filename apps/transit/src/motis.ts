@@ -141,7 +141,7 @@ export interface PlanOffset {
 }
 
 /** Seconds MOTIS may look for the chances of a plan's trips: without an answer there are none. */
-const STRATEGY_S = 8;
+export const STRATEGY_S = 8;
 
 /** What is left of a time limit for MOTIS' answer to get here, once its search is over. */
 const ANSWER_MS = 300;

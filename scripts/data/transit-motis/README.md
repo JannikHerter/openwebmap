@@ -418,7 +418,8 @@ How it works (`src/routing/strategy.cc`):
    search never names them.
 3. Back from the destination: the expected arrival with each of them (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with
    Minimum Expected Arrival Time). A missed change counts with its chance and with what is left then. A train that is in the timetable twice (split on the way, or in the files of both countries)
-   counts once: who has missed it has no second chance with its copy.
+   counts once: who has missed it has no second chance with its copy. That holds while both have the same times: when only one country's file gets live delays, a late train
+   counts as two.
 4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
    less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
 
