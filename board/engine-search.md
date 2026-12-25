@@ -178,6 +178,16 @@ One pack of the 48 countries (42.2 million places, 151.7 million houses), on a G
 - Module: 199,386 bytes (own limit 200,000). `rem_pio2_large` and its helpers (about 6 kB unpacked) are only for sine and cosine of huge numbers, which the search never asks for.
 - `main` moved on: #884 has it since 25 December (0 of 35,611 answers differ, run 51796544815). For the pack that means new names (`short`, `official`) and `house_parts` for Turkish quarters: check the reader and writer when the stack follows.
 
+## Module size with main's rules of 25 December (branch `t3/trial-newest-main`: #1092 + #884's head 990ddf961)
+
+Main's new rules (town typed, postcode without its town, short names) took it from 199.1 to **232.0 kB** with Brotli. Now **216.8** (run 51861540049, all tests, fmt and clippy pass), without a change to any answer. About 17 kB are real search logic.
+
+- `f64::clamp` with limits that aren't constants keeps a panic text with numbers in it, and so all of Rust's float formatting: 7 to 8 kB. `.max(a).min(b)` doesn't. `{:.3}` does it too: `thousandths`.
+- `collect()` into a `BTreeMap` or `BTreeSet` sorts with the standard library, compiled again for every place: 7 kB. `owm_store::sort::map` inserts one by one.
+- Find such things: `trial/wasm-size.mjs` lists the functions, `europe/root/sizediff.mjs OLD NEW` compares two lists.
+
+When #884 is merged: merge main upwards through #901 … #1092, then this branch's commits after the merge become a pull request of their own. `Ask` has the field `number` from #901 on: main's `along.rs` and `e2e_tests.rs` need it.
+
 ## All of Europe: the estimate before
 
 The live index of 48 countries has 42.2 million places (7 countries: 10.3) and about 146 million houses (40.5); file sizes on the server, read only.
