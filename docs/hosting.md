@@ -1318,8 +1318,8 @@ once it has the `ready-to-merge` label. A run from the Actions tab
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime or shared-vehicle feeds are refused until the box's checkout lists them: deploy
-first. A change that needs a newer service image (like the
+new realtime or shared-vehicle feeds are refused until the box's checkout lists them, and so is a
+changed credit, licence or `docks` of a shared-vehicle system in use: deploy first. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
