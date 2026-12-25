@@ -206,6 +206,9 @@ it("writes each thing once, a side's line with the side on its right", () => {
       `w4 Thighway=cycleway N${line([509, 0], [509, 300])}`,
       `w5 Thighway=primary,cycleway=no N${line([519, 0], [519, 300])}`,
       `w6 Thighway=primary,cycleway=no N${line([900, 0], [900, 300])}`,
+      // the same beside a cycle street of its own
+      `w8 Thighway=primary,cycleway=no N${line([1500, 0], [1500, 300])}`,
+      `w10 Thighway=cycleway,bicycle_road=yes N${line([1509, 0], [1509, 300])}`,
       // w18960864: a track on each side of a one-way street, the left one against it
       `w7 Thighway=tertiary,oneway=yes,cycleway:both=track,cycleway:left:oneway=-1 N${line([1200, 0], [1200, 300])}`,
     ];
@@ -221,6 +224,7 @@ it("writes each thing once, a side's line with the side on its right", () => {
         .map((text) => JSON.parse(text));
     expect(read("cycleways").map((f) => f.properties)).toEqual([
       { kind: "track", route: 2 },
+      { kind: "street" },
       { kind: "none" },
     ]);
     const sides = read("sides");

@@ -312,6 +312,8 @@ async function main([relationsOpl, waysOpl, out]: string[]) {
   /** Main roads without anything, until it is known that no track is mapped beside them. */
   const bare: { way: Drawn<CycleProps>; points: Stretch[]; country?: string }[] = [];
   const parallel = new Parallel();
+  /** The lines of the ways apart from a road, which may be such a track. */
+  const apart: number[][] = [];
   const add = (way: Drawn<CycleProps>, side: Side | undefined) => {
     if (!side) whole.push(way);
     // (turned so that the side is on the right: the map moves the line to its right)
@@ -339,8 +341,10 @@ async function main([relationsOpl, waysOpl, out]: string[]) {
       const props = route ? { ...said, route } : said;
       const way = { props, ...nodes };
       const road = side || props.both || props.kind === "none";
-      if (!road) add(way, side);
-      else if (props.kind === "track" || props.kind === "shared") {
+      if (!road) {
+        add(way, side);
+        if (props.kind !== "street" || STREET.test(tags.highway)) apart.push(nodes.coords);
+      } else if (props.kind === "track" || props.kind === "shared") {
         const { both, ...one } = props;
         for (const s of both ? SIDES : side ? [side] : []) {
           const coords = s === "right" ? nodes.coords : reversePoints(nodes.coords);
@@ -361,8 +365,7 @@ async function main([relationsOpl, waysOpl, out]: string[]) {
       totals.add(country, road ? `road ${props.kind} km` : `${props.kind} km`, km);
     }
   }
-  for (const { props, coords } of whole)
-    if (props.kind === "track" || props.kind === "shared") parallel.near(coords);
+  for (const coords of apart) parallel.near(coords);
   // one road's two sides are next to each other in the list
   for (let i = 0; i < beside.length; i++) {
     const one = beside[i] as (typeof beside)[number];
