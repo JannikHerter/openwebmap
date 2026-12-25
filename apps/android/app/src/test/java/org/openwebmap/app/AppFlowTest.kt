@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.MotionEvent
@@ -146,10 +147,13 @@ import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
+import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.TimeZone
 import kotlin.math.abs
@@ -1405,6 +1409,44 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { driven() == 1 }
         compose.onNodeWithTag("navStop").performClick()
         compose.waitUntil(15_000) { !rides() && driven() == 0 }
+    }
+
+    @Test
+    fun aWarmPhoneDrawsHalfTheFramesWhileTheMapFollowsTheDrive() {
+        launch()
+        fun limit() = onMap { _, view -> ReflectionHelpers.getField<NoRenderer>(view, "mapRenderer").maximumFps }
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        fun thermal(status: Int) = onMap { _, _ -> power.setCurrentThermalStatus(status) }
+        onMap { _, view -> shadowOf(view.renderView.display).setRefreshRate(120f) }
+        thermal(PowerManager.THERMAL_STATUS_LIGHT)
+        compose.waitForIdle()
+        assertEquals(Int.MAX_VALUE, limit())
+        startGuidanceFromSearch()
+        compose.waitUntil(15_000) { limit() == 60 }
+
+        // A finger on the map gets every frame.
+        fun touch(action: Int) = onMap { _, view ->
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        assertEquals(Int.MAX_VALUE, limit())
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(60, limit())
+
+        // So does a map that doesn't follow the drive.
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { limit() == Int.MAX_VALUE }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { limit() == 60 }
+
+        // No longer warm isn't cool yet, that takes a while (FrameLimitTest).
+        thermal(PowerManager.THERMAL_STATUS_NONE)
+        assertEquals(60, limit())
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { limit() == Int.MAX_VALUE }
     }
 
     @Test
@@ -2910,9 +2952,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
+        runBlocking { phone.moveTo(LngLat(12.5683, 55.6761)) } // Copenhagen
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Austria"))
+        waitForText(app.getString(R.string.transitNotIn, "Denmark"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague

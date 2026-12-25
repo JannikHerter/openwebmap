@@ -404,9 +404,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   starts (then they are behind the button), or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
-  order. The full-screen viewer opens at the current location. Switch between the map and
-  satellite imagery, pinch to zoom, rotate or tilt with two fingers. Close or Back returns to
-  the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
+  order. The full-screen viewer opens where the map is, anywhere in the served region
+  (`core/geo/ServedRegion.kt`), with as much room around it as in the web app on a phone.
+  Switch between the map and satellite imagery, pinch to zoom, rotate or tilt with two fingers.
+  Close or Back returns to the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
   on the native map. Tilting that map by gesture still just raises buildings.
   MapLibre Native 13.8 supports hillshade but cannot raise the ground
   ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
@@ -826,6 +827,26 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Sparing a warm phone
+
+By default the map draws every refresh of the screen. On a screen with 110 Hz or more it draws every second one
+while it follows a drive by itself **and** battery saver is on or the phone is warm (`ui/FrameLimit.kt`). That is
+about half the work for the graphics chip. With a finger on the map, or after moving it away, it draws every frame.
+The map and the vehicle move the same way with fewer frames.
+
+- **Warm** is Android's thermal status "light" or higher (`PowerManager`, API 29 on; before that only battery saver
+  counts). On a Galaxy A52s that is about 38 °C at the skin sensor (the next status, "moderate", came
+  at 40 °C). Ten minutes of a simulated drive indoors reached 35.4 °C, so a normal drive stays below it.
+- **Cool again** counts after three minutes below that status, or the map would switch back and forth.
+- **Battery saver** switches the A52s' whole screen to 60 Hz by itself, so the limit has nothing to do there. It is
+  for phones that keep 120 Hz.
+- The limit has to come from MapLibre: apps can't switch an A52s to 60 Hz (`Surface.setFrameRate` and
+  `preferredRefreshRate` do nothing there).
+
+To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
+`cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
+stands for with the time it is shown: the distance has to stay the same, an average frame rate hides uneven steps.
+
 ### Cheap builds
 
 Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
@@ -880,6 +901,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
+| `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
@@ -919,6 +941,8 @@ the patch that loads each tile once): the tile workers' CPU time went from 355 t
 from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
 Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
 guided by a recorded profile at best 6 %.
+
+`0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in

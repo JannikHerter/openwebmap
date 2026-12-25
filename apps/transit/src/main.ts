@@ -99,7 +99,10 @@ const deps: AppDeps = {
   valhalla,
   stationExits,
   ...(store
-    ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
+    ? {
+        rental: new RentalPlanner(store, motis, valhalla),
+        sharingStatus: () => store?.status() ?? [],
+      }
     : {}),
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
