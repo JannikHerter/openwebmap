@@ -109,8 +109,9 @@ fi
 # one transit data job at a time; download and import below run under this lock
 source "$ROOT/scripts/data/transit-lock.sh"
 lock=0
-# (an upload waits, but less than the service's 2 h timeout: its swap must fit after it)
-if [[ $MODE == upload ]]; then transit_lock "$T" 3600 || lock=$?; else transit_lock "$T" now || lock=$?; fi
+# (an upload waits, but less than the service's 2 h timeout: its swap must fit after it. An
+# import only waits for scripts/monitor/restart.py, which holds the lock while it restarts a service)
+if [[ $MODE == upload ]]; then transit_lock "$T" 3600 || lock=$?; else transit_lock "$T" 90 || lock=$?; fi
 if [[ $lock == 1 ]]; then
   echo "another transit data job is running (download, import or refresh): skipped"
   exit $taken # (an upload skipped is an upload lost: a failure)
