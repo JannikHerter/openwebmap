@@ -23,7 +23,8 @@ const IMAGES = "ghcr.example/owner/openwebmap";
 const OURS = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
 
 /** The stub docker. In $STUB_DIR: running (service, version and fingerprint per line), images and
- * registry (image names), calls. The compose files are lists of services; a container's
+ * registry (image names), calls, no-start (a version that doesn't start: its containers are only
+ * created). The compose files are lists of services; a container's
  * fingerprint is the settings file's checksum. */
 const DOCKER = `#!/usr/bin/env bash
 T="${"$"}{STUB_DIR:?}"
@@ -42,7 +43,7 @@ case $1 in
         *'{{.ID}}'*) echo "id-$svc" ;;
         *) echo "$svc" ;;
       esac
-    done <"$T/running" ;;
+    done < <(cat "$T/running"; [[ $args != *" -a "* ]] || cat "$T/created" 2>/dev/null) ;;
   inspect) for i; do [[ $i != id-* ]] || echo "$i 0"; done ;;
   image) grep -qxF "\${@: -1}" "$T/images" ;;
   manifest) grep -qxF "$3" "$T/registry" || { echo "manifest unknown" >&2; exit 1; } ;;
@@ -60,6 +61,10 @@ case $1 in
       *"config --profiles") ;;
       *"config --images"*) while read -r s; do echo "@IMAGES@/$s:$v"; done <"$file" ;;
       *" up "*) while read -r s; do echo "$s $v $hash"; done <"$file" >"$T/running.new"
+                rm -f "$T/created"
+                if [[ $v == "$(cat "$T/no-start" 2>/dev/null)" ]]; then
+                  mv "$T/running.new" "$T/created"; : >"$T/running"; exit 1
+                fi
                 mv "$T/running.new" "$T/running" ;;
     esac ;;
 esac
@@ -231,16 +236,11 @@ describe.concurrent("deploy.sh", () => {
     const was = b.state();
     const bad = b.commit();
     b.broken.add(bad);
-    const failBoth = async () => {
-      const running = b.deploy();
-      await expect.poll(() => b.read("stub/running"), { timeout: 30_000 }).toContain(bad);
-      b.broken.add(b.a); // (it answered until the switch)
-      const r = await running;
-      expect(r.code, r.out).toBe(4);
-      expect(r.out).toContain("THE DEPLOY FAILED, AND SO DID GOING BACK");
-    };
-    await failBoth();
-    b.broken.delete(b.a);
+    b.write("stub/no-start", b.a);
+    const r = await b.deploy();
+    expect(r.code, r.out).toBe(4);
+    expect(r.out).toContain("THE DEPLOY FAILED, AND SO DID GOING BACK");
+    b.write("stub/no-start", "");
     const check = await b.deploy("check");
     expect(check.code, check.out).toBe(2);
     const next = await b.deploy();
@@ -249,13 +249,16 @@ describe.concurrent("deploy.sh", () => {
     expect(b.state()).toBe(was);
 
     // the version before is beyond repair: a newer one can still be deployed
-    await failBoth();
+    b.write("stub/no-start", b.a);
+    expect((await b.deploy()).code).toBe(4);
     const good = b.commit();
     const given = await b.deploy("--anyway");
     expect(given.code, given.out).toBe(2);
     expect(given.out).toContain("GAVE UP");
     const repair = await b.deploy("--anyway");
     expect(repair.code, repair.out).toBe(0);
+    expect(b.read("stub/running")).toMatch(new RegExp(`^gateway ${good} .*\ngeocoder .*\nplaces `));
+    expect(b.exists("box/data/.deploy/given-up")).toBe(false);
     expect(b.head()).toBe(good);
   });
 

@@ -47,6 +47,7 @@ ENV_FILE="$ROOT/infra/.env"
 STATE="$DATA/.deploy"
 LOG="$DATA/logs/deploy.log"
 SWITCHING="$STATE/switching" # what ran before; there while a switch is under way
+GIVEN_UP="$STATE/given-up"   # the same, when --anyway gave up going back; there until a deploy works
 # (compose would take these over infra/.env, and only this once)
 unset OWM_VERSION OWM_IMAGES
 export OWM_STACK_NOTICE=0 COMPOSE_IGNORE_ORPHANS=1
@@ -148,6 +149,7 @@ undo() { # <why>
   trap - EXIT
   set +e
   local why=$1 id name from=$ROOT code=2 try old=() new=() wait=${OWM_DEPLOY_WAIT:-600}
+  [[ -e $SWITCHING/failed ]] || anyway=0 # (nothing to give up on yet: it was only cut off)
   ((anyway == 0 || wait < 30)) || wait=30 # (it had its time)
   mapfile -t old <"$SWITCHING/services"
   mapfile -t new <"$SWITCHING/new-services"
@@ -179,7 +181,7 @@ undo() { # <why>
     ((code == 2)) || break
   done
   if ((code == 0)); then
-    rm -rf "${STATE:?}/switching"
+    rm -rf "${STATE:?}/switching" "${STATE:?}/given-up"
     say "WENT BACK: what ran before runs again and answers. The deploy failed: $why"
     say "data/ was not touched: what the new version wrote there itself stays (docs/hosting.md#going-back)"
     [[ -x $ROOT/scripts/deploy.sh ]] || say "this version has no scripts/deploy.sh yet: git pull before the next deploy"
@@ -187,11 +189,12 @@ undo() { # <why>
   fi
   if ((anyway)); then
     rm -rf "${STATE:?}/given-up"
-    mv -T "$SWITCHING" "$STATE/given-up"
+    mv -T "$SWITCHING" "$GIVEN_UP"
     say "GAVE UP going back: what ran before is restored as far as possible (the rest: data/.deploy/given-up), but doesn't answer"
     say "now the deploy that repairs it: scripts/deploy.sh --anyway [<version>]"
     exit 2
   fi
+  touch "$SWITCHING/failed"
   cat <<BOX
 ################################################################################
 ##  THE DEPLOY FAILED, AND SO DID GOING BACK. THE SITE MAY BE DOWN. LOOK NOW.
@@ -240,6 +243,7 @@ if [[ $mode == --* ]]; then
   trap '' TERM INT # (too late to take it back that way)
   trap - EXIT
   keep_live "$ENV_FILE" "$target"
+  rm -rf "${STATE:?}/given-up"
   mapfile -t gone <"$SWITCHING/gone"
   mapfile -t notes <"$SWITCHING/notes"
   remove "${gone[@]}"
@@ -294,6 +298,12 @@ hold_data() {
     fail "a data swap or import still runs: nothing changed, try again later" 75
 }
 
+# what runs (stack_state); when nothing does after a failed way back, the version that should
+runs() {
+  stack_state "$ROOT"
+  if [[ -z $STACK_UP && -d $GIVEN_UP ]]; then STACK_UP=$(paste -sd ' ' "$GIVEN_UP/services") STACK_VERSION=$(<"$GIVEN_UP/version"); fi
+}
+
 no_data_script() {
   local script
   script=$(data_script "$ROOT")
@@ -327,7 +337,7 @@ if [[ -z ${OWM_DEPLOY_TARGET:-} ]]; then
   [[ -z $(git_ status --porcelain --untracked-files=no) ]] ||
     fail "the checkout has changes (git status): drop them, or bring them to main"
   no_data_script
-  stack_state "$ROOT"
+  runs
   [[ -n $STACK_UP ]] || fail "no stack runs (compose project $STACK_PROJECT). The first start: docs/hosting.md#deploying"
   images=$(env_get OWM_IMAGES)
   [[ -n $images && -z $STACK_UNKNOWN ]] ||
@@ -372,18 +382,18 @@ fi
 
 # ===== second part, that version's script: every check ===========================================
 target=$OWM_DEPLOY_TARGET next=$STATE/next
-stack_state "$ROOT"
+runs
 now=$STACK_VERSION images=$(env_get OWM_IMAGES)
 
 # the compose files the stack runs with: names in infra/, the whole path of one elsewhere
 FILES=()
-config_files=$(containers '{{.Label "com.docker.compose.project.config_files"}}' --filter label=com.docker.compose.service=gateway)
+config_files=$(containers '{{.Label "com.docker.compose.project.config_files"}}' -a --filter label=com.docker.compose.service=gateway)
 IFS=, read -r -a paths <<<"${config_files%%$'\n'*}"
 for f in "${paths[@]}"; do
   if [[ $f -ef $ROOT/infra/${f##*/} || $f == "$STATE"/* ]]; then FILES+=("${f##*/}"); else FILES+=("$f"); fi
 done
 [[ ${FILES[0]:-} == docker-compose.yml ]] ||
-  fail "the stack was started from another place (${config_files:-no gateway runs}), not from $ROOT/infra"
+  fail "the stack was started from another place (${config_files:-there is no gateway}), not from $ROOT/infra"
 [[ " ${FILES[*]} " == *" compose.images.yml "* ]] ||
   fail "the stack runs without infra/compose.images.yml: docs/hosting.md#deploying"
 
@@ -412,8 +422,9 @@ for commit in HEAD "$now"; do
   take "$commit" "$ENV_FILE"
   ours+=$'\n'$(compose "$STATE/try" "$STATE/try/env" --profile '*' config --services 2>/dev/null) || true
 done
+# (after a failed way back: also those that it couldn't start. Nobody stopped them on purpose)
 running=() notes=()
-for svc in $(containers "$SERVICE"); do
+for svc in $({ containers "$SERVICE"; cat "$GIVEN_UP/services" 2>/dev/null || true; } | sort -u); do
   if grep -qxF "$svc" <<<"$ours"; then running+=("$svc"); else notes+=("$svc runs, but is in none of the compose files: left as it is"); fi
 done
 ((${#running[@]})) || fail "docker compose can't read the compose files with infra/.env (nothing changed)"
@@ -471,7 +482,7 @@ done
 ((${#up[@]})) || fail "none of the services that run is in the new version's compose files (nothing changed)"
 
 # what each container's image is now, by name and id
-containers '{{.ID}}' | xargs docker inspect --format '{{.Config.Image}} {{.Image}}' | sort -u >"$record/images"
+containers '{{.ID}}' | xargs -r docker inspect --format '{{.Config.Image}} {{.Image}}' | sort -u >"$record/images"
 rebuilt=$(while read -r name id; do
   [[ $(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null || echo "$id") == "$id" ]] || echo "$name"
 done <"$record/images")
