@@ -46,7 +46,11 @@ private val pretty = Json {
 
 private fun labelText(label: PlaceLabel) = label.name.lowercase(Locale.ROOT)
 
-fun toGeoJSON(places: List<SavedPlace>): String = pretty.encodeToString(
+/**
+ * All that the user saved, for another device: the places as features, and the pinned trips
+ * (`readPins`) beside them, where other apps and older versions pass over them.
+ */
+fun toGeoJSON(places: List<SavedPlace>, trips: List<String> = emptyList()): String = pretty.encodeToString(
     JsonObject.serializer(),
     buildJsonObject {
         put("type", "FeatureCollection")
@@ -88,6 +92,7 @@ fun toGeoJSON(places: List<SavedPlace>): String = pretty.encodeToString(
                 }
             },
         )
+        if (trips.isNotEmpty()) put("trips", buildJsonArray { trips.forEach { add(JsonPrimitive(it)) } })
     },
 )
 

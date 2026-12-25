@@ -29,10 +29,12 @@ data class Places(
     val recent: List<Place> = emptyList(),
     /** The lists switched off on the map, by name ("": the places on none). Only of this device: no export has them. */
     val hiddenLists: Set<String> = emptySet(),
+    /** The pinned trips, with the user's names for them (core/text/Pins.kt). */
+    val trips: List<String> = emptyList(),
 )
 
 /**
- * Saved places and recent destinations, in one small JSON file in the app's private storage
+ * Saved places, pinned trips and recent destinations, in one small JSON file in the app's private storage
  * (never sent anywhere, and left out of cloud backups: see data_extraction_rules.xml).
  */
 class PlaceStore(context: Context, private val scope: CoroutineScope) {
@@ -43,11 +45,11 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
     private val _places = MutableStateFlow(read())
     val places: StateFlow<Places> = _places.asStateFlow()
 
-    /** The saved places as they are in the file. */
-    private var stored = _places.value.saved
+    /** The saved places and pinned trips as they are in the file. */
+    private var stored = kept(_places.value)
     private val _notStored = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** Changed saved places couldn't be written (a full disk): they last until the app ends. */
+    /** Changed saved places or trips couldn't be written (a full disk): they last until the app ends. */
     val notStored: Flow<Unit> = _notStored
 
     private fun read(): Places = try {
@@ -66,6 +68,8 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
         return Places()
     }
 
+    private fun kept(places: Places) = places.saved to places.trips
+
     fun update(change: (Places) -> Places) {
         // A map label resolving to an unsaved place often leaves the list unchanged.
         val before = _places.getAndUpdate(change)
@@ -80,16 +84,16 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
                 val out = try {
                     file.startWrite()
                 } catch (_: IOException) {
-                    if (now.saved !== stored) _notStored.tryEmit(Unit)
+                    if (kept(now) != stored) _notStored.tryEmit(Unit)
                     return@withLock
                 }
                 try {
                     out.write(bytes)
                     file.finishWrite(out)
-                    stored = now.saved
+                    stored = kept(now)
                 } catch (_: IOException) {
                     file.failWrite(out)
-                    if (now.saved !== stored) _notStored.tryEmit(Unit)
+                    if (kept(now) != stored) _notStored.tryEmit(Unit)
                 }
             }
         }

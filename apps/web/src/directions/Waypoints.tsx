@@ -6,7 +6,7 @@ import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { moveItem } from "./order.ts";
+import { MAX_WAYPOINTS, maxStops, moveItem } from "./order.ts";
 import { RideButton } from "./RideButton.tsx";
 
 interface Drag {
@@ -376,6 +376,8 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
             <button
               type="button"
               className="link-button"
+              disabled={waypoints.length >= MAX_WAYPOINTS}
+              title={waypoints.length >= MAX_WAYPOINTS ? maxStops() : undefined}
               onClick={() => dispatch({ type: "addWaypoint" })}
             >
               <Icon name="plus" size={16} /> {t("addStop")}

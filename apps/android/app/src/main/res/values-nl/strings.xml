@@ -801,7 +801,7 @@
     <string name="yourData">Je gegevens</string>
     <string name="rememberRecent">Recente plaatsen onthouden</string>
     <string name="rememberRecentHint">Bewaar op dit apparaat de plaatsen die je kiest in de zoekresultaten of waar je naartoe navigeert. Als je dit uitzet, blijven eerdere plaatsen staan.</string>
-    <string name="dataHint">Bewaarde plaatsen staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.</string>
+    <string name="dataHint">Bewaarde plaatsen en vastgezette routes staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten. Vastgezette routes staan alleen in het GeoJSON-bestand.</string>
     <string name="yourReviews">Je beoordelingen</string>
     <string name="reviewKeyHint">Je beoordelingen zijn ondertekend met een sleutel die alleen deze telefoon heeft, en alleen daarmee kun je ze bewerken of verwijderen. Maak er een back-up van, anders gaat hij verloren als je de app verwijdert.</string>
     <string name="reviewKeyBackUp">Back-up van beoordelingssleutel maken</string>
@@ -1012,6 +1012,12 @@
     <string name="exportRouteGpx">GPX-bestand</string>
     <string name="pinRoute">Route toevoegen aan startscherm</string>
     <string name="pinRouteFailed">Snelkoppeling niet beschikbaar.</string>
+    <string name="pinTrip">Route vastzetten</string>
+    <string name="unpinTrip">Route losmaken</string>
+    <string name="pinnedRoutes">Vastgezette routes</string>
+    <string name="pinnedRoutesN">Vastgezette routes: %1$s.</string>
+    <string name="nameRoute">Route een naam geven</string>
+    <string name="nameRouteHint">bijv. Mijn weg naar het werk</string>
     <string name="tripTools">Routehulpmiddelen</string>
     <string name="getRide">Rit aanvragen</string>
     <string name="rideDetails">Ophaalpunt · %1$s\n\nBestemming · %2$s</string>

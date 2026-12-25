@@ -171,8 +171,6 @@ export async function namedStopsAhead(
   );
 }
 
-export const MAX_WAYPOINTS = 6;
-
 /** The trip's stops with one more, where it comes along the route (without one: the last stop). */
 export function withStop(
   waypoints: Array<Place | null>,

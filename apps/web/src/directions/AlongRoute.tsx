@@ -10,14 +10,9 @@ import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import {
-  type AlongAnswer,
-  type AlongPlace,
-  MAX_WAYPOINTS,
-  searchAlongRoute,
-  withStop,
-} from "./alongRoute.ts";
+import { type AlongAnswer, type AlongPlace, searchAlongRoute, withStop } from "./alongRoute.ts";
 import { findDetours } from "./detours.ts";
+import { MAX_WAYPOINTS, maxStops } from "./order.ts";
 import type { Route, StreetMode } from "./valhalla.ts";
 
 const SOURCE = "owm-along";
@@ -266,7 +261,7 @@ export function AlongRoute({ route }: { route: Route }) {
                 type="button"
                 className="icon-button small"
                 disabled={full}
-                title={full ? t("maxStops") : t("addAsStop")}
+                title={full ? maxStops() : t("addAsStop")}
                 aria-label={`${t("addAsStop")}: ${p.name}`}
                 onClick={() => addStop(p)}
               >

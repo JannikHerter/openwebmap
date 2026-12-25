@@ -318,7 +318,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     )
                 }
                 TransitResults(vm, ui)
-                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                FlowRow(Modifier.padding(horizontal = 8.dp)) { PinTripButtons(vm, ui.to, R.drawable.ic_train) }
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
@@ -1858,7 +1858,7 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
             Text(stringResource(R.string.exportRouteGpx), Modifier.padding(start = 6.dp))
         }
         // A trip link carries the stops, but not a track's geometry.
-        if (ui.activeTrack == null) PinRouteButton(vm.tripLink(forShortcut = true), ui.to, mode.icon, enabled = enabled)
+        if (ui.activeTrack == null) PinTripButtons(vm, ui.to, mode.icon, enabled = enabled)
     }
     if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }

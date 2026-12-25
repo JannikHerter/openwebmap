@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { namedStopsAhead } from "../directions/alongRoute.ts";
+import { MAX_WAYPOINTS, maxStops } from "../directions/order.ts";
 import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
 import { staysS } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
@@ -63,7 +64,7 @@ export function DriveSearch({
       isMyLocation: true,
     };
     const rest = tripFrom(here, waypoints, reached);
-    if (rest.length >= 6) return setStatus("maxStops");
+    if (rest.length >= MAX_WAYPOINTS) return setStatus("maxStops");
     pending.current = new AbortController();
     const { signal } = pending.current;
     setStatus("searchingAlong");
@@ -167,7 +168,7 @@ export function DriveSearch({
           </button>
         </form>
         <div aria-live="polite">
-          {status ? <p>{t(status)}</p> : null}
+          {status ? <p>{status === "maxStops" ? maxStops() : t(status)}</p> : null}
           {results.map((plan) => {
             const { place, route } = plan;
             const minutes = route ? Math.round((route.timeS - plan.remainingS) / 60) : 0;

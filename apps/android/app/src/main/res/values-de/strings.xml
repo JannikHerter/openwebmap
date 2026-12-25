@@ -801,7 +801,7 @@
     <string name="yourData">Ihre Daten</string>
     <string name="rememberRecent">Zuletzt gesuchte Orte merken</string>
     <string name="rememberRecentHint">Orte auf diesem Gerät speichern, die Sie in der Suche auswählen oder zu denen Sie navigieren. Beim Ausschalten bleiben bisherige Einträge erhalten.</string>
-    <string name="dataHint">Gespeicherte Orte liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.</string>
+    <string name="dataHint">Gespeicherte Orte und angepinnte Routen liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen. Angepinnte Routen stehen nur in der GeoJSON-Datei.</string>
     <string name="yourReviews">Ihre Bewertungen</string>
     <string name="reviewKeyHint">Ihre Bewertungen sind mit einem Schlüssel signiert, den nur dieses Telefon hat, und nur damit können Sie sie bearbeiten oder löschen. Sichern Sie ihn, sonst geht er verloren, wenn Sie die App entfernen.</string>
     <string name="reviewKeyBackUp">Bewertungsschlüssel sichern</string>
@@ -1012,6 +1012,12 @@
     <string name="exportRouteGpx">GPX-Datei</string>
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
     <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
+    <string name="pinTrip">Route anpinnen</string>
+    <string name="unpinTrip">Route lösen</string>
+    <string name="pinnedRoutes">Angepinnte Routen</string>
+    <string name="pinnedRoutesN">Angepinnte Routen: %1$s.</string>
+    <string name="nameRoute">Route benennen</string>
+    <string name="nameRouteHint">z. B. Mein Weg zur Arbeit</string>
     <string name="tripTools">Routen-Werkzeuge</string>
     <string name="getRide">Fahrt anfragen</string>
     <string name="rideDetails">Abholung · %1$s\n\nZiel · %2$s</string>

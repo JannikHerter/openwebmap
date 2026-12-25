@@ -62,6 +62,8 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
+import org.openwebmap.app.core.text.pinName
+import org.openwebmap.app.core.text.transferLink
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
@@ -2569,6 +2571,61 @@ open class AppFlowTest : AppTest() {
         } else {
             compose.onNodeWithTag("pinRoute").assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun aPinnedTripGetsANameAndOpensFromTheSavedPlacesAndTheMap() {
+        val to = Place("to", "Rudolfplatz", LngLat(6.9399, 50.9362))
+        fun pins() = app.container.places.places.value.trips
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE) }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.directionsTo(to) }
+        waitForTag("route-0")
+        assertEquals(0, shown("nameTrip"))
+        // one tap, as before there were names; the name is offered after it
+        tap("pinTrip")
+        compose.waitUntil(5_000) { pins().size == 1 }
+        tap("nameTrip")
+        waitForTag("nameDialog")
+        enterText("nameField", "My way to work")
+        compose.onNodeWithTag("nameSave").performClick()
+        compose.waitUntil(5_000) { pinName(pins().single()) == "My way to work" }
+        saveScreen("trip-pinned")
+        assertFalse("work" in model.tripLink()!!)
+
+        compose.runOnIdle {
+            model.home()
+            model.openSaved()
+        }
+        waitForText("My way to work")
+        waitForText("${app.getString(R.string.bike)} · ${app.getString(R.string.myLocation)} – Rudolfplatz")
+        saveScreen("trips-saved")
+        app.container.settings.update { it.copy(mode = TravelMode.CAR) }
+        compose.onNodeWithTag("pinned-My way to work").performClick()
+        waitForTag("route-0")
+        assertEquals("Rudolfplatz", model.ui.value.to?.name)
+        assertEquals(TravelMode.BIKE, model.ui.value.route?.mode)
+
+        // unpinned from the trip itself: the same trip, whatever it is called
+        compose.runOnIdle { model.home() }
+        waitForTag("pinnedChip")
+        saveScreen("trip-chip")
+        compose.onNodeWithTag("pinnedChip").performClick()
+        waitForTag("route-0")
+        tap("pinTrip")
+        compose.waitUntil(5_000) { pins().isEmpty() }
+    }
+
+    @Test
+    fun aTransferLinkBringsPinnedTripsWithTheirNames() {
+        val pin = "dir=6.9583%2C50.9413%3B6.9399%2C50.9362&names=Dom%7CRudolfplatz&mode=auto&title=To%20work"
+        val link = transferLink(emptyList(), "http://localhost:8080", listOf(pin))
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("importOffer")
+        waitForText(app.getString(R.string.pinnedRoutesN, "1"))
+        compose.onNodeWithTag("transferAdd").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.trips == listOf(pin) }
     }
 
     @Test

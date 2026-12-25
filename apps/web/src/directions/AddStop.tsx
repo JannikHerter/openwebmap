@@ -2,7 +2,8 @@ import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { MAX_WAYPOINTS, withStop } from "./alongRoute.ts";
+import { withStop } from "./alongRoute.ts";
+import { MAX_WAYPOINTS, maxStops } from "./order.ts";
 
 interface AddStop {
   /** The trip takes no more stops. */
@@ -35,7 +36,7 @@ export function AddStopButton({ full, add }: AddStop) {
       type="button"
       className="action primary"
       disabled={full}
-      title={full ? t("maxStops") : undefined}
+      title={full ? maxStops() : undefined}
       onClick={add}
     >
       <Icon name="plus" />

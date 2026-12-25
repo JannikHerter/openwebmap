@@ -1,6 +1,7 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
 import { routeChoices } from "./directions/alternatives.ts";
+import { MAX_WAYPOINTS } from "./directions/order.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
   type Route,
@@ -902,7 +903,7 @@ export function reducer(state: AppState, action: Action): AppState {
         state.picking,
       );
     case "addWaypoint": {
-      if (state.waypoints.length >= 6) return state;
+      if (state.waypoints.length >= MAX_WAYPOINTS) return state;
       const waypoints = [...state.waypoints];
       const destination = waypoints.length - 1;
       waypoints.splice(destination, 0, null);

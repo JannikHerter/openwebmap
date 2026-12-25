@@ -19,6 +19,7 @@ import {
   rangeCovers,
 } from "./ev.ts";
 import { type CarFuel, energyEstimate } from "./fuel.ts";
+import { MAX_WAYPOINTS, maxStops } from "./order.ts";
 import { EV_RESERVE_PCT, EV_START_PCT, type Route, type RouteOptions } from "./valhalla.ts";
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route. */
@@ -307,7 +308,13 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
         {arrival(charging, evReservePct)}
       </p>
       {stops.length ? (
-        <button type="button" className="action" onClick={add}>
+        <button
+          type="button"
+          className="action"
+          disabled={middle.length + 2 > MAX_WAYPOINTS}
+          title={middle.length + 2 > MAX_WAYPOINTS ? maxStops() : undefined}
+          onClick={add}
+        >
           <Icon name="plus" size={16} />
           <span>{t("evAddStops")}</span>
         </button>
