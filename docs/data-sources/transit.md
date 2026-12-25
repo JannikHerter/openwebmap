@@ -218,8 +218,20 @@ it). The legal notices link to the page too.
   the board's trains. That one gets the others' further destination, alerts, and platform if it has none. With
   two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
+  **A long-distance train may be there up to 40 minutes apart**, when only one file knows of work on the track: it is listed
+  once, at the time in the file with most of the board's trains (usually the country's own), or the earliest time if none has twice as many as the other. (At a station in neither file's country that is a guess: of EC 115 at Ljubljana
+  it keeps Austria's 16:55, not Germany's 16:45. Slovenia's own file says 16:45 too, but has the number only in the line's name, so its row
+  isn't compared and stays beside the other.) On 2026-12-29, 2027-01-12 and
+  2027-01-23 we compared all numbers at the 459 stations that such trains reach: 64 were in two countries' files at one station, 2 to 34 minutes apart
+  (ICE 121 Amsterdam – Frankfurt at Köln, ICE 71 at Basel Bad Bf, the TGV 9563, Eurostar 9414), and by their routes each was one train, never two.
+  Both listings stay if both files are of one country (two operators there may use a number for two trains), if they go in opposite directions, if a file has the
+  number twice, or if one has a live report: it may be about the other time. Also if they are on two pages of a board. Not caught: a train that the file with the new time
+  has shortened. The board then shows the old destination of the other file, as it does for two files with the same time; the trip's own page ends where the train does.
+  "Further" is as the crow flies. When the two ends are at least 50 km from each other but about as far from here, that says nothing (from Berlin the border at Padborg
+  is further than København): then the longer way from first to last stop decides.
+  On whole-day boards of these three days at the 116 places with trains of two files, 190 second listings went, no train was lost and no other row changed.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
-  France; not checked: NL, BE, AT, SI; Denmark [later](#denmark-lithuania-sofia-and-cyprus)) 230 of 6,531 train departures were such second listings (44 of 515
+  France; NL, BE, AT, SI and Denmark came with the later comparison above) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
@@ -646,8 +658,8 @@ Read, counted and tried on 2026-12-24 and 25 (Tuesday, 12 January 2027):
   31 turn round in Malmö or at the airport (from København H 22:42, 23:44 and 00:26 run, 23:14 and 00:08 don't), 12 at København H instead of Østerport. It looks like
   work on the track that Denmark's file doesn't know: the operator's own word counts, better than a train that may not run. On 7 March six trains lack a stop or the end.
 - **DSB's trains to Hamburg and Prague** are in Germany's file only in parts, split at Padborg, and Prague's at Děčín too. So Denmark's whole trains stay.
-  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) are on some German boards twice, about ten listings a day at Hamburg Hbf, Altona, Berlin Hbf, Schleswig,
-  Dresden-Neustadt and Bad Schandau: the two files' departures there differ by 2 to 10 minutes, and the board joins listings within one. The boards at
+  Six of them (RJ 382, 384 and 385, ECE 390, 394 and 396) leave some German stations 2 to 10 minutes apart in the two files, about ten times a day (Hamburg Hbf, Altona,
+  Berlin Hbf, Schleswig, Dresden-Neustadt, Bad Schandau): the board lists them once (see "Trains that two countries' files have" above), mostly at the time in Germany's file. The boards at
   83 places in Copenhagen and the countries around (5 and 9 January) lost no departure.
 - **Size:** the four make the timetable 0.3 GB bigger (5.4 → 5.7 GB, `tt.bin` 3.1 → 3.2 GB). All of the 434 feeds together import in 13 min.
 - **Classes:** `RJ` is high-speed, `ECE`, `IC` and `ICL` (InterCityLyn) are long-distance, the others regional: `rail_lines`.
@@ -1222,10 +1234,62 @@ parameters and answer format, so the app didn't change.
   points are kept, with shared edges stored once at the original precision. The whole
   cache is limited to 256 entries and 6 MiB of arrays. A result over 768 KiB is used
   in full for that plan and left out of the cache.
-- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
-  (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
+- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time, 16 plans
+  (at most 8 far ones; 64 far and 64 near ones waiting, then 503) and
+  [6 searches in MOTIS](#how-many-searches-at-once). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
   30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
+
+### How many searches at once
+
+MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+city, departure boards and live delays wait behind them. So the transit service asks for at most
+6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
+(`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
+that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
+
+- **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
+  Each has a place of its own and none holds one while waiting for another, so plans can't
+  lock each other out. All departures of a missed-changes request are one search here; MOTIS
+  limits [their extra threads](../../scripts/data/transit-motis/README.md#several-departures-in-one-request) itself.
+- **Far trips** (50 km or more) and near ones can't take each other's last places, neither here nor among
+  the 16 plans. A search took MOTIS 13–19 ms of CPU for trips up to 15 km and 220 ms beyond
+  300 km (medians).
+- **A plan whose user has gone** leaves the line. A search that runs keeps its place until MOTIS
+  answers: MOTIS doesn't stop when its client is gone (1.1 s of CPU either way).
+- **After 10 s** a plan that still has to wait is refused with the "busy" 503, before the apps
+  give up by themselves at 15 s. They say that many trips are being planned.
+
+Whole plans while eight far trips are always being planned, 30 trips in cities one after another
+(2026-12-25, a busy 12-core PC, two rounds in turns):
+
+| Limit (far) | City trip, median / slowest 10 % from | Far trip, median / slowest 10 % from |
+|---|---|---|
+| none | 4.6 / 8.7 s | 6.2 / 10.4 s |
+| 4 (2) | 0.9 / 2.8 s | 6.4 / 9.8 s |
+| **6 (4)** | 1.0 / 4.2 s | 5.8 / 8.9 s |
+| 8 (6) | 1.5 / 3.7 s | 5.2 / 9.4 s |
+
+MOTIS' own memory (the cgroup's `anon`, without the page cache), measured 2026-12-25 on the
+Europe timetable, on a busy 12-core PC, with a fresh MOTIS for each row: 101 real searches of
+trips of 60 to 900 km, always so many at once.
+
+| At once | Peak, image with `nigiri-search.patch` | All 101 | Slowest 5 % from | Peak, image before it | All 101 |
+|---|---|---|---|---|---|
+| 1 | 402 MB | 28 s | 0.9 s | 577 MB | 58 s |
+| 2 | 452 MB | 19 s | 1.2 s | 922 MB | 34 s |
+| 4 | 531 MB | 14 s | 1.6 s | 1,246 MB | 26 s |
+| 8 | 695 MB | 12 s | 2.5 s | 2,053 MB | 27 s |
+| 15 | 790 MB | 10 s | 3.1 s | 2,701 MB | 25 s |
+
+It starts at 250–390 MB, and most of a peak is given back within seconds. 15 searches in cities at once
+peaked at 716 MB (2,510 MB before the patch). With an image from before
+`nigiri-search.patch` a burst can therefore reach a 2 GB limit: the shared MOTIS of a PC was killed twice
+that way on 2026-12-25. With a current one memory is no reason for the limit. Both were measured
+before missed changes were one request.
+Not in line, as they need little: 15 departure boards at once took 20 MB, 15 trips'
+details nothing that shows. Hikes ask one at a time anyway.
 
 ### Longer walks
 

@@ -13,7 +13,9 @@ old one once the report has arrived. Exit code:
 
 What keeps it quiet and honest:
 - A feed's age counts from its last success or, if that is older, from the newest time in its
-  data. The limit is the feed's own (maxAgeS), else a day.
+  data. The limit is the feed's own (maxAgeS), else a day. Where the publisher changes its data
+  less often, the data has its own limit (maxDataAgeS): a server that is down is still noticed
+  after a day.
 - The services forget their successes when they restart, so the last one is kept here. A feed
   that never had one counts from the first time it was seen.
 - A feed has to be too old for half an hour in a row: after an outage of the box or a service
@@ -53,27 +55,37 @@ def span(s):
 
 
 def check(source, before, now):
-    """The feed's new state: when it was first `seen`, its last news, too `old` since, `dead`."""
+    """The feed's new state: when it was first `seen`, its last news (of its `data`, where that
+    has a limit of its own), too `old` since, `dead`."""
     known = {"seen": now, **before}
-    times = [seconds(source.get(k)) for k in ("lastSuccessAt", "dataAt")]
-    if times[0] is not None:
-        news = min(t for t in (*times, now) if t is not None)
-        known["news"] = max(known.get("news", 0), news)
     limit = source.get("maxAgeS") or DAY
-    if now - known.get("news", known["seen"]) <= limit:
+    data_limit = source.get("maxDataAgeS")
+    success, data = (seconds(source.get(k)) for k in ("lastSuccessAt", "dataAt"))
+    if success is not None:
+        news = [success, now] if data_limit or data is None else [success, data, now]
+        known["news"] = max(known.get("news", 0), min(news))
+        if data_limit and data is not None:
+            known["data"] = max(known.get("data", 0), min(data, now))
+    if not data_limit:
+        known.pop("data", None)
+    # the server first: it is why the data is old, too
+    quiet = now - known.get("news", known["seen"]) > limit
+    stale = "data" in known and now - known["data"] > data_limit
+    known["stale"] = stale and not quiet
+    if not quiet and not stale:
         known.pop("old", None)
         known["dead"] = False
     else:
         known.setdefault("old", now)
         known["dead"] = known.get("dead", False) or now - known["old"] >= CONFIRM_S
-    known["limit"] = limit
+    known["limit"] = data_limit if known["stale"] else limit
     # (untrusted text from the publishers: one line, not too long)
     known["error"] = " ".join(str(source.get("lastError") or "").split())[:160]
     return known
 
 
 def line(key, feed, is_new, now):
-    news = feed.get("news")
+    news = feed.get("data" if feed.get("stale") else "news")
     if news:
         age = f"no news for {span(now - news)}"
     else:
