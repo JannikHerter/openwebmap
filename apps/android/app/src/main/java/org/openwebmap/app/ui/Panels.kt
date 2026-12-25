@@ -916,7 +916,7 @@ private fun PlacePanel(
         // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
         extras?.reviews?.let { reviews ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceReviewsSection(vm, place, reviews)
+            PlaceReviewsSection(vm, place, reviews, extras.server)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)

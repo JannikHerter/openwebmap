@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
@@ -239,7 +240,15 @@ import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.core.api.RoadBreakdown
 import org.openwebmap.app.core.api.zonesOnRoute
+import org.openwebmap.app.core.api.OwnReview
+import org.openwebmap.app.core.api.ReviewChange
 import org.openwebmap.app.core.api.ReviewDraft
+import org.openwebmap.app.core.api.ReviewKey
+import org.openwebmap.app.core.api.ReviewOriginal
+import org.openwebmap.app.core.api.parseReviewKeys
+import org.openwebmap.app.core.api.signDeletion
+import org.openwebmap.app.core.api.signEdit
+import org.openwebmap.app.data.OwnKeys
 import org.openwebmap.app.core.api.ReviewSummary
 import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.noteText
@@ -2054,10 +2063,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             android.util.Log.w("OpenWebMap", "review not signed", e)
             return false
         }
+        return publishReview(place, jwt)
+    }
+
+    /** A signed review, edit or deletion: published, then the place's reviews are asked for again. */
+    private suspend fun publishReview(place: Place, jwt: String): Boolean {
         if (!c.placeInfo.publishReview(jwt)) return false
         osmRef(place)?.let { c.reviewKeys.rememberRated(it) }
+        c.placeInfo.forgetSummary(place)
         c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
         return true
+    }
+
+    /** The keys of this phone: reviews signed with them can be edited and deleted here. */
+    suspend fun ownReviewKeys(): OwnKeys = withContext(Dispatchers.IO) { c.reviewKeys.own() }
+
+    /** A review as it was signed, for the form; null without an answer. */
+    suspend fun reviewOriginal(id: String): ReviewOriginal? = c.placeInfo.reviewOriginal(id)
+
+    /** Publishes the edit of a review of this phone. */
+    suspend fun editReview(place: Place, edit: ReviewEdit, change: ReviewChange): EditResult {
+        val jwt = signedWith(edit.review) { key -> signEdit(edit.review.id, edit.original, change, key, prefs.value.serverUrl, System.currentTimeMillis()) }
+            .getOrElse { return EditResult.FAILED } ?: return EditResult.UNCHANGED
+        return if (publishReview(place, jwt)) EditResult.PUBLISHED else EditResult.FAILED
+    }
+
+    suspend fun deleteReview(place: Place, review: OwnReview): Boolean {
+        val jwt = signedWith(review) { key -> signDeletion(review.id, key, prefs.value.serverUrl, System.currentTimeMillis()) }.getOrElse { return false }
+        return publishReview(place, jwt)
+    }
+
+    private suspend fun <T> signedWith(review: OwnReview, sign: (ReviewKey) -> T): Result<T> = withContext(Dispatchers.IO) {
+        runCatching { sign(checkNotNull(c.reviewKeys.keyFor(review.kid)) { "no key for this review" }) }
+            .onFailure { android.util.Log.w("OpenWebMap", "change of a review not signed", it) }
+    }
+
+    /** This phone's keys as a file; null without one that can be saved. */
+    suspend fun reviewKeyBackup(): String? = withContext(Dispatchers.IO) { c.reviewKeys.backup() }
+
+    /** Adds the keys of such a file; what to say about it (a string resource). */
+    suspend fun restoreReviewKeys(text: String): Int = withContext(Dispatchers.IO) {
+        val keys = parseReviewKeys(text)
+        when {
+            keys.isEmpty() -> R.string.reviewKeyInvalid
+            c.reviewKeys.add(keys) -> R.string.reviewKeyRestored
+            else -> R.string.reviewKeyNotKept
+        }
     }
 
     /** "How was it?" at the end of a trip to `place` (web: ArrivalRating)? */

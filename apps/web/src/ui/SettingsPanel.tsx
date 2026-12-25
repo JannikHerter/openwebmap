@@ -21,6 +21,7 @@ import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
+import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
 import { downloadBackup } from "../place/SavedNotice.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
@@ -371,6 +372,7 @@ export function SettingsPanel() {
       </fieldset>
       <OfflineMaps />
       <DataSettings />
+      <ReviewKeySettings />
       <AndroidDownload />
       <nav className="settings-about" aria-label={t("about")}>
         {/* static pages of the gateway (apps/web/public), in the UI language */}
