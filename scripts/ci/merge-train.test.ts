@@ -59,8 +59,9 @@ it("puts a pull request behind those whose commits it contains", () => {
 });
 
 it("quotes what GitHub said", () => {
-  expect(refusal({ stderr: "gh: Pull Request is not mergeable (HTTP 405)\n" })).toBe(
-    "Pull Request is not mergeable (HTTP 405)",
+  const merge = "gh: Repository rule violations found\n\n5 of 5 required.\n\n (HTTP 405)\n";
+  expect(refusal({ stderr: merge })).toBe(
+    "Repository rule violations found 5 of 5 required. (HTTP 405)",
   );
   const push = `remote: error: GH013: Repository rule violations found for refs/heads/main.        
 remote: Review all repository rules at https://github.com/o/r/rules?ref=refs%2Fheads%2Fmain        

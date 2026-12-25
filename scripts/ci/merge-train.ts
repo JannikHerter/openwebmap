@@ -64,9 +64,11 @@ export function inOrder(
 /** What GitHub said when `gh` or `git push` failed: its message, without Git's hints around it. */
 export function refusal(error: unknown): string {
   const text = String((error as { stderr?: unknown }).stderr || (error as Error).message);
+  // (GitHub's reason can be some lines below the first)
+  const gh = /^gh: (.*)/ms.exec(text)?.[1]?.replace(/\s+/g, " ").trim();
   const lines = text.split("\n").map((line) => line.trim());
   const said =
-    lines.filter((line) => line.startsWith("gh: ")).map((line) => line.slice(4))[0] ??
+    gh ||
     lines
       .filter((line) => /^remote: (error: |- )/.test(line))
       .map((line) => line.replace(/^remote: (error: |- )/, ""))
@@ -496,11 +498,13 @@ function follow(name: string, head: string, main: string): boolean {
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
  */
 function pushMerges(merges: string[], main: string): number {
+  // somebody has merged by hand
+  if (!succeeds(() => git("merge-base", "--is-ancestor", main, merges.at(-1) ?? main))) return 0;
   let at = main;
   for (const [index, merge] of merges.entries()) {
     const push = () => git("push", "origin", `${merge}:refs/heads/main`);
     if (!succeeds(push)) {
-      // somebody has merged by hand
+      // or does so right now
       if (!git("ls-remote", "origin", "refs/heads/main").startsWith(at)) return index;
       // right after another merge GitHub may still be busy with main
       run("sleep", ["5"]);
