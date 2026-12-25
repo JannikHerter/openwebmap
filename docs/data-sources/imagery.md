@@ -32,6 +32,8 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   `BGCOLOR=0x1C404E`, the colour of the mosaic's own sea at its edge, instead of white.
 - Tile zooms 6–11 (map zoom 5 to 10.5; 256 px tiles are drawn a zoom further in), inside the
   box around all coverage polygons plus 1° (the desktop camera's range, `CAMERA_BOUNDS`).
+  So there is nothing north of about 63.4° N (Iceland, the north of Norway, Sweden and Finland),
+  and nothing for Cyprus.
   Below map zoom 5 the satellite map shows the normal map (the credit line says "zoom in").
 - Credit: the apps send `tilted=1` with `/v1/imagery/sources` when the map is pitched or a
   globe below zoom 12 (MapLibre's globe is flat from there). MapLibre then draws lower-zoom tiles towards the horizon and higher ones towards

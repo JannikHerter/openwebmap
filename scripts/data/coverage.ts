@@ -4,6 +4,10 @@
  * list doesn't: whether a source is for a whole country. After a new source or country:
  *
  *   node scripts/data/coverage.ts
+ *
+ * Two pull requests with a new source each must merge without a conflict in the table: git needs
+ * an unchanged line between two changed ones. So there is a line between the rows (which only an
+ * HTML table allows), and the sum, which every source changes, is printed instead of written.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -21,29 +25,31 @@ export const DOC = join(ROOT, "docs/data-sources/coverage.md");
 /** `part`: some regions, cities, roads or operators only, or not everything the column says. */
 type Cell = "whole" | "part" | undefined;
 
+// The lists below: one entry per line, sorted, so that two pull requests rarely add at the same place.
+
 /** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
+  a22: "Brenner motorway",
   autobahn: "motorways",
-  "bw-roadworks": "Baden-Württemberg",
-  "bw-incidents": "Baden-Württemberg",
-  hamburg: "Hamburg",
-  "hamburg-flow": "Hamburg",
-  verkeerscentrum: "Flanders",
-  gipod: "Flanders",
-  miv: "Flanders",
-  cita: "motorways",
-  "cita-flow": "motorways",
+  "barcelona-flow": "Barcelona",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
-  "rennes-flow": "Rennes",
-  "strasbourg-flow": "Strasbourg",
-  a22: "Brenner motorway",
-  "barcelona-flow": "Barcelona",
-  sct: "Catalonia",
-  saxony: "Saxony",
   brandenburg: "Brandenburg",
+  "bw-incidents": "Baden-Württemberg",
+  "bw-roadworks": "Baden-Württemberg",
+  cita: "motorways",
+  "cita-flow": "motorways",
+  gipod: "Flanders",
+  hamburg: "Hamburg",
+  "hamburg-flow": "Hamburg",
+  miv: "Flanders",
+  "rennes-flow": "Rennes",
+  saxony: "Saxony",
   "schleswig-holstein": "Schleswig-Holstein",
+  sct: "Catalonia",
+  "strasbourg-flow": "Strasbourg",
+  verkeerscentrum: "Flanders",
 };
 
 /**
@@ -54,21 +60,31 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  */
 const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
   charging: {
-    nl: "whole",
-    lu: "whole",
-    ch: "whole",
-    li: "whole",
-    fi: "whole",
-    lt: "whole",
-    ie: "whole",
-    gr: "whole",
-    de: "part",
-    fr: "part",
     be: "part",
+    ch: "whole",
+    de: "part",
+    fi: "whole",
+    fr: "part",
+    gr: "whole",
+    ie: "whole",
+    li: "whole",
+    lt: "whole",
+    lu: "whole",
+    nl: "whole",
   },
-  fuel: { be: "part", lu: "part" },
-  parking: { de: "part", nl: "part", be: "part" },
-  air: { de: "whole", be: "whole" },
+  fuel: {
+    be: "part",
+    lu: "part",
+  },
+  parking: {
+    be: "part",
+    de: "part",
+    nl: "part",
+  },
+  air: {
+    be: "whole",
+    de: "whole",
+  },
 };
 
 /**
@@ -76,16 +92,16 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
  * their area by a code, and we may not use its outlines yet (weather.md#meteoalarm).
  */
 const WARNING_OUTLINES: Record<string, Cell> = {
+  ad: "whole",
+  ch: "whole",
+  ee: "whole",
+  fr: "part",
+  gb: "whole",
+  li: "whole",
+  lv: "part",
   no: "whole",
   se: "whole",
-  ch: "whole",
-  li: "whole",
-  gb: "whole",
-  ee: "whole",
   si: "whole",
-  ad: "whole",
-  fr: "part",
-  lv: "part",
 };
 
 /**
@@ -93,15 +109,15 @@ const WARNING_OUTLINES: Record<string, Cell> = {
  * Less than a tenth missing doesn't count (Serbia, Moldova).
  */
 const RADAR_GAPS: Record<string, Cell> = {
-  it: "part",
-  bg: "part",
   al: "part",
-  xk: "part",
-  gr: undefined,
-  mk: undefined,
+  bg: "part",
   cy: undefined, // outside the composite
   fo: undefined,
+  gr: undefined,
+  it: "part",
+  mk: undefined,
   va: undefined,
+  xk: "part",
 };
 
 /**
@@ -229,22 +245,33 @@ const SIGN = { whole: "✅", part: "◐" } as const;
 const START = "<!-- table: node scripts/data/coverage.ts -->";
 const END = "<!-- /table -->";
 
-export function table(): string {
+export function table(rows = coverage()): string {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
-  const rows = coverage();
-  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
-  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  // The <tr> and </tr> lines never change: git merges changes in two rows only with such lines between them.
+  const row = (cells: string[]) => ["<tr>", cells.join(""), "</tr>"];
   return [
-    line(["Country", ...COLUMNS]),
-    line(["---", ...COLUMNS.map(() => ":-:")]),
+    "<table>",
+    ...row(["Country", ...COLUMNS].map((c) => `<th>${c}</th>`)),
     ...rows
       .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
       .sort((a, b) => a.name.localeCompare(b.name, "en"))
-      .map((r) => line([r.name, ...r.cells.map((c) => (c ? SIGN[c] : "–"))])),
-    line([
-      `**All ${rows.length}**`,
-      ...COLUMNS.map((_, i) => `${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
-    ]),
+      .flatMap((r) =>
+        row([
+          `<td>${r.name.replace("&", "&amp;")}</td>`,
+          ...r.cells.map((c) => `<td align="center">${c ? SIGN[c] : "–"}</td>`),
+        ]),
+      ),
+    "</table>",
+  ].join("\n");
+}
+
+/** How many countries have what. */
+function sum(): string {
+  const rows = coverage();
+  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  return [
+    `Of ${rows.length} countries:`,
+    ...COLUMNS.map((c, i) => `  ${c}: ${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
   ].join("\n");
 }
 
@@ -256,4 +283,7 @@ export function withTable(doc: string): string {
   return `${before}${START}\n\n${table()}\n\n${END}${after}`;
 }
 
-if (import.meta.main) writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+if (import.meta.main) {
+  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+  console.log(sum());
+}
