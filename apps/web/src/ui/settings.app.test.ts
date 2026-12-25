@@ -1,5 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
+import { MAX_SAVED } from "../place/saved.ts";
 import {
   act,
   box,
@@ -85,7 +86,7 @@ test("saved places can be exported and imported as files", async () => {
 test("a full list imports only the places that fit", async () => {
   await openApp("/", {
     stored: {
-      saved: Array.from({ length: 99 }, (_, i) => ({
+      saved: Array.from({ length: MAX_SAVED - 1 }, (_, i) => ({
         id: `n${i}`,
         name: `P${i}`,
         lngLat: [6.95, 50.94],
@@ -98,8 +99,8 @@ test("a full list imports only the places that fit", async () => {
     ["B", 52.37, 4.9],
     ["C", 52.36, 4.9],
   ]);
-  await screen.findByText("1 imported, no room for 2: you can save 100 places at most.");
-  expect(saved()).toHaveLength(100);
+  await screen.findByText("1 imported, no room for 2: you can save 3000 places at most.");
+  expect(saved()).toHaveLength(MAX_SAVED);
 });
 
 test("the settings link to the legal pages in the language of the app", async () => {
