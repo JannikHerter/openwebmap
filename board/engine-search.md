@@ -382,5 +382,9 @@ second a block (100 hours of computing for the 7 countries), but its gain is mos
 ## Format 5 (begun 25 December, branch `t3/search-details` on #915)
 
 1. **Tags that stand apart** (`pack/details.rs`): websites, phone numbers, descriptions, images, Overture's id once, in the area's own blocks (32 ids each, found through the area's header). The answer has them as before;
-   `details=0` leaves them out and saves the round trip: for typing. The app has to ask again without it for the list that stays. Tests and measurement: run 51704910335 (`t3/trial-pack-details`).
-2. To do: new tables of codes at the columns' borders (writer only), streets with more than 64 points for `/reverse`, the list of areas in two steps, the countries' nodes outside of the root.
+   `details=0` leaves them out and saves the round trip: for typing. The app has to ask again without it for the list that stays. Tests and measurement: run 51706682817 (`t3/trial-pack-details`).
+2. **Streets with more than 64 ways** (39e0490d2): the server's index keeps 64 points with a street and all of them in `rev.bin`; the writer now takes them from there, so `/reverse` finds the street at all of its ways. In the same run.
+3. **Europe** (`t3/trial-pack-europe`, not pushed before the tests of 1 and 2 pass): one pack of the 48 countries on a runner, its size, memory and time, typing, and per country whether a real place is among the first five, server against pack.
+4. To do: new tables of codes at the columns' borders (writer only, about 4 to 5 % smaller, so last), the list of areas in two steps and the countries' nodes outside of the root (if Europe's root needs it).
+5. The app (`t3/engine-search-browser`, on Moonshot 10's #793, off for everyone): ask with `details=0` in `recentPlaces` while typing, and once more without it for the list that stays or the place somebody opens.
+   Careful: `placeFromPhoton` makes the id of an Overture place from `overture:id`, which stands apart too: a row without it must not be saved or shared before the second answer is there.
