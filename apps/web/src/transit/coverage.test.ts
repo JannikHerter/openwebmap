@@ -37,18 +37,18 @@ describe("outsideTransitCoverage", () => {
     const prague: LngLat = [14.4353, 50.083];
     const dresden: LngLat = [13.732, 51.0405];
     expect(outsideTransitCoverage([prague])).toBeUndefined();
-    expect(partialTransitCoverage([dresden, prague])).toBe("cz");
+    expect(partialTransitCoverage([dresden, prague])?.country).toBe("cz");
     expect(partialTransitCoverage([dresden])).toBeUndefined();
     const paris: LngLat = [2.3522, 48.8566];
     expect(outsideTransitCoverage([paris])).toBeUndefined();
-    expect(partialTransitCoverage([paris])).toBe("fr");
+    expect(partialTransitCoverage([paris])?.country).toBe("fr");
     const kosice: LngLat = [21.2611, 48.7164];
     const reykjavik: LngLat = [-21.9426, 64.1466];
-    expect(partialTransitCoverage([kosice])).toBe("sk"); // Bratislava's city transport only
+    expect(partialTransitCoverage([kosice])?.country).toBe("sk"); // Bratislava's city transport only
     const ljubljana: LngLat = [14.5058, 46.0569];
-    expect(partialTransitCoverage([ljubljana])).toBe("si"); // not the city's own buses
+    expect(partialTransitCoverage([ljubljana])?.country).toBe("si"); // not the city's own buses
     expect(outsideTransitCoverage([reykjavik])).toBeUndefined();
-    expect(partialTransitCoverage([reykjavik])).toBe("is"); // Strætó's buses only
+    expect(partialTransitCoverage([reykjavik])?.country).toBe("is"); // Strætó's buses only
     expect(outsideTransitCoverage([[33.3823, 35.1856]])).toBe("cy"); // Nicosia: waits for an answer
     expect(outsideTransitCoverage([[25.2797, 54.6872]])).toBe("lt"); // Vilnius
     const wholeCountry: LngLat[] = [
@@ -61,6 +61,22 @@ describe("outsideTransitCoverage", () => {
     expect(partialTransitCoverage(wholeCountry)).toBeUndefined();
   });
 
+  it("knows what is missing, and puts missing trains first", () => {
+    const madrid: LngLat = [-3.7038, 40.4168];
+    const lisbon: LngLat = [-9.1393, 38.7223];
+    const milan: LngLat = [9.19, 45.4642];
+    const krakow: LngLat = [19.945, 50.0647];
+    const paris: LngLat = [2.3522, 48.8566];
+    for (const p of [madrid, lisbon, milan, krakow]) {
+      expect(outsideTransitCoverage([p])).toBeUndefined();
+    }
+    expect(partialTransitCoverage([madrid])).toEqual({ country: "es", gap: "noCities" });
+    expect(partialTransitCoverage([krakow])).toEqual({ country: "pl", gap: "noTrains" });
+    expect(partialTransitCoverage([paris, milan])).toEqual({ country: "it", gap: "noTrains" });
+    expect(partialTransitCoverage([madrid, lisbon])).toEqual({ country: "pt", gap: "noTrains" });
+    expect(partialTransitCoverage([paris, madrid])).toEqual({ country: "fr", gap: "some" });
+  });
+
   it("knows Austrian cities", () => {
     for (const p of [
       [16.3725, 48.2083], // Wien
@@ -70,7 +86,7 @@ describe("outsideTransitCoverage", () => {
       [15.4395, 47.0707], // Graz
     ] as const) {
       // ÖBB's trains only
-      expect(partialTransitCoverage([[p[0], p[1]]])).toBe("at");
+      expect(partialTransitCoverage([[p[0], p[1]]])?.country).toBe("at");
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
     }
     // a trip from München to Salzburg: the Austrian end counts
@@ -78,7 +94,7 @@ describe("outsideTransitCoverage", () => {
       partialTransitCoverage([
         [11.5583, 48.1402],
         [13.055, 47.8095],
-      ]),
+      ])?.country,
     ).toBe("at");
   });
 });

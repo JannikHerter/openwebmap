@@ -138,6 +138,8 @@ COMPARE_DAYS = 14
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
 REPLACES_DAYS = 14
+# The report names files that end within this many days
+ENDS_SOON_DAYS = 7
 
 
 class Bad(Exception):
@@ -663,12 +665,19 @@ def report(out):
             live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
                          "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
                          "realtime": True})
+    # (not a fault: many publishers renew their files days before the end)
+    soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
+                  and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
+                  < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+    if soon:
+        text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
+                 + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     print(text, end="")

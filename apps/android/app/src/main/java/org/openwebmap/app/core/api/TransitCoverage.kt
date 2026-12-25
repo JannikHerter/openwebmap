@@ -8,10 +8,21 @@ private val TIMETABLES = setOf(
     "de", "nl", "lu", "ch", "li", "cz", "fr",
     "sk", "si", "hr", "rs", "al", "lv", "is",
     "fi", "no", "se", "ie", "at",
+    "es", "pt", "it", "pl",
 )
 
-/** Of those, the ones where the open timetables are only some regions' and cities'. */
-private val PARTLY = setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is", "at")
+/**
+ * What the open timetables of a country lack: most trains (a trip by bus must not look as if there
+ * were no train), many cities' buses, trams and metros, or a bit of all (only single regions,
+ * cities or operators).
+ */
+enum class TransitGap { NO_TRAINS, NO_CITIES, SOME }
+
+private val GAPS = mapOf(
+    TransitGap.NO_TRAINS to setOf("pt", "it", "pl"),
+    TransitGap.NO_CITIES to setOf("at", "es"),
+    TransitGap.SOME to setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is"),
+).flatMap { (gap, countries) -> countries.map { it to gap } }.toMap()
 
 /*
  * Port of apps/web/src/transit/coverage.ts. The country of the first waypoint without local timetables.
@@ -20,6 +31,8 @@ private val PARTLY = setOf("cz", "fr", "sk", "si", "hr", "rs", "al", "lv", "is",
 fun outsideTransitCoverage(points: List<LngLat>): String? =
     points.firstNotNullOfOrNull { p -> countryAt(p)?.takeUnless { it in TIMETABLES } }
 
-/** The country of the first waypoint where many timetables are missing. */
-fun partialTransitCoverage(points: List<LngLat>): String? =
-    points.firstNotNullOfOrNull { p -> countryAt(p)?.takeIf { it in PARTLY } }
+/** The country of the first waypoint where many timetables are missing, one without trains first. */
+fun partialTransitCoverage(points: List<LngLat>): Pair<String, TransitGap>? {
+    val gaps = points.mapNotNull { p -> countryAt(p)?.let { country -> GAPS[country]?.let { country to it } } }
+    return gaps.firstOrNull { it.second == TransitGap.NO_TRAINS } ?: gaps.firstOrNull()
+}
