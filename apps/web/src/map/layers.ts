@@ -18,6 +18,8 @@ export interface MapLayers {
   /** Waymarked hiking and cycling routes (OSM route relations). */
   hiking: boolean;
   cycling: boolean;
+  /** Ski pistes and lifts (ski/PisteLayer.tsx). */
+  pistes: boolean;
   /** Indoor maps (rooms and corridors by level) at high zoom. */
   indoor: boolean;
   /** Public transport lines and stations (OSM route relations). */
@@ -44,6 +46,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   sky: false,
   hiking: false,
   cycling: false,
+  pistes: false,
   indoor: false,
   transit: false,
   streetPhotos: false,
@@ -62,6 +65,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     sky: stored.sky === true,
     hiking: stored.hiking === true,
     cycling: stored.cycling === true,
+    pistes: stored.pistes === true,
     indoor: stored.indoor === true,
     transit: stored.transit === true,
     streetPhotos: stored.streetPhotos === true,

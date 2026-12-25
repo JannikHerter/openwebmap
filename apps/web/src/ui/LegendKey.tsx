@@ -5,8 +5,20 @@ import "./legendKey.css";
 
 /** A line, dot or box as the map draws it. */
 export type Swatch =
-  /** Several colours: lines side by side. `width` in px, as drawn around zoom 14. */
-  | { line: string[]; width: number; casing?: string; dash?: boolean }
+  /**
+   * Several colours: lines side by side. `width` in px, as drawn around zoom 14. `dash` in line
+   * widths, as in the style. `double`: a pair of tracks. `ticks`: across the line, as for lifts.
+   * `dots` under it say how difficult a piste is.
+   */
+  | {
+      line: string[];
+      width: number;
+      casing?: string;
+      dash?: number[];
+      double?: boolean;
+      ticks?: boolean;
+      dots?: number;
+    }
   | { dot: string; ring: string }
   /** A number in a box, as on a signpost. */
   | { box: string };
@@ -63,21 +75,38 @@ function KeySwatch({ swatch }: { swatch: Swatch }) {
   );
 }
 
-function LineSwatch({ line, width, casing, dash }: Extract<Swatch, { line: string[] }>) {
-  const all = line.length * width;
-  const y = (i: number) => 8 - all / 2 + (i + 0.5) * width;
+function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
+  const { line, width, casing, dash, double, ticks, dots } = swatch;
+  const all = line.length * width * (double ? 3 : 1);
+  const middle = dots ? 4.5 : 8;
+  const y = (i: number) => middle - all / 2 + (i + 0.5) * width;
+  if (double)
+    return (
+      <>
+        <path d="M1 8H25" stroke={casing} strokeWidth={all + 2} />
+        <path d={`M1 ${8 - width}H25M1 ${8 + width}H25`} stroke={line[0]} strokeWidth={width} />
+      </>
+    );
   return (
     <>
-      {casing ? <path d="M1 8H25" stroke={casing} strokeWidth={all + 2} /> : null}
+      {casing ? <path d={`M1 ${middle}H25`} stroke={casing} strokeWidth={all + 2} /> : null}
       {line.map((color, i) => (
         <path
           key={color}
           d={`M1 ${y(i)}H25`}
           stroke={color}
           strokeWidth={width}
-          strokeDasharray={dash ? "6 4" : undefined}
+          strokeDasharray={dash?.map((d) => d * width).join(" ")}
+          // (the dots of a dotted line are round)
+          strokeLinecap={(dash?.[0] ?? 1) < 1 ? "round" : undefined}
         />
       ))}
+      {ticks ? <path d="M7 4V12M19 4V12" stroke={line[0]} strokeWidth="1.5" /> : null}
+      {dots ? (
+        <text x="13" y="15.5" textAnchor="middle" fontSize="11" fill="currentColor">
+          {"•".repeat(dots)}
+        </text>
+      ) : null}
     </>
   );
 }

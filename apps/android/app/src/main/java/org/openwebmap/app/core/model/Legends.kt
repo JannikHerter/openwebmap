@@ -16,7 +16,14 @@ data class Swatch(
     /** In dp, as drawn around zoom 14. */
     val width: Float = 0f,
     val casing: String? = null,
-    val dash: Boolean = false,
+    /** In line widths, as in the style. */
+    val dash: List<Float> = emptyList(),
+    /** A pair of tracks. */
+    val double: Boolean = false,
+    /** Across the line, as for lifts. */
+    val ticks: Boolean = false,
+    /** Under the line: how difficult a piste is. */
+    val dots: Int = 0,
     val dot: String? = null,
     val ring: String? = null,
     val box: String? = null,

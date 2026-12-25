@@ -32,6 +32,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   autobahn: "motorways",
   "barcelona-flow": "Barcelona",
+  berlin: "Berlin",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
@@ -111,12 +112,14 @@ const WARNING_OUTLINES: Record<string, Cell> = {
 
 /**
  * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
- * Less than a tenth missing doesn't count (Serbia, Moldova).
+ * Less than a tenth missing doesn't count (Serbia, Moldova). A country that isn't listed counts as
+ * whole: measure a new one first.
  */
 const RADAR_GAPS: Record<string, Cell> = {
   al: "part",
   bg: "part",
   cy: undefined, // outside the composite
+  tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
   gr: undefined,
   it: "part",

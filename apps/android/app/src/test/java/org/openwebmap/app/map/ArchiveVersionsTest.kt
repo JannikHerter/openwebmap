@@ -162,6 +162,37 @@ class ArchiveVersionsTest {
     }
 
     @Test
+    fun `a server without the pistes is told apart from one that fails`() {
+        var code = 503
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = pool
+            createContext("/") { exchange -> exchange.use { it.sendResponseHeaders(code, -1) } }
+            start()
+        }
+        server = http
+        val origin = "http://127.0.0.1:${http.address.port}"
+        val v = versions()
+        var changes = 0
+        v.onChange { changes++ }
+        val client = mapHttpClient({ origin }, v)
+        fun get(path: String) {
+            val url = "$origin$path"
+            val request = Request.Builder().url("$url?v=${v.token(url)}").header("Range", "bytes=0-9").build()
+            client.newCall(request).execute().use { assertEquals(code, it.code) }
+        }
+        val path = ArchiveVersions.PISTES_PATH
+        get(path)
+        assertFalse(v.isMissing(origin, path))
+        code = 404
+        get("/tiles/overlays.pmtiles")
+        assertEquals(0, changes)
+        repeat(2) { get(path) }
+        assertTrue(v.isMissing(origin, path))
+        assertFalse(v.isMissing("$origin/other", path))
+        assertEquals(1, changes)
+    }
+
+    @Test
     fun `tile errors with their own ETag do not reload either map`() {
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = pool

@@ -149,6 +149,8 @@ function run(
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
           HOME: root,
           SSH: "fake-ssh",
+          // the whole map, whichever countries are served ("with a country at the edge" has the other)
+          COARSE_AROUND: "",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
           POLL_S: "0.1",
@@ -174,6 +176,7 @@ const OVERLAYS = [
   "junctions-hiking.json",
   "carparks.json",
   "hiking-routes.json",
+  "pistes.pmtiles",
 ];
 
 describe("remote-build.sh, TILES_ON=serve", () => {
@@ -318,7 +321,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
   });
 
   describe("with a country at the edge", () => {
-    const env = { OWM_COUNTRIES: "de tr" };
+    const env = { OWM_COUNTRIES: "de tr", COARSE_AROUND: "tr" };
     const box = [5.8, 35.8, 44.9, 55.1];
     const rule = "10:5.8,47.2,15.1,55.1;25.1,35.3,45.4,42.7";
     /** What the web app that runs answers: older ones have no such file, or answer with the app. */
@@ -339,6 +342,9 @@ describe("remote-build.sh, TILES_ON=serve", () => {
 
     it("leaves tiles out once the web app that runs can show that", async () => {
       writeFileSync(join(root, "terrain.next"), archive("new from mapterhorn", box));
+      // (the one in service: from before that country)
+      const live = join(serveData(), "tiles/terrain.pmtiles");
+      writeFileSync(live, archive("old terrain", [5.8, 47.2, 15.1, 55.1]));
       for (const old of ["exit 22", "echo '<!doctype html>'"]) {
         webApp(old);
         const r = await remoteBuild(env, ["tiles"]);

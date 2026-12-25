@@ -218,8 +218,10 @@ if [[ $TILES_ON == build ]]; then
   SERVE_TILES=()
 fi
 if [[ $BUILD_STEPS == *" overlays "* ]]; then
+  source "$ROOT/scripts/data/themes.sh"
   TILE_FILES+=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles
-    junctions-cycling.json junctions-hiking.json carparks.json hiking-routes.json)
+    junctions-cycling.json junctions-hiking.json carparks.json hiking-routes.json
+    "${THEMES[@]/%/.pmtiles}")
 fi
 [[ $BUILD_STEPS == *" download "* ]] && TILE_FILES+=(lez.geojson)
 PULL_TAG="owm-serve-pull"

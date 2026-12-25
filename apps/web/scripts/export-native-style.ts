@@ -14,7 +14,7 @@
  * "About").
  *
  * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
- * transport) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
+ * transport, ski pistes and lifts) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
  * drops the groups that are off before it loads the style (StyleLayers.kt), so they sit where
  * the web app puts them without one file per combination. The one basemap layer public
  * transport changes, the POIs, carries its filter for that in `metadata["owm:transit-filter"]`.
@@ -28,9 +28,18 @@ import {
   BASEMAP_SOURCE,
   buildStyle,
   HILLSHADE_LAYER,
+  LABELS_START_LAYER,
   regionPolygon,
   type StyleOptions,
 } from "../src/map/style.ts";
+import {
+  LIFT_LEGEND,
+  liftLayers,
+  PISTE_LEGEND,
+  PISTE_SOURCE,
+  PISTE_TILES,
+  pisteLayers,
+} from "../src/ski/style.ts";
 import { shieldTemplate } from "./native-shields.ts";
 
 /** Replaced by the app with the server it talks to. */
@@ -41,7 +50,16 @@ export const LANG = "xx";
 const outDir = new URL("../../android/app/src/main/assets/style/", import.meta.url);
 
 /** The layer groups the app switches itself (the web app's map layers of the same names). */
-export const OPTIONAL_LAYERS = ["terrain", "hiking", "cycling", "indoor", "transit"] as const;
+export const OPTIONAL_LAYERS = [
+  "terrain",
+  "hiking",
+  "cycling",
+  "indoor",
+  "transit",
+  "pistes",
+  // (with the hiking routes and with the pistes)
+  "lifts",
+] as const;
 export type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function groupOf(id: string): OptionalLayer {
@@ -50,22 +68,47 @@ function groupOf(id: string): OptionalLayer {
   if (/^owm-(routes|junctions)-hiking\b/.test(id)) return "hiking";
   if (/^owm-(routes|junctions)-cycling\b/.test(id)) return "cycling";
   if (id.startsWith("owm-pt-")) return "transit";
+  if (id.startsWith("owm-pistes-")) return "pistes";
+  if (/^owm-lifts\b/.test(id)) return "lifts";
   throw new Error(
     `layer ${id} comes with a map layer, but which one? (export-native-style.ts groupOf)`,
   );
 }
 
+/** The style with the pistes and lifts where the web app adds them (src/ski/PisteLayer.tsx). */
+function withPistes(style: StyleSpecification, dark: boolean): StyleSpecification {
+  const at = style.layers.findIndex(
+    ({ id }) => id === LABELS_START_LAYER || id.startsWith("owm-route"),
+  );
+  return {
+    ...style,
+    sources: {
+      ...style.sources,
+      [PISTE_SOURCE]: { type: "vector", url: `pmtiles://${ORIGIN}${PISTE_TILES}` },
+    },
+    layers: [
+      ...style.layers.slice(0, at),
+      ...pisteLayers(dark),
+      ...liftLayers(dark),
+      ...style.layers.slice(at),
+    ],
+  };
+}
+
 /** The style with all optional layers, each tagged with its group. */
 function withOptionalLayers(options: StyleOptions): StyleSpecification {
   const plain = new Map(buildStyle(options).layers.map((l) => [l.id, l]));
-  const all = buildStyle({
-    ...options,
-    terrain: true,
-    hiking: true,
-    cycling: true,
-    indoor: true,
-    transit: true,
-  });
+  const all = withPistes(
+    buildStyle({
+      ...options,
+      terrain: true,
+      hiking: true,
+      cycling: true,
+      indoor: true,
+      transit: true,
+    }),
+    options.dark || options.base === "satellite",
+  );
   return {
     ...all,
     layers: all.layers.map((layer) => {
@@ -180,7 +223,8 @@ export function nativeAssets(): Record<string, string> {
 
 /** The map layers' legends (map/legend.ts) in each look, for the app's (core/model/Legends.kt). */
 export function legendAsset(): string {
-  const legends = Object.entries(LEGEND_LAYERS).map(([id, { key, ...layer }]) => [
+  const layers = { ...LEGEND_LAYERS, pistes: PISTE_LEGEND, lifts: LIFT_LEGEND };
+  const legends = Object.entries(layers).map(([id, { key, ...layer }]) => [
     id,
     { ...layer, key: { light: key("light"), dark: key("dark"), satellite: key("satellite") } },
   ]);

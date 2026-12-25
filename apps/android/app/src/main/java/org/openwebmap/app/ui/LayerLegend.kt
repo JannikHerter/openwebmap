@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -160,6 +161,17 @@ internal fun legendLabel(name: String): Int? = when (name) {
     "legendPhotoStreet" -> R.string.legendPhotoStreet
     "legendPhoto" -> R.string.legendPhoto
     "legendPanorama" -> R.string.legendPanorama
+    "pisteNovice" -> R.string.pisteNovice
+    "pisteEasy" -> R.string.pisteEasy
+    "pisteIntermediate" -> R.string.pisteIntermediate
+    "pisteAdvanced" -> R.string.pisteAdvanced
+    "pisteUnknown" -> R.string.pisteUnknown
+    "pisteNordic" -> R.string.pisteNordic
+    "pisteSled" -> R.string.pisteSled
+    "pisteHike" -> R.string.pisteHike
+    "legendTour" -> R.string.legendTour
+    "legendLift" -> R.string.legendLift
+    "legendDragLift" -> R.string.legendDragLift
     else -> null
 }
 
@@ -201,6 +213,7 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
         }
         return
     }
+    val dotColor = if (onPhotos) Color.White else MaterialTheme.colorScheme.onSurface
     Canvas(Modifier.size(26.dp, 16.dp).background(ground, RoundedCornerShape(4.dp))) {
         val dot = swatch.dot
         if (dot != null) {
@@ -209,12 +222,23 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
             return@Canvas
         }
         val width = swatch.width.dp.toPx()
-        val all = width * swatch.line.size
-        fun line(y: Float, color: Color, thick: Float, dash: PathEffect? = null) =
-            drawLine(color, Offset(1.dp.toPx(), y), Offset(size.width - 1.dp.toPx(), y), thick, pathEffect = dash)
-        swatch.casing?.let { line(size.height / 2, cssColor(it), all + 2.dp.toPx()) }
-        val dash = if (swatch.dash) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null
-        swatch.line.forEachIndexed { i, color -> line((size.height - all) / 2 + (i + 0.5f) * width, cssColor(color), width, dash) }
+        // (dots under it lift the line)
+        val middle = if (swatch.dots > 0) 4.5.dp.toPx() else size.height / 2
+        val all = width * swatch.line.size * if (swatch.double) 3 else 1
+        fun line(y: Float, color: Color, thick: Float, dash: PathEffect? = null, round: Boolean = false) =
+            drawLine(color, Offset(1.dp.toPx(), y), Offset(size.width - 1.dp.toPx(), y), thick, if (round) StrokeCap.Round else StrokeCap.Butt, dash)
+        swatch.casing?.let { line(middle, cssColor(it), all + 2.dp.toPx()) }
+        // (the dots of a dotted line are round)
+        val round = swatch.dash.firstOrNull()?.let { it < 1 } == true
+        val dash = swatch.dash.takeIf { it.isNotEmpty() }?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { d[it] * width }) }
+        val lines = if (swatch.double) listOf(swatch.line[0], null, swatch.line[0]) else swatch.line
+        lines.forEachIndexed { i, color -> if (color != null) line(middle - all / 2 + (i + 0.5f) * width, cssColor(color), width, dash, round) }
+        if (swatch.ticks) for (x in listOf(7.dp, 19.dp)) {
+            drawLine(cssColor(swatch.line[0]), Offset(x.toPx(), 4.dp.toPx()), Offset(x.toPx(), 12.dp.toPx()), 1.5.dp.toPx())
+        }
+        for (i in 0 until swatch.dots) {
+            drawCircle(dotColor, 1.6.dp.toPx(), Offset(size.width / 2 + (i - (swatch.dots - 1) / 2f) * 5.dp.toPx(), 12.5.dp.toPx()))
+        }
     }
 }
 

@@ -11,6 +11,8 @@ serves them assembled (apps/offline), byte for byte what build-offline.sh used t
   <id>.<build>.pmtiles          the region's tiles of data/tiles/basemap.pmtiles up to MAP_MAXZOOM,
                                 as `pmtiles extract --bbox` cuts them (header and directories
                                 here, the tiles' bytes from there)
+  <id>.<build>.<layer>.pmtiles  the same of a smaller archive: the extra POIs (pois) and the themes
+                                (themes.sh), where the region has any of their tiles
 
 A recipe is `<file>.virtual`: one line of JSON, then the bytes of its own (headers, directories):
 
@@ -35,7 +37,7 @@ names.
   offline-virtual.py routing <graph or source> <bbox> <recipe> → the region's .routing.tar
   offline-virtual.py packed <source> <routing recipe> <recipe> → its .routing.tar.gz
   offline-virtual.py map <pmtiles> <bbox> <maxzoom> <recipe>   → the region's .pmtiles
-  offline-virtual.py pois <pmtiles> <bbox> <maxzoom> <recipe>  → extra POIs, if any in this area
+  offline-virtual.py layer <pmtiles> <bbox> <maxzoom> <recipe> → extra POIs or a theme, if any here
   offline-virtual.py check-search <file> <id> <bbox>           → check a new search database
   offline-virtual.py write <recipe> <file>                     → the file itself (checks, tests)
   offline-virtual.py size <recipe>                             → its size
@@ -45,18 +47,24 @@ Python's standard library only, like the rest of the build scripts.
 
 import bisect
 import copy
+import ctypes
 import gzip
 import hashlib
 import json
 import math
+import mmap
+import multiprocessing
 import os
 import sqlite3
 import struct
 import sys
 import tarfile
+import threading
 import zlib
-from contextlib import closing
-from multiprocessing import Pool
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing, contextmanager
+from itertools import groupby
 from pathlib import Path
 
 FORMATS = (1, 2)
@@ -222,7 +230,9 @@ def fingerprint(tar):
     """Tells two routing graphs apart, also of one size and time: every tile's name and size and
     its first bytes (its header and nodes)."""
     h = hashlib.sha256()
-    with open(tar, "rb") as f:
+    # (unbuffered and at random: little per tile goes into the page cache, not what follows too)
+    with open(tar, "rb", buffering=0) as f:
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
         for m in tar_members(tar).values():
             f.seek(m.offset_data)
             h.update(f"{m.name} {m.size}\n".encode())
@@ -238,7 +248,7 @@ def source(path, store_dir, kind):
     # link itself before Python 3.13 on Linux, and the places container can't follow that one
     path = os.path.realpath(path)
     st = os.stat(path)
-    ext = {"routing": ".tar", "map": ".pmtiles", "pois": ".pmtiles"}[kind]
+    ext = ".tar" if kind == "routing" else ".pmtiles"
     stem = os.path.join(store_dir, f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}")
     link = stem + ext
     os.makedirs(store_dir, exist_ok=True)
@@ -305,7 +315,8 @@ def tar_header(member):
 
 
 def tar_members(tar):
-    with tarfile.open(tar) as src:
+    with open(tar, "rb", buffering=0) as f, tarfile.open(fileobj=f) as src:
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
         return {m.name: m for m in src if m.isfile()}
 
 
@@ -363,34 +374,111 @@ def routing_of_store(tar, bbox, out):
     print(f"    {len(tiles)} routing tiles, {r.size} bytes")
 
 
+DROP = 64 << 20  # how much of the written file may be in memory
+
+
+def cached(f, start, end):
+    """Which pages of this part of a file are in the page cache (mincore(2): a byte each, bit 0). The
+    kernel tells it only to who may write the file, to others all of them look cached."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mmap.restype = ctypes.c_void_p
+    libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
+    libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+    size = end - start
+    at = libc.mmap(None, size, mmap.PROT_READ, mmap.MAP_SHARED, f.fileno(), start)
+    if at == ctypes.c_void_p(-1).value:
+        raise OSError(ctypes.get_errno(), "mmap failed")
+    try:
+        pages = ctypes.create_string_buffer(-(-size // mmap.PAGESIZE))
+        if libc.mincore(at, size, pages):
+            raise OSError(ctypes.get_errno(), "mincore failed")
+        return pages.raw
+    finally:
+        libc.munmap(at, size)
+
+
+@contextmanager
+def passing(f, start, length):
+    """Reads this part of a file without leaving it in the page cache: tens of GB that are read once
+    push out what the live services need. What was there before stays: the router's own warm-up
+    (infra/valhalla/warm-up.py) has loaded parts of the same graph."""
+    if not length:
+        yield
+        return
+    # (no reading ahead: what comes after it would look as if it had been there)
+    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+    first = start // mmap.PAGESIZE
+    before = cached(f, first * mmap.PAGESIZE, start + length)
+    yield
+    page = 0
+    for there, run in groupby(before, lambda flags: flags & 1):
+        n = len(list(run))
+        if not there:
+            os.posix_fadvise(f.fileno(), (first + page) * mmap.PAGESIZE, n * mmap.PAGESIZE, os.POSIX_FADV_DONTNEED)
+        page += n
+
+
 def _pack(job):
     tar, member = job
-    with open(tar, "rb") as f:
+    out, length, left = [], 0, member.size
+    piece, padding = bytearray(tar_header(member)), bytes(-member.size % tarfile.BLOCKSIZE)
+    # (unbuffered: a buffer reads on into the next tile)
+    with open(tar, "rb", buffering=0) as f, passing(f, member.offset_data, member.size):
         f.seek(member.offset_data)
-        data = f.read(member.size)
-    if len(data) != member.size:
-        raise OSError(f"{tar} changed while it was packed")
-    piece = tar_header(member) + data + bytes(-member.size % tarfile.BLOCKSIZE)
-    out = []
-    for i in range(0, len(piece), MEMBER):
-        # wbits 31: a gzip member (no name, no time: the same bytes for the same tile)
-        c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
-        out.append(c.compress(piece[i : i + MEMBER]) + c.flush())
-    return member.name, len(piece), b"".join(out)
+        # (never the whole tile unpacked: several are packed at once)
+        while left or piece:
+            while left and len(piece) < MEMBER:
+                data = f.read(min(left, MEMBER - len(piece)))
+                if not data:
+                    raise OSError(f"{tar} changed while it was packed")
+                piece += data
+                left -= len(data)
+            if not left:
+                piece += padding
+                padding = b""
+            # wbits 31: a gzip member (no name, no time: the same bytes for the same tile)
+            c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
+            out.append(c.compress(piece[:MEMBER]) + c.flush())
+            length += len(piece[:MEMBER])
+            del piece[:MEMBER]
+    return member.name, length, b"".join(out)
+
+
+def follow_parent():
+    """A worker ends with the build, also when that is killed: it would keep build-offline.sh's lock."""
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(1)), daemon=True).start()
+
+
+def in_order(pool, function, jobs, ahead):
+    """The results one after the other, and at most `ahead` of them wait for a slow disk."""
+    waiting = deque()
+    for job in jobs:
+        waiting.append(pool.submit(function, job))
+        if len(waiting) >= ahead:
+            yield waiting.popleft().result()
+    while waiting:
+        yield waiting.popleft().result()
 
 
 def store(tar, out):
     """Packs every tile of the graph once: <out>.packed (each tile's header, bytes and padding as
     gzip members of at most MEMBER bytes each) and <out>.packed.idx (JSON: name → offset,
     length in the packed file, length unpacked)."""
+    if os.stat(tar).st_uid != os.geteuid() and not os.access(tar, os.W_OK):
+        print(f"    {tar} isn't this user's: packing it fills the page cache")
     before = os.stat(tar), fingerprint(tar)
     members = tar_members(tar)
     jobs = [(tar, m) for name, m in sorted(members.items(), key=lambda kv: kv[1].offset) if name.endswith(".gph")]
     workers = int(os.environ.get("PACK_JOBS") or max(1, (os.cpu_count() or 2) // 2))
     idx, at, raw = {}, 0, 0
-    with open(out + ".packed.part", "wb") as f, Pool(workers) as pool:
-        for name, n, packed in pool.imap(_pack, jobs, chunksize=1):
+    with open(out + ".packed.part", "wb") as f, ProcessPoolExecutor(workers, initializer=follow_parent) as pool:
+        for name, n, packed in in_order(pool, _pack, jobs, 2 * workers):
             f.write(packed)
+            if at // DROP != (at + len(packed)) // DROP:
+                f.flush()
+                os.fdatasync(f.fileno())  # (only what is on the disk can leave the memory)
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
             idx[name] = [at, len(packed), n]
             at += len(packed)
             raw += n
@@ -675,10 +763,10 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out, *, optional=False):
         f.seek(h["metadata_offset"])
         metadata = f.read(h["metadata_length"])
     if not entries:
-        # A sparse POI layer can legitimately have no points in a small area.
+        # A sparse layer (POIs, ski pistes) can legitimately have nothing in an area.
         # Omit the download. An empty PMTiles file cannot pass pmtiles verify.
         if optional and not os.path.exists(out):
-            print(f"    no extra POI tiles for {bbox_text}")
+            print(f"    no {os.path.basename(pmtiles).split('.')[0]} tiles for {bbox_text}")
             return
         sys.exit(f"no map tiles for {bbox_text} through z{maxzoom}")
     entries.sort(key=lambda e: e[0])
@@ -777,7 +865,7 @@ def main():
         "store": (2, store),
         "packed": (3, packed),
         "map": (4, map_recipe),
-        "pois": (4, lambda *args: map_recipe(*args, optional=True)),
+        "layer": (4, lambda *args: map_recipe(*args, optional=True)),
         "check-search": (3, check_search),
         "write": (2, write),
         "size": (1, lambda p: print(load(p)[0]["size"])),

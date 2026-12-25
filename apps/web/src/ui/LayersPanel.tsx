@@ -144,6 +144,13 @@ export function LayersPanel({
       toggle: () => setLayers({ cycling: !layers.cycling }),
     },
     {
+      id: "pistes",
+      icon: "ski",
+      label: t("layerPistes"),
+      on: layers.pistes,
+      toggle: () => setLayers({ pistes: !layers.pistes }),
+    },
+    {
       id: "street-photos",
       icon: "camera",
       label: t("layerStreetPhotos"),
