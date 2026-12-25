@@ -15,17 +15,40 @@ connection. Research code: nothing here runs on the server or in an app.
 | Germany, trains, 2,784 trips on 28 days | minutes later than the timetable | 32.5 (`guess`) | **27.7** | 4.8 (3.4 to 6.2) | 19.5 |
 | | at most 5 minutes late | 42.1 % (`roomy`) | **46.2 %** | 4.1 points (3.1 to 5.1) | 52.2 % |
 
-- Against following today's answer (`today`) it is 10.1 to 4.4 minutes in Switzerland and 40.0 to 27.7 in Germany.
+- Against following the connection that arrives first (`today`) it is 10.1 to 4.4 minutes in Switzerland and 40.0 to 27.7 in Germany. That isn't what the service
+  recommends since #800, which weighs arrival, travel time, changes and missed changes: that was not measured.
 - "95 % sure to be there by" was true for 97.6 % (Switzerland, named for 99 % of the trips) and 94.3 % (Germany, 94 %). That time is
   28 and 66 minutes after the timetable's arrival, in the middle.
 - It arrives earlier than `guess` on 17 and 15 % of the trips, later on 4 and 5 %. On most trips there is nothing to win.
-- `borrowed`, the same search with guessed delays, is as good as `guess` and no better: **the measured delays do the work.** Nothing here says that a country
-  without measured delays wins anything.
+- `guess` is the same search with a rough guess instead of measured delays, so 2.7 and 4.8 minutes are what **measuring** wins. The search with the guess alone
+  already loses 3.0 minutes less (1.9 to 4.2) than the best traveller that needs no measurement in Switzerland (`today`), and 2.9 less (1.5 to 4.2) in
+  Germany (`naive`), where it isn't on time more often: that much a country without measured delays may win. (`live` knows the usual delays.)
+  `borrowed` is no better than `guess`.
 - Switzerland before and after the new timetable of 13 December: 2.7 minutes won both times, with delays learned in November.
-- Cancellations known 2 hours before instead of 10 minutes (2 to 4 December, 179 trips): 5.4 minutes for the best simple rule (`roomy`), 2.6 for `strategy`.
+- Cancellations known 2 hours before instead of 10 minutes (2 to 4 December, 179 trips): 5.4 minutes for the best simple rule (`roomy`), 2.6 for `strategy`,
+  2.8 better (0.9 to 6.2). The second part, 14 to 16 December, still waits for a runner.
 - Hardly any question had a trip without a change (19), so this says nothing about those.
 
-What it can't tell: German days have trains only, and what was announced when isn't in the data (see the rules below for what we assumed).
+What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
+left out). What was announced when isn't in the data (see the rules below for what we assumed).
+
+| | Switzerland: minutes late | worst tenth | at most 5 late | Germany: minutes late | worst tenth | at most 5 late |
+|---|---|---|---|---|---|---|
+| `foresight` | 0.7 | 25.8 | 87.3 % | 19.5 | 127.2 | 52.2 % |
+| **`strategy`** | 4.4 | 42.7 | 80.5 % | 27.7 | 164.3 | 46.2 % |
+| `guess` | 7.1 | 50.8 | 72.5 % | 32.5 | 176.7 | 41.7 % |
+| `borrowed` | 7.3 | 53.0 | 72.6 % | 32.4 | 178.9 | 41.9 % |
+| `roomy` 0.1 | 8.0 | 57.8 | 73.8 % | 33.7 | 184.7 | 42.1 % |
+| `roomy` 0.25 | 8.4 | 62.0 | 73.8 % | 35.2 | 192.2 | 41.3 % |
+| `roomy` 0.5 | 8.9 | 63.6 | 71.4 % | 35.6 | 195.4 | 41.3 % |
+| `wary` with `roomy` 0.1 | 8.0 | 56.4 | 73.4 % | 33.7 | 184.7 | 42.1 % |
+| `wary` | 8.2 | 57.3 | 72.8 % | 33.3 | 180.7 | 42.0 % |
+| `live` | 8.3 | 58.7 | 73.1 % | 33.3 | 180.7 | 42.0 % |
+| `today` | 10.1 | 60.3 | 67.3 % | 40.0 | 211.2 | 37.8 % |
+| `today_wary` | 10.2 | 60.5 | 66.7 % | 40.0 | 211.2 | 37.8 % |
+| `naive` | 10.4 | 66.6 | 68.6 % | 35.3 | 191.9 | 41.6 % |
+| `buffer` 2 | 11.8 | 73.5 | 65.5 % | 35.4 | 186.0 | 39.3 % |
+| `buffer` 5 | 20.0 | 114.6 | 52.6 % | 38.8 | 195.8 | 36.7 % |
 
 ## The rules, written down before the first result (2026-12-24)
 
@@ -47,7 +70,7 @@ and how late. Nobody knows a delay before it has happened.
 | | |
 |---|---|
 | `timetable` | what the timetable promises (not a traveller) |
-| `today` | follows today's answer, looks for a new one when it no longer works |
+| `today` | follows the connection that arrives first by the timetable and today's delays, looks for a new one when it no longer works |
 | `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand. Each vehicle is foreseen as late as such vehicles usually are by then, given how late it is now. Of two ways that arrive at the same time it takes the one with more time to change |
 | `naive` | the same with "as late as it is now" as the forecast |
 | `buffer` | simple rule: like `live`, with extra minutes at each change (2 or 5) |
@@ -135,7 +158,8 @@ These rules replace the ones above:
 
 ## Data
 
-- Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss. The portal keeps the
+- Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss
+  ([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). The portal keeps the
   last 50 days. Older months are only in an archive whose `robots.txt` forbids scripts, so we don't fetch those.
 - Germany: [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data) by Piet Brömmel, from Deutsche Bahn's timetable API,
   CC BY 4.0. Trains only.
@@ -149,12 +173,12 @@ rust() { docker run --rm -v "$PWD":/w -w /w rust:1-slim-bookworm "$@"; }     # i
 rust cargo test --release && rust cargo build --release
 
 data/swiss_days.sh <days>                                     # what the portal still has, 10 s between two days
-python data/german_month.py <data-YYYY-MM.parquet> <days>     # needs duckdb; the file from Hugging Face
+python data/german_month.py <data-YYYY-MM.parquet> <days>/<YYYY-MM>    # needs duckdb; a folder per month: a file also has the end of the day before
 
 r=target/release/transit-replay                               # needs zstd; about 1.3 GB of memory a Swiss day
 $r learn  <model> <ch|de> <folder with GTFS stops and transfers|-> <days…>
 $r replay <model> <ch|de> <GTFS|-> <questions a day> <seed> <days…>  > rows.tsv   # the last day only gives the morning after
-python3 score.py rows.tsv [<first day> <last day>]
+python3 score.py rows.tsv [<first day> <last day>]            # RIVAL=roomy1 compares with that one instead of guess
 ```
 
 `ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours

@@ -1,11 +1,12 @@
 """The marks of README.md from the rows of `transit-replay replay`: python score.py <rows.tsv> [first day] [last day]"""
+import os
 import random
 import sys
 from collections import defaultdict
 
 TRAVELLERS = "foresight today today_wary naive live buffer2 buffer5 roomy1 roomy2 roomy5 wary wary1 borrowed guess strategy".split()
 NEVER = 500_000_000
-RIVAL = "guess"  # the best simple rule of the try-out days
+RIVAL = os.environ.get("RIVAL", "guess")  # the best simple rule of the try-out days
 
 rows = []
 head = None

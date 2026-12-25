@@ -13,14 +13,15 @@ the rules, written before the results, the data and the code.
 
 "95 % sure by" was true 97.6 and 94.3 % of the time.
 
+Not compared: what the service recommends since #800. That weighs missed changes too, but once, at the start.
+
 ## What it means for the product
 
-- **The measured delays do most of the work.** The best rival in minutes is the same search with the guess the transit service has now (`lateChance`). It loses only about a minute
-  less than always taking what arrives first as things stand (Switzerland 7.1 to 8.3; Germany 32.5 to 33.3, not proven). Measured delays win 2.7 and 4.8 more. For countries without
-  them little is shown.
+- **Planning with chances wins even with guessed delays, and more with measured ones.** The best way without any measurement loses 10.1 minutes in Switzerland and 35.3 in
+  Germany. The search with the guess the transit service has now (`lateChance`) loses 7.1 and 32.5, with measured delays 4.4 and 27.7. Measured in these two countries only.
 - **A cancelled train is news about the next one of its line**, but where a line is closed all day people know it from the notices. An app that
   misses those notices strands its users: in the replay one waited twelve hours in Solothurn.
-- On four of five trips the strategy does the same as always taking the connection that arrives first as things stand. A backup is worth showing only where it changes something.
+- On four of five trips the strategy arrives at the same time as somebody who always takes what arrives first by the usual delays. A backup is worth showing only where it changes something.
 - The strategy asks again at every stop and every few minutes. A plan made once at the start has not been measured, so the app should follow the trip.
 - "95 % sure" can't be named for 1 % (Switzerland) and 6 % (Germany) of the trips. Then it must not be shown.
 
@@ -32,5 +33,5 @@ the rules, written before the results, the data and the code.
 
 ## Data
 
-Swiss actual data (opentransportdata.swiss, the last 50 days) and Deutsche Bahn's timetable API as collected by Piet Brömmel (CC BY 4.0). An archive of all German live
+Swiss actual data ([opentransportdata.swiss](https://opentransportdata.swiss/en/terms-of-use/), the last 50 days) and Deutsche Bahn's timetable API as collected by Piet Brömmel (CC BY 4.0). An archive of all German live
 feeds (mirror.traines.eu) and the Swiss archive forbid scripts in their `robots.txt`; we use neither.

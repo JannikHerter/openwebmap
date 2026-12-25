@@ -2,7 +2,8 @@
 
     python german_month.py <data-YYYY-MM.parquet> <folder>
 
-A day's file has the trains that start on it. How known: P last news of the operator, N none (on time, or nobody said).
+A day's file has the trains that start on it. How known: P last news of the operator, N none. The data gives a train
+nobody reported its planned times, so it looks punctual: N hardly ever occurs.
 Last field of a stop: a an extra stop, A no arrival (cancelled), D no departure (cancelled).
 """
 import subprocess
