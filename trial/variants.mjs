@@ -14,10 +14,14 @@ const km = (a, b) => Math.hypot((a[0] - b[0]) * 111.3 * Math.cos((a[1] * Math.PI
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
 
 const per = {}, questions = [], seen = new Set(), most = Math.ceil(+spots / 48) * 3;
-await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).toFixed(4), (S + rnd() * (N - S)).toFixed(4)]), async ([lon, lat]) => {
-  const near = (await get(server, url({ lon, lat, radius: 5, limit: 40 }, "/reverse"))) ?? [];
+// (asked side by side, but drawn in one order: the same questions in every run)
+const drawn = Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).toFixed(4), (S + rnd() * (N - S)).toFixed(4)]);
+const around = [];
+await pool(4, [...drawn.keys()], async (i) => { const [lon, lat] = drawn[i]; around[i] = (await get(server, url({ lon, lat, radius: 5, limit: 40 }, "/reverse"))) ?? []; });
+for (const [i, [lon, lat]] of drawn.entries()) {
+  const near = around[i];
   const named = near.find((f) => f.properties.name && f.properties.osm_id && f.properties.city && !seen.has(f.properties.osm_id));
-  const cc = near[0]?.properties.countrycode; if (!cc || (per[cc] ?? 0) >= most) return;
+  const cc = near[0]?.properties.countrycode; if (!cc || (per[cc] ?? 0) >= most) continue;
   per[cc] = (per[cc] ?? 0) + 1;
   const about = { lon: (+lon + 0.05).toFixed(3), lat: (+lat + 0.03).toFixed(3), zoom: 12 };
   const add = (kind, q, want, o) => questions.push({ cc, kind, q, want, path: url({ q, lang: "en", limit: 8, ...o }) });
@@ -33,7 +37,7 @@ await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).to
   }
   const town = near.find((f) => f.properties.city)?.properties.city;
   if (town && !seen.has(`${cc} ${town}`)) { seen.add(`${cc} ${town}`); add("a town from far away", town, { town, at: [+lon, +lat] }, { lon: 10, lat: 50, zoom: 5 }); }
-});
+}
 const right = (f, w) => (w.id ? `${f.properties.osm_type}${f.properties.osm_id}` === w.id || (f.properties.name === w.name && km(f.geometry.coordinates, w.at) < 1) : w.house ? `${f.properties.housenumber}`.toLowerCase() === w.house.toLowerCase() && km(f.geometry.coordinates, w.at) < 0.3 : f.properties.name && km(f.geometry.coordinates, w.at) < 25);
 const rows = Object.fromEntries(packs.map(([n]) => [n, { country: {}, kind: {} }])), lost = [];
 await pool(4, questions, async (q) => {
