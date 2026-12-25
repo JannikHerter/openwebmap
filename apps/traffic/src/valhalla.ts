@@ -15,6 +15,8 @@ export interface MatchedEdge {
   use?: string;
   beginShapeIndex: number;
   endShapeIndex: number;
+  /** Road names and numbers, if `MatchOptions.names` asked for them. */
+  names?: string[];
 }
 
 export interface MatchResult {
@@ -44,6 +46,8 @@ export interface MatchOptions {
   /** Max distance (m) between two input points before the trace is split. */
   breakageDistanceM?: number;
   costing?: "auto" | "bicycle" | "pedestrian";
+  /** With the edges' names. The matcher keeps such a match as JSON, three times as big. */
+  names?: true;
 }
 
 interface TraceAttributesEdge {
@@ -154,7 +158,9 @@ export class ValhallaClient {
    * the directed edges it runs over. Returns undefined if no match was found.
    */
   async match(coords: Position[], options: MatchOptions = {}): Promise<MatchResult | undefined> {
-    return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    if (!options.names) return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    const attributes = [...EDGE_ATTRIBUTES, "edge.names"];
+    return this.traceAttributes(coords, options, attributes, (e) => ({ names: e.names ?? [] }));
   }
 
   /** Like `match`, with what `placeStretch` checks: names, the covered part, two-way or not. */
