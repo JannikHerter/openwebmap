@@ -14,7 +14,7 @@ export type Swatch =
       line: string[];
       width: number;
       casing?: string;
-      dash?: boolean | number[];
+      dash?: number[];
       double?: boolean;
       ticks?: boolean;
       dots?: number;
@@ -80,7 +80,6 @@ function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
   const all = line.length * width * (double ? 3 : 1);
   const middle = dots ? 4.5 : 8;
   const y = (i: number) => middle - all / 2 + (i + 0.5) * width;
-  const dashes = Array.isArray(dash) ? dash.map((d) => d * width).join(" ") : dash && "6 4";
   if (double)
     return (
       <>
@@ -97,9 +96,9 @@ function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
           d={`M1 ${y(i)}H25`}
           stroke={color}
           strokeWidth={width}
-          strokeDasharray={dashes || undefined}
+          strokeDasharray={dash?.map((d) => d * width).join(" ")}
           // (the dots of a dotted line are round)
-          strokeLinecap={Array.isArray(dash) && (dash[0] ?? 1) < 1 ? "round" : undefined}
+          strokeLinecap={(dash?.[0] ?? 1) < 1 ? "round" : undefined}
         />
       ))}
       {ticks ? <path d="M7 4V12M19 4V12" stroke={line[0]} strokeWidth="1.5" /> : null}

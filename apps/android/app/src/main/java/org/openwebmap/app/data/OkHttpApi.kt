@@ -115,6 +115,9 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw IOException("the server did not supply a range of its road shield archive")
         }
+        if (archives != null && token != null && response.code == 404 && request.url.encodedPath.endsWith(ArchiveVersions.PISTES_PATH)) {
+            archives.onMissing(request.url)
+        }
         response
     }
     .build()

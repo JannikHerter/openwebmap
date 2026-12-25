@@ -26,6 +26,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
@@ -399,6 +400,37 @@ class OfflineStoreTest {
         restarted.delete("koeln")
         advanceUntilIdle()
         assertEquals(emptyList<String>(), dir.list().orEmpty().filter { it.endsWith(".pmtiles") })
+    }
+
+    @Test
+    fun `a region's pistes are beside its map, and one that lost them keeps the rest`() = runTest {
+        val withPistes = koeln.copy(themes = mapOf(PISTES to 6L))
+        val name = "koeln.20261128T130623Z.pistes.pmtiles"
+        files.served["/tiles/offline/$name"] = "pistes".toByteArray()
+        val store = store()
+        // the build is on the phone without them: only their file is asked for
+        store.start(koeln)
+        advanceUntilIdle()
+        files.asked.clear()
+        store.start(withPistes)
+        advanceUntilIdle()
+        assertEquals(listOf("/tiles/offline/$name"), files.asked.map { it.first })
+        assertEquals(listOf(withPistes), store.installed.value)
+        assertEquals("pistes", File(dir, name).readText())
+        // cut short: the map and routes stay, and it is known that these are not there
+        File(dir, name).writeText("pi")
+        val restarted = store()
+        assertEquals(listOf(koeln), restarted.installed.value)
+        // a region without any of them has no file to download
+        val none = koeln.copy(themes = mapOf(PISTES to 0L))
+        restarted.delete("koeln")
+        advanceUntilIdle()
+        files.asked.clear()
+        restarted.start(none)
+        advanceUntilIdle()
+        assertEquals(2, files.asked.size)
+        assertEquals(listOf(none), store().installed.value)
+        assertFalse(File(dir, name).exists())
     }
 
     @Test

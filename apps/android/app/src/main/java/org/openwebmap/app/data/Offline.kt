@@ -39,6 +39,7 @@ import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
 import org.openwebmap.app.core.offline.poisOf
+import org.openwebmap.app.core.offline.themeOf
 import org.openwebmap.app.core.offline.parseRegions
 import org.openwebmap.app.core.offline.regionOffer
 import java.io.File
@@ -184,13 +185,17 @@ class OfflineStore(
 
     fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
     fun poisFile(region: OfflineRegion) = File(poisOf(mapFile(region).path))
+    fun themeFile(region: OfflineRegion, theme: String) = File(themeOf(mapFile(region).path, theme))
     fun routingFile(region: OfflineRegion) = File(dir, "${region.files}.routing.tar")
     fun searchFile(region: OfflineRegion) = File(dir, "${region.files}.search.sqlite")
 
-    /** The files of a region on the phone (its extra POIs and search index only where it has them). */
+    /** The files of its themes and their sizes: none for one that has nothing in the region. */
+    private fun themeFiles(region: OfflineRegion) = region.themes.filterValues { it > 0 }.map { (theme, bytes) -> themeFile(region, theme) to bytes }
+
+    /** The files of a region on the phone (its extra POIs, themes and search index only where it has them). */
     private fun filesOf(region: OfflineRegion) = listOfNotNull(
         mapFile(region), poisFile(region).takeIf { region.poisBytes > 0 }, routingFile(region), searchFile(region).takeIf { region.searchReadable },
-    )
+    ) + themeFiles(region).map { it.first }
     private fun part(file: File) = File(file.path + ".part")
     private fun partsOf(id: String) = dir.listFiles()?.filter { it.name.startsWith("$id.") && it.name.endsWith(".part") }.orEmpty()
 
@@ -200,7 +205,7 @@ class OfflineStore(
      * continued with another server's bytes.
      */
     private fun serverFile(files: String) = File(dir, "$files.server")
-    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".pois").removeSuffix(".routing.tar").removeSuffix(".search.sqlite")
+    private fun buildOfPart(part: File) = part.name.split('.').take(2).joinToString(".")
     private fun serverOfPart(part: File): String? = runCatching { serverFile(buildOfPart(part)).readText() }.getOrNull()
 
     /** Deletes parts (with the note of how far a packed one is), and the note of their server once no part of that build is left. */
@@ -224,6 +229,7 @@ class OfflineStore(
             .map { if (!it.searchReadable || searchFile(it).length() == it.searchBytes) it else it.copy(searchBytes = 0) }
             // (so do its extra POIs: the map works without them)
             .map { if (it.poisBytes == 0L || poisFile(it).length() == it.poisBytes) it else it.copy(poisBytes = 0) }
+            .map { region -> region.copy(themes = region.themes.filter { (theme, bytes) -> bytes == 0L || themeFile(region, theme).length() == bytes }) }
     }
 
     /**
@@ -420,9 +426,9 @@ class OfflineStore(
             if (region !in installed.value || wishes[region.id] != before[region.id]) continue
             val next = newest()?.firstOrNull { region.updatedBy(it) } ?: continue
             // Builds start with a UTC timestamp. Leave a rollback or loss of offline
-            // search/POIs to the user's explicit Update button.
+            // search/POIs/themes to the user's explicit Update button.
             if (next.built < region.built || (region.searchReadable && !next.searchReadable) ||
-                (region.poisBytes > 0 && next.poisBytes == 0L)
+                (region.poisBytes > 0 && next.poisBytes == 0L) || !next.themes.keys.containsAll(region.themes.keys)
             ) continue
             val transfer = transfer(next, server, pruneOthers = true, layouts = null, automatic = true) ?: return
             try {
@@ -468,7 +474,7 @@ class OfflineStore(
                     else Piece("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
                     // (an index only a newer app reads is not downloaded: map and routes work without it)
                     Piece("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },
-                )
+                ) + themeFiles(region).map { (file, bytes) -> Piece("/tiles/offline/${file.name}", file, bytes) }
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
                 // build goes on, also when noted under another address (a build's name is its
@@ -751,6 +757,7 @@ class OfflineStore(
         regionIndex(routingFile(region)).delete()
         mapFile(region).delete()
         poisFile(region).delete()
+        region.themes.keys.forEach { themeFile(region, it).delete() }
         routingFile(region).delete()
         searchFile(region).delete()
     }

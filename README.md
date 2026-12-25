@@ -45,7 +45,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **EV charging**: live availability (NL, LU, DE, CH, FR, FI, LT, IE, GR), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.
-- **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
+- **Outdoors and indoors**: hiking and cycling route networks, ski pistes and lifts, indoor floor plans with a
   floor picker, historic aerial photos (NL), where street photos exist, and a globe view.
 - **Sharing**: combine public transport with
   [shared bikes and scooters](docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs).

@@ -60,7 +60,7 @@ export const LEGEND_LAYERS = {
           swatch: { line: [c.rail], width: 2.5, casing: c.casing },
         },
         { label: "legendUrban", from: 8, swatch: { line: c.sample, width: 3, casing: c.casing } },
-        { label: "ptFerry", from: 8, swatch: { line: [c.ferry], width: 2, dash: true } },
+        { label: "ptFerry", from: 8, swatch: { line: [c.ferry], width: 2, dash: [3, 2] } },
         { label: "legendStop", from: 9, swatch: { dot: c.stop, ring: c.stopRing } },
         { label: "ptBus", from: 12, swatch: { line: [c.bus], width: 1.6 } },
       ];
