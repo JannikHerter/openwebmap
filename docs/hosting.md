@@ -807,8 +807,8 @@ scripts/backup.sh key                      # on the computer with the signing ke
   five days, so a run later than that doesn't notice. The older backups are still there.
 - There is no timer: run it now and then, and before you change something on the box.
 - The feed archive (`data/archive`, PR #791) is copied to `~/openwebmap-backup/archive` as soon as
-  the box has one: only new files, and not encrypted, since it is open data. What the
-  box deletes stays in the copy.
+  the box has one: only what is new, and not encrypted, since it is open data. What the box
+  deletes, or a file that got shorter there, stays whole in the copy.
 
 **Is it any good?** `scripts/backup.sh check <backup>` asks for the passphrase, lists the files and, for
 the signing key, opens it with the password stored next to it. The fingerprint it prints has to be the

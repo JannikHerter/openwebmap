@@ -139,7 +139,9 @@ it("copies the feed archive once there is one, and keeps what the server damages
   expect(await run(["server", "owm@maps.example"])).toMatchObject({ code: 0 });
   yesterdays();
   write("server/openwebmap/data/archive/flow/2026-01-01.zst", "mon"); // cut short
-  write("server/openwebmap/data/archive/flow/2026-01-02.zst", "tuesday");
+  write("server/openwebmap/data/archive/flow/2026-01-02.zst", "tues");
+  expect(await run(["server", "owm@maps.example"])).toMatchObject({ code: 0 });
+  write("server/openwebmap/data/archive/flow/2026-01-02.zst", "tuesday"); // still being written
   expect(await run(["server", "owm@maps.example"])).toMatchObject({ code: 0 });
   expect(readFileSync(at("backups/archive/flow/2026-01-01.zst"), "utf8")).toBe("monday");
   expect(readFileSync(at("backups/archive/flow/2026-01-02.zst"), "utf8")).toBe("tuesday");
