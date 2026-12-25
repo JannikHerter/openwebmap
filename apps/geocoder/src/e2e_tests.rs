@@ -1547,6 +1547,46 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// In the country and zoomed in, the nearest of what was typed is beyond the next towns: it still
+/// comes before places hundreds of kilometres away of just that name, or whose name begins so.
+#[test]
+fn the_nearest_in_the_country() {
+    let doctors = [(9.725, 48.283), (9.79, 48.409), (9.61, 47.782), (8.963, 48.352), (9.01, 47.80)];
+    let mut places: Vec<_> = (1..)
+        .zip(doctors)
+        .map(|(id, at)| dumped("de", id, "amenity=doctors", 0.0, &format!("HNO Praxis {id}"), at))
+        .collect();
+    places.extend((0..10).flat_map(|i| {
+        let east = i as f64 * 0.3;
+        [
+            dumped("sk", 100 + i, "place=village", 0.49, &format!("Hnojné {i}"), (20.0 + east, 48.7)),
+            dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
+        ]
+    }));
+    // a named city's own, and one 50 km away whose street only begins so
+    let with = |place: String, address: &str| place.replace(r#""centroid""#, &format!(r#""address":{address},"centroid""#));
+    places.push(with(dumped("de", 300, "office=insurance", 0.0, "AOK", (10.13, 54.32)), r#"{"city":"Kiel"}"#));
+    let near = r#"{"street":"Kieler Straße","city":"Ulm"}"#;
+    places.push(with(dumped("de", 301, "office=insurance", 0.0, "AOK", (9.98, 48.4)), near));
+    // the city is also in its own name
+    places.push(with(dumped("de", 302, "office=insurance", 0.0, "AOK Kiel", (10.13, 54.33)), r#"{"city":"Kiel"}"#));
+    // a village of two words, also called by one of them, and a stop in it
+    places.push(dumped("mt", 303, "place=village", 0.3, "Il-Marsa", (14.49, 35.88)));
+    places.push(with(dumped("mt", 304, "highway=bus_stop", 0.0, "Il-Marsa - Baċir", (14.5, 35.88)), r#"{"city":"Il-Marsa","city:en":"Marsa"}"#));
+    let (_dir, e) = index_of("country", places);
+    for zoom in [14, 16] {
+        let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        let mut found = ids(&e, &format!("q=hno{at}"));
+        found.truncate(5);
+        found.sort_unstable();
+        assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
+        // the village itself is found from there
+        assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
+        assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
+        assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);
+    }
+}
+
 /// The house number is no word of the street, so a typo in the street or the town used to end
 /// without the house.
 #[test]
