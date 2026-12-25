@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { distanceM } from "../src/geo.ts";
-import { compactFromGeoJson, ExpansionTree, parseExpansion } from "../src/tree.ts";
-import { expansionPbf, offset, star } from "./fakes.ts";
+import { ExpansionTree, parseExpansion } from "../src/tree.ts";
+import { compactFromGeoJson, expansionPbf, offset, star } from "./fakes.ts";
 
 const O = { lat: 52.52, lon: 13.4 };
 
@@ -21,7 +21,7 @@ describe("ExpansionTree", () => {
     const a = offset(O, 0, 300);
     const b = offset(O, 400, 300);
     const t = new ExpansionTree(
-      {
+      compactFromGeoJson({
         features: [
           {
             geometry: {
@@ -42,7 +42,7 @@ describe("ExpansionTree", () => {
             properties: { duration: 583, distance: 700, edge_id: 2, pred_edge_id: 1 },
           },
         ],
-      },
+      }),
       O,
       false,
       1.2,

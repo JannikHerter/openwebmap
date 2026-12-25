@@ -22,14 +22,6 @@ export interface Reach {
   snapM: number;
 }
 
-/** Valhalla's expansion GeoJSON (only what we read). */
-export interface ExpansionGeoJson {
-  features: Array<{
-    geometry: { coordinates: number[][] };
-    properties: { duration: number; distance: number; edge_id: number; pred_edge_id: number };
-  }>;
-}
-
 /** An expansion as flat arrays: edge i has coordinates off[i] .. off[i+1] (lat, lon pairs). */
 export interface CompactExpansion {
   n: number;
@@ -39,37 +31,6 @@ export interface CompactExpansion {
   distance: Float64Array;
   edgeId: Float64Array;
   predId: Float64Array;
-}
-
-export function compactFromGeoJson(json: ExpansionGeoJson): CompactExpansion {
-  const fs = json.features;
-  const n = fs.length;
-  let total = 0;
-  for (const f of fs) total += f.geometry.coordinates.length;
-  const out: CompactExpansion = {
-    n,
-    off: new Int32Array(n + 1),
-    coords: new Float64Array(total * 2),
-    duration: new Float64Array(n),
-    distance: new Float64Array(n),
-    edgeId: new Float64Array(n),
-    predId: new Float64Array(n),
-  };
-  let k = 0;
-  for (let i = 0; i < n; i++) {
-    const f = fs[i] as (typeof fs)[number];
-    out.off[i] = k / 2;
-    for (const c of f.geometry.coordinates) {
-      out.coords[k++] = c[1] as number;
-      out.coords[k++] = c[0] as number;
-    }
-    out.duration[i] = f.properties.duration;
-    out.distance[i] = f.properties.distance;
-    out.edgeId[i] = f.properties.edge_id;
-    out.predId[i] = f.properties.pred_edge_id;
-  }
-  out.off[n] = k / 2;
-  return out;
 }
 
 /** Valhalla's messages (proto/api.proto, expansion.proto), the fields we read. */
@@ -345,13 +306,7 @@ export class ExpansionTree extends TreePaths {
   /** Walking speed for the snap distance (m/s). */
   private readonly snapSpeed: number;
 
-  constructor(
-    input: ExpansionGeoJson | CompactExpansion,
-    origin: LatLon,
-    reverse: boolean,
-    snapSpeed: number,
-  ) {
-    const x = "features" in input ? compactFromGeoJson(input) : input;
+  constructor(x: CompactExpansion, origin: LatLon, reverse: boolean, snapSpeed: number) {
     super(origin, reverse, x.off, x.coords);
     this.snapSpeed = snapSpeed;
     const n = x.n;

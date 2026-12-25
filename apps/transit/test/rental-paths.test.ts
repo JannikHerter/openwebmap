@@ -4,7 +4,14 @@ import type { LatLon } from "../src/geo.ts";
 import { RentalPathCache, type RentalPaths } from "../src/rental-paths.ts";
 import { ExpansionTree } from "../src/tree.ts";
 import { Valhalla } from "../src/valhalla.ts";
-import { expansionPbf, FakeValhalla, offset, star, starGeoJson } from "./fakes.ts";
+import {
+  compactFromGeoJson,
+  expansionPbf,
+  FakeValhalla,
+  offset,
+  star,
+  starGeoJson,
+} from "./fakes.ts";
 
 const origin: ReturnStation = {
   lat: 52.5123456,
@@ -36,14 +43,14 @@ describe("RentalPathCache", () => {
         properties: { duration: id * 95.1, distance: id * 201.2, edge_id: id, pred_edge_id: pred },
       });
       const full = new ExpansionTree(
-        {
+        compactFromGeoJson({
           features: [
             edge(4, 99, offset(origin, 2000, 0), offset(origin, 2100, 0)),
             edge(1, 70368744177663, a, b), // origin partway along the edge
             edge(2, 1, b, offset(origin, 20, 300), stop),
             edge(3, 2, stop, c),
           ],
-        },
+        }),
         origin,
         reverse,
         1.2,

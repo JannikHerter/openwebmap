@@ -311,7 +311,10 @@ function cachedWalk(
   return v;
 }
 
-/** Plans looking for longer walks at once: in a city each holds ~30 MB (two large trees). */
+/**
+ * Plans looking for longer walks at once: in a city each holds ~30 MB (two large trees). So do up
+ * to MAX_AHEAD others, whose trees are there before it is their turn.
+ */
 const longWalkLimiter = new Limiter(3);
 
 /** This long after the plain search the plan goes out without them: the apps wait 15 s for it. */
@@ -749,14 +752,8 @@ export async function plan(
     const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
-    else {
-      const trips = keep(res.itineraries);
-      const ways = waysOn({ ...res, itineraries: trips });
-      if (ways) ahead = waysAhead(trips, routed, ways.search, ways.stop);
-      first?.(res, trips, tookMs);
-    }
     try {
-      const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
+      const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
         if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
@@ -764,7 +761,14 @@ export async function plan(
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
         return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
       });
-      return { ...res, itineraries };
+      if (!slow.until) {
+        // (after it: in the line for MOTIS it comes first)
+        const trips = keep(res.itineraries);
+        const ways = waysOn({ ...res, itineraries: trips });
+        if (ways) ahead = waysAhead(trips, routed, ways.search, ways.stop);
+        first?.(res, trips, tookMs);
+      }
+      return { ...res, itineraries: await repaired };
     } catch (e) {
       // (the trips are right, some may walk more than they need to)
       if (signal?.aborted) throw e;
@@ -872,6 +876,7 @@ export async function plan(
     const res = await raceAbort(
       longWalkLimiter.run(() => {
         deadline.throwIfAborted();
+        stop.throwIfAborted();
         const s = early ?? longer(longWalkTrees(deps, from, to));
         return planLongWalks(found, page, input, s, until, !!slow.until);
       }),
@@ -889,7 +894,12 @@ export async function plan(
     return await shown(res);
   } finally {
     over.abort();
-    if (inTime) plansAhead--;
+    // the trees go on without the plan
+    const free = () => {
+      plansAhead--;
+    };
+    if (early) early.then(free, free);
+    else if (inTime) free();
   }
 }
 
