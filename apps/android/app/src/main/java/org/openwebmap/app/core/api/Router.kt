@@ -291,13 +291,14 @@ private fun VLeg.countriesAlong(): List<CountryStretch> {
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
-    // Valhalla lists all areas visited on each leg, including a trip out of a country and back
+    // Valhalla lists all areas visited on each leg, including a trip out of a country and back;
+    // the start's country first, which it may leave blank
     val countries = LinkedHashSet<String>()
     val mph = ArrayList<IntRange>()
     trip.legs.forEachIndexed { legIndex, leg ->
         val along = leg.countriesAlong()
-        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
         along.mapNotNullTo(countries) { it.country }
+        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
         val legShape = leg.points

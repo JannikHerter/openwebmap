@@ -505,19 +505,24 @@ describe("fetchRoutes: national borders", () => {
         { from_admin_index: 0, to_admin_index: 1, begin_shape_index: 0, end_shape_index: 1 },
       ],
     };
-    const trip = (points: [number, number][]) => ({
-      legs: [{ shape: encodePolyline(points, 6), maneuvers: [], summary }],
+    const trip = (points: [number, number][], admins = summary.admins) => ({
+      legs: [{ shape: encodePolyline(points, 6), maneuvers: [], summary: { ...summary, admins } }],
       summary: { length: 2.5, time: 300 },
     });
     vi.stubGlobal("fetch", async () =>
       Response.json({
         trip: trip([simbach, braunau]),
-        alternates: [{ trip: trip([braunau, simbach]) }],
+        alternates: [
+          { trip: trip([braunau, simbach]) },
+          { trip: trip([braunau, simbach], [{ country_code: "" }, { country_code: "DE" }]) },
+        ],
       }),
     );
     const routes = await fetchRoutes([simbach, braunau], "auto", DEFAULT_ROUTE_OPTIONS);
     // A named stretch on the wrong side of a simplified outline is not a crossing.
-    expect(routes.map((r) => r.crossesBorder)).toEqual([true, false]);
+    expect(routes.map((r) => r.crossesBorder)).toEqual([true, false, true]);
+    // the country of the start comes first, also where the graph leaves it blank
+    expect(routes[2]?.countries).toEqual(["at", "de"]);
   });
 
   it("knows on which side of the road people drive at each turn", async () => {

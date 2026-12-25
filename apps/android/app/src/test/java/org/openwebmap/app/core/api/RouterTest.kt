@@ -571,14 +571,16 @@ class RouterTest {
         // Simbach to Braunau am Inn. The whole drive stays within a kilometre of the border.
         val simbach = LngLat(13.022896, 48.265955)
         val braunau = LngLat(13.03513, 48.256019)
-        fun crosses(start: LngLat, end: LngLat): Boolean {
-            val summary = VSummary(admins = listOf(VAdmin("DE"), VAdmin("")), admin_crossings = listOf(VCrossing(0, 1, 0, 1)))
+        fun drive(start: LngLat, end: LngLat, vararg codes: String = arrayOf("DE", "")): Route {
+            val summary = VSummary(admins = codes.map(::VAdmin), admin_crossings = listOf(VCrossing(0, 1, 0, 1)))
             val leg = VLeg(shape = org.openwebmap.app.core.geo.encodePolyline(listOf(start, end), 6), summary = summary)
-            return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.crossesBorder
+            return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }
         }
-        assertTrue(crosses(simbach, braunau))
+        assertTrue(drive(simbach, braunau).crossesBorder)
         // A named stretch is where the router says, however close to the border.
-        assertFalse(crosses(braunau, simbach))
+        assertFalse(drive(braunau, simbach).crossesBorder)
+        // the country of the start comes first, also where the graph leaves it blank
+        assertEquals(listOf("at", "de"), drive(braunau, simbach, "", "DE").countries.toList())
     }
 
     @Test

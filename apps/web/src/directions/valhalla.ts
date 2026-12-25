@@ -522,13 +522,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   const mph: MphStretches = [];
-  // All areas visited, including trips that leave a country and come back.
-  const countries = new Set(
-    trip.legs
-      .flatMap((leg) => leg.summary?.admins ?? [])
-      .map((a) => a.country_code.toLowerCase())
-      .filter(Boolean),
-  );
+  // All areas visited, including trips that leave a country and come back; the start's first.
+  const countries = new Set<string>();
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
@@ -539,6 +534,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (signsInMph(country))
         mph.push([start + offset, (along[i + 1]?.start ?? points.length - 1) + offset]);
     }
+    for (const { country_code } of leg.summary?.admins ?? [])
+      if (country_code) countries.add(country_code.toLowerCase());
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
