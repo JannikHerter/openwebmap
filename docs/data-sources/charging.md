@@ -205,7 +205,8 @@ That is ~33 requests an hour. The limit is 2,000 in 5 minutes per IP address (an
 - **Prices** in francs, new with the API. Where a plug has a tariff of type `AD_HOC_PAYMENT`, only that one
   counts (Migrol has one without a type next to it). eCarUp's include VAT; most others are net with
   8.1 % and make whole cents (0.4625 → 0.50). `tax_included: "N/A"` isn't a price with VAT. The
-  tariffs don't follow the hour: one of 4,301 had changed within a day.
+  tariffs don't follow the hour (one of 4,301 had changed within a day), but the rule for those that do
+  holds here too.
 - **Fewer operators than before**: Move and TCS are hidden in the SFOE's own list of operators with data
   still at zero, and Tesla isn't in it (2026-12-25).
 - `PLACES_CHARGING_BFE=0` leaves the source out.
@@ -344,7 +345,7 @@ tariff without a price, except one that begins after some time, as for the OCPDB
 | Sites | 40,460 | 5,484 | 1,759 | 1,280 | 4,273 |
 | Charge points | 181,829 | 33,880 | 5,772 | 4,091 | 10,146 |
 | … with a live state | 48 % | 95 % | 99.7 % | 96 % | 84 % |
-| Sites with a price | 0 | 48 % | 9 % | 5 % | 35 % |
+| Sites with a price | 0 | 47 % | 9 % | 5 % | 35 % |
 
 ### France
 
@@ -369,6 +370,8 @@ tariff without a price, except one that begins after some time, as for the OCPDB
   links the source and the licence, and says that we changed the data.
 - A quarter of the charge points are household sockets at car heating posts (eParking), shown as
   "Other". `FI*001` is Virta's code for hundreds of owners.
+- One operator (`NES`) writes its 58 ad-hoc tariffs at every full hour, and 4 of them had another price
+  at 09:00 UTC than at 08:00 (2026-12-25). As in Lithuania, a tariff written within a day has no price.
 
 ### Lithuania
 
