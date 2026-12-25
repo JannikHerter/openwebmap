@@ -257,6 +257,7 @@ import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.hiddenAfterRename
 import org.openwebmap.app.core.model.listNamed
 import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.model.withNote
 import org.openwebmap.app.core.model.withOnList
 import org.openwebmap.app.core.model.withOwnLabel
