@@ -3,11 +3,22 @@ export default {
 "engine/crates/owm-search/src/pack/mod.rs":[
 [`    /// The areas around the map with about so many places.
 `,`    /// What is known of a word (for the trial).
+    pub fn look_from(&self, at: Option<(f64, f64)>) {
+        self.center.set(at);
+    }
+
     pub fn explain(&self, word: &str) -> Answer<String> {
         let list = self.all_address_words(word, false)?;
         let address: Vec<String> = list.iter().map(|w| format!("{} in {}{}", w.places, w.areas.len(), if w.cut { " CUT" } else { "" })).collect();
         let b = self.branch(word, false)?;
-        Ok(format!("{word}: address [{}], names ~{} kB {} complete {}", address.join(","), b.about(), b.bytes / 1024, b.complete))
+        let mut there = String::new();
+        for i in self.near(20_000) {
+            let h = self.header(i)?;
+            let known = list.iter().any(|w| w.areas.iter().any(|a| a.0 as usize == i));
+            let t = text::prefix_term(word);
+            there += &format!(" | area {i}: {} {} {} blocks{}", if known { "listed" } else { "not listed" }, if h.addresses.has_word(word, false) { "address" } else { "no address" }, h.with_word(t, false).len(), if h.is_common(t, false, 3) { " common" } else { "" });
+        }
+        Ok(format!("{word}: address [{}], names ~{} kB {} complete {}{there}", address.join(","), b.about(), b.bytes / 1024, b.complete))
     }
 
     /// The areas around the map with about so many places.
@@ -32,10 +43,17 @@ pub fn explain(file: &Arc<File>) -> io::Result<()> {
     };
     let (pack, _) = owm_store::drive(&store, &mut owm_store::retry(|s: &Store| Pack::open(s, id)), 0, read).expect("a pack");
     for q in std::io::stdin().lock().lines() {
-        let q = q?;
-        println!("{q}");
-        for w in owm_search::text::words(&q) {
-            let mut job = owm_store::retry(|s: &Store| Searcher::new(&pack, s).explain(&w));
+        let line = q?;
+        let mut parts = line.split('\t');
+        let q = parts.next().unwrap_or_default();
+        println!("{line}");
+        let at: Vec<f64> = parts.filter_map(|p| p.parse().ok()).collect();
+        for w in owm_search::text::words(q) {
+            let mut job = owm_store::retry(|s: &Store| {
+                let e = Searcher::new(&pack, s);
+                e.look_from(at.first().copied().zip(at.get(1).copied()));
+                e.explain(&w)
+            });
             println!("    {}", owm_store::drive(&store, &mut job, 0, read).map_or("-".into(), |x| x.0));
         }
     }

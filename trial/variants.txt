@@ -1,5 +1,5 @@
-now
-anywhere-256 --anywhere 262144
-areas --typing-areas 24 --named-areas 48
-both --anywhere 262144 --typing-areas 24 --named-areas 48
-together-96 --together 98304 --anywhere 262144
+new
+only-joined --towns 1 --wide-areas 0 --anywhere 98304
+one-town --towns 1 --wide-areas 0
+two-towns --wide-areas 0
+wide-32 --wide-areas 32

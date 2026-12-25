@@ -57,6 +57,6 @@ console.log(`\nfailed: ${lost.filter((l) => l.failed).length}`);
 writeFileSync("variants.json", JSON.stringify({ rows, lost, questions }, null, 1));
 // for the tool: the words of what the first variant loses though it is typed right; what the app loads for some of all
 const correct = ["name + town", "address", "number first"];
-writeFileSync("lost.txt", [...new Set(lost.filter((l) => l.name === packs[0][0] && correct.includes(l.kind)).map((l) => l.q))].join("\n") + "\n");
+writeFileSync("lost.txt", [...new Set(lost.filter((l) => l.name === packs[0][0] && correct.includes(l.kind)).map((l) => [l.q, ...l.want.at].join("\t")))].join("\n") + "\n");
 const typed = questions.filter((q) => correct.includes(q.kind));
 writeFileSync("typed.jsonl", typed.filter((_, i) => i % Math.ceil(typed.length / 300) === 0).map((q, i) => JSON.stringify({ id: String(i), category: "address", params: { q: q.q, lang: "en", lon: String(q.want.at[0] + 0.05), lat: String(q.want.at[1] + 0.03), zoom: "12" } })).join("\n") + "\n");
