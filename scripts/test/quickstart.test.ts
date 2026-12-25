@@ -97,7 +97,7 @@ esac`,
   info*) echo / ;;
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
   "image inspect"*) exit 1 ;;
-  "manifest inspect"*) [[ -e "${tmp}/registry" ]] ;;
+  "manifest inspect"*) [[ -e "${tmp}/registry" ]] || { cat "${tmp}/registry-error" 2>/dev/null || echo "manifest unknown"; exit 1; } >&2 ;;
   "run --rm"*zstd*) [[ "$*" == *"--log-driver none"* ]] && cat "${tmp}/dump" ;;
   *"config --services") printf '%s\\n' motis transit valhalla geocoder limits traffic places gateway ;;
 esac`,
@@ -166,6 +166,13 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(calls()).not.toContain("docker pull");
   });
 
+  it("doesn't compile them because the registry is down", () => {
+    alone();
+    write(join(tmp, "registry-error"), "503 Service Unavailable\n");
+    expect(quickstart(FORCE).text).toContain("can't ask for CI's images: 503 Service Unavailable");
+    expect(calls()).not.toContain("build geocoder");
+  });
+
   it("goes on after an error, and then only starts and checks", () => {
     alone();
     write(join(tmp, "no-graph"), "");
@@ -187,7 +194,10 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
       "TRAFFIC_UPSTREAM=mine:1",
     ]);
     write(join(tmp, "calls"), "");
-    expect(quickstart(FORCE).text.match(/done already/g)).toHaveLength(8);
+    // without asking for sizes
+    const again = quickstart(FORCE).text;
+    expect(again.match(/done already/g)).toHaveLength(8);
+    expect(again).not.toContain("to download");
     expect(calls()).not.toContain("data/build-routing.sh");
   });
 

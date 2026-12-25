@@ -18,8 +18,8 @@
 # It stops before it changes anything when data/ holds another region, or belongs to another
 # checkout (a git worktree's links), or when another checkout's stack runs on this machine.
 #
-# Left out, because each takes accounts, much more time or much more memory: timetables, hiking
-# and cycling routes, Overture's places, address registers, the Android app's offline regions.
+# Left out to keep it small: timetables, hiking and cycling routes, Overture's places, address
+# registers, the Android app's offline regions. Each has a script of its own, see the guide.
 #
 # Env: OWM_IMAGES (where CI's images are, default ghcr.io/jannikherter/openwebmap), QUICKSTART_RETRY_S
 # (how long to wait before a failed step's second try, default 30)
@@ -104,6 +104,8 @@ if ((mine == 0)); then
   done
 fi
 
+((${#problems[@]} == 0)) || die "${problems[@]}"
+
 # ---- how much ----
 # the last answer's length (there are redirects before it)
 remote_size() {
@@ -113,43 +115,55 @@ remote_size() {
 gb() { awk -v b="$1" 'BEGIN { printf (b < 1e8 ? "%.2f" : "%.1f"), b / 1e9 }'; }
 row() { printf '  %-42s %6s GB\n' "$1" "$(gb "$2")"; }
 
-log "sizes for ${country^^}"
-scripts/data/download.sh pmtiles
 extract=${GEOFABRIK_EXTRACTS[0]} dump=${PHOTON_COUNTRIES[0]}
-osm="$(remote_size "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
-  remote_size "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf")" ||
-  die "neither download.geofabrik.de nor its mirror answers: try again later"
-photon="$(remote_size "https://download1.graphhopper.com/public/$dump/photon-dump-${dump##*/}-1.0-latest.jsonl.zst")" ||
-  die "download1.graphhopper.com doesn't answer: try again later"
-planet="https://build.protomaps.com/$(scripts/data/download.sh basemap-build)"
-area="$(tiles_area)"
-basemap="$(si_bytes "$(extract_size "$planet" /dev/null "$area")")"
-world="$(si_bytes "$(extract_size "$planet" /dev/null --maxzoom=8)")"
-terrain="$(si_bytes "$(extract_size https://download.mapterhorn.com/planet.pmtiles /dev/null "$area" --maxzoom=12)")"
-# a tile of 26 MB per degree, less than half of that to download
-elevation="$(awk -F, -v size=25934402 '
+osm_file="$DATA/valhalla/region.osm.pbf" ready=0
+if [[ -s $STATE/routing && -s $osm_file ]]; then
+  # everything was built before: this run starts it again
+  ready=1
+  osm="$(stat -c %s "$osm_file")"
+else
+  log "sizes for ${country^^}"
+  scripts/data/download.sh pmtiles
+  osm="$(remote_size "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
+    remote_size "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf")" ||
+    die "neither download.geofabrik.de nor its mirror answers: try again later"
+  photon="$(remote_size "https://download1.graphhopper.com/public/$dump/photon-dump-${dump##*/}-1.0-latest.jsonl.zst")" ||
+    die "download1.graphhopper.com doesn't answer: try again later"
+  planet="https://build.protomaps.com/$(scripts/data/download.sh basemap-build)"
+  area="$(tiles_area)"
+  basemap="$(si_bytes "$(extract_size "$planet" /dev/null "$area")")"
+  world="$(si_bytes "$(extract_size "$planet" /dev/null --maxzoom=8)")"
+  terrain="$(si_bytes "$(extract_size https://download.mapterhorn.com/planet.pmtiles /dev/null "$area" --maxzoom=12)")"
+  # a tile of 26 MB per degree, less than half of that to download
+  elevation="$(awk -F, -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
   { print (floor($3) - floor($1) + 1) * (floor($4) - floor($2) + 1) * size }' <<<"$TILES_BBOX")"
-images=$GB # (about, compressed)
-row "roads and places (OpenStreetMap)" "$osm"
-row "addresses for the search" "$photon"
-row "map" "$basemap"
-row "map of the world, less detailed" "$world"
-row "terrain" "$terrain"
-row "heights for the router" $((elevation * 4 / 10))
-row "programs (Docker images, packages)" "$images"
-row "to download" $((osm + photon + basemap + world + terrain + elevation * 4 / 10 + images))
+  images=$GB # (about, compressed)
+  row "roads and places (OpenStreetMap)" "$osm"
+  row "addresses for the search" "$photon"
+  row "map" "$basemap"
+  row "map of the world, less detailed" "$world"
+  row "terrain" "$terrain"
+  row "heights for the router" $((elevation * 4 / 10))
+  row "programs (Docker images, packages)" "$images"
+  row "to download" $((osm + photon + basemap + world + terrain + elevation * 4 / 10 + images))
+fi
 
 # Measured in .github/workflows/quickstart.yml (docs/development.md#one-country)
-disk_data=$((osm * 5 + photon * 2 + basemap * 2 + world + terrain * 2 + elevation + GB / 2))
+memory=$((4 * GB + osm * 2))
+# the builds stay within that, less what the rest of the stack uses
+build_memory=$(((memory - GB) / 1000000))m
+threads=$(($(nproc) > 4 ? 4 : $(nproc)))
 disk_images=$((3 * GB))
 ((build == 0)) || disk_images=$((8 * GB))
-memory=$((4 * GB + osm * 2))
-threads=$(($(nproc) > 4 ? 4 : $(nproc)))
-
-# what earlier runs have done already needs no room again
-[[ ! -d $DATA ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
-((disk_data > GB)) || disk_data=$GB
+if ((ready)); then
+  disk_data=$GB memory=$GB
+else
+  disk_data=$((osm * 5 + photon * 2 + basemap * 2 + world + terrain * 2 + elevation + GB / 2))
+  # what an earlier run has done already needs no room again
+  [[ ! -d $DATA ]] || disk_data=$((disk_data - $(du -sB1 "$DATA" | cut -f1)))
+  ((disk_data > GB)) || disk_data=$GB
+fi
 if docker image inspect openwebmap/places:local >/dev/null 2>&1; then disk_images=$GB; fi
 avail() { df -B1 --output=avail "$1" 2>/dev/null | tail -n 1; }
 short=()
@@ -175,15 +189,10 @@ fi
 if ((force)); then
   for s in "${short[@]}"; do echo "WARNING: $s"; done
 else
-  problems+=("${short[@]}")
-fi
-if ((${#problems[@]})); then
-  printf 'quickstart: %s\n' "${problems[@]}" >&2
-  ((${#short[@]} == 0 || force)) || echo "(--force goes on with less disk or memory)" >&2
-  exit 1
+  ((${#short[@]} == 0)) || die "${short[@]}" "(--force goes on anyway)"
 fi
 ((dry == 0)) || exit 0
-if ((yes == 0)) && [[ -t 0 ]]; then
+if ((yes == 0 && ready == 0)) && [[ -t 0 ]]; then
   read -r -p "Go on? [Y/n] " answer
   [[ ${answer,,} != n* ]] || exit 0
 fi
@@ -230,18 +239,22 @@ key() { # paths … -- inputs …
   { git ls-tree HEAD -- "${paths[@]}"; (($# == 0)) || stat -c '%Y %s' "$@"; } | cksum
 }
 
-# The newest commit whose images are what this checkout would build: its services' files are the
-# same. Nothing, when a service was changed here or CI has no images of it (yet).
+# shellcheck source=dev/lib/stack.sh
+source "$ROOT/scripts/dev/lib/stack.sh"
+# whether a commit's images are what this checkout would build
+same_services() { git diff --quiet "$1" -- "${STACK_PATHS[@]}" apps/tiles 2>/dev/null; }
+# The newest commit with such images. Nothing, when a service was changed here or CI has none (yet)
 image_commit() {
-  local commit
-  # shellcheck source=dev/lib/stack.sh
-  source "$ROOT/scripts/dev/lib/stack.sh"
+  local commit out
   for commit in $(git rev-list --first-parent -n 40 HEAD); do
-    git diff --quiet "$commit" -- "${STACK_PATHS[@]}" apps/tiles || return 0
-    if docker manifest inspect "$IMAGES/places:$commit" >/dev/null 2>&1; then
+    same_services "$commit" || return 0
+    if out="$(docker manifest inspect "$IMAGES/tiles:$commit" 2>&1 >/dev/null)"; then
       echo "$commit"
       return
     fi
+    # (compiling them because the registry didn't answer would surprise)
+    [[ $out =~ "manifest unknown"|"not found"|denied ]] ||
+      die "can't ask for CI's images: ${out##*$'\n'}" "Try again later, or build them here: --build"
   done
 }
 pull_images() {
@@ -259,9 +272,18 @@ build_images() {
   for service in "${OURS[@]}"; do "${COMPOSE[@]}" build "$service" || return 1; done
   scripts/data/convert-tiles.sh --check
 }
-commit=""
-((build)) || commit="$(image_commit)"
-if [[ -n $commit ]]; then
+commit="" have=""
+if ((build == 0)); then
+  # (tiles is the last one that is pulled: when it is there, all are)
+  have="$(docker image inspect --format "{{index .Config.Labels \"$STACK_LABEL\"}}" openwebmap/tiles:local 2>/dev/null || true)"
+  if [[ -z $have ]] || ! same_services "$have"; then
+    have=""
+    commit="$(image_commit)"
+  fi
+fi
+if [[ -n $have ]]; then
+  log "programs: done already"
+elif [[ -n $commit ]]; then
   run programs pull_images "$commit"
 else
   ((build)) || log "no images of these services from CI: building them here (10 to 30 min the first time)"
@@ -284,7 +306,7 @@ setting PLACES_UPSTREAM places:8091
 
 run packages pnpm install --frozen-lockfile
 step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
-step roads "$country" "$DATA/valhalla/region.osm.pbf" scripts/data/download.sh osm
+step roads "$country" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
 scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
@@ -309,15 +331,13 @@ mapfile -t towns <"$DATA/quickstart/towns.tsv"
 export HEALTH_QUERY="${towns[0]%%$'\t'*}" HEALTH_FROM="${towns[0]#*$'\t'}"
 export HEALTH_REVERSE="lat=${HEALTH_FROM%,*}&lon=${HEALTH_FROM#*,}"
 
-# The builds stay within the memory that was checked above, less what the rest of the stack uses
-limit=$(((memory - GB) / 1000000))m
 step search "$country $(key apps/geocoder engine scripts/data/import-geocoder.sh -- "$photon_file")" "$DATA/geocoder/index" \
   env GEOCODER_IMAGE=openwebmap/geocoder:local GEOCODER_MEM_MB=1000 GEOCODER_THREADS="$threads" \
-  GEOCODER_BUILD_MEMORY="$limit" scripts/data/import-geocoder.sh
+  GEOCODER_BUILD_MEMORY="$build_memory" scripts/data/import-geocoder.sh
 # (upstream's builder: ours is for graphs larger than the memory, and takes minutes to compile)
-step routing "$country $(key infra/valhalla scripts/data/build-routing.sh -- "$DATA/valhalla/region.osm.pbf")" "$DATA/valhalla/valhalla_tiles.tar" \
+step routing "$country $(key infra/valhalla scripts/data/build-routing.sh -- "$osm_file")" "$DATA/valhalla/valhalla_tiles.tar" \
   env VALHALLA_BUILD_IMAGE=upstream VALHALLA_IMAGE=openwebmap/valhalla:local VALHALLA_BUILD_THREADS="$threads" \
-  VALHALLA_BUILD_MEMORY="$limit" scripts/data/build-routing.sh
+  VALHALLA_BUILD_MEMORY="$build_memory" scripts/data/build-routing.sh
 run web pnpm --filter @openwebmap/web build
 
 # ---- start ----
