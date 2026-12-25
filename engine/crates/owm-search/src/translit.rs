@@ -87,7 +87,8 @@ fn armenian(chars: &[char], i: usize) -> Option<(&'static str, usize)> {
     ];
     let one = *LETTERS.get((chars[i] as usize).checked_sub(0x561)?)?;
     let next = chars.get(i + 1).copied();
-    let starts = i == 0 || !chars[i - 1].is_alphabetic();
+    // the letter of a house number starts no word: "3Ե" is "3e", as people type it
+    let starts = i == 0 || !chars[i - 1].is_alphanumeric();
     Some(match (chars[i], next) {
         ('ո', Some('ւ')) => ("u", 2),
         // "Եղեգնաձոր" is Yeghegnadzor, "Ոսկեվազ" Voskevaz, but "Օվկիանոս" and "Ով" have no v
