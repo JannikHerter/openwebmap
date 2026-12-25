@@ -80,8 +80,10 @@ export function kindOf(tags: Tags): PisteKind | undefined {
   if (gone(tags)) return undefined;
   const types = values(tags["piste:type"]);
   const kind = KINDS.find(([, names]) => names.some((n) => types.includes(n)))?.[0];
-  return kind === "downhill" && unsecured(tags) ? "offpiste" : kind;
+  return isSlope(kind) && unsecured(tags) ? "offpiste" : kind;
 }
+
+const isSlope = (kind: PisteKind | undefined) => kind === "downhill" || kind === "connection";
 
 const unsecured = (tags: Tags) =>
   UNSECURED.has(tags["piste:difficulty"] ?? "") || ungroomed(tags) || tags.patrolled === "no";
@@ -124,7 +126,7 @@ export function pisteOf(
   // (the way may say that it is a piste, and its relation that nobody grooms it, or the other way
   // round)
   const said = ["piste:difficulty", "piste:grooming", "patrolled"].map((k) => [k, first(k) ?? ""]);
-  if (kind === "downhill" && unsecured(Object.fromEntries(said))) kind = "offpiste";
+  if (isSlope(kind) && unsecured(Object.fromEntries(said))) kind = "offpiste";
 
   const props: PisteProps = { kind };
   const difficulty = first("piste:difficulty") ?? "";
@@ -243,7 +245,10 @@ const PISTE_ZOOM: Record<PisteKind, number> = {
 };
 export const minZoomOf = (props: PisteProps | LiftProps): number =>
   props.kind in PISTE_ZOOM
-    ? PISTE_ZOOM[props.kind as PisteKind]
+    ? // (drawn like a ski tour where nobody prepares it)
+      PISTE_ZOOM[
+        "ungroomed" in props && props.kind === "nordic" ? "skitour" : (props.kind as PisteKind)
+      ]
     : props.kind === "magic_carpet"
       ? 13
       : props.kind === "drag_lift"

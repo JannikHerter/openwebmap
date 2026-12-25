@@ -126,7 +126,7 @@ export function pisteLayers(dark: boolean): LayerSpecification[] {
     layer("owm-pistes-areas", "fill", "areas", {
       minzoom: 12,
       // (an ungroomed or off-piste slope is no piste to fill)
-      filter: ["!", is("offpiste", "skitour")],
+      filter: ["!", ["any", is("offpiste", "skitour"), unprepared]],
       paint: { "fill-color": level, "fill-opacity": 0.22 },
     }),
     layer("owm-pistes-casing", "line", "pistes", {

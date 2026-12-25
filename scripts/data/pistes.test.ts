@@ -34,6 +34,9 @@ describe("pistes", () => {
     ] as Record<string, string>[])
       expect(pisteOf(downhill(tags), [], "at")?.kind).toBe("offpiste");
     expect(pisteOf({ "piste:type": "skitour" }, [downhill()], "at")?.kind).toBe("skitour");
+    expect(pisteOf({ "piste:type": "connection", "piste:grooming": "no" }, [], "at")?.kind).toBe(
+      "offpiste",
+    );
     // the way says one half, its route the other
     const wild = downhill({ "piste:grooming": "backcountry" });
     expect(pisteOf(downhill(), [wild], "at")?.kind).toBe("offpiste");

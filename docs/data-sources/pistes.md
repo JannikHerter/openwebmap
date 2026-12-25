@@ -43,7 +43,7 @@ legend therefore names the difficulty ("Very easy", "Easy", …), not the colour
 `offpiste` and `skitour` are dotted lines in a colour of their own, never a solid line or a filled
 area, with "Not secured: ski tour, off-piste" in the legend and "Don't expect it to be groomed,
 checked or secured" in the popup. Cross-country routes that nobody grooms (`ungroomed`), often marked over open mountains, are dotted too.
-`offpiste` is a downhill piste whose way or relation has `piste:difficulty=freeride` or
+`offpiste` is a downhill piste (or a link between two) whose way or relation has `piste:difficulty=freeride` or
 `extreme`, `patrolled=no`, or `piste:grooming=backcountry`, `no` or `none`. That is on the
 cautious side: OSM's wiki says `backcountry` only means "not groomed", and some marked routes in
 Switzerland (the yellow ones) are secured against avalanches although nobody grooms them. A
