@@ -643,7 +643,9 @@ At zoom 4 and below a position gives no location score. It says the country (pla
 
 The apps put its best-known answer first only when nothing near the map is called what was typed
 (`mergeResults`). When its name only begins so ("hno" → Hnojné in Slovakia), anything called so within
-100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt").
+100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
+when the word is one of several in its name and it is something every town has ("kino" → Kino International
+in Berlin), unless the biased answer puts it first; a sight keeps its place ("eiffel" → the Eiffel Tower).
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,

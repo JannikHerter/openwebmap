@@ -329,6 +329,29 @@ describe("mergeResults (search bias)", () => {
     expect(first("tuv", [inspection, tuv], [far, tuv])).toBe("tuv");
   });
 
+  it("in the country, a word every town has is the next one, a word of a sight's name the sight", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const first = (q: string, biased: Place[], global: Place[]) =>
+      mergeResults(biased, global, q, 8, view).map((p) => p.id)[0];
+    const near = at("saulgau", "Kino Saulgau", [9.5, 48.01], { category: "amenity=cinema" });
+    const berlin = at("berlin", "Kino International", [13.42, 52.52], {
+      category: "amenity=cinema",
+      tags: { wikidata: "Q315578" },
+    });
+    expect(first("kino", [near], [berlin])).toBe("saulgau");
+    expect(first("kino", [near, berlin], [berlin])).toBe("saulgau");
+    // … unless the geocoder knows it to be what is meant, or it is called just that
+    expect(first("kino", [berlin, near], [berlin])).toBe("berlin");
+    expect(first("kino international", [near], [berlin])).toBe("berlin");
+
+    const optician = at("optician", "Eiffel Optic", [9.9, 48.4], { category: "shop=optician" });
+    const tower = at("tower", "Eiffel Tower", [2.294, 48.858], {
+      category: "man_made=tower",
+      tags: { wikidata: "Q243" },
+    });
+    expect(first("eiffel", [optician], [tower])).toBe("tower");
+  });
+
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
     const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
       category: "amenity=place_of_worship",

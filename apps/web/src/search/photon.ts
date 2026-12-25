@@ -344,6 +344,13 @@ const STORE_SPREAD = 3;
 /** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
 const AROUND_KM = 100;
 
+/**
+ * Villages, mountains, stations and sights: whoever types a word of their name often means one far
+ * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
+ */
+const GEOGRAPHIC =
+  /^(place|boundary|natural|water|waterway|mountain_pass|railway|aeroway|tourism|historic|man_made)=/;
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 const NEAR_STORE_KM = 15;
 
@@ -592,8 +599,14 @@ export function mergeResults(
   const nearWord = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
   // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
   // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
+  // "kino" is the next one too, not "Kino International" in Berlin, unless the geocoder put that first.
+  const beforeThem = (p: Place) =>
+    GEOGRAPHIC.test(p.category ?? "") || biased.slice(0, firstAround).some((b) => b.id === p.id);
   const localWord = (p: Place) =>
-    nearWord || (firstAround >= 0 && !hasWord(p) && normalize(p.name).includes(q));
+    nearWord ||
+    (firstAround >= 0 &&
+      normalize(p.name).includes(q) &&
+      (!hasWord(p) || (normalize(p.name) !== q && p.id !== nativeHit?.id && !beforeThem(p))));
   // the well-known place named exactly so in its own language, as the UI names it if we can
   const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
   const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);

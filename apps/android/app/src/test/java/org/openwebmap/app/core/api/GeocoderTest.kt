@@ -217,6 +217,23 @@ class GeocoderTest {
     }
 
     @Test
+    fun `in the country, a word every town has is the next one, a word of a sight's name the sight`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>) = mergeResults(biased, global, q, 8, view)[0].id
+        val near = at("saulgau", "Kino Saulgau", 9.5, 48.01, "amenity=cinema")
+        val berlin = at("berlin", "Kino International", 13.42, 52.52, "amenity=cinema", "Q315578")
+        assertEquals("saulgau", first("kino", listOf(near), listOf(berlin)))
+        assertEquals("saulgau", first("kino", listOf(near, berlin), listOf(berlin)))
+        // … unless the geocoder knows it to be what is meant, or it is called just that
+        assertEquals("berlin", first("kino", listOf(berlin, near), listOf(berlin)))
+        assertEquals("berlin", first("kino international", listOf(near), listOf(berlin)))
+
+        val optician = at("optician", "Eiffel Optic", 9.9, 48.4, "shop=optician")
+        val tower = at("tower", "Eiffel Tower", 2.294, 48.858, "man_made=tower", "Q243")
+        assertEquals("tower", first("eiffel", listOf(optician), listOf(tower)))
+    }
+
+    @Test
     fun `finds a landmark by its own-language name when the UI language names it otherwise`() {
         val cathedral = at("W4532022", "Cologne Cathedral", 6.958, 50.941, "amenity=place_of_worship", "Q4176")
         val ticket = at("N1", "Kölner Dom - Zentralkasse", 6.958, 50.942, "shop=ticket")

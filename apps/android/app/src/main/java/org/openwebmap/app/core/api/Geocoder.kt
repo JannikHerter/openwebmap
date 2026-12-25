@@ -306,6 +306,15 @@ private const val STORE_SPREAD = 3.0
  */
 private const val AROUND_KM = 100.0
 
+/**
+ * Villages, mountains, stations and sights: whoever types a word of their name often means one far
+ * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
+ */
+private val GEOGRAPHIC = setOf(
+    "place", "boundary", "natural", "water", "waterway", "mountain_pass", "railway", "aeroway", "tourism",
+    "historic", "man_made",
+)
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 private const val NEAR_STORE_KM = 15.0
 
@@ -443,9 +452,16 @@ fun mergeResults(
     val nearWord = biased.any { hasWord(it) && !isStreet(it) && near(it) }
     // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
     // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
-    fun localWord(p: Place) = nearWord || (firstAround >= 0 && !hasWord(p) && q in name(p))
-    // the well-known place named exactly so in its own language, as the UI names it if we can
+    // "kino" is the next one too, not "Kino International" in Berlin, unless the geocoder put that first.
+    // (nativeHit: the well-known place named exactly so in its own language, as the UI names it if we can)
     val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
+    fun beforeThem(p: Place) =
+        p.category?.substringBefore('=') in GEOGRAPHIC || biased.take(firstAround).any { it.id == p.id }
+    fun localWord(p: Place) = nearWord ||
+        (
+            firstAround >= 0 && q in name(p) &&
+                (!hasWord(p) || (name(p) != q && p.id != nativeHit?.id && !beforeThem(p)))
+        )
     val shown = nativeHit?.let { hit -> (global + biased).firstOrNull { it.id == hit.id } }
     val nativeLandmark = (shown ?: nativeHit)?.takeIf { free(it) }
     val strong = nativeLandmark ?: top
