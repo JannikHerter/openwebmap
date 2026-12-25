@@ -32,6 +32,23 @@ class ParkingTest {
     }
 
     @Test
+    fun `a height in OpenStreetMap counts in metres or feet, words and mistakes don't`() {
+        val heights = mapOf("2.1" to 2.1, "2" to 2.0, "2,05 m" to 2.05, "1.9m" to 1.9, "6'6\"" to 1.98, "7'" to 2.13)
+        for ((value, metres) in heights) assertEquals(value, metres, osmHeight(value) ?: 0.0, 1e-9)
+        for (value in listOf("default", "below_default", "none", "1.9;2.6", "210", "0", "", null)) assertNull(value, osmHeight(value))
+    }
+
+    @Test
+    fun `the lower height counts, with its source`() {
+        val rdw = site("a", LngLat(5.0, 52.0)).copy(maxHeightM = 2.0)
+        assertEquals(MaxHeight(2.0, "RDW (CC0)"), maxHeight(rdw, "2.1"))
+        assertEquals(MaxHeight(1.9, "OpenStreetMap"), maxHeight(rdw, "1.9"))
+        assertEquals(MaxHeight(2.0, "Stadt X"), maxHeight(rdw.copy(publisher = "Stadt X"), "none"))
+        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight(null, "2.1"))
+        assertNull(maxHeight(rdw.copy(maxHeightM = null), null))
+    }
+
+    @Test
     fun `gives each car park its own count in a cluster`() {
         fun s(id: String, name: String, lon: Double, free: Int) = ParkingSite(id = id, name = name, lngLat = listOf(lon, 52.09), free = free)
         val sites = listOf(s("p2", "P2 Hoog Catharijne", 5.1101, 279), s("p3", "P3 Radboud", 5.1105, 285), s("p4", "P4 Stationsstraat", 5.1109, 212))

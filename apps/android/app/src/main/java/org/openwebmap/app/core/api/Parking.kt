@@ -7,6 +7,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.zoneAt
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.floor
 
 /*
  * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
@@ -33,6 +34,8 @@ data class ParkingSite(
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** The highest vehicle that fits, in metres, as the operator says. */
+    val maxHeightM: Double? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -46,6 +49,32 @@ val PARKING_SOURCES = mapOf(
     "rdw" to "RDW (CC0)",
     "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
 )
+
+private val METRES = Regex("""(\d+(?:[.,]\d+)?)\s*m?""")
+private val FEET = Regex("""(\d+)'(?:\s*(\d+)")?""")
+
+/**
+ * OSM's `maxheight` in metres: "2.1", "2,10 m" or "6'6"" (then rounded down). Null for words
+ * ("default", "below_default") and what no car park has (web: parking.ts `osmHeight`).
+ */
+fun osmHeight(value: String?): Double? {
+    val text = value?.trim() ?: return null
+    val height = METRES.matchEntire(text)?.let { it.groupValues[1].replace(',', '.').toDouble() }
+        ?: FEET.matchEntire(text)?.let { it.groupValues[1].toDouble() * 0.3048 + (it.groupValues[2].toDoubleOrNull() ?: 0.0) * 0.0254 }
+        ?: return null
+    return if (height in 1.5..6.0) floor(height * 100 + 1e-6) / 100 else null
+}
+
+/** How high a vehicle may be, and who says so. */
+data class MaxHeight(val metres: Double, val by: String)
+
+/** The lower of the operator's number and OpenStreetMap's (web: parking.ts `maxHeight`). */
+fun maxHeight(site: ParkingSite?, tag: String?): MaxHeight? {
+    val osm = osmHeight(tag)
+    val own = site?.maxHeightM
+    if (own != null && (osm == null || own <= osm)) return MaxHeight(own, site.publisher ?: PARKING_SOURCES[site.source] ?: site.source)
+    return osm?.let { MaxHeight(it, "OpenStreetMap") }
+}
 
 /** Answers of the last minute are reused (counts change every few minutes). */
 private const val REUSE_MS = 60_000L

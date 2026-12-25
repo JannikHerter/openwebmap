@@ -730,6 +730,45 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun chargerCardShowsPaymentAccessAndTheOperatorsHours() {
+        fakeHttp().chargers = """{"locations":[{"id":"ndw:1","name":"Lidl Kaatsheuvel","lngLat":[5.0346,51.6589],"operator":"Lidl","source":"ndw",
+            "connectors":[{"plug":"type2","powerKw":11,"dc":false,"total":2,"available":1}],
+            "card":"yes","customers":true,"hours":"Mo-Sa 07:00-21:00; Su 08:00-20:00"}],"fetched":{}}"""
+        launch()
+        val model = vm()
+        val lidl = Place("N1", "Lidl Kaatsheuvel", LngLat(5.0346, 51.6589), category = "amenity=charging_station")
+        compose.runOnIdle { model.showPlace(lidl) }
+        waitForTag("chargingInfo")
+        scrollToInSheet(hasText(app.getString(R.string.chargingCardMaybe)))
+        scrollToInSheet(hasText(app.getString(R.string.accessCustomers)))
+        tap(hasText(app.getString(R.string.operatorHours)))
+        waitForTag("weekHours")
+        saveScreen("charger-details")
+        // OpenStreetMap's own hours and access come first
+        compose.runOnIdle { model.showPlace(lidl.copy(id = "N2", tags = mapOf("access" to "customers", "opening_hours" to "Mo-Fr 08:00-18:00"))) }
+        waitForTag("openState")
+        waitForTag("chargingInfo")
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.accessCustomers), substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("operatorHours").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun carParkCardShowsTheLowerHeightAndWhoseItIs() {
+        launch()
+        val model = vm()
+        // the operator says 2.10 m for this one (Fakes)
+        val garage = Place("W1", "Total", LngLat(6.96215, 50.93139), category = "amenity=parking", tags = mapOf("maxheight" to "2.3"))
+        compose.runOnIdle { model.showPlace(garage) }
+        waitForTag("parkingInfo")
+        scrollToInSheet(hasText("2.10 m · RDW (CC0)", substring = true))
+        saveScreen("car-park-height")
+        // nobody counts there: OpenStreetMap's height alone
+        compose.runOnIdle { model.showPlace(garage.copy(id = "W2", lngLat = LngLat(6.99, 50.95), tags = mapOf("maxheight" to "1.9 m"))) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText("1.90 m · OpenStreetMap", substring = true))
+    }
+
+    @Test
     @RecordedOnly("the museum directory")
     fun searchInsideAVenueKeepsItsFiltersWhenReturningFromAResult() {
         launch()

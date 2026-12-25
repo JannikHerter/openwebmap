@@ -127,6 +127,7 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.maxHeight
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.api.withoutNumber
@@ -872,11 +873,15 @@ private fun PlacePanel(
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ChargingInfo(loc, extras.live.chargerFetched, boardNow)
+            ChargingInfo(loc, extras.live.chargerFetched, boardNow, place.tags)
         }
-        extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
-            HorizontalDivider(Modifier.padding(top = 12.dp))
-            ParkingInfo(site, boardNow, extras.live.parkingTypical)
+        if (isCarPark(place)) {
+            val site = extras?.live?.parking
+            val height = maxHeight(site, place.tags["maxheight"])
+            val counted = site != null && freeLabel(site) != null
+            if (counted || height != null) HorizontalDivider(Modifier.padding(top = 12.dp))
+            if (counted) ParkingInfo(site, boardNow, extras.live.parkingTypical, height)
+            else if (height != null) Column(Modifier.padding(top = 8.dp)) { ParkingHeight(height) }
         }
         extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
             HorizontalDivider(Modifier.padding(top = 12.dp))

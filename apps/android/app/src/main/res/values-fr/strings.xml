@@ -720,6 +720,10 @@
     <string name="chargingReported">signalé %1$s</string>
     <string name="chargingSource">Source</string>
     <string name="chargingAdHoc">Sans abonnement</string>
+    <string name="chargingCard">Paiement par carte bancaire à la borne</string>
+    <string name="chargingCardMaybe">Paiement par carte possible, peut-être seulement en ligne</string>
+    <string name="operatorHours">Horaires selon l’exploitant</string>
+    <string name="maxHeight">Hauteur max. %1$s</string>
     <string name="chargingPerSession">%1$s par session</string>
     <string name="chargingChecked">vérifié %1$s</string>
     <string name="venueBusyness">Affluence</string>
@@ -940,6 +944,7 @@
     <string name="features">Caractéristiques</string>
     <string name="accessPrivate">Accès privé sur autorisation.</string>
     <string name="accessNoPublic">Accès interdit au public.</string>
+    <string name="accessCustomers">Réservé aux clients ou visiteurs.</string>
     <string name="accessibility">Accessibilité</string>
     <string name="wheelchairYes">Accessible en fauteuil roulant</string>
     <string name="wheelchairLimited">Accès limité en fauteuil roulant</string>
