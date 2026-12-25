@@ -1188,9 +1188,9 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
   },
   {
-    name: "Roma Capitale",
-    licence: "CC BY 4.0",
-    url: "https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc",
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
   },
   {
     name: "Regione Toscana",

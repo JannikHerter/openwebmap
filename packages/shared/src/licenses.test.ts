@@ -105,6 +105,10 @@ describe("licenseParts", () => {
     expect(licenseUrl("Estonian open data licence")).toBe(
       "https://geoportaal.maaruum.ee/opendata-licence",
     );
+    expect(licenseParts("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)")[1]).toEqual({
+      text: "Føroyakort terms",
+      url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    });
   });
 
   it("knows the address registers' licences", () => {

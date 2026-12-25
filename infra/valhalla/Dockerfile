@@ -1,5 +1,7 @@
 # Valhalla with jemalloc instead of glibc's malloc (docs/hosting.md#valhalla-memory) and with
-# tight lower bounds for long routes (lower-bounds/, ADR 0023).
+# tight lower bounds for long routes (lower-bounds/, ADR 0023). speed-penalty.patch switches off
+# Valhalla's penalty for roads faster than a request's top_speed: the apps' eco option sends 100,
+# and the faster a motorway is in the graph, the further an eco car went round it. Mopeds keep it.
 #   docker build infra/valhalla
 #
 # glibc keeps the memory a request freed inside the worker thread's arena: a long-running
@@ -28,8 +30,8 @@ RUN apt-get update \
 WORKDIR /src
 RUN git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${BASE##*:}" \
   --recurse-submodules --shallow-submodules https://github.com/valhalla/valhalla.git .
-COPY lower-bounds/valhalla.patch lower-bounds/lower_bounds.h lower-bounds/lower_bounds.cc lower-bounds/build_lower_bounds.cc /patch/
-RUN git apply /patch/valhalla.patch \
+COPY speed-penalty.patch lower-bounds/valhalla.patch lower-bounds/lower_bounds.h lower-bounds/lower_bounds.cc lower-bounds/build_lower_bounds.cc /patch/
+RUN git apply /patch/valhalla.patch /patch/speed-penalty.patch \
   && cp /patch/lower_bounds.h valhalla/thor/ \
   && cp /patch/lower_bounds.cc src/thor/ \
   && cp /patch/build_lower_bounds.cc src/valhalla_build_lower_bounds.cc \
