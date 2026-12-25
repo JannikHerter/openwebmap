@@ -29,6 +29,22 @@ export type Part = (typeof PARTS)[number];
 /** When the files are from. */
 export type FeedTimes = Omit<ParsedFeed, Part>;
 
+/**
+ * Which vehicles stand where, and how many at a station, is kept this long at most, counted from the
+ * fetch or, if that is older, from the file's own last_updated. Bolt's licence asks for it
+ * (docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs), and older numbers help nobody.
+ */
+const MAX_STATUS_AGE_S = 900;
+/** The poller asks for every file again after this long, whatever its ttl. */
+export const MAX_INTERVAL_S = 3600;
+/** How often what got too old is deleted (GbfsStore.dropOld): it isn't used for this long before. */
+export const DROP_EVERY_S = 10;
+
+/** How long a status is kept. Only a ttl of more than MAX_STATUS_AGE_S makes that longer. */
+export function maxStatusAgeS(ttlS = 0): number {
+  return Math.max(MAX_STATUS_AGE_S, Math.min(ttlS, MAX_INTERVAL_S));
+}
+
 /** Entries unpacked in one go: 1–2 ms, the event loop gets its turn in between. */
 const CHUNK = 1000;
 

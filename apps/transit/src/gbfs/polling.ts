@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { DROP_EVERY_S } from "./packed.ts";
 import type { PollJob, PollMessage, Wanted } from "./poll-worker.ts";
 import type { GbfsStore } from "./store.ts";
 
@@ -13,7 +14,7 @@ const HOT_S = 20 * 60;
  * Polls the feeds into `store` until stopped, in a thread of its own: parsing and packing a
  * thousand systems every minute takes a good part of a core and makes a lot of garbage, which
  * would hold up the plans. Feeds are polled while somebody plans near them, the others a few
- * times a day (poller.ts, want()).
+ * times a day (poller.ts, want()). Here it only deletes what got too old, also while no poller runs.
  */
 export function pollInWorker({
   store,
@@ -50,7 +51,7 @@ export function pollInWorker({
       else store.setError(m.feedId, m.error);
     });
     worker.on("error", (e) => log(`[gbfs] poller failed: ${e}`));
-    // (the store keeps what it has until the status is too old)
+    // (the store keeps what it has until it is too old)
     worker.on("exit", () => {
       for (const go of asked.values()) go();
       asked.clear();
@@ -58,8 +59,11 @@ export function pollInWorker({
     });
   };
   start();
+  const drop = setInterval(() => store.dropOld(), DROP_EVERY_S * 1000);
+  drop.unref();
   return {
     stop: () => {
+      clearInterval(drop);
       worker.removeAllListeners("exit");
       clearTimeout(restart);
       return worker.terminate();

@@ -289,7 +289,7 @@ describe("replanning after the duration preview", () => {
     expect(await start()).toBeUndefined();
     update({ geofencingZones: { zones: [], globalRules: [] } });
     store.setError("second", "publisher offline");
-    now = 960_000; // still the last good status, including its 60 s ttl
+    now = 890_000; // still the last good status
     expect((await start())?.offsets).toEqual(preview?.offsets);
     now++;
     expect(await start()).toBeUndefined();
@@ -337,7 +337,7 @@ describe("replanning after the duration preview", () => {
     docks(0);
     expect(await start()).toBeUndefined();
     docks(1);
-    now = 900_001; // vehicle status is fresh for 60 s longer
+    now = 890_001; // the status is too old
     expect(await start()).toBeUndefined();
   });
 

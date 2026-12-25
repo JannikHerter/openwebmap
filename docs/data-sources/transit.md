@@ -1020,6 +1020,15 @@ All read on 2026-12-25; for the families by a script in every single feed.
 | esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
 | the other French systems | Licence Ouverte 1.0 or 2.0, or ODbL | the record of each on transport.data.gouv.fr (`licence_at`) |
 
+Three operators' feeds name terms of their own:
+
+- Bolt (through MobiData BW): the licence of 15 minutes, quoted under [On demand](#on-demand).
+- Lime (through MobiData BW): <https://www.li.me/gbfs-terms>, a page a program can't read. Nobody has
+  read it for us yet.
+- Hopp (through MobiData BW): <https://hopp.bike/privacy-policy/>, which says nothing about data.
+
+The apps show operators' names as text only, without logos or brand colours.
+
 **ODbL.** We take only French systems that transport.data.gouv.fr lists under its
 [conditions for the ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl):
 "L'ensemble des données sous licence ODbL présenté sur le Point d'accès national se voit appliqué les
@@ -1063,8 +1072,24 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   publisher has them. Vélib' in Paris says an hour for its live numbers too, so these are up to an hour old.
 - One host gets at most 4 requests at a time and one every 200 ms: nextbike and Donkey Republic have a hundred
   systems on one server each. The first round after a start therefore takes some minutes.
-- Status is dropped 15 min after it expired (the `ttl` counted up to an hour). While a feed's station
-  status is stale none of its stations take returns.
+- **15 minutes.** Where vehicles stand and how many a station has is neither used nor kept for longer
+  than 15 minutes after the fetch, or after the file's own `last_updated` if that is older
+  (`maxStatusAgeS`, `GbfsStore.dropOld`; used for 10 s less, since what got too old is deleted
+  every 10 s). Only a feed whose own `ttl` is longer than that keeps them for its `ttl`, at most an
+  hour. Stations' places, zones, vehicle types and names
+  stay, and of the vehicles the cells of about 5 km they were in: that is how a plan finds a system that
+  nobody has asked about for a while, which then is fetched. After such a gap the poller
+  asks for the file in full: a "not modified" can't bring back what is deleted. The service writes no
+  feed to the disk, and there is no tool to save one. No cache of ours has vehicles in it: the
+  gateway and the service worker don't cache `/api/transit`, and the service's own caches hold
+  walks and the streets' geometry. A page that stays open shows the plan it has until it asks again.
+  Bolt's licence for its feeds requires it
+  ([bolt.eu](https://bolt.eu/en/legal/micromobility/security-gbfs-license/), read 2026-12-25): it
+  allows "to display the availability of Bolt's vehicles in your application or product" and forbids
+  "Caching, storing, retaining, displaying, or analysing Data that is older than 15 minutes from
+  the most recently available Data". So if Bolt ever sends a `ttl` of more than 15 minutes, its
+  feeds need the limit all the same.
+- While a feed's station status is stale none of its stations take returns.
 - **Memory.** The poller, in a thread of its own, packs each parsed file (JSON, zstd), and the store
   keeps only those bytes with the 0.05° cells that have stations or vehicles
   (`src/gbfs/packed.ts`). A plan opens the systems within its reach (`GbfsStore.near`): they

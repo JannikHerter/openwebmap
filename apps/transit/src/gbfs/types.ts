@@ -88,9 +88,8 @@ export interface FeedStatus {
   stations: number;
   zones: number;
   /**
-   * The feed's station_status or vehicle status is older than allowed (maxStatusAgeS after
-   * its ttl): its vehicles count as 0 and its stations are offered neither for pickups nor
-   * for returns.
+   * The feed's station_status or vehicle status is older than allowed (maxStatusAgeS):
+   * its vehicles count as 0 and its stations are offered neither for pickups nor for returns.
    */
   stale?: true;
   /** Nobody asked for a plan near it lately: its files are looked at a few times a day only. */
@@ -131,7 +130,6 @@ export interface SystemInformation {
   operator: string;
   url: string;
   purchaseUrl: string;
-  color: string;
   rentalApps: { android?: RentalApp; ios?: RentalApp };
 }
 

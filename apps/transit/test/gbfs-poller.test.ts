@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -235,7 +235,7 @@ describe("GbfsPoller", () => {
       clock.advance(61);
       await poller.pollDue();
     }
-    // still "not modified" 15 min after last_updated + ttl: a frozen feed, vehicles dropped
+    // still "not modified" 15 min after last_updated: a frozen feed, vehicles dropped
     expect(store.status()[0]?.vehicles).toBe(0);
     expect(store.status()[0]?.stations).toBe(4);
   });
@@ -502,19 +502,41 @@ describe("GbfsPoller", () => {
     ]);
   });
 
-  it("saves a snapshot that GbfsStore.fromSnapshot serves", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gbfs-save-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const { store, poller } = setup(FEEDS, { saveDir: dir });
+  it("asks for a status in full once the store may have deleted it, not for the static files", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    // without last_updated only the fetch tells how old it is
+    const noTime = JSON.parse(fixtureText("nextbikele", "free_bike_status"));
+    delete noTime.last_updated;
+    let down = false;
+    server.overrides.set("nextbikele/free_bike_status", (c) => {
+      if (down) return new Response("", { status: 503 });
+      if (c.headers["If-None-Match"]) return new Response(null, { status: 304 });
+      return new Response(JSON.stringify(noTime), { headers: { etag: '"same"' } });
+    });
     await poller.pollDue();
-    await poller.saveManifest();
-    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    expect(Object.keys(manifest.feeds[1].files)).toContain("free_bike_status");
-    const snap = await GbfsStore.fromSnapshot(dir);
-    expect(snap.status()).toEqual(store.status());
-    expect(await pickups(snap, 51.3446, 12.3796, 300)).toEqual(
-      await pickups(store, 51.3446, 12.3796, 300),
-    );
+    down = true;
+    for (let s = 0; s < 960; s += 60) {
+      clock.advance(60);
+      store.dropOld();
+      await poller.pollDue();
+    }
+    expect(store.status()[0]).toMatchObject({ vehicles: 0, stale: true });
+    down = false;
+    clock.advance(900);
+    const before = server.calls.length;
+    await poller.pollDue();
+    expect(store.status()[0]?.vehicles).toBe(12);
+    const conditional = (file: string) =>
+      server.calls
+        .slice(before)
+        .filter((c) => c.url.endsWith(`/${file}.json`))
+        .map((c) => "If-None-Match" in c.headers);
+    expect(conditional("free_bike_status")).toEqual([false]);
+    // and from then on as before
+    clock.advance(61);
+    await poller.pollDue();
+    expect(conditional("free_bike_status")).toEqual([false, true]);
+    expect(store.status()[0]?.vehicles).toBe(12);
   });
 
   it("start/stop", async () => {

@@ -77,8 +77,6 @@ export const config = {
    * with many feeds is asked more often, one in transit-hosts.json as said there; ≥ 5.
    */
   rtHostGapS: atLeast(Number(env("TRANSIT_RT_HOST_GAP_S", "30")), 5, 30),
-  /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
-  gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),
   /**
    * Per client: plans at once and per second, plans with shared vehicles at once and per
    * second (server.ts defaultLimits). Locally every browser and benchmark is one client.
