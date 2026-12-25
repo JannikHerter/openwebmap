@@ -21,6 +21,7 @@ import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { isMeal, isSnack, mains } from "./extract/menu.ts";
 import { type Dish, namesPerson, type Place, quote, type Source } from "./facts.ts";
+import { isMusicOn } from "./music-days.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
@@ -134,53 +135,10 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
-const DAYS_NAMED = [
-  ...["montag|monday|mon|maandag|lundi", "dienstag|tuesday|tues?|dinsdag|mardi"],
-  ...["mittwoch|wednesday|wed|woensdag|mercredi", "donnerstag|thursday|thu|thurs|donderdag|jeudi"],
-  ...["freitag|friday|fri|vrijdag|vendredi", "samstag|saturday|sat|zaterdag|samedi"],
-  "sonntag|sunday|sun|zondag|dimanche",
-];
-const DAY_NAMED = DAYS_NAMED.map((names, i) => `(?<d${i}>${names})`).join("|");
-const DAY_OR_MORE = new RegExp(
-  `(?<!\\p{L})(${DAY_NAMED})(s|abends?|evenings?|nights?|avond|soir)?(?!\\p{L})`,
-  "giu",
-);
-const NAMES = DAYS_NAMED.join("|");
-const DAY_TO_DAY = new RegExp(`(?<!\\p{L})(${NAMES})\\s*[-–]\\s*(?=(?:${NAMES})(?!\\p{L}))`, "giu");
-const EVERY_DAY =
-  /täglich|jeden (tag|abend)|allabendlich|every (day|night|evening)|nightly|daily|dagelijks|elke (dag|avond)|tous les (jours|soirs)/iu;
-const NOT_WEEKLY =
-  /monat|month|maand|mois|januar|februar|märz|april|\bma[iy]\b|juni|juli|august|septem|oktob|octob|novem|dezem|decem|janvier|février|mars|juin|juillet|août|décem|\d\.\s?\d|\d{4}|\d\.\s?(mon|diens|mitt|donn|frei|sams|sonn)|erste|zweite|dritte|letzte|first|second|third|last|eerste|tweede|laatste|premier|dernier|other|alle \d|alle (zwei|drei|vier)|deux|twee|außer|ausser|except|behalve|sauf|(?<!\p{L})(kein|keine|no|not|geen|pas|hatten|war|waren|gab|had|was|were|était)(?!\p{L})/iu;
-/**
- * Whether "Jeden Freitag Live-Musik" is about then. What stands in another part of the sentence is
- * about something else ("Open daily, live music on Fridays"), and the first Friday of a month, or
- * the 12th of December, is another Friday.
- */
+/** Whether a page promises live music then. */
 function isOnThen(quote: string, time: AskTime, now: Date): boolean {
-  if (NOT_WEEKLY.test(quote)) return false;
-  const wanted = spansOf(time, now).map(({ from }) => (from.getDay() + 6) % 7);
-  // ("Donnerstag – Samstag" stays together)
-  const together = quote.replace(DAY_TO_DAY, "$1 bis ");
-  return together.split(/[,.;|·()\n]|\s[–-]\s/u).some((part) => {
-    if (!/live|musi[ck]|musique|muziek|jam|jazz|konzert|concert|band|dj/iu.test(part)) return false;
-    const named = [...part.matchAll(DAY_OR_MORE)].map((m) => ({
-      day: DAYS_NAMED.findIndex((_, i) => m.groups?.[`d${i}`]),
-      at: m.index,
-      end: m.index + m[0].length,
-    }));
-    const days = new Set(named.map((n) => n.day));
-    for (const [i, { day, end }] of named.entries()) {
-      const next = named[i + 1];
-      if (!next || !/^\s*(-|–|bis|to|until|t\/m|tot|à|au)\s*$/iu.test(part.slice(end, next.at)))
-        continue;
-      for (let d = day; d !== next.day; d = (d + 1) % 7) days.add(d);
-    }
-    if (/wochenende|weekend|week-end/iu.test(part)) for (const d of [5, 6]) days.add(d);
-    // ("täglich geöffnet und freitags Live-Musik")
-    return days.size
-      ? wanted.some((d) => days.has(d))
-      : EVERY_DAY.test(part) && !/ge[öo]ffnet|open|ouvert/iu.test(part);
-  });
+  const days = spansOf(time, now).map(({ from }) => (from.getDay() + 6) % 7);
+  return isMusicOn(quote, days, time.at === "now" ? now.toTimeString().slice(0, 5) : time.at);
 }
 
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
@@ -376,21 +334,26 @@ const isEarly = (place: Known, stop: AskStop, clock: Clock) =>
  * "Linsenmayer" or "im Fischerviertel".
  */
 const SELLS =
-  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|me|backer|backerei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|hut|company|club|ya";
+  "s|n|e|en|es|(er|r)?ia|(er)?ei|haus|house|hutte|stube|stuble|laden|imbiss|express|service|lieferservice|lieferdienst|rausch|liebhaber|bar|braterei|me|backerei|bude|box|blitz|grill|kuche|kitchen|restaurant|lokal|manufaktur|bistro|cafe|eck|ecke|station|welt|world|king|factory|lounge|shop|werk|werkstatt|zeit|meister|mobil|truck|theke|kiosk|gerichte?n?|spezialitaten|variationen|teller|platten?|salate?|suppen?|kreationen|rie|huis|boerderij|wirt|paradies|taxi|halle|heart|ista|palast|corner|point|hut|company|club|ya";
 /** "Zur Forelle", "Goldene Forelle", "Landgasthof Lamm": inns are called after them. */
 const ON_THE_SIGN =
-  /^(forellen?|hirsch|lamm|enten?|g[äa]nse?|gans|krebse?|hechte?|ochsen?|hasen?|reh|karpfen|hahn|huhn|fasan|aal|schwan|trout|duck|lamb|deer|goose|swan|truite|canard|agneau|cerf|eend|hert|forel)$/iu;
-function promises(tag: string, dish: string): boolean {
-  if (ON_THE_SIGN.test(dish.trim())) return false;
+  /^(forellen?|lachs|salmon|oysters?|austern?|hirsch|lamm|enten?|g[äa]nse?|gans|krebse?|hechte?|ochsen?|hasen?|reh|karpfen|hahn|huhn|fasan|aal|schwan|trout|duck|lamb|deer|goose|swan|truite|canard|agneau|cerf|eend|hert|forel)$/iu;
+function promises(key: string, tag: string, dish: string): boolean {
+  // ("Peking Ente" is no inn)
+  if (key === "name" && ON_THE_SIGN.test(dish.trim()) && !/peking|beijing/iu.test(tag))
+    return false;
   const w = words(dish).trim();
   // ("Hamburger Hof", and a pizzeria has pizza)
   const text = tag
-    .replace(/(?<!\p{L})[Hh]amburger(?=\s+\p{Lu})/gu, " ")
-    .replace(/(?<!\p{L})pizzeri\p{L}+/giu, "$& pizza");
+    .replace(
+      /(?<!\p{L})hamburger(?=\s+(hof|\p{L}*(markt|hafen|stra(ß|ss)e|allee|tor|berg|platz)))/giu,
+      " ",
+    )
+    .replace(key === "name" ? /(?<!\p{L})pizz(eri|ab[äa]ck)\p{L}+/giu : /(?!)/u, "$& pizza");
   return (
     serves(text, dish) &&
     new RegExp(
-      `(?<! (zu[rm]|zu[rm] \\p{L}+en|a[mn]|gasthaus|gasthof|hotel|pension)) ((ham)?${w}(n?(${SELLS}))?|\\p{L}{3,}${w}(s|n|e|en)?) `,
+      `(?<! (zu[rm]|zu[rm] \\p{L}+en|golden\\p{L}*|a[mn]|gasthaus|gasthof|hotel|pension)) ((ham)?${w}(n?(${SELLS}))?|\\p{L}{3,}${w}(s|n|e|en)?) `,
       "u",
     ).test(words(text))
   );
@@ -426,7 +389,10 @@ function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): S
     const value = place.tags[key];
     // (a kebab shop has döner, whatever its menu calls it)
     const doner = key === "cuisine" && /kebab/.test(value ?? "") && dish.some(isDoner);
-    if (value && (doner || dish.some((w) => (key === "cuisine" ? serves : promises)(value, w))))
+    if (
+      value &&
+      (doner || dish.some((w) => (key === "cuisine" ? serves(value, w) : promises(key, value, w))))
+    )
       return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
   }
   return { verdict: "unknown" };

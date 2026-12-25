@@ -311,7 +311,7 @@ const EVENING_HEADING =
   /^\W*((unsere?|our|onze?|nos|notre) )?(abends|abend(karte|essen|men[uü]|gerichte|angebot)|am abend|(menu |carte )?(du |le )soir|’?'?s avonds|avondkaart|avondmenu|in the evening|evenings?|(tous )?les soirs|(f[üu]r|zu|zum) (den )?abend|dinerkaart|dinner|diner|d[îi]ners?)(?!\p{L})|^\W*(speise|menü)karte abends?\W*$|(?<!\p{L})(mo|di|mi|do|fr|sa|so|tag|täglich|uhr)\.?,?\s*:?\s*abends(?!\p{L}).{0,30}$/iu;
 /** "Di - Sa", "Von Dienstag bis Samstag", "Täglich", "Warme Küche", "Du mardi au samedi" */
 const DAYS_FIRST =
-  /^\W*((montags?|dienstags?|mittwochs?|donnerstags?|freitags?|sams?tags?|sonntags?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|mon|tues?|wed|thur?s?|fri|sat|sun|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|lun|mar|mer|jeu|ven|sam|dim|t[äa]gl(ich)?|daily|every (day|evening)|dagelijks|tous les (jours|soirs)|jeden (tag|abend)|(warme )?k[üu]che|von|vom|bis|to|t\/m|tot|du|au|le|und|and|en|et)(?!\p{L})[\s.,:;&|()/–-]*)+/iu;
+  /^\W*((montags?|dienstags?|mittwochs?|donnerstags?|freitags?|sams?tags?|sonntags?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|mon|tues?|wed|thur?s?|fri|sat|sun|mo|di|mi|do|fr|sa|so|ma|wo|vr|za|zo|lun|mar|mer|jeu|ven|sam|dim|t[äa]gl(ich)?|daily|every (day|evening)|dagelijks|tous les (jours|soirs)|jeden (tag|abend)|(warme )?k[üu]che|von|vom|bis|to|t\/m|tot|du|au|le|und|and|en|et)(?!\p{L})[\s.,:;&+|()/–-]*)+/iu;
 /** "ab 17 Uhr", "17:00 - 22:00 Uhr", "from 5 pm", "à partir de 18h" */
 const EVENING_TIME =
   /^\W*((ab|vanaf|dès|à partir de|from)\s+(1[6-9]|2[01])([.:h]\d\d)?\s?(uhr|uur|h(?!\p{L})|heures|(bis|tot|to|à|[-–])\s?\d)|(1[6-9]|2[01])([.:h]\d\d)?\s?(uhr|uur|h)?\s?(bis|tot|to|à|[-–])\s?(1[7-9]|2[0-4]|0?[0-3])([.:h]\d\d)?\s?(uhr|uur|h|heures)?\W*$|(from )?[4-9]([.:]\d\d)?\s?(p\.?m\.?\s?)?((to|[-–])\s?\d{1,2}([.:]\d\d)?\s?)?p\.?m)/iu;
@@ -532,6 +532,8 @@ export function extractMenu(doc: Doc): Dish[] {
       above &&
       !above.dishes &&
       isHours(i) &&
+      // ("Lunch 11:30 - 14:00 Uhr", "Dinner 17:30 - 22:00 Uhr" is a table of hours)
+      (isEveningTime(line) || !LUNCH_HOURS.test(lines[above.from] as string)) &&
       AT_LUNCH.test(lines[above.from] as string) &&
       !lines.slice(above.from + 1, i).some((l) => /^\W*\p{L}+\W*$/u.test(l));
     if (above && !goesOnBelow && (EVENING_PART.test(line) || isEvening(i))) {

@@ -709,26 +709,11 @@ describe("answers come from stored facts only", () => {
   });
 
   it("finds live music tonight only where somebody says that it is tonight", () => {
-    // Wednesday 2027-01-13 to Saturday 2027-01-16, and the days each of these says
+    // Wednesday 2027-01-13 to Saturday 2027-01-16 (more sentences: music-days.test.ts)
     const said: Record<string, string> = {
       "Live-Musik, Quiz und Karaoke": "",
-      "Jeden Freitag Live-Musik": "fr",
       "Live music every night": "we th fr sa",
-      "Open daily, live music on Fridays": "fr",
-      "Täglich ab 17 Uhr geöffnet, jeden Freitag Live-Musik": "fr",
-      "Ouvert tous les jours, musique live le vendredi": "fr",
-      "Täglich geöffnet – Live-Musik": "",
-      "Freitag, 12. Dezember: Live-Musik mit den Dorfrockern": "",
-      "Vendredi 5 décembre concert live": "",
-      "Live-Musik am ersten Freitag im Monat": "",
-      "Jeden 2. Freitag Live-Musik": "",
-      "Every other Friday live music": "",
-      "Letzten Freitag hatten wir Live-Musik": "",
-      "Außer freitags jeden Abend Live-Musik": "",
-      "Freitagabend Live-Musik": "fr",
-      "Donnerstag – Samstag: Live-Musik": "th fr sa",
-      "Live music Fri & Sat": "fr sa",
-      "Live-Musik am Wochenende": "sa",
+      "Pub quiz on Wednesdays and live music on Fridays": "fr",
     };
     for (const [quote, days] of Object.entries(said)) {
       const db = new Store(":memory:", true);
@@ -786,6 +771,7 @@ describe("answers come from stored facts only", () => {
       "Restaurant Forelle": "forelle",
       "Landgasthof Lamm": "lamm",
       "Hamburger Hof": "burger",
+      "Goldener Lachs": "lachs",
     }))
       expect(proves({ name }, wanted), name).toBe(false);
     const yes = { "Fischhaus am See": "fisch", Pizzarausch: "pizza", "Haus des Döners": "döner" };
@@ -795,6 +781,7 @@ describe("answers come from stored facts only", () => {
       "Crêperie Bretonne": "crêpe",
       Suppenbar: "suppe",
       "Pizzeria Roma": "pizza",
+      "Peking Ente": "ente",
       Pannenkoekenhuis: "pannenkoeken",
     }))
       expect(proves({ name }, wanted), name).toBe(true);

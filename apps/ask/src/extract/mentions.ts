@@ -110,7 +110,10 @@ const LEGAL =
   /(?<!\p{L})(krebstier|weichtier|schwefeldioxid|sul(ph|f)ur dioxide|lupine|allergen|zusatzstoff|weekdier|schaaldier|mollus[ck]s?(?!\p{L})|spuren von|traces of|sporen van|traces de|verzicht auf)|products? thereof|gesundheitlich|undercooked|(kann|k[öo]nn(en|te)) .{0,60}enthalten|may contain|peu(t|vent) contenir|(kan|kunnen) .{0,60}bevatten|^\W*(enth[äa]lt|contains|contient|bevat)(?!\p{L}).{0,30}$/iu;
 /** The same beside one of them: "Fisch und daraus gewonnene Erzeugnisse". */
 const OF_THEM =
-  /(?<!\p{L})(daraus|hieraus|davon|erzeugnisse?|allerg\p{L}*|unvertr[äa]glich\p{L}*|intoleran\p{L}*|in unserer k[üu]che .{0,60}verarbeitet|thereof|daarvan|op basis van|à base de|dérivés|glutenhaltig\p{L}*)(?!\p{L})|\p{L}erzeugnisse/iu;
+  /(?<!\p{L})(daraus|hieraus|davon|erzeugnisse?|thereof|daarvan|op basis van|à base de|dérivés|glutenhaltig\p{L}*)(?!\p{L})|\p{L}erzeugnisse/iu;
+/** "Bei Allergien gegen Fisch …", "Gerichte mit Fisch sind mit (D) gekennzeichnet" */
+const FOR_ALLERGICS =
+  /(?<!\p{L})(allerg\p{L}*|unvertr[äa]glich\p{L}*|intoleran\p{L}*|(in )?unserer? k[üu]che .{0,60}verarbeitet|k[üu]che verarbeitet|gekennzeichnet)(?!\p{L})/iu;
 const GRAINS_AND_NUTS =
   /(?<!\p{L})(krustentiere?|crustac|mandeln?|haseln[üu]sse|waln[üu]sse|cashew|pistazien|dinkel|roggen|gerste|hafer)/iu;
 /** "i) Sellerie", "D Fisch", "4. Fisch" */
@@ -124,7 +127,8 @@ function isLegend(all: string[], at: number): boolean {
   if (own.length > 400) return false;
   if (
     LEGAL.test(own) ||
-    (OF_THEM.test(own) && (own.search(SAID) >= 0 || GRAINS_AND_NUTS.test(own)))
+    (OF_THEM.test(own) && GRAINS_AND_NUTS.test(own)) ||
+    (own.search(SAID) >= 0 && (OF_THEM.test(own) || FOR_ALLERGICS.test(own)))
   )
     return true;
   const said = (line: string) => {

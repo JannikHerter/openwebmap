@@ -526,6 +526,17 @@ Gutschein 50,00 €`,
         for (const end of ["", `\n${both}\nImpressum`])
           expect(read(`${top}\nHauptgerichte\n${four}${end}`), top + end).toEqual(all("main"));
     }
+    for (const [noon, evening] of [
+      ["Lunch", "Dinner"],
+      ["Mittagstisch:", "Abendessen:"],
+      ["Mittagstisch", "Abendkarte"],
+    ])
+      expect(
+        read(
+          `Gasthof\n${noon} 11:30 - 14:00 Uhr\n${evening} 17:30 - 22:00 Uhr\nHauptgerichte\n${four}`,
+        ),
+        noon,
+      ).toEqual(all("main"));
     for (const evening of ["Abendkarte ab 17:30 Uhr", "Dinner from 5 pm", "Le soir dès 18h"]) {
       const board = `Karte\nMittagstisch\n${open2}\nWechselnde Gerichte, siehe Aushang`;
       expect(read(`${board}\n${evening}\n${four}`), evening).toEqual(all("dinner"));
@@ -1641,6 +1652,7 @@ describe("dishes a page names", () => {
       "Die Gewürze mahlen wir selbst und daraus entsteht unser Curry",
       "Curry (glutenhaltig) mit Reis",
       "Allergiker aufgepasst: unser Curry gibt es glutenfrei",
+      "Curry mit Cashew (Unverträglichkeiten bitte angeben)",
     ])
       expect(found(text), text).toEqual(["curry"]);
     // (dishes with the same words, on a menu without prices)
