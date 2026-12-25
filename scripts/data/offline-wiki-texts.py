@@ -95,10 +95,6 @@ class OutOfTime(Exception):
     pass
 
 
-class Refused(RuntimeError):
-    pass
-
-
 refused = False  # (no request any more in this run)
 
 
@@ -117,7 +113,7 @@ def wait_for(host: str | None, pause: float) -> None:
     """Waits before the next try. Also when --fill's time ends meanwhile: what comes next asks the
     same host. Only a pause longer than our own ones, which the host asked for, ends the run."""
     if time.time() + pause >= stop_at and pause > 300:
-        raise Refused(f"{host} asks to wait {pause:.0f} s: stopped")
+        raise RuntimeError(f"{host} asks to wait {pause:.0f} s: stopped")
     time.sleep(pause)
 
 
@@ -130,7 +126,7 @@ def get_json(url: str) -> dict:
     global last_request, delay, refusals, requests
     host = urllib.parse.urlsplit(url).hostname
     if refused:
-        raise Refused(f"{host} refused before")
+        raise RuntimeError(f"{host} refused before")
     for attempt in range(8):
         if time.time() >= stop_at:
             raise OutOfTime
@@ -155,7 +151,7 @@ def get_json(url: str) -> dict:
             if code == 429 or code >= 500:
                 refusals += 1
                 if refusals > max_refusals:
-                    raise Refused(f"{host} keeps refusing (HTTP {code}): stopped") from e
+                    raise RuntimeError(f"{host} keeps refusing (HTTP {code}): stopped") from e
             print(f"    {host}: {e}, again in {pause:.0f} s, "
                   f"then every {delay:.1f} s", file=sys.stderr)
             wait_for(host, pause)
@@ -175,7 +171,7 @@ def get_json(url: str) -> dict:
         delay = max(DELAY_S, delay * 0.98)
         refusals *= 0.98
         return body
-    raise Refused(f"no answer from {url.split('?')[0]}")
+    raise RuntimeError(f"no answer from {url.split('?')[0]}")
 
 
 def open_cache(path: str) -> sqlite3.Connection:
@@ -403,7 +399,7 @@ def fill_cache(args: argparse.Namespace) -> None:
             except OutOfTime:
                 refreshed = True
                 print("==> the other old texts next time", file=sys.stderr)
-            except Refused as e:
+            except RuntimeError as e:
                 # (all texts are there, only some are old. Unless a new title came before the refusal)
                 refused = refreshed = True
                 print(f"==> {e}. The other old texts next time", file=sys.stderr)
