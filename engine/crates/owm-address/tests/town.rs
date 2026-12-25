@@ -233,7 +233,11 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
     assert_eq!(is_in(8, &river(8_000.0, "")), (true, true));
     assert_eq!(is_in(8, &river(12_000.0, "")), (false, false));
     assert_eq!(is_in(8, &river(12_000.0, ", addr:city=Trier")), (true, false));
-    assert_eq!(is_in(4, &river(12_000.0, "")), (true, true));
+    assert_eq!(is_in(4, &river(12_000.0, "")), (true, false));
+
+    let postal = area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), "boundary=postal_code, ref=54290");
+    let answer = ask("de", std::slice::from_ref(&postal), &[], &postal);
+    assert_eq!(postcode(&answer), Some("54290"));
 }
 
 #[test]

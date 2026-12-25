@@ -136,9 +136,11 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 Only a house has a street from the houses and roads around it; a village or a forest isn't on a street. A city, county or state has a
 postcode only if it says so itself, because the one at its centre isn't the only one.
 
-A river or a forest longer than 10 km has a town and a postcode only if it says so itself: it isn't in the village at its middle. Source: data.
+A river or a forest longer than 10 km (from end to end, not along its bends) has a town and a postcode only if it says so itself, and no parts
+of a town: it isn't in the village at its middle. The same goes for a large island. Source: data.
 Around Liège, Namur and in the Eifel, 29 of 31 such objects with the kind "other" lie mostly outside the municipality of their middle, of
-those between 5 and 10 km 17 of 38, of those under 1 km 1 in 94. Not so in a city that is a state or county itself: the Havel stays in Berlin (**assumed**).
+those between 5 and 10 km 17 of 38, of those under 1 km 1 in 94. In a city that is a state or county itself it keeps the
+town: the Havel stays in Berlin (**assumed**). A border in a municipality stays in it, however long.
 
 ### One place, twice on the map
 
