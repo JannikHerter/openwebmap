@@ -85,6 +85,17 @@ export function createApp(deps: {
   app.use("/v1/events/*", etag({ weak: true }));
   app.use("/v1/flow/*", etag({ weak: true }));
 
+  /**
+   * While a source of a view is still loading (`TrafficState.loading`), its answers are errors:
+   * the apps take any other for all there is, and would show "no closures" and wipe those they
+   * know. On an error they keep them, or say that they couldn't look, and ask again.
+   */
+  const stillLoading = (c: Context) =>
+    c.json({ error: "still loading, try again in a moment" }, 503, {
+      "cache-control": "no-store",
+      "retry-after": "5",
+    });
+
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.get("/v1/sources", (c) => {
@@ -120,6 +131,7 @@ export function createApp(deps: {
   app.get("/v1/events", (c) => {
     const bbox = parseBBox(c.req.query("bbox"));
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
+    if (state.loading("events", bbox)) return stillLoading(c);
     const activeOnly = c.req.query("active") === "1";
     c.header("cache-control", "public, max-age=60");
     // `?at=<ISO time>`: what is scheduled then, in full detail, for a trip planned ahead
@@ -164,6 +176,7 @@ export function createApp(deps: {
     const center = at?.split(",").map(Number);
     if (at !== undefined && (center?.length !== 2 || !center.every(Number.isFinite)))
       return c.json({ error: "bad center" }, 400);
+    if (state.loading("flow", bbox) || state.loading("events", bbox)) return stillLoading(c);
     c.header("cache-control", "public, max-age=60");
     return c.json(state.summary(bbox, center as [number, number] | undefined));
   });
@@ -199,9 +212,11 @@ export function createApp(deps: {
       Math.min(closing ? MAX_CLOSING_WITHIN_M : 500, Number(c.req.query("within") ?? 100) || 100),
     );
     const at = Date.parse(c.req.query("at") ?? "");
+    const index = new LineIndex(line, within);
+    if (state.loading("events", index.bbox)) return stillLoading(c);
     c.header("cache-control", "public, max-age=60");
     return c.json(
-      state.eventsAlong(new LineIndex(line, within), {
+      state.eventsAlong(index, {
         activeOnly: c.req.query("active") === "1",
         closingOnly: closing,
         ...(Number.isFinite(at) ? { plannedAt: at } : {}),
@@ -211,6 +226,7 @@ export function createApp(deps: {
 
   app.get("/v1/events/:id", (c) => {
     const event = state.event(c.req.param("id"));
+    if (!event && state.loading("events")) return stillLoading(c);
     if (!event) return c.json({ error: "no such event (it may have ended)" }, 404);
     c.header("cache-control", "public, max-age=60");
     return c.json(event);
@@ -257,6 +273,7 @@ export function createApp(deps: {
       const none = { type: "FeatureCollection" as const, epoch: state.epoch, features: [] };
       return c.json(packed ? packFlowShapes(none, flowPrecision(opts.simplifyM)) : none);
     }
+    if (state.loading("flow", bbox)) return stillLoading(c);
     const body = await cache.get(
       `shapes|${packed ? "p" : "g"}|${viewKey(bbox, opts)}`,
       state.shapesVersion,
@@ -275,6 +292,7 @@ export function createApp(deps: {
       c.header("cache-control", "public, max-age=30");
       return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
     }
+    if (state.loading("flow", bbox)) return stillLoading(c);
     const body = await cache.get(`speeds|${viewKey(bbox, opts)}`, state.flowVersion, () =>
       state.flowSpeeds(bbox, opts),
     );

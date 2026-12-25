@@ -193,8 +193,9 @@ page cache for the routing tiles).
 | places | 768 MB | `PLACES_MEMORY` |
 | transit | 768 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
+| limits | 32 MB | `LIMITS_MEMORY` |
 
-Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
+Together 15.47 GB, ~0.53 GB for the OS. Transit needs the 768 MB for the hiking routes of
 hikes by public transport: with the earlier, larger route index it took 344 MB at start and
 430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
@@ -277,6 +278,19 @@ address the gateway was asked for (`X-Forwarded-Host`, `-Proto`). If the gateway
 that the site is on HTTPS (plain HTTP from a proxy it doesn't trust), set
 `PLACES_PUBLIC_ORIGIN=https://maps.example.org` for the places service.
 
+#### HSTS
+
+Over TLS the gateway sends `Strict-Transport-Security: max-age=604800`: for a week after a visit the browser asks
+this host over HTTPS only, also when somebody types or follows an `http://` address. Without it, whoever controls
+the network (a hostile Wi-Fi) can answer that first plain request instead of our redirect. Never on `:8080`; a
+proxy that terminates TLS in front has to send the header itself.
+
+**The price**: with a broken certificate nobody who was here in that time can click the warning away, and removing the
+header doesn't help them, as they can't load a page that says so. The [monitor](#monitoring) warns 14 days before the
+certificate runs out. Hence a week at first. After a few weeks without certificate trouble, and at least one renewal,
+set `max-age=31536000` (a year) in `infra/caddy/Caddyfile`. Not `includeSubDomains` (it would bind every later
+subdomain) and not `preload` (a list built into the browsers, which takes months to leave).
+
 ### The Android app's links
 
 For the Android app to open this server's links (places, live locations) without asking, set
@@ -316,7 +330,7 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   elevation profiles come from the graph, not from the elevation tiles; since ADR 0017 the
   box has none. The hiking Stages of hikes by public transport take their heights from the
   terrain archive, like the weather card; `/height` only where it has none.) The
-  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
+  file now gives Valhalla 2.94 GB, transit 768 MB (the hiking routes) and traffic 768 MB (7.5 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
@@ -415,6 +429,38 @@ runner. The load test there, with a limit of 10.5 GB, drives of
   reads less, in the order above. Requests are answered meanwhile, and what they need stays longer than what nobody asks for.
 - Bikes have a file of their own per kind of bike, too large to read them all. Their first long ride after a start stays slow.
 - `VALHALLA_WARM_UP=0` in `infra/.env` turns it off (from the container's next start: `docker compose … up -d valhalla`).
+
+### Search memory
+
+The geocoder's index (16 GB for the 48 countries) is memory-mapped with `MADV_RANDOM`: without it a new
+address read ~60 MB instead of 0.9 MB (kernel 6.18). The price: the kernel
+(`vma_has_recency`, 6.x) doesn't count uses of such pages. When routes, trips and tiles fill the
+machine's memory, the pages that every search needs are dropped like all others, and known addresses wait for
+the disk again.
+
+So the geocoder locks a page in memory once a search has used it, up to `GEOCODER_KEEP_MB` (300; 0 turns it
+off). Nothing is read for it in advance. Above the limit the index is let go part by part until there is room
+again, and pages used again are locked again (`apps/geocoder/src/keep.rs`).
+
+Measured in a virtual machine with openwebmap.org's kernel (6.12) and too little memory (1.3 GB): 83 addresses
+asked again and again, with routes in seven countries and tile reads between them:
+
+| | without | with |
+|---|---|---|
+| disk waits of a known address | 233–321 | 0.0–0.1 |
+| its time, middle | 61–99 ms | 3 ms |
+| the same right after a restart | 226 waits | 0 |
+| disk waits of a route | 280–329 | 323–353 |
+
+With 16 searches at once at most 335 MB were locked (limit 300) and the container used 763 MB. An address that
+is asked rarely still goes when many new ones come: with a limit of 150 MB and ~1 GB of new pages a round, known
+ones waited 142–191 times. _Not measured_: public transport plans next to it.
+
+- The locked pages count towards the container's limit (`GEOCODER_MEMORY`) like its other page cache, and the
+  kernel can't take them back: leave room for the process itself (~170 MB) and for what is only cached.
+- It needs `ulimits: memlock: -1` of `infra/docker-compose.yml`. `docker logs openwebmap-geocoder-1 2>&1 | grep memory`
+  says whether it works: "keeping up to 300 MB of the index in memory". Rootless Docker may not raise that limit
+  and then doesn't start the container _(not tested)_: take the `ulimits` out there.
 
 ### Router queue
 
@@ -809,13 +855,16 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements. Traffic's events (roadworks, closures) and a few
+  Traffic's speeds go by their measurements, the closures of three German states by the newest
+  change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
   key everyone shares is often refused), the DWD radar 6 h, transit delays 12 h, most others a
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
-  `apps/transit/src/sources.ts`. A traffic feed has a day.
+  `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
+  its own (`maxDataAgeS`, 20 days for the German states): a server that is down is still reported
+  after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the
   script reports "up" and at once "down" again, so there is an "up" mail with it.)
@@ -832,6 +881,69 @@ one line per feed with its publisher, licence, last success, last error and its 
 gone for good keeps the check down until it is switched off (e.g. `PLACES_CHARGING_BFE=0`,
 `TRAFFIC_SOURCES`) or taken out of the code.
 
+## Backup
+
+Map, routing, search and timetables are downloaded or built again. These files can't be:
+
+| What | Where | When it is lost |
+|---|---|---|
+| The Android signing key | the computer that signs the releases, `~/.config/openwebmap` ([android.md](android.md#release-signing)) | nobody can update the installed app any more, ever |
+| Settings and tokens | the box: `infra/.env`, `~/.config/openwebmap` | written again by hand, tokens requested again |
+| How full car parks and pools usually are | the box: `parking-history.json`, `venue-history.json` in `data/places-cache` | the charts start from nothing and need weeks |
+| Reports of wrong fuel prices | the box: `fuel-complaints.jsonl`, there after the first report | reports nobody has passed on yet |
+
+`scripts/backup.sh` pulls them to your own computer, into `~/openwebmap-backup`
+(`OWM_BACKUP_DIR`), as one encrypted file per run (0.4 MB for openwebmap.org on 2026-12-25). It only
+reads on the box and never deletes a backup.
+
+```bash
+scripts/backup.sh server owm@62.83.174.116
+scripts/backup.sh key                      # on the computer with the signing key, once per key
+```
+
+- **The passphrase** is all it takes to open a backup, and without it nobody can. The first run sets
+  it (at least 20 characters). Keep it in a password manager that isn't only on this computer.
+  A passphrase rather than a key file, because a key file would need a backup itself.
+- **Copy the key's backup to a second place** (another computer, a USB stick). It is encrypted, so
+  a cloud folder is fine too. On the same disk as the key it helps only against deleting it by mistake.
+- A run ends with an error when a history has shrunk to less than half since the last backup: the places service
+  starts afresh when it can't read the file. A new history is half as large as the old one after four or
+  five days, so a run later than that doesn't notice. The older backups are still there.
+- There is no timer: run it now and then, and before you change something on the box.
+- The feed archive (`data/archive`, PR #791) is copied to `~/openwebmap-backup/archive` as soon as
+  the box has one: only what is new, and not encrypted, since it is open data. What the box
+  deletes, or a file that got shorter there, stays whole in the copy.
+
+**Is it any good?** `scripts/backup.sh check <backup>` asks for the passphrase, lists the files and, for
+the signing key, opens it with the password stored next to it. The fingerprint it prints has to be the
+one in [android.md](android.md#release-signing).
+
+**Restoring.** Unpack into a new folder on your computer:
+
+```bash
+scripts/backup.sh restore ~/openwebmap-backup/server-<date>.tar.gz.gpg ~/restored
+```
+
+- *A new box* ([Setting up the server](#setting-up-the-server)), with the checkout there and before the
+  first start: `rsync -r ~/restored/openwebmap ~/restored/.config owm@<box>:`. Look at
+  `OWM_VERSION` in `infra/.env`: it is the version of the backup's day. The timers have to be installed again.
+- *Only the histories, on a running box*: stop the places service first. It saves what it has in
+  memory when it stops, over the file you just restored. With `$files` as in [Deploying](#deploying):
+
+  ```bash
+  docker compose $files --profile apps stop places          # on the box
+  rsync ~/restored/openwebmap/data/places-cache/*-history.json owm@<box>:openwebmap/data/places-cache/
+  docker compose $files --profile apps start places         # on the box; its log: "… sites loaded"
+  ```
+- *The signing key*: the two files go into `~/.config/openwebmap`. `storeFile` in
+  `android-signing.properties` is a full path: change it if the home folder has another name.
+
+Then delete `~/restored`. Without this repository, `gpg -d <backup> | tar -xz` does the same.
+
+Tried on 2026-12-25 with made-up files over a real ssh connection: the files came back
+byte for byte, the places service's code loaded the history, and a key made by `keytool` opened.
+Never tried yet: the real box and the real key.
+
 ## Embeds
 
 Other websites can show our map in an `<iframe>` (`/embed`, [ADR 0016](decisions/0016-embeddable-map.md)).
@@ -843,15 +955,14 @@ top-level site, so our app's visitors don't bring these along, but further views
 site reuse them (bundle and sprite immutable, tiles a day, fonts a week). At 1 Gbit/s that is
 well over a million cold embed views a day; the route in an embed costs nothing (its line is in
 the snippet, no Valhalla request). The snippet asks for `loading="lazy"`, so a map below the
-fold isn't loaded until it is scrolled to. There's no per-IP limit on `/tiles` yet: if one
-embed draws a lot of traffic, a rate limit on `/tiles` (Caddy or Cloudflare) or a CDN in front
-of the static files is the answer.
+fold isn't loaded until it is scrolled to. The [limits per client](#limits-per-client) count its
+visitors one by one: if one embed draws a lot of traffic, a CDN in front of the static files is the answer.
 
 ## Protecting the free service
 
-- Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
-  has one rule; e.g. 240 requests / minute / IP: a search round is up to three requests, one per keystroke pause). This is the real protection against people
-  using our servers as a free API.
+- Routing, search and tiles have [limits per client](#limits-per-client), counted by the `limits` container.
+  They stop one script, not an attack from many addresses: that needs something in front of the server
+  (Cloudflare's rate-limiting rule, one on the free plan, for `/api/route`, `/api/search` and `/api/transit`).
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
   client key as notes and live sharing, see below): place lookups (media,
   reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
@@ -860,7 +971,7 @@ of the static files is the answer.
 - The traffic service limits each client the same way (`apps/traffic/src/server.ts`): its
   `/v1` requests to a burst of 180 then 3 / s, and the sources list (the Traffic panel) on its
   own to 60 then 1 / s, so map moves don't take the panel's list away.
-- These per-client limits (places, traffic, transit) count clients on the local or private
+- These per-client limits (`limits`, places, traffic, transit) count clients on the local or private
   network too. Never set `RATE_LIMIT_PRIVATE_CLIENTS=0` on a server: it is for development
   machines, whose e2e tests are all one client. On a box with Docker's userland proxy, every
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
@@ -881,6 +992,9 @@ of the static files is the answer.
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
+- Somebody who finds a hole learns from `/.well-known/security.txt` where to report it in private: GitHub's
+  "Report a vulnerability" of this repository. The web build writes the file (`apps/web/security-txt.ts`) with an
+  expiry date half a year ahead, which each new web build renews. Whoever runs a changed OpenWebMap puts their own contact there.
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
   Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
   gateway is meant to be reachable from outside.
@@ -889,6 +1003,29 @@ of the static files is the answer.
   vehicles costs Valhalla a few seconds of CPU: the transit service runs at most three at a
   time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
   helps.
+
+### Limits per client
+
+Before the gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks the `limits`
+container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has three
+buckets of points that fill up again by the second, and a request costs more the more work it is:
+
+| Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
+|---|---|---|
+| `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
+| `LIMIT_SEARCH` | `2400/80` | one search |
+| `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
+
+After a change: `docker compose … up -d limits`. All clients then start with full buckets.
+
+- **Is somebody being refused?** `docker compose … logs limits` has a line for every minute in which it happened:
+  `refused in the last minute: route 412, search 0, tiles 0 (clients: 1)`. Never an address: one that the server
+  never writes down can't leak. One client with hundreds is a script. Many clients with a few each means that the limits are
+  too low, or that the gateway takes many visitors for one ([below](#client-addresses-behind-a-cdn)).
+- **Without the container** the map works, without limits: the gateway goes on when it gets no answer. To switch the
+  limits off, stop it (`docker compose … stop limits`).
+- `scripts/ci/smoke-limits.ts` checks what the gateway asks and does (CI runs it), `node scripts/bench/limits.ts` lets a
+  script loose on a gateway on your machine, with and without the limits. Never try that on openwebmap.org.
 
 ## Updating data
 
