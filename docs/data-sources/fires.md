@@ -1,7 +1,8 @@
 # Wildfires
 
 The map layer "Wildfires" (layers menu, off at first) shows two things from EFFIS, the European
-Forest Fire Information System of the Copernicus programme, for all of Europe:
+Forest Fire Information System of the Copernicus programme, for the whole map (Europe with
+Türkiye, and what lies in the same box):
 
 - **Hotspots**: heat that satellites saw in the last 24 hours. A dot, red up to 6 hours, orange
   after that. Where it is hot all year (a factory, a volcano), a hollow ring.
@@ -80,10 +81,11 @@ answer or 21 days without a new one.
 
 ## Factories and volcanoes
 
-`apps/places/src/fires/usual-heat.json` has 1,000 squares of 0.01° (about 1 km) where a satellite saw
+`apps/places/src/fires/usual-heat.json` has 1,504 squares of 0.01° (about 1 km) in the map's box where a satellite saw
 heat on five or more days of 2025 and NASA's yearly review says that it was no vegetation: a
 volcano, a fixed source on land, or one at sea. Heat there is a hollow ring with "hot all year".
-It isn't left out, because a factory can burn too. Once a year, when NASA has the year's files:
+It isn't left out, because a factory can burn too. Again once a year, when NASA has the year's files,
+and when the box grows:
 
 ```bash
 node scripts/data/usual-heat.ts 2025 > apps/places/src/fires/usual-heat.json
@@ -94,17 +96,20 @@ and Gibraltar: heat of a factory there looks like a fire.
 
 ## How much
 
-| Day (2026) | Hotspots in Europe | of them in a square that was hot on ≥ 5 days of 2025 |
+| Day (2026) | Hotspots on the map | of them in a square that was hot on ≥ 5 days of 2025 |
 |---|---|---|
-| 27 August | 10,189 | 586 |
-| 13 August | 7,956 | 895 |
-| 10 April | 1,508 | 304 |
-| 24 December | 215 | 107 |
+| 27 August | 14,641 | 1,210 (8 %) |
+| 13 August | 14,679 | 1,736 (12 %) |
+| 10 April | 2,285 | 655 (29 %) |
+| 24 December | 1,235 | 241 (20 %) |
+| 20 January | 768 | 561 (73 %) |
 
-(VIIRS and Sentinel-3, 34–72° N, 25° W–35° E.) So in summer about one dot in ten to twenty is
-industry or a volcano, in December every second one.
+(VIIRS and Sentinel-3.) So in summer about one dot in ten is industry or a volcano, in January most
+are. Many dots are at the box's southern edge: 9,200 of those on 27 August in the north of Algeria, 700 of those on
+24 December around the borders of Türkiye, Syria and Iraq.
 
-The answer for the worst day tried (27 August: 15,109 hotspots of all satellites, 2,302 burnt areas): 388 kB, **113 kB
+The answer for the worst day tried (24 hours up to the morning of 28 August: 16,284 hotspots of all satellites, 2,937 burnt
+areas): 480 kB, **136 kB
 gzipped**, one per 15 minutes and user with the layer on. The server keeps 7 MB for it. Reading a
 daily round of burnt areas takes 0.9 s of CPU; in a process with a 256 MB heap the largest piece
 (21 MB) peaked at 368 MB resident, 113 MB of that before it began. The container has 768 MB.
