@@ -57,7 +57,9 @@ class DrawnState(val layer: DrawnLayer) {
         stale = true
     }
 
-    fun onTileAsked() {
+    /** `fresh`: a tile the map didn't have (or no longer), not a newer one of those it has. */
+    fun onTileAsked(tile: String, fresh: Boolean) {
+        if (fresh) loadedTiles -= tile
         asked = true
         noIndex = false
         if (state == LayerState.Empty || state == LayerState.NotHere || state == LayerState.Failed && !failed) state = LayerState.Loading

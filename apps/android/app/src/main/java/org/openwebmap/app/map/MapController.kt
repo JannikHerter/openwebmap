@@ -545,10 +545,12 @@ class MapController(
     /** The MapView's tile actions, on MapLibre's own threads. */
     fun onTileAction(op: TileOperation, x: Int, y: Int, z: Int, source: String) {
         if (source !in watchedSources) return
+        val tile = "$z/$x/$y"
         val tell: DrawnState.() -> Unit = when (op) {
-            TileOperation.RequestedFromCache, TileOperation.RequestedFromNetwork -> ({ onTileAsked() })
-            TileOperation.LoadFromCache, TileOperation.LoadFromNetwork, TileOperation.EndParse -> ({ onTileLoaded("$z/$x/$y") })
-            TileOperation.Error -> ({ onTileFailed("$z/$x/$y") })
+            // (the cache is asked once, for a new tile)
+            TileOperation.RequestedFromCache, TileOperation.RequestedFromNetwork -> ({ onTileAsked(tile, op == TileOperation.RequestedFromCache) })
+            TileOperation.LoadFromCache, TileOperation.LoadFromNetwork, TileOperation.EndParse -> ({ onTileLoaded(tile) })
+            TileOperation.Error -> ({ onTileFailed(tile) })
             else -> return
         }
         mainHandler.post {

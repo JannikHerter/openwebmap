@@ -33,7 +33,7 @@ class LayerStateTest {
         assertNull(layer.rest(drawn = true))
         // moved: what was drawn stays until the map rests
         layer.onMove()
-        layer.onTileAsked()
+        layer.onTileAsked("0", fresh = true)
         assertNull(layer.state)
     }
 
@@ -41,7 +41,7 @@ class LayerStateTest {
     fun `tiles that come after the map's first rest are looked at again`() {
         val layer = DrawnState(hiking)
         layer.rest()
-        layer.onTileAsked()
+        layer.onTileAsked("0", fresh = true)
         assertEquals(LayerState.Loading, layer.state)
         assertNull(layer.rest(drawn = true))
     }
@@ -64,6 +64,10 @@ class LayerStateTest {
         // drawn from the cache, only the newer one can't be had
         layer.onTileFailed("4")
         assertNull(layer.rest(drawn = true))
+        // the map had dropped it: now it is missing
+        layer.onTileAsked("4", fresh = true)
+        layer.onTileFailed("4")
+        assertEquals(LayerState.Failed, layer.rest(drawn = true))
         // moved to tiles that are there already: none loads
         layer.onTileFailed("5")
         layer.onMove()
@@ -81,7 +85,7 @@ class LayerStateTest {
         layer.onNoAnswer()
         assertEquals(LayerState.Failed, layer.state)
         // MapLibre asked again, and it was there
-        layer.onTileAsked()
+        layer.onTileAsked("0", fresh = true)
         assertEquals(LayerState.Loading, layer.state)
         layer.onNoAnswer()
         assertEquals(LayerState.Loading, layer.state)
