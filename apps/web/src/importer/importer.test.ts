@@ -205,6 +205,13 @@ describe("ZIP files", () => {
       expect([items.map((i) => i.name), damaged]).toEqual([["A"], true]);
     }
     expect((await read("cut.zip", new Blob([bytes.slice(0, -30)]))).damaged).toBe(true);
+    // a file that ends in the middle
+    const cut = zip([
+      ["cut.json", '{"type":"FeatureCollection","features":['],
+      ["Good.csv", "name,lat,lon\nA,50,6"],
+    ]);
+    const { items, damaged } = await read("x.zip", cut);
+    expect([items.map((i) => i.name), damaged]).toEqual([["A"], true]);
   });
 
   it("isn't confused by a table that begins like a ZIP, numbers of lists, or an open comment", async () => {
