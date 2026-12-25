@@ -56,7 +56,8 @@ function firstView(): Camera | undefined {
   let { zoom } = DEFAULT_VIEW;
   let [lon, lat] = DEFAULT_VIEW.center;
   if (location.hash) {
-    const [, z, y, x] = /^#map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)$/.exec(location.hash) ?? [];
+    const [, z, y, x] =
+      /^#map=(\d+\.?\d*)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)$/.exec(location.hash) ?? [];
     if (!z) return;
     [zoom, lat, lon] = [Number(z), Number(y), Number(x)];
   }

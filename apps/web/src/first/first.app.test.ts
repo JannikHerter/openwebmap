@@ -100,6 +100,7 @@ test("draws the default view with its names in the device's language", async () 
 test.each([
   ["a shared place", { url: "/?place=6.95,50.94" }],
   ["a turned map", { url: "/#map=5.6/51.3/8.6/40" }],
+  ["a link with the sentence's full stop", { url: "/#map=15/50.94/6.95." }],
   ["a wide screen", { width: 1280 }],
 ] as Array<[string, Start]>)("leaves %s to the app", async (_, start) => {
   await openPage(start);

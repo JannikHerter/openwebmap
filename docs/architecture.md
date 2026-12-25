@@ -52,7 +52,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   its `#map=` (`openLastView.ts`), before anything reads the address. Links to a view, a place or
   a trip win. The setting is on by default, as on Android, and switching it off deletes the view.
   Not kept: the rotation and tilt, a view outside the region, and any view while somebody's live
-  location is watched.
+  location is watched. Words or a link shared to the installed app still open at the default
+  view: they are read from the part behind "#" after the view.
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above
