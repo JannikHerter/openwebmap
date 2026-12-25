@@ -44,7 +44,7 @@ const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW"
 const attribution = (): string =>
   `${t("wxModelSource")} Deutscher Wetterdienst (<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>)`;
 
-const speedFormats = (["kilometer-per-hour", "mile-per-hour"] as const).map(
+const [celsius, kmh, mph] = (["celsius", "kilometer-per-hour", "mile-per-hour"] as const).map(
   (unit) =>
     new Intl.NumberFormat(locale, {
       style: "unit",
@@ -314,10 +314,10 @@ export function ForecastLayer() {
           : Date.now() - Date.parse(answer.run) > OLD_MS
             ? { old: answer.run }
             : undefined;
-  const windFormat = speedFormats[units === "miles" ? 1 : 0] as Intl.NumberFormat;
+  const windFormat = (units === "miles" ? mph : kmh) as Intl.NumberFormat;
   const say = ({ value, from }: ForecastValue) =>
     field === "temperature"
-      ? `${plain.format(value)} °C`
+      ? (celsius as Intl.NumberFormat).format(value)
       : from === undefined
         ? windFormat.format(speed(value))
         : t("wxWindFrom", {

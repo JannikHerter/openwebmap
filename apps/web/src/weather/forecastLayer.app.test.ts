@@ -63,7 +63,7 @@ test("temperature: colours under the roads, numbers under the names, and one tim
 
   // the value in the middle in words, how old the forecast is, and whose
   const text = () => card("Temperature")?.textContent;
-  expect(text()).toMatch(/In the middle of the map: \d+ °C/);
+  expect(text()).toMatch(/In the middle of the map: \d+°C/);
   expect(text()).toContain("Computed 4 h ago by the model ICON-EU");
   expect(text()).toContain("Based on data from Deutscher Wetterdienst (CC BY 4.0)");
 
