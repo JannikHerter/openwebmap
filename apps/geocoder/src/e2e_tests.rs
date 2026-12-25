@@ -825,6 +825,8 @@ fn addresses_with_a_village_and_a_postcode() {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
+    // the street, where the town has a typo and the house isn't there
+    assert!(features(&e, "q=Hospitaalstraat+131,+9940+Evergen", false).iter().any(|f| f["properties"]["osm_id"] == 10));
     // no house of another postcode for one that isn't there
     assert!(!features(&e, "q=Hospitaalstraat+31,+3500+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
 }

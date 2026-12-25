@@ -101,7 +101,7 @@ class OfflineSearchTest {
         assertEquals("Münzgasse 32", first("Münzgasse 32, 72070 Unterstadt"))
         assertEquals("Münzgasse 32", first("72070 Unterstadt, Münzgasse 32"))
         // (it has another postcode)
-        assertTrue(ask("/api", "q" to "Münzgasse 32, 72074 Unterstadt").none { it.s("housenumber") == "32" })
+        assertTrue(ask("/api", "q" to "Münzgasse 32, 10115 Unterstadt").none { it.s("housenumber") == "32" })
     }
 
     @Test

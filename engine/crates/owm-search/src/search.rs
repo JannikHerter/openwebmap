@@ -947,7 +947,10 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 }
             }
             strong |= scored.strong;
-            seen.extend(rfound.keys());
+            // (those left out for their postcode may still be typo matches: the street, without the house)
+            if r.postcode.is_none() {
+                seen.extend(rfound.keys());
+            }
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }

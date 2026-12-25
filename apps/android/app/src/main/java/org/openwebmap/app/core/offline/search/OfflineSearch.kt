@@ -770,7 +770,8 @@ class OfflineSearch(val index: RegionIndex) {
                     enough = enough || (scored.strong && (all || there.isNotEmpty()))
                     foundHouse = foundHouse || found.any { it.target.isHn }
                 }
-                seen += rfound.keys
+                // (those left out for their postcode may still be typo matches: the street, without the house)
+                if (r.postcode == null) seen += rfound.keys
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
