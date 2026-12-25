@@ -1098,7 +1098,7 @@
   "tidesChartDatum": "Seekartennull (etwa der niedrigste Wasserstand)",
   "tidesLowest": "niedrigster Gezeitenwasserstand (LAT)",
   "tidesWarning": "Nur aus Mond und Sonne vorausberechnet: Wind und Luftdruck ändern Zeiten und Höhen. Verlass dich beim Bootfahren und bei Wattwanderungen nicht darauf.",
-  "tidesOff": "Hier können die Zeiten rund 15 Minuten von denen der Messstation abweichen.",
+  "tidesOff": "Hier können die Zeiten 20 Minuten oder mehr von denen der Messstation abweichen.",
   "skyClear": "klar",
   "skyPartly": "wolkig",
   "skyCloudy": "bedeckt",

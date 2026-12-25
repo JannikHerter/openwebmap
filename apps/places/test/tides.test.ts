@@ -289,6 +289,14 @@ describe("the next highs and lows", () => {
     ).toBeUndefined();
   });
 
+  it("are nothing when the very next one is missing", () => {
+    // the low at 19:00 after the high at 12:48
+    const events = tide().filter((_, i) => i !== 5);
+    const at = Date.parse("2026-12-25T18:00:00Z");
+    expect(nextEvents(tide(), at)?.[0]).toMatchObject({ high: false });
+    expect(nextEvents(events, at)).toBeUndefined();
+  });
+
   it("are nothing when the prediction is about to end, is over or hasn't begun", () => {
     expect(nextEvents(tide(0, 300, NOW - DAY, 7), NOW)).toBeUndefined();
     expect(nextEvents(tide(0, 300, NOW - 30 * DAY), NOW)).toBeUndefined();
@@ -402,6 +410,48 @@ describe("the service", () => {
     expect(await store.at(-9.05, 53.27)).toBeDefined();
     clock.now += 7 * DAY;
     expect(await store.at(-9.05, 53.27)).toBeUndefined();
+  });
+
+  it("shows nothing near a station that is missing now, nor its neighbour's tide instead", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tides-"));
+    // two sides of a lock: 600 m and 88 minutes apart, and one down the coast
+    const at = (id: string, km: number, late: number) =>
+      table(tide(late, 300, NOW - DAY, 200), [id]).table.rows.map((r) => [
+        r[0],
+        -9.048 + km / 66.6,
+        ...r.slice(2),
+      ]);
+    const [inside, outside, far] = [at("IN", 0, 88), at("OUT", 0.6, 0), at("FAR", 20, 90)];
+    const answer = table([]);
+    answer.table.rows = [...inside, ...outside, ...far] as never;
+    const { options, clock } = setup(["ie"], () => answer);
+    const kept = { ...options, file: join(dir, "tides.json") };
+    await new TideStore(kept).refresh();
+    const place = async (km: number) => {
+      const store = new TideStore(kept);
+      store.start(() => {});
+      await vi.waitFor(() => expect(store.feeds()[0]?.status.itemCount).toBe(items));
+      return (await store.at(-9.048 + km / 66.6, 53.269))?.station;
+    };
+    let items = 3;
+    expect([await place(0.1), await place(0.6), await place(1.2)]).toEqual([
+      "IN",
+      "OUT",
+      undefined,
+    ]);
+    answer.table.rows = [...inside, ...far] as never;
+    clock.now += 8 * DAY;
+    items = 2;
+    // the inner side keeps its short reach, although the outer one can't be compared any more
+    expect([await place(0.1), await place(0.6), await place(-2)]).toEqual([
+      "IN",
+      undefined,
+      undefined,
+    ]);
+    answer.table.rows = [...inside, ...outside, ...far] as never;
+    clock.now += 8 * DAY;
+    items = 3;
+    expect(await place(0.6)).toBe("OUT");
   });
 
   it("has its predictions again after a restart, without asking", async () => {

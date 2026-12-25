@@ -43,7 +43,7 @@ test("a beach's card says when high and low water are, from which station, and w
   ]);
   const card = row?.closest("details");
   expect(card?.textContent).toContain("Heights are measured from: NAP.");
-  expect(card?.textContent).toContain("15 minutes off the station's");
+  expect(card?.textContent).toContain("20 minutes or more off the station's");
   expect(card?.textContent).toContain("wind and air pressure change times and heights");
   expect(card?.textContent).toContain("Rijkswaterstaat");
 });

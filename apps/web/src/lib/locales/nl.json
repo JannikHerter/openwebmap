@@ -1098,7 +1098,7 @@
   "tidesChartDatum": "kaartpeil (ongeveer de laagste waterstand)",
   "tidesLowest": "laagste astronomische getij (LAT)",
   "tidesWarning": "Alleen uit maan en zon voorspeld: wind en luchtdruk veranderen tijden en hoogtes. Vertrouw er niet op bij het varen of wadlopen.",
-  "tidesOff": "Hier kunnen de tijden zo'n 15 minuten afwijken van die van het meetstation.",
+  "tidesOff": "Hier kunnen de tijden 20 minuten of meer afwijken van die van het meetstation.",
   "skyClear": "helder",
   "skyPartly": "half bewolkt",
   "skyCloudy": "bewolkt",

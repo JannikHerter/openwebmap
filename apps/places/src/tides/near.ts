@@ -19,8 +19,10 @@ export interface TideStation {
   name: string;
   lon: number;
   lat: number;
-  /** In time order. */
+  /** In time order; none: its publisher had predictions for it before and has none now. */
   events: TideMoment[];
+  /** Its reach when it was last compared (`withReach`). */
+  reachM?: number | undefined;
 }
 
 /** Shown only as far as the time is expected to be this close. */
@@ -83,7 +85,7 @@ export function shiftMin(a: TideStation, b: TideStation): number | undefined {
 }
 
 /** A station and how far from it its tide may be shown, in metres. 0: it has none worth showing. */
-export type Reaching<S extends TideStation> = S & { reachM: number };
+export type Reaching<S extends TideStation> = Omit<S, "reachM"> & { reachM: number };
 
 export function withReach<S extends TideStation>(
   stations: readonly S[],
@@ -92,16 +94,19 @@ export function withReach<S extends TideStation>(
   return stations.map((s) => {
     if ((rangeOf(s.events) ?? 0) < MIN_RANGE_CM) return { ...s, reachM: 0 };
     let steepest: number | undefined;
+    // a neighbour without predictions may be the one that kept the reach short
+    let most = MAX_REACH_M;
     for (const o of stations) {
       if (o === s) continue;
       const apart = distanceLonLatM(s.lon, s.lat, o.lon, o.lat);
       if (apart > NEIGHBOUR_M) continue;
+      if (!o.events.length) most = Math.min(most, s.reachM ?? LONE_REACH_M);
       const shift = shiftMin(s, o);
       if (shift === undefined) continue;
       steepest = Math.max(steepest ?? 0, shift / Math.max(apart, MIN_STEP_M));
     }
-    if (steepest === undefined) return { ...s, reachM: LONE_REACH_M };
-    return { ...s, reachM: Math.min(MAX_REACH_M, maxShiftMin / steepest) };
+    const reachM = steepest === undefined ? LONE_REACH_M : maxShiftMin / steepest;
+    return { ...s, reachM: Math.min(most, reachM) };
   });
 }
 

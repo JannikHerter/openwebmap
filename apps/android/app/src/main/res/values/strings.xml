@@ -709,7 +709,7 @@
     <string name="tidesChartDatum">chart datum (about the lowest tide)</string>
     <string name="tidesLowest">the lowest astronomical tide</string>
     <string name="tidesWarning">Predicted from the moon and the sun alone: wind and air pressure change times and heights. Don\'t rely on it for boating or for walks on the mudflats.</string>
-    <string name="tidesOff">The times here can be some 15 minutes off the station\'s.</string>
+    <string name="tidesOff">The times here can be 20 minutes or more off the station\'s.</string>
     <string name="airAttribution">Umweltbundesamt with data from the state and federal measuring networks</string>
     <string name="airAttributionBe">IRCEL-CELINE (Belgian Interregional Environment Agency)</string>
     <string name="attrAir">Air quality:</string>

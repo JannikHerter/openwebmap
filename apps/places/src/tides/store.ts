@@ -34,8 +34,8 @@ const DAY = 24 * HOUR;
 const SHOWN_MS = 3 * DAY;
 /** Fewer (less than a day) are the end of an old prediction, or a gauge that falls dry: nothing. */
 const MIN_EVENTS = 4;
-/** Longer between two events than any tide takes: a gap in the data. */
-const MAX_GAP_MS = 14 * HOUR;
+/** Longer than any tide with a metre of range takes (IJmuiden: over ten hours): a gap in the data. */
+const MAX_GAP_MS = 11 * HOUR;
 /** A publisher who hasn't answered for this long may have corrected or withdrawn what we have. */
 const MAX_AGE_MS = 14 * DAY;
 const RETRY_MS = HOUR;
@@ -44,8 +44,11 @@ const NORWAY_PLACES = 2000;
 
 interface Loaded {
   at: number;
+  /** One without events was there before and is missing now: near it nothing is sure (near.ts). */
   stations: TideStation[];
 }
+const present = (stations: readonly TideStation[]) =>
+  stations.filter((s) => s.events.length).length;
 type Known = TideStation & { source: TideSource };
 
 export interface TideOptions {
@@ -61,14 +64,16 @@ export interface TideOptions {
 
 /**
  * The events from `now` on, for as long as they are shown and come in turn without a gap;
- * undefined when those are too few.
+ * undefined when those are too few, or when the next one may be missing.
  */
 export function nextEvents(events: readonly TideMoment[], now: number): TideEvent[] | undefined {
   const shown: TideMoment[] = [];
+  let last: TideMoment | undefined;
   for (const e of events) {
+    const before = last;
+    last = e;
     if (e[0] < now) continue;
-    const last = shown.at(-1);
-    if (e[0] - (last?.[0] ?? now) > MAX_GAP_MS || e[1] === last?.[1]) break;
+    if (e[0] - (before?.[0] ?? now) > MAX_GAP_MS || e[1] === before?.[1]) break;
     if (e[0] - now > SHOWN_MS) break;
     shown.push(e);
   }
@@ -140,6 +145,7 @@ export class TideStore {
 
   /** Asks the publishers whose predictions are due. */
   async refresh(log: (msg: string) => void = () => {}): Promise<void> {
+    let loaded = false;
     for (const source of this.sources) {
       const feed = this.known.get(source.feed) as Feed;
       const now = this.now();
@@ -149,20 +155,30 @@ export class TideStore {
       try {
         await feed.watch(async () => {
           const stations = await source.load(this.get, now);
-          const had = this.loaded.get(source.feed)?.stations.length ?? 0;
+          const before = this.loaded.get(source.feed)?.stations ?? [];
+          const had = present(before);
           // half of them gone is a broken answer: what we have stays
           if (!stations.length || stations.length < had / 2)
             throw new Error(`predictions for ${stations.length} stations, ${had} before`);
-          this.loaded.set(source.feed, { at: now, stations });
+          const known = new Map(before.map((s) => [s.id, s]));
+          const there = new Set(stations.map((s) => s.id));
+          this.loaded.set(source.feed, {
+            at: now,
+            stations: [
+              ...stations.map((s) => ({ ...s, reachM: known.get(s.id)?.reachM })),
+              ...before.filter((s) => !there.has(s.id)).map((s) => ({ ...s, events: [] })),
+            ],
+          });
           feed.ok(stations.length, { at: now });
           log(`tides: ${source.feed}: ${stations.length} stations`);
         });
-        this.save();
+        loaded = true;
       } catch (err) {
         log(`tides: ${source.feed} failed: ${String(err)}`);
       }
     }
     this.compare();
+    if (loaded) this.save();
   }
 
   /** How far each station's tide reaches, among all that we serve now. */
@@ -170,9 +186,13 @@ export class TideStore {
     this.stations = withReach(
       this.sources.flatMap((source) => {
         const { at = 0, stations = [] } = this.loaded.get(source.feed) ?? {};
-        return this.now() - at > MAX_AGE_MS ? [] : stations.map((s) => ({ ...s, source }));
+        const old = this.now() - at > MAX_AGE_MS;
+        return stations.map((s) => ({ ...s, source, ...(old ? { events: [] } : {}) }));
       }),
     );
+    const reaches = new Map(this.stations.map((s) => [s.id, s.reachM]));
+    for (const { stations } of this.loaded.values())
+      for (const s of stations) if (s.events.length) s.reachM = reaches.get(s.id) ?? s.reachM;
   }
 
   private save(): void {
@@ -192,7 +212,7 @@ export class TideStore {
       return;
     }
     for (const [id, { at, stations }] of this.loaded)
-      this.known.get(id as TideSource["feed"])?.ok(stations.length, { at });
+      this.known.get(id as TideSource["feed"])?.ok(present(stations), { at });
     this.compare();
   }
 

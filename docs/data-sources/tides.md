@@ -13,15 +13,19 @@ is dangerous, so every doubt ends in no answer: a card without tides is normal.
 
 ## What a card always says
 
-- the station's name and how far away it is, and "not for navigation", without opening it,
+- the station's name and how far away it is, and "not for navigation", without opening it (no
+  distance for the Norwegian stations whose place Kartverket doesn't list),
 - times on the clock of the place, also for a phone in another time zone,
-- what the heights are measured from. A height without a known zero is left out, the time stays,
-- that wind and air pressure aren't in it, and that the times here can be 15 minutes off the
-  station's (not in Norway, whose answer is for the place itself).
+- what the heights are measured from. A height without a known zero is left out. Without any, the
+  range isn't known either, and there is no tide at all,
+- that wind and air pressure aren't in it, and that the times here can be 20 minutes or more off the
+  station's (not where the publisher has worked them out for the place).
 
 Never shown: tides we computed ourselves, the end of an old prediction (less than a day left),
-anything after a gap in the data or a low missing between two highs, and predictions of a publisher
-who hasn't answered for two weeks.
+anything after a gap in the data or a low missing between two highs (it happens: Dukegat and Knock
+lacked one each in the night to 1 January 2027), also when that is the very next one, and predictions of a publisher
+who hasn't answered for two weeks. A station that is missing from a new answer still counts as the
+nearest where it was, with nothing to show, and its neighbours reach no further than before.
 
 ## Publishers
 

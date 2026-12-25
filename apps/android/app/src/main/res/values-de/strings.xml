@@ -694,7 +694,7 @@
     <string name="tidesChartDatum">Seekartennull (etwa der niedrigste Wasserstand)</string>
     <string name="tidesLowest">niedrigster Gezeitenwasserstand (LAT)</string>
     <string name="tidesWarning">Nur aus Mond und Sonne vorausberechnet: Wind und Luftdruck ändern Zeiten und Höhen. Verlass dich beim Bootfahren und bei Wattwanderungen nicht darauf.</string>
-    <string name="tidesOff">Hier können die Zeiten rund 15 Minuten von denen der Messstation abweichen.</string>
+    <string name="tidesOff">Hier können die Zeiten 20 Minuten oder mehr von denen der Messstation abweichen.</string>
     <string name="airAttribution">Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes</string>
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>

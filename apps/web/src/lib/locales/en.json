@@ -1098,7 +1098,7 @@
   "tidesChartDatum": "chart datum (about the lowest tide)",
   "tidesLowest": "the lowest astronomical tide",
   "tidesWarning": "Predicted from the moon and the sun alone: wind and air pressure change times and heights. Don't rely on it for boating or for walks on the mudflats.",
-  "tidesOff": "The times here can be some 15 minutes off the station's.",
+  "tidesOff": "The times here can be 20 minutes or more off the station's.",
   "skyClear": "clear",
   "skyPartly": "partly cloudy",
   "skyCloudy": "overcast",

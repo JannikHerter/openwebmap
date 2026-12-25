@@ -151,6 +151,7 @@ import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
+import org.openwebmap.app.uitest.keepPicture
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
@@ -3508,6 +3509,7 @@ open class AppFlowTest : AppTest() {
         waitForText("-0.5 m")
         waitForText(app.getString(R.string.tidesChartDatum))
         waitForText("Rijkswaterstaat")
+        compose.onNodeWithTag("tides").keepPicture("${javaClass.simpleName}/tides")
     }
 
     /** MeteoAlarm's terms: the service and the time of issue, a link and its disclaimer. */
