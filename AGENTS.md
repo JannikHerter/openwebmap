@@ -31,9 +31,12 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript). The ranking itself is in
-                         engine/crates/owm-search, which reads an index through a trait.
+                         engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
+                         what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
                          blocks, by byte range; `owm-search` is the search's ranking.
+                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
+                         changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -97,6 +100,7 @@ node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
+node apps/web/scripts/first-map.ts                  # the map the page brings with it (src/first/overview.mvt), after a change of the default view or of the style at zoom 5-7
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
@@ -117,7 +121,8 @@ scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's lo
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
 ```
 
-First-time data setup is described in `docs/development.md`.
+First-time data setup is described in `docs/development.md`. `scripts/quickstart.sh <country>` does it for one
+country; never run it on this machine, it is for a computer without a stack (`quickstart.yml` runs it on GitHub).
 
 In a fresh git worktree run `scripts/dev/setup-worktree.sh` first: it installs the
 dependencies and links the big `data/` folders to the main checkout's, so the data stays
@@ -144,6 +149,8 @@ build, update-region) only there: through the links they change what the Docker 
   warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
   Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
+- Name an action in a workflow by commit, with the version as a comment
+  (docs/development.md#pinned-actions). Dependencies are updated by one Dependabot pull request a week.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
 - Feed parsers are **pure functions** with unit tests against fixtures in
@@ -323,7 +330,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
    doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
-3. Register it in `apps/traffic/src/main.ts`, add its id to `SourceId` in `packages/shared`.
+3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
 4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
    location referencing, quirks).
 

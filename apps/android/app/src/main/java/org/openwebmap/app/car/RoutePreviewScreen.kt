@@ -49,6 +49,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.api.tooManyRequests
 import kotlin.math.min
 
 /**
@@ -76,7 +77,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         data class Query(val text: String) : Target
     }
 
-    enum class Problem { NO_POSITION, NO_MATCH, OUTSIDE_REGION, NO_ROUTE, TOO_FAR, ERROR }
+    enum class Problem { NO_POSITION, NO_MATCH, OUTSIDE_REGION, NO_ROUTE, TOO_FAR, TOO_MANY_REQUESTS, ERROR }
 
     private sealed interface State {
         data object Loading : State
@@ -204,6 +205,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     outside != null -> Problem.OUTSIDE_REGION
                     e.tooFar -> Problem.TOO_FAR
                     e.noRoute -> Problem.NO_ROUTE
+                    e.tooManyRequests -> Problem.TOO_MANY_REQUESTS
                     else -> Problem.ERROR
                 },
                 outside,
@@ -269,7 +271,11 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options, s.server)) {
                 // no way through those chargers: the routes without them stay (as on the phone)
                 // a server that can't be reached is not a missing charger
-                is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
+                is State.Failed -> when (next.problem) {
+                    Problem.ERROR -> failed(R.string.routeError, final = false)
+                    Problem.TOO_MANY_REQUESTS -> failed(R.string.tooManyRequests, final = false)
+                    else -> failed(R.string.evNoCharger)
+                }
                 else -> {
                     state = next
                     invalidate()
@@ -339,6 +345,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     Problem.OUTSIDE_REGION -> R.string.outsideRoutingArea
                     Problem.NO_ROUTE -> R.string.noRoute
                     Problem.TOO_FAR -> R.string.carRouteTooFar
+                    Problem.TOO_MANY_REQUESTS -> R.string.tooManyRequests
                     Problem.ERROR -> R.string.routeError
                 }
                 val text = s.outside?.country?.let {

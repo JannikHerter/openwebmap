@@ -343,7 +343,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         ?: stringResource(R.string.outsideRoutingArea),
                 )
             ui.routeLoad == RouteLoad.ERROR ->
-                StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+                StatusRow(ui.failed(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
                 stringResource(R.string.routeNeedsLocation),
                 onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
@@ -1348,7 +1348,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         when {
             along == null -> Unit
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
-            along.load == Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = {
+            along.load == Load.ERROR -> StatusRow(ui.failed(R.string.searchError), onRetry = {
                 vm.searchAlong(null)
                 vm.searchAlong(along.category)
             })

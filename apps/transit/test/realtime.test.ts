@@ -206,7 +206,11 @@ describe("feedMessageProblem", () => {
   });
 });
 
-describe("RtRelay", () => {
+// The relay writes real files, many small waits that a busy machine stretches from milliseconds to
+// seconds: room for that. The time in the tests is simulated, so none of them checks speed.
+const FILES = { timeout: 60_000 };
+
+describe("RtRelay", FILES, () => {
   it("asks each publisher one feed at a time, its gap apart", async () => {
     const t = setup();
     await run(t, 95);
@@ -312,6 +316,9 @@ describe("RtRelay", () => {
 
   it("asks a publisher of many feeds for each of them every minute, some of them broken", async () => {
     const t = setup({ feeds: proxied });
+    // (unchanged after the first round: a new copy each time is 260 files to pack and write)
+    const same = () => new Response(null, { status: 304 });
+    for (const f of proxied) t.answers.set(f.url, [t.ok(TRIPS, '"a"'), same]);
     // ten in a row fail, two hang behind the proxy (its 504)
     for (const f of proxied.slice(3, 13))
       t.answers.set(f.url, [() => new Response("", { status: f.id === "fr-4" ? 504 : 404 })]);
@@ -343,7 +350,7 @@ describe("RtRelay", () => {
 
   it("keeps the downloads under way together under maxLoadingBytes, not the copies", async () => {
     const t = setup({ feeds: proxied, maxLoadingBytes: 1.5 * TRIPS.length });
-    await run(t, 300);
+    await run(t, 80); // every feed once, 2 s apart
     expect(t.relay.status().every((f) => f.served)).toBe(true);
 
     // two publishers whose responses don't end: the second one read gives up
@@ -509,7 +516,7 @@ describe("RtRelay", () => {
   });
 });
 
-describe("RtRelay.restore", () => {
+describe("RtRelay.restore", FILES, () => {
   // the message's own timestamp (s): the clock starts there, not hours later
   const made = feedMessageProblem(TRIPS).timestamp ?? 0;
   const startAtMade = (t: ReturnType<typeof setup>) => t.clock.advance(made - t.clock.now() / 1000);
@@ -695,7 +702,7 @@ describe("copiesDir", () => {
   });
 });
 
-describe("GET /internal/gtfs-rt/:id", () => {
+describe("GET /internal/gtfs-rt/:id", FILES, () => {
   it("serves MOTIS the relayed feed, 503 without a copy, 404 for unknown feeds", async () => {
     const t = setup();
     const app = createApp({
