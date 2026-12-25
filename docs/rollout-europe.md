@@ -311,20 +311,19 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
 ### Which countries
 
-`SERVED` in `scripts/data/regions.sh` has 48 of the 52 in `EUROPE_TABLE`. The four others and Russia:
+`SERVED` in `scripts/data/regions.sh` has 49 of the 52 in `EUROPE_TABLE`. The three others and Russia:
 
 | Left out | Why | What it would add |
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Türkiye | Prepared, [below](#türkiye-prepared): waits for room on the server | about +11.5 GB in use |
 | Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. Abkhazia and South Ossetia need a decision first | extract 0.1 GB, terrain +1 more than Türkiye |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
 Each row is for that row alone. All of them together: +5 and +7 too, because Ukraine lies inside the larger box.
 
-For the 48, box −24.6,34.5,34.7,71.2:
+For the 48 without Türkiye, box −24.6,34.5,34.7,71.2:
 
 | | Twelve countries | 48 countries |
 |---|---|---|
@@ -348,13 +347,40 @@ For the 48, box −24.6,34.5,34.7,71.2:
 - **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
-### Türkiye, prepared
+### Türkiye
 
-Everything in the code is there, and waits for `tr` in `SERVED` (only
-[three small rules of the search](research/2026-12-european-addresses.md#türkiyes-numbered-streets) are for every country). **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
-`tr`, and "48 countries … Türkiye" in the texts that name the countries (`git grep "Türkiye and Ukraine"`).
+Served from its data update on. The owner decided on 2026-12-25 to add it.
 
-**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_:
+**The update from 48 to 49 countries, on the server.** GB = 10⁹ bytes, `df -B1 data`.
+
+1. Deploy first: the update asks the web app whether it [knows left-out tiles](map-style.md#tiles-left-out), and it needs this version's `tiles` image.
+2. Stop the job that loads Wikipedia's texts (`data/jobs/offline-texts*.sh`), and see that no timetable import runs.
+3. `GENERATION=data-europe49-… scripts/data/region-update.sh start wait`, then `region-update.sh disk`. **Don't go on to `map` with less free than its lines `routing` + `basemap` + 3 GB + 10 GB**,
+   about 115 GB e: the server keeps the graph unpacked (`PACK_GRAPH=0`), and the new map and graph lie next to the old ones. With too little the script stops
+   by itself before the graph's download, and the old map stays in service.
+4. Delete the old `data/keep`, then make the way back. Hard links take no room until the swap:
+
+   ```bash
+   mkdir -p data/keep/tiles
+   cp -alx data/valhalla data/keep/
+   cp -al data/tiles/{basemap,shields,world-low}.pmtiles data/tiles/region.json data/keep/tiles/
+   ```
+
+5. `region-update.sh search layers terrain map`. Name the steps: without names it goes on to `offline`.
+6. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
+7. Within a day: **delete `data/keep`** (~57 GB by then), stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~25 GB e and took 3 h 40 min for 48 countries.
+   Until it is through, the app offers the old regions. They stay complete: their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`.
+
+**The way back** once a step's own health check has passed:
+
+| Step | How | Takes |
+|---|---|---|
+| `search`, `layers` | `GENERATION=data-europe48-20261224 ALLOW_SHRINK=1 scripts/data/region-update.sh search layers`. That release stays until the one after the 49 countries' | 9 + 4 min m |
+| `terrain` | not needed: the new one has the old area as it was. The release doesn't have it | |
+| `map`, before `data/keep` is deleted | the graph: `scripts/data/swap-staged.sh "$PWD" routing` with `data/keep/valhalla` moved to `data/valhalla-next`. The map: `cp -alf data/keep/tiles/. data/tiles/` | minutes e |
+| `map`, later | the command of the first row with `map`. It cuts the basemap out of Protomaps' file again, and needs the code from before `tr` was served | a few hours e |
+
+**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_, before the tiles left out below:
 
 | | Added | How |
 |---|---|---|
@@ -371,9 +397,9 @@ Everything in the code is there, and waits for `tr` in `SERVED` (only
 - **Most of it is the rectangle, not Türkiye.** It reaches north to 71° N, so it also gets western Russia with Moscow, eastern Ukraine, Georgia, Armenia, Syria and
   parts of Iraq and Iran: a map without search and routes. Everything east of 34.7° E is 4.7 GB of basemap and 5.6 of terrain m (before slimming), Türkiye
   with 0.5° around it only 0.8 and 1.1 m.
-- **Smaller with [#958](https://github.com/JannikHerter/openwebmap/pull/958):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
-  coarser tile there. It switches on together with `tr`. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
-  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5. Without #958 Türkiye needs the room for the whole map.
+- **Smaller with [tiles left out](map-style.md#tiles-left-out):** beyond Türkiye and a margin only the zooms up to 10, and the apps enlarge the
+  coarser tile there. That is 0.18 GB of basemap and 0.51 of terrain for the whole new area m, so it saves
+  ~3.2 + ~3.2 GB e after slimming, and Türkiye costs ~5 GB instead of ~11.5.
 - **Borders**, with a graph of Bulgaria, Greece, Cyprus and Türkiye: Thessaloniki–Istanbul 594 km, 7.0 h; Plovdiv–Istanbul 418 km, 4.9 h; Burgas–Kırklareli 121 km, 2.0 h.
   Car ferries Çeşme–Chios, Marmaris–Rhodes and Ayvalık–Lesbos; on foot also Kuşadası–Samos and Kaş–Kastellorizo. Bodrum–Kos isn't found: in OSM the
   line (way 344083305) meets no road in Bodrum's harbour, only other ferries, and the road on Kos' pier is closed to cars.

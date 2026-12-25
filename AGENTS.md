@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current region: **49 countries of Europe**, all but Belarus, Georgia, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout

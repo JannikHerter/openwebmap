@@ -62,7 +62,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current coverage: 49 countries of Europe, all but Belarus, Georgia, Russia and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
 Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden and Ireland, and parts of Austria (ÖBB's trains), France (not the local transport of

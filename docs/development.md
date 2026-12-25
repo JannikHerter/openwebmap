@@ -15,7 +15,7 @@
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 48 countries, ~130 GB, too much for
+# 1. Download data for the region in scripts/data/regions.sh: 49 countries, ~135 GB, too much for
 #    most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).

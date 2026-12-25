@@ -76,7 +76,10 @@
 - The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
   Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
   ([which countries, and why not the others](rollout-europe.md#which-countries))
-  (2026-12-23, live after its own data build)
+  (2026-12-23, live since 2026-12-24)
+- Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
+  No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
+  (2026-12-25, live after its own data build)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
