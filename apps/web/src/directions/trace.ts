@@ -4,7 +4,7 @@ import { withTimeout } from "../lib/http.ts";
 /**
  * What asking the router along a route's shape (`trace_*`) needs, and when a stop counts as
  * missed. Apart from routeDetails.ts: finding a route needs only this, and is part of the app's
- * first download (docs/development.md#the-first-download).
+ * first download (docs/development.md#performance-budgets).
  */
 
 /** trace_* requests are limited to 200 km (service_limits.trace); stay well below. */

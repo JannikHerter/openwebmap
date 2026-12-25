@@ -56,8 +56,7 @@ import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { asTripCard, TRIP_CARD, useClosePlace, usePanelView, useTripCard } from "./ui/tripCard.ts";
-import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
-import { RadarLayer } from "./weather/RadarLayer.tsx";
+import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx";
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
@@ -693,7 +692,7 @@ export function App() {
           <QuietPois />
           <MapInteractions />
           <MapKeyboard />
-          {view !== "navigating" ? <MapControls /> : null}
+          {view !== "navigating" ? <MapControls onReachLayers={preloadWeatherLayers} /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
@@ -701,8 +700,7 @@ export function App() {
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
-          <RadarLayer />
-          <AirQualityLayer />
+          <WeatherLayers />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>

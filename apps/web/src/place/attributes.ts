@@ -4,7 +4,7 @@ import type { Place } from "../search/photon.ts";
 /**
  * What a place offers (vegan food, seats outside, card payment) and its links, from its OSM
  * tags. The labels work like those in osmLabels.ts ("attribute.vegan" in locales/<lang>.json),
- * but only cards and lists need them, not the first screen (docs/development.md#the-first-download).
+ * but only cards and lists need them, not the first screen (docs/development.md#performance-budgets).
  */
 
 type Lang = RequiredLanguageId;
