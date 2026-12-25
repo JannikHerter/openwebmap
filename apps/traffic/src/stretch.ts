@@ -85,9 +85,12 @@ export function headingDeg(from: Position, to: Position): number {
   return (Math.atan2(x, to[1] - from[1]) * 180) / Math.PI;
 }
 
+/** The angle between two directions (degrees), 0 to 180. */
+export const angleBetween = (a: number, b: number) =>
+  Math.abs(((((a - b + 540) % 360) + 360) % 360) - 180);
+
 /** Whether two directions (degrees) point clearly against each other. */
-export const opposed = (a: number, b: number) =>
-  Math.abs(((((a - b + 540) % 360) + 360) % 360) - 180) >= 112.5;
+export const opposed = (a: number, b: number) => angleBetween(a, b) >= 112.5;
 
 /** A cache key: everything the placement depends on. */
 export const stretchKey = (s: Stretch): string =>

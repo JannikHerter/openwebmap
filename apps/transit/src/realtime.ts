@@ -22,16 +22,24 @@
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
 // - The copies are files, compressed (to a fifth: they are written again every minute), and go
 //   to MOTIS as a stream: 40 feeds are ~130 MB, and MOTIS asks for all of them at once.
+// - They outlive a restart (restore()): asking every publisher again takes about a minute, and
+//   a feed that gets 503 has no delays until MOTIS asks again. A copy from before the restart is
+//   only served while it is at most restoredMaxAgeS old, by the feed's own timestamp too. The
+//   file alone says what is needed: its name the feed and its URL, its time (mtime) when the
+//   publisher last confirmed it.
 
-import { createReadStream, mkdirSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { accessSync, createReadStream, mkdirSync, constants as modes } from "node:fs";
+import { readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline, Readable } from "node:stream";
 import { promisify } from "node:util";
-import { constants, createZstdDecompress, zstdCompress } from "node:zlib";
+import { constants, createZstdDecompress, zstdCompress, zstdDecompress } from "node:zlib";
+import { describeError } from "@openwebmap/shared/errors";
 import { validateFeedList } from "./gbfs/poller.ts";
 
 const compress = promisify(zstdCompress);
+const decompress = promisify(zstdDecompress);
 
 export interface RtFeed {
   id: string;
@@ -59,6 +67,8 @@ export interface RtRelayOptions {
   maxBackoffS?: number;
   /** A copy the publisher hasn't confirmed (200 or 304) for this long isn't served. */
   maxAgeS?: number;
+  /** A copy from before a restart is only served up to this age (see restore()). */
+  restoredMaxAgeS?: number;
   timeoutMs?: number;
   maxBytes?: number;
   /** The responses being downloaded, all together: a feed that would go over it tries again later. */
@@ -73,12 +83,16 @@ export interface RtRelayOptions {
 interface FeedState {
   cfg: RtFeed;
   host: string;
+  /** The copy's file name: of this feed at this URL. */
+  name: string;
   /** Size of the copy (unpacked); undefined: there is none. */
   bytes?: number;
   etag?: string;
   lastModified?: string;
   /** Last 200 or 304 from the publisher. */
   confirmedAt?: number;
+  /** Set while the copy is one from before the restart: not served after this. */
+  restoredUntil?: number;
   /** Last 200 with a new copy. */
   changedAt?: number;
   /** The copy's header timestamp (ms). */
@@ -111,6 +125,25 @@ export function readCopy(file: string): ReadableStream<Uint8Array> {
   // (an error reaches the reader through the stream it reads)
   const out = pipeline(createReadStream(file), createZstdDecompress(), () => {});
   return Readable.toWeb(out) as ReadableStream<Uint8Array>;
+}
+
+/** The files a relay writes; it leaves any other file in its folder alone. */
+const COPY_NAME = /\.pb\.zst(\.tmp)?$/;
+
+/**
+ * The folder for a relay's copies: `wanted`, or `fallback` when that is empty or can't be
+ * written (a mount Docker made as root): then the copies are lost with the container.
+ */
+export function copiesDir(wanted: string, fallback: string, log?: (msg: string) => void): string {
+  if (!wanted) return fallback;
+  try {
+    mkdirSync(wanted, { recursive: true });
+    accessSync(wanted, modes.R_OK | modes.W_OK | modes.X_OK);
+    return wanted;
+  } catch (e) {
+    log?.(`GTFS-RT: ${(e as Error).message}: copies in ${fallback}, lost with the container`);
+    return fallback;
+  }
 }
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
@@ -400,6 +433,7 @@ export class RtRelay {
       hostGapS: 30,
       maxBackoffS: 300,
       maxAgeS: 600,
+      restoredMaxAgeS: 300,
       timeoutMs: 30_000,
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
       maxLoadingBytes: 128 * 1024 * 1024,
@@ -410,7 +444,11 @@ export class RtRelay {
     mkdirSync(opts.dir, { recursive: true });
     for (const cfg of opts.feeds) {
       const host = new URL(cfg.url).host;
-      const feed = { cfg, host, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
+      // (validateFeedList allows only ids that are file names; the URL's hash: a feed list from
+      // a new import may give the id to another feed)
+      const url = createHash("sha256").update(cfg.url).digest("hex").slice(0, 12);
+      const name = `${cfg.id}.${url}.pb.zst`;
+      const feed = { cfg, host, name, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
       this.feeds.set(cfg.id, feed);
       const h = this.hosts.get(host);
       if (h) h.feeds.push(feed);
@@ -430,6 +468,55 @@ export class RtRelay {
       h.ownGap = own !== undefined;
       h.gapS = own ?? Math.max(MIN_GAP_S, Math.min(hostGapS, minIntervalS / h.feeds.length));
     }
+  }
+
+  /**
+   * Takes over the copies an earlier run left in the folder, before start(), and deletes the
+   * rest of them (too old, broken, feeds that are no longer in the list, half-written files).
+   * Returns how many are served again. Never fails: without the copies the relay only has to ask
+   * for all feeds first.
+   */
+  async restore(): Promise<number> {
+    const failed = (e: Error) => this.opts.log?.(`GTFS-RT: copies of before: ${e.message}`);
+    const feeds = new Map([...this.feeds.values()].map((f) => [f.name, f]));
+    let restored = 0;
+    const names = await readdir(this.opts.dir).catch((e: Error) => {
+      failed(e);
+      return [];
+    });
+    // (one after another: each is unpacked in memory)
+    for (const name of names) {
+      if (!COPY_NAME.test(name)) continue;
+      const f = feeds.get(name);
+      if (f && (await this.restoreCopy(f).catch(() => false))) restored++;
+      else await rm(join(this.opts.dir, name), { force: true }).catch(failed);
+    }
+    return restored;
+  }
+
+  /** Whether the feed's file is a copy that can still be served (then it is). */
+  private async restoreCopy(f: FeedState): Promise<boolean> {
+    const { now, maxBytes, restoredMaxAgeS } = this.opts;
+    const file = this.fileOf(f);
+    const confirmedAt = Math.round((await stat(file)).mtimeMs);
+    const age = now() - confirmedAt;
+    if (age < 0 || age > restoredMaxAgeS * 1000) return false;
+    // the publisher isn't asked sooner than without the restart, whatever the copy is worth
+    f.attemptedAt = confirmedAt;
+    const h = this.hosts.get(f.host);
+    if (h) h.nextAt = Math.max(h.nextAt, confirmedAt + h.gapS * 1000);
+
+    const body = await decompress(await readFile(file), { maxOutputLength: maxBytes });
+    const { problem, timestamp } = feedMessageProblem(body);
+    if (problem) return false;
+    const feedTime = timestamp === undefined ? undefined : timestamp * 1000;
+    const until = Math.min(confirmedAt, feedTime ?? confirmedAt) + restoredMaxAgeS * 1000;
+    if (now() > until) return false;
+    f.bytes = body.byteLength;
+    f.confirmedAt = confirmedAt;
+    f.restoredUntil = until;
+    if (feedTime !== undefined) f.feedTime = feedTime;
+    return true;
   }
 
   start(): void {
@@ -498,12 +585,12 @@ export class RtRelay {
     const { hostGapS, maxBackoffS, minIntervalS } = this.opts;
     const started = this.opts.now();
     f.attemptedAt = started;
+    const file = this.fileOf(f);
     try {
       try {
         const r = await this.download(f);
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
-        const file = this.fileOf(f);
         const level = { [constants.ZSTD_c_compressionLevel]: 1 };
         await writeFile(`${file}.tmp`, await compress(r.body, { params: level }));
         await rename(`${file}.tmp`, file);
@@ -518,7 +605,14 @@ export class RtRelay {
       } catch (e) {
         if (!(e instanceof NotModified)) throw e;
       }
-      f.confirmedAt = this.opts.now();
+      const confirmed = new Date(this.opts.now());
+      // for restore() (a new file has this time already, by the system's clock)
+      await utimes(file, confirmed, confirmed).catch((e) => {
+        delete f.bytes; // the file is gone: ask for all of it again, not only for changes
+        throw e;
+      });
+      f.confirmedAt = confirmed.getTime();
+      delete f.restoredUntil;
       f.ok++;
       delete f.error;
       f.failures = 0;
@@ -527,7 +621,7 @@ export class RtRelay {
     } catch (e) {
       if (this.abort.signal.aborted) return;
       f.failed++;
-      f.error = e instanceof Error ? e.message : String(e);
+      f.error = describeError(e);
       if (!(e instanceof NoRoom)) h.failures++;
       const now = this.opts.now();
       const longer = (s: number, n: number) => Math.min(maxBackoffS, s * 2 ** n);
@@ -615,9 +709,8 @@ export class RtRelay {
     };
   }
 
-  /** (validateFeedList allows only ids that are file names) */
   private fileOf(f: FeedState): string {
-    return join(this.opts.dir, `${f.cfg.id}.pb.zst`);
+    return join(this.opts.dir, f.name);
   }
 
   private answer(f: FeedState): RtAnswer {
@@ -625,7 +718,8 @@ export class RtRelay {
     if (
       f.bytes === undefined ||
       f.confirmedAt === undefined ||
-      now - f.confirmedAt > this.opts.maxAgeS * 1000
+      now - f.confirmedAt > this.opts.maxAgeS * 1000 ||
+      (f.restoredUntil !== undefined && now > f.restoredUntil)
     )
       return { status: 503 };
     return {

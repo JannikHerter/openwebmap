@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.MotionEvent
@@ -146,10 +147,13 @@ import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
+import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.TimeZone
 import kotlin.math.abs
@@ -565,6 +569,19 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFullListTakesNoNewPlaceAndSaysSo() {
+        val mine = List(MAX_SAVED) { i -> SavedPlace(Place(id = "saved$i", name = "P$i", lngLat = LngLat(6.9, 50.9))) }
+        app.container.places.update { it.copy(saved = mine) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tap("saveButton")
+        waitForText(app.getString(R.string.savedFull, MAX_SAVED.toString()))
+        assertEquals(1, shown("starEmpty"))
+        assertEquals(mine, app.container.places.places.value.saved)
+    }
+
+    @Test
     fun anAttractionShowsItsAdmissionAndLinksToThePrices() {
         launch()
         val model = vm()
@@ -927,6 +944,21 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("startButton").assertIsEnabled()
         scrollToInSheet(hasText(border, substring = true)).assert(hasText(app.getString(R.string.routeHasToll), substring = true))
         saveScreen("route-border")
+    }
+
+    @Test
+    fun aWheelchairWalkSaysBesideStartWhatIsNotChecked() {
+        // (the same trip without steps: the recorded walk has some, and the footer would say those)
+        fakeHttp().routeFixture = "route/koeln-bike.json"
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.9745,50.948&names=Dom%7CRheinpark&mode=pedestrian&wc=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        // (the panel's note is out of sight on a phone when the sheet is low: said in full here)
+        val unchecked = app.getString(R.string.wheelchairUnchecked)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(unchecked)).assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsEnabled()
+        scrollToInSheet(hasTestTag("wheelchairUnchecked")).assert(hasText(unchecked))
     }
 
     @Test
@@ -1390,6 +1422,44 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { driven() == 1 }
         compose.onNodeWithTag("navStop").performClick()
         compose.waitUntil(15_000) { !rides() && driven() == 0 }
+    }
+
+    @Test
+    fun aWarmPhoneDrawsHalfTheFramesWhileTheMapFollowsTheDrive() {
+        launch()
+        fun limit() = onMap { _, view -> ReflectionHelpers.getField<NoRenderer>(view, "mapRenderer").maximumFps }
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        fun thermal(status: Int) = onMap { _, _ -> power.setCurrentThermalStatus(status) }
+        onMap { _, view -> shadowOf(view.renderView.display).setRefreshRate(120f) }
+        thermal(PowerManager.THERMAL_STATUS_LIGHT)
+        compose.waitForIdle()
+        assertEquals(Int.MAX_VALUE, limit())
+        startGuidanceFromSearch()
+        compose.waitUntil(15_000) { limit() == 60 }
+
+        // A finger on the map gets every frame.
+        fun touch(action: Int) = onMap { _, view ->
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        assertEquals(Int.MAX_VALUE, limit())
+        touch(MotionEvent.ACTION_UP)
+        assertEquals(60, limit())
+
+        // So does a map that doesn't follow the drive.
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { limit() == Int.MAX_VALUE }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { limit() == 60 }
+
+        // No longer warm isn't cool yet, that takes a while (FrameLimitTest).
+        thermal(PowerManager.THERMAL_STATUS_NONE)
+        assertEquals(60, limit())
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { limit() == Int.MAX_VALUE }
     }
 
     @Test
@@ -2895,9 +2965,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
+        runBlocking { phone.moveTo(LngLat(12.5683, 55.6761)) } // Copenhagen
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Austria"))
+        waitForText(app.getString(R.string.transitNotIn, "Denmark"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
@@ -2934,6 +3004,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun laterConnectionsAreATapAwayWhenThereIsOnlyTheWalk() {
+        fakeHttp().walkOnly = true
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("transitWalk")
+        assertEquals(0, shown("itinerary-0"))
+        tap(hasText(app.getString(R.string.transitLater)))
+        waitForTag("itinerary-0")
+        waitForTag("transitWalk")
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -2946,9 +3031,18 @@ open class AppFlowTest : AppTest() {
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")
+        // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
+        compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
+        assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        tap("ifMissed-3")
+        scrollToInSheet("ifMissed-3")
+        saveScreen("transit-missed")
         waitForText("Köln Messe/Deutz Bf")
+        // (so the fixture says; an ICE is nothing for a ticket for local transport only)
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.ifMissedMidnight)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.ifMissedLongDistance)).fetchSemanticsNodes().size)
         // Only the first ride has a forecast in this fixture.
         compose.onNodeWithTag("seatForecast-1", useUnmergedTree = true).assertTextContains(app.getString(R.string.transitFewSeats))
         assertEquals(0, shown("seatForecast-3"))

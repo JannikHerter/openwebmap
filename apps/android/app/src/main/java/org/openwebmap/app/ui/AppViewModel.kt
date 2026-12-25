@@ -586,7 +586,7 @@ data class UiState(
     val panel: Panel get() = stack.last()
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
-    val defaultTrip get() = visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
+    val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
     val transit get() = transitSearch?.results
 
@@ -830,7 +830,7 @@ private const val DESCRIPTION_WAIT_MS = 280L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK, SAVED_FULL, SAVED_NOT_STORED }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -2055,18 +2055,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A reported place among the saved ones, with the note's link: a reminder on this phone (a
-     * pin saved there before gets the link after its own note).
+     * pin saved there before gets the link after its own note). False when there is no room.
      */
-    fun saveReported(place: Place, note: String) = c.places.update { p ->
-        p.copy(
-            saved = withSaved(p.saved, place).map {
-                when {
-                    it.place.id != place.id || it.note?.contains(note) == true -> it
-                    it.note.isNullOrBlank() -> it.copy(note = note)
-                    else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
-                }
-            },
-        )
+    fun saveReported(place: Place, note: String): Boolean = changeSaved { saved ->
+        withSaved(saved, place)?.map {
+            when {
+                it.place.id != place.id || it.note?.contains(note) == true -> it
+                it.note.isNullOrBlank() -> it.copy(note = note)
+                else -> it.copy(note = "${it.note}\n$note".take(org.openwebmap.app.core.model.MAX_NOTE))
+            }
+        }
     }
 
     /** The link to a place's menu that the map doesn't have yet, as a note for its mappers. */
@@ -2668,12 +2666,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- saved places -------------------------------------------------------------------------
 
-    fun toggleSaved(place: Place) = c.places.update { p ->
-        if (p.saved.any { it.place.id == place.id }) p.copy(saved = withoutSaved(p.saved, place.id))
-        else p.copy(saved = withSaved(p.saved, place))
+    init {
+        viewModelScope.launch { c.places.notStored.collect { _notices.trySend(Notice.SAVED_NOT_STORED) } }
     }
 
-    fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
+    /** Changes the saved places. `change` gives null when there is no room: they stay, and the user is told. */
+    private fun changeSaved(change: (List<SavedPlace>) -> List<SavedPlace>?): Boolean {
+        var full = false
+        c.places.update { p ->
+            val next = change(p.saved)
+            full = next == null
+            if (next == null || next === p.saved) p else p.copy(saved = next)
+        }
+        if (full) _notices.trySend(Notice.SAVED_FULL)
+        return !full
+    }
+
+    fun toggleSaved(place: Place) = changeSaved { saved ->
+        if (saved.any { it.place.id == place.id }) withoutSaved(saved, place.id) else withSaved(saved, place)
+    }
+
+    fun toggleLabel(place: Place, label: PlaceLabel) = changeSaved { withLabel(it, place, label) }
 
     fun clearRecent() {
         val recent = places.value.recent
@@ -2727,7 +2740,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun acceptImport() {
         val offered = _importOffer.value
         _importOffer.value = emptyList()
-        // what doesn't fit into the saved places stays out (the next save would drop it again)
+        // what doesn't fit into the saved places stays out
         c.places.update { it.copy(saved = mergePlaces(it.saved, offered).saved) }
     }
 
@@ -4070,7 +4083,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
+                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
                 val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
                     val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
@@ -4104,7 +4117,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         transitFrom = start
         try {
             val time = s.tripTime ?: now()
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
+            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)

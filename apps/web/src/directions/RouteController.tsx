@@ -10,7 +10,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
+import { optionsQuery, planTransit, TransitError, withWalk } from "../transit/motis.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
@@ -132,6 +132,7 @@ export function RouteController() {
           from: pts[0] as LngLat,
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
+          missedChanges: true,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },
@@ -141,7 +142,7 @@ export function RouteController() {
           commit({
             type: "itinerariesLoaded",
             requestedAt,
-            itineraries: plan.itineraries,
+            itineraries: withWalk(plan),
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
         )

@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # a merge train and main after it (merge-train.yml)
+  workflow_dispatch:
+    inputs:
+      train_base:
+        description: "The commit of main a merge train is built on"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -15,9 +22,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request into main, `geocoder`, `android` and `images` end early when it changes
+# On a pull request into main and on a merge train, `geocoder`, `android` and `images` end early when it changes
 # nothing they check (scripts/ci/skip-unchanged.sh), and `images` builds only what it changes.
 # On main every job does its work.
+env:
+  TRAIN_BASE: ${{ inputs.train_base }}
+
 jobs:
   check:
     # arm64: 4 real cores, where the x64 runners' 4 are two cores with two threads each. What the
@@ -60,15 +70,22 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
+  # The Rust unit tests of the geocoder and of what it shares with the engine, the ranking
+  # (locally: pnpm --filter @openwebmap/geocoder test:rust).
   geocoder:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: changed
-        run: scripts/ci/skip-unchanged.sh apps/geocoder
+        run: scripts/ci/skip-unchanged.sh apps/geocoder engine
+        env:
+          PASSED: geocoder
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/cache@v6
         if: steps.changed.outputs.skip != 'true'
         with:
@@ -76,15 +93,29 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/geocoder/target
+            engine/target
           # The compiled dependencies, keyed on Cargo.lock only: a cache is saved under a new
           # key only, so this writes one entry (~160 MB) per change of the dependencies. The
           # crate itself is compiled on every run anyway (the checkout makes its sources newer
           # than any cached build), so a key with the sources in it only filled the cache.
-          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
+          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock', 'engine/Cargo.lock') }}
           restore-keys: geocoder-${{ runner.os }}-
       - run: cargo test --release --locked
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
+      - run: cargo test --locked --all-features
+        if: steps.changed.outputs.skip != 'true'
+        working-directory: engine
+      # the same files needn't do this again (skip-unchanged.sh)
+      - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
+        run: mkdir -p passed && date >passed/at
+      - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.changed.outputs.key }}
+          path: passed
+          retention-days: 7
+          overwrite: true
 
   # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
   # and a debug build. The UI tests run in android-ui.yml, for changes to the app only.
@@ -96,9 +127,13 @@ jobs:
     permissions:
       contents: read
       actions: write
+    env:
+      # On a pull request without lint of the tests' own code and without the journeys at a tablet's
+      # width: a third of the job. The merge train and main do both (docs/development.md#ci-runners).
+      QUICK: ${{ github.event_name == 'pull_request' && '-Powm.quick' || '' }}
     outputs:
       apk-bytes: ${{ steps.apk.outputs.bytes }}
-      skipped: ${{ steps.changed.outputs.skip }}
+      skipped: ${{ steps.changed.outputs.unchanged }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -109,10 +144,13 @@ jobs:
       - id: changed
         run: |
           scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
-            apps/web/src/search/fixtures/plus-codes apps/geocoder/testdata/text-vectors.json \
-            apps/geocoder/testdata/address-vectors.json apps/geocoder/src/countries.json \
+            apps/web/src/search/fixtures/plus-codes engine/crates/owm-search/testdata/text-vectors.json \
+            engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
+        env:
+          PASSED: android${{ env.QUICK && '-quick' }}
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-java@v6
         if: steps.changed.outputs.skip != 'true'
         with:
@@ -150,7 +188,7 @@ jobs:
         if: steps.changed.outputs.skip != 'true'
         run: echo "app=$(git rev-parse HEAD:apps/android)" >>"$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
-        if: steps.changed.outputs.skip != 'true' && github.event_name == 'pull_request'
+        if: steps.changed.outputs.skip != 'true' && github.ref != 'refs/heads/main'
         with:
           path: &android-build |
             apps/android/.gradle
@@ -158,8 +196,8 @@ jobs:
             apps/android/app/build
           key: android-build-${{ steps.tree.outputs.app }}
           restore-keys: android-build-
-      # Every unit test runs on every pull request (--rerun), also when Gradle finds nothing
-      # changed that it knows they read.
+      # Every unit test but AppFlowTabletTest (QUICK above) runs on every pull request (--rerun),
+      # also when Gradle finds nothing changed that it knows they read.
       # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
@@ -167,7 +205,7 @@ jobs:
       # -Dorg.gradle.jvmargs: with Java's optimising compiler, unlike apps/android/gradle.properties.
       # Lint runs for minutes inside Gradle, and without it took 1.6 to 2 times as long
       # (docs/android.md#cheap-builds).
-      - run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.event_name == 'push' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.ref == 'refs/heads/main' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies $QUICK -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
@@ -178,27 +216,38 @@ jobs:
           retention-days: 7
           path: apps/android/app/build/outputs/ui-screens/
           if-no-files-found: ignore
-      # the APK's size, for the budgets job
+      # the APK's size, for the budgets job: also when the same app passed before
       - id: apk
-        if: steps.changed.outputs.skip != 'true'
-        run: echo "bytes=$(stat -c %s apps/android/app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_OUTPUT"
+        if: steps.changed.outputs.unchanged != 'true'
+        run: |
+          mkdir -p passed
+          [[ -s passed/apk-bytes ]] || stat -c %s apps/android/app/build/outputs/apk/debug/app-debug.apk >passed/apk-bytes
+          echo "bytes=$(cat passed/apk-bytes)" >>"$GITHUB_OUTPUT"
+      # the same files needn't do this again (skip-unchanged.sh)
+      - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.changed.outputs.key }}
+          path: passed
+          retention-days: 7
+          overwrite: true
       # ~95 MB. Without what is large and made again within seconds (870 MB with it): the native
       # libraries before their symbols are stripped, the APK and the reports. And without the
       # configuration cache: it names downloaded files by path and fails the build, instead of
       # downloading them, when setup-gradle's entry is missing or incomplete.
-      - if: github.event_name == 'push'
+      - if: github.ref == 'refs/heads/main'
         working-directory: apps/android
         run: |
           ./gradlew --stop
           rm -rf .gradle/configuration-cache app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
       - uses: actions/cache/save@v6
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main'
         with:
           path: *android-build
           key: android-build-${{ steps.tree.outputs.app }}
       # Pull requests only continue the newest one, and on a day with 34 merges into the app the
       # builds would take a third of the 10 GB that all caches share.
-      - if: github.event_name == 'push'
+      - if: github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -256,9 +305,9 @@ jobs:
           ANDROID_SKIPPED: ${{ needs.android.outputs.skipped }}
           APK_BYTES: ${{ needs.android.outputs.apk-bytes }}
       # main's numbers, also when over a budget: the PR that fixes it compares with them
-      - if: ${{ !cancelled() && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: cp .perf/metrics.json .perf/main.json
-      - if: ${{ !cancelled() && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: .perf/main.json
@@ -273,7 +322,7 @@ jobs:
   # This one waits for no other job: with every runner busy a job that `needs` another queues a
   # second time, behind everything that came in meanwhile (2.5 h more on 2026-12-20).
   images:
-    if: github.event_name == 'pull_request'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     env: &images-env
       SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
@@ -299,7 +348,7 @@ jobs:
   # ghcr.io/<owner>/<repo>/<service>:<commit>, for hosts that pull instead of building
   # (infra/compose.images.yml, docs/hosting.md#deploying).
   publish-images:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     needs: [check, geocoder]
     runs-on: ubuntu-latest
     permissions:
@@ -316,3 +365,17 @@ jobs:
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA" --push
+
+  # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
+  # job by its name). GitHub sends no event for a run that a workflow's token has started.
+  train:
+    # (and on main after a train: while it is red, no train departs)
+    if: ${{ always() && (startsWith(github.ref, 'refs/heads/train/') || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+    needs: [check, geocoder, android, images, budgets]
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run merge-train.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

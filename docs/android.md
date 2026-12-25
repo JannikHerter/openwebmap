@@ -123,6 +123,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   stop's reach begins (the way back beyond a later stop on the same road is not that stop's
   turn); of two stops close together, the later one whose reach the car is in decides. The
   web app does the same with the direction of its last moves.
+- **Driving away from a stop still to come** on such a route does not reach it. A new route
+  begins where the car was when it was asked for (not at its nearest spot, which may be on
+  the way back). And a spot beyond a stop that isn't reached is not taken when the route
+  passes the car's last spot again on the way there (within 40 m, and within half the
+  distance from that spot to the stop): the car got there directly, not by way of the stop.
+  It is then behind on the way out or off the route, and gets a new route to the stop. That
+  also holds for a car that did visit the stop, all of it without a position, and is back
+  behind its last one: it is sent to the stop again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
@@ -141,7 +149,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
-  detour would have avoided (as the try without the time always could).
+  detour would have avoided (as the try without the time always could). The same when the router
+  moves the start, a stop or the destination to the far side of the closure instead of finding no
+  path ([architecture.md](architecture.md), "Cut off by a closure").
 - **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
   high): without a way even without the time, the router may put the stop on another road
   within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
@@ -236,7 +246,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   motorcycle, moped, truck with its height and weight: Valhalla's costing of each, kept on the
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
-  no way round; the same setting as step-free walks in public transport). A car route shows a
+  no way round; it always says that kerbs, width and slope aren't checked,
+  [why](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont); the same setting
+  as step-free walks in public transport). A car route shows a
   rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
   energy of an electric car with its range: then fast chargers to stop at when the range
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
@@ -392,9 +404,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   starts (then they are behind the button), or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
-  order. The full-screen viewer opens at the current location. Switch between the map and
-  satellite imagery, pinch to zoom, rotate or tilt with two fingers. Close or Back returns to
-  the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
+  order. The full-screen viewer opens where the map is, anywhere in the served region
+  (`core/geo/ServedRegion.kt`), with as much room around it as in the web app on a phone.
+  Switch between the map and satellite imagery, pinch to zoom, rotate or tilt with two fingers.
+  Close or Back returns to the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
   on the native map. Tilting that map by gesture still just raises buildings.
   MapLibre Native 13.8 supports hillshade but cannot raise the ground
   ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
@@ -432,7 +445,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
   line for what may stop the route, the most pressing of: a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
-  route, an electric car's charging (no charger, or the stops suggested), traffic reports or
+  route, that a wheelchair walk's kerbs, width and slope aren't checked,
+  an electric car's charging (no charger, or the stops suggested), traffic reports or
   planned works, the charger lookup on its way or failed, else a low-emission zone;
   `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
@@ -540,7 +554,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
   The web app's QR code for it is left out: the phone shares the link instead. A saved place
   has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along.
+  card, which the files and links carry along. A full list takes no new place, and a full disk
+  is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
+  `places-unreadable.json`.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
   general list's in the header) shares it read-only as a `#list=` link, compressed in the
@@ -548,7 +564,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
   it is saved), "Save a copy" adds the new places to a list of its name and never pushes out
-  the user's own at the 100-place limit. Back closes the list. The web app's QR code is left
+  the user's own when they are full (3,000). A list of more than 200 places doesn't fit into a
+  link, and the dialog says so. Back closes the list. The web app's QR code is left
   out (the phone shares the link), and the list isn't kept when Android ends the app.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -813,6 +830,26 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Sparing a warm phone
+
+By default the map draws every refresh of the screen. On a screen with 110 Hz or more it draws every second one
+while it follows a drive by itself **and** battery saver is on or the phone is warm (`ui/FrameLimit.kt`). That is
+about half the work for the graphics chip. With a finger on the map, or after moving it away, it draws every frame.
+The map and the vehicle move the same way with fewer frames.
+
+- **Warm** is Android's thermal status "light" or higher (`PowerManager`, API 29 on; before that only battery saver
+  counts). On a Galaxy A52s that is about 38 °C at the skin sensor (the next status, "moderate", came
+  at 40 °C). Ten minutes of a simulated drive indoors reached 35.4 °C, so a normal drive stays below it.
+- **Cool again** counts after three minutes below that status, or the map would switch back and forth.
+- **Battery saver** switches the A52s' whole screen to 60 Hz by itself, so the limit has nothing to do there. It is
+  for phones that keep 120 Hz.
+- The limit has to come from MapLibre: apps can't switch an A52s to 60 Hz (`Surface.setFrameRate` and
+  `preferredRefreshRate` do nothing there).
+
+To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
+`cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
+stands for with the time it is shown: the distance has to stay the same, an average frame rate hides uneven steps.
+
 ### Cheap builds
 
 Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
@@ -867,6 +904,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
+| `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
@@ -906,6 +944,8 @@ the patch that loads each tile once): the tile workers' CPU time went from 355 t
 from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
 Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
 guided by a recorded profile at best 6 %.
+
+`0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -1065,7 +1105,8 @@ Things to know when writing one:
 - **Exceptions the app only logs fail the test** (`nothingUnexpected`).
 - **Pictures.** `saveScreen("name")` (or `keepPicture`, for a part of the screen) writes to
   `app/build/outputs/ui-screens/<class>/`, with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
-  of the `CI` run: look there first for a changed layout. Pixels are drawn only for
+  of the `CI` run: look there first for a changed layout (a pull request's run has the phone's
+  only, main's also the tablet's). Pixels are drawn only for
   `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
   the colours of what was clicked.
 - **A timeout says what was on the screen instead**: the tags and texts, in the failure's message.
@@ -1083,7 +1124,7 @@ Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google
 software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
 throws it away afterwards. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
+phone on a pull request with the `ready-to-merge` label, both on the merge train and on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
@@ -1399,7 +1440,8 @@ the app's folder on the shared storage (Android removes them with the app):
   the map draws without them.
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
-  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
+  server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).
@@ -1418,7 +1460,8 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 `/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
-`OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
+`OFFLINE_WIKI=cached` takes only what is cached and asks nobody, `OFFLINE_WIKI=0` leaves them
+out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
 ranges of the basemap, of `pois.pmtiles` (both linked into `data/tiles/offline/.sources`) and of the
 packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
@@ -1428,7 +1471,7 @@ and a second or two to build; it runs on the serving box. Run it again after the
 routing graph was rebuilt:
 the app offers "Update" for a region whose build changed. On a development machine, set
 `GEOCODER_IMAGE` (e.g. build `docker build -t owm-geocoder-offline:dev -f
-infra/geocoder/Dockerfile apps/geocoder` first): without it, the script builds and tags
+infra/geocoder/Dockerfile .` first): without it, the script builds and tags
 `openwebmap/geocoder:local`, the image the local Docker stack runs, and the next restart of the
 stack would run that checkout's geocoder. The script is read by bash while it runs: don't edit
 it in place during a run. `update-region.sh` does not run
@@ -1623,7 +1666,7 @@ characters) and plus codes wait for the full answer. While the user types on, th
 that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
 Its deadlines, the one-minute fallback and which results can be reused stay the same.
 
-The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
+The phone's search is a port of the geocoder's (`engine/crates/owm-search/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the
 phone's search over a region file and run the eval against both (the geocoder serving the
 index the file was cut from):

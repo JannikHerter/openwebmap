@@ -7,7 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
+    "./coarser-tile": "./src/coarser-tile.ts",
     "./countries": "./src/countries.ts",
+    "./errors": "./src/errors.ts",
+    "./feeds": "./src/feeds.ts",
     "./geo": "./src/geo.ts",
     "./lambert72": "./src/lambert72.ts",
     "./licenses": "./src/licenses.ts",

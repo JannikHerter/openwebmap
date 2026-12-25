@@ -12,6 +12,12 @@
         <item>Map style by OpenWebMap</item>
         <item>Routing by Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief and contour lines</string>
+    <string name="aboutTerrainMerged">Elevation models of many publishers, merged by Mapterhorn and changed by OpenWebMap (coarser heights)</string>
+    <!-- the notice the licence asks for, word for word -->
+    <string name="aboutTerrainCopernicus" translatable="false" tools:ignore="TypographyDashes">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</string>
+    <string name="aboutTerrainLiability">The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">All publishers and licences of the heights</string>
     <string name="aboutImageryTitle">Aerial and satellite imagery</string>
     <string name="attrAerial">Aerial imagery from national and state mapping agencies</string>
     <string name="attrImagery">Satellite imagery – European Union, contains modified Copernicus Sentinel data (%1$d)</string>
@@ -23,6 +29,11 @@
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
         <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole and Eurométropole de Strasbourg</item>
+        <item>Finland – Fintraffic</item>
+        <item>Lithuania – Via Lietuva</item>
+        <item>Iceland – Vegagerðin</item>
+        <item>Italy – Autostrada del Brennero</item>
+        <item>Spain – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
@@ -298,6 +309,8 @@
     <string name="photoCredit">Photo: %1$s</string>
     <string name="photoOf">Photo of %1$s</string>
     <string name="placeRemoved">%1$s removed</string>
+    <string name="savedFull">Not saved: you already have %1$s saved places, the most there is room for. Remove one you no longer need first.</string>
+    <string name="savedNotStored">Your saved places couldn\'t be stored: this phone\'s storage is full. The last changes are lost when the app closes. Free some space, then save again.</string>
     <string name="platform">Platform %1$s</string>
     <string name="platformChanged">Platform %1$s (changed)</string>
     <string name="pointMoved">%1$s moved to position %2$s of %3$s</string>
@@ -360,6 +373,7 @@
     <string name="skySnow">snow</string>
     <string name="skyThunder">thunderstorms</string>
     <string name="speedLimit">Speed limit %1$s km/h</string>
+    <string name="speedLimitMph">Speed limit %1$s mph</string>
     <string name="spokenMetres">%1$s metres</string>
     <string name="distanceUnits">Distance units</string>
     <string name="kilometres">Kilometres</string>
@@ -372,6 +386,14 @@
     <string name="start">Start</string>
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
+    <string name="recommendedConnection">Recommended</string>
+    <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
+    <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
+    <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
+    <string name="ifMissedOnTime">If you miss %1$s: another connection still gets you there at %2$s</string>
+    <string name="ifMissedNone">If you miss %1$s: no other connection within a day</string>
+    <string name="ifMissedMidnight">No later connection arrives before midnight.</string>
+    <string name="ifMissedLongDistance">If a delay or cancellation is the reason, you may then go on by IC or ICE even with a ticket for local transport only, such as the Deutschlandticket: buy a ticket and claim up to €120 back.</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
@@ -538,7 +560,7 @@
     <string name="bikeRoad">Road bike</string>
     <string name="bikeMountain">Mountain bike</string>
     <string name="bikeEbike">E-bike (pedelec)</string>
-    <string name="wheelchairRoute">Wheelchair-accessible route</string>
+    <string name="wheelchairAvoidSteps">Wheelchair: avoid steps</string>
     <string name="walkTypeWalk">Walk</string>
     <string name="walkTypeHike">Hike</string>
     <string name="hikeDifficulty">Hardest paths</string>
@@ -560,7 +582,9 @@
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairUnchecked">Kerbs, width and slope aren\'t checked: parts of this way may not be passable in a wheelchair.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
+    <string name="wheelchairUncheckedShort">Kerbs, width and slope not checked</string>
     <string name="motorwaySpeed">Speed on unrestricted motorways (km/h)</string>
     <string name="cyclingSpeed">Cycling speed (km/h)</string>
     <string name="walkingSpeed">Walking speed (km/h)</string>
@@ -750,6 +774,7 @@
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
+    <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
     <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s places imported.</string>
     <string name="importNone">No new places found in this file.</string>
@@ -765,6 +790,7 @@
     <string name="shareListNoHome">Home and work are left out.</string>
     <string name="shareListNotes">Include my notes</string>
     <string name="shareListLong">This link is long: some apps cut long messages (Telegram, SMS). Leave out the notes, or send the list as a file instead.</string>
+    <string name="shareListTooMany">This list has %1$s places, a link holds %2$s at most. Split the list, or export your places as a file in the settings.</string>
     <string name="sharedList">Shared list</string>
     <string name="sharedListPlaces">%1$s places</string>
     <string name="sharedListOnePlace">1 place</string>
@@ -1025,8 +1051,10 @@
     <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotIn">%1$s: public transport is not available yet, its timetables are not in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border are shown here.</string>
-    <string name="transitIncomplete">%1$s: only the timetables of some regions and cities are included so far, some only for the next two weeks. Connections may be missing.</string>
+    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
+    <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
+    <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>
