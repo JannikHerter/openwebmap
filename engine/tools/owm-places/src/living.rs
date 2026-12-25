@@ -218,10 +218,7 @@ fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
             size.iter().for_each(|v| out.u(*v as u64));
         }
     }
-    // (`pack` leaves room for as much as it was given, twenty times what it needs, and an update keeps many of these)
-    let mut block = pack(&out.0)?;
-    block.shrink_to_fit();
-    Ok(block)
+    pack(&out.0)
 }
 
 fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
@@ -961,6 +958,8 @@ pub fn update(
     let pieces: Vec<Cell> = pieces.into_iter().collect();
     let changed: usize = objects.values().map(BTreeSet::len).sum();
     say(&format!("{} pieces, {changed} objects in {}, {} felt", pieces.len(), objects.len(), felt.len()));
+    // (what they read is much, and each core reads its own now)
+    drop((near, things));
     owm_living::follow::trim();
     say("before the records");
     let none = BTreeSet::new();
