@@ -848,7 +848,11 @@ describe("transit-prepare-feed.py", () => {
       {
         "calendar.txt": FILES["calendar.txt"],
         "trips.txt": "route_id,service_id,trip_id\nr,now,one\nr,now,often\n",
-        "stop_times.txt": head + calls("one", 8) + calls("one", 10) + calls("often", 9),
+        "stop_times.txt":
+          head +
+          calls("one", 8) +
+          calls("one", 10).replace("s1,1", "s1,3").replace("s2,2", "s2,4") +
+          calls("often", 9),
         "frequencies.txt": `${often}often,12:00:00,13:00:00,900\n`,
       },
       "other",
