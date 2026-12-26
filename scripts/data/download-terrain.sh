@@ -117,7 +117,7 @@ else
   # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
   # resume; on failure just run again. The old file keeps serving until the new one is done.
   EXTRACT_COPY_PERCENT=$copy extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
-  "$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
+  pmtiles_extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
     --download-threads=8
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
   mv "$OUT.tmp" "$RAW"
