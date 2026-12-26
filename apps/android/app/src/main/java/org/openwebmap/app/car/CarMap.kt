@@ -108,6 +108,9 @@ class CarMap(
     private var fix: Fix? = null
     private var preview: Preview? = null
 
+    /** From where the trip's route ends to its places, also while a preview hides them. */
+    private var tripGaps: List<List<LngLat>> = emptyList()
+
     /**
      * The trip as far as the map is concerned: none while a route preview is open (a new
      * destination offered during a trip shows its own routes, not the trip under way).
@@ -299,16 +302,19 @@ class CarMap(
             renderer.setRoutes(routes, selected)
         }
         // from where the route ends to the place itself, where no road leads there
+        val trip = this.nav
         when {
+            trip == null -> tripGaps = emptyList()
             // (while a new route is asked for, the stops passed are gone from the trip but not from
             // the route: the dots stay as they are)
-            nav != null -> if (nav.status == RouteStatus.READY) renderer.setRouteGaps(gapsAhead(nav.route, nav.waypoints, roundTripPoint()))
-            else -> renderer.setRouteGaps(
-                preview?.let { p ->
-                    routes.getOrNull(selected)?.let { missedStops(it, listOf(p.from) + p.charging.map(Place::lngLat) + p.destination.lngLat) }
-                }.orEmpty().map { it.line },
-            )
+            trip.status == RouteStatus.READY -> tripGaps = gapsAhead(trip.route, trip.waypoints, roundTripPoint())
         }
+        renderer.setRouteGaps(
+            if (nav != null) tripGaps
+            else preview?.let { p ->
+                routes.getOrNull(selected)?.let { missedStops(it, listOf(p.from) + p.charging.map(Place::lngLat) + p.destination.lngLat) }
+            }.orEmpty().map { it.line },
+        )
         val congestion = nav?.congestion.orEmpty()
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion
@@ -365,7 +371,7 @@ class CarMap(
                     fitted.indices.all { fitted[it].shape === preview.routes[it].shape }
                 ) return true
                 fittedRoutes = preview.routes
-                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
+                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + listOfNotNull(preview.from, preview.destination.lngLat)), animate)
             }
             else -> {
                 val at = fix?.lngLat ?: return false
