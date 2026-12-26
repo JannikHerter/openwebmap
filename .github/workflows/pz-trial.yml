@@ -1,0 +1,63 @@
+name: Trial - given transfer times, and Paris measured
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/all.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-trial, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 80 }
+  build:
+    needs: slots
+    strategy: { fail-fast: false, matrix: { what: [image, tests] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - if: matrix.what == 'image'
+        env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap" }
+        run: |
+          mkdir out; scripts/data/build-transit-motis.sh 2>&1 | tail -40
+          python3 -I scripts/ci/smoke-transit-ticketing.py 2>&1 | tail -3
+          python3 -I scripts/ci/smoke-transit-walks.py 2>&1 | tail -3
+          docker tag "$MOTIS_IMAGE" localhost/openwebmap-motis:given
+          docker save localhost/openwebmap-motis:given | zstd -T0 -10 -o out/motis-given.tar.zst
+      - if: matrix.what == 'tests'
+        run: |
+          mkdir out; rc=0; bash trial/nigiri.sh || rc=$?; cp test.log out/ || true
+          cp data/transit/motis-src/motis/build/deps/nigiri/nigiri-test out/; ls -la out; exit $rc
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "pz-${{ matrix.what }}", path: out, retention-days: 3 }
+  # needs only main's image, so it doesn't wait for the build
+  now:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[2] }}", queue: max }
+    uses: ./.github/workflows/pz-import.yml
+    permissions: { contents: write, actions: read }
+    with: { set: now }
+  slots2:
+    needs: build
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 60 }
+  given:
+    needs: slots2
+    concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[0] }}", queue: max }
+    uses: ./.github/workflows/pz-import.yml
+    permissions: { contents: write, actions: read }
+    with: { set: given }
+  paris:
+    needs: slots2
+    concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[1] }}", queue: max }
+    uses: ./.github/workflows/pz-import.yml
+    permissions: { contents: write, actions: read }
+    with: { set: paris }
+  measure:
+    needs: [now, given, paris]
+    uses: ./.github/workflows/pz-measure.yml
+    permissions: { contents: write, actions: read }

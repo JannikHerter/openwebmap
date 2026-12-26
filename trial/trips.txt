@@ -1,0 +1,24 @@
+Châtelet (Rivoli)|48.8590|2.3470|Trocadéro|48.8629|2.2871|29 09:00
+Bastille|48.8531|2.3691|Montmartre, Abbesses|48.8844|2.3385|29 10:00
+Gare du Nord|48.8809|2.3553|Gare de Lyon|48.8443|2.3743|29 11:00
+Gare Saint-Lazare|48.8763|2.3254|Gare du Nord|48.8809|2.3553|29 11:30
+Gare Montparnasse|48.8412|2.3205|Gare de l'Est|48.8768|2.3591|29 12:00
+Orly 4|48.7287|2.3594|Châtelet|48.8590|2.3470|29 08:00
+CDG Terminal 2|49.0040|2.5711|Gare Montparnasse|48.8412|2.3205|29 08:30
+CDG Terminal 2|49.0040|2.5711|Orly 4|48.7287|2.3594|29 13:00
+Château de Versailles|48.8040|2.1250|Louvre|48.8611|2.3376|29 16:00
+Tour Eiffel|48.8583|2.2945|Disneyland|48.8706|2.7826|29 09:00
+Saint-Denis Basilique|48.9356|2.3597|La Défense|48.8924|2.2385|29 08:00
+Créteil Préfecture|48.7797|2.4594|Cergy Préfecture|49.0363|2.0800|29 07:30
+Meaux|48.9563|2.8734|Place d'Italie|48.8311|2.3555|29 07:00
+Mantes-la-Jolie|48.9896|1.7033|Gare de Lyon|48.8443|2.3743|29 07:00
+Bobigny|48.9066|2.4450|Boulogne-Billancourt|48.8421|2.2388|29 18:00
+Melun|48.5273|2.6553|Lyon Part-Dieu|45.7606|4.8597|29 08:00
+Lille Flandres|50.6365|3.0709|Lyon Part-Dieu|45.7606|4.8597|29 09:00
+Strasbourg|48.5850|7.7350|Rennes|48.1033|-1.6723|29 08:00
+Brussels Midi|50.8357|4.3365|Bordeaux|44.8256|-0.5564|29 09:00
+Rouen|49.4490|1.0937|Disneyland|48.8706|2.7826|29 08:00
+Marseille|43.3028|5.3806|Versailles|48.8040|2.1250|29 10:00
+London St Pancras|51.5308|-0.1257|Nation|48.8484|2.3959|29 09:00
+République, at night|48.8674|2.3636|Saint-Denis|48.9356|2.3597|30 01:30
+Gare du Nord, New Year's morning|48.8809|2.3553|Orly 4|48.7287|2.3594|32 07:00

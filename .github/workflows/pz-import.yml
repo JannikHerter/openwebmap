@@ -1,0 +1,57 @@
+name: Trial - one import
+on:
+  workflow_call:
+    inputs: { set: { type: string, required: true } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # drafts (the kept feeds, the trial's timetables) can't be read or written with less
+    permissions: { contents: write, actions: read }
+    env: { SET: "${{ inputs.set }}", MOTIS_IMAGE: "localhost/openwebmap-motis:${{ inputs.set == 'now' && '2.11.4-mmap' || 'given' }}", TRANSIT_IMPORT_MEM: none, TRANSIT_TRIAL: 1, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      - name: Image, feeds and room
+        run: |
+          mkdir -p out kept img
+          if [[ $SET == now ]]; then gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img; echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+          else gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pz-image -D img; fi
+          zstd -dcq img/*.tar.zst | docker load -q; rm -r img
+          # (the Swiss occupancy forecast is no part of this: don't load 250 MB three times)
+          sed -i 's/if ! curl -fsSL --max-filesize 250000000/if ! false/' scripts/data/import-transit.sh; grep -c 'if ! false' scripts/data/import-transit.sh
+          python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json data/transit/walks.txt | tee out/inputs.txt
+          python3 -I scripts/data/transit-feeds.py shell >base.txt
+          [[ $SET != paris ]] || python3 -I trial/paris-on.py
+          # asks no publisher but, for Paris, the national access point, once
+          python3 -I scripts/data/transit-feeds.py trial base.txt
+          scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
+      - name: Import
+        run: |
+          s=$SECONDS
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $SET: $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E '==> motis import|broken|peak|heap' out/import.log || true; } | tee out/summary.txt
+          python3 -I scripts/data/transit-feeds.py report >out/report.md || true; head -40 out/report.md; cp $D/config.yml out/; cp $D/merge_stats.json out/ 2>/dev/null || true
+          grep -cE '^    [a-z0-9-]+:$' $D/config.yml | tee -a out/summary.txt; ls -l $D | awk '$5 > 50000000 {print $9, int($5 / 1e6), "MB"}' | tee -a out/summary.txt
+          wc -l data/transit/build/walks-wanted.txt | tee -a out/summary.txt
+          python3 -I trial/pairs.py $D/config.yml data/transit $D/pairs.tsv out/questions.txt | tee out/pairs.log | tail -3
+          sudo mv $D "kept/pz-$SET"; sudo chown -R "$(id -u)" "kept/pz-$SET"; df -h . | tail -1
+      - name: Keep the timetable for the measurements (a draft release, never published; the last job deletes it)
+        run: |
+          python3 -I - "kept/pz-$SET/config.yml" <<'P'
+          import re, sys
+          f = sys.argv[1]; t = open(f).read(); open(f.replace("config.yml", "config-rt.yml"), "w").write(t)
+          open(f, "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))
+          P
+          sudo umount data/transit/build/feeds 2>/dev/null || true; sudo rm -rf /owm-feeds.img data/transit/build/feeds data/transit/feeds
+          tar -C kept -I 'zstd -T0 -6' -cf - "pz-$SET" | split -b 1900M -d -a 1 - "set-pz-$SET.tar.zst."; ls -la ./*.zst.* | tee -a out/summary.txt; gh release upload trial-transit-countries set-pz-"$SET".tar.zst.* --clobber
+          cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
+      # logs, the files' change times and questions, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "pz-set-${{ inputs.set }}", path: out, retention-days: 1 }
