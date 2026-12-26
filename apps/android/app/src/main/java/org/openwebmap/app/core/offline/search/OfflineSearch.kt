@@ -1585,8 +1585,13 @@ class OfflineSearch(val index: RegionIndex) {
         val places = intersectAll(village.map(ctx.sets::nameWordOrSame))
             .filter { KINDS.getOrNull(index.kind(it)) in PLACES && index.flags(it) and F_HIDDEN == 0 }.toIntArray()
         val more = places.size > VILLAGES
-        // (the country's code is a word of every address there)
-        val home = if (more && p.home != null) intersect(places, index.ctxWord(p.home.lowercase())).take(VILLAGES) else emptyList()
+        // (the country's code is a word of every address there, and may be one of an address elsewhere: French "de")
+        val home = if (more && p.home != null) {
+            intersect(places, index.ctxWord(p.home.lowercase())).asSequence()
+                .filter { index.info(it)?.countryCode.equals(p.home, ignoreCase = true) }.take(VILLAGES).toList()
+        } else {
+            emptyList()
+        }
         val around = if (more && bias != null) firstIn(places, cellsAroundN(bias.lon, bias.lat, 10, 1), VILLAGES) else IntArray(0)
         return (places.take(VILLAGES) + home + around.asIterable()).distinct().mapNotNull { id ->
             val info = index.info(id)?.takeIf { isName(it.names, typed) } ?: return@mapNotNull null
