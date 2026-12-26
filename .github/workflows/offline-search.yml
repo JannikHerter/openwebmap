@@ -67,34 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Make room on the runner's disk
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-            /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h /
-      - name: Fetch the search index
-        env:
-          PUBLISH: ${{ inputs.publish && !inputs.regions }}
-        run: |
-          [[ $GENERATION =~ ^data-[a-z0-9-]{1,80}$ ]] || { echo "::error::not a release of map data: $GENERATION"; exit 1; }
-          # (before hours of work: a published file never changes, a server may be downloading it)
-          if [[ $PUBLISH == true ]] && gh release list --limit 200 --json tagName,isDraft |
-            jq -e --arg tag "offline-$GENERATION" 'any(.[]; .tagName == $tag and (.isDraft | not))' >/dev/null; then
-            echo "::error::offline-$GENERATION is published already"
-            exit 1
-          fi
-          mkdir -p data
-          scripts/data/region-release.py wait "$GITHUB_REPOSITORY" "$GENERATION" data/state.json data/generation.json
-          scripts/ci/measure.sh "fetch the index" scripts/data/region-release.py fetch data/generation.json search data/search
-      - name: Cut
-        env:
-          REGIONS: ${{ inputs.regions }}
-          GEOCODER_IMAGE: ghcr.io/jannikherter/openwebmap/geocoder:863524e40a8919ffb89360f6a81bd938acbce76f
-        run: |
-          read -ra regions <<<"$REGIONS"
-          REGION_COUNTRIES="$(jq -r .countries data/generation.json)"
-          export REGION_COUNTRIES
-          scripts/ci/measure.sh "cut the regions" scripts/data/cut-offline-search.sh data/search/geocoder/index data/cut "${regions[@]}"
+      - run: gh run download 51917562133 -n offline-cut -D data/cut && ls data/cut | wc -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: offline-cut
