@@ -570,6 +570,22 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("shows a destination without the line in front of it", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,E-1,,3\nr2,A,,Ferry,4\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"E-1 -> Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3, -> Hel\n',
+    });
+    run(zip);
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3,-> Hel\n',
+    );
+  });
+
   it("classes trains whose line has the train's number in its name", () => {
     const routes = (types: number[]) =>
       "route_id,route_short_name,route_type\n" +

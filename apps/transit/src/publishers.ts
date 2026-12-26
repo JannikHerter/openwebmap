@@ -63,6 +63,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
   },
   {
+    name: "Regionaal- ja Põllumajandusministeerium",
+    licence: "CC BY-SA 3.0",
+    url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/",
@@ -1143,6 +1148,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
   },
   {
+    name: "Data source: BKK Zrt.",
+    licence: "CC BY 4.0",
+    url: "https://opendata.bkk.hu/data-sources",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
     name: "National Transport Authority (Ireland)",
     licence: "CC BY 4.0",
     url: "https://www.transportforireland.ie/transitData/PT_Data.html",
@@ -1208,9 +1223,19 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://ckan.multimediagdansk.pl/dataset/tristar",
   },
   {
+    name: "ZKM Gdynia",
+    licence: "CC BY 4.0",
+    url: "https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow",
+  },
+  {
     name: "ZTP w Krakowie",
     licence: "CC BY 4.0",
     url: "https://gtfs.ztp.krakow.pl/",
+  },
+  {
+    name: "Urząd Miasta Łodzi",
+    licence: "open data",
+    url: "https://otwarte.miasto.lodz.pl/transport_komunikacja/",
   },
   {
     name: "ZDiTM Szczecin",
@@ -1700,6 +1725,21 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Keolis Menton Riviera",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
+    name: "ZKM Gdynia",
+    licence: "CC BY 4.0",
+    url: "https://otwartedane.gdynia.pl/pl/dataset/aktualne-prognozy-przyjazdow",
+  },
+  {
+    name: "Urząd Miasta Łodzi",
+    licence: "open data",
+    url: "https://otwarte.miasto.lodz.pl/",
   },
   {
     name: "ZDiTM Szczecin",

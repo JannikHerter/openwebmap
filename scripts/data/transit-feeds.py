@@ -104,6 +104,7 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
@@ -113,6 +114,10 @@ LICENCES = {
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    # the city's transport authority allows every use, changes and showing it to others included
+    "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
+    # "an open licence, for commercial use too, if the source is named", without a name of its own
+    "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)

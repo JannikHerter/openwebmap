@@ -140,6 +140,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
   },
   {
+    // Warsaw's (its timetables)
+    re: /\bZTM open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/" }),
+  },
+  {
     re: /\bStrætó open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.straeto.is/en/open-data" }),
   },

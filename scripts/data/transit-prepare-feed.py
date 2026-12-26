@@ -628,11 +628,12 @@ BLANK = re.compile(rb',"?[ \t]+"?[,\r\n]')
 
 
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
-                trim_ids=False):
+                trim_ids=False, line_names=None):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them), as blanks around one. A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
+    them), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
+    Warsaw's; `line_names`: route_id → name). A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
     the trip's (all of Rome's metro). `headsigns`: another name for that column. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
@@ -689,6 +690,10 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
                 # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)
                 shown = headsign.strip() if headsign else headsign
+                if shown and line_names and " -> " in shown:
+                    of, _, to = shown.partition(" -> ")
+                    if of == line_names.get(trim(fields(line)[line_col])):
+                        shown = to.strip()
                 if shown and is_code(shown):
                     codes.append(shown)
                     shown = ""
@@ -1176,12 +1181,14 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     src = io.BufferedReader(raw, 1 << 20)
                     # SNCF's numbers are the trains' names: better as a headsign than nowhere
                     codes = [] if name == "trips.txt" and not headsigns and rail_class != "sncf" else None
+                    line_names = {trim(r["route_id"]): r.get("route_short_name", "").strip()
+                                  for r in read_rows(z, "routes.txt")} if codes is not None else None
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or t in keep,
                         moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,
                         not_by_bus if name == "stop_times.txt" else (), not_bus, codes,
                         # (both files, or the ids no longer match; of a frequencies row MOTIS trims it)
-                        keep is not None and name != "frequencies.txt")
+                        keep is not None and name != "frequencies.txt", line_names)
                 if keep is not None and (name != "frequencies.txt" or rows):
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
                 if codes:
