@@ -33,7 +33,7 @@ jobs:
           docker image prune -af >/dev/null; sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile; df -h /; sudo apt-get install -y -qq fio >/dev/null
       - name: Images, the router of this branch
         run: |
-          for c in $(git rev-list --first-parent HEAD); do
+          for c in $(git rev-list HEAD); do
             if docker manifest inspect "$OWM_IMAGES/places:$c" >/dev/null 2>&1; then V=$c; break; fi
           done
           echo "OWM_VERSION=$V" >>"$GITHUB_ENV"
