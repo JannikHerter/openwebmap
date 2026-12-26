@@ -893,6 +893,38 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  // Belgrade's routes.txt ends with one, and the feed couldn't be prepared
+  it.each(["\n", "\r\n"])("reads every file of a feed with empty lines as without (%j)", (end) => {
+    const options = ["--first-day", "2026-12-10", "--days", "10", "--same-trips", "merge"];
+    const files: Record<string, string> = {
+      ...FILES,
+      "transfers.txt": "from_stop_id,to_stop_id,transfer_type,min_transfer_time\ns1,s2,2,180\n",
+    };
+    // (its quoted fields go over two lines, which are rows of their own here)
+    files["stop_times.txt"] = files["stop_times.txt"]?.replace(/"[^"]*"/g, "") ?? "";
+    // the same trip on other days
+    files["trips.txt"] += "r1,now,t8,Bonn\nr1,extra,t9,Bonn\n";
+    for (const t of ["t8", "t9"]) {
+      files["stop_times.txt"] += `${t},09:00:00,09:00:00,s1,1,\n${t},09:10:00,09:10:00,s2,2,\n`;
+    }
+    const results = [];
+    for (const empty of ["", end]) {
+      const text = (file: string) =>
+        file.replace(/\n/g, end).replace(end, `${end}${empty}`) + empty + empty;
+      const log = run(
+        feed(
+          Object.fromEntries(Object.entries(files).map(([name, file]) => [name, text(file)])),
+          empty ? "with" : "without",
+        ),
+        ...options,
+      );
+      expect(log).toContain("1 trips left out: another one is the same");
+      results.push(Object.fromEntries(Object.keys(files).map((name) => [name, out(name)])));
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(out("trips.txt")).toContain("t1");
+  });
+
   it("keeps each shape once, and only those of the imported trips", () => {
     const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
     const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;

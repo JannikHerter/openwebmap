@@ -21,20 +21,6 @@ test("a country without timetables says why there is no connection, or not all o
   ).toBeTruthy();
 });
 
-test("a trip in Belgium says that a train may exist, and that the local transport is all there", async () => {
-  const BRUSSELS_ANTWERP =
-    "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
-  const { $ } = await openApp(BRUSSELS_ANTWERP, {
-    routes: { ...driveRoutes, [PLAN]: connections },
-  });
-  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
-  expect(
-    await screen.findByText(
-      /Belgium: most trains are missing here.* Buses, trams and metros are included\./,
-    ),
-  ).toBeTruthy();
-});
-
 test("a trip in Italy says that a train may exist though none is shown", async () => {
   const MILAN_ROME = "/?dir=9.19,45.4642;12.4964,41.9028&names=Milano|Roma&mode=transit";
   const { $ } = await openApp(MILAN_ROME, { routes: { ...driveRoutes, [PLAN]: connections } });
@@ -107,19 +93,20 @@ test("step-free walks are asked for, kept in the link and explained", async () =
   expect(new URLSearchParams(location.search).get("wc")).toBe("1");
 });
 
-test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+test("the warning about a country follows a refreshed start and ignores a skipped stop", async () => {
   let plan: Response | object = connections;
   const { $, asked, device } = await openApp(
-    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
-    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
+    "/?dir=;26.0781,44.4672;9.524,47.1395&names=|Arcul de Triumf|Vaduz&mode=transit",
+    { position: [26.1025, 44.4268], routes: { ...driveRoutes, [PLAN]: () => plan } },
   );
   await click(box("Start"));
   await click(await option("Your location"));
-  const warning = () => screen.queryByText(/Belgium: most trains are missing here/);
+  const warning = () =>
+    screen.queryByText(/Romania: local buses, trams and trains aren't included yet/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
-  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  // from Schaan to Vaduz: the arch, which Transit skips, is the only Romanian point left
   await device.move([9.5091, 47.1666]);
   await click(button("Refresh route"));
   await waitFor(() =>

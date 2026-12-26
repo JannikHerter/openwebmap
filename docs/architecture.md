@@ -466,8 +466,8 @@ feeds, which MOTIS reads every minute
 from the transit service: it fetches them from the publishers one at a time, keeps the last
 good copy and so avoids OpenOV's rate limit (`src/realtime.ts`). MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
 serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
-shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it polls
-the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
+shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it asks
+their GBFS feeds while somebody plans near them, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
 /api/v6/plan`). See [ADR 0007](decisions/0007-motis-for-public-transport.md),
 [ADR 0012](decisions/0012-transit-street-legs-via-valhalla.md) and
 [data-sources/transit.md](data-sources/transit.md#streets).

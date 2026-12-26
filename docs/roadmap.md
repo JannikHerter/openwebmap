@@ -62,7 +62,8 @@
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
 - Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
-  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+  from EUMETNET's MeteoAlarm; those for the sea and for zones of a service's own (Spain, Greece …) wait
+  for its answer about the area outlines
   ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
@@ -101,8 +102,6 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Belgium's trains**: SNCB's word on the licence of its timetable (owner sends the mail in
-  data-sources/licence-requests.md)
 - **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one

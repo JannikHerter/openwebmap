@@ -738,6 +738,9 @@
     <string name="wxFire">wildfire risk</string>
     <string name="wxDrought">drought</string>
     <string name="wxIssued">issued %1$s</string>
+    <string name="wxOsmArea">Area in the warning: %1$s.</string>
+    <string name="wxOsmOutline">Outline from OpenStreetMap.</string>
+    <string name="wxAreasMissing">The warning also holds for areas that are not on the map.</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
@@ -1261,7 +1264,6 @@
     <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
     <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
     <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
-    <string name="transitNoTrainsButLocal">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Buses, trams and metros are included.</string>
     <string name="transitNoTrainsOrMetros">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>

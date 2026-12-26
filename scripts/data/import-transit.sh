@@ -100,20 +100,16 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   done
 }
 
-# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}].
-# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice.
-write_gbfs_feeds() { # file
-  local out=$1
+# The shared-vehicle feeds for the transit service (apps/transit polls them), with whom to credit.
+# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice. Those that
+# need a header are in a file of their own (sharing-feeds.py says why).
+write_gbfs_feeds() { # folder
   if [[ "${TRANSIT_GBFS:-1}" == 0 || $STREET_GRAPH == 1 ]]; then
-    echo "[]" >"$out"
+    echo "[]" | tee "$1/gbfs-feeds.json" >"$1/gbfs-header-feeds.json"
     return
   fi
-  # JSON from python (escaping), one "id|url|licence|publisher" line per feed
-  printf '%s\n' "${TRANSIT_GBFS_FEEDS[@]}" | python3 -I -c '
-import json, sys
-feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
-json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
-print()' >"$out"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$1/gbfs-feeds.json"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json-header >"$1/gbfs-header-feeds.json"
 }
 
 # The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as
@@ -574,7 +570,7 @@ build() {
   done
   python3 -I "$ROOT/scripts/data/transit-feeds.py" imported
   echo "$feeds_used" >"$T/build/data/.feeds"
-  write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
+  write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
   # Only the DELFI folder used for this import. No stale exits on a build without it.
   local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"

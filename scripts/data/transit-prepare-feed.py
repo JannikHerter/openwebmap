@@ -208,12 +208,16 @@ def header(line):
 
 def read_rows(z, name):
     """A file of the zip row by row, as dicts by the header's names (a short row: without
-    the missing ones). Trip and line ids without the blanks around them, see filter_rows."""
+    the missing ones; no empty lines). Trip and line ids without the blanks around them, see
+    filter_rows."""
     with z.open(name) as raw:
         src = io.BufferedReader(raw, 1 << 20)
         head = header(src.readline())
         for line in src:
-            row = dict(zip(head, fields(line)))
+            values = fields(line)
+            if not values:
+                continue
+            row = dict(zip(head, values))
             for k in ("trip_id", "route_id"):
                 if k in row:
                     row[k] = trim(row[k])
@@ -599,7 +603,7 @@ def lines_by_class(types, route):
 def numbers_for_headsigns(z, keep=None):
     """Whether the headsign of every trip (of `keep`) is a number, and no column has the train's
     number."""
-    trips = [r for r in read_rows(z, "trips.txt") if r and (keep is None or r.get("trip_id") in keep)]
+    trips = [r for r in read_rows(z, "trips.txt") if keep is None or r.get("trip_id") in keep]
     return bool(trips) and all(
         "trip_short_name" not in r and trim(r.get("trip_headsign", "")).isdecimal() for r in trips)
 

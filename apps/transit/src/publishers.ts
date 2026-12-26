@@ -38,6 +38,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.belgianmobility.io/en/data.html",
   },
   {
+    name: "NMBS-SNCB – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
     name: "STIB-MIVB – Open Data",
     licence: "CC BY 4.0",
     url: "https://data.belgianmobility.io/en/data.html",
@@ -1238,16 +1243,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.sardegnamobilita.it/open-data",
   },
   {
-    name: "ATP Nuoro",
-    licence: "CC BY 4.0",
-    url: "https://www.sardegnamobilita.it/open-data",
-  },
-  {
-    name: "ATP Sassari",
-    licence: "CC BY 4.0",
-    url: "https://www.sardegnamobilita.it/open-data",
-  },
-  {
     name: "Regione Autonoma della Sardegna",
     licence: "CC BY 4.0",
     url: "https://www.sardegnamobilita.it/open-data",
@@ -1306,11 +1301,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
-  },
-  {
-    name: "ZTM Warszawa",
-    licence: "ZTM open data",
-    url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
   },
   {
     name: "Carris Metropolitana (TML)",

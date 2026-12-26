@@ -3523,21 +3523,21 @@ open class AppFlowTest : AppTest() {
     @Test
     fun transitCoverageFollowsTheRequestedLocationAcrossTripsAndRefreshes() {
         val phone = app.container.location as FakeLocation
-        runBlocking { phone.moveTo(LngLat(4.3517, 50.8503)) } // Brussels
+        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
         launch()
         val model = vm()
-        compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
+        compose.runOnIdle { model.directionsTo(Place("arch", "Arcul de Triumf", LngLat(26.0781, 44.4672))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
-        waitForText(app.getString(R.string.transitNoTrainsButLocal, "Belgium"))
+        waitForTag("transitPartlyUncovered")
 
-        // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
+        // The last drive started in Romania. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
         compose.runOnIdle { model.directionsTo(Place("castle", "Schloss Vaduz", LngLat(9.524, 47.1395))) }
         waitForText("Schloss Vaduz")
         waitForTag("itinerary-0")
         assertEquals("47.166600,9.509100", fakeHttp().planQueries.last()["fromPlace"])
-        assertEquals(0, shown("transitIncomplete"))
+        assertEquals(0, shown("transitPartlyUncovered"))
 
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
@@ -3545,11 +3545,6 @@ open class AppFlowTest : AppTest() {
         runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
         refresh.performClick()
         waitForText(app.getString(R.string.transitNotIn, "Romania"))
-        // With a connection from a neighbour's timetable it says that the local ones are missing.
-        fakeHttp().noTransitRoute = false
-        refresh.performClick()
-        waitForTag("transitPartlyUncovered")
-        fakeHttp().noTransitRoute = true
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
@@ -3983,7 +3978,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aMeteoAlarmWarningIsCredited() {
         fakeHttp().warnings = """{"warnings":[{"id":"meteoalarm:x:0","group":"SNOW_ICE","severity":"moderate",
-            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss",
+            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss","osmArea":"Surselva, Davos","areasMissing":true,
             "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
             "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
         launch()
@@ -3997,6 +3992,9 @@ open class AppFlowTest : AppTest() {
         waitForText("Danger of road icing")
         waitForText("<b>slippery</b> icy roads")
         waitForText("Stay informed.")
+        waitForText(app.getString(R.string.wxOsmArea, "Surselva, Davos"))
+        waitForText(app.getString(R.string.wxOsmOutline))
+        waitForText(app.getString(R.string.wxAreasMissing))
         waitForText(app.getString(R.string.wxSourceMeteoalarm))
         waitForText(app.getString(R.string.wxMeteoalarmDelay))
     }
@@ -4044,7 +4042,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { levels() == listOf(2) }
 
         // a tap: the publisher's texts, and the area as published
-        fakeHttp().warningAreas = """{"warnings":[$tomorrow,"headline":"Violent storm","lang":"en"}],
+        fakeHttp().warningAreas = """{"warnings":[$tomorrow,"headline":"Violent storm","lang":"en","areasMissing":true}],
             "areas":[[[[[6.001,50.0],[8.0,50.0],[8.0,52.0],[6.001,50.0]]]]]}"""
         tapMap(COLOGNE)
         waitForTag("warningsAt")
@@ -4052,6 +4050,8 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.size == 1 }
         tap("weatherWarning")
         waitForText("Violent storm")
+        // (also where the outline isn't from OSM)
+        waitForText(app.getString(R.string.wxAreasMissing))
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
         compose.waitUntil(5_000) { shown("warningsAt") == 0 }
         assertNull(vm.ui.value.place)

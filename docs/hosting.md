@@ -14,7 +14,7 @@ re-architecting.
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (with France and the coaches they just do, with more countries give it 2.5 to 3 GB; 1.5 GB isn't measured: [transit.md](data-sources/transit.md#france-fr)); 4 GB disk | more replicas |
-| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.3 GB, up to ~0.4 GB with 15 plans at once and Europe's 300 sharing systems (limit 768 MB, heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
@@ -876,7 +876,10 @@ one line per feed with its publisher, licence, last success, last error and its 
   were; the site's own check reports that. The services forget their last successes when they
   restart, so the script remembers them in `~/.local/state/openwebmap/feeds.json`.
 - **France's realtime feeds** (about 250 operators, some 20 of them always down) are one line that
-  ages once more than half have stopped. So are the sharing operators.
+  ages once more than half have stopped. The shared vehicles have such a line for each operator that
+  runs several systems (`sharing-nextbike.net`), and `sharing-others` for the rest. A system
+  counts as stopped after a day without data, or when it answers without any vehicle and station.
+  The service asks a system nobody plans near every 6 hours, so that alone never looks dead.
 - Radar and forecasts are fetched only when someone looks. When nobody has for an hour, places
   asks each once, so that a quiet night doesn't look like a dead feed.
 
@@ -1425,6 +1428,10 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
+Before that the box can load the few timetables whose publishers don't answer GitHub's runners, and pass them on to the import
+([data-sources/transit.md](data-sources/transit.md#feeds)). That is optional and off: `scripts/data/install-transit-timer.sh fetch` switches it on
+(daily at 04:40 UTC, `journalctl --user -u owm-transit-fetch`), `systemctl --user start owm-transit-fetch` runs it at once.
+
 1. It restores the last good file of every feed from the **draft release** `transit-feeds`
    (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
    asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,
@@ -1485,8 +1492,10 @@ once it has the `ready-to-merge` label. A run from the Actions tab
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime or shared-vehicle feeds are refused until the box's checkout lists them: deploy
-first. A change that needs a newer service image (like the
+new realtime feeds are refused until the box's checkout lists them: deploy first. A refused upload
+changes nothing, the box keeps the old timetables. The shared vehicles' feed lists the box writes from
+its own `sharing-feeds.jsonl`, whatever the upload says: a change of that list needs a deploy, in
+any order, and goes live with the next import after it. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -1548,8 +1557,9 @@ remains:
   container as uid 1000 with the data mounted read-only: an exploit would run there, reach
   the internet and the other services on the compose network, but not the host's files.
 - It can't choose where the box connects to: an upload whose MOTIS config names anything but
-  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
-  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+  the realtime relay, or whose list of realtime feeds names one the box doesn't list, is refused
+  (that config is plain `key: value` lines, so an address can't hide in YAML syntax). The
+  shared vehicles' addresses, headers and credits are never taken from an upload.
 - Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
   so the key holder also decides how often that happens.
 - It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.

@@ -1,0 +1,63 @@
+name: Trial - which trains a passenger sees twice with SNCB's file
+on:
+  push:
+    branches: [t3/transit-belgium-trial]
+    paths: [trial/twice.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  twice:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # drafts (the kept feeds) can't be read with less
+    permissions: { contents: write, actions: read }
+    env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Image and feeds, nothing from a publisher
+        run: |
+          mkdir -p out data/transit/feeds
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+           echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+           zstd -dcq img/motis-image.tar.zst | docker load -q; rm -r img) &
+          # only read, never "save"
+          python3 -I scripts/data/transit-store.py restore
+          gh release download trial-transit-countries -p be-sncb.gtfs.zip -D data/transit/feeds
+          # SNCB and the neighbours that have its trains; nothing else in the list
+          python3 -I - <<'P'
+          import glob, json, os
+          on = {"be-sncb", "de", "nl", "lu", "at-oebb", "fr-sncf-tgv-intercites-ter", "fr-europeen-eurostar"}
+          p = "scripts/data/transit-feeds.jsonl"; l = [x for x in open(p) if x.strip() and json.loads(x)["id"] in on]
+          assert len(l) == len(on) and not any(json.loads(x).get("off") for x in l), len(l)
+          open(p, "w").writelines(l)
+          for z in glob.glob("data/transit/feeds/*.gtfs.zip"):
+              if os.path.basename(z)[:-9] not in on: os.remove(z)
+          print(sorted(os.listdir("data/transit/feeds")))
+          P
+          wait; docker images | grep motis; scripts/ci/runner-swap.sh
+      - name: Import
+        run: |
+          s=$SECONDS; export TRANSIT_COUNTRIES="be de nl lu at fr"
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E 'broken|peak|heap' out/import.log || true; } | tee out/summary.txt
+          python3 -I trial/nort.py $D/config.yml
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/$D:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || { docker logs --tail 20 look; exit 1; }
+      - name: What is there twice
+        run: |
+          mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
+          timeout 1500 node trial/twice.ts 8095 out/twice.json 2026-12-29 2027-01-12 2027-01-16 2>&1 | tee out/twice.txt | cut -c1-700
+      # logs and a few answers, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: twice, path: out, retention-days: 1 }
