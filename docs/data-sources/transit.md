@@ -108,6 +108,10 @@ the data nor the credit would be the publisher's.
 publishers the apps name under every result (a test compares them). A new licence goes into
 `LICENCES` in `transit-feeds.py` once someone has read it.
 
+**A new feed has to load on GitHub.** The daily import runs there, on machines in the USA, and some publishers let those in
+badly or not at all: on 2026-12-26 Warsaw's server didn't answer them, and Sassari's sent them to google.com, while both
+files came to Germany at once. A pull request's import fails when a feed that is new in it didn't load.
+
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.

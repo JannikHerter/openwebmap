@@ -216,6 +216,17 @@ jobs:
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
           echo "look=$rc" >>"$GITHUB_OUTPUT"
+      # the daily import has an older file of a feed that doesn't load, but none of a new one
+      - name: Did the feeds load that are new in this pull request?
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth 1 origin "$BASE"
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
+          python3 -I scripts/data/transit-feeds.py new "$RUNNER_TEMP/base-feeds.txt" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       # (the job "due" looks for this step by its name: scripts/data/transit-uploaded-since.sh)
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
