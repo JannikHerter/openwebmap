@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** While set, a place's reviews wait for it; false: the request fails. */
+    @Volatile
+    var reviewsHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
     /** A review as signed, by its id. */
     val reviewOriginals = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -126,6 +130,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         if (path == "/api/transit/v6/stoptimes") {
@@ -149,6 +154,8 @@ class FakeHttp(private val context: Context) : Http {
             // The stop in route/koeln-car-stop.json.
             path == "/api/search/api" && q == "köln hauptbahnhof" ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
+            path == "/api/search/api" && q == "köln" ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.96,50.938]},"properties":{"name":"Köln","type":"city","osm_type":"R","osm_id":62578,"osm_key":"place","osm_value":"city"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
             path == "/api/search/inside" && query.contains("osm" to "W9393789") -> fixture("inside-zoo.json")
             // car parks: the same places as car parks (a card opened from the list is one)
@@ -174,6 +181,8 @@ class FakeHttp(private val context: Context) : Http {
                 val all = if (wide) near + shop(99, "Night Shop", 7.05, "24/7") else near
                 """{"type":"FeatureCollection","features":[${all.joinToString(",")}]}"""
             }
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/along" ->
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
@@ -232,6 +241,11 @@ class FakeHttp(private val context: Context) : Http {
                   "from":{"name":"Köln Hansaring","scheduledDeparture":"2026-11-20T17:47:00Z"},
                   "intermediateStops":[{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledArrival":"2026-11-20T17:49:00Z","scheduledDeparture":"2026-11-20T17:50:00Z"}],
                   "to":{"name":"Hennef Bf","scheduledArrival":"2026-11-20T18:20:00Z"}}]}"""
+            path == "/api/transit/v6/trip" -> {
+                val id = query.toMap()["tripId"].orEmpty()
+                runsAsked += id
+                run(id) ?: return HttpResponse(503, "")
+            }
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
@@ -314,6 +328,27 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
+    @Volatile
+    var runsLate = emptyMap<String, Int>()
+
+    /** The runs asked about, in order. */
+    val runsAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The run of a ride of [transitPlan] as `/v6/trip` answers it: with live times, from platform 12. */
+    private fun run(id: String): String? {
+        val late = runsLate[id] ?: return null
+        fun later(time: String) = java.time.Instant.parse(time).plusSeconds(late * 60L).toString()
+        fun legs(trip: org.json.JSONObject): List<org.json.JSONObject> = trip.getJSONArray("legs").let { legs -> (0 until legs.length()).map(legs::getJSONObject) }
+            .flatMap { leg -> listOf(leg) + leg.optJSONObject("ifMissed")?.optJSONObject("itinerary")?.let(::legs).orEmpty() }
+        val trips = org.json.JSONObject(fixture(transitPlan)).getJSONArray("itineraries")
+        val leg = (0 until trips.length()).flatMap { legs(trips.getJSONObject(it)) }.first { it.optString("tripId") == id }
+        leg.getJSONObject("from").put("departure", later(leg.getString("startTime"))).put("track", "12")
+        leg.getJSONObject("to").put("arrival", later(leg.getString("endTime")))
+        leg.put("realTime", true).put("startTime", later(leg.getString("startTime"))).put("endTime", later(leg.getString("endTime")))
+        return org.json.JSONObject().put("legs", org.json.JSONArray().put(leg)).toString()
+    }
 
     /** No connection at the time asked for, only a way on foot; earlier and later pages have some. */
     @Volatile

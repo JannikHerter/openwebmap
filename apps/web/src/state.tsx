@@ -43,6 +43,11 @@ export type CategoryId =
   | "museum"
   | "bar";
 
+/** A kind of place only the search knows, by its OSM tag: "leisure=playground" (placeKinds.ts). */
+export type KindId = `${string}=${string}`;
+/** What a nearby list can show. */
+export type ListedId = CategoryId | KindId;
+
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
   cuisine?: QueryIntent["cuisine"];
@@ -133,7 +138,7 @@ export interface AppState {
    */
   lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
-  categories: CategoryId[];
+  categories: ListedId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
   brand?: BrandMatch;
   /**
@@ -144,7 +149,7 @@ export interface AppState {
   /** "Search this area" in a place's list: the middle it searched (kept in history). */
   areaCenter?: LngLat;
   /** …and the place's list it came from: the app's Back returns there (as on Android). */
-  areaFrom?: { place: Place; categories: CategoryId[] };
+  areaFrom?: { place: Place; categories: ListedId[] };
   /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
@@ -268,9 +273,9 @@ export type Action =
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
-      category: CategoryId;
+      category: ListedId;
       /** More categories at once ("Bäckerei oder Café"). */
-      also?: CategoryId[];
+      also?: ListedId[];
       anchor?: Place;
       intent?: NearbyIntent;
     }
@@ -279,7 +284,7 @@ export type Action =
   /** Back from a searched area to the place's list it came from. */
   | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
-  | { type: "toggleCategory"; category: CategoryId }
+  | { type: "toggleCategory"; category: ListedId }
   /** Open the nearby view with a chain's stores, nearest first, optionally around a place. */
   | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
