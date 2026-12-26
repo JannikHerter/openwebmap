@@ -123,7 +123,7 @@ runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:ht
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
-access point saved of a file. It looks for a new one four times a day.
+access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
 
 **Files our server fetches** (`"fetch": "server"` in the list). Some publishers' servers don't answer GitHub's runners, which
 import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
@@ -191,6 +191,7 @@ import would never run.
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
 | `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
+| `sk-zsr` | [Železnice Slovenskej republiky](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) (ŽSR) | [Slovakia's trains](#slovakias-trains): ZSSK, RegioJet, Leo Express | CC BY 1.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
 | `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
@@ -604,7 +605,7 @@ No errors, never out of memory.
 
 ### Seven small countries
 
-Slovakia, Slovenia, Croatia, Serbia, Albania, Latvia and Iceland. In most the open file is one city's or
+Slovakia ([its trains](#slovakias-trains) came later), Slovenia, Croatia, Serbia, Albania, Latvia and Iceland. In most the open file is one city's or
 only the trains', and the apps say so under a result (`GAPS` in the coverage lists), for all seven. Read and compared on 2026-12-24:
 
 | | Has | Valid until | Compared with the publisher's site |
@@ -670,13 +671,15 @@ Only what is open, read on 2026-12-24:
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
 | PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia) | **all trains** but those in the neighbours' files; [Warsaw](#warsaw), the other cities |
 
-- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Slovakia, Croatia, Serbia, Bulgaria and Hungary says that most
+- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Croatia, Serbia, Bulgaria and Hungary says that most
   trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal, Italy and Greece that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
-  (`noTrainsOrWarsawMetro`). In Spain and Austria it's the other way round: trains, but few cities (`noCities`).
+  (`noTrainsOrWarsawMetro`). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
   Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
   Such a train can be on a board twice.
+  Where a train goes on as another trip of the suburban file (`block_id`), its part is left out only if the regional train also has every ride from and to the other parts. Compared ride by ride
+  from 18 December 2026 to 1 March 2027, none is missing. The price: about ten more trains a day can be on a board twice, between Vinaròs and Castelló and around El Escorial.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
@@ -692,7 +695,40 @@ Only what is open, read on 2026-12-24:
 - **Off:** Palermo (its page names CC BY-SA and ODbL, and the file is of July 2024), Piedmont (its server doesn't answer GitHub's runners).
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
+### Slovakia's trains
+
+All passenger trains in Slovakia, from the railway's own timetable (`sk-zsr`), read and compared on 2026-12-25: 2,069 trains on Wednesday, 20 January 2027, 907 stations,
+valid until 11 December 2027. ZSSK's trains, RegioJet's and Leo Express', those across the border for their whole run (Budapest to Kiel, Košice to Vienna, Praha to Žilina).
+City transport is there for Bratislava only, and no regional buses: `noCities`.
+
+- **Licence:** the [record](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) names CC BY 1.0 for the work and the database.
+- **Address:** each upload has a new one. `dcat:` asks the catalogue's SPARQL service for the dataset's zip, and refuses if there are two.
+- **Classes:** the file has its expresses ("Ex 44") as interregional and Leo Express without a class. Both are long-distance: `rail_lines` with "Ex #=102". ÖBB has the
+  same trains as EC, and the boards join two copies of a train only within one class.
+- **Trains that a neighbour's file has too**, compared call by call for every day from 2 January to 28 February:
+
+  | | Of ŽSR's 2,304 trips | What happens |
+  |---|---|---|
+  | ÖBB | 108, most only up to the border | the same numbers: boards list them once |
+  | Brno | 36, without numbers | 54 trips that ŽSR has whole are left out of Brno's file (`not_in` with `not_in_m`, stations at most 300 m apart) while ŽSR's is good. Checked with other code for 75 days: 1,378 rides left out, each is at ŽSR on that day at the same minutes |
+  | DELFI | 15, Štúrovo to Děčín | the same numbers |
+  | Prague | EC 120 and rj 270 | they were regional trains on "R18" and "R19" there. With `"rail_class": "numbers"` they are "EC 120" and "rj 270", long-distance, and the boards list them once |
+  | Switzerland | 5, Zürich to Feldkirch | the same numbers |
+
+  Poland's files have no trains.
+- **Twice on a board:** the part between Veselí nad Moravou and Myjava of trains that go on in Brno's file (to Hodonín, Břeclav or Zaječí): one on a weekday, eight on a Saturday, nine on a Sunday.
+  ŽSR has only that part, and without Brno's the ride on would need a change.
+- **Trial import** (2026-12-25, whole-day boards of 13 and 16 January and 17 February at 20 stations): on the boards of Bratislava, Petržalka, Žilina, Košice, Kúty and Štúrovo every
+  train stands once. No train is gone: Brno's "R50" without a number is now RegioJet's "RJ 1044" at the same minute.
+  - **rj 174 and rj 175 stood three times** at Břeclav, Brno and Pardubice, one of them also at Děčín: Germany's file has each of them twice, split at Děčín, and ŽSR's goes further than both.
+    That was before the boards joined a train that a file has in parts (#1098, [below](#stop-boards)). On 2026-12-26, still without ŽSR's file, rj 174 stood once at Brno.
+  - **Size:** too small to measure against the timetable before (5.7 GB, `tt.bin` 3.22 GB, heap 4.4 GB). All of the 435 feeds together import in 8 min.
+- **Not `required`,** but watched (`max_age_days`).
+
 ### Romania (RO)
+
+**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s). Everything else is ready: both feeds are `off` in
+`transit-feeds.jsonl`, and `ro` isn't in `TIMETABLES`.
 
 The trains of all seven railway companies, from the official timetable: one XML file per company and year on
 [data.gov.ro](https://data.gov.ro/organization/sc-informatica-feroviara-sa), by S.C. Informatică Feroviară S.A. under the

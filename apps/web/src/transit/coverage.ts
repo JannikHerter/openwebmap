@@ -38,7 +38,8 @@ const TIMETABLES: ReadonlySet<string> = new Set([
 /**
  * What the open timetables of a country lack: most trains (`noTrains`: a trip by bus must not look
  * as if there were no train; `noTrainsOrMetros`: some cities' metros too; `noTrainsOrWarsawMetro`
- * names the one that Warsaw's file lacks), many cities' buses, trams and metros (`noCities`), or a bit of all
+ * names the one that Warsaw's file lacks), many cities' and regions' buses, trams and
+ * metros (`noCities`), or a bit of all
  * (`some`: only single regions, cities or operators).
  */
 export type TransitGap =
@@ -51,7 +52,6 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
   ["pl", "noTrainsOrWarsawMetro"],
-  ["sk", "noTrains"],
   ["hr", "noTrains"],
   ["rs", "noTrains"],
   ["bg", "noTrains"],
@@ -59,6 +59,7 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["gr", "noTrainsOrMetros"],
   ["at", "noCities"],
   ["es", "noCities"],
+  ["sk", "noCities"],
   ["cz", "some"],
   ["fr", "some"],
   ["si", "some"],

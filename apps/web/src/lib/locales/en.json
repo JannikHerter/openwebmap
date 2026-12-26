@@ -87,7 +87,7 @@
   "transitNoTrains": "{country}: most trains are missing here, because we don't have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.",
   "transitNoTrainsOrMetros": "{country}: most trains and some cities' metros are missing here, because we don't have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.",
   "transitNoTrainsOrWarsawMetro": "{country}: most trains and Warsaw's metro are missing here, because we don't have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.",
-  "transitNoCities": "{country}: most trains are included, but many cities' buses, trams and metros are still missing. There may be a better connection than the ones shown.",
+  "transitNoCities": "{country}: most trains are included, but many local buses, trams and metros are still missing. There may be a better connection than the ones shown.",
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
   "transitBusy": "Many trips are being planned right now. Try again in a moment.",

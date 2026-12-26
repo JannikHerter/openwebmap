@@ -1250,7 +1250,7 @@
     <string name="transitNoTrains">%1$s: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrMetros">%1$s: Hier fehlen die meisten Züge und die U-Bahnen einiger Städte, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine U-Bahn geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s: Hier fehlen die meisten Züge und die Metro in Warschau, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine Metro geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
-    <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
+    <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten und Regionen fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

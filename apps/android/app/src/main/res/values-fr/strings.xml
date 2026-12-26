@@ -1257,7 +1257,7 @@
     <string name="transitNoTrains">%1$s : la plupart des trains manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoTrainsOrMetros">%1$s : la plupart des trains et le métro de certaines villes manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s : la plupart des trains et le métro de Varsovie manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
-    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
+    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes et régions manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>

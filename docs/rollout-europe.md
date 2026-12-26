@@ -543,6 +543,7 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
 - **Missing networks** include Austrian local transport and most Belgian operators, which
   [require registration](data-sources/transit.md#not-included-owner-must-register--sign).
   The [TEC timetable](data-sources/transit.md#feeds) for Wallonia is available but disabled.
+  Romania's trains are ready but [the import can't download them](data-sources/transit.md#romania-ro).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).

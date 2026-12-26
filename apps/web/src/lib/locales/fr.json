@@ -87,7 +87,7 @@
   "transitNoTrains": "{country} : la plupart des trains manquent ici, car nous n'avons pas leurs horaires. Il peut y avoir un train même si aucun n'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l'instant, parfois seulement pour les prochains jours.",
   "transitNoTrainsOrMetros": "{country} : la plupart des trains et le métro de certaines villes manquent ici, car nous n'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l'instant, parfois seulement pour les prochains jours.",
   "transitNoTrainsOrWarsawMetro": "{country} : la plupart des trains et le métro de Varsovie manquent ici, car nous n'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l'instant, parfois seulement pour les prochains jours.",
-  "transitNoCities": "{country} : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.",
+  "transitNoCities": "{country} : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes et régions manquent encore. Il peut exister de meilleurs trajets que ceux affichés.",
   "routeError": "Le calcul d'itinéraire n'est pas disponible pour le moment.",
   "transitError": "La planification en transports en commun n'est pas disponible pour le moment.",
   "transitBusy": "De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.",
