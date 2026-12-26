@@ -1,16 +1,21 @@
 package org.openwebmap.app
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +26,7 @@ import org.openwebmap.app.core.api.parseItinerary
 import org.openwebmap.app.nav.TripService
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A followed trip while the phone sleeps (docs/android.md, "Following a trip"). Only Android itself
@@ -43,8 +49,11 @@ class TripServiceDeviceTest : AppTest() {
         app.getSystemService(NotificationManager::class.java).activeNotifications
             .associate { it.id to it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
 
-    private fun waitFor(what: String, condition: () -> Boolean) =
-        compose.waitUntil("$what; notifications ${shownNotifications()}, ${shell("dumpsys deviceidle get deep").trim()}", 60_000, condition)
+    private fun waitFor(what: String, condition: () -> Boolean) = try {
+        compose.waitUntil(60_000, condition)
+    } catch (e: ComposeTimeoutException) {
+        throw IllegalStateException("not seen: $what. Notifications: ${shownNotifications()}, deep sleep: ${shell("dumpsys deviceidle get deep").trim()}", e)
+    }
 
     @After
     fun wakeUp() {
@@ -59,13 +68,13 @@ class TripServiceDeviceTest : AppTest() {
     @RecordedOnly("the trip is of a recorded evening")
     fun aSleepingPhoneSaysWhenToGetOff() {
         if (Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        // RB 48 leaves at 17:52, in twenty seconds, and two minutes later they get off
-        val ahead = Instant.parse("2026-11-20T17:51:40Z").toEpochMilli() - System.currentTimeMillis()
-        app.container.clock = { System.currentTimeMillis() + ahead }
         val recorded = InstrumentationRegistry.getInstrumentation().context.assets.open("fixtures/transit/plan-koeln-duesseldorf.json")
             .bufferedReader().use { it.readText() }
         val trip = parseItinerary(lenientJson.decodeFromString<MotisPlanResponse>(recorded).itineraries[0])
         launch()
+        // RB 48 leaves at 17:52, in half a minute, and two minutes later they get off
+        val ahead = Instant.parse("2026-11-20T17:51:30Z").toEpochMilli() - System.currentTimeMillis()
+        app.container.clock = { System.currentTimeMillis() + ahead }
         scenario!!.onActivity {
             app.container.following.start(trip, "fromPlace=1&toPlace=2", app.container.settings.serverUrl)
             TripService.start(it)
@@ -73,16 +82,28 @@ class TripServiceDeviceTest : AppTest() {
         waitFor("the train to take") { shownNotifications()[40].orEmpty().startsWith("Take RB 48 ") }
 
         shell("dumpsys battery unplug")
+        // (the emulator has no lock screen until it is asked for one, and then only after a while)
+        shell("locksettings set-disabled false")
+        shell("settings put secure lock_screen_lock_after_timeout 0")
         shell("input keyevent KEYCODE_SLEEP")
         val slept = shell("dumpsys deviceidle force-idle deep")
         waitFor("the phone asleep ($slept)") { power.isDeviceIdleMode }
+        // (an alarm like any other app's, to be sure that this phone holds them back)
+        val rang = AtomicBoolean()
+        val alarm = AlarmManager.OnAlarmListener { rang.set(true) }
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        alarms.setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5_000, "test", alarm, Handler(Looper.getMainLooper()))
         waitFor("where to get off") { shownNotifications()[40].orEmpty().startsWith("Get off at ") }
         waitFor("said with a sound") { shownNotifications()[41].orEmpty().startsWith("Get off at ") }
         assertTrue("it slept all the time", power.isDeviceIdleMode)
+        assertFalse("alarms ring on this phone while it sleeps", rang.get())
+        alarms.cancel(alarm)
+        val locks = shell("dumpsys power").lines().filter { "openwebmap:trip" in it }
+        assertTrue("it may keep the phone awake: $locks", locks.isNotEmpty() && locks.none { "DISABLED" in it })
 
         // what they see on the way out of the train
         shell("input keyevent KEYCODE_WAKEUP")
-        waitFor("the lock screen") { power.isInteractive }
+        waitFor("the screen on") { power.isInteractive }
         settle(1_000)
         screens?.let { dir ->
             dir.mkdirs()
