@@ -72,6 +72,9 @@ fi
 # next to the result (same file system: renamed in at the end); a dot folder, which the
 # gateway doesn't serve. One of a build that was killed goes first (~0.5 GB).
 dir="$(dirname "$out")"
+# One build per folder: a second one would delete the first one's files (the lock is on the folder)
+exec 7<"$dir"
+flock -n 7 || { echo "another build of the road shields is running in $dir" >&2; exit 1; }
 # The finished tiles before they are packed, and in `from` what they were made of: this basemap file
 # and this builder. Only with the bundle, which is the whole builder in one file.
 built="$dir/.shields-built" from="" reused=0
@@ -79,7 +82,6 @@ built="$dir/.shields-built" from="" reused=0
 rm -rf "$dir"/.shields.*
 if [[ -n $from && -s $built/shields.mbtiles && $(cat "$built/from" 2>/dev/null) == "$from" ]]; then
   reused=1
-  find "$built" -type f ! -name shields.mbtiles ! -name from -delete # (a killed convert's)
 else
   rm -rf "$built"
 fi

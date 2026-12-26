@@ -559,6 +559,7 @@ slim_basemap() {
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
     rm -f "$slim" "$slim".*
+    rm -rf "$TILES_OUT/.shields-built" # (build-shields.sh's, from that basemap)
     printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
     echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
   fi
@@ -583,6 +584,7 @@ slim_basemap() {
 # download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  rm -rf "$TILES_OUT/.shields-built" # (build-shields.sh's, from an extract before this one)
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
   lean_pmtiles extract "https://build.protomaps.com/$build" "$tmp" \
     "$area" --download-threads=8

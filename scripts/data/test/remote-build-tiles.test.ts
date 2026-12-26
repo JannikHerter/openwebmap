@@ -4,7 +4,8 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's and the converter's container) and a stub
 // curl (the build list).
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   closeSync,
@@ -66,8 +67,8 @@ const pmtilesCalls = () => {
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 };
 /**
- * Every extract, the dry runs too, and the shields' packing: with Go's own settings, or convert's
- * temporary file in a /tmp that is memory, they don't fit into the update's 2 GB.
+ * Every extract, the dry runs too, and the shields' packing has the settings that keep it within
+ * the update's 2 GB, and convert's temporary file isn't in /tmp, which can be memory.
  */
 const expectLittleMemory = () => {
   const calls = pmtilesCalls().match(/^pmtiles (extract|convert|verify) .*/gm) ?? [];
@@ -75,9 +76,8 @@ const expectLittleMemory = () => {
   expect(calls.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
   const converts = calls.filter((call) => call.startsWith("pmtiles convert "));
   expect(converts).not.toEqual([]);
-  expect(converts.filter((call) => !/ (\S+)\/shields\.mbtiles .* --tmpdir=\1 /.test(call))).toEqual(
-    [],
-  );
+  const scratch = / (\S+\/shields\.mbtiles) \S+ --tmpdir=\1\.convert /;
+  expect(converts.filter((call) => !scratch.test(call))).toEqual([]);
 };
 /** `docker run` of the shields' builder leaves an MBTiles file. */
 const SHIELDS_BUILDER = `if [[ "$*" =~ \\ -v\\ ([^\\ ]+):/out\\ .*\\ /out/shields\\.mbtiles ]]; then echo tiles >"\${BASH_REMATCH[1]}/shields.mbtiles"; exit; fi`;
@@ -113,7 +113,8 @@ case "$1 $*" in
   *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
   extract*) echo "new from $2" >"$3" ;;
   convert*) echo "converted $(basename "$2")" >"$3"
-    if [[ -e "${root}/convert.fails" ]]; then : >"\${4#--tmpdir=}/pmtiles123"; exit "$(cat "${root}/convert.fails")"; fi ;;
+    [[ -z $(ls -A "\${4#--tmpdir=}") ]] || exit 1
+    : >"\${4#--tmpdir=}/pmtiles123"; [[ ! -e "${root}/convert.fails" ]] || exit "$(cat "${root}/convert.fails")" ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
@@ -475,10 +476,14 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     writeFileSync(join(root, "convert.fails"), "137");
     expect((await update()).code).not.toBe(0);
     expect(built()).toBe(1);
-    // killed again: what the first one left is gone, the tiles are still there
+    expect(keptFiles()).toEqual(["from", "shields.mbtiles"]);
+    // killed with the script around it, so that convert's file stayed: gone, and the tiles still there
+    const scratch = join(serveData(), "tiles/.next/.shields-built/shields.mbtiles.convert");
+    mkdirSync(scratch);
+    writeFileSync(join(scratch, "pmtiles456"), "");
     expect((await update()).code).not.toBe(0);
     expect(built()).toBe(1);
-    expect(keptFiles()).toEqual(["from", "pmtiles123", "shields.mbtiles"]);
+    expect(keptFiles()).toEqual(["from", "shields.mbtiles"]);
     // kept tiles that can't be packed for another reason aren't tried for ever
     writeFileSync(join(root, "convert.fails"), "1");
     expect((await update()).code).not.toBe(0);
@@ -495,6 +500,33 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(built()).toBe(3);
     expect(keptFiles()).toEqual([]);
     expect(tile(".next/shields.pmtiles")).toBe("converted shields.mbtiles");
+  });
+
+  it("drops the shields' built tiles with their basemap, and builds them once at a time", async () => {
+    const next = join(serveData(), "tiles/.next");
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(true);
+    // another request, whose basemap doesn't come: the stage has nothing of the old one
+    writeFileSync(join(root, "slim.fails"), "");
+    const other = { STEPS: "tiles", TERRAIN_MAXZOOM: "11" };
+    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(false);
+    rmSync(join(root, "slim.fails"));
+    rmSync(join(root, "convert.fails"));
+    // somebody else builds there
+    const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
+    try {
+      await once(holder.stdout, "data");
+      const r = await remoteBuild(other, ["tiles"]);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("another build of the road shields is running");
+    } finally {
+      holder.stdin.end();
+      await once(holder, "exit");
+    }
+    const r = await remoteBuild(other, ["tiles"]);
+    expect(r.code, r.out).toBe(0);
   });
 
   it("says before the download that the served version has no tool to make it smaller", async () => {

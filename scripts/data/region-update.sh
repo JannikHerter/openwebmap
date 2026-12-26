@@ -333,6 +333,8 @@ tiles_stage() {
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
     find "$STAGE" -maxdepth 1 -type f "${keep[@]}" -delete
+    # (the road shields' tiles built from that basemap go with it)
+    [[ $what == basemap ]] || rm -rf "$STAGE/.shields-built"
     if [[ $what == basemap ]]; then
       # (region.json last: the apps open the map as far as it says)
       files=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)

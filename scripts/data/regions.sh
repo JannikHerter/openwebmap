@@ -304,13 +304,19 @@ region_json() {
 #   box, only to say how large it gets. With these two it peaks at 1.7 GB. They are no hard limit:
 #   a larger box takes more, and longer.
 # - `convert` first writes all tile contents to a temporary file, in /tmp unless told otherwise.
-#   Where that is a tmpfs, the file is memory too and counts against the limit: next to the input,
-#   the callers' work folder (a killed run leaves it there).
+#   Where that is a tmpfs, the file is memory too and counts against the limit. So it goes into a
+#   folder next to the input, <input>.convert. The next run clears what a killed one left there.
 lean_pmtiles() {
-  local command=$1
+  local command=$1 scratch="" code=0
   shift
-  [[ $command != convert ]] || set -- "$@" --tmpdir="$(dirname "$1")"
-  GOMEMLIMIT="${GOMEMLIMIT:-1500MiB}" GOGC="${GOGC:-50}" "$DATA/bin/pmtiles" "$command" "$@"
+  if [[ $command == convert ]]; then
+    scratch="${1:?}.convert"
+    { rm -rf "$scratch" && mkdir "$scratch"; } || return 1
+    set -- "$@" --tmpdir="$scratch"
+  fi
+  GOMEMLIMIT="${GOMEMLIMIT:-1500MiB}" GOGC="${GOGC:-50}" "$DATA/bin/pmtiles" "$command" "$@" || code=$?
+  [[ -z $scratch ]] || rm -rf "$scratch"
+  return "$code"
 }
 # extract_size <pmtiles extract arguments…>: how large that extract gets, "9.4 GB" (SI units), by
 # a dry run, which reads only the archive's directories. Needs DATA (data/bin/pmtiles).
