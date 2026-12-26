@@ -99,7 +99,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
-import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -115,11 +114,15 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.placesShown
+import org.openwebmap.app.core.model.radarState
 import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.outing.HikesRoute
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.map.STREET_LEGEND
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
 import org.openwebmap.app.core.model.IndoorFeature
 import kotlinx.coroutines.flow.emptyFlow
@@ -203,8 +206,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     var photoArea by remember { mutableStateOf<StreetArea?>(null) }
-    // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
-    var showStreetHint by rememberSaveable { mutableStateOf(false) }
+    var view by remember { mutableStateOf<BBox?>(null) }
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
@@ -220,6 +222,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         ) { tappedRoutes = null }
     }
     val air by vm.air.collectAsStateWithLifecycle()
+    val warnings by vm.warnings.ui.collectAsStateWithLifecycle()
+    val warningsLegend = { view: BBox?, center: LngLat ->
+        warningsCard(warnings, view, center, vm.strings.language, vm.warnings::pick, vm.warnings::retry)
+    }.takeIf { prefs.layers.warnings }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
@@ -255,8 +261,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val answer = snackbar.showSnackbar(
-                    removal.name?.let { resources.getString(R.string.placeRemoved, it) }
-                        ?: resources.getString(R.string.recentCleared),
+                    resources.getString(removal.text, *removal.args.toTypedArray()),
                     actionLabel = resources.getString(R.string.undo),
                     duration = SnackbarDuration.Long,
                 )
@@ -325,6 +330,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 if (navigating && tap !is MapTap.Event) vm.closeNavEvent()
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
+                // "Move" on the parked car's card: the car goes there, also onto a label
+                if (!navigating && vm.ui.value.movesCar) return vm.moveParked(at)
                 when (tap) {
                     MapTap.MyLocation -> if (!navigating) snapshot = vm.locationSnapshot()
                     is MapTap.Event -> vm.openEvent(tap.id)
@@ -332,22 +339,24 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind, tap.overture)
                     is MapTap.Marker -> {
+                        if (tap.placeId == PARKED_ID) return vm.showParkedCar(moveMap = false)
                         val u = vm.ui.value
                         // a shared list's dot: the user's own saved place, if it is saved
                         val shared = vm.sharedList.value?.list?.places.orEmpty().takeIf { Panel.SHARED_LIST in u.stack }.orEmpty().map { it.place }
                         (u.categoryPlaces + u.along?.places.orEmpty().map { it.place }).firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                             ?: shared.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(vm.ownOr(it), moveMap = false) }
                     }
+                    is MapTap.Saved -> vm.onSavedTapped(tap.placeId)
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
                     is MapTap.Routes -> if (!navigating) tappedRoutes = tap
                     is MapTap.Air -> if (!navigating) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
-                        showStreetHint = false
+                        vm.foldLegend(STREET_LEGEND, true)
                         vm.openStreetPhotos(at)
                     }
                     is MapTap.Viewpoint -> {
-                        showStreetHint = false
+                        vm.foldLegend(STREET_LEGEND, true)
                         vm.openViewpoint(tap.picture, tap.server)
                     }
                     MapTap.Nothing -> vm.onMapTapped(at)
@@ -365,6 +374,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = camera.bearing
                 tilted = controller.tilted
                 zoom = camera.zoom
+                view = controller.visibleBounds
                 photoArea = streetArea(controller.center, camera.zoom)
                 vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
@@ -377,6 +387,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         LaunchedEffect(layout is PaneLayout.Side) { vm.setSidePanel(layout is PaneLayout.Side) }
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
+        val windowWidth = maxWidth
         val windowWidthPx = constraints.maxWidth
         val windowHeightPx = constraints.maxHeight
         var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -439,7 +450,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
-        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
+        // (a route has its own warnings, and the road should stay clear)
+        WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -633,7 +646,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -646,6 +659,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         layout is PaneLayout.Side -> windowHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - 32.dp
                         else -> null
                     },
+                    narrow = windowWidth < 480.dp,
                     // the layers: a menu at the button beside a side panel, a sheet kept in the
                     // lower half in tabletop, a sheet from below on the phone
                     layersMaxHeight = when (layout) {
@@ -661,7 +675,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onBaseLayer = vm::setBaseLayer,
                     onRadar = vm::setRadar,
                     onLayers = { layers ->
-                        if (layers.streetPhotos != prefs.layers.streetPhotos) showStreetHint = layers.streetPhotos
                         if (canExplore && tilted && layers.terrain && !prefs.layers.terrain) exploring = true
                         vm.setMapLayers(layers)
                     },
@@ -674,18 +687,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevels = indoorLevels,
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
-                    radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
-                    // (offline the dots aren't drawn: no legend for them either)
-                    airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
+                    radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    // (offline these layers aren't drawn: no legends for them either)
+                    legends = {
+                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                    },
                     imagery = imagery,
                     imageryCreditShown = line.shown,
                     onImageryCreditSeen = { creditLine = line.stood(imagery) },
-                    streetHint = {
-                        // Leave the map clear for a place, directions or the area reachable from a place.
-                        if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
-                            StreetPhotoHint(zoom < STREET_TILES_MIN_ZOOM) { showStreetHint = false }
-                        }
-                    },
                     offlineNote = when {
                         !ui.offline -> null
                         explainGap -> stringResource(R.string.offlineNoMapHere)
@@ -994,6 +1003,7 @@ private fun MapEffects(
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
+    saved: org.openwebmap.app.data.Places,
 ) {
     val c = controller ?: return
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
@@ -1064,14 +1074,25 @@ private fun MapEffects(
             },
         )
     }
+    // the saved places, not while navigating: there only the way counts. An open list from any zoom
+    val savedShown = remember(saved.saved, saved.hiddenLists, navigating) {
+        if (navigating) emptyList() else placesShown(saved.saved, saved.hiddenLists)
+    }
+    val listOpen = Panel.SAVED_LIST in ui.stack && (ui.panel == Panel.SAVED_LIST || ui.panel == Panel.PLACE)
+    LaunchedEffect(c, savedShown, listOpen) { c.setSaved(savedShown, anyZoom = listOpen) }
     val liveName = stringResource(R.string.liveLocation)
+    // the parked car, unless a trip or its own card shows that spot (web: ParkedMarker)
+    val parked = prefs.parked?.takeIf {
+        !navigating && ui.panel !in ROUTE_PANELS && !ui.overTrip && ui.panel != Panel.ADD_PLACE && ui.panel != Panel.MEASURE && !(ui.panel == Panel.PLACE && ui.place?.id == PARKED_ID)
+    }?.lngLat
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
     val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
         val markers = buildList {
+            parked?.let { add(org.openwebmap.app.core.model.Place(id = PARKED_ID, name = "", lngLat = it) to "parked") }
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
             if (navigating) {

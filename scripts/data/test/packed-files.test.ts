@@ -306,6 +306,8 @@ describe("swap-staged.sh transit", () => {
       "swap-staged.sh",
       "refresh-transit.sh",
       "transit-feeds.sh",
+      "sharing-feeds.py",
+      "sharing-feeds.jsonl",
       "transit-feeds.py",
       "transit-feeds.jsonl",
       "transit-hosts.json",
@@ -317,6 +319,9 @@ describe("swap-staged.sh transit", () => {
       PACKED_FILES_HELPER: join(root, "bin/helper"),
       COMPOSE: "docker",
       HEALTH_TIMEOUT: "0",
+      // Without it `bash -c` takes Node's pipe for a remote login and reads ~/.bashrc, which can put
+      // the real docker before the one here.
+      SHLVL: "1",
     };
     // both services run, and plans have itineraries unless STUB_SICK is set
     writeFileSync(join(root, "bin/docker"), "#!/bin/sh\necho id\n", { mode: 0o755 });
@@ -430,6 +435,23 @@ case $(cat "${root}/image") in ${cases.join(" ")} esac
     expect(upload("new", 3).code).toBe(0);
     expect(text()).toBe("new");
     expect(existsSync(`${live()}.upload`)).toBe(false);
+  });
+
+  it("refuses a missing, empty or cut off timetable, also while MOTIS is stopped", () => {
+    imagesThatRead({ old: "format 1" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    writeFileSync(join(root, "bin/docker"), "#!/bin/sh\n", { mode: 0o755 });
+    stage("two");
+    for (const broken of [null, "", "format"]) {
+      const tt = join(`${live()}.upload`, "tt.bin");
+      if (broken === null) rmSync(tt);
+      else writeFileSync(tt, broken);
+      const r = swap();
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toContain("missing or cut off");
+      expect(text()).toBe("one");
+    }
   });
 
   it("switches to the image for another format, and back", () => {

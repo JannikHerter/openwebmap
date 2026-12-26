@@ -259,18 +259,10 @@ index dae3d52..da7d797 100644
  
    delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
 diff --git a/include/nigiri/timetable.h b/include/nigiri/timetable.h
-index 0419497..a2d74eb 100644
+index 0419497..ded847e 100644
 --- a/include/nigiri/timetable.h
 +++ b/include/nigiri/timetable.h
-@@ -3,6 +3,7 @@
- #include <compare>
- #include <cstdint>
- #include <filesystem>
-+#include <limits>
- #include <optional>
- #include <span>
- 
-@@ -15,6 +16,7 @@
+@@ -15,6 +15,7 @@
  #include "nigiri/common/interval.h"
  #include "nigiri/fares.h"
  #include "nigiri/footpath.h"
@@ -278,7 +270,7 @@ index 0419497..a2d74eb 100644
  #include "nigiri/stop.h"
  #include "nigiri/string_store.h"
  #include "nigiri/td_footpath.h"
-@@ -142,6 +144,53 @@ struct timetable {
+@@ -142,6 +143,54 @@ struct timetable {
  
    void add_transport(transport&& t);
  
@@ -289,9 +281,10 @@ index 0419497..a2d74eb 100644
 +  void add_route_stop_times(std::size_t const n_stops,
 +                            std::size_t const n_transports,
 +                            Fn&& times) {
-+    // Columns are counted in 32 bits: also the last one must fit.
-+    utl::verify(route_stop_times_.size() + n_stops * 2U * n_transports <=
-+                    std::numeric_limits<std::uint32_t>::max(),
++    // The vector's memory grows in powers of two, counted in 32 bits: with more
++    // entries than this one, it would get none.
++    constexpr auto const kMax = std::size_t{1U} << 31U;
++    utl::verify(route_stop_times_.size() + n_stops * 2U * n_transports <= kMax,
 +                "too many stop times: {}", route_stop_times_.size());
 +    auto c = route_stop_columns{
 +        .from_ = static_cast<std::uint32_t>(route_stop_times_.size()),

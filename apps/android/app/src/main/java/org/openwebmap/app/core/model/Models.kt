@@ -85,8 +85,12 @@ data class SavedPlace(
     val label: PlaceLabel? = null,
     /** A private note. */
     val note: String? = null,
-    /** Name of the user's list ("Holiday 2027"); null = the general list. */
+    /** Name of the user's list ("Holiday 2027"); null = on no list. All of them: `lists`. */
     val list: String? = null,
+    /** The further lists of a place that is on several (Lists.kt). */
+    val moreLists: List<String> = emptyList(),
+    /** The user's own word for the place ("Mum", "🏋️ Gym") instead of `label`: one or the other. */
+    val ownLabel: String? = null,
 )
 
 /** Modes Valhalla routes (street network); `costing` is Valhalla's name. */
@@ -145,6 +149,14 @@ data class RouteOptions(
     @kotlinx.serialization.Transient val evStartPct: Int = 100,
     /** Percent that must be left at every charger and at the destination. */
     val evReservePct: Int = 20,
+    /** Of the chosen own vehicle (`OwnVehicle`), never part of shared links: 0 = not known. */
+    val evBatteryKwh: Double = 0.0,
+    /** Its fastest charging. */
+    val evMaxKw: Double = 0.0,
+    /** CCS is the plug every electric car sold in Europe takes. */
+    val evPlugs: Set<EvPlug> = setOf(EvPlug.CCS),
+    /** The id of the own vehicle these options came from ("": any). */
+    val ownVehicle: String = "",
     /** On a car trip planned ahead: route around closures scheduled for that time. */
     val avoidPlanned: Boolean = false,
     /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
@@ -176,8 +188,10 @@ data class RouteOptions(
         return speeds[mode]?.takeIf { it >= range.first && it <= range.last }
     }
 
-    fun withBatteryOf(o: RouteOptions) =
-        copy(evRangeKm = o.evRangeKm, evStartPct = o.evStartPct, evReservePct = o.evReservePct, wheelchair = o.wheelchair)
+    fun withBatteryOf(o: RouteOptions) = copy(
+        evRangeKm = o.evRangeKm, evStartPct = o.evStartPct, evReservePct = o.evReservePct, evBatteryKwh = o.evBatteryKwh,
+        evMaxKw = o.evMaxKw, evPlugs = o.evPlugs, ownVehicle = o.ownVehicle, wheelchair = o.wheelchair,
+    )
 
     /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
     val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
