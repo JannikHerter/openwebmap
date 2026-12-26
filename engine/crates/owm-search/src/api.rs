@@ -2,6 +2,7 @@
 
 use crate::format;
 use crate::index::{Index, Stop};
+use crate::json;
 use crate::model::KINDS;
 use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
@@ -99,10 +100,9 @@ impl Params {
 
     /// A finite number (Java's Double.parseDouble, as Photon uses, rejects "nan" and "inf").
     pub fn float(&self, k: &str) -> Result<Option<f64>, String> {
-        match self.num::<f64>(k)? {
-            Some(v) if !v.is_finite() => Err(format!("Invalid value for '{k}' parameter.")),
-            v => Ok(v),
-        }
+        let Some(v) = self.get(k) else { return Ok(None) };
+        let v = json::number(v.trim()).filter(|v| v.is_finite());
+        v.map(Some).ok_or_else(|| format!("Invalid value for '{k}' parameter."))
     }
 
     /// The language of the answer: one the index has names in, or "default".
@@ -142,18 +142,17 @@ impl Params {
     pub fn extra(&self) -> Result<Vec<ExtraFilter>, String> {
         self.all("osm_extra")
             .into_iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect()
     }
 }
 
 /// "minLon,minLat,maxLon,maxLat" (Photon's order), four finite numbers within the world.
 fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
-    let v: Vec<f64> = b
-        .split(',')
-        .map(|x| x.trim().parse::<f64>())
-        .collect::<Result<_, _>>()
-        .map_err(|_| "Invalid bbox")?;
+    let v: Vec<f64> =
+        b.split(',').map(|x| json::number(x.trim())).collect::<Option<_>>().ok_or("Invalid bbox")?;
     if v.len() != 4
         || v.iter().any(|x| !x.is_finite())
         || v[0].abs() > 180.0
@@ -225,7 +224,7 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     }
     let mut radii = Vec::new();
     for step in steps.split(',') {
-        let km = step.parse::<f64>().unwrap_or(f64::NAN);
+        let km = json::number(step).unwrap_or(f64::NAN);
         let previous = radii.last().copied().unwrap_or(rp.radius);
         if radii.len() == 3 || !(km > previous && km <= search::MAX_RADIUS_KM) {
             return Err("Expected up to three increasing radii after radius, in km".into());
@@ -252,7 +251,7 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     }
     let mut answer = format::collection_value(e, &hits, &lang)?;
     answer["radius_km"] = rp.radius.into();
-    Ok(answer.to_string())
+    Ok(json::write(&answer))
 }
 
 #[cfg(test)]
