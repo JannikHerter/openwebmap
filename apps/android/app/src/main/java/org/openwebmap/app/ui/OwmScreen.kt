@@ -99,6 +99,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
+import org.openwebmap.app.core.api.gapsAhead
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -1041,6 +1043,22 @@ private fun MapEffects(
             hideRoutes -> c.setRoutes(emptyList(), 0)
             else -> c.setRoutes(ui.routes, ui.selectedRoute)
         }
+    }
+    // from where the route ends to the place itself, where no way of the trip leads there
+    val roundTripPoint = stringResource(R.string.roundTripPoint)
+    val waypoints by remember(nav) { derivedStateOf { nav.value?.waypoints } }
+    LaunchedEffect(c, ui.route, ui.routeLoad, ui.from, ui.via, ui.to, route, waypoints, hideRoutes) {
+        val active = route
+        val planned = ui.route
+        c.setRouteGaps(
+            when {
+                active != null -> gapsAhead(active, waypoints.orEmpty(), roundTripPoint)
+                hideRoutes || planned == null -> emptyList()
+                // the line still on the map belongs to the trip before the change
+                keepsRoutesShown(ui.routeLoad, ui.routes.size, transit = false) -> return@LaunchedEffect
+                else -> missedStops(planned, ui.stopsToReach(roundTripPoint)).map { it.line }
+            },
+        )
     }
     // public transport: the open connection, or the first of the list
     val transitLegs = when {

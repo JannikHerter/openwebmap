@@ -789,6 +789,7 @@
   "routeEndsShort": "The route ends {distance} from the destination.",
   "routeStartsFar": "The route starts {distance} from your start.",
   "routeMissesStop": "The route passes {distance} from stop {n}.",
+  "routeGapNotInTime": "That part isn’t included in the time.",
   "routeShortHike": "The way there may be harder than your hiking limit allows.",
   "hikeDifficultyParts": "Difficulty (SAC scale)",
   "optimizeStops": "Optimise stop order",

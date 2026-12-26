@@ -87,6 +87,7 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.refreshMs
 import org.openwebmap.app.core.api.runsToAsk
+import org.openwebmap.app.core.api.toReach
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
@@ -663,6 +664,11 @@ data class UiState(
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /** The trip's points for `missedStops`: "Your location" and each round-trip point keep their slot. */
+    fun stopsToReach(roundTripPoint: String): List<LngLat?> =
+        listOf(from?.lngLat ?: routesFrom) + via.map { it.toReach(roundTripPoint) } + to?.lngLat
+
     val transit get() = transitSearch?.results
 
     /**

@@ -73,7 +73,7 @@ import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
-import { missedStop } from "./routeDetails.ts";
+import { missedStops, stopsToReach } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
@@ -84,6 +84,7 @@ import {
   fetchModeDuration,
   hasSteps,
   invalidTruck,
+  isMotorised,
   optimizeStopOrder,
   type Route,
   type RouteOptions,
@@ -426,8 +427,9 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
 
 /**
  * The router took the nearest way the trip may use, which can be far from a stop: a hike
- * limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so; on a hike below the
- * highest grade, its limit may be why.
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt, a drive to a hut in the woods.
+ * Say so, and that the time is without the rest (RouteLayer dots it on the map); on a hike
+ * below the highest grade, its limit may be why.
  */
 function MissedStop({
   route,
@@ -439,12 +441,7 @@ function MissedStop({
   hike: boolean;
 }) {
   const { formatDistance } = useDistances();
-  // a round trip's stops are points on a circle: any path near them will do
-  const roundTripPoint = t("roundTripPoint");
-  const missed = missedStop(
-    route,
-    waypoints.map((w) => (w.isPin && w.name === roundTripPoint ? null : w.lngLat)),
-  );
+  const [missed] = missedStops(route, stopsToReach(waypoints));
   if (!missed) return null;
   const distance = formatDistance(missed.meters);
   const text =
@@ -453,11 +450,13 @@ function MissedStop({
       : missed.index === waypoints.length - 1
         ? t("routeEndsShort", { distance })
         : t("routeMissesStop", { distance, n: missed.index });
+  // a car park some way from the door is nothing unusual, a walk that doesn't get there is
+  const tone = isMotorised(route.costing) ? "info" : "bad";
   return (
-    <p className="fact bad route-ends-short">
+    <p className={`fact ${tone} small route-ends-short`}>
       <Icon name="pin" size={16} />
       <span>
-        {text}
+        {text} {t("routeGapNotInTime")}
         {hike ? ` ${t("routeShortHike")}` : null}
       </span>
     </p>
@@ -1373,6 +1372,20 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {/* beside the time it is about. On refresh the new GPS fix can arrive while the old
+                  route is still shown. */}
+              {routeStatus === "ready" ? (
+                <MissedStop
+                  route={route}
+                  waypoints={waypoints.filter((w): w is Place => !!w)}
+                  hike={
+                    mode === "pedestrian" &&
+                    !options.wheelchair &&
+                    options.walkType === "hike" &&
+                    options.hikeDifficulty < 6
+                  }
+                />
+              ) : null}
               {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
                 <span className="route-badges">
@@ -1435,19 +1448,6 @@ export function DirectionsPanel() {
                 <EnergyLine route={route} options={options} trip={trip} />
               ) : null}
               {trip ? <EvStops route={route} options={options} trip={trip} /> : null}
-              {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
-              {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
-                <MissedStop
-                  route={route}
-                  waypoints={waypoints.filter((w): w is Place => !!w)}
-                  hike={
-                    mode === "pedestrian" &&
-                    !options.wheelchair &&
-                    options.walkType === "hike" &&
-                    options.hikeDifficulty < 6
-                  }
-                />
-              ) : null}
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />

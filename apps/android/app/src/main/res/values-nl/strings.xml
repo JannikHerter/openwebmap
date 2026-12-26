@@ -625,6 +625,7 @@
     <string name="routeEndsShort">De route eindigt %1$s van de bestemming.</string>
     <string name="routeStartsFar">De route begint %1$s van je vertrekpunt.</string>
     <string name="routeMissesStop">De route komt niet dichter dan %1$s bij tussenstop %2$d.</string>
+    <string name="routeGapNotInTime">Dat stuk zit niet in de reistijd.</string>
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>

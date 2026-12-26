@@ -139,7 +139,7 @@ import org.openwebmap.app.core.api.partialTransitCoverage
 import org.openwebmap.app.core.api.TransitGap
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
-import org.openwebmap.app.core.api.missedStop
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.countryName
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
@@ -650,20 +650,14 @@ internal val Vehicle.label: Int
 
 /**
  * The router took the nearest way the trip may use, which can be far from a stop: a hike
- * limited to T1 that "arrives" 2 km below the Zugspitzplatt (web: DirectionsPanel.tsx
- * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt, a drive to a hut in the woods (web:
+ * DirectionsPanel.tsx `MissedStop`). Say so, and that the time is without the rest (dotted on
+ * the map); on a hike below the highest grade, its limit may be why.
  */
 @Composable
 private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
-    if (route.mode == TravelMode.CAR) return
-    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
-    val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val stops = buildList {
-        add(ui.from?.lngLat ?: ui.routesFrom)
-        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
-        add(ui.to?.lngLat)
-    }
-    val missed = missedStop(route, stops) ?: return
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val missed = missedStops(route, stops).firstOrNull() ?: return
     val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
@@ -671,10 +665,15 @@ private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Loc
         else -> stringResource(R.string.routeMissesStop, distance, missed.index)
     }
     Text(
-        if (hike) "$text ${stringResource(R.string.routeShortHike)}" else text,
+        listOfNotNull(
+            text,
+            stringResource(R.string.routeGapNotInTime),
+            if (hike) stringResource(R.string.routeShortHike) else null,
+        ).joinToString(" "),
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.error,
+        // a car park some way from the door is nothing unusual, a walk that doesn't get there is
+        color = if (route.mode.motorised) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
     )
 }
 
@@ -1258,6 +1257,16 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
         }
+        // right below the time it is about
+        ui.route?.let { route ->
+            val o = prefs.routing
+            MissedStopLine(
+                route,
+                ui,
+                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
+                locale,
+            )
+        }
         energy?.saving?.let { saving ->
             EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
@@ -1281,12 +1290,6 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 EnergyLine(route, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
             }
             ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
-            MissedStopLine(
-                route,
-                ui,
-                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
-                locale,
-            )
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),

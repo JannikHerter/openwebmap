@@ -200,6 +200,10 @@ class SurfaceMapRenderer(
         controller?.setRoutes(routes, selected)
     }
 
+    override fun setRouteGaps(gaps: List<List<LngLat>>) {
+        controller?.setRouteGaps(gaps)
+    }
+
     override fun setCongestion(spans: List<CongestionSpan>) {
         controller?.setCongestion(spans)
     }

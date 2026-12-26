@@ -2,6 +2,7 @@ package org.openwebmap.app.car
 
 import android.graphics.PointF
 import android.graphics.Rect
+import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
@@ -33,6 +34,9 @@ interface CarMapRenderer {
     /** There can be cached map tiles while offline even without a downloaded region. */
     fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null, offline: Boolean = false)
     fun setRoutes(routes: List<Route>, selected: Int)
+
+    /** From where the route ends to its places, as in `MapController.setRouteGaps`. */
+    fun setRouteGaps(gaps: List<List<LngLat>>)
     fun setCongestion(spans: List<CongestionSpan>)
 
     /** The part of the route `shape` driven already, up to `snap`, as in `MapController.setTraveled`. */
@@ -88,11 +92,16 @@ class CarMap(
     /** Where the map looks once it rests (the session asks the traffic of that view). */
     private val onView: (BBox, Double) -> Unit = { _, _ -> },
     private val offlineActive: () -> Boolean = { settings.prefs.value.offline },
+    /** What each point of a round trip is called: the way passes them only somewhere near. */
+    private val roundTripPoint: () -> String = { "" },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
-    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>)
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>) {
+        /** As the routes were asked for, except the start: the car's position, which nobody asks for here. */
+        val waypoints: List<Place> get() = listOf(destination) + charging + destination
+    }
 
     private var dark = false
     private var ready = false
@@ -290,6 +299,14 @@ class CarMap(
             drawnSelected = selected
             renderer.setRoutes(routes, selected)
         }
+        // from where the route ends to the place itself, where no road leads there
+        renderer.setRouteGaps(
+            when {
+                nav != null -> gapsAhead(nav.route, nav.waypoints, roundTripPoint())
+                preview != null -> routes.getOrNull(selected)?.let { gapsAhead(it, preview.waypoints) }.orEmpty()
+                else -> emptyList()
+            },
+        )
         val congestion = nav?.congestion.orEmpty()
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion

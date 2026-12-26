@@ -789,6 +789,7 @@
   "routeEndsShort": "De route eindigt {distance} van de bestemming.",
   "routeStartsFar": "De route begint {distance} van je vertrekpunt.",
   "routeMissesStop": "De route komt niet dichter dan {distance} bij tussenstop {n}.",
+  "routeGapNotInTime": "Dat stuk zit niet in de reistijd.",
   "routeShortHike": "De weg erheen is misschien moeilijker dan je wandelgrens toestaat.",
   "hikeDifficultyParts": "Moeilijkheid (SAC-schaal)",
   "optimizeStops": "Volgorde van stops optimaliseren",

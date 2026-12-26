@@ -125,6 +125,21 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the rest of the way is dotted where no road leads to the place`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val routes = routes()
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+
+        val hut = RUDOLFPLATZ.copy(id = "hut", lngLat = LngLat(6.92, 50.93))
+        map.showPreview(routes, 0, hut)
+        assertEquals(listOf(listOf(routes[0].shape.last(), hut.lngLat)), renderer.routeGaps)
+        map.clearPreview()
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+    }
+
+    @Test
     fun `a preview opened during a trip shows its own routes, and the trip again when it closes`() {
         renderer.ready()
         startTrip()
