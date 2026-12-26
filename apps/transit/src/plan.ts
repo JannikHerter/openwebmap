@@ -639,20 +639,33 @@ export async function plan(
     .filter(({ a, b }) => a || b)
     .sort((x, y) => x.rank - y.rank);
   const until = Date.now() + OTHER_TERMINALS_MS;
-  /** The way to a terminal without public transport. */
-  let direct: MotisPlan | undefined;
+  /** The way to a terminal without public transport: on foot, and only by a shared bike. */
+  let walk: { res: MotisPlan; fast: ReturnType<typeof fastestDirect> } | undefined;
+  let ride: MotisPlan | undefined;
   for (const { a, b, rank } of pairs) {
     if (rank && Date.now() > until) break;
     const query = new URLSearchParams(params);
     if (a) query.set("fromPlace", `${a.lat},${a.lon}`);
     if (b) query.set("toPlace", `${b.lat},${b.lon}`);
-    const res = nameTerminals(await planBetween(deps, query, signal), a, b);
+    const found = await planBetween(deps, query, signal);
+    const res = nameTerminals(found, a, b);
     // (no bus to a terminal farther away instead of a shorter walk)
-    const fast = fastestDirect(direct?.direct.filter(stepFree) ?? []);
-    if (res.itineraries.some((it) => !slowerThanDirect(it, fast))) return res;
-    if (res.direct.length) direct ??= res;
+    const { fast } = walk ?? {};
+    if (found.itineraries.some((it) => !fast || !slowerThanDirect(it, fast))) return res;
+    const direct = fastestDirect(found.direct.filter(stepFree), directFactor(params));
+    if (Number.isFinite(direct.walk)) walk ??= { res, fast: direct };
+    else if (res.direct.length) ride ??= res;
   }
-  return direct ?? planBetween(deps, params, signal);
+  if (walk) return walk.res;
+  // (a shared bike to a terminal must not hide the bus to the airport either)
+  const middle = await planBetween(deps, params, signal);
+  return ride && !middle.itineraries.length ? ride : middle;
+}
+
+/** How much longer than walking the whole way a trip may take (MOTIS' parameter). */
+function directFactor(params: URLSearchParams): number {
+  const factor = Number(params.get("fastestDirectFactor") ?? "1");
+  return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
 async function planBetween(
@@ -677,7 +690,6 @@ async function planBetween(
   const directMax = seconds(params, "maxDirectTime", 1800, deps.maxDirectS);
   // MOTIS returns the direct trips on the first page only
   const firstPage = !params.get("pageCursor");
-  const factor = Number(params.get("fastestDirectFactor") ?? "1");
   // MOTIS' parameter: without its street graph MOTIS ignores it, so the walks (ours) are
   // step-free here; shared bikes and scooters are no option in a wheelchair
   const wheelchair = params.get("pedestrianProfile") === "WHEELCHAIR";
@@ -785,7 +797,7 @@ async function planBetween(
   // only a walk known to be step-free counts
   const usable = wheelchair ? direct.filter(stepFree) : direct;
   // Nothing that takes as long as walking the whole way (MOTIS' rule for all its direct trips)
-  const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
+  const fast = fastestDirect(usable, directFactor(params));
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);

@@ -293,11 +293,18 @@ describe("a plan with an airport", () => {
     expect(ends(far)[1]).toBe("Terminal 2");
   });
 
-  it("takes the bus to another terminal where only a shared bike is quicker", async () => {
-    // to the first terminal 54 min on foot and 12 by bike, 30 min by bus to the second
-    const village = offset(T1, 3900, 0);
-    const stops = [stopAt("village", offset(village, 100, 0))];
-    const { ask, deps } = await setup((_, to) => to === "t2", { stops });
+  // 54 min on foot to the first terminal, 12 by shared bike, 30 or more by bus
+  it.each([
+    { bus: "another terminal", stop: "t2", goal: "Terminal 2", farther: 0 },
+    // (too far to walk to a terminal)
+    { bus: "the airport's own point", stop: "middle", goal: "END", farther: 4000 },
+  ])("takes the bus to $bus where only a shared bike is quicker", async (c) => {
+    const village = offset(T1, 3900 + c.farther, 0);
+    const stops = [
+      stopAt("village", offset(village, 100, 0)),
+      stopAt("middle", offset(MIDDLE, 0, 200)),
+    ];
+    const { ask, deps } = await setup((_, to) => to === c.stop, { stops });
     const rental = new RentalPlanner(new GbfsStore(), deps.motis, deps.valhalla);
     const [from, to] = [
       { name: "START", ...village },
@@ -307,10 +314,14 @@ describe("a plan with an airport", () => {
     const { startTime, endTime, duration } = leg;
     const ride = { startTime, endTime, duration, transfers: 0, legs: [leg] };
     vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
-    deps.rental = rental;
     const modes = "WALK,RENTAL";
     const sharing = { preTransitModes: modes, postTransitModes: modes, directModes: modes };
-    expect(ends(await ask(village, MIDDLE, sharing))[1]).toBe("Terminal 2");
+    // without public transport anywhere the ride stays
+    const none = await setup(() => false, { stops });
+    none.deps.rental = rental;
+    expect((await none.ask(village, MIDDLE, sharing)).direct[0]?.legs[0]?.mode).toBe("RENTAL");
+    deps.rental = rental;
+    expect(ends(await ask(village, MIDDLE, sharing))[1]).toBe(c.goal);
   });
 
   it("tries every pair of terminals between two airports", async () => {
