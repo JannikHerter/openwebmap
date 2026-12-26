@@ -23,7 +23,7 @@ pub fn tag_word(kv: &str) -> String {
 
 /// The keys whose places an area lists, for "what is around here": those of the kinds that the apps
 /// ask for (packages/shared/src/place-kinds.json; a test of the search-pack tool compares them).
-pub const LISTED: [&str; 17] = [
+const LISTED: [&str; 17] = [
     "aeroway",
     "amenity",
     "craft",
@@ -42,6 +42,13 @@ pub const LISTED: [&str; 17] = [
     "tourism",
     "waterway",
 ];
+/// `highway` is mostly streets: of it only these.
+const STOPS: [&str; 2] = ["bus_stop", "rest_area"];
+
+/// Whether an area lists the places with this key and value (None: with any value).
+pub fn listed(key: &str, value: Option<&str>) -> bool {
+    LISTED.contains(&key) && (key != "highway" || value.is_some_and(|v| STOPS.contains(&v)))
+}
 
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
