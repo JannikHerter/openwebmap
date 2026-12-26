@@ -1026,6 +1026,8 @@ The transit service instead
   `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
   alert … messages that have the fields the schema marks `required`, over which MOTIS would
   reject the whole feed), so an error page or a cut-off download never reaches MOTIS;
+- leaves out trips whose delay would land on the wrong day or can't be right
+  ([below](#delays-on-the-wrong-day));
 - gives MOTIS the **last good copy**, or 503 once the publisher hasn't answered (200 or 304)
   for 10 min: then no delays rather than old ones. The DE alerts mirror rewrites its file only
   every ~10 min; that is fine, a 304 counts as an answer.
@@ -1034,6 +1036,25 @@ The price is freshness: OpenOV's three feeds share one request every 30 s, so ea
 fetched about every 90 s, and MOTIS (polling every 60 s) shows Dutch delays up to ~2.5 min
 old, instead of up to 1 min when a fetch got through. Each publisher is polled on its own:
 a slow DELFI download doesn't hold up OpenOV.
+
+### Delays on the wrong day
+
+Many publishers name a trip without its date (`start_date`): on 2026-12-24 about 90 French networks
+(11,196 of 37,002 trip updates), and since 2026-12-26 Sofia. MOTIS then takes the UTC date of the
+feed's timestamp. A bus at 1:30 belongs to the timetable of the day before ("25:30"), so from midnight
+UTC on its delay goes to the *next* night's bus. With only a delay, that bus is a few minutes off. With
+times it moves by a day, and then the search doesn't have it at all.
+
+So the transit service leaves out of its copy (`plausible` in `realtime.ts`):
+- trip updates and vehicles without a date from midnight UTC to 5:00 in Central Europe, by the feed's
+  timestamp. Those networks have no live delays at that time then, also for the first buses of the day:
+  at 2:17 on 2026-12-26 that was 38 of 11,556 trip updates. Cancellations, added trips and notices stay;
+- trips that are more than an hour early or more than 12 h late. In the copies of 2026-12-24, 28 of
+  27,192 trips with delays were that early, and all were errors. The
+  largest real delays were 3.7 h (SNCF) and 3.3 h (Netherlands).
+
+It sees only the `delay` fields. Times that belong to another day than the date given (a bus after
+midnight with the calendar's date) need a fix in MOTIS, which knows the timetable.
 
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
 the copy, ok/failed counts, last error).
