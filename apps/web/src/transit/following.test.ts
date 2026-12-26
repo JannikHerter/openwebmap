@@ -23,20 +23,22 @@ test("what is known of a way stays with it, also when they got off its first tra
   const before = ofThem(way("a", ride("1", "C"), ride("2", "D")), way("b", ride("1", "D")));
   const its = known({ a: { recommended: true }, b: { recommended: false } });
   const later = ofThem(way("c", ride("1", "D")), way("d", ride("1", "C"), ride("2", "D")));
-  expect([...knownStill(before, its, later, false)]).toEqual([
+  expect([...knownStill(before, its, later, false)]).toMatchObject([
     ["c", { recommended: false }],
     ["d", { recommended: true }],
   ]);
   const out = { ways: [way("e", ride("2", "D")), way("f", ride("3", "D"))], own: false };
-  expect([...knownStill(before, its, out, true)]).toEqual([["e", { recommended: true }]]);
+  expect([...knownStill(before, its, out, true)]).toMatchObject([["e", { recommended: true }]]);
+});
+
+const MIN = 60_000;
+const endingAt = (id: string, end: number) => ({
+  ...way(id, { ...ride(id, "D"), start: 0, end: end * MIN }),
+  end: end * MIN,
 });
 
 test("how sure an arrival is goes with its times, and a suggestion when its way loses", () => {
-  const MIN = 60_000;
-  const at = (id: string, end: number) => ({
-    ...way(id, { ...ride(id, "D"), start: 0, end: end * MIN }),
-    end: end * MIN,
-  });
+  const at = endingAt;
   const chances = { likely: 0, sure: 0, guessed: false };
   const its = known({ own: { chances }, other: { chances, recommended: true } });
   const after = (own: number, other: number) => {
@@ -51,6 +53,24 @@ test("how sure an arrival is goes with its times, and a suggestion when its way 
   expect(after(60, 52)).toEqual([[true, false], [false, true]]); // biome-ignore format: a row
   expect(after(60, 53)).toEqual([[true, false], [false, false]]); // biome-ignore format: a row
   expect(after(70, 60)).toEqual([[false, false], [false, true]]); // biome-ignore format: a row
+});
+
+test("a suggestion doesn't last when its way loses a minute with each answer", () => {
+  let [before, its] = [ofThem(endingAt("own", 60), endingAt("other", 50)), known({ other: { recommended: true } })]; // biome-ignore format: a row
+  const still = [51, 52, 53, 54].map((end) => {
+    const next = ofThem(endingAt("own", 60), endingAt("other", end));
+    its = knownStill(before, its, next, false);
+    before = next;
+    return its.get("other")?.recommended;
+  });
+  expect(still).toEqual([true, true, false, false]);
+});
+
+test("how sure an arrival is goes when only the walk at the end takes longer", () => {
+  const chances = { likely: 0, sure: 0, guessed: false };
+  const longer = { ...endingAt("own", 60), end: 61 * MIN };
+  const found = knownStill(ofThem(endingAt("own", 60)), known({ own: { chances } }), ofThem(longer), false); // biome-ignore format: a row
+  expect(found.get("own")?.chances).toBeUndefined();
 });
 
 test("a trip is over when the last of its trains is there, also one before", () => {
