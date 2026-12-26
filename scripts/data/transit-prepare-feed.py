@@ -919,13 +919,13 @@ def slim_shapes(folder):
 
 def lines_without_numbers(z, names):
     """The lines whose trips' own numbers nobody sees: the apps show one only for a train, or where the
-    line has no name ("?" is none to them)."""
+    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS."""
     if "routes.txt" not in names:
         return set()
     lines = set()
     for r in read_rows(z, "routes.txt"):
         kind = (r.get("route_type") or "").strip()
-        train = not kind.isdigit() or int(kind) == 2 or 100 <= int(kind) < 200
+        train = not kind.isdigit() or int(kind) in (2, 403, 404) or 100 <= int(kind) < 200
         if not train and (r.get("route_short_name") or "").strip() not in ("", "?"):
             lines.add(r.get("route_id"))
     return lines

@@ -133,7 +133,7 @@ monitor alerts) only when a watched feed is missing, has ended, loses most of it
 or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
 those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed.
-It also calls for a look when realtime names trips of a feed marked `rt_trips: false` ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
+It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -884,7 +884,7 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   In Germany's file of 2026-12-25 it makes 31 % fewer trips and 33 % fewer stop times (2,308,599 → 1,584,617 and 50.1 → 33.3 million), with
   the numbers compared less than 1 %. All its 47.3 million rides from 19 December to 2 March are there with the same calls, and no other. Preparing the file takes
   4 instead of 2½ minutes on a GitHub runner and no more memory (3.4 GB).
-  In the whole import (434 feeds, 2026-12-25) `tt.bin` is 249 MB smaller (3.22 → 2.97 GB) and the import's heap 0.5 GiB (4.4 → 3.9). On 144 boards with 233,000 departures none is
+  In the whole import (434 feeds, 2026-12-25) `tt.bin` is 249 MB smaller (3.22 → 2.97 GB) and the import's heap 0.5 GiB (4.3 → 3.8). On 144 boards with 233,000 departures none is
   missing, and none stands there twice that didn't before. With 2.5 GB of memory MOTIS read 2.5 instead of 3.5 GB from disk for 1,200 questions, in the same time; all trips it found before it finds now.
 - Of a bus that two files have, MOTIS can keep the other copy than before: at Emmerich 18 departures in three days are Germany's "SB58" now, not the Dutch "58" with its delays.
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
@@ -895,7 +895,7 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   on 2026-12-25). Its entry says so (`rt_trips: false`). **With delays for Germany that has to go**, or
   most of them find no trip. Nobody has to remember that either: every download reads the feed's live messages.
   Once one names a trip, the feed is imported unmerged from then on, as before, and the report calls for a look
-  until the field is gone.
+  until the field is gone. It also does when the messages couldn't be read for three days (a new address with a login, say).
 
 **Shapes.** Of `shapes.txt` only the shapes of imported trips stay, and of equal ones the first.
 If a file can't be read for one of these two steps, the feed is imported without them, and the

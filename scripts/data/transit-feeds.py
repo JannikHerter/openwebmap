@@ -56,7 +56,8 @@ The list is transit-feeds.jsonl, one feed per line:
     rt_trips      false: its realtime feeds never name a trip, only lines and stops (notices). Then
                   its trips can be merged (transit-prepare-feed.py, 9.). Every download looks whether
                   that is still so. Once a message names a trip, they aren't merged any more, and the
-                  report asks somebody to look until this field is gone. Take it out when a feed with
+                  report asks somebody to look until this field is gone (also after UNREAD_DAYS on
+                  which no message could be read). Take it out when a feed with
                   delays comes in: that finds a trip by its id
     off           why it isn't used (the licence, an overlap …)
     waits_for     the open question it waits for (QUESTIONS below): not used until that has a yes
@@ -140,6 +141,8 @@ COMPARE_DAYS = 14
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
 REPLACES_DAYS = 14
+# The report asks for a look when realtime we have to look into couldn't be read for this many days
+UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
 
@@ -194,12 +197,20 @@ def realtime(f):
 
 def noted(st):
     """What stays noted of a feed whatever becomes of its file (look_for_trips)."""
-    return {k: st[k] for k in ("rt_names_trips",) if k in st}
+    return {k: st[k] for k in ("rt_names_trips", "rt_unread") if k in st}
 
 
 def names_trips(f, state):
     """Whether a message of its realtime named a trip although the list says none does (rt_trips)."""
     return f.get("rt_trips") is False and bool(state.get(f["id"], {}).get("rt_names_trips"))
+
+
+def unread(f, state):
+    """Whether nobody could read its realtime for days although its trips are merged as if it named none
+    (rt_trips): then nobody would notice if it did."""
+    since = state.get(f["id"], {}).get("rt_unread")
+    return (f.get("rt_trips") is False and not names_trips(f, state) and since is not None
+            and (today() - dt.date.fromisoformat(since)).days >= UNREAD_DAYS)
 
 
 def hosts():
@@ -651,22 +662,32 @@ def first_trip(message):
 
 def look_for_trips(feeds, state):
     """Reads the realtime of the feeds that are merged although they have some (rt_trips), and notes it
-    if a message names a trip, until the list no longer says so. (An answer that can't be read changes
-    nothing.)"""
+    if a message names a trip, until the list no longer says so. An answer that can't be read changes
+    nothing, but the first day of that is noted too: see unread."""
     for f in feeds:
-        if f.get("rt_trips") is not False and state.get(f["id"], {}).pop("rt_names_trips", None):
+        st = state.setdefault(f["id"], {})
+        if f.get("rt_trips") is not False and noted(st):
+            for k in noted(st):
+                del st[k]
             save_state(state)
+        failed = False
         for url in realtime(f) if f.get("rt_trips") is False and not names_trips(f, state) else ():
             try:
                 entity = first_trip(get(url))
             except (Bad, ValueError, IndexError, AttributeError, TypeError) as e:
                 print(f"    {f['id']}: couldn't look for trips in its realtime: {e}")
+                failed = True
                 continue
             if entity:
-                state.setdefault(f["id"], {})["rt_names_trips"] = f"{today()}: {entity} in {url}"
+                st["rt_names_trips"] = f"{today()}: {entity} in {url}"
                 save_state(state)
                 print(f"    {f['id']}: ITS REALTIME NAMES A TRIP ({entity}), its trips aren't merged any more")
                 break
+        if failed and "rt_unread" not in st:
+            st["rt_unread"] = today().isoformat()
+            save_state(state)
+        elif not failed and st.pop("rt_unread", None):
+            save_state(state)
 
 
 # --- after the import ---------------------------------------------------------------------
@@ -716,13 +737,13 @@ def required():
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
     max_age_days is missing, has ended or is about to, or its last confirmed copy is too old, or more
-    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips. With `out` also writes, next to the import's data:
+    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
     """
     day, state = today(), load_state()
-    feeds, look, failed, credits, live, table, named = active(), [], [], [], [], [], []
+    feeds, look, failed, credits, live, table, named, blind = active(), [], [], [], [], [], [], []
     for f in feeds:
         fid = f["id"]
         st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
@@ -736,6 +757,8 @@ def report(out):
             look.append(fid)
         if names_trips(f, state):
             named.append(fid)
+        if unread(f, state):
+            blind.append(fid)
         if st.get("error"):
             failed.append(fid)
         if st.get("error") or not there or ended or fading and watched:
@@ -758,13 +781,16 @@ def report(out):
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
-    look += [fid for fid in named if fid not in look]
+    look += [fid for fid in named + blind if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
     for fid in named:
         text += (f"\n**{fid}: its realtime names a trip**, against `rt_trips` in transit-feeds.jsonl. Its trips aren't merged any more, "
                  f"which takes more memory. Take that field out ({state[fid]['rt_names_trips']}).\n")
+    for fid in blind:
+        text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
+                 "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")

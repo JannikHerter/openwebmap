@@ -393,6 +393,26 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     }
   });
 
+  it("asks somebody to look when no message could be read for three days", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    files["/rt"] = { body: Buffer.from("<html>Please log in</html>") };
+    const on = async (day: string) => {
+      const env = { OWM_TODAY: day };
+      await run(["download"], env);
+      return run(["report"], env);
+    };
+    expect((await on("2026-12-20")).code).toBe(0);
+    expect((await on("2026-12-22")).code).toBe(0);
+    const late = await on("2026-12-23");
+    expect(late.code).toBe(1);
+    expect(late.out).toContain("a: its realtime couldn't be read since 2026-12-20");
+    expect(await merged()).toBe(true);
+    files["/rt"] = { body: live(field(5, LINE)) };
+    expect((await on("2026-12-24")).code).toBe(0);
+    expect(state().a.rt_unread).toBeUndefined();
+  });
+
   it.each([
     ["a delay", field(3, field(1, TRIP))],
     ["a vehicle", field(4, field(1, TRIP))],
