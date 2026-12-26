@@ -51,7 +51,7 @@ fn points(text: &str) -> Vec<Point> {
             let (mut v, mut shift) = (0u32, 0);
             loop {
                 let Some(b) = bytes.next() else { return out };
-                v |= u32::from(b - 63 & 31) << shift;
+                v |= u32::from((b - 63) & 31) << shift;
                 shift += 5;
                 if b - 63 < 32 {
                     break;

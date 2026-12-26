@@ -2,7 +2,8 @@
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
 Not in the apps yet. It answers the fastest way by car, with live traffic if it has a file of it, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
-Only turn restrictions that count at certain hours are missing so far.
+Roads that are open and turns that are allowed only at certain hours count as open and allowed, and the answer says `"hours": true` if its way has one: whoever needs to be right then asks a server.
+In Belgium that is one route in six. An answer without it is right at any hour.
 
 | | |
 |---|---|
@@ -17,10 +18,12 @@ One has to remember things on the way: a turn restriction that has begun, or, by
 **states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
 
 The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. For cars its costs are those of
-one that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
+one that drives 140 km/h at most. The apps' "eco" (100 km/h at most) is a vehicle of its own, `car-eco`: the best way for it is often elsewhere.
+Roads that a usual car (1.9 m high, 1.6 m wide) doesn't fit through are closed to cars.
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
-   the route can begin or end on each of its roads, as with Valhalla.
+   the route can begin or end on each of its roads, as with Valhalla. The answer says for each end how far away it is, and if a nearer road doesn't count, how far that one is and why:
+   `"to": {"away": 812, "missed": {"away": 9, "why": "closed"}}`. `island`: no road leads there. If at least 50 junctions are cut off like that, trips among them work.
 2. Search around both ends up to the hierarchy, then climb it from both sides. The hierarchy ends above cells of at most 512 states, about 170 junctions (`--cell`). Smaller cells mean
    less searching around the ends and larger files. All states of a road are in the hierarchy or none of them: the search around the destination runs backwards and needs that. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
    more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs more than the best way
@@ -30,8 +33,7 @@ one that drives 140 km/h at most: a top speed below 100 km/h is refused, because
 
 **Fast roads.** In the middle of a long route almost no road matters: long ways use one in fifteen. So a hierarchy's shortcut says whether it begins high up (at least 65,536 states
 below its lower end, `--fast`). All turns behind such shortcuts are in the sections `fast` and `fast-shapes`, by block of the graph, with their costs worked out. In the middle the last
-search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
-top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
+search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks.
 
 ## Closed roads and live speeds
 
@@ -42,7 +44,8 @@ change, then those that speeds change on top of that. It counts only together wi
 The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. A route begins and ends on
 the nearest road that isn't closed or cut off by closed ones; the file lists those too. Where these cut off 50 junctions or more, people still drive around in there, but no route leads in or out. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds
 of every day and with those of now. The last search has the blocks of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With
-jams it can be, when the best way is good only because a jam is over by then.
+jams it can be, when the best way is good only because a jam is over by then. A closed road ahead isn't a reason to turn back, as it is for Valhalla: of 199 trips in Belgium that began or ended on a closed road none needed it.
+Like Valhalla, that search keeps one arrival per road. Keeping all that are up to 10 s dearer never found a better way: 62 short trips in Luxembourg with 40 % of the main roads jammed.
 
 A file older than ten minutes isn't used. It is for cars only, and the times to many places don't use it yet.
 
@@ -62,6 +65,7 @@ A turn restriction that is only for other vehicles doesn't count.
 
 `foot.rs` has those for walkers, with the options the apps use: footways and sidewalks are nicer than roads, stairs and crossings cost time, no-turn signs don't count. On foot it takes hiking paths up
 to T1, as the apps do unless one asks for a hike. A wheelchair keeps to surfaces up to fine gravel, also where the way begins and ends: Valhalla snaps to a dirt track there, and often finds no way from it.
+It never takes stairs, escalators or ladders. Valhalla does if the way round is long.
 
 These wishes are part of the hierarchy, so they can't be changed for one question: a speed of one's own, avoiding ferries or harder hiking paths need other weights, which don't exist yet.
 
@@ -72,13 +76,14 @@ each destination adds only the few roads around it and its own climb. The hierar
 say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent, for walkers to a third. In Belgium 95 % of the times differ from those of the single routes by at most
 0.1 %, the worst by 0.5 %. A way that breaks a rule (the last resort) has an hour more in its cost, so its time can be off by some ten seconds. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
 
-A destination on one of the start's own roads is answered as a route of its own. The times are the usual car's: a question with a `top_speed` and several destinations is
-refused, because the hierarchy's times can't be worked out again for another speed.
+A destination on one of the start's own roads is answered as a route of its own.
 
 ## Files
 
 `graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.<vehicle>.pack` has the hierarchy for one vehicle. The sections are
 described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names all packs.
+Files that don't belong together are refused: a hierarchy names the `graph.pack` it was made for, a live file its hierarchy, and `route-live` and `route-ask` check that the tiles or the server are those the graph was made from.
+The builder writes each file beside the old one and swaps it in when it is complete, the manifest last.
 
 ```bash
 cd engine
@@ -109,7 +114,8 @@ brings a new state to its border. The files have the same format as those built 
 hierarchy counts tenths of seconds: on a long way up to about a second of cost apart.
 What is finished waits in memory until the last part is done, about twice the size of the finished file. So that still grows with the graph.
 
-`--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
+`--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs. `--valhalla` also counts the trips for which only one side
+has a way, how far apart the ends are, and has the server price our way by its own rules (without `--live`: along a given way it takes measured speeds differently).
 
 ## Lab
 
