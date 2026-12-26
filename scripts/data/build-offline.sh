@@ -77,7 +77,8 @@
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), DISK_MARGIN_GB (free disk that has to stay: stops before a region that needs it),
-#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
+#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM,
+#      OFFLINE_LIMIT_SPEEDS=1 (a graph with speeds from the limits may go to the phones, valhalla-build/README.md).
 set -euo pipefail
 # OFFLINE_ROOT selects the checkout holding the data and the geocoder image
 # settings. Always read the region list and helper scripts beside this script.
@@ -164,6 +165,12 @@ fi
 if [[ $SEARCH_ONLY == 0 ]]; then
   [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
   [[ -s $TILES_TAR ]] || { echo "no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+  # Android apps up to 0.9.0 leave the motorway on eco trips without a connection once the graph has it faster
+  # than 100 km/h (infra/valhalla/speed-penalty.patch), and they read the same list as newer ones.
+  if [[ ${OFFLINE_LIMIT_SPEEDS:-0} != 1 ]] && grep -qs '"owm_limit_speeds": true' "$(dirname "$TILES_TAR")/valhalla.json"; then
+    echo "This routing graph waits until version 0.10.0 of the Android app has been out for 30 days: older ones plan long detours with it. The regions stay as they are, with the graph before. Then: OFFLINE_LIMIT_SPEEDS=1 and the same command again" >&2
+    exit 1
+  fi
 fi
 [[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
 # the tool that cuts the search index, unless one is given: on a box running CI's images

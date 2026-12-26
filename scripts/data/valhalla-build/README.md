@@ -81,12 +81,21 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
   cars were measured.
 - Links, roundabouts, driveways and rough surfaces keep their own values.
+- A direction without a limit of its own has the road's general one. Valhalla gave it the other direction's (`maxspeed=60` with
+  `maxspeed:backward=80`: 80 both ways; 13 such ways in the Netherlands).
 - Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
   only one of them is tagged.
 
 **The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
-eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph. The same goes for the
-Android app and new offline regions: its release has to send `speed_penalty_factor` (`RoutingHttp.kt`) first.
+eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
+
+**The offline regions of the Android app wait.** The phone routes with a Valhalla of its own. Apps from 0.10.0 on tell it not to avoid fast roads
+(`speed_penalty_factor`, `RoutingHttp.kt`), older ones can't, and all of them read the same list of regions. So `build-offline.sh` refuses
+a graph with these speeds (`owm_limit_speeds` in its `valhalla.json`), and the phones keep the regions of the graph before. Allow it
+with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days: apps from 0.6.0 on look for a new version every day.
+Who still has an older app after that gets detours on eco trips without a connection, until they update. Until then the disk of the server also
+holds the basemap and the packed graph the old regions are cut from.
+
 Don't run Valhalla's `valhalla_assign_speeds` on such a graph, it would put the averages back.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
