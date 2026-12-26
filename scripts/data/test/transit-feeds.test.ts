@@ -989,14 +989,20 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     Object.assign(st.a, { trips, last_day });
     // the next file starts on the day after: nothing to look at. With a day between them there is
     st.a.error = "file: starts on 2027-01-06, the older file has 60 trips on 2027-01-04";
+    st.a.next = { starts: "2027-01-06", busiest: 60, seen: "2027-01-03T06:00:00+00:00" };
     const next = await report("2027-01-04");
     expect(next.code, next.out).toBe(0);
     expect(next.out).toContain("starts on 2027-01-06");
+    // (or a next file with a fraction of the trips)
+    st.a.next.busiest = 20;
+    expect((await report("2027-01-04")).code).toBe(1);
     st.a.error = "file: starts on 2027-01-07, the older file has 60 trips on 2027-01-04";
+    st.a.next = { ...st.a.next, starts: "2027-01-07", busiest: 60 };
     expect((await report("2027-01-04")).out).toMatch(
       /starts on 2027-01-07, .*; ends on 2027-01-05 \|/,
     );
     delete st.a.error;
+    delete st.a.next;
     // nor when the address changes with the timetable year (from 12 December 2027)
     list({ id: "a", max_age_days: 7, url: `${host}/{timetable_year}.zip` });
     st.a.last_day = "2027-12-11";
@@ -1005,6 +1011,51 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect((await report("2027-12-12")).code).toBe(1);
     list({ id: "a", max_age_days: 7 });
     expect((await report("2027-12-10")).code).toBe(1);
+  });
+
+  it("doesn't count next files that wait for their day as failures, nor alarms because of their age", async () => {
+    const before = join(root, "before.txt");
+    const ids = ["a", "b", "c", "d"];
+    list(...ids.map((id) => ({ id, required: true, max_age_days: 1 })));
+    writeFileSync(before, ids.map((id) => `feed ${id}|${host}/${id}.zip||\n`).join(""));
+    for (const id of ids)
+      files[`/${id}.zip`] = { body: gtfs(30, "20261201", "20261231"), date: "2026-12-01" };
+    await run(["download"]);
+    for (const id of ids)
+      files[`/${id}.zip`] = { body: gtfs(30, "20270101", "20270630"), date: "2026-12-22" };
+    await run(["download"]);
+    const st = state();
+    for (const id of ids) {
+      expect(st[id].error).toMatch(/^file: starts on 2027-01-01/);
+      expect(st[id].next).toMatchObject({ starts: "2027-01-01", busiest: 30 });
+      // the old file is there no more, so it is confirmed no more. The next one was seen today
+      st[id].checked = "2026-12-28T06:00:00+00:00";
+      st[id].next.seen = "2026-12-30T06:00:00+00:00";
+    }
+    const save = () => writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    const report = () => run(["report"], { OWM_TODAY: "2026-12-31" });
+    save();
+    const waits = await report();
+    expect(waits.code, waits.out).toBe(0);
+    expect(waits.out).toContain("4 of 4 feeds imported, 0 failed today");
+    expect(waits.out).toContain("| a | file of 2026-12-01");
+    // a trial forgets the daily import's errors, but not that
+    const trial = await run(["trial", before]);
+    expect(trial.code, trial.out).toBe(0);
+    expect(state().a.error).toBeUndefined();
+    expect((await run(["report"], { OWM_TODAY: "2026-12-31", TRANSIT_TRIAL: "1" })).code).toBe(0);
+    // the publisher doesn't answer: that is a failure, and the next file stays known
+    st.a.error = "download: timed out";
+    save();
+    expect((await report()).out).toContain("1 failed today");
+    st.a.next.seen = "2026-12-28T06:00:00+00:00";
+    save();
+    expect((await report()).out).toContain("**Look at:** a (");
+    // on its day the next file is taken
+    const day = { OWM_TODAY: "2027-01-01" };
+    await run(["download"], day);
+    expect(state().b).toMatchObject({ last_day: "2027-06-30" });
+    expect(state().b.next).toBeUndefined();
   });
 
   it("watches the big feeds, the only one of a country and the marked ones", async () => {

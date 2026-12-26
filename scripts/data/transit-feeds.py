@@ -191,6 +191,14 @@ class Bad(Exception):
     """Why a feed has no new file today."""
 
 
+class Waits(Bad):
+    """A new file that starts only later (its check's result): the older one is used until then."""
+
+    def __init__(self, stats, why):
+        super().__init__(why)
+        self.stats = stats
+
+
 class Away(Bad):
     """The server gave no file (not: the file was no good)."""
 
@@ -541,6 +549,13 @@ def runs_out(stats, day):
     return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
 
 
+def follows(st):
+    """Whether the publisher has the next file already: it starts by the day after this one's last, and
+    isn't much smaller."""
+    return bool("next" in st and "last_day" in st and st["next"]["busiest"] >= busiest(st) / 2
+                and dt.date.fromisoformat(st["next"]["starts"]) <= dt.date.fromisoformat(st["last_day"]) + dt.timedelta(days=1))
+
+
 def next_is_there(feed, st, day):
     """Whether the file that follows is known already, so the end of this one is no reason to look: the
     publisher has it, but it starts only on the day after (refuse), or its address changes then."""
@@ -551,8 +566,7 @@ def next_is_there(feed, st, day):
         return False
     if "{timetable_year}" in feed["url"]:
         return timetable_year(end + dt.timedelta(days=1)) != timetable_year(day)
-    starts = re.match(r"file: starts on (\d{4}-\d\d-\d\d)", st.get("error", ""))
-    return bool(starts) and dt.date.fromisoformat(starts[1]) <= end + dt.timedelta(days=1)
+    return follows(st)
 
 
 def refuse(new, old, day):
@@ -624,7 +638,7 @@ def fetch_from(address, feed, old, seconds, checks):
         confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
         if served and confirmed:
             now = min(now, confirmed[0])
-        good = {k: v for k, v in old.items() if k != "error"}
+        good = {k: v for k, v in old.items() if k not in ("error", "next")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {r.stdout.decode()} without a file")
@@ -646,7 +660,7 @@ def fetch_from(address, feed, old, seconds, checks):
         stats = json.loads(c.stdout)
         why = refuse(stats, old if os.path.exists(path) and old.get("trips") else None, today())
         if why:
-            raise Bad(f"file: {why}")
+            raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Bad(f"file: {why}")
         size = os.path.getsize(part)
         new = {**stats, **where, "sha256": digest, "bytes": size,
                "date": dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date().isoformat()}
@@ -702,6 +716,8 @@ def download_feeds(feeds):
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
+                if isinstance(e, Waits):  # (kept while the publisher is away: see follows)
+                    new["next"] = {"starts": e.stats["first_day"], "busiest": busiest(e.stats), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1078,14 +1094,17 @@ def report(out):
         ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         fading = there and not ended and not renewed and runs_out(st, day)
         look_at = watched(f, feeds, st)
+        # (a next file that came lately says as much as this one confirmed again)
+        heard = max(confirmed, st["next"]["seen"][:10]) if follows(st) else confirmed
         if look_at and (not there or ended or ending or fading
-                        or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
+                        or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if names_trips(f, state):
             named.append(fid)
         if unread(f, state):
             blind.append(fid)
-        if st.get("error"):
+        # (a next file that waits for its day is no failure: on 31 December dozens can do)
+        if st.get("error") and not (follows(st) and st["error"].startswith("file: starts on")):
             failed.append(fid)
         if st.get("error") or not there or ended or (ending or fading) and look_at:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
