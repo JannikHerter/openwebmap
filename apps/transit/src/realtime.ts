@@ -425,8 +425,9 @@ const BERLIN_HOUR = new Intl.DateTimeFormat("en-GB", {
 const TOO_EARLY_S = -3600;
 /** Later than this it's another day's trip. Trains can be hours late. */
 const TOO_LATE_S = 12 * 3600;
-/** GTFS-RT's ScheduleRelationship.CANCELED */
+// GTFS-RT's TripDescriptor.ScheduleRelationship
 const CANCELED = 3;
+const ADDED = [1, 8]; // and NEW
 
 /** The int32 whose varint ends at `end`. (A negative one has 10 bytes: too large for readVarint to be exact.) */
 function int32(buf: Uint8Array, end: number): number {
@@ -440,14 +441,14 @@ function int32(buf: Uint8Array, end: number): number {
 /** Whether MOTIS may have the trip_update or vehicle in buf[from, to). */
 function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean): boolean {
   let dated = false;
-  let canceled = false;
+  let relationship = 0;
   let good = true;
   fields(buf, from, to, (num, wire, start, end) => {
     if (wire !== 2) return;
     if (num === 1)
       fields(buf, start, end, (n, w, a, b) => {
         if (n === 3 && w === 2 && b > a) dated = true;
-        if (n === 4 && w === 0) canceled = a === CANCELED;
+        if (n === 4 && w === 0) relationship = a;
       });
     // (a vehicle's field 2 is its position, all floats)
     if (num === 2)
@@ -460,9 +461,10 @@ function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean
         });
       });
   });
-  // Undated cancellations are Renfe's long-distance trains so far: by day, so today is right. (MOTIS needs no
-  // date for an added trip either, but nobody sends those without one.)
-  return canceled || (good && (dated || !night));
+  // Undated cancellations are mostly Renfe's long-distance trains: by day, so today is right. An added trip needs
+  // no date, and without its live data there is no such bus at all.
+  if (relationship === CANCELED) return true;
+  return good && (dated || !night || ADDED.includes(relationship));
 }
 
 /**

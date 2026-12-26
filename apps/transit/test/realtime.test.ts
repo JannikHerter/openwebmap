@@ -135,9 +135,11 @@ describe("plausible", () => {
       delayed("e", 0),
       delayed("empty", 0, [pb(3, "")]),
       delayed("scheduled", 0, [pb(4, 0)]),
+      delayed("added", 0, [pb(4, 1)]),
+      delayed("new", 0, [pb(4, 8)]),
     ];
     // 1:30 in Kraków is 0:30 UTC of the day after the bus's own
-    const kept = [false, true, false, true, true, false, false, false];
+    const kept = [false, true, false, true, true, false, false, false, true, true];
     for (const night of ["2026-12-26T00:00:00Z", "2026-12-26T03:59:59Z", "2026-07-04T02:59:59Z"])
       expect(left(night, ...all)).toEqual(kept);
     // 5:00 in Central Europe
