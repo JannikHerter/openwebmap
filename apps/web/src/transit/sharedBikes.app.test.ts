@@ -362,6 +362,15 @@ test("the line goes by the delays known by now", async () => {
   await waitFor(() => expect(app.line()).toMatch(/No longer possible$/));
 });
 
+test("the line counts only the trips that still work", async () => {
+  const bikes = withBikes((plan) => {
+    Object.assign(plan.itineraries[1]?.legs[1] ?? {}, { cancelled: true });
+  });
+  const app = await openTrip(SHARING, (url) => (asksForBikes(url) ? bikes : connections));
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+  expect(app.line()).toMatch(/2 trips from 28 min/);
+});
+
 test("trips with shared bikes only on a later page are found from the first list", async () => {
   const app = await openTrip(SHARING, (url) => {
     if (!url.searchParams.has("pageCursor")) return connections;
@@ -387,6 +396,35 @@ test("a page asked for while shared bikes are looked for is looked at for them a
   await waitFor(() => expect(app.counts()).toEqual([6]));
   first.answer(connections);
   await waitFor(() => expect(app.counts()).toEqual([6, 3]));
+});
+
+test("neither a place opened over the trip nor another page gives that search up", async () => {
+  const held = later();
+  const app = await openTrip(
+    SHARING,
+    (url) => {
+      const page = url.searchParams.has("pageCursor");
+      if (page && asksForBikes(url)) return held.promise;
+      return page ? { ...connections, itineraries: [] } : connections;
+    },
+    { mobile: true },
+  );
+  await waitFor(() => expect(app.line()).toContain("No trips found"));
+  const asked = () =>
+    app.requests.filter((r) => /pageCursor.*RENTAL|RENTAL.*pageCursor/.test(r.url));
+  await click(screen.getByText("Later connections"));
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  await click(screen.getByText("Earlier connections"));
+  await waitFor(() => expect(app.requests.at(-1)?.url).toContain("EARLIER"));
+  await act(async () => {
+    app.map.pointer("click", [6.9, 51.1]);
+  });
+  await waitFor(() => expect(app.$(".place-card")).not.toBeNull());
+  // the first one is still under way, and the second waits for it
+  expect(asked().map((r) => r.signal.aborted)).toEqual([false]);
+  held.answer(withBikes());
+  await goBack();
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
 });
 
 test("the second list changes nothing in the first: neither its dates nor its note", async () => {

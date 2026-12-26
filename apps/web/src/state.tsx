@@ -83,6 +83,8 @@ export type View =
   | "addPlace"
   | "navigating";
 
+/** The connections before or after the ones in a list. */
+export type TransitPage = "earlier" | "later";
 export type TransitCursors = { earlier?: string | undefined; later?: string | undefined };
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
 
@@ -183,7 +185,12 @@ export interface AppState {
    * The trips with shared vehicles come later than the others and are a list of their own below
    * them, with its own pages. Both are in `itineraries`. Unset: there is one list.
    */
-  sharing?: { status: "loading" | "ready" | "error"; cursors?: TransitCursors };
+  sharing?: {
+    status: "loading" | "ready" | "error";
+    cursors?: TransitCursors;
+    /** Pages of the first list still to be looked at for shared vehicles (transit/pages.ts). */
+    behind?: TransitPage[];
+  };
   /**
    * Went from the line above the trips to that list: a page of its own, Back returns. How far the
    * panel was scrolled then.
@@ -388,7 +395,7 @@ export type Action =
       requestedAt?: number;
       cursors?: TransitCursors;
       /** Earlier/later page: add to the list instead of replacing it. */
-      page?: "earlier" | "later";
+      page?: TransitPage;
       /** The trips with shared vehicles are still to come. With `page`: it is one of theirs. */
       sharing?: "loading" | "page" | undefined;
     }
@@ -396,6 +403,7 @@ export type Action =
   | { type: "sharingLoaded"; plan?: TransitPlan }
   | { type: "showSharing"; from: number }
   | { type: "leaveSharing" }
+  | { type: "sharedPageFailed"; page: TransitPage }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -1188,9 +1196,14 @@ export function reducer(state: AppState, action: Action): AppState {
         return {
           ...state,
           itineraries: merged,
-          ...(theirs && sharing
-            ? { sharing: { ...sharing, cursors } }
-            : { transitCursors: cursors }),
+          ...(theirs
+            ? sharing && { sharing: { ...withoutPage(sharing, action.page), cursors } }
+            : {
+                transitCursors: cursors,
+                ...(sharing && {
+                  sharing: { ...sharing, behind: [...(sharing.behind ?? []), action.page] },
+                }),
+              }),
           selectedRoute: Math.max(
             0,
             merged.findIndex((i) => i.id === selected?.id),
@@ -1217,12 +1230,14 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         // after the others: their order and the selected one stay as they are
         itineraries: [...state.itineraries, ...plan.itineraries.filter(usesSharing)],
-        sharing: { status: "ready", cursors },
+        sharing: { ...state.sharing, status: "ready", cursors },
       };
     }
     case "showSharing":
       // (a page of its own, so the small card beside the directions closes)
       return { ...state, view: "directions", atSharing: action.from };
+    case "sharedPageFailed":
+      return state.sharing ? { ...state, sharing: withoutPage(state.sharing, action.page) } : state;
     case "leaveSharing":
       return { ...state, atSharing: undefined };
     case "setFewerTransfers": {
@@ -1399,6 +1414,14 @@ function selectTransitDefault(state: AppState): AppState {
     : choices.find(([, it]) => it.recommended && !it.cancelled);
   const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
   return { ...state, selectedRoute: choice?.[0] ?? 0 };
+}
+
+/** One page less to be looked at for shared vehicles. */
+function withoutPage(sharing: NonNullable<AppState["sharing"]>, page: TransitPage) {
+  const behind = [...(sharing.behind ?? [])];
+  const at = behind.indexOf(page);
+  if (at >= 0) behind.splice(at, 1);
+  return { ...sharing, behind };
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */

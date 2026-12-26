@@ -17,6 +17,7 @@ import {
   type TransitPlan,
   withWalk,
 } from "../transit/motis.ts";
+import { useSharedPages } from "../transit/pages.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
@@ -40,6 +41,7 @@ export function RouteController() {
   const track = mode === "transit" ? undefined : activeTrack(state);
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
+  useSharedPages(state, dispatch);
   // Inspecting a place on the map keeps the trip active. Fetching it again on Back
   // would replace the user's chosen alternative with the first route. The same under
   // "Add a missing place" opened from such a view.

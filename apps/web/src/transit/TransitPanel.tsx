@@ -26,7 +26,7 @@ import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
-  routeRequestKey,
+  type TransitPage,
   type TransitTime,
   transitOrder,
   useAppState,
@@ -42,8 +42,6 @@ import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
 import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
   directRentals,
-  optionsQuery,
-  planTransit,
   TransitError,
   type TransitItinerary,
   type TransitLeg,
@@ -51,6 +49,7 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
+import { askPage, cursorsOf, pagedTrip } from "./pages.ts";
 import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
@@ -1132,91 +1131,33 @@ export function TransitAttribution({
 /** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
 function usePaging(theirs: boolean) {
   const state = useAppState();
-  const { waypoints, transitTime, sharing, options } = state;
-  const cursorsOf = (shared: boolean) => (shared ? sharing?.cursors : state.transitCursors);
-  const cursors = cursorsOf(theirs);
+  const cursors = cursorsOf(state, theirs);
   const dispatch = useDispatch();
-  const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
-  const from = waypoints[0];
-  const to = waypoints[waypoints.length - 1];
-  // the trip a page belongs to: an answer for another trip (swapped ends, new time, other
-  // options such as "local and regional only") that arrives late must not be merged into it
-  // or to the list from before a refresh
-  const trip = `${routeRequestKey(state)} ${state.transitRequestedAt}`;
-  const current = useRef(trip);
-  current.current = trip;
+  const [busy, setBusy] = useState<TransitPage | undefined>();
+  const trip = pagedTrip(state);
   const request = useRef<AbortController | undefined>(undefined);
-  /** Pages of the first list that are still to be looked at for shared vehicles. */
-  const [behind, setBehind] = useState<("earlier" | "later")[]>([]);
   useEffect(() => {
     void trip;
     return () => {
       request.current?.abort();
       setBusy(undefined);
-      setBehind([]);
     };
   }, [trip]);
-  const ask = async (page: "earlier" | "later", shared: boolean, signal: AbortSignal) => {
-    const cursor = cursorsOf(shared)?.[page];
-    if (!from || !to || !cursor) return;
-    const plan = await planTransit(
-      {
-        from: from.lngLat,
-        to: to.lngLat,
-        arriveBy: transitTime.arriveBy,
-        cursor,
-        missedChanges: true,
-        ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
-        ...optionsQuery(options),
-        // (of two lists the first has none)
-        ...(sharing && !shared ? { sharing: false } : {}),
-      },
-      signal,
-    );
-    if (trip !== current.current || signal.aborted) return;
-    dispatch({
-      type: "itinerariesLoaded",
-      itineraries: shared ? plan.itineraries.filter(usesSharing) : plan.itineraries,
-      cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-      page,
-      sharing: shared ? "page" : undefined,
-    });
-  };
-  const load = (page: "earlier" | "later") => {
+  const load = (page: TransitPage) => {
     if (!cursors?.[page]) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setBusy(page);
-    ask(page, theirs, controller.signal)
-      .then(() => {
-        if (!theirs && sharing && !controller.signal.aborted)
-          setBehind((pages) => [...pages, page]);
+    askPage(state, page, theirs, controller.signal)
+      .then((loaded) => {
+        if (loaded && !controller.signal.aborted) dispatch(loaded);
       })
       .catch(() => {})
       .finally(() => {
         if (request.current === controller) setBusy(undefined);
       });
   };
-  // While there are none with shared vehicles, their list has no buttons of its own: it follows
-  // the first one, page by page, once its own first answer is there.
-  const follow = useRef(ask);
-  follow.current = ask;
-  const status = sharing?.status;
-  const listed = state.itineraries.some(usesSharing);
-  useEffect(() => {
-    const [page] = behind;
-    if (!page || status === "loading") return;
-    if (status !== "ready" || listed) return setBehind([]);
-    const controller = new AbortController();
-    follow
-      .current(page, true, controller.signal)
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setBehind((pages) => pages.slice(1));
-      });
-    return () => controller.abort();
-  }, [behind, status, listed]);
   return { busy, load, cursors };
 }
 
@@ -1394,7 +1335,7 @@ function SharingLine({
     <div className="sharing-line" role="status">
       {trips.length ? (
         <button type="button" ref={button} onClick={onOpen}>
-          {body(works.length ? result(trips.length, shortest(works), sooner) : t("sharingGone"))}
+          {body(works.length ? result(works.length, shortest(works), sooner) : t("sharingGone"))}
           <Icon name="arrow-down" />
         </button>
       ) : (
