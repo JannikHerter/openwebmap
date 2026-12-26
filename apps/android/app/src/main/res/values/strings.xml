@@ -406,6 +406,14 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="chancesAsked">Working out how sure the arrival is …</string>
+    <string name="chancesSure">95%% sure by %1$s</string>
+    <string name="chancesUnsure">50%% sure by %1$s, but it can get much later</string>
+    <string name="chancesInTime">%1$s%% sure to be in time</string>
+    <string name="chancesGuess">a guess</string>
+    <string name="chancesGuessNote">Not all delays here are measured, so this is a guess.</string>
+    <string name="chancesNote">There by %1$s in half of the cases, by %2$s in 95 of 100. Missed changes are included, with the next best way on.</string>
+    <string name="chancesNoneInTime">None of these is sure enough to be in time. Look at earlier ones.</string>
     <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
     <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
     <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
@@ -417,6 +425,8 @@
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
+    <string name="transitChances">Show how sure the arrival is</string>
+    <string name="transitChancesNote">From measured delays: the time by which you are there in 95 of 100 cases, whatever happens to your changes. A trial: tell us if it is wrong.</string>
     <string name="steps">Steps</string>
     <string name="previewStep">Preview on map</string>
     <string name="stepNumber">Step %1$d of %2$d</string>

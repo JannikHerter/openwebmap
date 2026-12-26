@@ -10,6 +10,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
+import { loadChances } from "../transit/chances.ts";
 import { optionsQuery, planTransit, TransitError, withWalk } from "../transit/motis.ts";
 import {
   fetchRoutes,
@@ -120,7 +121,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
-      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide }` (`key`)
+      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide, chances }` (`key`)
       RouteOptions,
       TripTime | null,
     ];
@@ -134,19 +135,21 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           missedChanges: true,
+          chances: opts.chances,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },
         controller.signal,
       )
-        .then((plan) =>
+        .then((plan) => {
           commit({
             type: "itinerariesLoaded",
             requestedAt,
             itineraries: withWalk(plan),
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-          }),
-        )
+          });
+          void loadChances(plan, commit, controller.signal);
+        })
         .catch(failed);
     } else if (track) {
       fetchTrackRoute(track, m, opts, controller.signal)

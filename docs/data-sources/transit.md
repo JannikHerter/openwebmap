@@ -1771,7 +1771,7 @@ trip in 1 of 30 regional plans.
 
 ## Chances
 
-`chances=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+`chances=true` (ours, `apps/transit/src/strategy`; the apps ask for it with the option "Show how sure the arrival is", which is off by default) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
 one gets there on each connection of that plan, in its order:
 
 ```json
@@ -1805,6 +1805,10 @@ Delays and cancellations come together. Where another train hadn't run in the ho
 four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
 the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days. `real()` in `chances.ts` corrects that, so no chance
 is ever above 97 %. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 97). The opened trip says it in
+a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
+away and the connections stay.
 
 What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.

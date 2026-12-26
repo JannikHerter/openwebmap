@@ -18,7 +18,10 @@ import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
+  isWalkAsQuick,
+  knownChances,
   routeRequestKey,
+  SURE,
   type TransitTime,
   transitOrder,
   useAppState,
@@ -27,6 +30,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
+import { loadChances } from "./chances.ts";
 import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
@@ -380,6 +384,58 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
+/** How sure the arrival is, in one line of the list: the time to rely on, or the chance to be in time. */
+function Arrival({ itinerary }: { itinerary: TransitItinerary }) {
+  const zoneAt = useZoneAt();
+  const { chances } = itinerary;
+  if (!chances) return null;
+  if ("asked" in chances) return <span className="itinerary-meta muted">{t("chancesAsked")}</span>;
+  const { sure, inTime, guessed } = chances;
+  const guess = guessed ? ` · ${t("chancesGuess")}` : "";
+  if (inTime !== undefined) {
+    const text = `${t("chancesInTime", { percent: percentOf(inTime) })}${guess}`;
+    return inTime >= SURE ? (
+      <span className="itinerary-meta">{text}</span>
+    ) : (
+      <span className="leg-alert">
+        <Icon name="warning" size={14} />
+        <span>{text}</span>
+      </span>
+    );
+  }
+  const [, end] = endsOf(itinerary, zoneAt);
+  const time = (at: number) => journeyTime([at, end[1]], end);
+  return (
+    <span className="itinerary-meta">
+      {sure
+        ? t("chancesSure", { time: time(sure) })
+        : t("chancesUnsure", { time: time(chances.likely) })}
+      {guess}
+    </span>
+  );
+}
+
+/** Nothing is ever 100 % sure. */
+const percentOf = (chance: number) => Math.min(99, Math.round(chance * 100));
+
+/** The same in the opened trip, in full. */
+function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
+  const zoneAt = useZoneAt();
+  const chances = knownChances(itinerary);
+  if (!chances) return null;
+  const [, end] = endsOf(itinerary, zoneAt);
+  const time = (at: number) => journeyTime([at, end[1]], end);
+  const { likely, sure, guessed } = chances;
+  return (
+    <p className="fare-note muted small">
+      {sure
+        ? t("chancesNote", { likely: time(likely), sure: time(sure) })
+        : t("chancesUnsure", { time: time(likely) })}
+      {guessed ? ` ${t("chancesGuessNote")}` : ""}
+    </p>
+  );
+}
+
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: TransitLeg }) {
   const zoneAt = useZoneAt();
@@ -479,6 +535,7 @@ function ItineraryOption({
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
+      <Arrival itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
       {/* (a ride's own are with it: here only what may keep one from boarding or getting off) */}
       <NoticeLine
@@ -899,6 +956,15 @@ export function TransitOptions() {
         {t("transitRegional")}
       </label>
       {options.regionalOnly ? <p className="dialog-note">{t("transitRegionalNote")}</p> : null}
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={options.chances}
+          onChange={(e) => dispatch({ type: "setOptions", options: { chances: e.target.checked } })}
+        />
+        {t("transitChances")}
+      </label>
+      {options.chances ? <p className="dialog-note">{t("transitChancesNote")}</p> : null}
     </>
   );
 }
@@ -1086,6 +1152,7 @@ function usePaging() {
         arriveBy: transitTime.arriveBy,
         cursor,
         missedChanges: true,
+        chances: options.chances,
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
         ...optionsQuery(options),
       },
@@ -1099,6 +1166,8 @@ function usePaging() {
           cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           page,
         });
+        // (not with this request's signal: another page may be loaded meanwhile)
+        void loadChances(plan, dispatch);
       })
       .catch(() => {})
       .finally(() => {
@@ -1189,6 +1258,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     !rentals &&
     preferredModes.length > 0 &&
     !itineraries.some((it) => usesPreferredMode(it, state));
+  // (right above the button for earlier ones)
+  const asked = itineraries.some((it) => it.chances && !knownChances(it));
+  const inTime = itineraries.flatMap((it) => knownChances(it)?.inTime ?? []);
+  const noneInTime =
+    cursors?.earlier !== undefined &&
+    !asked &&
+    inTime.length > 0 &&
+    Math.max(...inTime) < SURE &&
+    !isWalkAsQuick(itineraries);
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
@@ -1196,6 +1274,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       {itineraries.length ? (
         <>
           {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
+          {noneInTime ? <p role="status">{t("chancesNoneInTime")}</p> : null}
           {cursors?.earlier ? (
             <button
               type="button"
@@ -1250,6 +1329,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </div>
             {current ? <JourneyDepartures group={current} compact /> : null}
           </div>
+          <ArrivalNote itinerary={selected} />
           {fare ? (
             <p className="fare-note muted small">
               <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}

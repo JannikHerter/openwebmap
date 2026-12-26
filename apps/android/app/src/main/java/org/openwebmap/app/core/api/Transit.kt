@@ -136,9 +136,21 @@ internal data class MotisPlanResponse(
     val direct: List<MotisItinerary> = emptyList(),
     val previousPageCursor: String? = null,
     val nextPageCursor: String? = null,
+    /** Ours (`chances`): the id to ask `/v6/chances` with, once. */
+    val chancesId: String? = null,
     /** Read apart ([creditsOf]): credits this app can't read must not cost the answer. */
     val credits: JsonElement? = null,
 )
+
+/** Ours: how sure the arrivals of a plan's `itineraries` are, in their order. */
+@Serializable
+internal data class MotisChancesResponse(val trips: List<MotisTripChances> = emptyList())
+
+@Serializable
+internal data class MotisTripChances(val chances: MotisChances? = null, val recommended: Boolean = false)
+
+@Serializable
+internal data class MotisChances(val likely: String, val sure: String? = null, val inTime: Double? = null, val guessed: Boolean = false)
 
 @Serializable
 internal data class MotisStopTime(
@@ -261,6 +273,26 @@ data class TransitLeg(
     val ifMissed: IfMissed? = null,
 )
 
+/** When one gets there, whatever happens to the changes (web: motis.ts `Chances`). Epoch ms. */
+data class Chances(
+    /** There by then in half of the cases. */
+    val likely: Long,
+    /** There by then in 95 of 100. None: that can't be said. */
+    val sure: Long? = null,
+    /** To be there by a time: the chance of it, 0 to 1. */
+    val inTime: Double? = null,
+    /** Delays aren't measured for all of it. */
+    val guessed: Boolean = false,
+)
+
+/** What counts as sure. */
+const val SURE = 0.95
+
+data class TripChances(val chances: Chances?, val recommended: Boolean)
+
+/** What to ask for the chances of a plan's trips with, and their ids in the service's order. */
+data class ChancesToAsk(val id: String, val trips: List<String>)
+
 data class TransitItinerary(
     val id: String,
     val start: Long,
@@ -273,6 +305,10 @@ data class TransitItinerary(
     val cancelled: Boolean,
     /** The service suggests this one: soon there, few changes, little lost if one fails. */
     val recommended: Boolean = false,
+    /** How sure the arrival is; null while it is being worked out too ([chancesAsked]). */
+    val chances: Chances? = null,
+    /** The id it was asked for with ([ChancesToAsk]), until there is an answer. */
+    val chancesAsked: String? = null,
 )
 
 data class TransitPlan(
@@ -281,8 +317,47 @@ data class TransitPlan(
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
+    val chances: ChancesToAsk? = null,
 ) {
     val groups by lazy { departureGroups(itineraries) }
+
+    /** With how sure its arrivals are, once that is there (web: state.tsx `chancesLoaded`). */
+    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>): TransitPlan {
+        val suggests = trips.values.any { it.recommended }
+        return copy(
+            itineraries = suggestInTime(
+                isWalkAsQuick,
+                itineraries.map {
+                    // (not the same train of a search with another time, or one with the option off)
+                    if (it.chancesAsked != asked.id) return@map it
+                    val found = trips[it.id]
+                    it.copy(chances = found?.chances, chancesAsked = null, recommended = if (suggests) found?.recommended == true else it.recommended)
+                },
+            ),
+        )
+    }
+
+    /** Walking the whole way takes no longer than any connection. */
+    private val isWalkAsQuick get() = walk != null && itineraries.all { it.durationS >= walk.durationS }
+
+    /** To be there by a time: there are earlier connections, and none here is sure to be in time. */
+    val noneInTime: Boolean
+        get() {
+            val inTime = itineraries.mapNotNull { it.chances?.inTime }
+            return earlierCursor != null && inTime.isNotEmpty() && inTime.all { it < SURE } && !isWalkAsQuick && itineraries.none { it.chancesAsked != null }
+        }
+}
+
+/**
+ * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
+ * surest, of all pages (the service, which has the same rule, only knows the first).
+ */
+private fun suggestInTime(isWalkAsQuick: Boolean, all: List<TransitItinerary>): List<TransitItinerary> {
+    fun chance(it: TransitItinerary) = if (it.cancelled) 0.0 else it.chances?.inTime ?: 0.0
+    // (nor does it suggest one where walking is as quick)
+    if (isWalkAsQuick || all.none { chance(it) > 0 }) return all
+    val top = all.filter { chance(it) >= SURE }.maxByOrNull { it.start } ?: all.maxWith(compareBy({ chance(it) }, { it.start }))
+    return all.map { it.copy(recommended = it.id == top.id) }
 }
 
 /** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
@@ -576,14 +651,16 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
 
 internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     // only itineraries that use transit; walking the whole way is `walk`
-    var itineraries = res.itineraries.map(::parseItinerary).filter { it.legs.any { l -> l.kind == LegKind.TRANSIT } }
+    val trips = res.itineraries.map(::parseItinerary)
+    val asked = res.chancesId?.let { ChancesToAsk(it, trips.map { trip -> trip.id }) }
+    var itineraries = trips.filter { it.legs.any { l -> l.kind == LegKind.TRANSIT } }.map { it.copy(chancesAsked = asked?.id) }
     val walk = res.direct.firstOrNull { d -> d.legs.all { it.mode == "WALK" } }?.let(::parseItinerary)
     // a shared bike or scooter the whole way is a real option next to the connections
     val ride = res.direct.filter { d -> d.legs.any { it.mode == "RENTAL" } }.minByOrNull { it.duration }
     if (ride != null) {
         itineraries = (itineraries + parseItinerary(ride)).sortedWith(compareBy({ it.end }, { it.start }))
     }
-    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
+    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() }, asked)
 }
 
 // Match across real-time platform changes, but never by a potentially shared name.
@@ -762,6 +839,8 @@ data class TransitQuery(
     val parkRide: Boolean = false,
     /** What each missed change costs, and which connection to suggest (more work for the server). */
     val missedChanges: Boolean = false,
+    /** How sure the arrivals are will be asked for ([TransitApi.chances]). */
+    val chances: Boolean = false,
 )
 
 /**
@@ -868,6 +947,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
         if (q.missedChanges) add("missedChanges" to "true")
+        if (q.chances) add("chances" to "true")
     }
 }
 
@@ -923,8 +1003,18 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             walk = far.walk ?: plan.walk,
             earlierCursor = long(far.earlierCursor),
             laterCursor = long(far.laterCursor),
+            chances = far.chances,
         )
     }
+
+    /** How sure the arrivals of a plan's trips are, by trip id: takes longer than the plan. */
+    suspend fun chances(asked: ChancesToAsk): Map<String, TripChances> =
+        asked.trips.zip(get<MotisChancesResponse>("/api/transit/v6/chances", listOf("id" to asked.id)).trips).associate { (id, trip) ->
+            id to TripChances(
+                trip.chances?.let { c -> parseTime(c.likely)?.let { Chances(it, parseTime(c.sure), c.inTime, c.guessed) } },
+                trip.recommended,
+            )
+        }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =

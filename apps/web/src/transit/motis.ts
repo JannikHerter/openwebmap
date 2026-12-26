@@ -154,6 +154,16 @@ export interface MotisPlanResponse {
   direct: MotisItinerary[];
   previousPageCursor?: string;
   nextPageCursor?: string;
+  /** Ours (`chances`): the id to ask `/v6/chances` with, once. */
+  chancesId?: string;
+}
+
+/** Ours: how sure the arrivals of a plan's `itineraries` are, in their order. */
+interface MotisChancesResponse {
+  trips: Array<{
+    chances?: { likely: string; sure?: string; inTime?: number; guessed?: boolean };
+    recommended?: boolean;
+  }>;
 }
 
 export interface MotisStopTime {
@@ -286,10 +296,35 @@ export interface TransitItinerary {
   cancelled: boolean;
   /** The service suggests this one: soon there, few changes, little lost if one fails. */
   recommended?: boolean;
+  /** How sure the arrival is: `asked` for with this id, or there. */
+  chances?: { asked: string } | Chances;
+}
+
+/**
+ * When one gets there, whatever happens to its changes (`GET /v6/chances`,
+ * apps/transit/src/strategy/chances.ts). Epoch ms.
+ */
+export interface Chances {
+  /** There by then in half of the cases. */
+  likely: number;
+  /** There by then in 95 of 100; none: that can't be said. */
+  sure?: number;
+  /** To be there by a time: the chance of it, 0 to 1. */
+  inTime?: number;
+  /** Delays aren't measured for all of it. */
+  guessed: boolean;
+}
+
+/** What `GET /v6/chances` says about a trip. */
+export interface TripChances {
+  chances?: Chances;
+  recommended?: boolean;
 }
 
 export interface TransitPlan {
   itineraries: TransitItinerary[];
+  /** What to ask for the chances of its trips with, and their ids in the service's order. */
+  chances?: { id: string; trips: string[] };
   /** Walking the whole way (if MOTIS found that reasonable). */
   walk?: TransitItinerary;
   earlierCursor?: string;
@@ -646,12 +681,17 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
 }
 
 export function parsePlan(res: MotisPlanResponse): TransitPlan {
+  const trips = res.itineraries.map(parseItinerary);
   const plan: TransitPlan = {
-    itineraries: res.itineraries
-      .map(parseItinerary)
+    itineraries: trips
       // only itineraries that use transit; walking the whole way is `walk`
-      .filter((it) => it.legs.some((l) => l.kind === "transit")),
+      .filter((it) => it.legs.some((l) => l.kind === "transit"))
+      .map(
+        (it): TransitItinerary =>
+          res.chancesId ? { ...it, chances: { asked: res.chancesId } } : it,
+      ),
   };
+  if (res.chancesId) plan.chances = { id: res.chancesId, trips: trips.map((it) => it.id) };
   const walk = res.direct.find((d) => d.legs.every((l) => l.mode === "WALK"));
   if (walk) plan.walk = parseItinerary(walk);
   // a shared bike or scooter the whole way is a real option next to the connections
@@ -800,6 +840,8 @@ export interface TransitQuery {
   missedChanges?: boolean;
   /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
   parkRide?: boolean;
+  /** How sure the arrivals are will be asked for (`fetchChances`). */
+  chances?: boolean;
 }
 
 /** The parts of a plan the route options set (all the panels ask with the same ones). */
@@ -879,6 +921,7 @@ export function planUrl(query: TransitQuery): string {
   if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
   if (q.bike) params.set("requireBikeTransport", "true");
   if (q.missedChanges) params.set("missedChanges", "true");
+  if (q.chances) params.set("chances", "true");
   // the car stays at the car park: only at the start (shared vehicles stay at the end)
   if (q.parkRide && !q.wheelchair)
     params.set("preTransitModes", q.sharing ? "WALK,RENTAL,CAR" : "WALK,CAR");
@@ -999,10 +1042,37 @@ export async function planTransit(
   const walk = far.walk ?? plan.walk;
   return {
     itineraries: far.itineraries,
+    ...(far.chances ? { chances: far.chances } : {}),
     ...(walk ? { walk } : {}),
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
   };
+}
+
+/** How sure the arrivals of a plan's trips are, by trip id: takes longer than the plan. */
+export async function fetchChances(
+  { id, trips: ids }: NonNullable<TransitPlan["chances"]>,
+  signal?: AbortSignal,
+): Promise<Map<string, TripChances>> {
+  const { trips } = await getJson<MotisChancesResponse>(`${BASE}/v6/chances?id=${id}`, signal);
+  return new Map(
+    trips.flatMap(({ chances, recommended }, i) => {
+      const trip = ids[i];
+      if (trip === undefined) return [];
+      const { likely, sure, inTime, guessed = false } = chances ?? {};
+      const found: Chances | undefined = likely
+        ? {
+            likely: Date.parse(likely),
+            ...(sure ? { sure: Date.parse(sure) } : {}),
+            ...(inTime === undefined ? {} : { inTime }),
+            guessed,
+          }
+        : undefined;
+      return [
+        [trip, { ...(found ? { chances: found } : {}), ...(recommended ? { recommended } : {}) }],
+      ];
+    }),
+  );
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */
