@@ -307,10 +307,10 @@ index fc211bf..47b18ad 100644
      }
    }
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..bf8db6f 100644
+index b52bc51..06b153d 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
-@@ -1,10 +1,14 @@
+@@ -1,10 +1,15 @@
  #include "baldr/attributes_controller.h"
  #include "midgard/logging.h"
  #include "proto/common.pb.h"
@@ -322,10 +322,11 @@ index b52bc51..bf8db6f 100644
  #include <cstdint>
 +#include <functional>
 +#include <future>
++#include <memory>
  
  using namespace valhalla;
  using namespace valhalla::midgard;
-@@ -239,6 +243,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -239,6 +244,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
      alg->set_interrupt(interrupt);
    }
  
@@ -335,7 +336,7 @@ index b52bc51..bf8db6f 100644
    // Have to use multimodal for transit based routing
    if (routetype == "multimodal" || routetype == "transit") {
      return &multi_modal_transit;
-@@ -257,10 +264,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -257,10 +265,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    // If the origin has date_time set use timedep_forward method if the distance
    // between location is below some maximum distance (TBD).
    if (!origin.date_time().empty() && options.date_time_type() != Options::invariant &&
@@ -348,7 +349,7 @@ index b52bc51..bf8db6f 100644
        return &timedep_forward;
      } else {
        add_warning(request, 402);
-@@ -269,10 +277,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -269,10 +278,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
  
    // If the destination has date_time set use timedep_reverse method if the distance
    // between location is below some maximum distance (TBD).
@@ -362,7 +363,7 @@ index b52bc51..bf8db6f 100644
        return &timedep_reverse;
      } else {
        add_warning(request, 214);
-@@ -298,12 +308,150 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -298,12 +309,160 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    return &bidir_astar;
  }
  
@@ -423,12 +424,21 @@ index b52bc51..bf8db6f 100644
 +
 +// The first pass of both searches at the same time: returns the best route, `ways` are the ones with
 +// alternatives. The best one is found on a thread of its own, with its own copy of all that a search
-+// changes. Whichever finds nothing leaves its result empty, for `search` with its second pass.
++// changes. Whichever finds nothing leaves its result empty, for `search` with its second pass. Both
++// are empty when second_searches_ of these threads run already: other requests need the cores too.
 +std::vector<std::vector<thor::PathInfo>>
 +thor_worker_t::search_both(valhalla::Location& origin,
 +                           valhalla::Location& destination,
 +                           const Options& options,
 +                           std::vector<std::vector<PathInfo>>& ways) {
++  // (counted over all workers, given back when the thread's search ends, however it does)
++  static std::atomic<uint32_t> running{0};
++  const auto give_back = [](std::atomic<uint32_t>* count) { --*count; };
++  std::unique_ptr<std::atomic<uint32_t>, decltype(give_back)> place(&running, give_back);
++  if (running++ >= second_searches_) {
++    return {};
++  }
++
 +  const auto& cost = mode_costing[static_cast<uint32_t>(mode)];
 +  cost->set_allow_destination_only(false);
 +  cost->set_pass(0);
@@ -464,7 +474,8 @@ index b52bc51..bf8db6f 100644
 +  best_astar_.Clear();
 +  best_astar_.set_interrupt(&stop_best);
 +  best_reader_->SetInterrupt(&stop_best);
-+  auto best = std::async(std::launch::async, [&]() {
++  auto best = std::async(std::launch::async, [&, place = std::move(place)]() mutable {
++    const auto taken = std::move(place);
 +    std::vector<std::vector<PathInfo>> found;
 +    try {
 +      found = best_astar_.GetBestPath(best_origin, best_destination, *best_reader_, best_costing,
@@ -513,7 +524,7 @@ index b52bc51..bf8db6f 100644
    // Find the path.
    valhalla::sif::cost_ptr_t cost = mode_costing[static_cast<uint32_t>(mode)];
  
-@@ -329,6 +477,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -329,6 +488,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      }
    }
  
@@ -536,7 +547,7 @@ index b52bc51..bf8db6f 100644
    // If path is not found try again with relaxed limits (if allowed). Use less aggressive
    // hierarchy transition limits, and retry with more candidate edges (add those filtered
    // by heading on first pass).
-@@ -351,6 +515,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -351,6 +526,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      if (!relaxed_paths.empty()) {
        return relaxed_paths;
      }
@@ -546,7 +557,7 @@ index b52bc51..bf8db6f 100644
    }
  
    return paths;
-@@ -538,7 +705,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
+@@ -538,7 +716,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
    auto origin = ++correlated.rbegin();
    while (origin != correlated.rend()) {
      auto destination = std::prev(origin);
@@ -557,7 +568,7 @@ index b52bc51..bf8db6f 100644
        // if routing failed because an intermediate waypoint was snapped to the low reachability road
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
-@@ -735,7 +904,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
+@@ -735,7 +915,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
    auto destination = ++correlated.begin();
    while (destination != correlated.end()) {
      auto origin = std::prev(destination);
@@ -678,7 +689,7 @@ index b1b882f..bb713b1 100644
        auto path_distance = static_cast<uint32_t>(directededge->length() * percent_traversed + .5f);
  
 diff --git a/src/thor/worker.cc b/src/thor/worker.cc
-index 4c8090d..9b7339e 100644
+index 4c8090d..aba42e9 100644
 --- a/src/thor/worker.cc
 +++ b/src/thor/worker.cc
 @@ -62,7 +62,9 @@ thor_worker_t::thor_worker_t(const boost::property_tree::ptree& config,
@@ -692,7 +703,7 @@ index 4c8090d..9b7339e 100644
        time_distance_matrix_(config.get_child("thor")),
        time_distance_bss_matrix_(config.get_child("thor")), isochrone_gen(config.get_child("thor")),
        reader(graph_reader ? graph_reader
-@@ -101,6 +103,10 @@ thor_worker_t::thor_worker_t(const boost::property_tree::ptree& config,
+@@ -101,6 +103,11 @@ thor_worker_t::thor_worker_t(const boost::property_tree::ptree& config,
  
    costmatrix_allow_second_pass = config.get<bool>("thor.costmatrix.allow_second_pass", false);
  
@@ -700,10 +711,11 @@ index 4c8090d..9b7339e 100644
 +  // 441,000 roads, 99 % at most 91,000. The other 82 got the same route or a better one with this limit
 +  // as with upstream's 1.8 million.
 +  one_way_patience_ = config.get<uint32_t>("thor.one_way_patience", 500000);
++  second_searches_ = config.get<uint32_t>("thor.second_searches", 2);
    max_timedep_distance =
        config.get<float>("service_limits.max_timedep_distance", kDefaultMaxTimeDependentDistance);
  
-@@ -350,6 +356,7 @@ void thor_worker_t::log_admin(const valhalla::TripLeg& trip_path) {
+@@ -350,6 +357,7 @@ void thor_worker_t::log_admin(const valhalla::TripLeg& trip_path) {
  void thor_worker_t::cleanup() {
    service_worker_t::cleanup();
    bidir_astar.Clear();
@@ -711,7 +723,7 @@ index 4c8090d..9b7339e 100644
    timedep_forward.Clear();
    timedep_reverse.Clear();
    multi_modal_transit.Clear();
-@@ -365,6 +372,10 @@ void thor_worker_t::cleanup() {
+@@ -365,6 +373,10 @@ void thor_worker_t::cleanup() {
      reader->Trim();
    }
    reader->ClearRetryableFailures();
@@ -874,7 +886,7 @@ index d93efdf..1bb6a22 100644
    sif::cost_ptr_t costing_;
  
 diff --git a/valhalla/thor/worker.h b/valhalla/thor/worker.h
-index f0a741b..09ab228 100644
+index f0a741b..b56edee 100644
 --- a/valhalla/thor/worker.h
 +++ b/valhalla/thor/worker.h
 @@ -69,6 +69,16 @@ protected:
@@ -894,7 +906,7 @@ index f0a741b..09ab228 100644
    void log_admin(const TripLeg&);
    thor::PathAlgorithm* get_path_algorithm(const std::string& routetype,
                                            const Location& origin,
-@@ -116,6 +126,13 @@ protected:
+@@ -116,6 +126,15 @@ protected:
    MultiModalPathAlgorithm multi_modal_transit;
    TimeDepForward timedep_forward;
    TimeDepReverse timedep_reverse;
@@ -902,7 +914,9 @@ index f0a741b..09ab228 100644
 +  // did for the two locations being routed.
 +  uint32_t one_way_patience_;
 +  bool one_way_gave_up_ = false;
-+  // For the search for the best route that runs next to the one for alternatives (search_both).
++  // For the search for the best route that runs next to the one for alternatives (search_both), and
++  // how many of those may run at once in the whole process.
++  uint32_t second_searches_;
 +  BidirectionalAStar best_astar_;
 +  std::shared_ptr<baldr::GraphReader> best_reader_;
  
