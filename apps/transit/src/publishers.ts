@@ -1278,6 +1278,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://otwarte.miasto.lodz.pl/transport_komunikacja/",
   },
   {
+    name: "ZTM Poznań",
+    licence: "open data",
+    url: "https://www.ztm.poznan.pl/otwarte-dane/",
+  },
+  {
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
