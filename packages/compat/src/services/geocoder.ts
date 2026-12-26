@@ -1,4 +1,4 @@
-import { env, tell } from "../base/env.ts";
+import { tell } from "../base/env.ts";
 import { first } from "../base/first.ts";
 import {
   type LatLngBounds,
@@ -18,6 +18,7 @@ import {
   type Level,
   levelOf,
   lookUp,
+  searchLanguage,
 } from "./photon.ts";
 
 export interface GeocoderRequest {
@@ -37,13 +38,6 @@ export interface GeocoderRequest {
     route?: string;
   } | null;
 }
-
-/** Languages the search index has names in; others get the place's own. */
-const NAMES_IN = new Set(["en", "de", "fr", "nl"]);
-export const searchLanguage = (language = env.language) => {
-  const lang = language.slice(0, 2).toLowerCase();
-  return NAMES_IN.has(lang) ? lang : undefined;
-};
 
 const COORDINATES = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
 
@@ -72,7 +66,7 @@ async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {
   const address = request.address?.toString().trim();
   const id = request.placeId?.toString();
   if (id) {
-    const place = await lookUp(id);
+    const place = await lookUp(id, request.language);
     return place ? [geocoderResult(place.found, place.level)] : [];
   }
   const typed = COORDINATES.exec(address ?? "");

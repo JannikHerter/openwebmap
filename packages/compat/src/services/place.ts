@@ -89,7 +89,7 @@ export class Place {
   }
 
   async fetchFields(options: { fields: Iterable<string> }): Promise<{ place: Place }> {
-    const place = await lookUp(this.id).catch(failed("PLACES_GET_PLACE"));
+    const place = await lookUp(this.id, this.requestedLanguage).catch(failed("PLACES_GET_PLACE"));
     if (!place) throw new MapsRequestError("PLACES_GET_PLACE", "NOT_FOUND");
     fill(this, place.found, options.fields, placeResult(place.found, place.level));
     return { place: this };

@@ -84,6 +84,13 @@ export const creditLinks = (credits: Credit[] = []) =>
       `<a href="${webAddress(url) ?? ""}" target="_blank" rel="noopener">${harmless(name)}</a>`,
   );
 
+/** Languages the search index has names in; others get the place's own. */
+const NAMES_IN = new Set(["en", "de", "fr", "nl"]);
+export const searchLanguage = (language = env.language) => {
+  const lang = language.slice(0, 2).toLowerCase();
+  return NAMES_IN.has(lang) ? lang : undefined;
+};
+
 /** What a search found, by its id: details are answered from here, without a question. */
 const seen = new Map<string, Found>();
 
@@ -108,15 +115,24 @@ const ID =
  * The place an id of ours stands for, also one that a site has saved: the id has the position, and
  * there our search finds it again. The one lookup for the geocoder, the places and the routes.
  */
-export async function lookUp(id: string): Promise<{ found: Found; level: Level } | undefined> {
+export async function lookUp(
+  id: string,
+  language?: string | null,
+): Promise<{ found: Found; level: Level } | undefined> {
   const [, own = "", lat, lon, part] = ID.exec(id) ?? [];
   if (!own) {
     tell("place ids from Google can't be looked up: store the position or the address instead");
     return undefined;
   }
-  let found = seen.get(own);
+  let found = language ? undefined : seen.get(own);
   if (!found) {
-    const near = await askSearch("/v0/reverse", { lat, lon, radius: 0.1, limit: 50 });
+    const near = await askSearch("/v0/reverse", {
+      lat,
+      lon,
+      radius: 0.1,
+      limit: 50,
+      lang: searchLanguage(language ?? undefined),
+    });
     const name = own.replace(/@.*/, "");
     found = own.startsWith("at:") ? near[0] : first(near, (f) => nameOf(f) === name);
   }

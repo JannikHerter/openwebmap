@@ -14,7 +14,6 @@ import { stateOf } from "../base/state.ts";
 import { spherical } from "../geometry/spherical.ts";
 import { addStyles } from "../map/css.ts";
 import { call, refuse, statusOf } from "./api.ts";
-import { searchLanguage } from "./geocoder.ts";
 import {
   askSearch,
   components,
@@ -26,6 +25,7 @@ import {
   inRegion,
   levelOf,
   lookUp,
+  searchLanguage,
 } from "./photon.ts";
 
 type Country = string | string[] | null | undefined;
@@ -494,7 +494,7 @@ export class PlacesServiceImpl {
   }
 
   getDetails(
-    request: { placeId?: string; reference?: string; fields?: string[] },
+    request: { placeId?: string; reference?: string; fields?: string[]; language?: string | null },
     callback: (place: PlaceResult | null, status: string) => void,
   ) {
     const id = request?.placeId ?? request?.reference;
@@ -502,7 +502,7 @@ export class PlacesServiceImpl {
       call(callback, null, "INVALID_REQUEST");
       return;
     }
-    lookUp(id).then(
+    lookUp(id, request.language).then(
       (place) => {
         this._credit(place?.found);
         const result = place ? placeResult(place.found, place.level) : null;

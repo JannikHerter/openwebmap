@@ -142,6 +142,8 @@ describe("a place's id", () => {
     expect(results[0].place_id).toBe(id);
     expect(asked[0]?.pathname).toBe("/v0/reverse");
     expect(asked[0]?.searchParams.get("lat")).toBe("52.52000");
+    await new maps.Geocoder().geocode({ placeId: id, language: "fr" });
+    expect(asked.map((url) => url.searchParams.get("lang"))).toEqual(["en", "fr"]);
 
     const { place } = await new (await freshly()).places.Place({ id }).fetchFields({
       fields: ["displayName"],
