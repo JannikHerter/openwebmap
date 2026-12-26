@@ -25,6 +25,9 @@ data class RideIds(
     val toParentId: String? = null,
 )
 
+/** Which departure of the timetable it is, whatever has changed since. */
+private fun departureOf(leg: TransitLeg) = leg.ride?.let { it.tripId to it.departure }
+
 /** A ride as the service wants it. */
 @Serializable
 internal data class FollowedRide(
@@ -126,14 +129,21 @@ data class FollowAnswer(
 
     /**
      * Live data can be missing for a while, and then the timetable's platform is only what was planned: who was sent
-     * to another one (by the answer `before`) stays there until live data says otherwise.
+     * to another one (by what `asked` shows) stays there, on each way with that train, until something else is said.
      */
-    internal fun holding(before: FollowAnswer?): FollowAnswer = copy(
-        rides = rides?.mapIndexed { i, leg ->
-            val old = before?.rides?.getOrNull(i)?.from?.takeIf { it.trackChanged && !leg.realTime }
-            if (old == null) leg else leg.copy(from = leg.from.copy(track = old.track, trackChanged = true))
-        },
-    )
+    internal fun holding(asked: FollowedTrip): FollowAnswer {
+        val shown = asked.shown.legs.filter { it.kind == LegKind.TRANSIT }
+        val moved = (asked.answer?.plan?.itineraries.orEmpty().flatMap { it.legs } + shown)
+            .filter { it.from.trackChanged }.associate { departureOf(it) to it.from.track }
+        fun held(leg: TransitLeg, departure: Pair<String, String>? = departureOf(leg)): TransitLeg {
+            val track = if (departure == null || leg.realTime || leg.from.trackChanged) null else moved[departure]
+            return if (track == null) leg else leg.copy(from = leg.from.copy(track = track, trackChanged = true))
+        }
+        return copy(
+            rides = rides?.mapIndexed { i, leg -> held(leg, shown.getOrNull(i)?.let(::departureOf)) },
+            plan = plan?.copy(itineraries = plan.itineraries.map { way -> way.copy(legs = way.legs.map { held(it) }) }),
+        )
+    }
 
     /** No other way was found. (Ways that have all gone since say nothing, when there is no connection.) */
     internal val none: Boolean get() = plan != null && !pending && ways.isEmpty() && walk == null
@@ -321,6 +331,8 @@ data class TripMoment(
     val none: Boolean = false,
     /** The ride that they may be in all the same: it waited, they ran, or what is reported isn't true. */
     val maybeOn: Ride? = null,
+    /** They sit in it for all that is known. By the clock alone, a train that is late has left. */
+    val inIt: Boolean = true,
 ) {
     /** The vehicle they wait for or sit in is the one that doesn't work: there is no next step but the other way. */
     val stuck: Boolean get() = lost != null && step.ride == lost
@@ -334,7 +346,7 @@ data class TripMoment(
 
     /** What is worth a sound at `now`, the most pressing first. `said`: what they were told already. */
     fun news(now: Long, said: Set<TripNews> = emptySet()): List<TripNews> = buildList {
-        offNext?.let { if (it.off.end - now in 1..GET_OFF_SOON_MS) add(getOff(it)) }
+        offNext?.takeIf { inIt }?.let { if (it.off.end - now in 1..GET_OFF_SOON_MS) add(getOff(it)) }
         // (who says themselves that they missed it needs no alarm)
         if (lost != null) {
             if (why != Lost.MISSED) add(TripNews(News.LOST, "${lost.index} $why"))
@@ -393,8 +405,7 @@ data class FollowedTrip(
         val next = moment.offNext
         // (not for a minute more or less)
         if (next != null) return getOff(next).takeIf { next.off.end - now > 2 * GET_OFF_SOON_MS }
-        val ride = (moment.step as? TripStep.Board)?.ride ?: return null
-        return getOff(ride).takeIf { said?.aboard == false || ride.on.start - now > 60_000 }
+        return (moment.step as? TripStep.Board)?.ride?.let(::getOff)
     }
 
     fun at(now: Long): TripMoment {
@@ -412,7 +423,9 @@ data class FollowedTrip(
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
         // (without a connection the answer is from a while ago, and they may still be where they were)
         val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
-        return TripMoment(step, lost, why, way, current?.aboard == true, walk, none = current?.none == true, maybeOn)
+        val on = (step as? TripStep.Alight)?.ride?.on
+        val inIt = on == null || failed || said?.aboard == true || (answer != null && answer.at >= on.start)
+        return TripMoment(step, lost, why, way, current?.aboard == true, walk, none = current?.none == true, maybeOn, inIt)
     }
 
     /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */
@@ -444,7 +457,9 @@ data class FollowedTrip(
     fun nextAskMs(now: Long): Long {
         if (isFar(now)) return minOf(SELDOM_MS, shown.start - AHEAD_MS - now).coerceAtLeast(60_000)
         val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
-        return if (soon || said?.aboard == false) 60_000 else 180_000
+        val wait = if (soon || said?.aboard == false) 60_000L else 180_000L
+        // (and when a train is to leave: whether it did)
+        return rides.map { it.on.start - now }.filter { it in 1..wait }.minOrNull() ?: wait
     }
 }
 

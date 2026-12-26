@@ -226,6 +226,19 @@ class TripServiceTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `get off is said in the train, when that is late by a minute more each minute`() {
+        follow()
+        // (from three minutes on it would miss the next one)
+        for (min in 1..2) {
+            late = min.toLong()
+            wakeAt("17:${51 + min}")
+            assertNull(alert)
+        }
+        wakeAt("17:54")
+        assertTrue(title(alert)!!, title(alert)!!.startsWith("Get off at Köln"))
+    }
+
+    @Test
     fun `get off is said again when the train was held`() {
         follow()
         wakeAt("17:52")
