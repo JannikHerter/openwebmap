@@ -955,6 +955,33 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt")).not.toContain("two,");
   });
 
+  // Lille–Antwerp: SNCF's file has the train as 19743 every day, and the boards know the copy by its number
+  it("keeps a train's number on the days when it has no other", () => {
+    const trips = (...rows: string[]) =>
+      ["route_id,service_id,trip_id,trip_short_name", ...rows, ""].join("\n");
+    const zip = feed({
+      ...FILES,
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\n",
+      "calendar.txt": `${FILES["calendar.txt"]}ends,0,0,0,0,1,1,0,20261201,20270301\n`,
+      "trips.txt": trips(
+        ...["s10,now,long,744", "s10,ends,both,19743", "s10,extra,other,744"],
+        ...["s10,ends,again,19743"],
+      ),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["long", "both", "other", "again"]
+          .map((id) => `${id},08:00:00,08:00:00,s1,1\n${id},08:09:00,08:09:00,s2,2\n`)
+          .join(""),
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10"];
+    const log = run(zip, ...days, "--same-trips", "any-number");
+    expect(log).toContain("2 trips left out");
+    // Monday to Friday under the one number, and the other one's Friday isn't there twice
+    expect(out("trips.txt")).toMatch(/^s10,now,long,744\ns10,same-trips-0,both,19743$/m);
+    const saturdays = ["20261205", "20261212", "20261219", "20261226"];
+    expect(out("calendar_dates.txt").match(/(?<=^same-trips-0,)\d+/gm)).toEqual(saturdays);
+  });
+
   it("keeps each shape once, and only those of the imported trips", () => {
     const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
     const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;

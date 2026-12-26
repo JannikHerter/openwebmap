@@ -60,8 +60,8 @@ The list is transit-feeds.jsonl, one feed per line:
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
-    same_trips    "any-number": it has regional trains twice, under two numbers. Those that are the same in
-                  all else are merged too (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
+    same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
+                  same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used

@@ -96,9 +96,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
    unless its messages name no trips (rt_trips).
-   any-number (`same_trips` in transit-feeds.jsonl): a regional train's number needn't be the same
-   either. SNCB has 70 trains a day under two numbers. The apps don't show it, and everything else is
-   compared as above, so two portions that split later stay two. A long-distance train's stays.
+   any-number (`same_trips` in transit-feeds.jsonl): a regional train that runs twice on a day, the same
+   in all but its number, runs once on it. SNCB has 70 such trains a day. The apps don't show the number, but
+   the boards know a neighbour's copy of a train by it: on a day with only one of the two, that one stays.
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
@@ -950,7 +950,7 @@ def lines_without_numbers(z, names, regional=False):
 
 def merge_days(folder, lo, hi, any_number=False):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
-    Its days are those in [lo, hi]. Returns how many trips it left out."""
+    Its days are those in [lo, hi]. any_number: and lets a regional train run once a day. Returns how many trips it left out."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"trips.txt", "stop_times.txt"} <= names:
         return 0
@@ -958,7 +958,9 @@ def merge_days(folder, lo, hi, any_number=False):
     days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
     named = named_trips(z, names)
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
-    last, unseen = last_days(z, names), lines_without_numbers(z, names, any_number)
+    last, unseen = last_days(z, names), lines_without_numbers(z, names)
+    regional = lines_without_numbers(z, names, regional=True) - unseen if any_number else set()
+    number, either = {}, unseen | regional
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
@@ -967,7 +969,9 @@ def merge_days(folder, lo, hi, any_number=False):
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
             until[trip] = last.get(r["service_id"], "")
-            if r.get("route_id") in unseen:
+            if r.get("route_id") in regional:
+                number[trip] = r.get("trip_short_name", "")
+            if r.get("route_id") in either:
                 r["trip_short_name"] = ""
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
@@ -1028,21 +1032,27 @@ def merge_days(folder, lo, hi, any_number=False):
     # The new days get a service of their own if there is none yet, and a chain a block of its own: on
     # its new days another chain of its old block may run
     gone, service, block, new = set(), {}, {}, {}
-    for first, *more in same.values():
-        if not more:
-            continue
-        gone.update(t for c in more for t in c)
-        own = all_days = on[first[0]]
-        for c in more:
-            all_days |= on[c[0]]
-        if all_days != own:
-            if all_days not in known:
-                known[all_days] = f"same-trips-{len(new)}"
-                new[known[all_days]] = all_days
-            name = f"same-trips-{len(service)}" if len(first) > 1 else ""
-            for t in first:
-                service[t], block[t] = known[all_days], name
-    if not gone:
+    for copies in same.values():
+        numbers = {}
+        for c in copies:
+            numbers.setdefault(tuple(number.get(t) for t in c), []).append(c)
+        there = 0  # the days it runs on under the numbers before
+        for first, *more in numbers.values():
+            gone.update(t for c in more for t in c)
+            all_days = 0
+            for c in (first, *more):
+                all_days |= on[c[0]]
+            all_days, there = all_days & ~there, there | all_days
+            if not all_days:
+                gone.update(first)
+            elif all_days != on[first[0]]:
+                if all_days not in known:
+                    known[all_days] = f"same-trips-{len(new)}"
+                    new[known[all_days]] = all_days
+                name = f"same-trips-{len(service)}" if len(first) > 1 else ""
+                for t in first:
+                    service[t], block[t] = known[all_days], name
+    if not gone and not service:
         return 0
     if new.keys() & days.keys() or {b for b in block.values() if b} & blocks.keys():
         raise ValueError("a service or a block is already called same-trips-…")
