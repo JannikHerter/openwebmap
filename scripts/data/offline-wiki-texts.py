@@ -27,7 +27,8 @@ again or asks to wait past that time.
 --sitelinks <file> takes the items' article titles from Wikidata's public dump first, one download
 instead of thousands of requests, which wait for hours whenever Wikidata lags:
 https://dumps.wikimedia.org/wikidatawiki/latest/wikidatawiki-latest-wb_items_per_site.sql.gz (1.9 GB,
-new every month; its file time has to be the server's, curl -R). Only the texts are asked for then.
+new every month; its file time has to be the server's, curl -R). Then it asks for the texts, and for the few
+items that are newer than the dump or whose newer answer lacks a language.
 
 Env: WIKI_USER_AGENT (the User-Agent of the requests; Wikimedia asks for a way to contact the
 operator: set one with yours), WIKI_DELAY_S (seconds from one request to the next, default 0.5, without
