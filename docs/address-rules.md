@@ -405,7 +405,7 @@ two of the six choices, and the same test in two open regions of Brandenburg (th
 | Street right | one house | (held back) | a whole street | (held back) |
 |---|---|---|---|---|
 | Luxembourg | 95.8 → 96.6 | 95.7 → 96.7 | 91.7 → 94.1 | 92.4 → 95.1 |
-| Cottbus | 92.6 → 94.1 | 92.7 → 93.9 | 91.7 → 93.2 | 91.0 → 93.1 |
+| Cottbus | 92.6 → 94.1 | 92.7 → 93.8 | 91.7 → 93.2 | 91.0 → 93.1 |
 | Mark | 94.4 → 95.2 | 94.5 → 94.9 | 89.3 → 91.3 | 87.5 → 89.0 |
 
 The postcode of a street without any stays a guess in Luxembourg, where most postcodes are of one street only. Around Cottbus it is right for 98.8 %, in the
