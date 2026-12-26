@@ -117,8 +117,8 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
     private suspend fun ask() {
         val asked = _state.value ?: return
         try {
-            val found = questions.follow(asked) ?: return
             val before = asked.answer
+            val found = questions.follow(asked)?.holding(before) ?: return
             val live = found.rides?.let { withLive(asked.trip, it) } ?: asked.trip
             val broken = brokenAt(ridesOf(live), Known(asked.said, before?.warned))
             val warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index

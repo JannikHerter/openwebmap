@@ -124,6 +124,17 @@ data class FollowAnswer(
         return copy(known = now, knownAt = before.knownAt)
     }
 
+    /**
+     * Live data can be missing for a while, and then the timetable's platform is only what was planned: who was sent
+     * to another one (by the answer `before`) stays there until live data says otherwise.
+     */
+    internal fun holding(before: FollowAnswer?): FollowAnswer = copy(
+        rides = rides?.mapIndexed { i, leg ->
+            val old = before?.rides?.getOrNull(i)?.from?.takeIf { it.trackChanged && !leg.realTime }
+            if (old == null) leg else leg.copy(from = leg.from.copy(track = old.track, trackChanged = true))
+        },
+    )
+
     /** No other way was found. (Ways that have all gone since say nothing, when there is no connection.) */
     internal val none: Boolean get() = plan != null && !pending && ways.isEmpty() && walk == null
 
@@ -325,7 +336,7 @@ data class TripMoment(
 
     /** What is worth a sound at `now`, the most pressing first. `said`: what they were told already. */
     fun news(now: Long, said: Set<TripNews> = emptySet()): List<TripNews> = buildList {
-        offNext?.off?.let { if (it.end - now in 1..GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, it.to.name)) }
+        offNext?.let { if (it.off.end - now in 1..GET_OFF_SOON_MS) add(getOff(it)) }
         // (who says themselves that they missed it needs no alarm)
         if (lost != null) {
             if (why != Lost.MISSED) add(TripNews(News.LOST, "${lost.index} $why"))
@@ -343,6 +354,9 @@ data class TripMoment(
 }
 
 enum class News { GET_OFF, LOST, BETTER_WAY, PLATFORM }
+
+/** (Two rides in a row may end at a "Bahnhof".) */
+private fun getOff(ride: Ride) = TripNews(News.GET_OFF, "${ride.on.ride?.tripId} ${ride.off.to.name}")
 
 /** Said once: `about` tells two of a kind apart. */
 data class TripNews(val what: News, val about: String)
@@ -375,13 +389,14 @@ data class FollowedTrip(
     /** The answer to what they say now: another one suggests nothing. */
     private val current: FollowAnswer? get() = answer?.takeIf { it.said == said }
 
-    /** The stop to get off at, when that is later than they may have been told: the train is held, or they aren't in it yet. */
-    fun offLater(now: Long): String? {
+    /** To get off, when that is later than they may have been told: the train is held, or they aren't in it yet. */
+    fun offLater(now: Long): TripNews? {
         val moment = at(now)
-        val ride = moment.offNext ?: (moment.step as? TripStep.Board)?.ride ?: return null
-        val notOn = moment.offNext == null && said?.aboard == false
+        val next = moment.offNext
         // (not for a minute more or less)
-        return ride.off.to.name.takeIf { notOn || ride.off.end - now > 2 * GET_OFF_SOON_MS }
+        if (next != null) return getOff(next).takeIf { next.off.end - now > 2 * GET_OFF_SOON_MS }
+        val ride = (moment.step as? TripStep.Board)?.ride ?: return null
+        return getOff(ride).takeIf { said?.aboard == false || ride.on.start - now > 60_000 }
     }
 
     fun at(now: Long): TripMoment {

@@ -238,7 +238,7 @@ class TripService : LifecycleService() {
         val news = if (trip.isFar(now)) emptyList() else trip.at(now).news(now, said)
         // (their trip works again: when it breaks once more, that is new)
         said.removeAll { it.what == News.LOST && it !in news }
-        trip.offLater(now)?.let { said -= TripNews(News.GET_OFF, it) }
+        trip.offLater(now)?.let { said -= it }
         val fresh = news.firstOrNull { it !in said }
         val current = fresh ?: alert?.takeIf { it in news }
         if (current == null) {
