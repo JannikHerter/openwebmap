@@ -168,6 +168,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneOffset
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.cos
@@ -767,6 +770,29 @@ open class AppFlowTest : AppTest() {
         saveScreen("seasonal-hours")
         tap(hasText("Oct 28-Feb 25", substring = true))
         waitForTag("weekHours")
+    }
+
+    @Test
+    fun cafeCardShowsItsFloorKitchenLastCheckAndInstagramPage() {
+        launch()
+        val model = vm()
+        val month = YearMonth.from(Instant.ofEpochMilli(model.now()).atZone(ZoneOffset.UTC))
+        val cafe = Place(
+            "N5", "Café Krone", LngLat(-9.1394, 38.7139), category = "amenity=cafe",
+            tags = mapOf(
+                "level" to "2", "opening_hours" to "Mo-Su 10:00-23:00", "opening_hours:kitchen" to "Mo-Su 12:00-21:00",
+                "check_date:opening_hours" to "$month-01", "dog" to "leashed", "contact:instagram" to "@cafe.krone",
+            ),
+        )
+        compose.runOnIdle { model.showPlace(cafe) }
+        waitForTag("placeKind")
+        scrollToInSheet("placeKind").assert(hasText(app.getString(R.string.indoorLevelN, "2"), substring = true))
+        // Lisbon's clocks are an hour behind the region's
+        scrollToInSheet("placeLocalTime").assert(hasText("1 h", substring = true))
+        scrollToInSheet("hoursChecked").assert(hasText(month.year.toString(), substring = true))
+        scrollToInSheet(hasText("12:00-21:00", substring = true))
+        scrollToInSheet(hasText("Instagram")).assertHasClickAction()
+        saveScreen("card-facts")
     }
 
     @Test

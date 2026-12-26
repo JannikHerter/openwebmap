@@ -63,6 +63,16 @@ class OsmLabelsTest {
     }
 
     @Test
+    fun `tells where dogs may go, and only a changing table that is there`() {
+        assertEquals(listOf("dogs"), keys("dog" to "yes"))
+        assertEquals(listOf("dogs"), keys("dog" to "unleashed"))
+        assertEquals(listOf("dogsLeashed"), keys("dog" to "leashed"))
+        assertEquals(listOf("dogsOutside"), keys("dog" to "outside"))
+        assertEquals(listOf("noDogs"), keys("dog" to "no", "changing_table" to "no"))
+        assertEquals(listOf("changingTable"), keys("dog" to "on_request", "changing_table" to "yes"))
+    }
+
+    @Test
     fun `shows delivery for yes, only and delivery hours, takeaway only apart`() {
         assertEquals(listOf("delivery"), keys("delivery" to "yes"))
         assertEquals(listOf("delivery"), keys("delivery" to "Mo-Su 17:00-22:00"))

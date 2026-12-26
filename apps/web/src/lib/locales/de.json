@@ -179,6 +179,8 @@
   "noKnownOpen": "Für diese Zeit sind keine geöffneten Orte bekannt, die zur Suche passen.",
   "closedNow": "Geschlossen",
   "closesAt": "schließt um {time}",
+  "kitchen": "Küche",
+  "hoursChecked": "Zuletzt geprüft: {date}",
   "opensAt": "öffnet um {time}",
   "wheelchair": "Rollstuhlgerecht",
   "accessibility": "Barrierefreiheit",
@@ -1358,5 +1360,7 @@
   "transitParkRideNote": "Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant.",
   "localTime": "{time} Ortszeit",
   "localTimeLabel": "Ortszeit",
+  "aheadOfYou": "{span} später als bei dir",
+  "behindYou": "{span} früher als bei dir",
   "localTimes": "Zeiten in der Ortszeit der jeweiligen Haltestelle."
 }

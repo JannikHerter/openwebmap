@@ -187,6 +187,8 @@
   "noKnownOpen": "لا توجد أماكن مطابقة يُعرف أنها مفتوحة في هذا الوقت.",
   "closedNow": "مغلق",
   "closesAt": "يغلق {time}",
+  "kitchen": "المطبخ",
+  "hoursChecked": "آخر تحقق: {date}",
   "opensAt": "يفتح {time}",
   "wheelchair": "إمكانية الوصول بالكرسي المتحرك",
   "accessibility": "إمكانية الوصول",
@@ -1470,5 +1472,7 @@
   "transitParkRideNote": "يقود إلى موقف «اركن واركب» من OpenStreetMap على بُعد 25 دقيقة تقريبًا كحد أقصى، ثم يمشي منه إلى المحطة. تبقى السيارة هناك: لا يُخطَّط طريق العودة.",
   "localTime": "{time} بالتوقيت المحلي",
   "localTimeLabel": "التوقيت المحلي",
+  "aheadOfYou": "متقدم عنك بـ {span}",
+  "behindYou": "متأخر عنك بـ {span}",
   "localTimes": "الأوقات بالتوقيت المحلي لكل محطة."
 }

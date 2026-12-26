@@ -179,6 +179,8 @@
   "noKnownOpen": "No matching places are known to be open at this time.",
   "closedNow": "Closed",
   "closesAt": "closes {time}",
+  "kitchen": "Kitchen",
+  "hoursChecked": "Last checked: {date}",
   "opensAt": "opens {time}",
   "wheelchair": "Wheelchair access",
   "accessibility": "Accessibility",
@@ -1358,5 +1360,7 @@
   "transitParkRideNote": "Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned.",
   "localTime": "{time} local time",
   "localTimeLabel": "local time",
+  "aheadOfYou": "{span} ahead of you",
+  "behindYou": "{span} behind you",
   "localTimes": "Times are local to each stop."
 }
