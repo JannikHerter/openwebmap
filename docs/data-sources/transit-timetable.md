@@ -48,9 +48,8 @@ Before the import, per file
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
-   So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
-   MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
-   stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
+   So are, in files where the list says so (`trip_transfers`), transfers between two single trips at
+   one stop: MOTIS would apply their time to everybody there. Between two stops they stay, after the row for everybody. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 5. In files whose trips no realtime data names, trips that are the same in everything but their days become one trip that
    runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
