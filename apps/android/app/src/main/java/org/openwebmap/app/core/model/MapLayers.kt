@@ -38,6 +38,8 @@ data class MapLayers(
     val streetPhotos: Boolean = false,
     /** Air quality measured at stations (Germany, Belgium): a dot per station. */
     val air: Boolean = false,
+    /** Towns and stations: the local name under the translated one, "Αθήνα" under "Athens" (a setting, not in the layer picker). */
+    val localNames: Boolean = true,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,
 ) {

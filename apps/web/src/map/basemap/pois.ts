@@ -638,6 +638,12 @@ export const POI_LAYER = "pois";
  * basemap's POIs are placed first where two collide.
  */
 export const EXTRA_POI_LAYER = "pois_extra";
+/**
+ * With their local name too (layers.ts `withLocalName`). Not the stops of buses and trams: they
+ * are so close together that a second line took the first one's place from many.
+ */
+export const STATIONS = ["aerodrome", "station", "halt", "bus_station", "ferry_terminal"];
+
 /** Every layer of POIs, for clicks, the keyboard, filters and 3D occlusion. */
 export const POI_LAYERS = [POI_LAYER, EXTRA_POI_LAYER];
 
@@ -649,7 +655,7 @@ export function poiLayer(
   source: string,
   palette: Palette,
   dark: boolean,
-  name: ExpressionSpecification,
+  text: ExpressionSpecification,
   extra = false,
 ): LayerSpecification {
   const kinds = extra ? EXTRA_POI_KINDS : BASEMAP_POI_KINDS;
@@ -666,7 +672,7 @@ export function poiLayer(
       "icon-image": poiIcon(kinds),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
       "icon-padding": 1,
-      "text-field": ["coalesce", name, ""],
+      "text-field": text,
       "text-font": ["Noto Sans Medium"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 19, 13],
       "text-max-width": 8,

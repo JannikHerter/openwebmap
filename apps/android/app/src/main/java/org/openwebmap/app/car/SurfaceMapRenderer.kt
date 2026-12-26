@@ -21,6 +21,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -193,7 +194,9 @@ class SurfaceMapRenderer(
         val region = offlineMap?.let { path -> container.offlineAll().find { container.mapFileOf(it).path == path } }
         notice?.setRegion(region, carContext.getString(R.string.carNoOfflineMap))
         updateNotice()
-        current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap, offline = offline)
+        // of the phone's map layers only what is about the names
+        val layers = MapLayers(localNames = container.settings.prefs.value.layers.localNames)
+        current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap, layers, offline)
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {

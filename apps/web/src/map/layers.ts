@@ -33,6 +33,9 @@ export interface MapLayers {
 /** Years the Dutch aerial photo archive offers (apps/places HISTORIC_YEARS). */
 export const IMAGERY_YEARS = [2016, 2018, 2020, 2022, 2024] as const;
 
+/** Settings: whether towns and stations have their local name too (basemap/layers.ts), on by default. */
+export const LOCAL_NAMES = "local-names";
+
 const KEY = "map-layers";
 export const DEFAULT_LAYERS: MapLayers = {
   base: "map",

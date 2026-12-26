@@ -110,6 +110,7 @@ import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_SAVED
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
@@ -444,7 +445,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
+        val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = MapLayers(localNames = prefs.layers.localNames)) else prefs
         // what the server has data for: asked once the map has its style, so as not to load that twice
         LaunchedEffect(controller, prefs.serverUrl, ui.offline) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect

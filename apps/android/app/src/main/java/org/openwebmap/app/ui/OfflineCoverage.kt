@@ -83,7 +83,7 @@ internal fun OfflineCoverage(region: OfflineRegion, dark: Boolean, language: Str
                         val style by produceState<String?>(null) {
                             value = withContext(Dispatchers.IO) {
                                 val kind = if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT
-                                val base = context.assets.baseStyle(kind, MapLayers(), region.bounds?.let(::shieldCountries).orEmpty())
+                                val base = context.assets.baseStyle(kind, MapLayers(localNames = app.settings.prefs.value.layers.localNames), region.bounds?.let(::shieldCountries).orEmpty())
                                 previewStyle(base, app.mapFileOf(region).path, language)
                             }
                         }

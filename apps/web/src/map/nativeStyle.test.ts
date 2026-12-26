@@ -60,7 +60,8 @@ describe("the Android app's map styles", () => {
     const style: StyleSpecification = JSON.parse(
       (assets.light ?? "")
         .replaceAll('"owm:region"', '{"type":"Polygon","coordinates":[]}')
-        .replaceAll('"owm:camera"', "[0,40,20,60]"),
+        .replaceAll('"owm:camera"', "[0,40,20,60]")
+        .replaceAll('"owm:local-names"', "true"),
     );
     const local = withLocalShields(style, fillShieldTemplate(template, ["de", "fr", "be", "gb"]));
     expect(validateStyleMin(local)).toEqual([]);

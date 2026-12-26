@@ -70,6 +70,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
             stringResource(R.string.alwaysShowScale), prefs.alwaysShowScale, Modifier.testTag("alwaysShowScale"),
             hint = stringResource(R.string.alwaysShowScaleHint), onChange = vm::setAlwaysShowScale,
         )
+        SwitchRow(
+            stringResource(R.string.localNames), prefs.layers.localNames, Modifier.testTag("localNames"),
+            hint = stringResource(R.string.localNamesHint),
+        ) { vm.setMapLayers(prefs.layers.copy(localNames = it)) }
 
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)

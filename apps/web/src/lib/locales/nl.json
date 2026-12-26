@@ -188,6 +188,7 @@
   "photoNearby": "In de buurt gemaakt",
   "softwareRendering": "Je browser tekent de kaart op de processor in plaats van de videokaart, daarom zie je een lichtere kaart. Controleer hardwareversnelling en videostuurprogramma.",
   "mapDetail": "Kaartdetail",
+  "localNames": "Namen ook in het lokale schrift, zoals op borden (Athene, Αθήνα)",
   "mapScale": "Kaartschaal",
   "mapScaleAlways": "Altijd",
   "mapScaleZoom": "Alleen bij zoomen",
