@@ -108,13 +108,16 @@ test("a full list imports only the places that fit", async () => {
   expect(saved()).toHaveLength(MAX_SAVED);
 });
 
-test("the settings link to the legal pages in the language of the app", async () => {
+test("the settings show the version and link to the legal pages in the language of the app", async () => {
   const links = (name: string) =>
     within(screen.getByRole("navigation", { name }))
       .getAllByRole("link")
       .map((a) => [a.textContent, a.getAttribute("href")]);
+  // (written by the build, app-version.ts)
+  document.documentElement.dataset.version = "0123abcde";
   await openApp("/");
   await click(button("Settings"));
+  within(screen.getByRole("navigation", { name: "About" })).getByText("OpenWebMap 0123abcde");
   expect(links("About")).toEqual([
     ["Legal notice", "/legal-notice"],
     ["Privacy", "/privacy"],

@@ -46,10 +46,14 @@ twice() {
   "$@"
 }
 
+# The web app shows its commit (.git isn't in the build context).
+commit_for() { [[ $1 != gateway ]] || echo "--build-arg=OWM_COMMIT=$TAG"; } # service
+
 build() { # service, Dockerfile, build context …
   local image="$PREFIX/$1:$TAG"
   echo "==> $image"
-  docker build -q "${labels[@]}" -f "$ROOT/$2" -t "$image" "$ROOT/$3" >/dev/null
+  # shellcheck disable=SC2046
+  docker build -q "${labels[@]}" $(commit_for "$1") -f "$ROOT/$2" -t "$image" "$ROOT/$3" >/dev/null
   [[ $PUSH == --push ]] || return 0
   twice docker push -q "$image" >/dev/null
 }
@@ -57,8 +61,9 @@ build() { # service, Dockerfile, build context …
 buildx() { # service, Dockerfile, build context
   local cache="type=registry,ref=$PREFIX/$1:buildcache"
   # (no provenance: a plain image, as `docker push` makes it)
+  # shellcheck disable=SC2046
   local cmd=(docker buildx build --progress=plain --provenance=false "${labels[@]}"
-    --cache-from "$cache" -f "$ROOT/$2" -t "$PREFIX/$1:$TAG")
+    $(commit_for "$1") --cache-from "$cache" -f "$ROOT/$2" -t "$PREFIX/$1:$TAG")
   if [[ $PUSH == --push ]]; then
     twice "${cmd[@]}" --push --cache-to "$cache,mode=max" "$ROOT/$3"
   elif [[ $1 == gateway ]]; then

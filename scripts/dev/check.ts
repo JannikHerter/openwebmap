@@ -68,10 +68,12 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
+    // the services' outside hosts and their list
+    "docs/data-sources/hosts.md",
+    ...["geocoder", "places", "traffic", "transit"].map((app) => `apps/${app}/src`),
     // terrain-credits.ts writes its table
     "docs/data-sources/terrain.md",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
-    "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/core-test.sh",

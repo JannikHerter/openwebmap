@@ -57,6 +57,12 @@ check() {
 }
 check /
 check /manifest.webmanifest
+# the commit it was built from, for Settings (apps/web/app-version.ts)
+if grep -Eq '<html [^>]*data-version="[0-9a-f]{9}"' "$DIST/index.html"; then
+  echo "ok   the page names its commit"
+else
+  echo "FAIL the page doesn't name its commit"; fail=1
+fi
 # the imprint and privacy pages under their short names, never the app in their place
 for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,privacy}; do
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi

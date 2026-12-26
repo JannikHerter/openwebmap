@@ -336,7 +336,8 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
 3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
 4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
-   location referencing, quirks).
+   location referencing, quirks), and its host in `docs/data-sources/hosts.md` (every outside host a
+   service contacts is there, `scripts/ci/outside-hosts.test.ts`).
 
 ## Things to be careful about
 

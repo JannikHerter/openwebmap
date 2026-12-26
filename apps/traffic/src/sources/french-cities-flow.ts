@@ -30,7 +30,7 @@ import {
  */
 
 const exportUrl = (portal: string, dataset: string) =>
-  `https://${portal}/api/explore/v2.1/catalog/datasets/${dataset}/exports/geojson`;
+  `${portal}/api/explore/v2.1/catalog/datasets/${dataset}/exports/geojson`;
 
 /** All are updated within minutes; what is older is a sensor that stopped. */
 const MAX_AGE_MS = 20 * 60_000;
@@ -212,7 +212,7 @@ export const createBordeauxFlowSource = () =>
       attribution: "Bordeaux Métropole (Licence Ouverte)",
       homepage: "https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/",
     },
-    exportUrl("opendata.bordeaux-metropole.fr", "ci_trafi_l"),
+    exportUrl("https://opendata.bordeaux-metropole.fr", "ci_trafi_l"),
     bordeauxReading,
     "gid",
   );
@@ -228,7 +228,7 @@ export const createRennesFlowSource = () =>
       homepage:
         "https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/",
     },
-    exportUrl("data.rennesmetropole.fr", "etat-du-trafic-en-temps-reel"),
+    exportUrl("https://data.rennesmetropole.fr", "etat-du-trafic-en-temps-reel"),
     rennesReading,
     "predefinedlocationreference",
   );
@@ -243,7 +243,7 @@ export const createStrasbourgFlowSource = () =>
       attribution: "Ville et Eurométropole de Strasbourg (Licence Ouverte)",
       homepage: "https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/",
     },
-    exportUrl("data.strasbourg.eu", "sirac_flux_trafic"),
+    exportUrl("https://data.strasbourg.eu", "sirac_flux_trafic"),
     strasbourgReading,
     "ident",
   );
