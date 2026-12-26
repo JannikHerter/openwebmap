@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -23,7 +23,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { index: 0, name: austria-liechtenstein, countries: at li, files: "austria,switzerland-liechtenstein", four: at, registers: at li }
+          - { index: 0, name: austria-liechtenstein, countries: at li, files: "austria,switzerland-liechtenstein", four: "", registers: at li }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 170
@@ -173,7 +173,8 @@ jobs:
           # 42: the seed every measurement had until now. 20261226: nobody has seen these
           for seed in 42 20261226; do
             node $eval/gen-europe.ts --dumps data/photon --files ${{ matrix.files }} --n 300 --seed $seed --out ../out/europe-$seed.jsonl | tail -2
-            node $eval/gen.ts --dumps data/photon --countries ${{ matrix.four }} --seed $seed --out ../out/four-$seed.jsonl | tail -2
+            # (gen.ts knows de, nl, be and lu)
+            [ -z "${{ matrix.four }}" ] || node $eval/gen.ts --dumps data/photon --countries ${{ matrix.four }} --seed $seed --out ../out/four-$seed.jsonl | tail -2
             countries="${{ matrix.countries }}"
             node $eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries "${countries// /,}" --n 300 --seed $seed --out ../out/other-town-$seed.jsonl | tail -2
           done
