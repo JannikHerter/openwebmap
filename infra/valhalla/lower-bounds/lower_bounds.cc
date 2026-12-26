@@ -338,7 +338,7 @@ void LowerBounds::FetchUpwards(std::vector<uint32_t>& vertices, const Reach& rea
       Fetch(tables.ArcData(vertices[i]));
     }
     for (; next < last; ++next) {
-      tables.Arcs(vertices[next], [&](const LowerBoundsFile::Arc& arc) {
+      Arcs(vertices[next], [&](const LowerBoundsFile::Arc& arc) {
         if (reach(arc)) {
           vertices.push_back(arc.head);
         }
@@ -386,7 +386,7 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
   std::sort(found.begin(), found.end(), std::greater<uint32_t>());
   for (const auto vertex : found) {
     const auto cost = from_ends_[vertex];
-    file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+    Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
       if (weight(arc) != kNone) {
         auto& reached = from_ends_[arc.head];
         reached = std::min(reached, cost + weight(arc));
@@ -445,7 +445,8 @@ uint32_t LowerBounds::VertexOf(const GraphId& node) {
   const auto n = tile->first_node + node.id();
   Fetch(file_->tables_.NodeIndex(n));
   Fetch(file_->tables_.NodeData(n));
-  return file_->tables_.Vertex(n);
+  const auto vertex = file_->tables_.Vertex(n);
+  return vertex < file_->tables_.header->vertices ? vertex : kNone;
 }
 
 uint32_t& LowerBounds::Slot(uint32_t vertex) {
@@ -466,7 +467,7 @@ uint32_t LowerBounds::Evaluate(uint32_t vertex) {
   }
   const auto end = from_ends_.find(vertex);
   uint32_t best = end == from_ends_.end() ? kNone : end->second;
-  file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+  Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
     const auto weight = to_ ? arc.out : arc.in;
     if (weight >= best) {
       return; // also when closed in that direction

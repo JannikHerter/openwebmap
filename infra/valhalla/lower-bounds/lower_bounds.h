@@ -144,6 +144,15 @@ private:
   // The arcs of these vertices and of all that `reach` adds while it looks at them, the whole way
   // up. In rounds, so that the disk has many blocks to fetch at the same time.
   template <typename Reach> void FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach);
+  // use(arc) for each arc of a vertex. An arc leads to a vertex with a lower number. One that
+  // doesn't is damaged: it could lead out of the tables, or round in circles.
+  template <typename Use> void Arcs(uint32_t vertex, const Use& use) const {
+    file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+      if (arc.head < vertex) {
+        use(arc);
+      }
+    });
+  }
   uint32_t& Slot(uint32_t vertex);
 
   std::shared_ptr<const LowerBoundsFile> file_;

@@ -35,7 +35,7 @@ function plain(name: string, nodes: number[], arcs: Arc[][], turns: number[]) {
   );
   const file = Buffer.concat([
     Buffer.from(header.buffer),
-    Buffer.alloc(48, 1), // a tile
+    Buffer.alloc(48), // a tile, without nodes
     Buffer.from(numbers.buffer),
     Uint8Array.from(turns),
   ]);
@@ -120,6 +120,24 @@ it("leaves the plain file and no half a one when something is wrong", () => {
   expect(pack("cut", "c").stderr).toContain("is cut off");
   writeFileSync(join(dir, "cut"), readFileSync(join(dir, "a")).subarray(0, -1));
   expect(pack("cut", "c").stderr).toContain("is cut off");
+  // as long as before, but with a place or a width in it that can't be: not read elsewhere instead
+  const packed = readFileSync(join(dir, "a"));
+  const arcs = 64 + 16 + 48 + 16 + Number(packed.readBigUInt64LE(64)); // where the group starts
+  for (const [file, at, ...options] of [
+    [good, 8], // the number of tiles
+    [good, 64 + 48 + 2 * 4], // where the first vertex' arcs start
+    [packed, 64, "--plain"], // the bytes of the nodes
+    [packed, arcs, "--plain"],
+    [packed, arcs + 16 + 8, "--plain"], // a width
+  ] as const) {
+    const damaged = Buffer.from(file);
+    damaged.fill(0xff, at, at + 4);
+    damaged[at + 4] = 0x10;
+    writeFileSync(join(dir, "cut"), damaged);
+    const refused = pack("cut", "c", ...options);
+    expect(refused.status, `${at}`).toBe(1);
+    expect(refused.stderr).toMatch(/is damaged|is cut off/);
+  }
   plain("closed", [0, 1], [[], [[0, NONE, NONE]]], []);
   expect(pack("closed", "c").stderr).toContain("closed both ways");
   expect(existsSync(join(dir, "c"))).toBe(false);
