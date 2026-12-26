@@ -1803,8 +1803,8 @@ answer within 10 s, or is a build without this. One plan's chances are worked ou
 
 Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
 four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
-the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days. `real()` in `chances.ts` corrects that, so no chance
-is ever above 97 %. With that, "95 % sure by" was true for 94.8 % of the trips in Germany and 94.9 % in Switzerland, on days kept aside for this check (trips planned before they start, without live delays). How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. With that, "95 % sure by" was true for 94.8 % of the recommended trips in Germany and 94.9 % in Switzerland (there with a range of 91.9 to 97.6 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays). How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
 
 What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
