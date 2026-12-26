@@ -561,6 +561,16 @@ impl Ctx<'_> {
         Ask { words, one_in_name: false, streets: false, filter: &self.filter, country: None, cells: None }
     }
 
+    /// What the streets asked for their houses are limited to: whoever wants houses only
+    /// (`layer=house`) needs their streets as candidates. `finish` leaves these out.
+    fn street_filter(&self) -> Filter {
+        let mut filter = self.filter.clone();
+        if filter.layers.iter().any(|l| l == "house") {
+            filter.layers.clear();
+        }
+        filter
+    }
+
     fn query(&self) -> Words {
         Words { words: self.words.clone(), seps: self.seps.clone() }
     }
@@ -716,6 +726,7 @@ fn gather(
     }
     // streets for "street number" readings
     let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
+    let street_filter = ctx.street_filter();
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
     for (i, _, rest) in &readings {
         // ("18/2" and "18-2" are numbers of the same streets)
@@ -723,7 +734,7 @@ fn gather(
             continue;
         }
         // hidden streets too
-        let streets = |words: Vec<_>| Ask { streets: true, ..ctx.ask(words) };
+        let streets = |words: Vec<_>| Ask { streets: true, filter: &street_filter, ..ctx.ask(words) };
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
         // (streets with the postcode typed before those that only fit without it: of the many
         // "Kerkstraat" that have a number 2, the one in 1910)
@@ -1012,6 +1023,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     if typos && house && !found.values().any(|f| f.hn) {
         let mut asked: Vec<&Vec<String>> = Vec::new();
         let mut streets: HashMap<u32, Found> = HashMap::new();
+        let street_filter = ctx.street_filter();
         for (_, _, rest) in &readings {
             // ("12 a": what is found without the "a" includes what is found with it)
             let known = asked.iter().any(|a| a.iter().all(|w| rest.contains(w)));
@@ -1037,7 +1049,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                     words: fuzzy.clone(),
                     required: fuzzy.len() - less,
                     streets: true,
-                    filter: &ctx.filter,
+                    filter: &street_filter,
                     pools: pools(),
                 })?;
                 if !ids.is_empty() {
@@ -1552,6 +1564,16 @@ fn score(
         }
     }
     missing.check()?;
+    // a shop, a doctor or an office around the map is called what was typed ("hno" in the next
+    // towns); a street or a hamlet isn't enough to put off "Hnojnice"
+    let called_near = !fuzzy
+        && docs.iter().any(|(_, fl, d)| {
+            fl.rank == 3
+                && d.flags & model::F_HIDDEN == 0
+                && e.kv(d).0 != "highway"
+                && !geographic(e.kv(d).0)
+                && place(d, model::dec_coord(d.lon), model::dec_coord(d.lat)).0 <= w.called_km
+        });
     let pre: Vec<(f64, u32, Found, Doc)> = docs
         .into_iter()
         .map(|(id, fl, d)| {
@@ -1833,6 +1855,9 @@ fn score(
         let all = m
             .iter()
             .all(|k| matches!(k, Match::NameWord | Match::NamePrefix | Match::CtxWord | Match::CtxPrefix));
+        // (a street here only for its houses, `street_filter`, isn't shown: it ends no search)
+        let kind = model::kind_name(d.kind);
+        let for_houses = fl.hn && !p.layers.is_empty() && !p.layers.iter().any(|l| l == kind);
         let rr = if pc_hit { rr + w.postcode } else { rr };
         // Photon's name.prefix field: the name starts with what was typed ("Hauptstraße" for
         // "Haupt", before "Landpension Haupt"); in the selection only
@@ -1846,7 +1871,10 @@ fn score(
         let away = place(&d, lon, lat);
         // also when it has the city in its own name ("IHK Ulm")
         let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
-        let far = far_typed(away.0, geographic(k), there, rr, imp);
+        // then a village or a sight whose name only begins so is as far away as a shop would be
+        let begins = matches!(m.last(), Some(Match::NamePrefix));
+        let geo = geographic(k) && !(called_near && begins);
+        let far = far_typed(away.0, geo, there, rr, imp);
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1860,7 +1888,7 @@ fn score(
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
-            all,
+            all: all && !for_houses,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
@@ -2121,7 +2149,8 @@ fn score_in_town(
     short: bool,
 ) -> Answer<Scored> {
     let scored = score(e, p, ctx, q, found, readings, bias, short, false)?;
-    let filtered = !p.tags.is_empty() || !(p.layers.is_empty() || p.layers.iter().any(|l| l == "street"));
+    let wanted = |l: &String| l == "street" || l == "house";
+    let filtered = !p.tags.is_empty() || !(p.layers.is_empty() || p.layers.iter().any(wanted));
     let Some(look) = scored.look.as_ref().filter(|_| !filtered && !e.out_of_time()) else {
         return Ok(scored);
     };
