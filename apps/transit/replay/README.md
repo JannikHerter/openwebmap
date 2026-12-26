@@ -405,8 +405,8 @@ for 94.9 and 94.6 %, where it is now named for 92.9 % instead of 99.7 %: the res
 | knows everything (`KNOWS=all`, above) | 95.1 % (93.8 to 96.4) | 94.6 % (91.4 to 97.1) |
 | sees what a departure board shows, at the stop they are at (`KNOWS=stop`) | 94.5 % (92.9 to 95.9) | not run |
 | has only the app and the train that comes or doesn't (`KNOWS=app`): no live times, as in production | 94.8 % (92.4 to 96.8) | 94.9 % (91.5 to 97.8) |
-| knows everything, but lines closed all day were in the plan as if they ran (`FORESEEN=0`) | 94.6 % (93.2 to 96.0) | CHU1 |
-| both: only the app, and no closures | 94.3 % (91.9 to 96.1) | CHU2 |
+| knows everything, but lines closed all day were in the plan as if they ran (`FORESEEN=0`) | 94.6 % (93.2 to 96.0) | 94.2 % (90.5 to 97.1) |
+| both: only the app, and no closures | 94.3 % (91.9 to 96.1) | 95.3 % (91.9 to 98.2) |
 
 So the promise doesn't hang on news on the way, and hardly on knowing the closures. `stop` and `app` give up on a late train by the same rule, so what a departure board is worth is the difference of those two: nothing that shows here.
 Whoever has only the app may wait for five cancelled trains in a row that nobody announces.
