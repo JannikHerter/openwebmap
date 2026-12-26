@@ -24,7 +24,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cell: 2048, kb: 32.0, fast: 65_536 }
+        Options { cell: 512, kb: 32.0, fast: 65_536 }
     }
 }
 
@@ -264,13 +264,14 @@ pub fn write(folder: &str, o: &Options) {
         let task = Task { count: group.len(), arcs: &arcs, group: &group, position: &position };
         Hierarchy::new(&task, &format!("{folder}/order"))
     };
-    drop((group, position));
+    drop(position);
     say("the order is there");
     // 2. the shortcuts
     let count = h.rank.len();
     let mut w = h.metric(all_turns(&turns), costs);
     drop(turns);
-    let l = Layout::new(&h, &w, o.cell, o.kb);
+    let l = Layout::new(&h, &w, &group, o.cell, o.kb);
+    drop(group);
     let mut index = vec![NONE; count];
     for nodes in &l.blocks.nodes {
         nodes.iter().enumerate().for_each(|(i, &v)| index[v as usize] = i as u32);
@@ -338,6 +339,9 @@ pub fn write(folder: &str, o: &Options) {
             if !all.iter().any(|&s| entered[s as usize]) {
                 x.no_entry.push(k);
             }
+            // the search around a destination relies on it
+            let above = |&s: &u32| l.cells.of[h.rank[s as usize] as usize] == NONE;
+            assert!(all.iter().all(above) || !all.iter().any(above));
             for s in all {
                 let v = h.rank[s as usize];
                 if l.cells.of[v as usize] != NONE {

@@ -20,8 +20,9 @@ that drives 140 km/h at most: a top speed below 100 km/h is refused, because the
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla.
-2. Search around both ends up to the hierarchy, then climb it from both sides. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
-   more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs at least as much as the best way
+2. Search around both ends up to the hierarchy, then climb it from both sides. The hierarchy ends above cells of at most 512 states, about 170 junctions (`--cell`). Smaller cells mean
+   less searching around the ends and larger files. All states of a road are in the hierarchy or none of them: the search around the destination runs backwards and needs that. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
+   more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs more than the best way
    found, they can't matter. Otherwise the search reads more of them.
 3. The hierarchy names the blocks of the graph the best way passes.
 4. Search exactly in those blocks. That gives the roads and the line.
@@ -47,7 +48,7 @@ target/release/route-ask out --routes 1000 --near 200 --truth          # destina
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 
-Luxembourg takes 0.3 GB of memory and seconds, Belgium 2.3 GB and some minutes.
+Luxembourg takes 0.2 GB of memory and seconds, Belgium 1.2 GB and, for a new order, some minutes.
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
 

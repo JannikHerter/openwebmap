@@ -69,12 +69,25 @@ pub fn cells(c: &Cch, t: &Tree, s: u32) -> Cells {
 }
 
 impl Cells {
-    /// The overlay nodes next to a cell, ascending.
-    pub fn border(&self, c: &Cch, i: u32) -> Vec<u32> {
-        let mut b: Vec<u32> =
-            self.roots[i as usize].iter().flat_map(|&r| c.head[c.up(r as usize)].iter().copied()).collect();
-        b.sort_unstable();
-        b.dedup();
-        b
+    /// Takes out of the cells what has a node of its group above them, with everything between.
+    pub fn whole_groups(&mut self, c: &Cch, groups: usize, group: &dyn Fn(u32) -> u32) {
+        let mut above = vec![false; groups];
+        (0..c.n as u32)
+            .filter(|&v| self.of[v as usize] == NONE)
+            .for_each(|v| above[group(v) as usize] = true);
+        let mut again = true;
+        while std::mem::take(&mut again) {
+            for v in 0..c.n as u32 {
+                let mut x = v;
+                if above[group(v) as usize] {
+                    while x != NONE && self.of[x as usize] != NONE {
+                        self.of[x as usize] = NONE;
+                        above[group(x) as usize] = true;
+                        again = true;
+                        x = c.parent[x as usize];
+                    }
+                }
+            }
+        }
     }
 }

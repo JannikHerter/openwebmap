@@ -329,9 +329,12 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(h: &Hierarchy, w: &Weighted, cell: u32, kb: f32) -> Self {
+    /// `group`: of each state. A group is above the cells as a whole or not at all.
+    pub fn new(h: &Hierarchy, w: &Weighted, group: &[u32], cell: u32, kb: f32) -> Self {
         let c = &h.c;
-        let cells = cells(c, &h.t, cell);
+        let mut cells = cells(c, &h.t, cell);
+        let groups = group.iter().max().map_or(0, |&g| g as usize + 1);
+        cells.whole_groups(c, groups, &|v| group[h.node[v as usize] as usize]);
         let cost: Vec<f32> = (0..c.n)
             .map(|v| 1.5 + c.up(v).map(|i| w.keep[i].count_ones() as f32 * 1.35).sum::<f32>())
             .collect();
@@ -344,11 +347,9 @@ impl Layout {
             }
         }
         let above = cells.of.iter().filter(|&&x| x == NONE).count();
-        let border: usize = (0..cells.roots.len()).map(|i| cells.border(c, i as u32).len()).sum();
         println!(
-            "{} cells of up to {cell}, {:.1} nodes around each; {above} nodes above them in {} blocks: {:.2} MB",
+            "{} cells of up to {cell}; {above} nodes above them in {} blocks: {:.2} MB",
             cells.roots.len(),
-            border as f64 / cells.roots.len() as f64,
             blocks.nodes.len(),
             size.iter().flatten().map(|&x| f64::from(x)).sum::<f64>() / 1e6
         );
