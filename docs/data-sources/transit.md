@@ -1353,7 +1353,7 @@ Systems of one operator are alike, so a sample of each family is a fixture
 
 ### Licences of the sharing systems
 
-All read on 2026-12-25; for the families by a script in every single feed.
+Read on 2026-12-25 where nothing else is said; for the families by a script in every single feed.
 
 | Systems | Licence | Where it says so |
 | --- | --- | --- |
@@ -1513,21 +1513,23 @@ after setting it, and at the return rules of its three car systems, which are `o
 
 ### sharedmobility.ch (Switzerland)
 
-The Swiss Federal Office of Energy publishes the vehicles of 46 operators. It has two feeds:
+The Swiss Federal Office of Energy publishes 46 systems (an operator can have several, Dott has five). It has two feeds:
 
-- **GBFS 2.3**, a normal system for each operator, which it recommends. Every client has to send a mail address in
+- **GBFS 2.3**, in which each of them is a normal system, which it recommends. Every client has to send a mail address in
   the header `Authorization`, else it answers 401. The 13 systems we use are in the list with `header`, like Entur's, and
   **off until `TRANSIT_SHAREDMOBILITY_CONTACT` is set** in `infra/.env`: without it the service sends nothing there.
-  Give an address of the project there, no private one.
+  Give an address of the project there, no private one. One with a space or a line break in it counts as not set.
 - **GBFS 2.0** without a key, all operators in one system. It has no vehicle types and calls the scooters of Voi and Lime
   "E-Bike", so people would be sent to a bike where a scooter stands. Not used.
 
-No operator's file of the first feed was opened so far. **After setting the address** look at `/health`
-and compare with the list: whether the vehicle types are there, whether the zones are on the feed's own domain
-(those of the 2.0 feed are at `uvek-gis.admin.ch`: the service takes no file from another domain, and offers nothing of a
-system whose zones it can't read), whether a feed names a licence of its own, and whether Bolt's time stamp
-says how old Bolt's data is. A status is deleted 15 minutes after its time stamp, also when newer requests
-fail, as Bolt's licence wants it.
+No operator's file of the first feed was opened so far. **After setting the address:**
+
+- `/health` has the number of vehicles and stations of each system, and its errors. A system that lists its zones
+  on another server shows one, and nothing of it is offered: the address goes only to `https://sharedmobility.ch`. (The zones of
+  the 2.0 feed are at `uvek-gis.admin.ch`.)
+- In the files themselves, asked for with the address: whether each system has `vehicle_types`, whether its
+  `system_information` names a licence of its own, and whether Bolt's `last_updated` says how old Bolt's data is. A
+  status is deleted 15 minutes after that time, also when newer requests fail, as Bolt's licence wants it.
 
 The other 33 are `off` in the list: Donkey Republic and nextbike come from their own feeds, Lime has terms of its own,
 and cars and cargo bikes that go back to where they were taken are of no use to a trip.

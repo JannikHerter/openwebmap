@@ -182,6 +182,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // the same for Switzerland's shared bikes and scooters
+    re: /\bLocations and availability of shared mobility services in real time\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
+    }),
+  },
+  {
     // not licences: the publishers of charging data who ask for a link to the source
     re: /\bdigitraffic\.fi\b/g,
     url: (m) => ({ text: m[0], url: "https://www.digitraffic.fi/en/" }),
