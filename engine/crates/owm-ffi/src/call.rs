@@ -1,4 +1,4 @@
-use super::{Bytes, bytes, owm_alloc};
+use super::{Bytes, bytes, give};
 
 /// What `owm_call` can be asked. None: a request nobody here writes.
 pub fn call(kind: &str, request: &[u8]) -> Option<Vec<u8>> {
@@ -29,14 +29,5 @@ pub unsafe extern "C" fn owm_call(
     out: *mut Bytes,
 ) -> i32 {
     let kind = str::from_utf8(unsafe { bytes(kind, kind_len) }).unwrap_or("");
-    let Some(answer) = call(kind, unsafe { bytes(request, request_len) }) else { return 0 };
-    let at = owm_alloc(answer.len());
-    if at.is_null() {
-        return 0;
-    }
-    unsafe {
-        at.copy_from_nonoverlapping(answer.as_ptr(), answer.len());
-        out.write(Bytes { at, len: answer.len() });
-    }
-    1
+    unsafe { give(call(kind, bytes(request, request_len)), out) }
 }

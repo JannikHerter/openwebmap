@@ -39,6 +39,11 @@ impl<'a> Reader<'a> {
         Some(list)
     }
 
+    /// A number that may be missing: NaN.
+    pub fn maybe(&mut self) -> Option<Option<f64>> {
+        self.f64().map(|value| Some(value).filter(|v| !v.is_nan()))
+    }
+
     pub fn text(&mut self) -> Option<&'a str> {
         self.bytes().and_then(|text| str::from_utf8(text).ok())
     }

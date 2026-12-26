@@ -27,6 +27,7 @@ import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { prepareRules } from "../nav/rules.ts";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
@@ -1017,6 +1018,7 @@ export function DirectionsPanel() {
   const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
   useEffect(trackActivity, []);
+  useEffect(prepareRules, []);
   // Chrome lists its voices a moment after the first request: ask before navigation starts, or
   // its banner says there is no voice.
   useEffect(() => {

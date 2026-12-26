@@ -9,11 +9,22 @@ interface Exports {
   owm_alloc(length: number): number;
   owm_dealloc(at: number, length: number): void;
   owm_call(kind: number, kindLength: number, request: number, length: number, out: number): number;
+  owm_keep(kind: number, kindLength: number, request: number, length: number): number;
+  owm_ask(handle: number, request: number, length: number, out: number): number;
+  owm_drop(handle: number): void;
 }
 
+/** `kind`: as `call` and `keep` in engine/crates/owm-ffi/src name it. */
 export interface Core {
-  /** `kind`: the function, as `call` in engine/crates/owm-ffi/src/call.rs names it. */
+  /** A pure function. */
   call(kind: string, request: Uint8Array): Reader;
+  /** Something that stays in the module until it is dropped. */
+  keep(kind: string, request: Uint8Array): Kept;
+}
+
+export interface Kept {
+  ask(request: Uint8Array): Reader;
+  drop(): void;
 }
 
 const utf8 = new TextEncoder();
@@ -66,29 +77,58 @@ export class Module {
       return result;
     }
 
-    return {
-      call: (kind, request) => {
-        try {
-          return having(utf8.encode(kind), (kind, kindLength) =>
-            having(request, (at, length) =>
-              // where the answer is: two numbers
-              having(new Uint8Array(8), (out) => {
-                if (!wasm.owm_call(kind, kindLength, at, length, out))
-                  throw new Error("the shared code doesn't understand the request");
-                const [answer = 0, size = 0] = new Uint32Array(wasm.memory.buffer, out, 2);
-                const bytes = new Uint8Array(wasm.memory.buffer, answer, size).slice();
-                wasm.owm_dealloc(answer, size);
-                return new Reader(bytes);
-              }),
-            ),
-          );
-        } catch (error) {
-          // A panic leaves its memory as it was: start over with a fresh one.
-          this.loading = undefined;
-          this.loaded = undefined;
-          throw error;
-        }
-      },
+    const misunderstood = () => new Error("the shared code doesn't understand the request");
+
+    /** The answer that a call writes the place of: two numbers. */
+    const answerOf = (call: (out: number) => number): Reader =>
+      having(new Uint8Array(8), (out) => {
+        if (!call(out)) throw misunderstood();
+        const [answer = 0, size = 0] = new Uint32Array(wasm.memory.buffer, out, 2);
+        const bytes = new Uint8Array(wasm.memory.buffer, answer, size).slice();
+        wasm.owm_dealloc(answer, size);
+        return new Reader(bytes);
+      });
+
+    const guarded = <T>(run: () => T): T => {
+      try {
+        return run();
+      } catch (error) {
+        // A panic leaves its memory as it was: start over with a fresh one.
+        this.loading = undefined;
+        this.loaded = undefined;
+        throw error;
+      }
     };
+
+    const core: Core = {
+      call: (kind, request) =>
+        guarded(() =>
+          having(utf8.encode(kind), (kind, kindLength) =>
+            having(request, (at, length) =>
+              answerOf((out) => wasm.owm_call(kind, kindLength, at, length, out)),
+            ),
+          ),
+        ),
+      keep: (kind, request) =>
+        guarded(() => {
+          const handle = having(utf8.encode(kind), (kind, kindLength) =>
+            having(request, (at, length) => wasm.owm_keep(kind, kindLength, at, length)),
+          );
+          if (!handle) throw misunderstood();
+          return {
+            ask: (request) =>
+              guarded(() =>
+                having(request, (at, length) =>
+                  answerOf((out) => wasm.owm_ask(handle, at, length, out)),
+                ),
+              ),
+            // (after a panic the module is gone, and what it kept with it)
+            drop: () => {
+              if (this.loaded === core) wasm.owm_drop(handle);
+            },
+          };
+        }),
+    };
+    return core;
   }
 }

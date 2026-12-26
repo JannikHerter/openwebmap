@@ -162,6 +162,9 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     logged.push(args.map(String).join(" "));
   });
   onTestFinished(() => expect(logged, "errors in the console").toEqual([]));
+  // the navigation tests run with the old rules and with the shared ones (ci.yml)
+  const sharedRules = !!process.env.OWM_SHARED_RULES || stored.sharedNavigationRules === true;
+  if (sharedRules) localStorage.setItem("owm:sharedNavigationRules", "true");
   const device = stubDevice(position);
   const speech = stubSpeech();
   if (now !== undefined) {
@@ -206,6 +209,8 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   ]);
   // Once per file it compiles the views: not in a test's waits.
   await Promise.all([languageReady, loadAllViews(), loadGl()]);
+  // (a drive that begins without them has the old ones)
+  if (sharedRules) await (await import("../engine/core.ts")).loadNav().catch(() => {});
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
   // track outlives a reload (`keepStorage`)
   const share = takeShare();

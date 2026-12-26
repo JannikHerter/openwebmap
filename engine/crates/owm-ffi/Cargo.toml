@@ -11,13 +11,15 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 # What a module can be asked. The apps build one per area and load it when it's needed.
 [features]
-default = ["engine", "core", "plan"]
+default = ["engine", "core", "plan", "nav"]
 # jobs over the data files
 engine = ["dep:owm-store"]
 # pure functions: opening hours …
 core = ["dep:owm-core"]
 # pure functions for planning a trip: alternatives to a route, what a connection costs
 plan = ["dep:owm-core"]
+# a trip being driven
+nav = ["dep:owm-core"]
 
 [dependencies]
 owm-core = { path = "../owm-core", optional = true }

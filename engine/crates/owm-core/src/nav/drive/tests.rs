@@ -1,0 +1,733 @@
+//! The rules of both old copies: the web app's progress.test.ts and traffic.test.ts, the Android
+//! app's ProgressTest, TrafficAheadTest and the parts of NavigationSessionTest without a router.
+
+use super::super::route::Maneuver;
+use super::*;
+
+/// On a road east along 52° N: metres from its start, and north of it.
+fn at(east_m: f64, north_m: f64) -> LngLat {
+    LngLat { lon: 13.0 + east_m / 68_457.0, lat: 52.0 + north_m / 111_195.0 }
+}
+
+fn road(metres: &[f64]) -> Vec<LngLat> {
+    metres.iter().map(|&m| at(m, 0.0)).collect()
+}
+
+fn route(shape: Vec<LngLat>, maneuvers: Vec<Maneuver>) -> Route {
+    let line = Line::new(shape);
+    let time_s = line.length_m() / 10.0;
+    Route { line, maneuvers, time_s }
+}
+
+fn maneuver(begin: usize, stop: Option<usize>) -> Maneuver {
+    Maneuver { begin, length_m: 0.0, time_s: 0.0, stop, early: true }
+}
+
+fn snap(shape: &[LngLat], p: LngLat, last_m: Option<f64>, heading: Option<f64>, stops: &[f64]) -> Snap {
+    let stops: Vec<_> = stops.iter().copied().map(Some).collect();
+    let route = route(shape.to_vec(), vec![]);
+    match last_m {
+        Some(m) => route.snap(p, m, 50.0, heading, &stops, 0).unwrap(),
+        None => route.first(p, 50.0, 0.0, heading).unwrap().0,
+    }
+}
+
+/// Where the last of these positions along the road is on the route.
+fn driven(shape: &[f64], fixes: &[(f64, Option<f64>)], stops: &[f64]) -> f64 {
+    let shape = road(shape);
+    let along = fixes
+        .iter()
+        .fold(None, |last, &(m, heading)| Some(snap(&shape, at(m, 0.0), last, heading, stops).along_m));
+    along.unwrap()
+}
+
+#[track_caller]
+fn near(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1.5, "{actual} is not {expected}");
+}
+
+fn steps(from: i32, to: i32, step: i32, heading: Option<f64>) -> Vec<(f64, Option<f64>)> {
+    let count = (to - from) / step;
+    (0..=count).map(|i| ((from + i * step) as f64, heading)).collect()
+}
+
+const EAST: Option<f64> = Some(90.0);
+const WEST: Option<f64> = Some(270.0);
+
+#[test]
+fn a_position_stays_on_its_part_of_a_route_that_passes_itself() {
+    // the way back runs 11 m north of the way out
+    let shape = [at(0.0, 0.0), at(686.0, 0.0), at(1372.0, 0.0)];
+    let back = [at(1372.0, 11.0), at(686.0, 11.0), at(0.0, 11.0)];
+    let shape = [shape, back].concat();
+    assert_eq!(snap(&shape, at(720.0, 4.0), Some(1500.0), None, &[]).index, 3);
+    assert_eq!(snap(&shape, at(720.0, 8.0), Some(700.0), None, &[]).index, 1);
+    // the first position has nothing to prefer, and after a gap the whole route is searched
+    assert_eq!(snap(&shape, at(720.0, 4.0), None, None, &[]).index, 1);
+    assert_eq!(snap(&shape, at(343.0, 0.0), Some(2700.0), None, &[]).index, 0);
+}
+
+/// 3 km out and back on one road, to a door 10 m short of the start.
+fn first(p: LngLat, accuracy_m: f64, heading: Option<f64>) -> (f64, bool) {
+    let route = route(road(&[0.0, 3000.0, -10.0]), vec![]);
+    let (snap, sure) = route.first(p, 50.0, accuracy_m, heading).unwrap();
+    (snap.along_m, sure)
+}
+
+#[test]
+fn the_first_position_is_at_the_start_though_the_way_back_is_nearer() {
+    // … also when the car pulls away the other way
+    for (accuracy_m, heading) in [(0.0, None), (8.0, WEST)] {
+        let (along_m, sure) = first(at(-6.0, 0.0), accuracy_m, heading);
+        near(along_m, 0.0);
+        assert!(sure);
+    }
+}
+
+#[test]
+fn the_first_position_further_along_goes_by_the_direction_and_is_unsure_without_one() {
+    // (the last: still pulling out of a car park beside the road)
+    for (heading, expected, certain) in
+        [(None, 1000.0, false), (EAST, 1000.0, true), (WEST, 5000.0, true), (Some(0.0), 1000.0, false)]
+    {
+        let (along_m, sure) = first(at(1000.0, 5.0), 5.0, heading);
+        assert!((along_m - expected).abs() < 5.0, "{heading:?}: {along_m}");
+        assert_eq!(sure, certain, "{heading:?}");
+    }
+}
+
+#[test]
+fn the_first_position_is_the_nearest_spot_where_only_one_part_fits_and_off_the_route() {
+    let shape = vec![at(0.0, 0.0), at(3000.0, 0.0), at(3000.0, 40.0), at(0.0, 40.0)];
+    let route = route(shape, vec![]);
+    for (north_m, accuracy_m) in [(35.0, 8.0), (900.0, 2000.0)] {
+        let (snap, sure) = route.first(at(1000.0, north_m), 50.0, accuracy_m, None).unwrap();
+        assert_eq!((snap.index, sure), (2, true));
+    }
+}
+
+#[test]
+fn of_two_places_equally_near_the_first_counts() {
+    // out and back on one road, beside which the car is: the rounding must not choose
+    for i in 0..200 {
+        let (a, b, c) = (at(0.3, 0.1), at(610.7 + f64::from(i), 333.3), at(1200.1, 90.9));
+        let p = at(300.0 + f64::from(i), 100.0 + f64::from(i % 7) * 13.0);
+        assert_eq!(snap(&[a, b, c, b, a], p, None, None, &[]).index, 0, "{i}");
+        // and at a vertex the turn there is still ahead
+        assert_eq!(snap(&[a, b, c], b, Some(600.0), None, &[]).index, 0, "{i}");
+        assert_eq!(snap(&[a, b, c], b, None, None, &[]).index, 0, "{i}");
+    }
+}
+
+#[test]
+fn the_way_back_is_followed_after_turning_round_at_a_stop_on_the_same_road() {
+    let there = steps(0, 1000, 100, None);
+    let back = steps(900, 0, -100, None);
+    near(driven(&[0.0, 1000.0, 0.0], &[there, back].concat(), &[1000.0]), 2000.0);
+    // no position at the turn itself: up to 70 m out, from 68 m back
+    let (there, back) = (steps(0, 70, 10, EAST), steps(68, 0, -4, WEST));
+    near(driven(&[0.0, 100.0, 0.0], &[there, back].concat(), &[100.0]), 200.0);
+}
+
+#[test]
+fn a_car_that_turns_round_before_its_stop_stays_on_the_way_out() {
+    let shape = [0.0, 200.0, 0.0];
+    // 80 m short of it, and 45 m
+    near(driven(&shape, &[steps(0, 120, 40, EAST), vec![(105.0, WEST)]].concat(), &[200.0]), 105.0);
+    near(snap(&road(&shape), at(125.0, 0.0), Some(155.0), None, &[200.0]).along_m, 125.0);
+    // no position within reach of the stop: the way back is not guessed
+    near(snap(&road(&[0.0, 100.0, 0.0]), at(45.0, 0.0), Some(45.0), WEST, &[100.0]).along_m, 45.0);
+    // pulling away the other way from the start: 10 m behind it, a stop 35 m ahead
+    assert!(snap(&road(&[0.0, 35.0, 0.0]), at(-10.0, 0.0), Some(0.0), WEST, &[35.0]).along_m < 35.0);
+}
+
+#[test]
+fn stops_close_together_are_passed_one_after_the_other() {
+    for heading in [EAST, None] {
+        let on = steps(0, 280, 10, heading);
+        near(driven(&[0.0, 400.0], &on, &[200.0, 230.0]), 280.0);
+        near(driven(&[0.0, 400.0], &on, &[200.0, 200.0]), 280.0);
+        // out of order along the route (a fallback position)
+        near(driven(&[0.0, 400.0], &on, &[200.0, 150.0]), 280.0);
+    }
+    for heading in [WEST, None] {
+        // the second at a dead end 30 m on, and back the same road
+        let there = steps(0, 230, 10, heading.map(|_| 90.0));
+        let drive = [there, steps(220, 50, -10, heading)].concat();
+        near(driven(&[0.0, 230.0, 0.0], &drive, &[200.0, 230.0]), 410.0);
+        // turned just past the first: behind on the way out, not back from beyond the second
+        near(
+            snap(&road(&[0.0, 260.0, 0.0]), at(195.0, 0.0), Some(218.0), heading, &[200.0, 260.0]).along_m,
+            195.0,
+        );
+        assert!(
+            snap(&road(&[0.0, 224.0, 0.0]), at(199.0, 0.0), Some(210.0), heading, &[200.0, 224.0]).along_m
+                < 212.0
+        );
+    }
+    // turned round early after a gap, back on a road 15 m beside: not past the next stop
+    let shape = [at(0.0, 0.0), at(400.0, 0.0), at(400.0, 15.0), at(0.0, 15.0)];
+    assert!(snap(&shape, at(30.0, 15.0), Some(200.0), None, &[200.0, 300.0]).along_m < 300.0);
+}
+
+#[test]
+fn a_stop_already_reached_does_not_hold_the_position_back() {
+    // two stops 23 m apart, both reached from the car park beside the first; then the car drives on
+    let route = route(road(&[0.0, 1000.0]), vec![]);
+    let snap = |reached| {
+        let stops = [Some(200.0), Some(223.0)];
+        route.snap(at(260.0, 15.0), 200.0, 50.0, None, &stops, reached).unwrap().along_m
+    };
+    near(snap(1), 211.5);
+    near(snap(2), 260.0);
+}
+
+#[test]
+fn a_car_that_drives_away_from_its_stop_is_not_matched_beyond_it_on_the_way_back() {
+    let snap = |shape: &[LngLat], p, last_m, heading, stop_m, reached| {
+        let route = route(shape.to_vec(), vec![]);
+        route.snap(p, last_m, 50.0, heading, &[Some(stop_m)], reached).unwrap()
+    };
+    // a new route: 200 m to the stop and back past where it was asked for
+    let turn = road(&[0.0, 200.0, -3000.0]);
+    near(snap(&turn, at(-30.0, 0.0), 0.0, WEST, 200.0, 0).along_m, 0.0);
+    // further on it is off the route (and gets a new one)
+    let off = snap(&turn, at(-80.0, 0.0), 0.0, WEST, 200.0, 0);
+    near(off.along_m, 0.0);
+    near(off.distance_m, 80.0);
+    // … but once the stop is reached the way back is the car's
+    near(snap(&turn, at(-80.0, 0.0), 0.0, WEST, 200.0, 1).along_m, 480.0);
+    // turned round 150 m short of the stop, the way back being the other carriageway
+    let divided = [at(0.0, 0.0), at(400.0, 0.0), at(400.0, 15.0), at(0.0, 15.0)];
+    near(snap(&divided, at(240.0, 15.0), 250.0, WEST, 400.0, 0).along_m, 240.0);
+    // a stop passed in a gap between two positions, on a road straight on
+    near(snap(&road(&[0.0, 1000.0]), at(300.0, 0.0), 100.0, EAST, 200.0, 0).along_m, 300.0);
+}
+
+#[test]
+fn on_a_long_route_a_position_is_as_far_along_as_its_stops_and_turns() {
+    // 200 km to the north-east
+    let shape: Vec<_> =
+        (0..=100).map(|i| LngLat { lon: 6.0 + i as f64 * 0.014, lat: 50.0 + i as f64 * 0.009 }).collect();
+    let metres = Line::new(shape.clone()).metres;
+    near(snap(&shape, shape[80], Some(metres[80] - 20.0), None, &[]).along_m, metres[80]);
+    near(snap(&shape, shape[90], Some(metres[50]), None, &[]).along_m, metres[90]);
+    near(snap(&shape, shape[90], None, None, &[]).along_m, metres[90]);
+}
+
+#[test]
+fn the_time_left_is_each_stretchs_own() {
+    // 10 km of motorway in 5 min, then 2 km of town in 6
+    let stretch = |length_m, time_s| Maneuver { begin: 0, length_m, time_s, stop: None, early: false };
+    let mut r = route(
+        road(&[0.0, 12_000.0]),
+        vec![stretch(10_000.0, 300.0), stretch(2_000.0, 360.0), stretch(0.0, 0.0)],
+    );
+    r.time_s = 660.0;
+    assert_eq!(r.time_left_s(Some(1), 5_000.0, 7_000.0), 510.0);
+    // never more than the whole of a stretch (before the start)
+    assert_eq!(r.time_left_s(Some(1), 11_000.0, 12_000.0), 660.0);
+    // by the distance before the first and behind the last
+    near(r.time_left_s(Some(0), 0.0, 12_000.0), 660.0);
+    near(r.time_left_s(None, 0.0, 1_000.0), 55.0);
+}
+
+// ---- stops ----
+
+/// A drive along the road with these stops, to 6850 m.
+fn trip(shape: &[f64], legs: Vec<Maneuver>, waypoints: &[f64]) -> Drive {
+    let waypoints = waypoints.iter().map(|&m| Some(at(m, 0.0))).collect();
+    Drive::new(OnRoute::new(route(road(shape), legs), waypoints), false)
+}
+
+fn passed(on: &OnRoute, along_m: f64, tolerance_m: f64) -> Vec<usize> {
+    behind(&on.stops, along_m, tolerance_m).collect()
+}
+
+#[test]
+fn a_stop_is_behind_from_forty_metres_before_it() {
+    let on = trip(&[0.0, 6850.0], vec![], &[0.0, 1370.0, 5480.0, 6850.0]).on;
+    assert_eq!(passed(&on, 100.0, 40.0), []);
+    assert_eq!(passed(&on, 1310.0, 40.0), []);
+    assert_eq!(passed(&on, 1340.0, 40.0), [1]);
+    assert_eq!(passed(&on, 1340.0, 0.0), []);
+    assert_eq!(passed(&on, 99_999.0, 40.0), [1, 2]);
+    // the start and the destination are no stops
+    assert_eq!(passed(&trip(&[0.0, 6850.0], vec![], &[0.0, 6850.0]).on, 99_999.0, 40.0), []);
+}
+
+#[test]
+fn a_stop_visited_twice_is_passed_once_at_each_visit() {
+    // A, B, C and back the same road: B again, A
+    let on = trip(&[0.0, 2000.0, 4000.0, 2000.0, 0.0], vec![], &[0.0, 2000.0, 4000.0, 2000.0, 0.0]).on;
+    assert_eq!(passed(&on, 2300.0, 40.0), [1]);
+    assert_eq!(passed(&on, 4300.0, 40.0), [1, 2]);
+    assert_eq!(passed(&on, 6400.0, 40.0), [1, 2, 3]);
+    // a few metres apart: placed by the ends of the router's legs
+    let legs = (1..=3).map(|n| maneuver(n, Some(n))).collect();
+    let on = trip(&[0.0, 100.0, 120.0, 100.0, 90.0], legs, &[0.0, 100.0, 120.0, 100.0, 90.0]).on;
+    assert_eq!(passed(&on, 60.5, 40.0), [1]);
+    assert_eq!(passed(&on, 100.0, 40.0), [1]);
+    assert_eq!(passed(&on, 140.0, 40.0), [1, 2, 3]);
+}
+
+fn fix(at: LngLat) -> Fix {
+    Fix { at, accuracy_m: 5.0, speed_mps: Some(10.0), bearing: None }
+}
+
+/// The stops reached with the car at `p`, having come to `along_m` on the route.
+fn reached(waypoints: &[f64], along_m: f64, p: LngLat, follows: bool, from_here: bool) -> usize {
+    let mut on = trip(&[0.0, 6850.0], vec![], waypoints).on;
+    let mut progress = on.progress(&fix(at(along_m, 0.0))).unwrap();
+    if !follows && along_m == 0.0 {
+        progress.snap.distance_m = 60.0;
+    }
+    on.stops_reached(&fix(p), &progress, follows, from_here)
+}
+
+#[test]
+fn stops_are_reached_in_order_on_the_route_or_close_to_them() {
+    let trip = [0.0, 1370.0, 1712.0, 6850.0];
+    let on_route = |m| reached(&trip, m, at(m, 0.0), true, false);
+    assert_eq!((on_route(1300.0), on_route(1340.0), on_route(1700.0)), (0, 1, 2));
+    // in a car park 30 m beside the first, off the route; level with the second, but 300 m away
+    assert_eq!(reached(&trip, 0.0, at(1370.0, 30.0), false, false), 1);
+    assert_eq!(reached(&trip, 0.0, at(1712.0, 300.0), false, false), 0);
+    // close to the second with the first not reached
+    assert_eq!(reached(&[0.0, 5480.0, 1370.0, 6850.0], 0.0, at(1370.0, 0.0), false, false), 0);
+    // on a stretch of the route 500 m before it that passes close by (the other carriageway), also
+    // while a new route is asked for; from 100 m before it counts
+    for follows in [true, false] {
+        assert_eq!(reached(&trip, 870.0, at(1370.0, 30.0), follows, false), 0);
+        assert_eq!(reached(&trip, 1270.0, at(1370.0, 30.0), follows, false), 1);
+    }
+    // a shop 35 m from the start is not reached before the car moves; on a route from where the car
+    // was the full radius holds
+    assert_eq!(reached(&[0.0, 35.0, 6850.0], 0.0, at(0.0, 0.0), true, false), 0);
+    assert_eq!(reached(&[1320.0, 1370.0, 6850.0], 0.0, at(1400.0, 0.0), false, true), 1);
+    assert_eq!(reached(&[1320.0, 1370.0, 6850.0], 0.0, at(1400.0, 0.0), false, false), 0);
+    // two 20 m apart: one after the other
+    assert_eq!(reached(&[0.0, 100.0, 120.0, 6850.0], 0.0, at(100.0, 0.0), false, false), 1);
+}
+
+// ---- a drive ----
+
+const FULL: Speech = Speech { voice: Voice::Full, speaking: false };
+
+/// Turns at 2 and 3 km of a 5 km road.
+fn drive() -> Drive {
+    let turns = [0, 1, 2, 3].map(|i| maneuver(i, None)).into();
+    trip(&[0.0, 2000.0, 3000.0, 5000.0], turns, &[0.0, 5000.0])
+}
+
+/// The events of each position.
+fn go(d: &mut Drive, metres: impl IntoIterator<Item = f64>, north_m: f64) -> Vec<Event> {
+    metres.into_iter().flat_map(|m| d.moved_to(fix(at(m, north_m)), false, FULL)).collect()
+}
+
+fn every(step: usize, from: usize, to: usize) -> impl Iterator<Item = f64> {
+    (from..=to).step_by(step).map(|m| m as f64)
+}
+
+/// Without the metres.
+fn kinds(events: &[Event]) -> Vec<Event> {
+    let none = |event: &Event| match *event {
+        Event::Early(n, _) => Event::Early(n, 0.0),
+        Event::Turn(n, _) => Event::Turn(n, 0.0),
+        Event::Report(n, _) => Event::Report(n, 0.0),
+        other => other,
+    };
+    events.iter().map(none).collect()
+}
+
+#[test]
+fn each_turn_is_said_ahead_of_it_and_at_it_once_and_the_arrival() {
+    let mut d = drive();
+    let said = go(&mut d, every(10, 0, 5000), 0.0);
+    let turns = [1, 2, 3].iter().flat_map(|&n| [Event::Early(n, 0.0), Event::Turn(n, 0.0)]);
+    assert_eq!(kinds(&said), turns.chain([Event::Arrived]).collect::<Vec<_>>());
+    let Event::Early(_, metres) = said[0] else { panic!() };
+    near(metres, 390.0);
+    // after it nothing more, also back on the way
+    assert_eq!(go(&mut d, [5000.0, 4000.0, 3950.0], 100.0), []);
+}
+
+#[test]
+fn a_turn_waits_for_a_voice_and_is_not_said_from_a_vague_position() {
+    let mut d = drive();
+    let silent = Speech { voice: Voice::Silent, speaking: false };
+    assert_eq!(d.moved_to(fix(at(1950.0, 0.0)), false, silent), []);
+    assert_eq!(kinds(&d.due(FULL)), [Event::Turn(1, 0.0)]);
+    assert_eq!(d.due(FULL), []);
+    let vague = Fix { accuracy_m: 60.0, ..fix(at(2950.0, 0.0)) };
+    assert_eq!(d.moved_to(vague, false, FULL), []);
+    assert_eq!(kinds(&go(&mut d, [2950.0], 0.0)), [Event::Turn(2, 0.0)]);
+}
+
+#[test]
+fn three_positions_off_the_route_ask_for_a_new_one_once() {
+    let mut d = drive();
+    go(&mut d, [500.0, 510.0], 0.0);
+    assert_eq!(go(&mut d, [520.0, 530.0], 80.0), []);
+    // one back on it starts the count again, and vague ones don't count
+    assert_eq!(go(&mut d, [540.0], 0.0), []);
+    assert_eq!(go(&mut d, [550.0, 560.0], 80.0), []);
+    let vague = Fix { accuracy_m: 60.0, ..fix(at(570.0, 80.0)) };
+    assert_eq!(d.moved_to(vague, false, FULL), []);
+    assert_eq!(go(&mut d, [580.0, 590.0, 600.0], 80.0), [Event::Lost(Lost::OffRoute)]);
+    // the answer begins on the road beside the car: from this spot it isn't asked again
+    assert_eq!(go(&mut d, [600.0; 9], 80.0), []);
+    assert_eq!(go(&mut d, [660.0, 670.0, 680.0], 80.0), [Event::Lost(Lost::OffRoute)]);
+}
+
+#[test]
+fn a_trip_planned_from_elsewhere_begins_with_a_route_to_it() {
+    assert_eq!(go(&mut drive(), [0.0, 5.0, 10.0], 300.0), [Event::Lost(Lost::ToTrip)]);
+    // planned from here: the car stands beside the road it begins on
+    let mut d = drive();
+    (d.asked_from, d.been_on_route) = (Some(at(0.0, 30.0)), true);
+    assert_eq!(go(&mut d, [0.0; 5], 60.0), []);
+    assert_eq!(go(&mut d, [0.0, 5.0, 10.0], 300.0), [Event::Lost(Lost::OffRoute)]);
+}
+
+fn heading(m: f64, north_m: f64, bearing: f64) -> Fix {
+    Fix { bearing: Some(bearing), ..fix(at(m, north_m)) }
+}
+
+#[test]
+fn driving_back_along_the_route_asks_for_a_new_one() {
+    let mut d = drive();
+    let mut back = |bearing: f64, count: usize| -> Vec<Event> {
+        (0..count)
+            .flat_map(|i| d.moved_to(heading(900.0 - i as f64 * 10.0, 0.0, bearing), false, FULL))
+            .collect()
+    };
+    assert_eq!(back(90.0, 2), []);
+    assert_eq!(back(270.0, 4), []);
+    // a bend starts the count again
+    assert_eq!(back(200.0, 1), []);
+    assert_eq!(back(270.0, 5), [Event::Lost(Lost::WrongWay)]);
+}
+
+#[test]
+fn back_on_the_route_calls_a_new_one_off() {
+    let back = |fixes: &[Fix]| -> Vec<Event> {
+        let mut d = drive();
+        go(&mut d, [500.0], 0.0);
+        fixes.iter().flat_map(|&f| d.moved_to(f, true, FULL)).collect()
+    };
+    let along: Vec<Fix> = every(10, 600, 640).map(|m| fix(at(m, 2.0))).collect();
+    assert_eq!(back(&along), [Event::Back]);
+    assert_eq!(back(&along[..4]), []);
+    // standing where the detour crosses it; with a direction along it, it counts
+    assert_eq!(back(&[fix(at(600.0, 0.0)); 9]), []);
+    assert_eq!(back(&[heading(600.0, 0.0, 80.0); 5]), [Event::Back]);
+    assert_eq!(back(&[heading(600.0, 0.0, 180.0); 9]), []);
+    // a road that crosses it at a shallow angle
+    let across: Vec<Fix> = (0..9).map(|i| fix(at(600.0 + i as f64 * 10.0, i as f64 * 4.0 - 16.0))).collect();
+    assert_eq!(back(&across), []);
+}
+
+#[test]
+fn back_on_the_route_only_with_the_same_stops_behind() {
+    for (stop, reached) in [(1000.0, 0), (3000.0, 1)] {
+        let mut d = trip(&[0.0, 5000.0], vec![], &[0.0, stop, 5000.0]);
+        // beyond a stop that was not reached; before one reached on the detour
+        d.on.reached = reached;
+        let fixes = every(10, 2000, 2100).map(|m| fix(at(m, 0.0)));
+        assert_eq!(fixes.flat_map(|f| d.moved_to(f, true, FULL)).collect::<Vec<_>>(), []);
+        d.on.reached = 1 - reached;
+        let fixes = every(10, 2110, 2150).map(|m| fix(at(m, 0.0)));
+        assert_eq!(fixes.flat_map(|f| d.moved_to(f, true, FULL)).collect::<Vec<_>>(), [Event::Back]);
+    }
+}
+
+#[test]
+fn arrival_needs_a_good_position_at_the_end_of_the_route_being_driven() {
+    let end = at(5000.0, 0.0);
+    let arrives = |f: Fix, asking| drive().moved_to(f, asking, FULL).contains(&Event::Arrived);
+    assert!(arrives(fix(end), false));
+    assert!(!arrives(fix(end), true));
+    assert!(arrives(Fix { accuracy_m: 90.0, ..fix(end) }, false));
+    assert!(!arrives(Fix { accuracy_m: 110.0, ..fix(end) }, false));
+    // 300 m past it is "0 m to go" on the route
+    assert!(!arrives(fix(at(5300.0, 0.0)), false));
+    assert!(!arrives(fix(at(4900.0, 0.0)), false));
+    // a last stop just before it is heard with the position that arrives
+    let mut d = trip(&[0.0, 5000.0], vec![], &[0.0, 4990.0, 5000.0]);
+    assert_eq!(go(&mut d, [5000.0], 0.0), [Event::Stop(1), Event::Arrived]);
+}
+
+// ---- traffic ----
+
+fn write_line(w: &mut Writer, line: &[LngLat]) {
+    w.count(line.len());
+    for p in line {
+        w.f64(p.lon);
+        w.f64(p.lat);
+    }
+}
+
+fn report(index: usize, points: Vec<LngLat>, flags: u8, closed_roads: &[Vec<LngLat>]) -> Vec<u8> {
+    let mut w = Writer::default();
+    let id = index.to_string();
+    w.count(id.len());
+    w.0.extend(id.as_bytes());
+    w.u8(flags);
+    write_line(&mut w, &points);
+    w.count(closed_roads.len());
+    for road in closed_roads {
+        write_line(&mut w, road);
+    }
+    w.0
+}
+
+const BLOCKING: u8 = 1;
+const POINT: u8 = 4;
+const BOTH: u8 = 8;
+
+/// Reports: points along the road (east, north), flags.
+fn on(line: &Line, all: &[(&[(f64, f64)], u8)]) -> Vec<Report> {
+    let mut w = Writer::default();
+    w.count(all.len());
+    for (i, (points, flags)) in all.iter().enumerate() {
+        w.0.extend(report(i, points.iter().map(|&(e, n)| at(e, n)).collect(), *flags, &[]));
+    }
+    reports::read(&mut Reader(&w.0), line).unwrap()
+}
+
+fn ahead(all: &[(&[(f64, f64)], u8)], along_m: f64) -> Vec<(usize, f64)> {
+    let reports = on(&Line::new(road(&[0.0, 50_000.0])), all);
+    reports::ahead(&reports, along_m).iter().map(|a| (reports[a.report].index, a.ahead_m.round())).collect()
+}
+
+#[test]
+fn reports_ahead_come_nearest_first_and_go_when_they_are_behind() {
+    let far: &[_] = &[(10_500.0, 0.0), (11_200.0, 0.0)];
+    let close: &[_] = &[(5600.0, 0.0), (6300.0, 0.0)];
+    let too_far: &[_] = &[(40_000.0, 0.0), (41_000.0, 0.0)];
+    let elsewhere: &[_] = &[(5600.0, 90.0), (6300.0, 90.0)];
+    let all = [(far, 0), (close, 0), (too_far, 0), (elsewhere, 0)];
+    let list = ahead(&all, 3500.0);
+    assert_eq!(list.iter().map(|a| a.0).collect::<Vec<_>>(), [1, 0]);
+    near(list[0].1, 2100.0);
+    // in it: 0 m
+    assert_eq!(ahead(&all, 6000.0)[0], (1, 0.0));
+    assert_eq!(ahead(&all[..2], 6310.0).len(), 1);
+    // it starts at its first point within 40 m, and an end off the route is none
+    let partial: &[_] = &[(2800.0, 41.0), (3500.0, 39.0), (4200.0, 41.0)];
+    near(ahead(&[(partial, 0)], 0.0)[0].1, 3500.0);
+    assert_eq!(ahead(&[(partial, 0)], 3800.0), []);
+}
+
+#[test]
+fn a_closure_of_both_directions_counts_whichever_way_it_is_drawn() {
+    let against: &[_] = &[(6300.0, 0.0), (5600.0, 0.0)];
+    near(ahead(&[(against, BOTH)], 3500.0)[0].1, 2100.0);
+    assert_eq!(ahead(&[(against, BOTH)], 6000.0), [(0, 0.0)]);
+    assert_eq!(ahead(&[(against, BOTH)], 6400.0), []);
+    let line = Line::new(road(&[0.0, 50_000.0]));
+    assert!(!on(&line, &[(against, 0)])[0].is_along(&line));
+    assert!(on(&line, &[(against, BOTH)])[0].is_along(&line));
+}
+
+#[test]
+fn the_closed_road_is_told_from_an_open_one_beside_it_by_its_shape() {
+    let line = |points: &[(f64, f64)]| points.iter().map(|&(e, n)| at(e, n)).collect::<Vec<_>>();
+    // a lane 15 m beside the route, joined to it at both ends
+    let lane = [(700.0, 0.0), (840.0, 15.0), (4760.0, 15.0), (4900.0, 0.0)];
+    let along = |route: &[(f64, f64)], drawn: &[(f64, f64)], roads: &[&[(f64, f64)]]| {
+        let route = Line::new(line(route));
+        let roads: Vec<_> = roads.iter().map(|road| line(road)).collect();
+        let request = [&1_i32.to_le_bytes()[..], &report(0, line(drawn), BLOCKING, &roads)].concat();
+        reports::read(&mut Reader(&request), &route).unwrap()[0].is_along(&route)
+    };
+    let straight = [(0.0, 0.0), (7000.0, 0.0)];
+    let closed = |roads: &[&[(f64, f64)]]| along(&straight, &lane, roads);
+    let back = |road: &[(f64, f64)]| road.iter().rev().copied().collect::<Vec<_>>();
+    // without the closed road's shape both look alike
+    assert!(closed(&[]));
+    assert!(!closed(&[&lane]));
+    assert!(!closed(&[&lane, &back(&lane)]));
+    // the publisher's line may be off: the route's own road is closed
+    let driven = [(700.0, 0.0), (4900.0, 0.0)];
+    assert!(closed(&[&driven]) && closed(&[&lane, &driven]));
+    // only the other way
+    assert!(!closed(&[&back(&driven)]));
+    // the route joins the closed road for its last 140 m
+    assert!(closed(&[&[(700.0, 1100.0), (4620.0, 0.0), (4760.0, 0.0)]]));
+    // a closed exit leaves the route's road slowly (3 m after 40 m); a short one is all closed
+    assert!(!closed(&[&[(1400.0, 0.0), (2100.0, 52.0)]]));
+    assert!(closed(&[&[(1400.0, 0.0), (1421.0, 0.0)]]));
+    // a closed side street drawn 10 m into the route's road
+    assert!(!closed(&[&[(3500.0, 220.0), (3500.0, 0.0), (3510.0, 0.0)]]));
+    // there and back on one road, closed for one of the two or both
+    let part = [(2100.0, 1100.0), (4900.0, 1450.0)];
+    let there_and_back = [(0.0, 0.0), part[0], part[1], part[0], (0.0, 0.0)];
+    for roads in [&[&part[..]][..], &[&back(&part)[..]], &[&part[..], &back(&part)[..]]] {
+        assert!(along(&there_and_back, &part, roads));
+    }
+}
+
+#[test]
+fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
+    let mut d = drive();
+    let jam: &[_] = &[(1500.0, 0.0), (1800.0, 0.0)];
+    let bridge: &[_] = &[(4000.0, 25.0)];
+    let line = Line::new(d.on.route.line.shape.clone());
+    d.on.reports = on(&line, &[(jam, 0), (bridge, BLOCKING | POINT)]);
+    let speaking = Speech { speaking: true, ..FULL };
+    let muted = Speech { voice: Voice::Muted, speaking: false };
+    assert_eq!(d.moved_to(fix(at(500.0, 0.0)), false, speaking), []);
+    assert_eq!(d.moved_to(fix(at(510.0, 0.0)), false, muted), []);
+    assert_eq!(kinds(&go(&mut d, every(10, 520, 1000), 0.0)), [Event::Report(0, 0.0)]);
+    // an open bridge 25 m beside the road may be another road's: not shown, not announced
+    let p = d.on.progress.unwrap();
+    assert_eq!(d.shown(&p).map(|(i, _)| i).collect::<Vec<_>>(), [0]);
+    // 300 m before a turn it waits; with alerts only it doesn't
+    d.announced.clear();
+    d.on.reports = on(&line, &[(&[(1950.0, 0.0), (1990.0, 0.0)], 0)]);
+    assert_eq!(kinds(&go(&mut d, [1700.0], 0.0)), [Event::Early(1, 0.0)]);
+    let alerts = Speech { voice: Voice::AlertsOnly, speaking: false };
+    assert_eq!(kinds(&d.due(alerts)), [Event::Report(0, 0.0)]);
+}
+
+#[test]
+fn a_report_does_not_wait_for_an_early_word_that_there_is_none_of() {
+    for (early, said) in [(true, Event::Early(1, 0.0)), (false, Event::Report(0, 0.0))] {
+        let mut d = drive();
+        d.on.route.maneuvers[1].early = early;
+        let line = Line::new(d.on.route.line.shape.clone());
+        d.on.reports = on(&line, &[(&[(1690.0, 0.0), (1800.0, 0.0)], 0)]);
+        // at 20 m/s, 420 m before the turn and 110 m before the jam
+        let fast = Fix { speed_mps: Some(20.0), ..fix(at(1580.0, 0.0)) };
+        assert_eq!(kinds(&d.moved_to(fast, false, FULL)), [said]);
+    }
+}
+
+/// 14 km, a point every 70 m.
+fn long_road() -> Vec<LngLat> {
+    (0..=200).map(|i| at(i as f64 * 70.0, 0.0)).collect()
+}
+
+/// The long road with a way 110 m beside it from point 99 to 104.
+fn around() -> Line {
+    let road = long_road();
+    Line::new([&road[..99], &[at(6930.0, 110.0), at(7210.0, 110.0)], &road[104..]].concat())
+}
+
+#[test]
+fn a_way_round_a_closure_is_told_from_one_through_it() {
+    let (road, around) = (Line::new(long_road()), around());
+    let closure: &[_] = &[(7000.0, 0.0), (7140.0, 0.0)];
+    let opposite: &[_] = &[(7140.0, 0.0), (7000.0, 0.0)];
+    let avoids = |all: &[(&[(f64, f64)], u8)], fresh: &Line, unsure_ok| {
+        avoids(&on(&road, all), fresh, &road, unsure_ok)
+    };
+    assert!(avoids(&[(closure, BLOCKING)], &around, true));
+    assert!(!avoids(&[(closure, BLOCKING)], &road, true));
+    // the other carriageway's, unless it is of both directions
+    assert!(avoids(&[(opposite, BLOCKING)], &road, true));
+    assert!(!avoids(&[(opposite, BLOCKING | BOTH)], &road, true));
+    // an open bridge 15 m from our road, our other carriageway's or another road's: the router tells
+    let bridge: &[_] = &[(7070.0, 15.0)];
+    assert!(avoids(&[(bridge, BLOCKING | POINT)], &around, true));
+    assert!(!avoids(&[(bridge, BLOCKING | POINT)], &road, true));
+    // not when the driver chose this road over the fastest
+    assert!(!avoids(&[(bridge, BLOCKING | POINT)], &around, false));
+    // one beside the road doesn't stop the way round a real closure
+    let beside: &[_] = &[(10_500.0, 15.0)];
+    assert!(avoids(&[(closure, BLOCKING), (beside, BLOCKING | POINT)], &around, true));
+    assert!(!avoids(&[(closure, BLOCKING), (beside, BLOCKING | POINT)], &road, true));
+}
+
+#[test]
+fn another_way_can_be_followed_while_its_turn_off_is_far_enough_ahead() {
+    let shape = long_road();
+    let road = Line::new(shape.clone());
+    let follow = |fresh: Vec<LngLat>, car: usize, lead_m| {
+        can_still_follow(&Line::new(fresh), &road, shape[car], lead_m)
+    };
+    let turns_off = [&shape[..11], &[at(700.0, 1100.0), at(14_000.0, 1100.0)]].concat();
+    assert!(follow(turns_off.clone(), 5, 200.0));
+    assert!(follow(turns_off[5..].to_vec(), 5, 200.0));
+    assert!(!follow(turns_off.clone(), 5, 400.0));
+    assert!(!follow(turns_off.clone(), 9, 100.0));
+    assert!(!follow(turns_off, 14, 100.0));
+    // a ramp that stays 30 m beside the road, a lane 8 m beside it
+    let ramp: Vec<_> = (0..20).map(|i| at(770.0 + i as f64 * 70.0, 30.0)).collect();
+    let ramp = [&shape[..11], &ramp].concat();
+    assert!(!follow(ramp.clone(), 13, 100.0));
+    assert!(follow(ramp, 4, 200.0));
+    assert!(!follow((0..=200).map(|i| at(i as f64 * 70.0, 8.0)).collect(), 10, 200.0));
+    // one that starts back the way the car came
+    let back: Vec<_> = shape[5..11].iter().rev().copied().collect();
+    assert!(!follow([&back[..], &[at(350.0, 1100.0)]].concat(), 10, 200.0));
+    // the same road to the end, and one that ends within the lead
+    assert!(follow(shape.clone(), 100, 300.0));
+    assert!(follow(shape[..12].to_vec(), 10, 300.0));
+    // a fork on a long straight piece: the driven road bends away for 800 m and comes back
+    let bent = [at(0.0, 0.0), at(700.0, 0.0), at(1100.0, 165.0), at(1500.0, 0.0), at(3500.0, 0.0)];
+    let straight = Line::new(super::tests::road(&[0.0, 700.0, 1500.0, 3500.0]));
+    let bent = Line::new(bent.to_vec());
+    assert!(!can_still_follow(&straight, &bent, at(680.0, 0.0), 625.0));
+    assert!(can_still_follow(&straight, &bent, at(0.0, 0.0), 400.0));
+}
+
+#[test]
+fn a_faster_way_is_another_one_that_saves_enough() {
+    let road = Line::new(long_road());
+    let detour = Line::new(vec![at(0.0, 0.0), at(0.0, 2200.0), at(14_000.0, 2200.0), at(14_000.0, 0.0)]);
+    let saving = |fresh_s, fresh: &Line, gap_s| saving_s(3600.0, &road, fresh_s, fresh, gap_s);
+    assert_eq!(saving(3000.0, &detour, 0.0), Some(600.0));
+    assert_eq!(saving(3480.0, &detour, 0.0), None);
+    // lighter traffic on the same road
+    assert_eq!(saving(3000.0, &road, 0.0), None);
+    // the driver chose a way that was 8 min slower
+    assert_eq!(saving(3000.0, &detour, 480.0), None);
+    // at least three minutes
+    assert_eq!(saving_s(600.0, &road, 430.0, &detour, 0.0), None);
+}
+
+#[test]
+fn another_way_is_asked_for_and_judged() {
+    let start = |car_m: f64| {
+        let shape = long_road();
+        let ends = vec![shape.first().copied(), shape.last().copied()];
+        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends), false);
+        go(&mut d, [car_m], 0.0);
+        d
+    };
+    let closure: &[_] = &[(7000.0, 0.0), (7140.0, 0.0)];
+    let fresh = Line::new(around().shape[43..].to_vec());
+    let judge = |d: &mut Drive, times| d.judge(&fresh, times, 0.0, true, true);
+    let mut d = start(3010.0);
+    // no closure: only for the time, and not close to the end
+    assert_eq!(d.ask_for_other(false), 1);
+    assert_eq!(judge(&mut d, Some((800.0, 1100.0))), Verdict::Keep);
+    assert_eq!(start(10_000.0).ask_for_other(false), 0);
+    // the phone's own router knows no jams
+    assert_eq!(d.ask_for_other(true), 0);
+    let line = Line::new(long_road());
+    d.on.reports = on(&line, &[(closure, BLOCKING)]);
+    assert_eq!(d.ask_for_other(true), 0);
+    assert_eq!(d.ask_for_other(false), 2);
+    assert_eq!(judge(&mut d, None), Verdict::RoundClosure);
+    // each answer is judged once, and one over a closed road is not taken
+    assert_eq!(judge(&mut d, None), Verdict::Keep);
+    d.ask_for_other(false);
+    assert_eq!(d.judge(&around(), None, 0.0, true, false), Verdict::Keep);
+    // too close to its turn-off when it comes
+    d.ask_for_other(false);
+    go(&mut d, [6700.0], 0.0);
+    assert_eq!(judge(&mut d, None), Verdict::AskSoon);
+    // a stop reached meanwhile
+    let mut d = start(3010.0);
+    d.on.reports = on(&line, &[(closure, BLOCKING)]);
+    d.ask_for_other(false);
+    d.on.reached = 1;
+    assert_eq!(judge(&mut d, None), Verdict::AskSoon);
+    // in the closure already: there is no way round it
+    go(&mut d, [7050.0], 0.0);
+    assert_eq!(d.ask_for_other(false), 1);
+}

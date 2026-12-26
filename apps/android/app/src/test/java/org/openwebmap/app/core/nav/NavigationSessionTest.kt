@@ -83,7 +83,10 @@ import kotlin.math.sin
  * The intended behaviour is the web app's nav/Navigation.tsx.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class NavigationSessionTest {
+open class NavigationSessionTest {
+    /** The rules of the drive: `SharedNavigationSessionTest` runs all of this with those in Rust. */
+    protected open val rules: (Route, List<Place>) -> DriveRules = ::OldDrive
+
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
@@ -177,7 +180,7 @@ class NavigationSessionTest {
         now = { testScheduler.currentTime }
         known = KnownTraffic { testScheduler.currentTime }
         try {
-            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known) { trafficKnown }).block()
+            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known, { trafficKnown }, rules)).block()
         } finally {
             scope.cancel()
         }
@@ -1234,6 +1237,20 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(fork + 50)))
         assertEquals("Traffic report ahead in 250 metres: A57 – Stau.", voice.texts.last())
         assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `a report is not held back by a stop that has nothing said early`() = navTest {
+        // the fork without early words, as a stop has none; the jam begins before it
+        val fork = cum[83]
+        val quiet = route.copy(maneuvers = route.maneuvers.map { if (it.beginShapeIndex == 83) it.copy(verbalAlert = null) else it })
+        reports = listOf(report("jam", "jam", fromM = fork - 300, toM = fork))
+        session.start(quiet, trip, RouteOptions())
+        settle()
+        // so fast that it would be time for them
+        session.onFix(Fix(onRoute(fork - 450), speedMps = 20.0, accuracyM = 5.0))
+        assertEquals(1, voice.texts.size)
+        assertTrue(voice.texts.toString(), voice.texts.single().startsWith("Traffic report ahead in "))
     }
 
     @Test
