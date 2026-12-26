@@ -41,10 +41,10 @@ One small file for everybody says what is different right now (`owm-route/src/li
 It has the speed of each road that is measured, as a share of its usual speed, and the closed roads. It also has the hierarchy's shortcuts that this changes: first those that closed roads
 change, then those that speeds change on top of that. It counts only together with the hierarchy it was made for: a device that still has the release before needs a live file for that one.
 
-The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. A closed road stays closed. A route begins and ends on
-the nearest road that isn't closed or cut off by closed ones; the file lists those too. Where these cut off 50 junctions or more, people still drive around in there, but no route leads in or out. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds
+The rules are Valhalla's. A measured speed says little about later: it counts less the later one gets to that road and nothing after an hour. (Bit by bit: Valhalla counts in whole km/h, so at 6 km/h a second more or less can make minutes on a long road.) A closed road stays closed. A route begins and ends on
+the nearest road that isn't closed or cut off by closed ones; the file lists those too. Where these cut off 50 junctions or more, people still drive around in there; a route in or out ends on the nearest road outside, and says so. The hierarchy can't know when one gets where, so a route climbs it twice, both times around closed roads: with the speeds
 of every day and with those of now. The last search has the blocks of both ways and knows at each road how late it is. So closed roads never make a route worse than a search over the whole graph. With
-jams it can be, when the best way is good only because a jam is over by then. A closed road ahead isn't a reason to turn back, as it is for Valhalla: of 199 trips in Belgium that began or ended on a closed road none needed it.
+jams it can be, when the best way is good only because a jam is over by then. Where all other ways on are closed Valhalla turns back; ours finds another way, which can be longer. The hierarchy would need one more connection for each road for that, and none of 800 trips close to a day's closures in Belgium was better with it.
 Like Valhalla, that search keeps one arrival per road. Keeping all that are up to 10 s dearer never found a better way: 62 short trips in Luxembourg with 40 % of the main roads jammed.
 
 A file older than ten minutes isn't used. It is for cars only, and the times to many places don't use it yet.

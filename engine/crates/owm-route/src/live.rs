@@ -445,6 +445,12 @@ mod tests {
         let at = |minutes: u32| later(Live::kmh(20), 100, minutes * 60_000);
         assert_eq!([0, 30, 60].map(at), [Live::kmh(20), Live::kmh(60), Live::Unknown]);
         assert_eq!(later(Live::Closed, 100, FADED * 2), Live::Closed);
+        // who gets there a second later isn't through minutes earlier
+        let through = |ms| {
+            let Live::Speed(s) = later(Live::kmh(6), 98, ms) else { panic!("no speed") };
+            crate::cost::measured_ms(2379, 400, s, 140)
+        };
+        assert!(through(38_540).abs_diff(through(39_622)) < 6_000);
     }
 
     #[test]
