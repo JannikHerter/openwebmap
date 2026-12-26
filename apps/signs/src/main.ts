@@ -13,8 +13,9 @@ import { listFile, OSM, panoramax } from "./sources.ts";
 
 /**
  * Lists the roads whose speed limit is probably wrong or missing on the map:
- *   node src/main.ts photos.jsonl findings.geojson [--valhalla http://localhost:8002]
- *     [--osm https://api.openstreetmap.org]
+ *   node src/main.ts photos.jsonl findings.geojson --dump 2026-12-20
+ *     [--valhalla http://localhost:8002] [--osm https://api.openstreetmap.org]
+ * `--dump`: the day of the photo data, for the credits.
  * It only writes the list. A person looks at the photo and decides (docs/data-sources/street-signs.md).
  */
 
