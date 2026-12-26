@@ -375,9 +375,9 @@ data class MePuck(
     val circleM: Double? get() = accuracyM?.takeIf { it > 15 && bearing == null }
 }
 
-fun NavState.navigationPuck(heading: Double? = null): MePuck? {
-    val at = position ?: return null
-    val icon = when (route.mode) {
+/** What the trip is made with. */
+val NavState.vehicleIcon: NavigationIcon
+    get() = when (route.mode) {
         TravelMode.CAR -> when (options.vehicle) {
             Vehicle.CAR -> NavigationIcon.CAR
             Vehicle.MOTORCYCLE -> NavigationIcon.MOTORCYCLE
@@ -387,9 +387,12 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
         TravelMode.BIKE -> NavigationIcon.BIKE
         TravelMode.WALK -> if (options.wheelchair) NavigationIcon.WHEELCHAIR else NavigationIcon.WALK
     }
+
+fun NavState.navigationPuck(heading: Double? = null): MePuck? {
+    val at = position ?: return null
     // Turning the phone moves the compass beam independently of the direction of travel.
     val compass = heading?.takeIf { route.mode == TravelMode.WALK }
-    return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
+    return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, vehicleIcon)
 }
 
 /**

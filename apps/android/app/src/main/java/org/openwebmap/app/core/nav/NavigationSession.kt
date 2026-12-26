@@ -246,6 +246,10 @@ data class NavState(
     val toTrip: Boolean = false,
     /** How many of the stops are still to come. */
     val stopsAhead: Int = max(0, waypoints.size - 2),
+    /** Metres of this trip driven on the routes before this one (a reroute's begins at the car). */
+    val drivenM: Double = 0.0,
+    /** Where along the route each of its stops is, those reached too; null: not known. */
+    val stopsAlongM: List<Double?> = emptyList(),
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
@@ -540,6 +544,7 @@ class NavigationSession(
         movedDeg = null
         cum = cumulative(route.shape)
         stops = if (waypoints.size > 2) stopPositions(route, waypoints) else emptyList()
+        _state.value = current.copy(stopsAlongM = stops)
         speedLimits = null
         laneMap = null
         onRoute = emptyList()
@@ -1096,6 +1101,7 @@ class NavigationSession(
             speedLimit = null,
             lanes = null,
             congestion = emptyList(),
+            drivenM = s.drivenM + (lastAlong ?: 0.0),
         )
         beginRoute()
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
