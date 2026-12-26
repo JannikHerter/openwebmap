@@ -23,8 +23,8 @@ impl Blocks for Memory<'_> {
 }
 
 /// The live speeds of a `traffic.tar`, by our road numbers.
-fn traffic(path: &str, g: &valhalla::Graph, number: &[u32]) -> Vec<Live> {
-    let now = speeds::traffic(path);
+fn traffic(path: &str, tiles: &str, g: &valhalla::Graph, number: &[u32]) -> Vec<Live> {
+    let now = speeds::traffic(path, tiles);
     let mut live = vec![Live::Unknown; g.edges.len()];
     for (e, &n) in g.edges.iter().zip(number) {
         live[n as usize] = now.get(&(e.tile, e.index)).copied().unwrap_or_default();
@@ -78,7 +78,7 @@ fn main() {
         turns.head.len(),
         states.banned
     );
-    let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
+    let live = option("--traffic").map(|p| traffic(&p, &args[1], &g, &ours));
     // roads a truck of 4 m and 40 t may not use, by their signs
     let mut narrow = vec![Live::Unknown; roads.count()];
     let by_place: std::collections::HashMap<(u32, u32), u32> =
