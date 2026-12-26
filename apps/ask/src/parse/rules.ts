@@ -13,7 +13,7 @@ import type {
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
 import { ideally, TAKEN, type TakenClock, takeClock, withoutIts, wrongEnd } from "./clock.ts";
-import { asCan, asWith, FILLER, kindWith } from "./have.ts";
+import { asCan, asWith, FILLER, kindWith, withThere } from "./have.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import { type Spoken, spokenOut } from "./spoken.ts";
@@ -593,17 +593,7 @@ function nameLength(parts: Piece[]): number {
       has(q, "beside") ||
       VIA.has(word.text);
     // ("near the station before 7")
-    const hour = parts
-      .slice(j)
-      .flatMap((p) => p.words)
-      .slice(1)
-      .find((w) => !/^(the|het|de|le|la|l|a|dem|der|den)$/.test(w.text));
-    if (
-      named &&
-      BEFORE_AFTER.test(word.text) &&
-      (!hour || hour.took || /^\d/.test(hour.text) || HOUR_SAID.test(hour.text))
-    )
-      return j;
+    if (named && BEFORE_AFTER.test(word.text) && endsAtHour(parts.slice(j, j + 4))) return j;
     // ("in Ulm, near the station": two places)
     if (named && CLOSE_TO.test(q.words.map((w) => w.text).join(" "))) return j;
     // ("Hähnchen am Spieß | in Ulm")
@@ -641,8 +631,23 @@ function nameLength(parts: Piece[]): number {
   return parts.length;
 }
 
+/** What stands behind "before": nothing, an hour, "the show", but not "dem Tor". */
+function endsAtHour(parts: Piece[]): boolean {
+  const [article, ...words] = parts.flatMap((p) => p.words).slice(1);
+  const hour = [article, ...words].find(
+    (w) => w && !/^(the|het|de|le|la|l|a|dem|der|den)$/.test(w.text),
+  );
+  return (
+    !hour ||
+    // ("before the exhibition", but "Station vor dem Tor")
+    (!hour.capital && /^(the|het|de|le|la|l)$/.test(article?.text ?? "")) ||
+    !!hour.took ||
+    /^\d/.test(hour.text) ||
+    HOUR_SAID.test(hour.text)
+  );
+}
 const HOUR_SAID =
-  /^(midnight|noon|midday|work|school|lunch|dinner|dark|sunset|concert|konzert|match|spiel|mitternacht|mittag|middernacht|minuit|midi|werk|feierabend)$/;
+  /^(midnight|noon|midday|work|school|lunch|dinner|dark|sunset|church|kirche|concert|konzert|match|game|show|movie|film|cinema|kino|theat(?:er|re)|spiel|spectacle|mitternacht|mittag|middernacht|minuit|midi|werk|feierabend)$/;
 const BEFORE_AFTER = /^(before|after|until|till|avant|apres|jusqu|voor|na|tot|vor|nach|bis)$/;
 /** "in Essen", "à Nice": a capital makes these words a name where one is expected. */
 const isTown = (q: Piece | undefined, next?: Piece) =>
@@ -2909,6 +2914,19 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
     lexicon,
   );
   const can = previous?.stops.length ? asCan(question) : undefined;
+  // ("Italiener", "kann man draußen essen?": anywhere, it would forget the Italian. "Kann man
+  // parken?" looks for no car park of its own)
+  const there = previous?.stops.length && !can ? withThere(question) : undefined;
+  const parks = !!there && isParking(read, previous);
+  if (previous?.stops.length && !can && ASKS_IF.test(question)) {
+    if (parks || isAnyMeal(read, previous)) {
+      const its = staysWith(previous, read, true);
+      if (its) return its;
+      const said = there ? parseOne(there, previous, lexicon) : undefined;
+      // (what is handed back stays the person's words)
+      return said?.query && !said.left.length ? said : handedBack(question, previous);
+    }
+  }
   // ("is the museum open on Monday?", "bei denen": about the places shown, or not understood)
   if (previous?.stops.length && !can && (IN_WHICH.test(question) || ABOUT_ONE.test(question))) {
     const its = staysWith(previous, read);
@@ -2972,8 +2990,9 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       if (query && timeless(query.stops.at(-1)) === timeless(previous.stops.at(-1)))
         query = undefined;
       const its = query ? undefined : staysWith(previous, read);
-      if (its) return { left: can.left, query: { ...its.query, notUnderstood: can.left } };
-      if (query) return { left: can.left, query: { ...query, notUnderstood: can.left } };
+      const notUnderstood = missedToo(previous, can.left);
+      if (its) return { left: can.left, query: { ...its.query, notUnderstood } };
+      if (query) return { left: can.left, query: { ...query, notUnderstood } };
       if (eats) return handedBack(question, previous);
       if (!same(read.query)) return handedBack(question, previous);
     }
@@ -2982,6 +3001,29 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const kind = read.left.length ? kindWith(question) : undefined;
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
+}
+/** Questions for a yes or a no, which name no other place. */
+const ASKS_IF =
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:kann|k[öo]nnen?|k[öo]nnten?|darf|gibt|gibt['’]s|hat|haben|ist|sind|can|could|may|is|are|has|have|do|does|kun|kan|kunnen|mag|zijn|heeft|hebben|on\s+peut|peut-on|puis-je|je\s+peux|est-ce|il\s+y\s+a|y\s+a-t-il)(?!\p{L})/iu;
+const isParking = (read: RulesResult, previous?: AskQuery) =>
+  read.query?.where.kind === "map" &&
+  read.query.stops.length === 1 &&
+  read.query.stops[0]?.find.join() === "amenity=parking" &&
+  previous?.stops.at(-1)?.find.join() !== "amenity=parking";
+const isLodging = (find: string) => /^tourism=(hotel|hostel|guest_house)$/.test(find);
+/** Any place to eat, on the map in view, where the search before was for one, or a hotel. */
+function isAnyMeal(read: RulesResult, previous: AskQuery): boolean {
+  const [one, ...others] = read.query?.stops ?? [];
+  const last = previous.stops.at(-1)?.find ?? [];
+  const { cuisine, dish, find = [] } = one ?? {};
+  return (
+    !others.length &&
+    find.join() === W.EATING.join() &&
+    !(cuisine || dish) &&
+    read.query?.where.kind === "map" &&
+    last.some((f) => W.EATING.includes(f) || isLodging(f) || /=(bakery|ice_cream)$/.test(f)) &&
+    !keepsAll(previous, read.query)
+  );
 }
 /** "ist das Museum …?", "is the museum …?", "le musée est …?" */
 const ABOUT_ONE =
@@ -3006,19 +3048,29 @@ function keepsAll(previous: AskQuery, query: AskQuery | undefined): boolean {
 function staysWith(
   previous: AskQuery,
   read: RulesResult,
+  meal = false,
 ): (RulesResult & { query: AskQuery }) | undefined {
   const [one, ...others] = read.query?.stops ?? [];
   const last = previous.stops.at(-1);
   if (!one || !last || others.length || read.left.length || read.query?.where.kind !== "map")
     return undefined;
   const { find, traits, nearby, time, ...more } = one;
-  if (find.join() !== last.find.join() || nearby.length || Object.keys(more).length)
-    return undefined;
+  // ("Italiener", "kann man draußen essen?")
+  const anyMeal =
+    meal &&
+    find.join() === W.EATING.join() &&
+    (last.find.some((f) => W.EATING.includes(f)) ||
+      // ("Hotels", "gibt es Frühstück?", but when it is open says nothing of its food)
+      (last.find.some(isLodging) &&
+        !time &&
+        traits.every((t) => EATEN.has(t.id) || EATS_OUT.has(t.id))));
+  if (!(find.join() === last.find.join() || anyMeal)) return undefined;
+  if (nearby.length || Object.keys(more).length) return undefined;
   if (!traits.length && !time) return undefined;
   const kept = last.traits.filter((t) => !traits.some((n) => n.id === t.id));
   const stop = { ...last, traits: [...kept, ...traits], ...(time ? { time } : {}) };
   const stops = [...previous.stops.slice(0, -1), stop];
-  return { left: [], query: { ...previous, stops, notUnderstood: [] } };
+  return { left: [], query: { ...previous, stops } };
 }
 /** "mit essen?", "with something to eat?" */
 const ONLY_EATS =
@@ -3033,10 +3085,13 @@ const MEAL_TIME =
 /** "kann man da in der Nähe parken?" */
 const NEARBY_SAID =
   /(?<!\p{L})(in der (?:n[äa]he|umgebung|gegend)|nearby|near|around|close by|in de buurt|[àa] proximit[ée]|pr[èe]s|autour)(?!\p{L})/iu;
+/** What nobody understood in the search before is still missing: "kosher restaurant". */
+const missedToo = (previous: AskQuery, left: string[]) =>
+  [...new Set([...previous.notUnderstood.slice(0, 6), ...left])].slice(0, 8);
 /** The search before stays, and all that was asked now is not understood. */
 const handedBack = (question: string, previous: AskQuery): RulesResult => ({
   left: [question],
-  query: { ...previous, notUnderstood: [question] },
+  query: { ...previous, notUnderstood: missedToo(previous, [question]) },
 });
 function readRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const open = previous && inTheOpen(question, previous);

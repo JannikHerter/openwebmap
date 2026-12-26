@@ -1339,3 +1339,67 @@ it("stays with the places shown, or says it doesn't know", () => {
     "tourism=zoo",
   ]);
 });
+
+it("still knows what nobody understood in the search before", () => {
+  for (const [first, then, missed] of [
+    ["kosher restaurant in Ulm", "is the food vegan?", "kosher"],
+    ["Hotel mit Hallenbad in Ulm", "kann man da parken?", "Hallenbad"],
+    ["Hotel mit Hallenbad in Ulm", "ist das Hotel ruhig?", "Hallenbad"],
+    ["Hotel mit Hallenbad in Ulm", "ist das Restaurant gut?", "Hallenbad"],
+    ["Museum für Kinder in Ulm", "ist das Museum am Montag offen?", "Kinder"],
+    ["kosher restaurant in Ulm", "kann man draußen essen?", "kosher"],
+  ] as const) {
+    expect(ask(first).left.join(), first).toContain(missed);
+    expect(after(first, then).query?.notUnderstood.join(), then).toContain(missed);
+  }
+  // (and never more words than the service takes)
+  let query = ask("kosher restaurant in Ulm").query;
+  for (let i = 0; i < 12; i++)
+    query = ask(`ist das Restaurant ${"abcdefghijkl"[i]}xq?`, query).query;
+  expect(query?.notUnderstood.length).toBeLessThanOrEqual(8);
+  expect(query?.notUnderstood).toContain("kosher");
+});
+
+it('stays with the places shown without a "da", too', () => {
+  for (const [then, trait] of [
+    ["kann man draußen essen?", "outdoorSeating"],
+    ["kann man vegan essen?", "vegan"],
+    ["kann man das Essen mitnehmen?", "takeaway"],
+    ["gibt es das Essen auch zum Mitnehmen?", "takeaway"],
+    ["gibt es Frühstück?", "breakfast"],
+    ["can you eat outside?", "outdoorSeating"],
+    ["can you get the food to go?", "takeaway"],
+    ["kun je vegan eten?", "vegan"],
+    ["is er vegetarisch eten?", "vegetarian"],
+    ["on peut manger dehors ?", "outdoorSeating"],
+    ["peut-on manger végan ?", "vegan"],
+  ] as const)
+    for (const first of ["Italiener in Ulm", "Burger unter 15 Euro in Ulm"]) {
+      const was = ask(first).query;
+      const { query, left } = after(first, then);
+      expect(left, then).toEqual([]);
+      expect(query, then).toEqual({
+        ...was,
+        stops: [{ ...was?.stops[0], traits: [{ id: trait }] }],
+      });
+    }
+  for (const then of ["gibt es Frühstück?", "can you get breakfast?", "kann man frühstücken?"])
+    expect(after("Hotels in Ulm", then).query, then).toMatchObject({
+      where: { text: "Ulm" },
+      stops: [{ find: ["tourism=hotel"], traits: [{ id: "breakfast" }] }],
+    });
+  for (const then of ["kann man parken?", "can I park?", "kan ik parkeren?", "peut-on se garer ?"])
+    expect(after("Restaurants in Ulm", then).query, then).toMatchObject({
+      where: { text: "Ulm" },
+      stops: [{ find: ["amenity=restaurant"], traits: [{ id: "parking" }] }],
+    });
+  // (when a hotel is open says nothing of its food, and what is handed back are the person's words)
+  for (const then of ["kann man heute Abend essen?", "gibt es was zu essen?"])
+    expect(after("Hotels in Ulm", then).left, then).toEqual([then]);
+  // (other questions stay new ones)
+  expect(after("Museum in Ulm", "kann man draußen essen?").query?.stops[0]?.find).toHaveLength(7);
+  const swim = after("Italiener in Ulm", "kann man irgendwo schwimmen?").query;
+  expect(swim?.stops[0]?.find).toContain("leisure=swimming_pool");
+  const other = after("Italiener in Ulm", "kann man in Neu-Ulm vegan essen?").query;
+  expect(other?.where).toMatchObject({ text: "Neu-Ulm" });
+});

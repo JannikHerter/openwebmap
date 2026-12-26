@@ -222,6 +222,19 @@ export function asCan(
   return { wishes, left };
 }
 
+const THERE_GOES: Array<[RegExp, string]> = [
+  [/^((?:und\s+)?(?:kann|k[öo]nnen?|k[öo]nnten?|darf)\s+(?:man|ich|wir)\s+)/iu, "$1da "],
+  [/^((?:and\s+)?(?:can|could|may)\s+(?:i|you|we|one)\s+[^?!.]+?)\s*([?!.]*)\s*$/iu, "$1 there$2"],
+  [/^((?:en\s+)?(?:kun|kan|mag)\s+(?:je|ik|men|u|jij|we)\s+)/iu, "$1er "],
+  [/^((?:et\s+)?(?:est-ce\s+qu['’]\s*)?(?:on\s+peut|peut-on|je\s+peux|puis-je)\s+)/iu, "$1y "],
+];
+/** "Kann man draußen essen?" as "kann man da draußen essen?" */
+export function withThere(asked: string): string | undefined {
+  const [re, by] = THERE_GOES.find(([re]) => re.test(asked)) ?? [];
+  const text = re && by ? asked.slice(0, LONGEST).replace(re, by) : undefined;
+  return text && asCan(text) ? text : undefined;
+}
+
 export interface Having {
   text: string;
   /** The word for "with" that we wrote. */

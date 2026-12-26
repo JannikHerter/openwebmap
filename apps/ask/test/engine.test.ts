@@ -548,6 +548,9 @@ describe("answers come from stored facts only", () => {
       ["Marmelade vegan", false],
       ["Hafermilch vegan", false],
       ["Latte vegan", false],
+      ["Vegane Frühstücksplatte", true],
+      ["Große Käseplatte vegan", true],
+      ["Toast Marmelade vegan", true],
       ["Frühstücksteller vegan mit Aufstrichen", true],
       ["Avocadobrot mit veganem Dip", true],
     ].entries() as IterableIterator<[number, [string, boolean]]>) {
