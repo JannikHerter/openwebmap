@@ -349,10 +349,11 @@ The three operators of local transport come from one portal, [data.belgianmobili
   matches are different buses at the same minute. The neighbours' copies have live delays, so TEC's are left out (`replaces_lines` in their lines). Day by day until 22 January the MWR is the same in both. Of the 14's 33 to 72 trips a day at
   most six have no match in Germany's file, and two of those leave Aachen at the same minute there. So up to four trips a day are missing, as they were before Belgium's files.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC 180,152 → 63,362 for 60 days.
-- **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB): the timetable grows from 6.1 to 6.7 GB, `tt.bin` from 3.44 to 3.72 GB, and the import takes as long as before (520 and 528 s).
-  600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the list, and the earlier ones are a page further on.
-  Searches there cost about 11 % more CPU, 15 % on trips of more than 50 km that start or end within 200 km of Brussels. Four at a time: no failed answer, no container out of memory. Within Belgium trips take about 0.05 s in a city and
-  0.3 s between cities.
+- **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
+  and the import takes about as long as before (708 and 727 s). 600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the
+  list, and the earlier ones are a page further on. Within Belgium trips take about 0.05 s in a city and 0.3 s between cities.
+- **Searches outside Belgium** cost 11 to 13 % more CPU, and the slowest twentieth of four at a time takes 1.8 to 2.2 s instead of 1.5 to 1.9 s. It isn't the disk: with 7 GB of memory it is 9 %. 408 of the 600 searches look at exactly as
+  many lines as before. Nearly all of the extra is in those whose first arrival is more than six hours away: while such a search waits, it spreads over Belgium's buses too.
 - **SNCB's trains are not in it.** The portal has their file as well, and by its terms it is CC BY 4.0. But Belgium's [national access point](https://www.transportdata.be/en/dataset/sncb-gfts-scheduled-timetable-and-real-time-data)
   lists the same address with "Conditions for usage: Contract" and no licence (entry of 2026-12-07, read on 2026-12-25), and SNCB's own page about its data refuses our requests. So it waits for SNCB's word
   ([the mail](licence-requests.md#sncbs-timetable)). iRail's copy names no licence. Until then only the international trains in the neighbours' files run in Belgium (ICE, Eurostar, Amsterdam–Brussels, Aachen–Liège …).
