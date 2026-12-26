@@ -393,7 +393,7 @@ private fun activeOptions(prefs: Prefs): Int {
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
         return listOf(
-            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, prefs.chances, o.bikeOnBoard,
             o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
         ).count { it }
     }
@@ -565,7 +565,15 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("sharing"),
             )
         }
+        FilterChip(
+            selected = prefs.chances,
+            onClick = { vm.setChances(!prefs.chances) },
+            label = { Text(stringResource(R.string.transitChances)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
+            modifier = Modifier.testTag("chances"),
+        )
         val notes = listOfNotNull(
+            stringResource(R.string.transitChancesNote).takeIf { prefs.chances },
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
             stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },

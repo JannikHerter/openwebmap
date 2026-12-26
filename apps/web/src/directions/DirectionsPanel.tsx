@@ -405,6 +405,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
       options.wheelchair,
       options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      options.chances,
       fewerTransfers,
       options.bikeOnBoard,
       options.parkRide && !options.wheelchair,

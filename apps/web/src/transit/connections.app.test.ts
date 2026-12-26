@@ -495,6 +495,121 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
   expect(text(ice, ".if-missed")).not.toContain("Deutschlandticket");
 });
 
+const CHANCES = "/api/transit/v6/chances";
+interface Chance {
+  chances?: { likely: string; sure?: string; inTime?: number; guessed?: boolean };
+  recommended?: boolean;
+}
+
+/** The recorded connections with "Show how sure the arrival is" on; `answer` lets the chances in. */
+async function openChances(trips: Chance[], url = KOELN_DUESSELDORF, more: object = {}) {
+  const plan = { ...structuredClone(connections), chancesId: "a-plan", ...more };
+  Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
+  let answer = () => {};
+  const promise = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const app = await openApp(url, {
+    stored: { "route-options": { chances: true } },
+    routes: {
+      ...driveRoutes,
+      [PLAN]: plan,
+      [CHANCES]: async () => {
+        await promise;
+        return { trips };
+      },
+    },
+  });
+  await waitFor(() => expect(app.$$(".itinerary-option")).toHaveLength(3));
+  const row = (n: number) => app.$$(".itinerary-option")[n] as HTMLElement;
+  return { ...app, row, answer };
+}
+
+test("how sure the arrival is comes after the connections and leaves the chosen one open", async () => {
+  const later = (i: number, min: number) =>
+    new Date(Date.parse(connections.itineraries[i]?.endTime ?? "") + min * 60_000).toISOString();
+  const app = await openChances([
+    { chances: { likely: later(0, 5), sure: later(0, 63) } },
+    { chances: { likely: later(1, 1), sure: later(1, 9), guessed: true }, recommended: true },
+    { chances: { likely: later(2, 2) } },
+  ]);
+  const { row } = app;
+  expect(app.asked(PLAN).some((url) => url.searchParams.get("chances") === "true")).toBe(true);
+  expect(row(0).textContent).toContain("Working out how sure");
+  expect(row(2).textContent).toContain("Recommended");
+  await click(row(0));
+  app.answer();
+  await waitFor(() => expect(row(0).textContent).toMatch(/95% sure by \d/));
+  expect(app.asked(CHANCES).map((url) => url.searchParams.get("id"))).toEqual(["a-plan"]);
+  expect(row(0).textContent).not.toContain("a guess");
+  // (no percentage where the delays aren't measured)
+  expect(row(1).textContent).toMatch(/Probably there by \d.* \(a guess\)/);
+  expect(row(1).textContent).not.toContain("%");
+  expect(row(2).textContent).toContain("50% sure by");
+  expect(row(1).textContent).toContain("Recommended");
+  expect(row(2).textContent).not.toContain("Recommended");
+  // (somebody may be reading it)
+  expect(row(0).getAttribute("aria-pressed")).toBe("true");
+  expect(text(app, ".route-details")).toContain("in 95 of 100.");
+});
+
+test("to be there by a time: how sure each connection is, and to look at earlier ones", async () => {
+  const inTime = (chance: number) => ({
+    chances: { likely: "2026-11-20T19:00:00Z", inTime: chance },
+  });
+  const app = await openChances(
+    [inTime(0.94), inTime(0.8), inTime(0.4)],
+    `${KOELN_DUESSELDORF}&at=2026-11-20T19:00:00Z&arrive=1`,
+    { previousPageCursor: "before" },
+  );
+  expect(app.row(2).getAttribute("aria-pressed")).toBe("true");
+  app.answer();
+  await waitFor(() => expect(app.row(0).textContent).toContain("94% sure to be in time"));
+  expect(app.row(0).textContent).toContain("Recommended");
+  // (nobody had chosen the last one)
+  expect(app.row(0).getAttribute("aria-pressed")).toBe("true");
+  expect(app.row(2).querySelector(".leg-alert")?.textContent).toContain("40% sure");
+  expect(text(app, ".transit-results")).toContain("Look at earlier ones");
+});
+
+test("how sure each of several departures is that share a card", async () => {
+  const sure = (i: number) => {
+    const likely = intercity.itineraries[i]?.endTime ?? "";
+    return { likely, sure: new Date(Date.parse(likely) + 300_000).toISOString() };
+  };
+  const trips = [
+    { chances: sure(0) },
+    { chances: sure(1), recommended: true },
+    { chances: { ...sure(2), guessed: true } },
+  ];
+  const app = await openApp(
+    "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit",
+    {
+      stored: { "route-options": { chances: true } },
+      routes: {
+        ...driveRoutes,
+        [PLAN]: { ...intercity, chancesId: "a-plan" },
+        [CHANCES]: { trips },
+      },
+    },
+  );
+  await waitFor(() => expect(text(app, ".itinerary-option")).toContain("95% sure"));
+  await click(app.$(".route-list .journey-departures"));
+  expect(app.$$(".journey-choices button").map((el) => el.textContent)).toEqual([
+    expect.stringContaining("95% sure by"),
+    expect.stringMatching(/Recommended.*95% sure by/),
+    expect.stringContaining("(a guess)"),
+  ]);
+});
+
+test("a service that can't say how sure an arrival is leaves the connections as they were", async () => {
+  const app = await openChances([]);
+  app.answer();
+  await waitFor(() => expect(app.row(0).textContent).not.toContain("Working out"));
+  expect(app.row(2).textContent).toContain("Recommended");
+  expect(text(app, ".transit-results")).not.toContain("95%");
+});
+
 test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
   const app = await openPlan((plan) => {
     Object.assign(plan.itineraries[2] ?? {}, { recommended: true });

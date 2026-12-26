@@ -57,6 +57,8 @@ data class Prefs(
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
     val fewerTransfers: Boolean = false,
+    /** Public transport: say how sure the arrival is. */
+    val chances: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** For local estimates only. An electric range takes precedence. */
     val carFuel: CarFuel = CarFuel.PETROL,
@@ -215,6 +217,7 @@ class Settings(context: Context) {
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
+            chances = store.getBoolean("chances", false),
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             vehicles = store.getString("vehicles", null)
@@ -268,6 +271,7 @@ class Settings(context: Context) {
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)
+            putBoolean("chances", p.chances)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
             putString("vehicles", Json.encodeToString(p.vehicles))

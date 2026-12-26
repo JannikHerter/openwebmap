@@ -392,6 +392,17 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="recommendedConnection">Recommandé</string>
+    <string name="chancesAsked">Calcul de la fiabilité de l\'arrivée…</string>
+    <string name="chancesSure">Arrivée avant %1$s, sûre à 95 %%</string>
+    <string name="chancesUnsure">Arrivée avant %1$s, sûre à 50 %%, mais cela peut être bien plus tard</string>
+    <string name="chancesInTime">À l\'heure, sûr à %1$s %%</string>
+    <string name="chancesGuess">Arrivée probable avant %1$s (estimation)</string>
+    <string name="chancesGuessOpen">Cela peut être bien plus tard (estimation)</string>
+    <string name="chancesGuessInTime">Probablement à l\'heure (estimation)</string>
+    <string name="chancesGuessLate">Peut-être pas à l\'heure (estimation)</string>
+    <string name="chancesGuessNote">Tous les retards de ce trajet, ou des trajets possibles après une correspondance manquée, n\'ont pas été mesurés. C\'est donc une estimation, sans pourcentage.</string>
+    <string name="chancesNote">Dans la moitié des cas, vous arrivez avant %1$s, dans 95 sur 100 avant %2$s. Les correspondances manquées sont comptées, avec la meilleure suite.</string>
+    <string name="chancesNoneInTime">Aucun de ces trajets n\'est assez sûr d\'arriver à l\'heure. Regardez les précédents.</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
     <string name="riskyLastChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.</string>
     <string name="ifMissedLater">Si vous manquez %1$s : arrivée %2$s, %3$s plus tard</string>
@@ -417,6 +428,8 @@
     <string name="regionalOnly">Régional uniquement</string>
     <string name="fewerTransfers">Moins de correspondances</string>
     <string name="regionalOnlyNote">Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.</string>
+    <string name="transitChances">Montrer si l\'arrivée est sûre</string>
+    <string name="transitChancesNote">L\'heure à laquelle vous êtes arrivé dans 95 cas sur 100, quoi qu\'il arrive à vos correspondances, là où les retards ont été mesurés : pour l\'instant pour les trains en Allemagne et en Suisse. Ailleurs, c\'est une estimation, sans pourcentage. C\'est un essai : dites-nous si c\'est faux.</string>
     <string name="steps">Étapes</string>
     <string name="previewStep">Voir sur la carte</string>
     <string name="stepNumber">Étape %1$d sur %2$d</string>

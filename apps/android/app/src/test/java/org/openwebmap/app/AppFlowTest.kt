@@ -3444,6 +3444,7 @@ open class AppFlowTest : AppTest() {
     fun switchingDeparturesReplacesTheWalkAndRideTogether() {
         fakeHttp().transitPlan = "transit-berlin.json"
         launch()
+        app.container.settings.update { it.copy(chances = true) }
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")
@@ -3458,6 +3459,10 @@ open class AppFlowTest : AppTest() {
         tap("journeyDepartures")
         waitForTag("journeyDeparture-1")
         compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        // how sure each of them is, the suggested one, and no percentage for a guess
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.recommendedConnection))
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.chancesSure, "").trim(), substring = true)
+        compose.onNodeWithTag("journeyDeparture-1").assertTextContains(app.getString(R.string.chancesGuess, "|").substringAfter("|").trim(), substring = true)
         saveScreen("transit-departures")
         tap("journeyDeparture-1")
         compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }
@@ -3714,6 +3719,24 @@ open class AppFlowTest : AppTest() {
         waitForTag("itinerary-0")
         tap("regionalOnly")
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionalOnly }
+        // how sure the arrival is: asked for only when wanted, one line in the list, a sentence in the trip
+        assertNull(fakeHttp().planQueries.last()["chances"])
+        val beforeChances = fakeHttp().planQueries.size
+        tap("chances")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforeChances).any { it["chances"] == "true" } }
+        val sure = app.getString(R.string.chancesSure, "").trim()
+        waitForText(sure)
+        compose.onNodeWithTag("itinerary-0").assertTextContains(sure, substring = true)
+        scrollToInSheet("itinerary-0")
+        saveScreen("transit-chances")
+        tap("itinerary-0")
+        waitForTag("arrivalNote")
+        saveScreen("transit-chances-trip")
+        pressBack()
+        waitForTag("itinerary-0")
+        tap("optionsChip")
+        tap("chances")
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.chances }
         // a bike along: only trips that carry bikes, and how that is known said below
         val beforeBike = fakeHttp().planQueries.size
         tap("bikeOnBoard")

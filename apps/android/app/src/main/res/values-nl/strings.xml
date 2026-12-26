@@ -392,6 +392,17 @@
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
     <string name="recommendedConnection">Aanbevolen</string>
+    <string name="chancesAsked">Berekenen hoe zeker de aankomst is …</string>
+    <string name="chancesSure">95%% zeker om %1$s aangekomen</string>
+    <string name="chancesUnsure">50%% zeker om %1$s aangekomen, maar het kan veel later worden</string>
+    <string name="chancesInTime">%1$s%% zeker op tijd</string>
+    <string name="chancesGuess">Waarschijnlijk om %1$s aangekomen (geschat)</string>
+    <string name="chancesGuessOpen">Het kan veel later worden (geschat)</string>
+    <string name="chancesGuessInTime">Waarschijnlijk op tijd (geschat)</string>
+    <string name="chancesGuessLate">Misschien niet op tijd (geschat)</string>
+    <string name="chancesGuessNote">Niet alle vertragingen op deze reis, of op de verbindingen na een gemiste overstap, zijn gemeten. Daarom is dit een schatting zonder percentage.</string>
+    <string name="chancesNote">In de helft van de gevallen ben je er om %1$s, in 95 van de 100 om %2$s. Gemiste overstappen zijn meegerekend, met de eerstvolgende goede verbinding.</string>
+    <string name="chancesNoneInTime">Geen hiervan is zeker genoeg op tijd. Bekijk eerdere.</string>
     <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
     <string name="riskyLastChange">Krappe overstap in %1$s (%2$s): mis je die, dan is er binnen een dag geen andere verbinding.</string>
     <string name="ifMissedLater">Als je %1$s mist: aankomst %2$s, %3$s later</string>
@@ -417,6 +428,8 @@
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
+    <string name="transitChances">Tonen hoe zeker de aankomst is</string>
+    <string name="transitChancesNote">Het tijdstip waarop je er in 95 van de 100 gevallen bent, wat er ook met je overstappen gebeurt, waar vertragingen gemeten zijn: tot nu toe voor treinen in Duitsland en in Zwitserland. Elders is het een schatting zonder percentage. Een proef: laat het weten als het niet klopt.</string>
     <string name="steps">Stappen</string>
     <string name="previewStep">Op de kaart bekijken</string>
     <string name="stepNumber">Stap %1$d van %2$d</string>
