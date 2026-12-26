@@ -7,10 +7,12 @@
 //! positions no change file says. So a store that takes these changes is a fork (`Kv::fork`) of one that takes the
 //! region's own daily files, and starts from it again every day.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 
 use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS};
+use crate::cell::Cell;
+use crate::draw::{Cache, size_of_index, size_of_objects};
 use crate::kv::Section;
 use crate::model::{Kind, ObjId, Object, Pos};
 use crate::osc::Change;
@@ -73,10 +75,9 @@ impl Region {
     }
 }
 
-/// So many blocks of the store are kept decoded, of the indexes and of the objects. An hour of Germany reads up to
-/// 19,000 of the indexes' blocks, a day ten times as many.
-const MOST_INDEXES: usize = 20_000;
-const MOST_CELLS: usize = 2_000;
+/// So many bytes of the store are kept decoded, of the indexes and of the objects.
+const MOST_INDEXES: usize = 512 << 20;
+const MOST_CELLS: usize = 512 << 20;
 
 /// What several change files, one after the other, mean for a region's store. It gives the same as a store that
 /// takes them one by one.
@@ -86,13 +87,14 @@ pub struct Picked<'a> {
     /// Of each object the last change.
     changes: BTreeMap<ObjId, Change>,
     /// Read from the store, which stays as it is: they can go at any time.
-    indexes: HashMap<(Section, u64), Index>,
-    cells: HashMap<u64, Objects>,
+    indexes: Cache<(Section, u64), Index>,
+    cells: Cache<Cell, Objects>,
 }
 
 impl<'a> Picked<'a> {
     pub fn new(store: &'a Store, region: &'a Region) -> Picked<'a> {
-        Picked { store, region, changes: BTreeMap::new(), indexes: HashMap::new(), cells: HashMap::new() }
+        let (indexes, cells) = (Cache::new(MOST_INDEXES), Cache::new(MOST_CELLS));
+        Picked { store, region, changes: BTreeMap::new(), indexes, cells }
     }
 
     pub fn finish(self) -> Vec<Change> {
@@ -188,15 +190,9 @@ impl<'a> Picked<'a> {
             Some(_) => return Ok(None),
             None => {}
         }
-        for cell in self.list(Section::NodeCells, node)? {
-            if !self.cells.contains_key(&cell) {
-                if self.cells.len() >= MOST_CELLS {
-                    self.cells.clear();
-                }
-                self.cells.insert(cell, self.store.objects(crate::cell::Cell(cell))?);
-            }
-            let objects = &self.cells[&cell];
-            let pos = objects.nodes.get(&node).map(|n| n.pos).or_else(|| position_in(objects, node));
+        for cell in self.list(Section::NodeCells, node)?.into_iter().map(Cell) {
+            let objects = self.cells.get(cell, || self.store.objects(cell), size_of_objects)?;
+            let pos = objects.nodes.get(&node).map(|n| n.pos).or_else(|| position_in(&objects, node));
             if pos.is_some() {
                 return Ok(pos);
             }
@@ -205,14 +201,9 @@ impl<'a> Picked<'a> {
     }
 
     fn list(&mut self, section: Section, id: i64) -> io::Result<Vec<u64>> {
-        let block = (section, (id / INDEX_IDS) as u64);
-        if !self.indexes.contains_key(&block) {
-            if self.indexes.len() >= MOST_INDEXES {
-                self.indexes.clear();
-            }
-            self.indexes.insert(block, self.store.index(section, block.1)?);
-        }
-        Ok(self.indexes[&block].get(&id).cloned().unwrap_or_default())
+        let block = (id / INDEX_IDS) as u64;
+        let index = self.indexes.get((section, block), || self.store.index(section, block), size_of_index)?;
+        Ok(index.get(&id).cloned().unwrap_or_default())
     }
 }
 
