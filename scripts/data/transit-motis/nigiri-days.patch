@@ -1,5 +1,5 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..369b5f7 100644
+index 3880488..8bcb7c6 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
 @@ -1,5 +1,7 @@
@@ -300,7 +300,7 @@ index 3880488..369b5f7 100644
          pred = update_event(
              tt, rtt, r, stop_idx, event_type::kDep, upd_it->departure(),
              fallback_pred(rtt, r, pred, stop_idx, event_type::kArr));
-@@ -626,6 +683,182 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +683,193 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
@@ -417,7 +417,7 @@ index 3880488..369b5f7 100644
 +
 +// The day (as in start_date) around `day` whose run of the trip fits all the
 +// times. There is only one: they can be 13 hours off, not a day. If none does,
-+// the times next to a delay don't count.
++// it's the one that fits those that count, unless another time fits another day.
 +std::optional<date::sys_days> get_day_by_times(timetable const& tt,
 +                                               source_idx_t const src,
 +                                               gtfsrt::TripDescriptor td,
@@ -425,28 +425,39 @@ index 3880488..369b5f7 100644
 +                                               date::sys_days const day,
 +                                               i32_minutes const max_late) {
 +  td.clear_start_date();
-+  for (auto const with_delay : {true, false}) {
-+    for (auto const offset : kDayOffsets) {
-+      auto const d = day + date::days{offset};
-+      auto fits = false;
-+      resolve_static(d, tt, src, td, [&](run const& r, trip_idx_t const trip) {
-+        auto predictions = get_predictions(src, tt, trip, r, upd);
-+        if (!with_delay) {
-+          std::erase_if(predictions,
-+                        [](prediction const& p) { return p.has_delay_; });
-+        }
-+        fits = !predictions.empty() &&
-+               utl::all_of(predictions, [&](prediction const& p) {
-+                 return p.is_plausible(max_late);
-+               });
-+        return fits ? utl::continue_t::kBreak : utl::continue_t::kContinue;
++  auto const fits = [&](prediction const& p) {
++    return p.is_plausible(max_late);
++  };
++  auto by_counting = std::optional<date::sys_days>{};
++  auto n_days = 0U;  // that at least one time fits
++  for (auto const offset : kDayOffsets) {
++    auto const d = day + date::days{offset};
++    auto fits_all = false;
++    auto fits_counting = false;
++    auto fits_any = false;
++    resolve_static(d, tt, src, td, [&](run const& r, trip_idx_t const trip) {
++      auto const predictions = get_predictions(src, tt, trip, r, upd);
++      fits_all = !predictions.empty() && utl::all_of(predictions, fits);
++      fits_counting |=
++          utl::any_of(predictions,
++                      [](prediction const& p) { return !p.has_delay_; }) &&
++          utl::all_of(predictions, [&](prediction const& p) {
++            return p.has_delay_ || fits(p);
++          });
++      fits_any |= utl::any_of(predictions, [](prediction const& p) {
++        return p.is_plausible(kMaxLate);
 +      });
-+      if (fits) {
-+        return d;
-+      }
++      return fits_all ? utl::continue_t::kBreak : utl::continue_t::kContinue;
++    });
++    if (fits_all) {
++      return d;
 +    }
++    if (fits_counting && !by_counting.has_value()) {
++      by_counting = d;
++    }
++    n_days += fits_any ? 1U : 0U;
 +  }
-+  return std::nullopt;
++  return n_days == 1U ? by_counting : std::nullopt;
 +}
 +
 +// The day (as in start_date) around `day` whose run of the trip is closest to
@@ -483,7 +494,7 @@ index 3880488..369b5f7 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +871,15 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +882,15 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -500,7 +511,7 @@ index 3880488..369b5f7 100644
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +1123,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +1134,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -509,7 +520,7 @@ index 3880488..369b5f7 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,31 +1132,100 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,31 +1143,100 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
@@ -631,10 +642,10 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..6cd356a
+index 0000000..d495931
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,498 @@
+@@ -0,0 +1,501 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
@@ -1014,12 +1025,15 @@ index 0000000..6cd356a
 +                                         .delay_ = 7 * 60,
 +                                         .arrival_at_b_ = departure + 37min},
 +                                        departure));
-+  EXPECT_EQ("", changed_days({.trip_id_ = "EVENING",
-+                              .date_ = "20261225",
-+                              .time_ = departure + 7min,
-+                              .delay_ = 7 * 60,
-+                              .arrival_at_b_ = departure - 24h},
-+                             departure));
++  // but it speaks for its day: the arrival alone doesn't decide on another
++  for (auto const* const date : {"20261225", ""}) {
++    EXPECT_EQ("", changed_days({.trip_id_ = "EVENING",
++                                .date_ = date,
++                                .time_ = departure + 7min,
++                                .delay_ = 7 * 60,
++                                .arrival_at_b_ = departure - 24h},
++                               departure));
++  }
 +}
 +
 +// Three runs of the trip are under way at that time. Only one is at C.
