@@ -1606,6 +1606,19 @@ it("asks about lunch on the day before", () => {
     ],
     ["Restaurant in Ulm on Sunday", "which ones are open for lunch today?", { day: "today" }],
     ["Restaurant in Ulm on Sunday", "which ones are open now?", { day: "today", at: "now" }],
+    ["Restaurant in Ulm on Sunday", "is this one open for lunch?", lunch],
+    ["Restaurant in Ulm on Sunday", "what's open for lunch?", lunch],
+    ["Museum in Ulm on Sunday", "was hat zum Mittagessen offen?", lunch],
+    ["Museum in Ulm on Sunday", "was gibt es zum Mittagessen?", lunch],
+    ["Restaurant in Ulm op zondag", "waar kun je lunchen?", lunch],
+    ["Restaurant à Ulm dimanche", "où est-ce qu'on peut déjeuner ?", lunch],
+    ["Restaurant in Ulm am Sonntag", "wo könnte man zu Mittag essen?", lunch],
+    // (the museum's hour is no meal's)
+    ["Museum in Ulm on Sunday at 3pm", "somewhere for lunch", lunch],
+    ["Museum in Ulm heute um 11 Uhr", "wo kann man zu Mittag essen?", { at: "12:30" }],
+    ["Bar in Ulm am Samstag um 23 Uhr", "wo kann man zu Abend essen?", { day: "sa", at: "19:00" }],
+    ["Zoo in Ulm am Sonntag", "welche Lokale haben Kuchen?", { day: "su" }],
+    ["Zoo in Ulm am Sonntag", "irgendwo Eis", { day: "su" }],
     ["Pizza in Ulm am Sonntag", "Restaurant in Ulm zum Mittagessen", { day: "today" }],
   ] as const) {
     const { query, left } = after(first, then);
@@ -1613,6 +1626,23 @@ it("asks about lunch on the day before", () => {
     expect(query?.where, then).toMatchObject({ text: "Ulm" });
     expect(query?.stops[0]?.time, `${first} › ${then}`).toMatchObject(time);
   }
+});
+
+it("knows a question that goes on from a new one", () => {
+  const time = (first: string, then: string) => after(first, then).query?.stops[0]?.time;
+  for (const [first, then] of [
+    ["Restaurant on Sunday", "where can we have lunch?"],
+    ["Museum am Sonntag", "wo kann man zu Mittag essen?"],
+    ["restaurant op zondag", "waar kunnen we lunchen?"],
+    ["Restaurant in der Nähe am Sonntag", "wo kann man zu Mittag essen?"],
+  ] as const)
+    expect(time(first, then), then).toEqual({ day: "su", at: "12:30" });
+  for (const [first, then] of [
+    ["Restaurant near me on Sunday", "pharmacy near me open at 8pm"],
+    ["Restaurant in der Nähe am Sonntag", "Apotheke in der Nähe, die um 20 Uhr offen hat"],
+    ["Restaurant on Sunday", "pharmacy open at 8pm"],
+  ] as const)
+    expect(time(first, then), then).toEqual({ day: "today", at: "20:00" });
 });
 
 it('reads "which places" as "which ones", and at no zoo as any place to eat', () => {

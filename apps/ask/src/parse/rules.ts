@@ -2826,7 +2826,7 @@ export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon
   if (previous && unsure) return handedBack(asked, previous);
   // ("zur Not", and no more)
   if (previous && !/\p{L}|\d/u.test(text)) return handedBack(asked, previous);
-  const read = onTheDay(text, previous, parseOne(text, previous, lexicon));
+  const read = onTheDay(text, previous, parseOne(text, previous, lexicon), lexicon);
   const { left, query } = withCompany(asked, read);
   if (text === asked) return { left, ...(query ? { query: withMeal(asked, query) } : {}) };
   const words = (said: string[]) => [...no, ...said.map(own)].filter((said) => said.trim());
@@ -2838,19 +2838,26 @@ export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon
   };
 }
 /** "Pizza in Ulm am Sonntag", "wo kann man zu Mittag essen?": on Sunday, too. */
-function onTheDay(question: string, previous: AskQuery | undefined, read: RulesResult) {
+function onTheDay(
+  question: string,
+  previous: AskQuery | undefined,
+  read: RulesResult,
+  lexicon?: Lexicon,
+): RulesResult {
   const { left, query } = read;
   const [stop, ...others] = query?.stops ?? [];
-  const was = previous?.stops.at(-1)?.time;
-  if (!query || !previous || !was || !stop?.time?.at || others.length) return read;
-  const { where } = query;
-  // ("Restaurant in Ulm for lunch" is a question of its own)
-  const isSame = where.kind !== "map" && JSON.stringify(where) === JSON.stringify(previous.where);
-  if (!isSame || (where.kind === "place" && fold(question).includes(fold(where.text)))) return read;
-  return {
-    left,
-    query: { ...query, stops: [{ ...stop, time: sameDay(was, stop.time, question) }] },
-  };
+  const last = previous?.stops.at(-1);
+  if (!query || !previous || !last?.time || !stop?.time?.at || others.length) return read;
+  const time = sameDay(last, stop.time, question);
+  if (time.day === stop.time.day && time.at === stop.time.at) return read;
+  if (JSON.stringify(query.where) !== JSON.stringify(previous.where)) return read;
+  // ("pharmacy near me open at 8pm" is a question of its own, and so is "Döner zum Mittagessen",
+  // where no town was named before)
+  const goesOn =
+    query.where.kind === "map"
+      ? SOMEWHERE.test(foldWords(question).join(" "))
+      : readRules(question, undefined, lexicon).query?.where.kind === "map";
+  return goesOn ? { left, query: { ...query, stops: [{ ...stop, time }] } } : read;
 }
 const DIET_WORD = {
   vegan: "(?:v[ée]gan|v[ée]g[ée]talien)\\p{L}*",
@@ -3011,6 +3018,13 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       return said?.query && !said.left.length ? said : handedBack(question, previous);
     }
   }
+  // ("Museum in Ulm on Sunday", "what's open for lunch?": the restaurants, the museum isn't)
+  if (previous?.stops.length && !can && isAnyMeal(read) && WHATS_OPEN.test(question)) {
+    const its = keepsAll(previous, read.query) ? read : staysWith(previous, read, question, true);
+    if (its) return its;
+    if (read.query && !read.left.length)
+      return { ...read, query: elsewhere(previous, read.query, question) };
+  }
   // ("Italiener", "which ones are open for lunch?", but no zoo is)
   if (
     previous?.stops.length &&
@@ -3136,6 +3150,9 @@ const WHICH_PLACES: Array<[RegExp, string]> = [
     "lesquels",
   ],
 ];
+/** "What's open for lunch?", "was gibt es zum Mittagessen?" */
+const WHATS_OPEN =
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:what|was|wer|wat|who|qu['’]est-ce\s+qui)(?:['’]?s|\s+(?:is|hat|ist|est|are))\s(?:.*\s)?(?:open|offen|auf|ge[öo]ffnet|geopend|ouvert)(?!\p{L})|^\s*(?:(?:und|and|en|et)\s+)?(?:was\s+gibt(?:\s+es|['’]?s)|what(?:\s+is|['’]?s)(?:\s+there)?|wat\s+is\s+er|qu['’](?:y\s+a-t-il|est-ce\s+qu['’]il\s+y\s+a))\s+(?:zum|for|voor|pour)\s/iu;
 /** "Irgendwo Pizza", "what places are there to eat?" */
 const SOME_PLACE =
   /^\s*(?:irgendwo|some ?where|any ?where|ergens|quelque part|(?:what|which)\s+places?\s+(?:is|are)\s+there|welche\s+lokale|welche\s+(?:orte|pl[äa]tze)\s+gibt|welke\s+(?:plekken|plaatsen)\s+zijn\s+er|quels\s+(?:endroits|lieux)\s+y\s+a)(?!\p{L})/iu;
@@ -3149,11 +3166,19 @@ const OF_THESE =
 function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuery {
   const where = any.where.kind === "map" ? previous.where : any.where;
   const [stop, last] = [any.stops[0], previous.stops.at(-1)];
-  if (!stop || !last || stop.find.join() !== W.EATING.join())
-    return { ...any, where, notUnderstood: any.notUnderstood };
+  if (!stop || !last) return { ...any, where };
+  // ("irgendwo Eis": on the same day. When a car park is open hardly anybody writes down)
+  if (!stop.find.every((f) => W.EATING.includes(f))) {
+    const day =
+      last.time && stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream")
+        ? { day: last.time.day }
+        : undefined;
+    const time = stop.time ? sameDay(last, stop.time, question) : day;
+    return { ...any, where, stops: [{ ...stop, ...(time ? { time } : {}) }] };
+  }
   const early = stop.traits.some((t) => MORNING.has(t.id));
   const was = early && last.time ? { day: last.time.day } : last.time;
-  const time = stop.time ? sameDay(last.time, stop.time, question) : was;
+  const time = stop.time ? sameDay(last, stop.time, question) : was;
   const price = stop.price ?? (early || last.dish || !isMeal(last.find) ? undefined : last.price);
   const kept = last.traits.filter(
     (t) => ALONG.has(t.id) && !stop.traits.some((n) => n.id === t.id),
@@ -3167,14 +3192,18 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
   return { ...any, where, stops: [next] };
 }
 const TODAY =
-  /(?<!\p{L})(?:heut|today|tonight|this\s|(?:right\s+)?now|jetzt|gerade|vandaag|van(?:avond|middag|morgen|ochtend|nacht)|nu(?!\p{L})|aujourd|cet?\s|maintenant)/iu;
-/** "Am Sonntag", "which ones are open for lunch?": on Sunday. And at eight is dinner time. */
-function sameDay(was: AskTime | undefined, time: AskTime, question: string): AskTime {
+  /(?<!\p{L})(?:heut|today|tonight|this\s+(?:morning|noon|lunch|afternoon|evening)|(?:right\s+)?now(?!\p{L})|jetzt|gerade|vandaag|van(?:avond|middag|morgen|ochtend|nacht)|nu(?!\p{L})|aujourd|ce\s+(?:midi|soir|matin)|cet(?:te)?\s+(?:apr|nuit)|maintenant)/iu;
+/** "Am Sonntag", "which ones are open for lunch?": on Sunday. */
+function sameDay({ find, time: was }: AskStop, time: AskTime, question: string): AskTime {
   if (!was || time.day !== "today" || time.at === "now" || TODAY.test(question)) return time;
+  // ("Restaurant um 20 Uhr", "zum Abendessen?": at eight. But a museum's hour is no meal's)
   const [from, to] = time.at === "12:30" ? ["11:00", "15:00"] : ["17:00", "23:59"];
-  const isMeal = time.at === "12:30" || time.at === "19:00";
-  const same = was.at && isMeal && !/\d/.test(question) && was.at >= from && was.at <= to;
-  return { ...time, day: was.day, ...(same ? { at: was.at } : {}) };
+  const isMealtime =
+    find.some((f) => DINES.test(f)) &&
+    (time.at === "12:30" || time.at === "19:00") &&
+    !/\d/.test(question);
+  const at = isMealtime && was.at && was.at >= from && was.at <= to ? was.at : time.at;
+  return { ...time, day: was.day, ...(at ? { at } : {}) };
 }
 const ALONG = new Set<TraitId>(["dogs", "wheelchair", "wheelchairToilet"]);
 /** "these places", "this hotel", "diese Läden": they, it. "At these places": there. */
@@ -3302,7 +3331,7 @@ function staysWith(
   if (!traits.length && !time) return undefined;
   const kept = last.traits.filter((t) => !traits.some((n) => n.id === t.id));
   const stop = { ...last, traits: [...kept, ...traits] };
-  if (time) stop.time = sameDay(last.time, time, question);
+  if (time) stop.time = sameDay(last, time, question);
   const stops = [...previous.stops.slice(0, -1), stop];
   return { left: [], query: { ...previous, stops } };
 }
@@ -4010,7 +4039,7 @@ const NEAR_THERE =
   /(?<!\p{L})(?:(?:near|close to|around|next to) there|(?:dort|da)(?: ganz)? in der n[äa]he|in der n[äa]he (?:davon|von dort)|daar(?: vlak)? (?:in de buurt|bij)|in de buurt daarvan|(?:pr[èe]s|[àa] c[ôo]t[ée]) de (?:l[àa][- ]bas|là|la(?=\s*(?:[?!.,;]|$))))(?!\p{L})/iu;
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
-  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist|sind|essen)|where (can|could|do|is|s|are|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;
+  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|konnten?|koennten?|darf|soll|bekomm|krieg|find|ist|sind|essen|hat|haben)|where (can|could|do|does|is|s|are|to|should|would|might)|waar (kan|kun|is|vind|mag|zou|zijn|heb)|ou (trouver|manger|prendre|acheter|peu|puis|pourr|pouvons|est ce|est|sont|dejeuner|diner|on (peut|pourrait)))/;
 const HAS = /(^| )(hat|haben|has|have|heeft|hebben)( |$)/i;
 const TO_DO =
   "machen|mache|unternehmen|sehen|anschauen|ansehen|angucken|besichtigen|besuchen|erleben|do|see|visit|explore|faire|voir|visiter|doen|zien|bezoeken|bekijken";
