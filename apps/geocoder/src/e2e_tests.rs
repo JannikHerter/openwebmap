@@ -1100,6 +1100,89 @@ fn addresses_with_a_village_and_a_postcode() {
     assert!(!features(&e, "q=Hospitaalstraat+31,+3500+Sleidinge", false).iter().any(|f| f["properties"]["housenumber"] == "31"));
 }
 
+/// The same without a postcode: the house on the street of that name near the village.
+#[test]
+fn addresses_with_a_village_the_address_does_not_have() {
+    let place = |id: u64, at: [f64; 2], json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"be","centroid":{at:?}}}]}}"#)
+    };
+    let village = |id: u64, at: [f64; 2], name: &str, kind: &str, city: &str| {
+        place(id, at, format!(r#""osm_key":"place","osm_value":"village","categories":["osm.place.village"],"address_type":"{kind}","importance":0.3,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#))
+    };
+    let street = |id: u64, at: [f64; 2], importance: f64, name: &str, city: &str, numbers: &[&str]| {
+        let mut lines = vec![place(id, at, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":{importance},"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#))];
+        lines.extend((id + 1..).zip(numbers).map(|(id, n)| {
+            place(id, at, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{n}","address":{{"street":"{name}","city":"{city}"}}"#))
+        }));
+        lines.join("\n")
+    };
+    let lines = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}},{"country_code":"nl","name":{"name":"Nederland"}}]}"#.to_string(),
+        village(1, [4.30, 51.00], "Steenhuffel", "district", "Londerzeel"),
+        village(2, [4.30, 51.03], "Londerzeel", "city", "Londerzeel"),
+        village(3, [4.40, 51.00], "Heilige Kruis", "district", "Meise"),
+        // the village's, the next town's (better known), and one far away
+        street(10, [4.301, 51.001], 0.05, "Hendolfstraat", "Londerzeel", &["15", "17", "61/63", "71-73"]),
+        street(20, [4.38, 51.00], 0.2, "Hendolfstraat", "Meise", &["15", "99"]),
+        street(30, [5.30, 51.00], 0.3, "Hendolfstraat", "Hasselt", &["15", "77"]),
+        // a longer name beside it
+        street(40, [4.30, 51.00], 0.04, "Oude Hendolfstraat", "Londerzeel", &["15", "33"]),
+        // the town's street without the second s, and with it in the next town
+        village(4, [3.30, 50.85], "Harelbeke", "city", "Harelbeke"),
+        street(50, [3.31, 50.853], 0.05, "Vooruitgangstraat", "Harelbeke", &["21"]),
+        street(60, [3.272, 50.821], 0.05, "Vooruitgangsstraat", "Kortrijk", &["21"]),
+        // the next town's street is nearer than that of the village's own town
+        village(5, [2.97, 51.20], "Zandvoorde", "district", "Oostende"),
+        street(70, [2.93, 51.22], 0.05, "Dorpsstraat", "Oostende", &["103"]),
+        street(80, [2.97, 51.185], 0.05, "Dorpsstraat", "Gistel", &["103"]),
+        // two villages of one name, in two countries
+        village(6, [4.50, 51.36], "Heide", "district", "Kalmthout"),
+        street(90, [4.51, 51.36], 0.05, "Kapelstraat", "Kalmthout", &["3"]),
+        village(7, [5.98, 51.50], "Heide", "district", "Venray").replace(r#""be""#, r#""nl""#),
+        street(100, [5.98, 51.501], 0.05, "Kapelstraat", "Venray", &["3"]).replace(r#""be""#, r#""nl""#),
+        // a village, and far away (on a phone: in another region) a town of its name with the same street
+        village(8, [3.40, 50.93], "Wakken", "district", "Dentergem"),
+        street(110, [3.401, 50.93], 0.05, "Statiestraat", "Dentergem", &["88"]),
+        street(120, [9.00, 51.00], 0.05, "Statiestraat", "Wakken", &["90"]),
+    ];
+    let dir = TempDir::new("near-village");
+    let opts = options(&dir);
+    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("Hendolfstraat+15+Steenhuffel", 11),
+        ("Hendolfstraat+15,+Steenhuffel", 11),
+        ("15+Hendolfstraat+Steenhuffel", 11),
+        ("Steenhuffel,+Hendolfstraat+15", 11),
+        ("Hendolfstraat+15+Heilige+Kruis", 21),
+        ("15+Hendolfstraat+Heilige+Kruis", 21),
+        // a number that the house has in another form
+        ("Hendolfstraat+61-63+Steenhuffel", 13),
+        ("Hendolfstraat+71-73+Steenhuffel", 14),
+        ("Vooruitgangsstraat+21+Harelbeke", 51),
+        ("Dorpsstraat+103+Zandvoorde", 71),
+        ("Kapelstraat+3+Heide&lat=51.36&lon=4.5&zoom=12", 91),
+        ("Kapelstraat+3+Heide&lat=51.36&lon=4.8&zoom=8", 91),
+        ("Kapelstraat+3+Heide&lat=51.5&lon=5.98&zoom=12", 101),
+        // whatever the map shows
+        ("Hendolfstraat+15+Steenhuffel&lat=51.0&lon=5.3&zoom=14", 11),
+        // the town that the address has, whose street lacks the number: not the next town's house
+        ("Hendolfstraat+99+Londerzeel", 10),
+        ("Statiestraat+88+Wakken", 120),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    // a search of some layers doesn't see the town's street, which has every word and lacks the number
+    assert!(features(&e, "q=Hendolfstraat+99+Londerzeel&layer=house", false).is_empty());
+    // the only number 77 is far from the village, the only 33 on a street of another name
+    for q in ["Hendolfstraat+77+Steenhuffel", "Hendolfstraat+33+Steenhuffel"] {
+        let houses = features(&e, &format!("q={q}"), false);
+        assert!(!houses.iter().any(|f| f["properties"]["type"] == "house"), "{q}: {houses:?}");
+    }
+}
+
 /// Türkiye: streets with numbers for names, and the address as people write it, with the quarter
 /// (that of the house: a street runs through several), floor and flat.
 #[test]

@@ -719,7 +719,12 @@ district, or the municipality of its village (not just its county or state), giv
 (for the municipality a smaller one: the house in the town itself comes first), and results of the
 same name in the named city share their importance, so the nearest wins (likewise, from zoom 13 on,
 the streets named exactly what was typed that are near the map); a place whose name is the typed
-address comes before the bare house. Address results carry the house's own locality and
+address comes before the bare house. When no address has every word, the last part may be a village
+that only the registers and the post write ("Hendolfstraat 15 Steenhuffel" is in Londerzeel for OSM): the
+house on the street of exactly that name nearest to the village, at most 10 km away (`near_village`;
+not when a street with every word is there and only lacks the number). A house in the village's own
+municipality comes before one in the next, and of villages with one name the one near the map and in its
+country counts first. Address results carry the house's own locality and
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
