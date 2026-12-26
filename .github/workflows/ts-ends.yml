@@ -1,4 +1,4 @@
-# #1040 + #1110 + #1111 together (new) against #1040 + #1110 (base), without and with Belgium (final)
+# #1040 + #1110 + #1111 + #1114 together (new) against the same without #1111 (base), without and with Belgium. The live part reads recorded messages in a fixed order (canned_rt)
 name: Trial - search from both ends
 on:
   push:
@@ -12,7 +12,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 5, minutes: 60 }
+    with: { jobs: 4, minutes: 60 }
   build:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -21,8 +21,9 @@ jobs:
     strategy: { matrix: { include: [{ image: new, slot: 0 }, { image: base, slot: 1 }] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: "${{ matrix.image == 'base' && 'ac15c0914dbd717a1496d9147c451768794ff68b' || github.sha }}" }
+        with: { persist-credentials: false }
       - run: |
+          [[ ${{ matrix.image }} == new ]] || cp trial/nigiri-search.base.patch scripts/data/transit-motis/nigiri-search.patch
           git log --oneline -1
           scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -150; tail -20 build.log; exit 1; }
           tail -8 build.log; docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis
@@ -45,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: { contents: write, actions: read } # (write: drafts are only visible with it)
-    strategy: { fail-fast: false, matrix: { include: [{ part: all, slot: 0 }, { part: usual, slot: 1 }, { part: hard, slot: 2 }, { part: live, slot: 3 }, { part: pages, slot: 4 }, { part: usual, slot: 0, again: 2 }, { part: usual, slot: 1, again: 3 }, { part: city, slot: 2 }, { part: city, slot: 3, again: 2 }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: all, slot: 0 }, { part: live, slot: 1 }, { part: hard, slot: 2 }, { part: usual, slot: 3 }, { part: pages, slot: 1 }, { part: city, slot: 2 }] } }
     env: { PART: "${{ matrix.part }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,22 +67,27 @@ jobs:
           sudo apt-get install -y -q python3-yaml >/dev/null 2>&1 || true
           for x in $SETS; do t=$(dirname "$(find "$W/$x" -name tt.bin | head -1)"); [[ $t == "$W/$x" ]] || { mv "$t" "$W/$x.d"; rm -rf "${W:?}/$x"; mv "$W/$x.d" "$W/$x"; }; done
           python3 - "$W" "$PART" $SETS <<'P'
-          import os, sys, yaml
+          import os, re, sys, yaml
           w, part, *sets = sys.argv[1:]; n = 0
           for t in sets:
               c = yaml.safe_load(open(f"{w}/{t}/config.yml")); c.pop("gbfs", None); c.setdefault("limits", {});
               for name, d in c["timetable"]["datasets"].items():
                   d.pop("rt", None); rt = [f"{name}-{i}" for i in range(1, 9) if os.path.exists(f"{w}/rt/{name}-{i}")]
                   if part in ("live", "reask") and rt: d["rt"] = [{"url": f"http://172.17.0.1:18300/{f}"} for f in rt]; n += len(rt)
+                  if d.get("rt"):
+                      c["timetable"]["canned_rt"] = True
+                      for x in d["rt"]:
+                          os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+                          to = f"{w}/{t}/dump_rt/{name}-" + re.sub(r"[^0-9a-zA-Z]", "_", x["url"])
+                          open(to, "wb").write(open(f"{w}/rt/" + x["url"].rsplit("/", 1)[1], "rb").read())
               yaml.safe_dump(c, open(f"{w}/{t}/config.yml", "w"), sort_keys=False)
           print(n, "live feeds")
           P
-          [[ $PART != live && $PART != reask ]] || (cd "$W/rt" && exec nohup python3 -m http.server 18300 >"$W/logs/http.log" 2>&1) &
           echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
           args=()
           # MOTIS takes the machine's day for the live data
           if [[ $PART == live ]]; then sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s '2026-12-25 09:25:00'; fi
-          serve() { docker run -d --name "$1" --cpus 3 --memory "$5" --memory-swap "$5" -v "$W/$3:/data" -p "127.0.0.1:$4:8080" "$2" /motis server -d /data >/dev/null
+          serve() { docker run -d --name "$1" --cpus 3 --memory "$5" --memory-swap "$5" -v "$W/$3:/data" -w /data -p "127.0.0.1:$4:8080" "$2" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$4/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$1"
             args+=("$1=$4=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
           serve be-prod localhost/motis:prod set-be40 18203 2500m; serve be-new localhost/motis:new set-be40 18204 2500m
@@ -93,8 +99,7 @@ jobs:
             pages) export PAGES=1; q=q40slow.txt ;;
             hard) q=q-hard.txt; export WARM=0 LOAD=0 ;;
             live|reask) export BASE=1798189200; cat trial/q40slow.txt trial/q-dear.txt >trial/q.txt; q=q.txt; [[ $PART != reask ]] || export REASK=mid-23/2,mid-23/1,long-05/1
-              timeout 600 bash -c "until (( \$(grep -c GET '$W/logs/http.log') > 5 * $(ls "$W/rt" | wc -l) )); do sleep 2; done"; sleep 30
-              for x in be-prod be-new; do docker logs $x 2>&1 | grep -iE "rt update|gtfs-rt|updated" | tail -3; done ;;
+              for x in be-prod be-new ef-prod ef-new; do timeout 600 bash -c "until (( \$(docker logs $x 2>&1 | grep -c 'READING CANNED') > 1 )); do sleep 2; done"; docker logs $x 2>&1 | grep -iE "CANNED|update stats" | cut -c1-300 | tail -3; docker logs $x 2>&1 | grep -c "update stats"; done ;;
           esac
           python3 -I trial/europe.py "$W/logs" "trial/$q" 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
           for x in $(docker ps --format '{{.Names}}'); do echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope/memory.stat)"; done | tee -a "$W/logs/$PART.txt"

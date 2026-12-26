@@ -1,0 +1,76 @@
+# Europe 29: the switch of the server to the image of #1040 + #1110 + #1111 + #1114, rehearsed (short form) with a real docker compose
+name: Trial - rehearse the switch
+on:
+  push:
+    branches: [t3/transit-speed-trial]
+    paths: [.github/workflows/ts-rehearsal.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: ts-rehearsal, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { OWM_COUNTRIES: lu, SERVER: 6b6c688e4ad9912e5967bcd3ecfc3e85fd3cddd6, IMAGES: ghcr.io/jannikherter/openwebmap, IMAGE_RUN: RUNID }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  rehearse:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write, actions: read } # (write: drafts are only visible with it; the draft is only read)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Images
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift; docker compose version
+          u=localhost/openwebmap-motis:2.11.4-mmap
+          gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n image-new -D dl
+          zstd -dc dl/image.tar.zst | docker load -q; docker tag $u localhost/openwebmap-motis:pr1040; docker rmi $u; rm -r dl
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D dl; cat dl/hashes.txt; zstd -dc dl/motis-image.tar.zst | docker load -q; docker tag $u localhost/openwebmap-motis:before-1040; rm -r dl
+          for i in pr1040 before-1040; do docker run --rm --entrypoint sha256sum localhost/openwebmap-motis:$i /motis; done
+          for s in valhalla transit gateway; do docker pull -q "$IMAGES/$s:$SERVER"; done; docker tag "$IMAGES/valhalla:$SERVER" openwebmap/valhalla:local
+      - name: Luxembourg's streets
+        run: |
+          # (first: the containers run as this user)
+          cat >infra/.env <<S
+          UID=$(id -u)
+          GID=$(id -g)
+          OWM_SITE=localhost
+          OWM_IMAGES=$IMAGES
+          OWM_VERSION=$SERVER
+          MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap
+          TRANSIT_REFRESH=upload
+          PACK_TIMETABLES=0
+          PACK_GRAPH=0
+          VALHALLA_MEMORY=9g
+          MOTIS_MEMORY=2560m
+          TRANSIT_PLAN_BURST=100000
+          TRANSIT_PLAN_RATE=1000
+          S
+          mkdir -p data/{osm,tiles,assets,valhalla,valhalla-elevation,transit/upload,traffic}
+          scripts/data/download.sh osm 2>&1 | tail -3
+          BUILD_ELEVATION=0 VALHALLA_BUILD_IMAGE=upstream VALHALLA_IMAGE=openwebmap/valhalla:local scripts/data/build-routing.sh >routing.log 2>&1 || { tail -15 routing.log; docker logs --tail 40 openwebmap-valhalla-1; ls -la data/valhalla; exit 1; }
+          ls -la data/valhalla | head -20
+      - name: Its timetables, with both images
+        env: { TRANSIT_IMPORT_MEM: none }
+        run: |
+          scripts/data/download-transit.sh 2>&1 | tail -5
+          for i in before-1040 pr1040; do
+            MOTIS_IMAGE=localhost/openwebmap-motis:$i scripts/data/import-transit.sh build >import-$i.log 2>&1 || { tail -40 import-$i.log; exit 1; }
+            echo '[]' >data/transit/build/data/gbfs-feeds.json; echo '[]' >data/transit/build/data/gtfsrt-feeds.json
+            head -c 8 data/transit/build/data/tt.bin | xxd -p; du -sh data/transit/build/data
+            [[ $i == pr1040 ]] || cp -a data/transit/build/data data/transit/live
+          done
+      - name: The stack, as on the server
+        id: stack
+        run: |
+          docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml up -d --no-deps --no-build motis transit gateway valhalla 2>&1 | tail -5
+          scripts/dev/wait-http.sh "http://127.0.0.1:8080/api/transit/v6/plan?fromPlace=49.5999,6.1342&toPlace=49.4940,5.9860&time=2026-12-28T08:00:00Z" --timeout 300 || { docker ps -a; docker logs --tail 30 openwebmap-transit-1; docker logs --tail 30 openwebmap-motis-1; docker logs --tail 20 openwebmap-gateway-1; exit 1; }
+          curl -s "http://127.0.0.1:8080/api/transit/v6/plan?fromPlace=49.5999,6.1342&toPlace=49.4940,5.9860&time=2026-12-28T08:00:00Z" | head -c 500; echo; curl -skI https://localhost/ | head -2
+      - name: Rehearsal with Luxembourg
+        run: trial/rehearse.sh short
+      - if: always()
+        run: shopt -s nullglob; for f in out/*/*.log; do echo "##[group]$f"; tail -40 "$f"; echo "##[endgroup]"; done; for f in out/*/all-events.txt; do echo "$f"; cat "$f"; done
+# (with the README's own commands)
