@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      EXTRACT: europe/belgium-261219
-      MD5: 4f715b5867dc5eb2462059ce8c6ec9ac
+      EXTRACT: europe/belgium-261225
+      MD5: 857157ce141e913e62097ca4b270e1c9
       # A file that another run made instead of Geofabrik's (its run, artifact and name), or nothing
       FROM_RUN: ""
       FROM_ARTIFACT: ""
       FROM_FILE: ""
-      NAME: reference-belgium-261219
+      NAME: reference-belgium-261225
       GH_TOKEN: ${{ github.token }}
       NOMINATIM_DATABASE_DSN: pgsql:dbname=nominatim
       LANGUAGES: af,am,ar,ast,ay,az,be,bg,bi,bn,br,bs,ca,cs,da,de,dv,dz,el,en,es,et,etymology,eu,fa,fi,fo,fr,ga,gl,gn,he,hi,hr,ht,hu,hy,id,is,it,ja,ka,kaa,kk,kl,km,kn,ko,ku,ky,lb,lo,lt,lv,mg,mi,mk,mn,ms,mt,my,na,nb,ne,nl,nn,no,ny,oc,om,pih,pl,pnb,ps,pt,qu,rm,ro,ru,rw,sd,se,sg,si,signed,sk,sl,sm,sn,so,sq,sr,ss,st,sv,sw,ta,tet,tg,th,ti,tk,tl,tn,tr,uk,ur,uz,vi,xh,zh,zu
@@ -44,11 +44,6 @@ jobs:
         if: "!env.FROM_RUN && steps.extract.outputs.cache-hit != 'true'"
         run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
       - run: echo "$MD5  map.osm.pbf" | md5sum -c
-      - uses: actions/cache/save@v6
-        if: "!env.FROM_RUN && steps.extract.outputs.cache-hit != 'true'"
-        with:
-          path: map.osm.pbf
-          key: extract-${{ env.EXTRACT }}
       - name: Install
         run: |
           sudo apt-get update -q
