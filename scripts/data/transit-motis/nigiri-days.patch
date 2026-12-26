@@ -1,8 +1,8 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..03eece2 100644
+index 3880488..1acd9c9 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
-@@ -106,6 +106,15 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
+@@ -106,6 +106,17 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
  // limit as in loader/merge_duplicates.cc.
  constexpr auto const kSameStopDist = 600.0;  // [m]
  
@@ -14,11 +14,13 @@ index 3880488..03eece2 100644
 +// runs as planned. With them, it's missing in the search.
 +constexpr auto const kMaxEarly = i32_minutes{60};
 +constexpr auto const kMaxLate = i32_minutes{12 * 60};
++// The scheduled times a feed goes by (time - delay) may be this far off the trip's.
++constexpr auto const kMaxOtherSchedule = i32_minutes{60};
 +
  struct delay_propagation {
    unixtime_t pred_time_;
    duration_t pred_delay_;
-@@ -145,7 +154,7 @@ delay_propagation update_event(timetable const& tt,
+@@ -145,7 +156,7 @@ delay_propagation update_event(timetable const& tt,
                                 event_type const ev_type,
                                 gtfsrt::TripUpdate_StopTimeEvent const& ev,
                                 std::optional<unixtime_t> const pred_time) {
@@ -27,25 +29,43 @@ index 3880488..03eece2 100644
      return update_delay(tt, rtt, r, stop_idx, ev_type,
                          std::chrono::duration_cast<unixtime_t::duration>(
                              std::chrono::seconds{ev.delay()}),
-@@ -626,6 +635,75 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +637,97 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
-+struct predicted_times {
-+  unixtime_t first_, last_;
++struct time_range {
++  void add(unixtime_t const t) {
++    first_ = std::min(first_, t);
++    last_ = std::max(last_, t);
++  }
++  unixtime_t first_{unixtime_t::max()}, last_{unixtime_t::min()};
++};
++
++struct predicted_times : time_range {
++  // The scheduled times the feed went by, where it gives a delay with the time.
++  std::optional<time_range> scheduled_;
 +};
 +
 +std::optional<predicted_times> get_times(gtfsrt::TripUpdate const& upd) {
 +  auto times = std::optional<predicted_times>{};
++  auto const to_unixtime = [](std::int64_t const seconds) {
++    return unixtime_t{std::chrono::duration_cast<unixtime_t::duration>(
++        std::chrono::seconds{seconds})};
++  };
 +  auto const add = [&](gtfsrt::TripUpdate_StopTimeEvent const& ev) {
 +    if (ev.time() <= 0) {  // (some feeds write 0 for "none")
 +      return;
 +    }
-+    auto const t = unixtime_t{std::chrono::duration_cast<unixtime_t::duration>(
-+        std::chrono::seconds{ev.time()})};
-+    times = times.has_value() ? predicted_times{std::min(times->first_, t),
-+                                                std::max(times->last_, t)}
-+                              : predicted_times{t, t};
++    if (!times.has_value()) {
++      times.emplace();
++    }
++    times->add(to_unixtime(ev.time()));
++    if (ev.delay() != 0) {  // (also 0 for "none")
++      if (!times->scheduled_.has_value()) {
++        times->scheduled_.emplace();
++      }
++      times->scheduled_->add(to_unixtime(ev.time() - ev.delay()));
++    }
 +  };
 +  for (auto const& stu : upd.stop_time_update()) {
 +    add(stu.arrival());
@@ -54,7 +74,7 @@ index 3880488..03eece2 100644
 +  return times;
 +}
 +
-+predicted_times get_scheduled(timetable const& tt, run const& r) {
++time_range get_scheduled(timetable const& tt, run const& r) {
 +  return {tt.event_time(r.t_, r.stop_range_.from_, event_type::kDep),
 +          tt.event_time(r.t_, static_cast<stop_idx_t>(r.stop_range_.to_ - 1U),
 +                        event_type::kArr)};
@@ -65,7 +85,11 @@ index 3880488..03eece2 100644
 +                  predicted_times const& times) {
 +  auto const scheduled = get_scheduled(tt, r);
 +  return times.first_ >= scheduled.first_ - kMaxEarly &&
-+         times.last_ <= scheduled.last_ + kMaxLate;
++         times.last_ <= scheduled.last_ + kMaxLate &&
++         // In another version of the timetable, the ID can be another trip's.
++         (!times.scheduled_.has_value() ||
++          (times.scheduled_->first_ >= scheduled.first_ - kMaxOtherSchedule &&
++           times.scheduled_->last_ <= scheduled.last_ + kMaxOtherSchedule));
 +}
 +
 +// The day (as in start_date) on or next to `day` whose run of the trip is closest
@@ -103,7 +127,7 @@ index 3880488..03eece2 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +716,15 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +740,15 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -120,7 +144,7 @@ index 3880488..03eece2 100644
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +968,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +992,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -129,7 +153,7 @@ index 3880488..03eece2 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,10 +977,37 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,10 +1001,37 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
@@ -168,7 +192,7 @@ index 3880488..03eece2 100644
          resolve_rt(rtt, r, trip_id, src);
  
          if (sr == gtfsrt::TripDescriptor_ScheduleRelationship_CANCELED) {
-@@ -907,7 +1020,30 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -907,7 +1044,30 @@ statistics gtfsrt_update_msg(timetable const& tt,
          }
  
          return utl::continue_t::kContinue;
@@ -215,10 +239,10 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..974dd2d
+index 0000000..4e4ad29
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,265 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
@@ -466,6 +490,23 @@ index 0000000..974dd2d
 +  }
 +  EXPECT_EQ("", changed_days(
 +                    {.trip_id_ = "EVENING", .time_ = departure - 7h}, departure));
++}
++
++// The feed went by another version of the timetable, where the ID is a trip four
++// hours later: this one isn't 243 minutes late.
++TEST(rt, gtfsrt_day_id_of_another_trip) {
++  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
++  auto const with_delay = [&](int const delay) {
++    return changed_days({.trip_id_ = "EVENING",
++                         .date_ = "20261225",
++                         .time_ = departure + 4h + 3min,
++                         .delay_ = delay},
++                        departure + 4h);
++  };
++  EXPECT_EQ("", with_delay(180));
++  EXPECT_EQ("20261225:243 ", with_delay(243 * 60));
++  // Some feeds always write 0.
++  EXPECT_EQ("20261225:243 ", with_delay(0));
 +}
 diff --git a/test/rt/gtfsrt_start_date_test.cc b/test/rt/gtfsrt_start_date_test.cc
 new file mode 100644
