@@ -104,15 +104,20 @@ trip without its date (`start_date`), and nigiri then took the UTC date of the f
 timetable of the day before ("25:30"), so from midnight UTC on its delay went to the next night's bus. If the feed has times, that bus
 moved by a day, and the search didn't have it anymore. Other feeds (Zagreb) do give a date, but the one on which the bus leaves.
 
-- **No date, but times:** the day whose run is closest to the times, if they fit it.
+Each time is compared with the planned time of its own stop, arrival or departure. It fits if it is at most an hour early and 12 hours
+late, so it never fits two days. The stop is found like for the update itself. If an update has a stop's number and its ID, the stop with
+both counts: a round trip has its first stop twice. A time of 0 is none. Days are tried up to three back ("73:30") and one ahead.
+
+- **No date, but times:** the day whose run they all fit. If some don't count (next to a delay), those that do are enough, unless one of the
+  others fits another day.
 - **Neither** (delays only, cancellations, vehicles): the run closest to the feed's timestamp, if it's running or starts or ended less than
   3 hours from it. Otherwise today, as before: in the evening a feed can still have this morning's cancelled trains, and tomorrow's do run.
-- **A date whose run is hours off the times**, or without a run: the day before or after, if its run is less than 3 hours from them and all
-  of them fit it.
-- **Times that still are over an hour before the trip or 12 hours after it** are wrong or another day's: the update is left out, and the
-  trip runs as planned. Not if it gives delays or cancels the trip, as those say enough without the times.
+- **A date whose run is hours off the times**, or without a run: the other day whose run they all fit, here at most 3 hours late.
+- **Times that still don't fit** are wrong or another day's: the update is left out, and the trip runs as planned. Only the times that
+  count do that: not one next to a delay, and none of a cancelled trip.
+- **A route and a start time instead of the trip:** its times must fit too, but its date is never changed.
 - **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
-  late January days too early.
+  late January days too early. Extra trips that far ahead are left out.
 
 The transit service still keeps updates without a date from MOTIS between midnight UTC and 5:00 (`plausible` in
 `apps/transit/src/realtime.ts`). That can go once the image with this patch runs, not before.
