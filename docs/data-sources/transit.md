@@ -395,9 +395,14 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   missing. Day by day until 22 January the MWR is the same in both, and Ilévia has a live feed. Neither file has all of the 14, which has 32 to 74 trips a day: Germany's has two short ones in Aachen on 18 of the 28 days that TEC's lacks,
   TEC's has up to four that Germany's lacks, on most days none or one. The 14 has no live delays, whichever is used: Germany's feed only has alerts.
 - **SNCB's trains are in the neighbours' files too:** DELFI has the S41, the R trains to Aachen, the RE18 and the Nightjet, Luxembourg's file the IC and RB, OpenOV the EuroCity and the RE18, SNCF's the TER to Lille (P81, K80), ÖBB's the Nightjet.
-  Compared on 29 December, 12 and 16 January: they have SNCB's train numbers, so the [boards](#delfi-de) show such a train once. No line is left out. Two kinds may stand on a board twice: regional trains whose times differ by more
-  than a minute (the RE18, some RBs of Luxembourg, a few TERs), and three buses a day and direction between Lille and Mouscron, which have other numbers in SNCF's file.
-- **70 trains a day have two numbers** in SNCB's own file, with the same stops and times (19906 and 927, Namur–Lille).
+  They have SNCB's train numbers, so no line is left out: the [boards](#delfi-de) show such a train once. Checked on 2026-12-26 on an import of SNCB's file with those five countries': departures and arrivals of
+  Brussels-Midi, Antwerp, Liège, Ghent, Mouscron, Luxembourg, Roosendaal, Maastricht, Aachen and both stations of Lille on 29 December, 12 and 16 January. 1,545 pairs of rows (of any two files, SNCB's or not) had the same number within a
+  minute, and none is left twice. Left on a weekday in Luxembourg are two or three arrivals (4602, 5310, 5869) and two departures (4629, 5926), whose times differ by 2 to 5 minutes between SNCB's file and Luxembourg's, and in Liège two
+  to four arrivals from Aachen that DELFI and OpenOV time differently. 1,467 trips on twelve routes, eleven of them across a border: none is suggested twice.
+- **Lille:** SNCB's file has the station Lille Flandres almost 500 m from where SNCF has it. So the board at SNCF's position has only SNCF's listing of the trains to Belgium.
+- **70 trains a day have two numbers** in SNCB's own file (Tuesday, 12 January; 30 on Saturday the 16th), with the same stops, platforms and times all the way: 2056 and 3855 on the S10. 15 of the 70 have two line names as well (IC and
+  S35, Antwerp–Charleroi). Trip search suggests them once, the boards have them twice: 42 departures at Brussels-Midi on that Tuesday, 13 in Antwerp. Line, platform, minute and both ends aren't enough to tell that two rows are one train: in
+  ÖBB's file two S1 leave Wien Hbf together, and only one of them stops at Matzleinsdorfer Platz.
 - **STIB's file is short:** the one of 21 December ends on 17 January, De Lijn's on 28 February, TEC's on 22 March. A new one comes in by itself with the next import. Without one, Brussels has no STIB departures from the day after,
   though the apps still count its trams, buses and metro as there. The daily report names the file from 6 days before its end. All four files are watched (`max_age_days`), as each is the only one for its cities or trains: the monitor alerts from the day after a file's end.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
