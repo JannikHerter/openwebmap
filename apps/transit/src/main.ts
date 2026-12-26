@@ -122,6 +122,8 @@ const deps: AppDeps = {
     plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
     sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),
   },
+  maxSearches: config.motisSearches,
+  maxFarSearches: config.motisFarSearches,
   maxPrePostS: config.maxPrePostS,
   maxDirectS: config.maxDirectS,
 };

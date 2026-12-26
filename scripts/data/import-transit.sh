@@ -223,7 +223,7 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 2 GB each, for Finland), each
+# Unpacks the feeds, as many at once as there are cores (a core each, and memory: 3.4 GB for Germany, 2 GB for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.

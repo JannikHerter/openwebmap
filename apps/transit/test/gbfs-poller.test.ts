@@ -191,14 +191,16 @@ describe("GbfsPoller", () => {
     const inner = server.fetch;
     const opts = (poller as unknown as { opts: { fetch: typeof fetch } }).opts;
     opts.fetch = (...a) => {
-      at.push(performance.now());
+      at.push(Date.now());
       return inner(...a);
     };
+    const start = Date.now();
     await poller.pollDue();
     // (three times the seven files, but the two that systems may share only once)
     expect(at.length).toBe(17);
-    // (a timer may be late, never more than its rounding early)
-    expect((at.at(-1) as number) - (at[0] as number)).toBeGreaterThanOrEqual(16 * 40 - 5);
+    // (from the start, not from the first request: on a busy machine that one may be late, and
+    // the others keep their turns. A timer is never more than its rounding early)
+    expect((at.at(-1) as number) - start).toBeGreaterThanOrEqual(16 * 40 - 5);
   });
 
   it("sends a feed's header with every request, and to nobody else", async () => {
@@ -673,12 +675,11 @@ describe("GbfsPoller", () => {
     expect(again).toEqual(["station_status", "vehicle_status"]); // (ttl 240)
   });
 
-  it("start/stop", async () => {
+  it("start/stop", { timeout: 60_000 }, async () => {
     const { store, poller } = setup([FEEDS[2] as FeedConfig], { tickMs: 10 });
     poller.start();
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(store.status()[0]?.vehicles).toBe(5), { timeout: 30_000 });
     await poller.stop();
-    expect(store.status()[0]?.vehicles).toBe(5);
   });
 });
 

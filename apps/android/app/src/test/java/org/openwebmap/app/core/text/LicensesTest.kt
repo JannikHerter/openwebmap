@@ -29,6 +29,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows Romania's open licence, and doesn't take it for the UK's`() {
+        val url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"
+        assertEquals(listOf("OGL-ROU-1.0" to url), urls("Informatică Feroviară (OGL-ROU-1.0)"))
+        assertEquals(emptyList<Pair<String, String>>(), urls("OGL-ROU-1.0.1"))
+    }
+
+    @Test
     fun `links each of several licences`() {
         assertEquals(
             listOf(
@@ -48,6 +55,7 @@ class LicensesTest {
     fun `knows the spellings the feeds and Commons use`() {
         assertEquals(listOf("CC BY-SA 3.0 de" to "https://creativecommons.org/licenses/by-sa/3.0/de/"), urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons"))
         assertEquals(listOf("CC BY-SA 3.0 igo" to "https://creativecommons.org/licenses/by-sa/3.0/igo/"), urls("CC BY-SA 3.0 igo"))
+        assertEquals(listOf("CC BY 3.0 IT" to "https://creativecommons.org/licenses/by/3.0/it/"), urls("Tper (CC BY 3.0 IT)"))
         assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
         assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
         assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))
@@ -124,9 +132,10 @@ class LicensesTest {
     }
 
     @Test
-    fun `knows the licences of Serbia's, Iceland's and Madrid's timetables`() {
+    fun `knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables`() {
         assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
-        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/pages/legal/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
         assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
     }
 

@@ -14,7 +14,8 @@ name: Transit import
 # TRANSIT_UPLOAD_KEY in the environment transit-upload (deployments from main only). Until
 # TRANSIT_UPLOAD_TARGET is set, the schedule doesn't run (the box still imports itself).
 # A pull request that changes the import runs it too, without the upload, once it has the
-# `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either).
+# `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either; there a new feed that
+# doesn't load shows only in the summary).
 
 on:
   schedule:
@@ -50,6 +51,8 @@ on:
       - scripts/data/refresh-transit.sh
       - scripts/data/transit-exits.py
       - scripts/data/regions.sh
+      - scripts/data/sharing-feeds.jsonl
+      - scripts/data/sharing-feeds.py
       - scripts/data/transit-feeds.jsonl
       - scripts/data/transit-feeds.py
       - scripts/data/transit-feeds.sh
@@ -153,6 +156,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # (a pull request is tested merged with main: HEAD^1 is that main)
+          fetch-depth: 2
       # Cache just the image, keyed by the pinned sources, images and patches.
       - id: motis
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -216,6 +221,14 @@ jobs:
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
           echo "look=$rc" >>"$GITHUB_OUTPUT"
+      # the daily import has an older file of a feed that doesn't load, but none of a new one
+      - name: Did the feeds load that are new in this pull request?
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir "$RUNNER_TEMP/base"
+          git archive HEAD^1 scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
+          python3 -I scripts/data/transit-feeds.py new "$RUNNER_TEMP/base-feeds.txt" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       # (the job "due" looks for this step by its name: scripts/data/transit-uploaded-since.sh)
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -253,5 +266,5 @@ jobs:
           key: transit-walks-${{ github.run_id }}
       - if: steps.report.outputs.look != '0'
         run: |
-          echo "::error::feeds need a look (too old, or many failed at once), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
+          echo "::error::feeds need a look (too old, many failed at once, or realtime names merged trips), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
           exit 1

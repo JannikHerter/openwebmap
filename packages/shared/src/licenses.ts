@@ -95,6 +95,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // Romania's open licence (its train timetable)
+    re: /\bOGL-ROU-1\.0(?![\w.])/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf",
+    }),
+  },
+  {
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
     re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,
@@ -124,12 +132,17 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     // Serbia's and Strætó's in Iceland (their timetables)
     re: /\bSODL\b/g,
-    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/pages/legal/terms/" }),
+    url: (m) => ({ text: m[0], url: "https://data.gov.rs/sr/terms/" }),
   },
   {
     // Madrid's (its timetables)
     re: /\bCRTM open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    // Warsaw's (its timetables)
+    re: /\bZTM open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/" }),
   },
   {
     re: /\bStrætó open data\b/g,

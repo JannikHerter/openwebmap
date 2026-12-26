@@ -26,6 +26,17 @@ describe("licenseParts", () => {
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
+  it("knows Romania's open licence, and doesn't take it for the UK's", () => {
+    const url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf";
+    expect(licenseUrl("OGL-ROU-1.0")).toBe(url);
+    expect(licenseParts("Informatică Feroviară (OGL-ROU-1.0)")).toEqual([
+      "Informatică Feroviară (",
+      { text: "OGL-ROU-1.0", url },
+      ")",
+    ]);
+    expect(licenseUrl("OGL-ROU-1.0.1")).toBeUndefined();
+  });
+
   it("knows the Catalan government's licence", () => {
     const url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies";
     expect(licenseUrl("Llicència oberta d'ús d'informació - Catalunya")).toBe(url);
@@ -52,6 +63,9 @@ describe("licenseParts", () => {
     ]);
     expect(urls("CC BY-SA 3.0 igo")).toEqual([
       ["CC BY-SA 3.0 igo", "https://creativecommons.org/licenses/by-sa/3.0/igo/"],
+    ]);
+    expect(urls("Tper (CC BY 3.0 IT)")).toEqual([
+      ["CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"],
     ]);
     expect(urls("CC BY-SA 2.5 nl")).toEqual([
       ["CC BY-SA 2.5 nl", "https://creativecommons.org/licenses/by-sa/2.5/nl/"],
@@ -134,9 +148,12 @@ describe("licenseParts", () => {
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
   });
 
-  it("knows the licences of Serbia's, Iceland's and Madrid's timetables", () => {
+  it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
-    expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/pages/legal/terms/");
+    expect(licenseUrl("ZTM open data")).toBe(
+      "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
+    );
+    expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/terms/");
     expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
   });
 

@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<gpx version="1.1" creator="OsmAnd 4.9" xmlns="http://www.topografix.com/GPX/1/1" xmlns:osmand="https://osmand.net/docs/technical/osmand-file-formats/osmand-gpx">
+  <metadata>
+    <name>favorites</name>
+  </metadata>
+  <wpt lat="50.375" lon="8.5">
+    <ele>120.0</ele>
+    <time>2026-05-01T10:00:00Z</time>
+    <name>Burg Muster</name>
+    <desc>Tower is open &#x2013; see &quot;site&quot;</desc>
+    <link href="https://example.com/burg"><text>Site</text><type>text/html</type></link>
+    <type>Castles</type>
+    <extensions>
+      <osmand:address>Burgweg 1, Beispielstadt</osmand:address>
+      <osmand:icon>historic_castle</osmand:icon>
+    </extensions>
+  </wpt>
+  <wpt lat="50.625" lon="8.75">
+    <name>Parked here</name>
+  </wpt>
+</gpx>

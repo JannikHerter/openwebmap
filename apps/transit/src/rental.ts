@@ -294,13 +294,16 @@ export class RentalPlanner {
 
   /**
    * A plan with shared vehicles holds a few dozen trees (~1–6 MB each) while it is computed:
-   * at most `gate` of them at once (the rest wait).
+   * at most `gate` of them at once (the rest wait). One that isn't `wanted` any more when its turn
+   * comes fails without having asked Valhalla for anything. Once begun it goes on: the apps cancel
+   * the quick plan just before they ask for the full one of the same trip, which then joins it.
    */
-  async plan(q: RentalTripInput): Promise<RentalTrip> {
+  async plan(q: RentalTripInput, wanted: () => boolean = () => true): Promise<RentalTrip> {
     const reach = this.reach(q);
     // (outside the gate: a publisher that doesn't answer must not hold up plans elsewhere)
     await this.store.freshen(reach, q.feeds);
     return this.gate.run(async () => {
+      if (!wanted()) throw new Error("nobody waits for this plan any more");
       const near = await this.store.near(reach, q.feeds);
       return new TripPlan(near, this.motis, this.valhalla, this.paths).plan(q);
     });

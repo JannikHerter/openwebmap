@@ -13,8 +13,8 @@
 #           (without one: an error).
 #
 # A feed that couldn't be downloaded or imported is in the data with its older file, or left
-# out: that alone doesn't fail the run. It does once a watched feed's file is too old or runs out, or many
-# feeds fail at once (.stale-feeds in the data, transit-feeds.py report): the data goes live all
+# out: that alone doesn't fail the run. It does once a watched feed's file is too old or runs out, many
+# feeds fail at once, or realtime names trips of a feed that shouldn't (.stale-feeds in the data, transit-feeds.py report): the data goes live all
 # the same, then the run fails and the monitor alerts, with the report at the end of the log.
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
@@ -192,7 +192,7 @@ if [[ $MODE == upload ]]; then
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
     # (the monitor gets the last 40 lines)
-    echo "    but these feeds need a look (too old, or many failed at once): ${stale:0:1500}" >&2
+    echo "    but these feeds need a look (too old, many failed at once, or realtime against rt_trips, see the report): ${stale:0:1500}" >&2
     exit 1
   fi
   exit 0
