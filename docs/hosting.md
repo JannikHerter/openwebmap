@@ -1120,6 +1120,32 @@ box: fetch, check, swap  ◄──https──┘
   [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
   basemap (a container without network, with the script from the release).
 
+##### Offline search files
+
+The Android app's offline regions each have a search file, cut from the search index. Cut on the box,
+that took 3 hours for 48 countries and read most of the 16.6 GB index: the pages that the live search
+needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-25). So the workflow
+`offline-search.yml` makes them on a runner, from the release of a generation:
+
+```bash
+gh workflow run offline-search.yml -f generation=data-…
+```
+
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
+as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
+size and SHA-256. The box doesn't read them yet: `build-offline.sh` still cuts its own. Until it does, start it there
+with `OFFLINE_WIKI=cached`, so that not two of them ask Wikipedia at once.
+
+- **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
+  One job after the other asks, one request at a time, and stops before its six hours are over; what
+  is missing after three jobs (~16 h) is asked for by the next run. Texts older than 90 days are asked for
+  anew in the time that is left, without holding up the regions. Nothing is published before all texts are
+  there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
+  it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
+  different, and the eleven languages are 105 GB.
+- **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
+  a `data-…`.
+
 **Setup** (once, as `owm` on the box):
 
 1. A fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) for this
