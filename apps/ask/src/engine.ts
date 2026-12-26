@@ -564,15 +564,20 @@ const PLAIN_BREAD =
 /** (what comes "with" it doesn't count: "Frühstücksteller vegan mit Aufstrichen") */
 const isOnTheSide = (name: string) => {
   const [dish = ""] = name.split(/\s(?:mit|with|met|avec|inkl|incl)(?!\p{L})/iu);
-  if (ON_THE_SIDE.test(dish) || PLAIN_BREAD.test(dish)) return true;
+  if (ON_THE_SIDE.test(dish) || PLAIN_BREAD.test(name)) return true;
   if (PLATES.test(dish)) return false;
-  const words = dish
-    .split(/[^\p{L}]+/u)
-    .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
-  return (
-    DRINKS.test(dish.split(/,|\+|&/)[0] ?? "") ||
-    (words.length < 3 && SPREADS.test(words.at(-1) ?? ""))
-  );
+  const isSpread = (part: string) => {
+    const words = part
+      .split(/[^\p{L}]+/u)
+      .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
+    return words.length < 3 && SPREADS.test(words.at(-1) ?? "");
+  };
+  // ("Hafer- oder Sojamilch, Kaffee vegan". What follows a drink is what's in it.)
+  const parts = dish
+    .replace(/\p{L}+-\s+(?:und|oder|and|or|en|of|et|ou)\s+/giu, "")
+    .split(/,|\+|&|\s(?:und|oder|and|or|en|of|et|ou)\s/iu)
+    .filter((part) => /\p{L}/u.test(part));
+  return DRINKS.test(parts[0] ?? "") || parts.every((part) => DRINKS.test(part) || isSpread(part));
 };
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
 /** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */
