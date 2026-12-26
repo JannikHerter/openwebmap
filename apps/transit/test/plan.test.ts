@@ -23,11 +23,11 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 const T0 = Date.parse("2026-12-02T07:30:00Z");
 
 /** What MOTIS answers for offsets: walk to the first stop, a bus, walk from the last stop. */
-function motisAnswer(from: PlanOffset[], to: PlanOffset[]): MotisPlan {
+function motisAnswer(from: PlanOffset[], to: PlanOffset[], busS = 1200): MotisPlan {
   const a = from[0] as PlanOffset;
   const b = to[0] as PlanOffset;
   const dep = T0 + 10 * 60_000;
-  const arr = dep + 20 * 60_000;
+  const arr = dep + busS * 1000;
   const leg = (
     mode: string,
     f: { name: string; stopId?: string },
@@ -50,7 +50,7 @@ function motisAnswer(from: PlanOffset[], to: PlanOffset[]): MotisPlan {
     direct: [],
     itineraries: [
       {
-        duration: 0,
+        duration: a.duration + busS + b.duration,
         startTime: iso(dep - a.duration * 1000),
         endTime: iso(arr + b.duration * 1000),
         transfers: 0,
@@ -300,11 +300,11 @@ describe("plan", () => {
         ...{ stopId, name: stopId, modes: ["BUS"], ...at },
       });
       const stops = [stop("s1", offset(from, 0, 200)), stop("s2", offset(to, 0, -200))];
-      const motis = new FakeMotis(stops, (...sides) => {
-        const { itineraries, ...res } = motisAnswer(...sides);
+      const motis = new FakeMotis(stops, (pre, post) => {
+        const walksS = (pre[0]?.duration ?? 0) + (post[0]?.duration ?? 0);
+        const { itineraries, ...res } = motisAnswer(pre, post, c.byBus * 60 - walksS);
         const trips = itineraries.map((it) => ({
           ...it,
-          duration: c.byBus * 60,
           legs: it.legs.map((l, i) => (i ? l : { ...l, mode: c.access })),
         }));
         return { ...res, itineraries: trips };
@@ -364,10 +364,9 @@ describe("plan", () => {
         [...offsets].sort((a, b) => a.duration - b.duration)[0] as PlanOffset;
       const motis = new FakeMotis(stops, (pre, post) => {
         const [a, b] = [soonest(pre), soonest(post)];
-        const res = motisAnswer([a], [b]);
+        const res = motisAnswer([a], [b], 300);
         const itineraries = res.itineraries.map((it) => ({
           ...it,
-          duration: a.duration + 300 + b.duration,
           legs: it.legs.map((l, i) => ({ ...l, mode: [a.mode, "BUS", b.mode][i] as string })),
         }));
         return { ...res, itineraries };

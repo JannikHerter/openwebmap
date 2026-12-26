@@ -1868,7 +1868,8 @@ holds ~30 MB.
 
 The apps ask for a walk the whole way of up to an hour, and the first page has nothing
 slower than that walk. With shared vehicles they ask for 20 min, which is meant for the ride: the service
-looks for a walk of up to an hour then too. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+looks for a walk of up to an hour then too. (A ride routed exactly only after that can make a trip a few
+minutes longer than the walk. It stays: without it its tram would be gone.) For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
 foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
 
 So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
