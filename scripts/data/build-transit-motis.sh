@@ -34,7 +34,8 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the commits the patches were made for (the dependencies' from motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks osr motis)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
+  nigiri.departures osr motis motis.departures)
 disabled=()
 suffix=""
 case ${MOTIS_COMPACT_IMPORT:-0} in
@@ -71,7 +72,7 @@ in_build_container() { # command, run in the motis source tree
 }
 
 dep_dir() { # patch name → the sources it changes: MOTIS itself, or the dependency it is named after
-  if [[ $1 == motis ]]; then echo "$SRC/motis"; else echo "$SRC/motis/deps/${1%%[.-]*}"; fi
+  if [[ ${1%%[.-]*} == motis ]]; then echo "$SRC/motis"; else echo "$SRC/motis/deps/${1%%[.-]*}"; fi
 }
 
 patch_deps() { # apply before building, verify afterwards

@@ -1,6 +1,7 @@
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
@@ -95,7 +96,7 @@ export function ReachPanel() {
   const mode = travelMode === "transit" ? "pedestrian" : travelMode;
   const dispatch = useDispatch();
   const [data, setData] = useState<FeatureCollection | undefined>();
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | Failure>("loading");
   useReachLayer(data);
 
   const key = JSON.stringify([place?.lngLat, mode, options, reachMinutes]);
@@ -112,7 +113,7 @@ export function ReachPanel() {
       .catch((err: unknown) => {
         if ((err as Error).name === "AbortError") return;
         setData(undefined);
-        setStatus("error");
+        setStatus(failureOf(err));
       });
     return () => controller.abort();
   }, [key]);
@@ -152,6 +153,7 @@ export function ReachPanel() {
       </div>
       {status === "loading" ? <p className="status">{t("reachLoading")}</p> : null}
       {status === "error" ? <p className="status error">{t("reachError")}</p> : null}
+      {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       <p className="hint">{mode === "auto" ? t("reachHintCar") : t("reachHint")}</p>
       <button
         type="button"

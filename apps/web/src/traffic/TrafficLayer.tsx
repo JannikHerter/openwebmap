@@ -16,6 +16,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
@@ -59,6 +60,7 @@ const SOURCE_NAMES: Record<string, string> = {
   gipod: "Digitaal Vlaanderen (GIPOD)",
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
+  berlin: "Verkehrsinformationszentrale Berlin",
   hamburg: "Polizei Hamburg",
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
@@ -69,6 +71,8 @@ const SOURCE_NAMES: Record<string, string> = {
   "bordeaux-flow": "Bordeaux Métropole",
   "rennes-flow": "Rennes Métropole",
   "strasbourg-flow": "Ville et Eurométropole de Strasbourg",
+  "charente-maritime": "Département de la Charente-Maritime",
+  zagreb: "Grad Zagreb",
   digitraffic: "Fintraffic (Digitraffic)",
   "digitraffic-tms": "Fintraffic (Digitraffic)",
   eismoinfo: "Via Lietuva (eismoinfo.lt)",
@@ -77,6 +81,9 @@ const SOURCE_NAMES: Record<string, string> = {
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
   sct: "Servei Català de Trànsit",
+  saxony: "Baustelleninformationssystem Sachsen",
+  brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
@@ -809,11 +816,13 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
 
   if (!visible || !failed) return null;
   return (
-    <div className="radar-bar traffic-alert" role="status">
-      <span>{t("trafficUnavailable")}</span>{" "}
-      <button type="button" className="link-button" onClick={() => refreshRef.current()}>
-        {t("tryAgain")}
-      </button>
-    </div>
+    <LayerLegend
+      icon="traffic"
+      title={t("layerTraffic")}
+      state="failed"
+      onRetry={() => refreshRef.current()}
+      className="traffic-alert"
+      alert
+    />
   );
 }
