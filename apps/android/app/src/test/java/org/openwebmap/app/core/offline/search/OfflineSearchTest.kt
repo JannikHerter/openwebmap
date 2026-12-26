@@ -232,6 +232,7 @@ class OfflineSearchTest {
             "Rue Haute 15-bis Paris" to listOf("53"),
             // a number that isn't there: none of another town, nor the number alone of a street elsewhere
             "Hauptstraße 9-Köln" to emptyList(),
+            "Rue Haute 13-Köln" to emptyList(),
             "Hoofdstraat 15-HS, Haarlem" to emptyList(),
         )) {
             val answer = local.answer("/api", listOf("q" to q))

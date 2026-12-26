@@ -819,6 +819,7 @@ fn a_dash_after_the_house_number() {
         ("Rue+Haute+15-bis+Paris", vec![53]),
         // a number that isn't there: none of another town, nor the number alone of a street elsewhere
         ("Hauptstraße+9-Köln", vec![]),
+        ("Rue+Haute+13-Köln", vec![]),
         ("Hoofdstraat+15-HS,+Haarlem", vec![]),
     ] {
         let found: Vec<u64> = features(&e, &format!("q={q}"), false)
