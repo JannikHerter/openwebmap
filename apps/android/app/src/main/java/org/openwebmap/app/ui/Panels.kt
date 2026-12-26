@@ -1151,6 +1151,8 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
             if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
+            val parkingCredits = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> c.parking }?.source }.distinct()
+            if (parkingCredits.isNotEmpty()) item(key = "parkingSource") { ParkingListSource(parkingCredits) }
             // the charging counts and the feeds' own stations name their publishers once (the
             // BFE's terms ask for it), also without a live count
             val chargingSources = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> !c.parking }?.source } +
@@ -1609,6 +1611,7 @@ private fun sourceName(id: String): String = when (id) {
     "vegagerdin" -> "Vegagerðin"
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
+    "madrid-flow" -> "Ayuntamiento de Madrid"
     "sct" -> "Servei Català de Trànsit"
     "saxony" -> "Baustelleninformationssystem Sachsen"
     "brandenburg" -> "Landesbetrieb Straßenwesen Brandenburg"

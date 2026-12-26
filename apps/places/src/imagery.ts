@@ -21,11 +21,6 @@ import type { ImagerySourceInfo } from "@openwebmap/shared";
 export const ORTHO_MIN_ZOOM = 12;
 /** The overview starts here: the web app's layer begins at map zoom 5 (the whole region). */
 export const IMAGERY_MIN_ZOOM = 6;
-/**
- * The overview covers the box around all orthophoto areas plus this margin: the camera's
- * range on a desktop (apps/web/src/config.ts CAMERA_BOUNDS), so the view has no dark corners.
- */
-const OVERVIEW_MARGIN_DEG = 1;
 /** DOP20 (20 cm) ≈ z19; the web app overzooms beyond. */
 export const IMAGERY_MAX_ZOOM = 19;
 export const TILE_SIZE = 256;
@@ -403,14 +398,13 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "de-sl",
     regions: ["DE-SL"],
     name: "LVGL Saarland",
-    attribution: "GeoBasis DE/LVGL-SL ({year})",
-    license: "dl-de/by-2-0 (to be confirmed)",
+    attribution: "© GeoBasis DE/LVGL-SL ({year}), DOP 2025 (bearbeitet), dl-de/by-2-0",
+    license: "dl-de/by-2-0",
     licenseUrl: DL_BY,
-    url: "https://geoportal.saarland.de/",
-    disabled: "licence not stated by the service (capabilities say only 'noLimitations')",
+    url: "https://registry.gdi-de.org/id/de.sl/f808a27f-16c5-40a2-bd0d-9ff49fdb0a35",
     upstream: {
       kind: "wms",
-      url: "https://geoportal.saarland.de/freewms/dop2023",
+      url: "https://geoportal.saarland.de/freewms/dop2025",
       layers: "sl_dop20_rgb",
     },
   },
@@ -815,19 +809,13 @@ export function tileBbox3857(
   ];
 }
 
-/** Whether a box [w, s, e, n] in degrees overlaps the overview's area (see OVERVIEW_MARGIN_DEG). */
-function inOverview(
-  sources: ResolvedSource[],
-  [w, s, e, n]: [number, number, number, number],
-): boolean {
-  const boxes = sources.flatMap((src) => src.rings.map((r) => r.bbox));
-  const m = OVERVIEW_MARGIN_DEG;
-  return (
-    Math.min(...boxes.map((b) => b[0])) - m <= e &&
-    Math.max(...boxes.map((b) => b[2])) + m >= w &&
-    Math.min(...boxes.map((b) => b[1])) - m <= n &&
-    Math.max(...boxes.map((b) => b[3])) + m >= s
-  );
+/**
+ * Sen2Europe covers much more than the countries that publish orthophotos. Bound requests
+ * to the part we serve, including Iceland and the far north. The mosaic ends by the Aegean
+ * with a separate patch for Cyprus (docs/data-sources/imagery.md).
+ */
+function inOverview([w, s, e, n]: Box): boolean {
+  return (e >= -26 && w <= 32 && n >= 33 && s <= 72) || (e >= 32 && w <= 35 && n >= 34 && s <= 36);
 }
 
 /** Tile bounds in degrees: [west, south, east, north]. */
@@ -840,7 +828,7 @@ function tileBounds(z: number, x: number, y: number): [number, number, number, n
 
 /**
  * The source for a tile: the first one whose area contains the tile's centre; further out
- * than the orthophotos the overview, for tiles near their areas.
+ * than the orthophotos, the topmost Sentinel-2 mosaic.
  */
 export function selectSource(
   sources: ResolvedSource[],
@@ -849,7 +837,7 @@ export function selectSource(
   y: number,
 ): ImagerySource | undefined {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return undefined;
-  if (z < ORTHO_MIN_ZOOM) return overviewLayers(sources, z, x, y).at(-1)?.source;
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y).at(-1)?.source;
   const center = tileCenter(z, x, y);
   return sources.find((s) => covers(s, center))?.source;
 }
@@ -866,13 +854,16 @@ export interface TileLayer {
 }
 
 /** Bottom first. Keep BKG wherever it has pixels, including on tiles that straddle the mosaics. */
-function overviewLayers(sources: ResolvedSource[], z: number, x: number, y: number): TileLayer[] {
+function overviewLayers(z: number, x: number, y: number): TileLayer[] {
   const box = tileBounds(z, x, y);
   const layers: TileLayer[] = [];
-  // At z6–7 WorldCover has no tiles, so BKG's gaps must let the map show through.
-  const edge = inWorldCover(box);
-  if (edge && z >= WORLDCOVER_MIN_ZOOM) layers.push({ source: WORLDCOVER, transparent: true });
-  if (inOverview(sources, box)) layers.push({ source: OVERVIEW_SOURCE, transparent: edge });
+  if (z >= WORLDCOVER_MIN_ZOOM && inWorldCover(box))
+    layers.push({ source: WORLDCOVER, transparent: true });
+  if (inOverview(box)) {
+    // At Mediterranean edges a JPEG would paint uncovered land the colour of the sea.
+    const [, south, east] = box;
+    layers.push({ source: OVERVIEW_SOURCE, transparent: south < 38 || (east > 25 && south < 43) });
+  }
   return layers;
 }
 
@@ -901,7 +892,7 @@ export function tileLayers(
   y: number,
 ): TileLayer[] {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
-  if (z < ORTHO_MIN_ZOOM) return overviewLayers(sources, z, x, y);
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y);
   const centre = selectSource(sources, z, x, y);
   const [w, s, e, n] = tileBounds(z, x, y);
   const mLat = BORDER_MARGIN_DEG;
@@ -1064,7 +1055,7 @@ export function sourcesInView(
   const [w, s, e, n] = bbox;
   const pad = 360 / 2 ** lo;
   const overview =
-    lo < ORTHO_MIN_ZOOM && inOverview(sources, [w - pad, s - pad, e + pad, n + pad])
+    lo < ORTHO_MIN_ZOOM && inOverview([w - pad, s - pad, e + pad, n + pad])
       ? [OVERVIEW_SOURCE]
       : [];
   const worldPad = 360 / 2 ** Math.max(lo, WORLDCOVER_MIN_ZOOM);

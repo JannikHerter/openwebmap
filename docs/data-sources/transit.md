@@ -215,10 +215,10 @@ import would never run.
 | `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
 | `at-oebb` | [ÖBB-Personenverkehr](https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~) | [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb) | CC BY 4.0 | a file a year | not used |
 | `at-wiener-linien` | [Stadt Wien – Wiener Linien](https://www.data.gv.at/datasets/ab4a73b6-1c2d-42e1-b4d9-049e04889cf0) | [Vienna’s U-Bahn, trams and buses, Wiener Lokalbahnen](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
-| `es-renfe`, `es-renfe-cercanias` | [Renfe](https://data.renfe.com/dataset/horarios-de-alta-velocidad-larga-distancia-y-media-distancia) | [Spain](#spain-portugal-italy-and-poland): Renfe's trains, long-distance to suburban | CC BY 4.0 | daily | not used |
+| `es-renfe`, `es-renfe-cercanias` | [Renfe](https://data.renfe.com/dataset/horarios-de-alta-velocidad-larga-distancia-y-media-distancia) | [Spain](#spain-portugal-italy-and-poland): Renfe's trains, long-distance to suburban | CC BY 4.0 | daily | [suburban trains](../research/2026-12-transit-followup.md#spain), delays, cancellations and alerts |
 | `es-generalitat-valenciana` | [Generalitat Valenciana](https://dadesobertes.gva.es/va/dataset/tra-hyr-atmv-horaris-i-rutes) | [Regional and local buses in the Valencian Community](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `es-fgc` | [Ferrocarrils de la Generalitat de Catalunya](https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/) | Barcelona's FGC: metro and suburban lines, mountain railways | CC BY 4.0 | when it changes | delays |
-| `es-madrid-bus`, `es-madrid-interurban`, `es-madrid-rail` | [CRTM](https://www.crtm.es/licencia-de-uso) | Madrid's buses, the region's, light rail; no metro | [its own terms](https://www.crtm.es/licencia-de-uso) | when it changes | none open |
+| `es-madrid-bus`, `es-madrid-interurban`, `es-madrid-rail` | [CRTM](https://www.crtm.es/licencia-de-uso) | Buses within and between towns in the Madrid region and light rail. [EMT city buses](../research/2026-12-transit-followup.md#what-to-try-next) and metro missing | [its own terms](https://www.crtm.es/licencia-de-uso) | when it changes | none open |
 | `es-valencia`, `es-malaga`, `es-mallorca`, `es-metro-bilbao` | [València](https://opendata.vlci.valencia.es/dataset/google-transit-lines-stops-bus-schedules), [Málaga](https://datosabiertos.malaga.eu/dataset/lineas-y-horarios-bus-google-transit), [Mallorca](https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes), [Bizkaia](https://data.ctb.eus/en/pages/legal-notice) | city buses; Mallorca's buses, metro and trains; Bilbao's metro | CC BY 4.0 | some days to weeks | not used |
 | `pt-carris-metropolitana`, `pt-cascais` | [Carris Metropolitana](https://github.com/carrismetropolitana/gtfs), [Cascais Próxima](https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/) | [Lisbon's region](#spain-portugal-italy-and-poland): buses | CC BY 4.0 | some days | not used |
 | `pt-carris`, `pt-fertagus`, `pt-tamega-e-sousa`, `pt-madeira-siga` | [Carris](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10217), [Fertagus](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185), [CIM do Tâmega e Sousa](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195), [Rede SIGA](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228) | [Lisbon's city buses and trams, the trains to Setúbal, buses east of Porto, Madeira](#portugals-cities-kragujevac-and-monaco) | CC BY 4.0 | daily to yearly | not used |
@@ -749,7 +749,7 @@ Only what is open, read on 2026-12-24:
 
 | | There | Missing |
 |---|---|---|
-| ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses of Madrid and its region, the Valencian Community, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro, Barcelona's metro and buses, most cities; Iryo and Ouigo |
+| ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses in the Madrid region, the Valencian Community, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro and EMT city buses, Barcelona's metro and buses, most cities; Iryo and Ouigo |
 | PT | Lisbon's region (Carris Metropolitana), Cascais; [later](#portugals-cities-kragujevac-and-monaco) Lisbon's city buses and trams, Fertagus' trains, Tâmega e Sousa, Madeira | **CP's trains**, Lisbon's metro, Porto and the other cities |
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trentino including R35, Tuscany’s buses, Arezzo; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
 | PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań), GZM, some POLREGIO services | other trains except those in the neighbours' files; [Warsaw](#warsaw), the other cities |
@@ -763,6 +763,10 @@ Only what is open, read on 2026-12-24:
   Such a train can be on a board twice.
   Where a train goes on as another trip of the suburban file (`block_id`), its part is left out only if the regional train also has every ride from and to the other parts. Compared ride by ride
   from 18 December 2026 to 1 March 2027, none is missing. The price: about ten more trains a day can be on a board twice, between Vinaròs and Castelló and around El Escorial.
+- **Cercanías and Rodalies.** Renfe publishes [trip updates](https://data.renfe.com/dataset/horarios-viaje-cercanias) and
+  [alerts](https://data.renfe.com/dataset/incidencias-avisos) every 20 s under CC BY 4.0. We ask for each once a minute.
+  In the [26 December trial](../research/2026-12-transit-followup.md#spain), MOTIS matched 357 of 361 updates. The four misses were trips removed by the import at the time.
+  The updates had no start date, so [the early hours](#delays-on-the-wrong-day) have limited coverage.
 - **Padded ids.** The suburban file pads the line ids of `routes.txt` and many trip ids of `trips.txt` with blanks, but not where other files name them.
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
@@ -1016,7 +1020,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
 
 - **Short files:** those of seven small Basque towns end on 31 December and had no successor yet on 25 December. They stay on: each comes in anew by itself when there is one.
 - **Off:** Sopela's buses (its file ended in October), Bologna's airport monorail (ends with 2026), the Basque copies of files that come from their own publisher (Bilbao's metro, Renfe,
-  and Bermibusa, Erandio Busa and KBus, whose own files are off too: they end with 2026), and three small ones we haven't tried yet (`etxebarribus`, `lejoan-busa`, `puente-colgante`).
+  and Bermibusa, Erandio Busa and KBus, whose own files are off too: they end with 2026), and three checked on 26 December. Etxebarribus and Lejoan Busa end with 2026. Puente Colgante ended on 30 October.
 - **Sassari's and Nuoro's city buses** (ATP, 1,250 trips a day) are `off`: their servers send GitHub's runners, which import the timetables, to google.com instead of the file
   (2026-12-26, two test imports and three more runners). From Germany the files come. That looks deliberate, so we ask the operators first and fetch them from nowhere until then.
 - **Tper's files** have their version in the address. The import reads the newest from its page (`page:` in [Feeds](#feeds)).
