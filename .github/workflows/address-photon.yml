@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
