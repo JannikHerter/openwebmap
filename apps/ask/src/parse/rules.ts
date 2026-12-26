@@ -2664,9 +2664,9 @@ const STATED_LAST =
   /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
 /** "Und wo kann man danach was trinken?": "danach" in the middle. */
 const LATER_ON =
-  /^\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L})(?<!(?:und|and|en|et|dann|then|,|;)\s*)(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
+  /^(?<front>\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L}))(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
 const LEAST_SAID =
-  /(?<!\p{L})(?:at least|au moins)(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons|personnes)))/iu;
+  /(?<!\p{L})(?:at least|au moins)(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons)))/iu;
 /** "At all", "im Notfall", "in principe": they begin like a place ("in Ulm") and are none. */
 const IN_A_PINCH = new RegExp(
   `(?<!\\p{L})(?:${[
@@ -2695,9 +2695,11 @@ function reworded(asked: string, first: boolean) {
   if (meal?.[1] && DUTCH_OR_FRENCH_TIME.test(text)) put(meal[1], "dîner", meal.index);
   // ("und wo kann man danach was trinken?")
   const later = first ? null : LATER_ON.exec(text);
-  if (later?.groups?.then) {
-    const { then } = later.groups;
-    text = `${then} ${text.replace(/^\s*(?:und|and|en|et)\s+/iu, "").replace(new RegExp(`\\s*(?<!\\p{L})${then}(?!\\p{L})`, "iu"), "")}`;
+  const { then, front = "" } = later?.groups ?? {};
+  // ("wo gibt es ein Café und danach ein Kino?" names both)
+  const both = /(?:(?<!\p{L})(?:und|and|en|et|dann|then)|[,;])\s*$/iu.test(front);
+  if (then && !(both && pieces(tokensOf(front)).some(isWished))) {
+    text = `${then} ${(both ? front.replace(/(?:(?<!\p{L})(?:und|and|en|et|dann|then)|[,;])\s*$/iu, "") + text.slice(front.length) : text).replace(/^\s*(?:und|and|en|et)\s+/iu, "").replace(new RegExp(`\\s*(?<!\\p{L})${then}(?!\\p{L})`, "iu"), "")}`;
     turned = text;
   }
   // ("vegan or at least vegetarian": no place called "least")
@@ -2844,21 +2846,27 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       q.stops.length === previous.stops.length &&
       q.stops.at(-1)?.find.join() === previous.stops.at(-1)?.find.join() &&
       JSON.stringify(q.where) === JSON.stringify(previous.where);
-    // ("kann man da draußen sitzen?" is read as it stands)
-    if (!same(read.query) || read.left.length) {
-      const said = can.text ? readRules(can.text, previous, lexicon) : undefined;
-      const [now, before] = [said?.query?.stops.at(-1), previous.stops.at(-1)];
-      // ("verkaufen die Eis?" asks for no ice cream parlour nearby, a charging station is fine)
-      const next = now?.nearby.slice(before?.nearby.length ?? 0) ?? [];
-      const kept =
-        said &&
-        !said.left.length &&
-        same(said.query) &&
-        // (that a hotel is open at eight says nothing of its food)
-        timeless(now) !== timeless(before) &&
-        next.every((near) => near.find.join() === "amenity=charging_station") &&
-        !MEAL_TIME.test(can.text ?? "");
-      if (kept) return said;
+    // ("kann man da draußen sitzen?" is read as it stands, "… und essen?" isn't)
+    const eats = can.wishes.length > 1 && can.wishes.some((wish) => ONLY_EATS.test(wish));
+    if (!same(read.query) || read.left.length || can.left.length || eats) {
+      // (each wish on its own: none is lost)
+      let query: AskQuery | undefined = can.wishes.length ? previous : undefined;
+      for (const wish of can.wishes) {
+        const before = query?.stops.at(-1);
+        const said = query && !MEAL_TIME.test(wish) ? readRules(wish, query, lexicon) : undefined;
+        const now = said?.query?.stops.at(-1);
+        // ("verkaufen die Eis?" asks for no ice cream parlour nearby, a charging station is fine)
+        const next = now?.nearby.slice(before?.nearby.length ?? 0) ?? [];
+        const kept =
+          !said?.left.length &&
+          same(said?.query) &&
+          // (that a hotel is open at eight says nothing of its food)
+          timeless(now) !== timeless(before) &&
+          next.every((near) => near.find.join() === "amenity=charging_station");
+        query = kept ? said?.query : undefined;
+      }
+      if (query) return { left: can.left, query: { ...query, notUnderstood: can.left } };
+      if (eats) return handedBack(question, previous);
       if (!same(read.query)) return handedBack(question, previous);
     }
   }
@@ -2867,6 +2875,9 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
 }
+/** "mit essen?", "with something to eat?" */
+const ONLY_EATS =
+  /^\S+\s+(?:(?:et)?was\s+|iets\s+|(?:some|any)thing\s+(?:to\s+)?|zu\s+(?:mittag|abend)\s*|to\s+)?(?:essen|trinken|speisen|eat|drink|dine|eten|drinken|manger|boire)?\s*\?$/iu;
 const timeless = (stop?: AskQuery["stops"][number]) => JSON.stringify({ ...stop, time: undefined });
 /** ("do they do lunch?" isn't answered by who is open at noon) */
 const MEAL_TIME =

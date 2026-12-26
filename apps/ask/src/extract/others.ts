@@ -38,7 +38,7 @@ const SISTER = words(
 const BUSINESS =
   "[\\p{L}-]*(caf[ée]|restaurant|b[äa]ckerei|b[äa]cker|metzgerei|konditorei|pizzeria|trattoria|gasthaus|gasthof|wirtshaus|gastst[äa]tte|brauhaus|brauerei|biergarten|lokal|laden|gesch[äa]ft|imbiss|kiosk|eisdiele|hotel|pension|museum|kino|bistro|bar|kneipe|supermarkt|fitnessstudio|schwimmbad|hallenbad|freibad|kirche|theater|bakery|cinema|pub|diner|church|gym|shop|store|supermarket|bakkerij|bakker|slager|baker|butcher|boucherie|p[âa]tisserie|winkel|bioscoop|zwembad|kerk|eetcaf[ée]|boulangerie|brasserie|église|cinéma|piscine)";
 const NEXT_DOOR =
-  "(gegenüber|nebenan|daneben|um die ecke|across the (street|road)|next door|around the corner|hiernaast|ernaast|ertegenover|om de hoek|d'à côté|à côté|d'en face|en face)";
+  "((?:neben|gegenüber von) uns|(?:next to|beside|opposite) us|naast ons|à côté de (?:nous|chez nous)|gegenüber|nebenan|daneben|um die ecke|across the (street|road)|next door|around the corner|hiernaast|ernaast|ertegenover|om de hoek|d'à côté|à côté|d'en face|en face)";
 const ONE = "(ein|eine|einen|das|die|der|a|an|the|een|het|une?|le|la)";
 const STANDS =
   "((be)?findet sich|befinden sich|liegt|ist|gibt es|es gibt|finden sie|findest du|hat|there is|there['’]s|er is|you will find|you['’]ll find|is|is er|vindt u|vind je|il y a|se trouve)";
@@ -46,7 +46,7 @@ const STANDS =
 const OURS =
   "(?<!(?<!\\p{L})(dein\\p{L}*|ihr|ihre|ihrem|ihrer|euer|eure\\p{L}*|unser\\p{L}*|your|our|jouw|je|uw|ons|onze|votre|ton|ta|notre|wir sind|we are|we['’]re) (\\S+ )?)";
 /** "Das benachbarte Restaurant", "a neighbouring cafe", but not "unser angrenzendes Restaurant". */
-const BESIDE_US = `${OURS}(benachbart|angrenzend|nahe ?gelegen|umliegend|neighbou?ring|adjacent|adjoining|naburig|nabijgelegen|aangrenzend|omliggend)\\p{L}*`;
+const BESIDE_US = `${OURS}(benachbart|angrenzend|nahe ?gelegen|umliegend|neighbou?ring|adjacent|adjoining|naburig|nabijgelegen|aangrenzend|omliggend)\\p{L}*(?! \\S+ (?:(?:of|in|von|van|de) )?(?:our|unser\\p{L}*|ons|onze|notre)(?!\\p{L}))`;
 /** (The view of a church over there is ours, and "gegenüber dem Bahnhof" is where we are.) */
 const NEIGHBOUR = words(
   `${OURS}(?<!(view of|views of|blick auf|ausblick auf|vue sur|uitzicht op) (\\S+ )?)${BUSINESS} (\\S+ )?${NEXT_DOOR}(?! (dem|der|des|vom|von|from|of|to|van|du|de)(?!\\p{L}))`,
@@ -56,7 +56,7 @@ const NEIGHBOUR = words(
 );
 
 const NEAR =
-  "([\\p{L}]*nähe|umgebung|zu fuß|fußläufig|gehminuten|nearby|near|close (?:by|to)|walking distance|around|in de buurt|loopafstand|omgeving|proximité|à pied|aux alentours)";
+  "([\\p{L}]*nähe|umgebung|zu fuß|fußläufig|gehminuten|nearby|near|nahe|close (?:by|to)|walking distance|around|in de buurt|loopafstand|omgeving|proximité|à pied|aux alentours)";
 const PLURAL =
   "[\\p{L}-]*(caf[ée]s|restaurants|bars|hotels|kneipen|b[äa]ckereien|lokale|gesch[äa]fte|l[äa]den|pubs|shops|stores|bakeries|bakkerijen|winkels|boulangeries)";
 /** "Frühstück gibt es in einem Café in der Nähe", "Restaurants nearby offer …" */
@@ -69,9 +69,17 @@ const AROUND = words(
   `(${IN_A}|${PLURAL}) (\\S+ ){0,2}${NEAR}`,
   `${NEAR} (\\S+ ){0,4}(${IN_A}|${PLURAL})`,
 );
+const RELATIVE =
+  "(?:das|die|der|wo|in (?:dem|der|denen)(?! (?:\\S+ )?(?:nähe|umgebung|nachbarschaft|altstadt|innenstadt))|which|where|that|who|dat|waar|où|qui)";
+const VERB =
+  "(bietet|bieten|hat|haben|verfügt|verfügen|gibt|ist|sind|serviert|servieren|offers?|has|have|serves?|is|are|provides?|features?|we|wir|biedt|heeft|is|zijn|propose|offre|a|est)";
+const WITH =
+  "(?:mit|with|that|which|where|wo|die|met|avec|qui|serving|offering|offers?|serves?|ha[sv]e|bieten|haben|servieren|in|for|für)";
+/** What comes behind tells of those places after all: "nahe Restaurants, die …". */
+const TELLS = `(?! ${WITH}(?!\\p{L})|, ${RELATIVE}(?!\\p{L}))`;
 /** "Ruhige Lage in der Nähe von Restaurants": where this place is, not what they have. */
 const WHERE_WE_ARE = new RegExp(
-  `(?<!\\p{L})(in der (?:unmittelbaren |direkten )?nähe (?:von|zu)|nahe|near(?: to)?|close to|(?:within )?(?:easy )?walking distance (?:of|to|from)|(?:in de buurt|op loopafstand) van|(?:à proximité|près) (?:de|des)) (?:\\S+ ){0,3}?${PLURAL}(?: (?:and|und|en|et|&|sowie) (?:\\S+ )?\\p{L}+)?(?!\\p{L})(?! (?:and |und |en |et )?(?:mit|with|that|which|where|wo|die|met|avec|qui|serving|offering|offers?|serves?|ha[sv]e|bieten|haben|servieren|in|for|für)(?!\\p{L}))`,
+  `(?<!\\p{L})(in der (?:unmittelbaren |direkten )?nähe (?:von|zu)|nahe|near(?: to)?|close to|(?:within )?(?:easy )?walking distance (?:of|to|from)|(?:in de buurt|op loopafstand) van|(?:à proximité|près) (?:de|des)) (?:[^\\s,;:]+ ){0,3}?${PLURAL}(?: (?:and|und|en|et|&|sowie) (?!${VERB}(?!\\p{L}))(?:[^\\s,;:]+ )?(?!${WITH}(?!\\p{L}))\\p{L}+(?!\\p{L})${TELLS}|(?!\\p{L}| (?:and|und|en|et|&|sowie) )${TELLS})`,
   "giu",
 );
 /** "Viele Enchilada Restaurants bieten …". (But "wie in vielen Restaurants auch bei uns") */
@@ -80,12 +88,10 @@ const SOME = words(
   `(?<!(?:wie|like|als|than|unlike|comme|zoals|dan|contrairement à)(?: (?:in|bei|at|dans|bij|die|den|de|la))* )${MANY}`,
 );
 
-const VERB =
-  "(bietet|bieten|hat|haben|verfügt|verfügen|gibt|ist|sind|serviert|servieren|offers?|has|have|serves?|is|are|provides?|features?|we|wir|biedt|heeft|is|zijn|propose|offre|a|est)";
 /** Where something new begins: "close to many restaurants | and offers …", "Ruhige Lage | mit vielen Restaurants". */
 const CUT = new RegExp(
   // (not at "ein Café, das Frühstück anbietet")
-  `[;:–|•]|,(?! (?:das|wo|in (?:dem|der)(?! (?:\\S+ )?(?:nähe|umgebung|nachbarschaft|altstadt|innenstadt))|which|where|that|dat|waar|où|qui)(?!\\p{L}))|\\s(?=(?:und|and|en|et|sowie) (?:(?:${VERB}|${HOW_MANY}|close|near|nahe|surrounded)(?!\\p{L}))|(?:mit|with|met|avec) ${HOW_MANY}(?!\\p{L}))`,
+  `[;:–|•]|(?<!(?<!\\p{L})(?:${BUSINESS}|${PLURAL})(?: [^\\s,;:]+){0,3}(?=, ${RELATIVE}(?!\\p{L}))),|\\s(?=(?:und|and|en|et|sowie) (?:(?:${VERB}|${HOW_MANY}|close|near|nahe|surrounded)(?!\\p{L}))|(?:mit|with|met|avec) ${HOW_MANY}(?!\\p{L}))`,
   "giu",
 );
 const LED = new RegExp(
@@ -111,6 +117,9 @@ const VERB_NEXT = new RegExp(`^\\s(?:und|and|en|et|sowie) ${VERB}(?!\\p{L})`, "i
 /** Whether the words at `at` are about other places than this one. */
 export function aboutOthers(s: string, at: number): boolean {
   if (FIRM.test(s) || SISTER.test(s)) return true;
+  // ("close to vegan restaurants")
+  for (const m of s.matchAll(WHERE_WE_ARE))
+    if (m.index <= at && at < m.index + m[0].length) return true;
   const said = breath(s, at).replace(WHERE_WE_ARE, " ");
   return [SOME, NEIGHBOUR, AROUND].some((re) => re.test(said));
 }

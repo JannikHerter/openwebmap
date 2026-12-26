@@ -1132,11 +1132,20 @@ it("reads what one can do there as a wish about the places shown", () => {
       ["kann man da frühstücken?", "breakfast"],
       ["servieren die Frühstück?", "breakfast"],
       ["kann man da vegan essen?", "vegan"],
+      ["ist das Frühstück dabei?", "breakfast"],
+      ["Frühstück dabei?", "breakfast"],
+      ["bekommt man dort Frühstück?", "breakfast"],
+      ["welche bieten Parkplätze an?", "parking"],
+      ["bei welchen kann man parken?", "parking"],
     ],
     ...[
       ["can I park there?", "parking"],
       ["do they serve breakfast?", "breakfast"],
       ["can we have breakfast there?", "breakfast"],
+      ["can't I park there?", "parking"],
+      ["do you get breakfast there?", "breakfast"],
+      ["which ones include breakfast?", "breakfast"],
+      ["which ones can I park at?", "parking"],
     ],
     ...[
       ["kun je er parkeren?", "parking"],
@@ -1158,6 +1167,11 @@ it("hands back what it can't say of the places shown, and searches for nothing e
     ...["kann man da auch essen?", "gibt es da was zu essen?", "haben die was zu essen?"],
     ...["kann man da um 20 Uhr essen?", "kann man da schwimmen?", "servieren die Essen?"],
     ...["does it serve food?", "can we eat there at 8pm?", "do they do lunch?"],
+    // (all of it, or nothing)
+    ...["kann man da parken und essen?", "kun je er parkeren en eten?"],
+    ...["on peut y manger et se garer ?", "kann man da frühstücken und zu Abend essen?"],
+    ...["can we eat and have breakfast there?", "kann man da draußen sitzen und essen?"],
+    ...["kann man da parken oder essen?", "ist ein Restaurant dabei?"],
     ...["kun je er ook eten?", "on peut y manger ?", "est-ce qu'on peut y déjeuner ?"],
   ]) {
     const { query, left } = ask(then, before);
@@ -1181,4 +1195,32 @@ it("keeps both places of a follow-up that names two", () => {
     const finds = after("Hotels in Ulm", then).query?.stops.map((s) => s.find.join());
     expect(finds, then).toEqual(expect.arrayContaining([first, second]));
   }
+});
+
+it("takes several wishes out of one question, and doesn't promise what is included", () => {
+  for (const then of [
+    "kann man da parken und frühstücken?",
+    "can I park and have breakfast there?",
+  ]) {
+    const { query, left } = after("Hotels in Ulm", then);
+    expect(left, then).toEqual([]);
+    expect(query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "parking" }, { id: "breakfast" }] },
+    ]);
+  }
+  const paid = after("Hotels in Ulm", "is breakfast included?");
+  expect(paid.left).toEqual(["included"]);
+  expect(paid.query?.notUnderstood).toEqual(["included"]);
+  expect(paid.query?.stops).toMatchObject([
+    { find: ["tourism=hotel"], traits: [{ id: "breakfast" }] },
+  ]);
+  // (the dog comes along)
+  expect(after("Restaurants in Ulm", "ist der Hund dabei?").query?.stops).toMatchObject([
+    { find: ["amenity=restaurant"], traits: [{ id: "dogs" }] },
+  ]);
+  // (no second place is named in front of it)
+  expect(
+    after("Restaurant in Ulm", "where can I go with kids and afterwards get ice cream?").query
+      ?.stops,
+  ).toHaveLength(2);
 });
