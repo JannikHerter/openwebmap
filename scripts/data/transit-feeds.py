@@ -335,7 +335,7 @@ def get(url):
     r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, url],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
-        raise Bad(f"address: {r.stderr.decode(errors='replace').strip()[-200:]}")
+        raise Bad(f"address: {' '.join(r.stderr.decode(errors='replace').split())[-200:]}")
     return r.stdout
 
 
@@ -541,7 +541,7 @@ def fetch(feed, old, seconds, checks):
     try:
         r = subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if r.returncode:
-            raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+            raise Bad(f"download: {' '.join(r.stderr.decode(errors='replace').split())[-200:] or f'curl {r.returncode}'}")
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         good = {k: v for k, v in old.items() if k != "error"}
         if not os.path.exists(part) or not os.path.getsize(part):
