@@ -262,7 +262,7 @@ index dd68505..7532244 100644
        progress_tracker->increment();
      }
 diff --git a/test/loader/build_footpaths_test.cc b/test/loader/build_footpaths_test.cc
-index c923ed6..d3fcd21 100644
+index c923ed6..e90f032 100644
 --- a/test/loader/build_footpaths_test.cc
 +++ b/test/loader/build_footpaths_test.cc
 @@ -82,8 +82,117 @@ P,Q,2,300
@@ -279,7 +279,7 @@ index c923ed6..d3fcd21 100644
 +N,N,,48.8600,2.3470,,
 +A,A,,48.8602,2.3470,,
 +B,B,,48.8598,2.3470,,
-+C,C,,48.8600,2.3474,,P
++C,C,,48.8600,2.3474,,,P
 +D,D,,48.8600,2.3466,,
 +P,P,,48.8600,2.3474,,
 +
