@@ -537,18 +537,19 @@ Served from their data update on, both in one.
 - **Only through `region-update.sh`,** which takes the countries from the release. Between this version's deploy and the new data, scripts run by hand take 51 countries:
   `build-offline.sh` would look for Georgia in a map without it, and `build-routing.sh swap` refuses the 49's graph.
   `update-stack.sh` suggests a new basemap and terrain then: don't, the update brings them.
-- **Until the data is in,** the apps offer the 49. Only the page's text for search engines names the two already.
+- **Until the data is in,** the apps offer the 49 from the server's `region.json`. Only the page's text for search engines names the two already, and a new installation or browser
+  that can't load that file starts with the 51 it was built with.
 - **Terrain comes again** although it is new, because the box now ends at 46.8° E instead of 44.9°. That is the step that needs the most room next to the graph.
 - **Memory:** working out the basemap's size takes 1.81 GB for the 51's box, 1.77 for the 49's (m, 2026-12-26, page cache included, three runs within 0.1 %). `MemoryMax=2G` is 2.15 GB,
   so it fits. A box that is much larger wouldn't. The terrain's takes 0.06 GB, and the converter has 0.23 GB of its own when it starts on the tiles, of the 1 GB it may use.
-- **Disk,** GB = 10⁹ bytes, what each step asks for with the 10 GB it keeps free:
+- **Disk,** GB = 10⁹ bytes, what each step asks for with the 10 GB it keeps free, the first, second and fourth also with two chunks of the download (3.8):
 
   | Step | Free before it | How |
   |---|---|---|
-  | `search` | 27 e | the 49's index is 17.0 m |
-  | `layers` | 16 e | the 49's are 6.2 m |
+  | `search` | 31 e | the 49's index is 17.0 m |
+  | `layers` | 20 e | the 49's are 6.2 m |
   | `terrain` | 63 e | 27 GB whole m (`--dry-run`), 85 % more while it is rewritten, 5 % reserve |
-  | `graph`, plain | 68 e | the 49's is 58.0 m, the two add 0.34 m |
+  | `graph`, plain | 72 e | the 49's is 58.0 m, the two add 0.34 m |
   | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
   | `offline` | 27 e | as for the 49 |
 
