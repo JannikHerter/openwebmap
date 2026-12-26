@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
-import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { download, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
   LANGUAGES,
@@ -10,48 +10,33 @@ import {
   setLanguagePreference,
   speechLanguage,
   t,
-  tn,
   tSpeech,
 } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { legalPage } from "../lib/legal.ts";
-import { readStored, useStored } from "../lib/storage.ts";
+import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
-import { MAX_SAVED } from "../place/saved.ts";
-import type { Place } from "../search/photon.ts";
+import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
+import { downloadBackup } from "../place/SavedNotice.tsx";
+import { useSaved } from "../place/savedStore.ts";
 import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
+
+const ImportDialog = lazyNamed(() => import("../importer/ImportDialog.tsx"), "ImportDialog");
 
 /** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
-  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [saved] = useSaved();
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>();
   const date = new Date().toISOString().slice(0, 10);
-
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    // a few MB at most; anything bigger is not a list of saved places
-    const text = file.size < 10_000_000 ? await file.text() : "";
-    const imported = parsePlaces(text);
-    const before = readStored<Place[]>("saved", []);
-    const { added, skipped } = mergePlaces(before, imported);
-    if (added > 0) setSaved((prev) => mergePlaces(prev, imported).saved);
-    setMessage(
-      skipped > 0
-        ? t("importFull", { n: added, skipped, max: MAX_SAVED })
-        : added > 0
-          ? tn("importedN", added)
-          : t("importNone"),
-    );
-    if (input.current) input.current.value = "";
-  };
 
   return (
     <fieldset className="settings-group">
@@ -62,9 +47,7 @@ function DataSettings() {
           type="button"
           className="link-button"
           disabled={!saved.length}
-          onClick={() =>
-            download(`openwebmap-places-${date}.geojson`, toGeoJSON(saved), "application/geo+json")
-          }
+          onClick={downloadBackup}
         >
           {t("exportGeoJSON")}
         </button>
@@ -84,7 +67,8 @@ function DataSettings() {
           disabled={!saved.length}
           onClick={() => {
             void transferLink(saved).then((link) => {
-              if (link.length <= MAX_QR_LENGTH) setTransfer(link);
+              if (!link) setMessage(t("transferTooLong"));
+              else if (link.length <= MAX_QR_LENGTH) setTransfer(link);
               else
                 navigator.clipboard
                   ?.writeText(link)
@@ -98,13 +82,31 @@ function DataSettings() {
         <label className="link-button file-button">
           {t("importPlaces")}
           <input
-            ref={input}
             type="file"
-            accept=".geojson,.json,.gpx,.kml,application/geo+json,application/gpx+xml,application/vnd.google-earth.kml+xml"
-            onChange={(e) => void onFile(e.target.files?.[0])}
+            multiple
+            accept=".zip,.csv,.json,.geojson,.kml,.kmz,.gpx,application/zip,text/csv,application/geo+json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
+            aria-describedby="import-hint"
+            onChange={(e) => {
+              setMessage(undefined);
+              if (e.target.files?.length) setFiles([...e.target.files]);
+              // the same file can be picked again
+              e.target.value = "";
+            }}
           />
         </label>
       </div>
+      <p className="hint" id="import-hint">
+        {t("importHint")}
+      </p>
+      {files ? (
+        <ImportDialog
+          files={files}
+          onDone={(outcome) => {
+            setFiles(undefined);
+            setMessage(outcome);
+          }}
+        />
+      ) : null}
       {transfer ? <QrDialog url={transfer} onClose={() => setTransfer(undefined)} /> : null}
       {!saved.length ? <p className="muted">{t("noSavedPlaces")}</p> : null}
       {message ? (
@@ -362,6 +364,7 @@ export function SettingsPanel() {
       </fieldset>
       <OfflineMaps />
       <DataSettings />
+      <ReviewKeySettings />
       <AndroidDownload />
       <nav className="settings-about" aria-label={t("about")}>
         {/* static pages of the gateway (apps/web/public), in the UI language */}

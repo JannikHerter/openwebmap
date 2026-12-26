@@ -45,6 +45,7 @@ import {
   type Request,
 } from "@playwright/test";
 import { fullMapStorage } from "./full-map.ts";
+import { SEARCH_BOX } from "./speed/page.ts";
 
 const args = new Map(
   process.argv
@@ -119,7 +120,7 @@ const nextCity = () => {
  * Runs in the page before the app: records long tasks, input events (Event Timing, as INP
  * measures them) and frames, and finds the map instance.
  */
-function instrument() {
+function instrument({ searchBox }: { searchBox: string }) {
   type W = typeof window & {
     __bench: {
       longTasks: Array<{ start: number; duration: number }>;
@@ -179,7 +180,7 @@ function instrument() {
     if (bench.frames) bench.frames.push(now);
     // The animation timestamp can predate the work that put the input on screen by
     // a whole long task. Time readiness when we observe it, frame gaps on the timeline.
-    if (bench.firstCombobox === undefined && document.querySelector('[role="combobox"]'))
+    if (bench.firstCombobox === undefined && document.querySelector(searchBox))
       bench.firstCombobox = performance.now();
     if (bench.firstIdle === undefined) {
       const map = bench.map() as { loaded(): boolean; areTilesLoaded(): boolean } | undefined;
@@ -249,7 +250,7 @@ async function newPage(): Promise<{ context: BrowserContext; page: Page }> {
     // the service worker's own requests don't get the emulated latency (see --rtt)
     serviceWorkers: rtt || bps > 0 ? "block" : "allow",
   });
-  await context.addInitScript(instrument);
+  await context.addInitScript(instrument, { searchBox: SEARCH_BOX });
   const page = await context.newPage();
   if (rtt || bps > 0 || cpu > 1) {
     const cdp = await context.newCDPSession(page);

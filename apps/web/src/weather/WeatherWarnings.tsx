@@ -1,4 +1,4 @@
-import type { WarningsResponse, WeatherWarning } from "@openwebmap/shared";
+import type { WarningAreasResponse, WarningsResponse, WeatherWarning } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatDateTimeAt } from "../lib/format.ts";
 import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
@@ -42,13 +42,25 @@ export async function fetchWarnings(
   signal: AbortSignal,
 ): Promise<WeatherWarning[]> {
   const q = points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
-  // (the publishers this app can credit: the service leaves out the others)
-  const sources = Object.keys(SOURCES).join(",");
-  const res = await fetch(`/api/places/v1/warnings?points=${q}&sources=${sources}`, {
+  const res = await fetch(`/api/places/v1/warnings?points=${q}&sources=${WARNING_SOURCES}`, {
     signal: withTimeout(signal),
   });
   if (!res.ok) return [];
   return ((await res.json()) as WarningsResponse).warnings;
+}
+
+/** These warnings with their texts, and their areas as published (the map has simplified ones). */
+export async function fetchWarningAreas(
+  ids: string[],
+  signal: AbortSignal,
+): Promise<WarningAreasResponse> {
+  // (the server takes at most 50)
+  const q = ids.slice(0, 50).map((id) => `id=${encodeURIComponent(id)}`);
+  const res = await fetch(`/api/places/v1/warnings/areas?${q.join("&")}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`warning areas: HTTP ${res.status}`);
+  return (await res.json()) as WarningAreasResponse;
 }
 
 const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
@@ -59,9 +71,12 @@ const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
   meteoalarm: "wxSourceMeteoalarm",
 };
 
+/** The publishers this app can credit, as the service takes them: it leaves out the others. */
+export const WARNING_SOURCES = Object.keys(SOURCES).join(",");
+
 /** "Source: KNMI (CC BY 4.0)": the publisher and its licence ("" for one this app doesn't know). */
-const warningSource = (w: WeatherWarning) => {
-  const key = SOURCES[w.source] as MessageKey | undefined;
+const sourceLine = (source: WeatherWarning["source"]) => {
+  const key = SOURCES[source] as MessageKey | undefined;
   return key ? t(key) : "";
 };
 
@@ -74,7 +89,7 @@ export function WarningIssuer({
   timeZone,
 }: {
   warning: WeatherWarning;
-  timeZone?: string;
+  timeZone?: string | undefined;
 }) {
   if (!w.issuer || !w.issued) return null;
   return (
@@ -90,10 +105,22 @@ const METEOALARM_DISCLAIMER =
   "Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.";
 
 /** The publishers of these warnings, each once, and MeteoAlarm's link and disclaimer (its terms). */
-export function WarningCredits({ warnings }: { warnings: WeatherWarning[] }) {
-  const lines = new Set(warnings.map(warningSource).filter(Boolean));
-  if (warnings.some((w) => w.source === "meteoalarm")) lines.add(METEOALARM_DISCLAIMER);
-  return [...lines].map((line) => (
+export const WarningCredits = ({ warnings }: { warnings: WeatherWarning[] }) => (
+  <SourceCredits sources={warnings.map((w) => w.source)} />
+);
+
+/** `note`: what to add to a publisher's line. */
+export function SourceCredits({
+  sources,
+  note = () => "",
+}: {
+  sources: WeatherWarning["source"][];
+  note?: (source: WeatherWarning["source"]) => string;
+}) {
+  const known = [...new Set(sources)].filter(sourceLine);
+  const lines = known.map((source) => sourceLine(source) + note(source));
+  if (known.includes("meteoalarm")) lines.push(METEOALARM_DISCLAIMER);
+  return lines.map((line) => (
     <p
       key={line}
       className="muted small"
@@ -154,22 +181,35 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
   return (
     <section className="weather-warnings" aria-label={t("wxWarnings")}>
       {warnings.slice(0, 3).map((w) => (
-        <details key={w.id} className={`weather-warning ${w.severity}`}>
-          <summary>
-            <Icon name="warning" size={16} />
-            <span>
-              <strong>{warningLabel(w)}</strong>
-              {warningTime(w, timeZone) ? (
-                <span className="muted"> · {warningTime(w, timeZone)}</span>
-              ) : null}
-              <WarningIssuer warning={w} timeZone={timeZone} />
-            </span>
-          </summary>
-          <WarningText warning={w} />
-          <WarningCredits warnings={[w]} />
-        </details>
+        <WarningDetails key={w.id} warning={w} timeZone={timeZone} />
       ))}
     </section>
+  );
+}
+
+/** One warning: what, when and by whom, and opened its texts and source. */
+export function WarningDetails({
+  warning: w,
+  timeZone,
+}: {
+  warning: WeatherWarning;
+  timeZone?: string | undefined;
+}) {
+  return (
+    <details className={`weather-warning ${w.severity}`}>
+      <summary>
+        <Icon name="warning" size={16} />
+        <span>
+          <strong>{warningLabel(w)}</strong>
+          {warningTime(w, timeZone) ? (
+            <span className="muted"> · {warningTime(w, timeZone)}</span>
+          ) : null}
+          <WarningIssuer warning={w} timeZone={timeZone} />
+        </span>
+      </summary>
+      <WarningText warning={w} />
+      <WarningCredits warnings={[w]} />
+    </details>
   );
 }
 
