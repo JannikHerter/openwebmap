@@ -185,23 +185,35 @@ db.commit()`;
   expect(often.out).toContain("keeps refusing (HTTP 503)");
 });
 
-it("waits as long as Wikipedia asks, also when the time for old texts ends meanwhile", () => {
-  expect(cut({}, "luxembourg").code).toBe(0);
-  expect(fill("").code).toBe(0);
-  const r = fill(
-    // (the articles have new titles, so their texts are missing after that)
+it.each([
+  ["429", 'raise urllib.error.HTTPError(url, 429, "no", {"Retry-After": "240"}, None)'],
+  [
+    "maxlag",
     `
+    busy = io.BytesIO(b'{"error": {"code": "maxlag"}}')
+    busy.headers = {"Retry-After": "240"}
+    return busy`,
+  ],
+])(
+  "waits as long as Wikipedia asks (%s), also when the time for old texts ends meanwhile",
+  (_, no) => {
+    expect(cut({}, "luxembourg").code).toBe(0);
+    expect(fill("").code).toBe(0);
+    const r = fill(
+      // (the articles have new titles, so their texts are missing after that)
+      `
 name = "Neu"
 print("at", clock[0])
 if "ids" in q: clock[0] += 2600
-elif n == 2: raise urllib.error.HTTPError(url, 429, "no", {"Retry-After": "240"}, None)`,
-    ...["--minutes", "60", "--max-age-days", "-1"],
-  );
-  expect(r.code, r.out).toBe(0);
-  const times = [...r.out.matchAll(/^at (.*)$/gm)].map((m) => Number(m[1]));
-  expect(times.length).toBeGreaterThan(2);
-  expect((times[2] ?? 0) - (times[1] ?? 0)).toBeGreaterThan(239);
-});
+elif n == 2: ${no}`,
+      ...["--minutes", "60", "--max-age-days", "-1"],
+    );
+    expect(r.code, r.out).toBe(0);
+    const times = [...r.out.matchAll(/^at (.*)$/gm)].map((m) => Number(m[1]));
+    expect(times.length).toBeGreaterThan(2);
+    expect((times[2] ?? 0) - (times[1] ?? 0)).toBeGreaterThan(239);
+  },
+);
 
 it("offers the regions when only the refresh of old texts is refused", () => {
   expect(cut({}, "luxembourg").code).toBe(0);
@@ -338,4 +350,10 @@ it("never loses texts of the release: newer ones win, and an error is not an emp
   const before = readdirSync(at("release"));
   expect(wiki("put", { FULL: "1" }).code).not.toBe(0);
   expect(readdirSync(at("release"))).toEqual(before);
+
+  // a file that wasn't there for get: its texts would be deleted with it
+  writeFileSync(at("release/cache-20991231T000000.sqlite.zst"), "");
+  const changed = readdirSync(at("release"));
+  expect(wiki("put").out).toContain("has another file than before");
+  expect(readdirSync(at("release"))).toEqual(changed);
 });

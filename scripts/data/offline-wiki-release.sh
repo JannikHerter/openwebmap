@@ -4,7 +4,8 @@
 #
 #   scripts/data/offline-wiki-release.sh get <cache>   the texts of the release and of the files
 #                                                      <cache's folder>/parts (artifacts), merged
-#   scripts/data/offline-wiki-release.sh put <cache>   into the release, as its only file
+#   scripts/data/offline-wiki-release.sh put <cache>   into the release, as its only file (after a
+#                                                      get: refused if the release has changed since)
 set -euo pipefail
 scripts="$(cd "$(dirname "$0")" && pwd)"
 release=offline-wiki-texts
@@ -31,6 +32,7 @@ case $1 in
     mkdir -p "$folder/parts/release"
     code=0
     names="$(assets)" || code=$?
+    head -n 1 <<<"$names" >"$cache.from"
     if [[ $code == 4 ]]; then
       echo "::notice::no release $release yet: asks for all texts, which takes days"
     elif [[ $code != 0 ]]; then
@@ -53,6 +55,9 @@ case $1 in
     code=0
     old="$(assets)" || code=$?
     [[ $code == 0 || $code == 4 ]] || exit 1
+    # (the texts of a file that get didn't see would go with it)
+    [[ $(head -n 1 <<<"$old") == "$(cat "$cache.from" 2>/dev/null)" ]] ||
+      { echo "::error::$release has another file than before: its texts aren't in $cache. Run this again" >&2; exit 1; }
     # (a name of its own: the old file goes only once the new one is there)
     name="cache-$(date -u +%Y%m%dT%H%M%S).sqlite.zst"
     zstd -qf -T0 -10 "$cache" -o "$(dirname "$cache")/$name"
