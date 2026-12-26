@@ -1148,7 +1148,7 @@
   "followTakeWay": "Continuer ainsi",
   "followNone": "Aucun autre trajet trouvé. Planifiez un nouveau trajet depuis votre position.",
   "followNotOn": "Je ne suis pas à bord",
-  "followOn": "Je suis à bord, finalement",
+  "followOn": "Je suis dans {line}",
   "followStale": "Pas de connexion : horaires de {time}.",
   "followTimetable": "Pas d’horaires en direct : voici les horaires prévus.",
   "chancesGuess": "estimation",

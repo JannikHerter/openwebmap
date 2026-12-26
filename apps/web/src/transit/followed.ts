@@ -25,6 +25,9 @@ export function useFollowedTrip() {
   return [running(followed), keep] as const;
 }
 
+/** The trip as it is kept now, for a page of the history that showed it. */
+export const readFollowed = () => running(readStored<FollowedTrip | null>(KEY, null));
+
 export function rememberOpen(open: boolean): void {
   try {
     if (open) sessionStorage.setItem(OPEN, "1");
@@ -41,6 +44,6 @@ export function withFollowed(state: AppState): AppState {
   } catch {
     return state;
   }
-  const following = running(readStored<FollowedTrip | null>(KEY, null));
+  const following = readFollowed();
   return following ? { ...state, following } : state;
 }

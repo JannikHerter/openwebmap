@@ -1832,12 +1832,17 @@ delay. The answer:
 - `rides`: the same rides with the times of now. None: the timetable has been replaced since.
 - `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
 - `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops.
+  Who says that they sit in a train that is reported as cancelled is believed: it runs.
 - `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. At a stop they start there. `own`: the first
   one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
   When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
 
+A train that goes on under another number is one ride: the app sends its parts (`stay`: one stays in the vehicle of the ride before), and `at` and `broken` name the first of them. Its live times come for each part, and the
+way is planned with the whole of it, so nobody is told to change where only the number does.
+
 The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
-Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works.
+Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works. New times and what is wrong are shown at once, a new way out only when its chances are there: the best one
+must not change under somebody's eyes a second later.
 
 The web app asks once a minute while somebody looks, and goes on by the clock with the last times when there is no connection, as in a tunnel. The trip is kept in `localStorage` until it is ended, because phones forget
 pages that aren't looked at.

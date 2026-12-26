@@ -394,7 +394,13 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot }
+  | {
+      type: "restore";
+      snapshot: import("./lib/url.ts").HistorySnapshot;
+      /** The trip somebody is on, when that page showed it. */
+      following?: FollowedTrip | undefined;
+    };
 
 const OPTIONS_KEY = "route-options";
 
@@ -1339,6 +1345,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
+      if (action.following) next.following = action.following;
       if (tour) {
         const before = { ...tour.options, speeds, carFuel, chances };
         next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
