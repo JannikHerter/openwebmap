@@ -82,3 +82,7 @@ streets; box 3,50,6,51.5).
 the geocoder's test `addresses_with_a_village_the_address_does_not_have`: villages, their
 towns and the next ones with made-up streets; box 2,50,8,52), and `offline/near-village-2.search.sqlite`
 from the same dump: the region next to it (box 8,50,10,52).
+
+`offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
+and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
+name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).
