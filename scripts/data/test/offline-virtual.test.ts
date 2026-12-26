@@ -861,7 +861,9 @@ db.commit()
     refused("format-2 search index");
     writeFileSync(file, other);
 
-    expect(build({}, "tow").stderr).toContain("no such region: tow");
+    for (const id of ["tow", "tw."]) {
+      expect(build({}, id).stderr).toContain(`no such region: ${id}`);
+    }
     offer({ bbox: [1, 2, 3, 4] });
     refused("two: cut with another box");
     offer({}, { regions: [] });

@@ -368,7 +368,7 @@ region_bytes() {
 search_files=""
 if [[ -n $OFFLINE_SEARCH ]]; then
   for id in "$@"; do
-    grep -q "^$id"$'\t' <<<"$regions" || { echo "no such region: $id" >&2; exit 1; }
+    cut -f1 <<<"$regions" | grep -xF -- "$id" >/dev/null || { echo "no such region: $id" >&2; exit 1; }
   done
   wanted="$(awk -F'\t' -v asked=" $* " 'NF && (asked ~ /^ *$/ || index(asked, " " $1 " ")) { print $1 "\t" $3 }' <<<"$regions")"
   search_files="$(python3 -I "$scripts/offline-search-files.py" offered "$OFFLINE_SEARCH" data/geocoder/index/meta.json "$wanted")"

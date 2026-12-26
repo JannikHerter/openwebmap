@@ -221,8 +221,9 @@ wait_for_it() {
 }
 
 # Which generation the live index is from, still known when the next one is staged and refused
+# (not one whose health check a cut left open: that one may go back out)
 note_live_search() {
-  if ours geocoder/index.next geocoder/index; then cp "$(note geocoder/index.next)" "$(note geocoder/index)"; fi
+  if [[ ! -e $DATA/geocoder/index.swapping ]] && ours geocoder/index.next geocoder/index; then cp "$(note geocoder/index.next)" "$(note geocoder/index)"; fi
 }
 
 search() {
@@ -479,6 +480,8 @@ basemap() {
 offline() {
   local site from=$generation
   site="$(setting OWM_SITE)"
+  [[ ! -e $DATA/geocoder/index.swapping ]] ||
+    fail "the search index's swap was cut before its health check: run the step search again first"
   note_live_search
   if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
   OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \

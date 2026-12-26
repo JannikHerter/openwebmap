@@ -658,6 +658,15 @@ it("takes a release of the search index alone, and goes back, without touching t
   expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
   expect(read("geocoder/index/data")).toBe("newer index");
   expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  // the same after a cut at the health check, whose repetition fails: no files before that is sorted out
+  await run(["wait", "search"], { GENERATION, CUT: "search" });
+  expect(read("geocoder/index/data")).toBe("new index");
+  const early = await run(["offline"]);
+  expect(early.code).not.toBe(0);
+  expect(early.out).toContain("run the step search again first");
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
   const back = await run(["wait", "search"], { GENERATION });
   expect(back.code, back.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("new index");
