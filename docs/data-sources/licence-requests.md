@@ -205,3 +205,14 @@ Pfalzwerke (2,500), ALDI (2,500), eze.network (2,300), TankE (1,900), Westenergi
 Servipark (1,500), Kaufland (1,100).
 They may publish through a platform that has its own offer. A Mobilithek subscription doesn't
 bring them, and MobiData BW doesn't know where these feeds are either (2026-12-15).
+
+## Feed archive
+
+Which feeds we may keep for years ([archive.md](archive.md)). Not asked yet (2026-12-24). Until there is an answer these
+sources aren't recorded.
+
+- **Die Autobahn GmbH** (`kontakt@autobahn.de`, or through Mobilithek once the organisation is approved): may we store the closures and
+  roadworks of verkehr.autobahn.de for several years and publish statistics made from them, under which licence and credit?
+- **MobiData BW** (`mobidata-bw@nvbw.de`): the incidents are dl-de/by-2-0, but the DATEX II file names "conditions of the RVWD". Which are they, and do they
+  limit storing, statistics, translating or shortening the reports?
+- **DGT** (`nap@dgt.es`): is `incidencias-dgt-datex2-v3-7` under CC BY, which version, and does the legal notice's ban on reproduction apply to it?

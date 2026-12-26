@@ -46,6 +46,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/archive             Records the traffic and realtime feeds for good (ADR 0031): asks the traffic and
+                         transit services over the local network, writes data/archive. Never put
+                         anything about a person or a vehicle into it (docs/data-sources/archive.md).
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
@@ -335,7 +338,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
    doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
 3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
-4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
+4. Read whether its licence lets us keep the data, and add it to `apps/archive/src/sources.ts`
+   (`null`: not recorded) and docs/data-sources/archive.md.
+5. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
    location referencing, quirks).
 
 ## Things to be careful about

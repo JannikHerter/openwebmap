@@ -73,7 +73,7 @@ case $1 in
   compose)
     case $args in
       *"config --images"*) echo "$IMAGES_PREFIX/places:x" ;;
-      *"config --services"*) printf '%s\n' geocoder traffic places transit valhalla gateway motis photon ;;
+      *"config --services"*) printf '%s\n' geocoder traffic places transit archive valhalla gateway motis photon ;;
       *" up "*)
         if [[ $args == *rollback.yml* ]]; then v=@COMMIT_A@; touch "$T/rolled-back"
         else v=$(sed -n 's/^OWM_VERSION=//p' "@MAIN@/infra/.env"); fi
@@ -141,7 +141,7 @@ beforeEach(() => {
   writeFileSync(join(stub, "running"), `places\t${commitA}\ngateway\t${commitA}\n`);
   writeFileSync(
     join(stub, "registry"),
-    ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"]
+    ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"]
       .map((s) => `${IMAGES}/${s}:${commitB}`)
       .join("\n"),
   );
@@ -282,7 +282,7 @@ describe("update-stack.sh", () => {
     git(dev, "add", "-A");
     git(dev, "commit", "-qm", "C");
     git(dev, "push", "-q", "origin", "HEAD:main");
-    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
     const head = git(dev, "rev-parse", "HEAD");
     writeFileSync(
       join(tmp, "stub/registry"),
@@ -306,7 +306,7 @@ describe("update-stack.sh", () => {
     const build = join(dev, "scripts/ci/build-images.sh");
     write(
       build,
-      `#!/usr/bin/env bash\nfor s in geocoder traffic places transit valhalla gateway; do echo "$1/$s:$2" >>"$STUB_DIR/images"; done\n`,
+      `#!/usr/bin/env bash\nfor s in geocoder traffic places transit archive valhalla gateway; do echo "$1/$s:$2" >>"$STUB_DIR/images"; done\n`,
     );
     chmodSync(build, 0o755);
     git(dev, "add", "-A");
@@ -324,7 +324,7 @@ describe("update-stack.sh", () => {
     // C is merged while the script asks for B's run, which is cancelled: only C gets images
     git(dev, "commit", "-q", "--allow-empty", "-m", "C");
     const head = git(dev, "rev-parse", "HEAD");
-    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
     writeFileSync(
       join(tmp, "stub/registry"),
       images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),

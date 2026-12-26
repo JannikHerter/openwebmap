@@ -10,9 +10,9 @@
 
 STACK_PROJECT="${OWM_COMPOSE_PROJECT:-openwebmap}"
 # the services CI builds an image of, per commit (MOTIS and Photon are upstream images)
-STACK_SERVICES=(geocoder traffic places transit valhalla gateway)
+STACK_SERVICES=(geocoder traffic places transit archive valhalla gateway)
 # what those images are built from: a commit here changes what the stack does
-STACK_PATHS=(apps/geocoder apps/places apps/traffic apps/transit engine/crates/owm-search infra packages)
+STACK_PATHS=(apps/archive apps/geocoder apps/places apps/traffic apps/transit engine/crates/owm-search infra packages)
 STACK_LABEL=org.opencontainers.image.revision
 
 # stack_main_checkout <dir>: the main checkout of the repository <dir> is in (the first worktree).
