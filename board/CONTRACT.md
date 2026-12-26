@@ -85,6 +85,10 @@ its body is read (cancel the request: the body can be 13 GB), and so is a wrong 
   `/data/current.json` names the current release (the only file that is not immutable, `no-cache`).
 - **Update** = a small *delta pack* with only the changed blocks on top of the stack. The newest pack that has a key wins; stored length 0 = the block
   is gone. At most **4 packs** in a stack; then the writer folds them. Rollback = the old manifest.
+- **Installing an update of saved data** (proposed by M4 after Astra's review of #841): the manifest's stack is the complete, ordered list. A device loads every pack in it that it doesn't have, also
+  those of days it missed, never just the newest one: an update pack only has what changed since the release before it. It checks each before it uses any: the length, the CRC of every block, and that
+  those CRCs give the pack's id (the root alone isn't enough, see above). Then it switches the whole stack in one step and keeps the release before until the new one has answered. If the base pack is
+  another one (after folding), the whole stack is new: a patch only fits the base it was made against. There is no installer yet; whoever writes it starts here.
 - A phone finds what it lacks by comparing directories (CRC per block), without loading blocks.
 - **Canonical:** for sections keyed by cell, the merged view (key → bytes) depends only on the data: sorted by stable key, no time stamps, no hash
   order. "Base + n deltas = clean rebuild", byte by byte, is Moonshot 2's permanent test.
@@ -248,7 +252,7 @@ So it is "searched on your device", never "private" without more words.
 
 ## Changes
 
-- 0.18: a pack's id covers sheets and linked blocks too; publishing order; what a loader checks (206, `Content-Range`); what a client of the search has to do (Astra's review).
+- 0.18: a pack's id covers sheets and linked blocks too; publishing order; what a loader checks (206, `Content-Range`); what a client of the search has to do; how an update of saved data is installed (M4) (Astra's reviews).
 - 0.17: counts inside blocks are input too; the search's root for all of Europe; the search's budgets as measured.
 - 0.16: the codec `patch` for update files (M4, #841); transit's section `around`, the live file as a job.
 - 0.15: long routes and Europe's road graph measured; the root stays one table; building in parts as an open point.
