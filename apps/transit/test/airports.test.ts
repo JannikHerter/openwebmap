@@ -236,7 +236,7 @@ describe("a plan with an airport", () => {
       ...(more.outlines ?? []),
     );
     const valhalla = new FakeValhalla(stops);
-    const deps: AppDeps = {
+    const deps: AppDeps & { valhalla: FakeValhalla } = {
       motis: motis.asMotis(),
       valhalla,
       airports,
@@ -277,11 +277,15 @@ describe("a plan with an airport", () => {
   it("walks to the main terminal only if no trip to another one is faster", async () => {
     const village = offset(T1, 3900, 0);
     const stops = [stopAt("village", offset(village, 100, 0))];
-    const { ask } = await setup((_, to) => to === "t2", { stops });
-    // Terminal 2 is 3 km on: 20 min on foot to the first, 24 min by bus to the second
-    const near = await ask(offset(T1, 1450, 0), MIDDLE, { maxDirectTime: "3600" });
+    const { ask, deps } = await setup((_, to) => to === "t2", { stops });
+    // 15 min on foot to the first terminal, 30 min by bus to the second
+    const near = await ask(offset(T1, 1200, 0), MIDDLE, { maxDirectTime: "3600" });
     expect(near.itineraries).toEqual([]);
     expect(near.direct[0]?.legs[0]?.to.name).toBe("Terminal 1");
+    // in a wheelchair a walk with steps is none
+    deps.valhalla.stepsEverywhere = true;
+    const wheelchair = { maxDirectTime: "3600", pedestrianProfile: "WHEELCHAIR" };
+    expect(ends(await ask(offset(T1, 1200, 0), MIDDLE, wheelchair))[1]).toBe("Terminal 2");
     // 54 min on foot
     const far = await ask(village, MIDDLE, { maxDirectTime: "3600" });
     expect(ends(far)[1]).toBe("Terminal 2");

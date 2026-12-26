@@ -558,6 +558,9 @@ async function cachedRental(
   }
 }
 
+/** Not marked by `withoutSteps`, which only looks at trips in a wheelchair. */
+const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
+
 /** No further terminal is tried after this: the apps wait 15 s. */
 const OTHER_TERMINALS_MS = 5_000;
 
@@ -645,7 +648,7 @@ export async function plan(
     if (b) query.set("toPlace", `${b.lat},${b.lon}`);
     const res = nameTerminals(await planBetween(deps, query, signal), a, b);
     // (no bus to a terminal farther away instead of a shorter walk)
-    const walkS = direct?.direct[0]?.duration ?? Number.POSITIVE_INFINITY;
+    const walkS = direct?.direct.find(stepFree)?.duration ?? Number.POSITIVE_INFINITY;
     if (res.itineraries.some((it) => it.duration < walkS)) return res;
     if (res.direct.length) direct ??= res;
   }
@@ -775,9 +778,7 @@ async function planBetween(
   // keep public transport out (it can't be taken), a step-free detour counts with its own time
   if (wheelchair) direct = await withoutSteps(deps.valhalla, direct, signal, window);
   // only a walk known to be step-free counts
-  const usable = wheelchair
-    ? direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked))
-    : direct;
+  const usable = wheelchair ? direct.filter(stepFree) : direct;
   // As MOTIS did with its own direct trips: nothing that takes as long as going directly
   const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
