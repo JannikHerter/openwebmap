@@ -383,15 +383,19 @@ made smaller on purpose the comparison fails, so it does look.
 ## When the address was never there
 
 Registers imported into OSM make a comparison too easy. So we hid addresses in Luxembourg's OSM data (`hide.ts`: every tenth address, and all
-addresses of every twentieth street), let Nominatim import the rest, and asked both for what was hidden. Right, Nominatim → ours:
+addresses of every twentieth street), let Nominatim import the rest, and asked both for what was hidden. Six times, each with another choice of what
+is hidden (26 December 2026, map of 21 December, `315792d57`). Right, Nominatim → ours, bold where Nominatim is better:
 
-| | Street | Postcode |
-|---|---|---|
-| a single house | 91.0 → 95.4 % | 69.6 → 96 % |
-| a whole street (held back) | 89.5 → 91.6 % | |
+| | houses | Street | Postcode |
+|---|---|---|---|
+| a single house | 70,922 | 91.6 → 96.0 % | 69.7 → 96.7 % |
+| a single house (held back) | 27,169 | 92.1 → 95.9 % | 71.9 → 97.1 % |
+| a whole street | 37,099 | **91.9 → 91.5 %** | **31.8 → 29.9 %** |
+| a whole street (held back) | 13,466 | **91.8 → 91.7 %** | **41.2 → 39.9 %** |
 
-A street was the same spelling in the same town for this test, so some neighbours with another spelling or town still knew its name. `hide.ts` now hides
-those too, and the test is being run again.
+**Where no house of a street has an address, Nominatim is a little better.** Our rules then sometimes believe a neighbour on the next street more than
+the nearest road. An earlier version of this page said the opposite (89.5 → 91.6 %): then a street was the same spelling in the same town, so some
+neighbours with another spelling or town still knew the hidden name.
 
 ## Results
 
