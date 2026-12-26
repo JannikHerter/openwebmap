@@ -1048,6 +1048,13 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     thinned("2027-01-06", "2027-03-01");
     st.a.next.starts = st.a.next.full = "2027-01-06";
     expect((await report("2027-01-05")).code).toBe(0);
+    // it starts while this file still has them all, but with a few trips for days
+    thinned("2027-01-08", "2027-01-08");
+    st.a.next.full = "2027-01-11";
+    expect((await report("2027-01-05")).code).toBe(1);
+    st.a.next.full = "2027-01-09";
+    expect((await report("2027-01-05")).code).toBe(0);
+    st.a.next.full = "2027-01-06";
     // it should have been taken by now
     expect((await report("2027-01-06")).code).toBe(1);
     // a calendar without an end

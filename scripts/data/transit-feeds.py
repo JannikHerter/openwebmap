@@ -593,9 +593,9 @@ def follows(feed, st, day):
     if starts <= day or (starts - end).days > 1:
         return False
     # Around the change a weekend or holidays can have few trips, 1 to 3 January 2027 are both. More days
-    # are a gap.
-    thin = runs_out(st, day)
-    return (full - thin).days <= 3 if thin else (full - end).days <= 4
+    # are a gap. It begins with the next file at the latest: that is taken on its first day.
+    thin = min(starts, runs_out(st, day) or starts)
+    return (full - thin).days <= 3
 
 
 def refuse(new, old, day):
