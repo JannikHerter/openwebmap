@@ -77,3 +77,7 @@ district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7)
 `offline/municipality.search.sqlite` is made the same way from `offline/municipality.jsonl` (the dump of
 the geocoder's test `the_municipality_of_a_village_is_typed`: villages and towns of Belgium with made-up
 streets; box 3,50,6,51.5).
+
+`offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
+and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
+name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).
