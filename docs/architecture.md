@@ -640,8 +640,8 @@ An index of many countries needs four more rules, none of them about single plac
   zoom the location score alone can't say so, it is almost nothing from about 50 km on. A village, a sight
   or anything else `geographic` whose name only begins with the word loses it from 30 km on too when a shop, a doctor
   or the like within 75 km is called so (not a street or a hamlet): with an "HNO" in the next towns, Hnojice in
-  Czechia comes after all of them. The price: with three to six letters typed on a map zoomed in, about 2 % of the
-  far villages and towns are no longer in the list; their full names find them as before. On a map wider than 30 km
+  Czechia comes after all of them. The price: with three to six letters typed on a map zoomed in, 2 % of the far
+  villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing

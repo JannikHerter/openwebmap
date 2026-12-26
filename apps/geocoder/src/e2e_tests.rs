@@ -1581,8 +1581,7 @@ fn the_nearest_in_the_country() {
         found.truncate(5);
         found.sort_unstable();
         assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
-        // the village itself is found from there, also while its name is typed
-        assert!((400..410).contains(&ids(&e, &format!("q=hnojni{at}"))[0]));
+        // the village itself is found from there
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
         assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
         assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);

@@ -1854,7 +1854,7 @@ fn score(
         // also when it has the city in its own name ("IHK Ulm")
         let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
         // then a village or a sight whose name only begins so is as far away as a shop would be
-        let begins = !matches!(m.last(), Some(Match::NameWord | Match::CtxWord));
+        let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
         let far = far_typed(away.0, geo, there, rr, imp);
         cands.push(Cand {
