@@ -205,11 +205,18 @@ export function apart(ways: TransitItinerary[]): TransitItinerary[] {
   return ways.map((way) => ({ ...way, id: [way.id, ...vehiclesOf(way)].join("|") }));
 }
 
-/** Whether one can still go this way; `aboard`: it starts in the vehicle they sit in. */
-export function isOpen(way: TransitItinerary, aboard: boolean, now: number): boolean {
+/**
+ * Whether one can still go this way. `aboard`: it starts in the vehicle they sit in; `stranded`: they
+ * got off that for it, as their own trip doesn't work.
+ */
+export function isOpen(
+  way: TransitItinerary,
+  { aboard, stranded, now }: { aboard: boolean; stranded: boolean; now: number },
+): boolean {
   const [first, second] = ridesOf(way);
   // (without a connection the last answer may be from before they got off)
-  const until = aboard ? (second?.on.start ?? way.end) : first?.on.start;
+  const off = stranded ? (second?.on.start ?? way.end) : first?.off.end;
+  const until = aboard ? off : first?.on.start;
   // (a minute for the clocks)
   return until === undefined || until > now - 60_000;
 }

@@ -400,7 +400,7 @@ describe("following a trip", () => {
     }
   });
 
-  it("who is stranded near the destination walks, unless something is clearly sooner", async () => {
+  it("who is stranded near the destination can also walk", async () => {
     // (20 minutes on foot from C, where the train ends before their stop)
     const near = offset(places.C as typeof A, 0, 1440);
     const stop = offset(places.C as typeof A, 0, 1320);
@@ -413,16 +413,19 @@ describe("following a trip", () => {
       const { startTime, endTime } = leg;
       return { ...{ startTime, endTime, legs: [leg] }, duration: (min - 62) * 60, transfers: 0 };
     };
-    const plan = async (now: number, sooner?: number) => {
-      const query = { toPlace: `${near.lat},${near.lon}` };
+    const plan = async (now: number, sooner?: number, maxDirectTime = "1200") => {
+      const query = { toPlace: `${near.lat},${near.lon}`, maxDirectTime };
       const found = sooner === undefined ? [] : [bus(sooner)];
       const { plan } = await on(now, [past], { rides: toD, query, found, stop });
       return [plan?.itineraries.map(names), plan?.direct.map(names), !!plan?.chancesId];
     };
     const onFoot = ["walk START-END"];
     expect(await plan(60)).toEqual([[], onFoot, false]);
-    expect(await plan(60, 76)).toEqual([[], onFoot, false]);
-    expect(await plan(60, 70)).toEqual([["bus C-N"], onFoot, true]);
+    // (both, and the same ones a few minutes later: which is sooner changes while they walk)
+    for (const now of [60, 61])
+      for (const bus of [70, 76]) expect(await plan(now, bus)).toEqual([["bus C-N"], onFoot, true]);
+    // up to half an hour, whatever the plan was asked with (20 minutes with shared bikes)
+    expect(await plan(60, undefined, "600")).toEqual([[], onFoot, false]);
     // (who still sits in it gets off first)
     expect((await plan(50))[1]).toEqual([]);
   });
