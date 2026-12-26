@@ -72,6 +72,32 @@ export const AREA_RULES: Record<string, AreaRule> = {
   sk: { codes: /^EMMA_ID:SK[1-7]\d\d$/, by: "name", optional: ["okres"] },
 };
 
+/**
+ * Areas that are the sea or the coast, by country. MeteoAlarm's 8xx codes are for those, but
+ * EUMETNET publishes no definition, and some services use them for land by the sea (Montenegro's
+ * "Adriatic coast region", Croatia's Kvarner). So the service's own words have to say it too,
+ * in its language or in English. A country whose names don't isn't here: unknown stays unknown.
+ */
+const COAST: { codes: RegExp; words: RegExp; list?: boolean }[] = [
+  // "Costa - Menorca": its coastal zones, next to land zones with other codes
+  { codes: /^EMMA_ID:ES8\d\d$/, words: /^Costa - / },
+  // "Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": of the … sea, of the … gulf
+  { codes: /^EMMA_ID:FI8\d\d$/, words: /mer[ei]|lahden|\b(Sea|Gulf|Bay)\b/i, list: true },
+  // "Rīgas jūras līča …", "Gulf of Riga East", "Central Baltic East"
+  { codes: /^EMMA_ID:LV8\d\d$/, words: /jūra|līc|\b(Sea|Gulf|Baltic)\b/i },
+  // "Strefa brzegowa - część zachodnia", "Western coastal zone": of the Baltic
+  { codes: /^EMMA_ID:PL8\d\d$/, words: /strefa brzegowa|\bcoastal zone\b/i },
+];
+
+/** Whether an area is surely the sea or the coast: all its codes and all its names say so. */
+export const isCoast = (ids: readonly string[], areaDesc: string): boolean =>
+  ids.length > 0 &&
+  COAST.some(
+    ({ codes, words, list }) =>
+      ids.every((id) => codes.test(id)) &&
+      (list ? areaDesc.split(",") : [areaDesc]).every((name) => words.test(name.trim())),
+  );
+
 /** How a name is compared: without accents, case, hyphens and optional words. */
 export function foldName(name: string, rule: Pick<AreaRule, "optional" | "spelling">): string {
   const spelled = rule.spelling ? name.normalize("NFC").replace(...rule.spelling) : name;

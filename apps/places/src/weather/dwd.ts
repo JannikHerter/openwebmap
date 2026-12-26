@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { rename, writeFile } from "node:fs/promises";
+import { gunzipSync, gzipSync } from "node:zlib";
 import type {
   Position,
   WarningAreasResponse,
@@ -133,6 +136,10 @@ interface KnmiWarning {
   }>;
 }
 
+interface KnmiAnswer {
+  warnings?: KnmiWarning[];
+}
+
 /**
  * One warning for a chain of them: GeoSphere issues its automatic thunderstorm warnings an
  * hour at a time, back to back over the same place, and three "Thunderstorm" rows would push
@@ -184,7 +191,7 @@ export function mergeChains(
 }
 
 /** Warnings in force (code yellow and up), one area per part. "Potentially dangerous" is left out. */
-export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
+export function parseKnmi(json: KnmiAnswer): Area[] {
   const out: Area[] = [];
   for (const w of json.warnings ?? []) {
     if (w.operational_status !== "Actual" || w.warning_type !== "warning") continue;
@@ -273,6 +280,10 @@ export class WarningStore {
   private meteoluxUnknown = 0;
   /** The KNMI file the warnings came from: a newer one is fetched, the same one isn't. */
   private knmiFile: string | undefined;
+  /** That file as it came, for `saveKnmi`. */
+  private knmiAnswer: KnmiAnswer | undefined;
+  /** Where it is kept over a restart; undefined: nowhere. */
+  private readonly knmiCopy: string | undefined;
   /** Polls to skip after a 429 (the anonymous key's quota is shared by everyone). */
   private knmiPause = 0;
   private knmiBackoff = 1;
@@ -293,7 +304,9 @@ export class WarningStore {
     fetchImpl: typeof fetch = fetch,
     luxembourg: Ring[] = [],
     neighbours?: Neighbours,
+    knmiCopy?: string,
   ) {
+    this.knmiCopy = knmiCopy;
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.luxembourg = luxembourg;
@@ -368,7 +381,7 @@ export class WarningStore {
   onMap(
     countries: readonly string[],
     credited: readonly string[],
-    now = Date.now(),
+    { now = Date.now(), coast = false }: { now?: number; coast?: boolean } = {},
   ): WarningsMapResponse {
     const own = (
       source: MapFeed["source"],
@@ -383,7 +396,7 @@ export class WarningStore {
       ...(this.neighbours?.store.mapFeeds(now) ?? []),
     ].filter((f) => credited.includes(f.source));
     const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
-    return this.map.build({ warnings, feeds, countries }, now);
+    return this.map.build({ warnings, feeds, countries, coast }, now);
   }
 
   /** Some of the map's warnings with their texts, and their areas as published. */
@@ -507,6 +520,7 @@ export class WarningStore {
     if (!newest) throw new Error("KNMI warnings: no file");
     if (newest.filename === this.knmiFile) {
       this.checked.nl = Date.now();
+      await this.saveKnmi();
       return this.status.nl.ok(this.knmi.length);
     }
     const link = await this.fetchImpl(
@@ -524,10 +538,47 @@ export class WarningStore {
       signal: AbortSignal.timeout(30_000),
     });
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
-    this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
+    const answer = (await file.json()) as KnmiAnswer;
+    this.knmi = parseKnmi(answer);
     this.knmiFile = newest.filename;
+    this.knmiAnswer = answer;
     this.checked.nl = Date.now();
+    await this.saveKnmi();
     this.status.nl.ok(this.knmi.length);
+  }
+
+  /**
+   * KNMI's last answer (a few kB) with the time it was checked: after a restart the anonymous
+   * key may answer 429 for hours, and the Netherlands would have no warnings till then.
+   */
+  private async saveKnmi(): Promise<void> {
+    if (!this.knmiCopy) return;
+    const copy = { file: this.knmiFile, checked: this.checked.nl, answer: this.knmiAnswer };
+    try {
+      await writeFile(`${this.knmiCopy}.part`, gzipSync(JSON.stringify(copy)));
+      await rename(`${this.knmiCopy}.part`, this.knmiCopy);
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} KNMI warnings not saved: ${String(err)}`);
+    }
+  }
+
+  /** What `saveKnmi` kept, as old as it is: the map says so from 35 minutes on. */
+  loadKnmi(now = Date.now()): void {
+    if (!this.knmiCopy || !existsSync(this.knmiCopy)) return;
+    try {
+      const { file, checked, answer } = JSON.parse(
+        gunzipSync(readFileSync(this.knmiCopy)).toString("utf8"),
+      ) as { file: string; checked: number; answer: KnmiAnswer };
+      // (a clock that was ahead: its age isn't known)
+      if (!(checked <= now)) throw new Error("no time, or one ahead of ours");
+      this.knmi = parseKnmi(answer);
+      this.knmiFile = file;
+      this.knmiAnswer = answer;
+      this.checked.nl = checked;
+      this.status.nl.ok(this.knmi.length, { at: checked });
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} KNMI warnings' copy left out: ${String(err)}`);
+    }
   }
 
   feeds() {
@@ -560,6 +611,7 @@ export class WarningStore {
           console.warn(`${new Date().toISOString()} KNMI warnings failed: ${String(err)}`);
         });
     };
+    this.loadKnmi();
     void knmi();
     setInterval(knmi, 600_000).unref();
     const poll = (
@@ -601,10 +653,10 @@ export class WarningStore {
       this.status.de
         .watch(() => this.refresh())
         .then(() =>
-          console.log(`${new Date().toISOString()} weather warnings: ${this.areas.length} areas`),
+          console.log(`${new Date().toISOString()} DWD warnings: ${this.areas.length} areas`),
         )
         .catch((err: unknown) =>
-          console.warn(`${new Date().toISOString()} weather warnings failed: ${String(err)}`),
+          console.warn(`${new Date().toISOString()} DWD warnings failed: ${String(err)}`),
         );
     void run();
     setInterval(run, everyS * 1000).unref();

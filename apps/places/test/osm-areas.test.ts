@@ -9,6 +9,7 @@ import {
   AREA_RULES,
   byType,
   foldName,
+  isCoast,
   loadOsmAreas,
   OsmAreas,
 } from "../src/weather/osm-areas.ts";
@@ -32,8 +33,8 @@ const capFor = (...areas: [areaDesc: string, ...ids: string[]][]) =>
       .map(([d, ...ids]) => `<area><areaDesc>${d}</areaDesc>${ids.map(geocode).join("")}</area>`)
       .join(""),
   );
-const entry = (id: string, code: string) =>
-  `<entry>${geocode(code)}<expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-poland/${id}"/></entry>`;
+const entry = (id: string, code: string, name = "") =>
+  `<entry>${geocode(code)}<areaDesc>${name}</areaDesc><expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-poland/${id}"/></entry>`;
 const POZNAN: [string, string] = ["powiat poznański", "EMMA_ID:PL3021"];
 const SWARZEDZ: At = [17.08, 52.41];
 const DURING = Date.parse("2026-12-21T23:00:00Z");
@@ -115,6 +116,35 @@ describe("OSM's outlines for area codes", () => {
     for (let x = 17; x <= 22; x += 0.13)
       for (let y = 50.5; y <= 53; y += 0.13)
         expect(districts.filter((shape) => inShape([x, y], shape)).length, `${x} ${y}`).toBe(1);
+  });
+});
+
+describe("areas that are the sea or the coast", () => {
+  it.each([
+    // (names from the feeds of 2026-12-26)
+    ["PL803", "Western coastal zone"],
+    ["PL801", "Strefa brzegowa - część wschodnia"],
+    ["ES852", "Costa - Litoral gaditano"],
+    ["LV804", "Gulf of Riga West"],
+    ["LV803", "Central Baltic East"],
+    ["FI802", "Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa, Ahvenanmeri"],
+  ])("knows %s, %s", (code, name) => {
+    expect(isCoast([`EMMA_ID:${code}`], name)).toBe(true);
+  });
+
+  it.each([
+    // the code alone doesn't say it: these may be land
+    ["ME802", "Adriatic coast region"],
+    ["HR802", "Kvarner i Kvarneric region"],
+    ["PL801", "Zatoka"],
+    // nor does the name
+    ["PL0811", "Western coastal zone"],
+    ["ES011", "Costa - Litoral gaditano"],
+    // one of several names isn't known
+    ["FI802", "Selkämeren eteläosa, Lappi"],
+  ])("isn't sure of %s, %s", (code, name) => {
+    expect(isCoast([`EMMA_ID:${code}`], name)).toBe(false);
+    expect(isCoast([], name)).toBe(false);
   });
 });
 
@@ -217,7 +247,7 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
       const store = new MeteoAlarm(["pl"], "test", answer, osm);
       await store.poll(DURING);
       const all = new WarningStore("test", answer, [], { store, own: [], asked: [] });
-      const { warnings, gaps } = all.onMap(["pl"], ["meteoalarm"], DURING);
+      const { warnings, gaps } = all.onMap(["pl"], ["meteoalarm"], { now: DURING });
       // (the small states have no service at all)
       return { warnings, gaps: gaps.filter((gap) => gap.why !== "none") };
     };
@@ -227,6 +257,45 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     const part = await poll(POZNAN, ["Zatoka", "EMMA_ID:PL801"]);
     expect(part.warnings).toHaveLength(1);
     expect(part.gaps).toMatchObject([{ country: "pl", why: "areas" }]);
+  });
+
+  it("calls the coast by its name: the land's map is complete", async () => {
+    const COAST: [string, string] = ["Western coastal zone", "EMMA_ID:PL803"];
+    const POLL = 5 * 60_000;
+    /** The gap of a client that knows `coast`, and of one that doesn't. */
+    const gapsOf = async (...files: [string, string][][]) => {
+      const feed = files.map((areas, i) =>
+        areas.map(([name, code]) => entry(`w${i}`, code, name)).join(""),
+      );
+      let answer = `<feed>${feed.join("")}</feed>`;
+      const impl = (async (url: string) => {
+        const file = files[Number(/w(\d+)$/.exec(url)?.[1])];
+        return new Response(file ? capFor(...file) : answer);
+      }) as typeof fetch;
+      const store = new MeteoAlarm(["pl"], "test", impl, osm);
+      const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
+      const why = async (now: number) => {
+        await store.poll(now);
+        return [true, false].map(
+          (coast) =>
+            all.onMap(["pl"], ["meteoalarm"], { now, coast }).gaps.find((g) => g.country === "pl")
+              ?.why,
+        );
+      };
+      const during = await why(DURING);
+      expect(store.summary(DURING).includes("for the sea or coast: poland 1")).toBe(true);
+      // (gone from the feed)
+      answer = "<feed></feed>";
+      expect(await why(DURING + POLL)).toEqual([undefined, undefined]);
+      return during;
+    };
+    // named by the feed only, as nothing in the file could be drawn
+    expect(await gapsOf([POZNAN], [COAST])).toEqual(["coast", "areas"]);
+    // in a file next to a district
+    expect(await gapsOf([POZNAN, COAST])).toEqual(["coast", "areas"]);
+    // an area on land is missing too
+    expect(await gapsOf([COAST], [["Zatoka", "EMMA_ID:PL801"]])).toEqual(["areas", "areas"]);
+    expect(await gapsOf([POZNAN, COAST, ["Zatoka", "EMMA_ID:PL801"]])).toEqual(["areas", "areas"]);
   });
 
   it("counts an outline once that many warnings share, so a storm doesn't fill the memory", async () => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FeedsResponse } from "@openwebmap/shared";
@@ -159,6 +159,70 @@ describe("the warnings' status", () => {
     vi.setSystemTime(NOW + HOUR);
     await store.refreshKnmi();
     expect(at()).toBe("2026-12-24T13:00:00.000Z");
+  });
+
+  it("keeps KNMI's last answer over a restart, as old as it is", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const dir = mkdtempSync(join(tmpdir(), "owm-knmi-"));
+    const copy = join(dir, "knmi.json.gz");
+    const ring = ["4 52", "5 52", "5 53", "4 52"].map((p) => p.split(" ").map(Number));
+    const warning = {
+      phenomenon: "wind",
+      operational_status: "Actual",
+      warning_type: "warning",
+      onset: new Date(NOW - HOUR).toISOString(),
+      expires: new Date(NOW + 9 * HOUR).toISOString(),
+      parts: [
+        { part_uuid: "a", severity: "Severe", area: { type: "Polygon", coordinates: [ring] } },
+      ],
+    };
+    let up = true;
+    const impl = answers((url) => {
+      if (!up) return new Response("", { status: 429 });
+      if (url.includes("/files?")) return Response.json({ files: [{ filename: "a.json" }] });
+      return url.endsWith("/url")
+        ? Response.json({ temporaryDownloadUrl: "https://example.org/a.json" })
+        : Response.json({ warnings: [warning] });
+    });
+    const start = () => new WarningStore("test", impl, [], undefined, copy);
+    const seen = (store: WarningStore) => {
+      const { warnings, gaps, checked } = store.onMap(["nl"], ["knmi"]);
+      return {
+        ids: warnings.map((w) => w.id),
+        gap: gaps.find((g) => g.country === "nl")?.why,
+        checked: checked.knmi,
+      };
+    };
+    try {
+      const before = start();
+      before.loadKnmi(); // (nothing there yet)
+      expect(seen(before)).toEqual({ ids: [], gap: "old" });
+      await before.refreshKnmi();
+      vi.setSystemTime(NOW + HOUR);
+      await before.refreshKnmi(); // (an unchanged list: only the time is new)
+      up = false;
+      vi.setSystemTime(NOW + HOUR + 20 * 60_000);
+      const after = start();
+      after.loadKnmi();
+      await expect(after.refreshKnmi()).rejects.toThrow("429");
+      const at = new Date(NOW + HOUR).toISOString();
+      expect(seen(after)).toEqual({ ids: ["knmi:a"], gap: undefined, checked: at });
+      expect(statusOf([after]).find((s) => s.id === "warnings-nl")?.lastSuccessAt).toBe(at);
+      expect(readdirSync(dir)).toEqual(["knmi.json.gz"]);
+      // too old: said so, though its warnings are still drawn
+      vi.setSystemTime(NOW + 2 * HOUR);
+      expect(seen(after)).toEqual({ ids: ["knmi:a"], gap: "old" });
+
+      // a copy cut off, or from a clock ahead of ours, counts as none
+      const late = start();
+      late.loadKnmi(NOW);
+      writeFileSync(copy, readFileSync(copy).subarray(0, 50));
+      const cut = start();
+      cut.loadKnmi();
+      for (const store of [late, cut]) expect(seen(store)).toEqual({ ids: [], gap: "old" });
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it("has a line per MeteoAlarm country, which a file that can't be read doesn't stop", async () => {
