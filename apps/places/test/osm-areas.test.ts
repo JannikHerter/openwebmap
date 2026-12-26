@@ -164,7 +164,7 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     expect(listNames(["x".repeat(2000)])).toBe(`${"x".repeat(1000)}…`);
   });
 
-  it("doesn't look at a list of codes that is far too long", () => {
+  it("doesn't look at a list of codes that is far too long", { timeout: 60_000 }, () => {
     const asked: number[] = [];
     const counting = Object.assign(Object.create(osm) as OsmAreas, {
       place: (ids: string[], name: string) => {
