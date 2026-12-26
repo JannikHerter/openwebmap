@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
-use owm_living::follow::{Follow, Source, open_base, take, take_minutes};
+use owm_living::follow::{Follow, Source, next_file, open_base, take, take_minutes};
 use owm_living::kv::{Section, TilesFrom};
 use owm_living::model::Object;
 use owm_living::osc;
@@ -18,7 +18,7 @@ use owm_living::{far, places, pmtiles, tiles};
 const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
   build <file.osm.pbf> <store> [<MB>]      a new store (more memory for sorting: a little faster)
-  apply <store> <changes.osc.gz>…          take change files, in this order, one version each
+  apply <store> <sequence.osc.gz>…         take the change files that follow, in this order, one version each
   fork <store> <new store> <sequence>      a second store that starts as the first one: for the planet's minutely changes, with
                                            the sequence of the last one the first store has for sure
   minutes <store> <region.poly> <n> <sequence.osc.gz>…
@@ -29,7 +29,8 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
   tiles <store> [<base.pmtiles> [<zoom>]]  draw the map's tiles (from this zoom on), with the ocean and the landcover
                                            out of <base>; `apply` keeps them up to date from then on
   tile <store> <z> <x> <y> <file.mvt>      write one tile to a file
-  export <store> <file.pmtiles> <w,s,e,n>  all tiles as an archive
+  export <store> <file.pmtiles> <w,s,e,n>  all tiles as an archive, in the bounds also those with only ocean and
+                                           landcover
   compare <store> <store>                  are they equal, byte by byte?
   info <store>                             what is in it";
 
@@ -95,8 +96,8 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     let base = open_base(&store)?;
     for file in files {
         let start = Instant::now();
+        let sequence = next_file(Path::new(file), store.kv.sequence)?;
         let changes = osc::read(Path::new(file))?;
-        let sequence = store.kv.sequence + 1;
         let taken = take(&mut store, base.as_ref(), changes, sequence)?;
         println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
     }
@@ -211,7 +212,8 @@ fn run_export(dir: &str, file: &str, bounds: &str) -> io::Result<bool> {
     let wrong = || io::Error::new(io::ErrorKind::InvalidInput, "the bounds are west,south,east,north");
     let bounds: Vec<f64> = bounds.split(',').filter_map(|v| v.parse().ok()).collect();
     let bounds = bounds.try_into().map_err(|_| wrong())?;
-    let size = pmtiles::export(&Store::open(Path::new(dir))?, Path::new(file), bounds)?;
+    let store = Store::open(Path::new(dir))?;
+    let size = pmtiles::export(&store, open_base(&store)?.as_ref(), Path::new(file), bounds)?;
     println!("{:.1} MB", size as f64 / 1e6);
     Ok(true)
 }
@@ -232,7 +234,7 @@ fn run_compare(a: &str, b: &str) -> io::Result<bool> {
         let what = |o: &Option<Object>| o.as_ref().map_or("not there".into(), |o| format!("{o:?}"));
         println!("  {}\n  {}\n", what(a), what(b));
     }
-    Ok(result.different.is_empty())
+    Ok(result.different.is_empty() && a.kv.sequence == b.kv.sequence)
 }
 
 fn info(dir: &str) -> io::Result<bool> {

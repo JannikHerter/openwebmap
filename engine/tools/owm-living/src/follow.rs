@@ -2,10 +2,12 @@
 //! one starts as a fork of the base and takes the planet's minutely files since. At the region's border those can
 //! miss something (`region.rs`), so the live store starts again from every new base, and a mistake lasts a day at most.
 //!
-//! In the folder: `base`, `live` (a link to the current `live-<day>`), and `minutes`, the files since the base.
+//! In the folder: `base`, `live` (a link to the current `live-<day>`), the `live-<day>` before it, to go back to, and
+//! `minutes`, the files since the base.
 //! Each step can stop anywhere and be done again.
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -129,6 +131,28 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
     Ok(Some(base))
 }
 
+/// The number of `file`, if it is the next one after `sequence`. Its name says it, "4927.osc.gz", or its name and its folders as
+/// on the server, "000/004/927.osc.gz" or "004/927.osc.gz". "927.osc.gz" alone is number 927: it could be that of any thousand.
+/// One that is missing would stay a gap, and one taken twice would count too far, so that a later one is skipped.
+pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
+    let next = sequence + 1;
+    let digits = |path: Option<&Path>| -> Option<String> {
+        let name = path?.file_name()?.to_str()?.split('.').next()?.to_owned();
+        name.bytes().all(|b| b.is_ascii_digit()).then_some(name)
+    };
+    let three = |path: Option<&Path>| digits(path).filter(|d| d.len() == 3);
+    let (thousands, millions) = (file.parent(), file.parent().and_then(Path::parent));
+    let number = match (digits(Some(file)), three(thousands), three(millions)) {
+        (Some(c), Some(b), Some(a)) if c.len() == 3 => format!("{a}{b}{c}"),
+        (Some(c), Some(b), None) if c.len() == 3 => format!("{b}{c}"),
+        (c, ..) => c.unwrap_or_default(),
+    };
+    if sequence == 0 || number.parse() != Ok(next) {
+        return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
+    }
+    Ok(next)
+}
+
 /// Takes the planet's minutely files that follow into a region's store. Their names are their sequence numbers. None
 /// may be missing: a gap would stay.
 pub fn take_minutes(
@@ -140,11 +164,7 @@ pub fn take_minutes(
     let mut sequence = store.kv.sequence;
     let mut picked = Picked::new(store, region);
     for file in files {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        if name.split('.').next().and_then(|n| n.parse().ok()) != Some(sequence + 1) {
-            return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
-        }
-        sequence += 1;
+        sequence = next_file(file, sequence)?;
         picked.add(osc::read(file)?)?;
     }
     let changes = picked.finish();
@@ -178,25 +198,37 @@ impl Follow<'_> {
             (self.say)(format!("day {sequence}: {taken}"));
         }
         let name = format!("live-{}", base.kv.sequence);
-        if fs::read_link(self.dir.join("live")).is_ok_and(|to| to == Path::new(&name)) {
+        let link = self.dir.join("live");
+        let new = self.dir.join(&name);
+        // the folders themselves are compared: a link made by hand can say the same one in another way
+        let before = match there(fs::read_link(&link))? {
+            Some(to) => there(fs::canonicalize(self.dir.join(to)))?,
+            None => None,
+        };
+        if before.is_some() && before == there(fs::canonicalize(&new))? {
             return Ok(());
         }
         // the base's own time, also when it has not got a new day
         let time = state(self.source, &numbered(self.daily, base.kv.sequence, "state.txt"))?.time;
         let from = self.minute_at(&time)?;
-        let new = self.dir.join(&name);
         // from a run that was stopped: it can have more minutes than were kept
         remove(&new)?;
         let mut live = Store { kv: base.kv.fork(&new, from)? };
-        self.catch_up(&mut live, self.newest()?.sequence)?;
         // the one before stays open, wherever `live` leads
-        let link = self.dir.join("live");
-        let old = link.exists().then(|| Store::open(&link));
+        let old = if before.is_some() { open_whole(&link)? } else { None };
+        // the server can say less than it said before: readers don't go back
+        let has = old.as_ref().map_or(0, |old| old.kv.sequence);
+        self.catch_up(&mut live, self.newest()?.sequence.max(has))?;
         self.switch(&name)?;
-        if let Some(Err(e)) = old.map(|old| self.say_how_wrong(old?, &live)) {
+        let compared = match old {
+            Some(old) => self.say_how_wrong(old, &live),
+            None if before.is_some() => Err(broken("it is broken".into())),
+            None => Ok(()),
+        };
+        if let Err(e) = compared {
             (self.say)(format!("{name}: not compared with the one before: {e}"));
         }
-        self.tidy(&name, from)
+        self.tidy(&name, before.as_deref().and_then(Path::file_name), from)
     }
 
     /// Takes the planet's new minutes into the live store. Gives what it has now.
@@ -211,7 +243,7 @@ impl Follow<'_> {
     /// Not an empty one: it would ask for all of OSM's changes since 2012.
     fn open(&self, name: &str) -> io::Result<Store> {
         let store = Store::open(&self.dir.join(name))?;
-        if store.kv.sequence == 0 {
+        if store.kv.sequence == 0 || store.kv.is_empty() {
             return Err(broken(format!(
                 "{} has no {name} store, or one whose extract didn't say which daily file it is from",
                 self.dir.display()
@@ -264,8 +296,8 @@ impl Follow<'_> {
         Ok(file)
     }
 
-    /// The last minute whose changes a base of this time has for sure. Taking one twice does no harm, if all after
-    /// it are taken too.
+    /// The last minute whose changes a base of this time has for sure. If the time is within the next one, a part of that
+    /// one is taken twice. All that can do is to keep an object that came into the region and left it in that minute.
     fn minute_at(&self, time: &str) -> io::Result<u64> {
         let has = |n: u64| -> io::Result<bool> {
             let state = state(self.source, &numbered(self.minutely, n, "state.txt"))?;
@@ -311,11 +343,26 @@ impl Follow<'_> {
         Ok(())
     }
 
-    fn tidy(&self, live: &str, from: u64) -> io::Result<()> {
+    /// What isn't needed any more goes: minutes, and live stores but for the one before, to go back to. If that one
+    /// is broken, the newest that isn't.
+    fn tidy(&self, live: &str, before: Option<&OsStr>, from: u64) -> io::Result<()> {
         let names = |dir: &Path| -> io::Result<BTreeSet<String>> {
             fs::read_dir(dir)?.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect()
         };
-        for old in names(self.dir)?.iter().filter(|n| n.starts_with("live-") && *n != live) {
+        let day = |name: &str| {
+            name.strip_prefix("live-")?.parse::<u64>().ok().filter(|n| name == format!("live-{n}"))
+        };
+        let mut old: Vec<String> =
+            names(self.dir)?.into_iter().filter(|n| day(n).is_some() && n != live).collect();
+        old.sort_by_key(|n| (before != Some(OsStr::new(n)), std::cmp::Reverse(day(n))));
+        let mut kept = None;
+        for name in &old {
+            if open_whole(&self.dir.join(name))?.is_some() {
+                kept = Some(name);
+                break;
+            }
+        }
+        for old in old.iter().filter(|name| Some(*name) != kept) {
             remove(&self.dir.join(old))?;
         }
         let minutes = self.dir.join("minutes");
@@ -325,6 +372,26 @@ impl Follow<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// The store, `None` if it is broken or empty. That it can't be read at the moment is an error: then nobody knows, and
+/// nothing may be replaced or deleted for it.
+fn open_whole(dir: &Path) -> io::Result<Option<Store>> {
+    match Store::open(dir) {
+        Ok(store) => Ok(Some(store).filter(|s| s.kv.sequence > 0 && !s.kv.is_empty())),
+        Err(e) => match e.kind() {
+            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::NotFound => Ok(None),
+            _ => Err(e),
+        },
+    }
+}
+
+/// `None` if there is no such file. Every other error is one.
+fn there(path: io::Result<PathBuf>) -> io::Result<Option<PathBuf>> {
+    match path {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        path => path.map(Some),
     }
 }
 

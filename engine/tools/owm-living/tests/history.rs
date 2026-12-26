@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use owm_living::apply::apply;
 use owm_living::build::build_from;
 use owm_living::cell::World;
-use owm_living::draw::MAX_ZOOM;
+use owm_living::draw::{MAX_ZOOM, Reader};
 use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
@@ -178,8 +178,13 @@ impl Random {
     }
 }
 
+fn dir_of(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()))
+}
+
+/// The same, empty.
 fn dir(name: String) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()));
+    let dir = dir_of(&name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -418,6 +423,106 @@ fn an_area_that_turns_round_looks_the_same() {
     old.push(way(1, FOREST, &ring));
     compare_states("turned-round", &old, &[way(1, FOREST, &back)]);
     compare_states("turned-round-and-changed", &old, &[way(1, FOREST, &changed)]);
+}
+
+#[test]
+fn a_road_has_a_gap_where_a_point_isnt_known() {
+    // about 700 m to the east each: tiles of zoom 15 are 0.8 km wide here
+    let mut old: Vec<Object> = [1, 2, 4, 5].map(|n| node(n, n as i32 * 1_000_000, 0)).into();
+    old.push(way(1, &[("highway", "residential")], &[1, 2, 3, 4, 5]));
+    let drawn = |name: &str| {
+        let store = Store::open(&dir_of(name)).unwrap();
+        let at = |lon: i32| {
+            let at = World::from(Pos { lon: 61_000_000 + lon, lat: 496_000_000 });
+            tiles::read(&store, TileId { z: 15, x: at.x >> 17, y: at.y >> 17 }).unwrap().is_some()
+        };
+        [1_500_000, 3_000_000, 4_500_000].map(at)
+    };
+    compare_states("gap", &old, &[]);
+    assert_eq!(drawn("gap"), [true, false, true]);
+    compare_states("gap-closed", &old, &[node(3, 3_000_000, 0)]);
+    assert_eq!(drawn("gap-closed"), [true, true, true]);
+}
+
+#[test]
+fn the_parts_of_a_road_can_change_places() {
+    // (node 10 isn't known)
+    let road = &[("highway", "residential")];
+    compare_ways("parts-swapped", road, &[1, 2, 10, 1, 3], &[1, 3, 10, 1, 2]);
+    compare_ways("part-turned", road, &[1, 2, 10, 1, 3], &[2, 1, 10, 1, 3]);
+    // both parts come from the right and end in the same place. One of them starts further away now
+    let mut old = vec![node(1, 400_000, 0), node(2, 300_000, 100), node(3, 0, 0)];
+    old.extend([node(4, 500_000, 0), node(5, 300_000, -30_000), way(1, road, &[1, 2, 3, 10, 4, 5, 3])]);
+    compare_states("part-longer", &old, &[node(1, 600_000, 0)]);
+    compare_ways("part-gone", road, &[1, 2, 10, 1, 3, 10, 4, 5], &[1, 3, 10, 5, 4]);
+}
+
+#[test]
+fn a_point_that_nobody_knew_is_taken_when_a_minute_has_it() {
+    let region = Region::parse("x\n1\n 6 49\n 7 49\n 7 50\n 6 50\nEND\nEND\n").unwrap();
+    let mut store = Store::open(&dir("unknown".into())).unwrap();
+    let road = |id, nodes: &[i64]| Change::Set(way(id, &[("highway", "residential")], nodes));
+    apply(&mut store, vec![Change::Set(node(1, 0, 0)), road(1, &[1, 2])]).unwrap();
+    // both outside of the region
+    let far = [2, 3].map(|id| Change::Set(node(id, 20_000_000, 0)));
+    let taken = |minutes: &[&[Change]]| {
+        let mut picked = Picked::new(&store, &region);
+        minutes.iter().for_each(|minute| picked.add(minute.to_vec()).unwrap());
+        picked.finish()
+    };
+    assert_eq!(taken(&[&far]), far[..1]);
+    // the road has another end now, or is gone
+    assert_eq!(taken(&[&[road(1, &[1, 3])], &far]), [far[1].clone(), road(1, &[1, 3])]);
+    let gone = Change::Delete(ObjId { kind: Kind::Way, id: 1 });
+    assert_eq!(taken(&[&[road(1, &[1, 3])], std::slice::from_ref(&gone), &far]), [gone]);
+}
+
+/// Only what is drawn is looked at: the tiles would take all the memory there is if the limit didn't work.
+#[test]
+fn a_mistake_as_large_as_a_continent_isnt_drawn() {
+    let corner = |id, lon: i32, lat: i32| {
+        let pos = Pos { lon: lon * 10_000_000, lat: lat * 10_000_000 };
+        Object::Node(Node { id, version: 1, pos, tags: Tags::default() })
+    };
+    let mut objects = vec![corner(1, 0, 0), corner(2, 60, 0), corner(3, 60, 60), corner(4, 0, 60)];
+    objects.extend([corner(5, 59, 0), corner(6, 10, 0), corner(7, 10, 10), corner(8, 0, 10)]);
+    let road = &[("highway", "motorway")];
+    // from one end to the other again and again, in one piece and in many: node 99 isn't known
+    let there_and_back: Vec<i64> = (0..300).flat_map(|_| [1, 2]).collect();
+    let in_pieces: Vec<i64> = (0..600).flat_map(|_| [1, 2, 99]).collect();
+    objects.extend([
+        way(1, FOREST, &[1, 2, 3, 4, 1]),
+        // it crosses itself: one half turns to the left, the other one to the right
+        way(2, FOREST, &[1, 3, 4, 5, 1]),
+        way(3, road, &there_and_back),
+        way(4, road, &in_pieces),
+        way(5, &[], &[1, 2, 3, 4, 1]),
+        // large, but there are such things
+        way(6, FOREST, &[1, 6, 7, 8, 1]),
+        way(7, road, &[1, 2]),
+    ]);
+    objects.push(forest_of(&[5]));
+    // nearly all of it is a hole, but one whose halves turn against each other: simplified it has no area, and goes
+    objects.extend([corner(11, -46, -31), corner(12, 46, -31), corner(13, 46, 31), corner(14, -46, 31)]);
+    objects.extend([corner(15, 0, -30), corner(16, 45, -30), corner(17, 45, 30), corner(18, 0, 30)]);
+    objects.extend([corner(19, -45, 30), corner(20, -45, -30)]);
+    let kink = Pos { lon: 450_000_001, lat: 0 };
+    objects.push(Object::Node(Node { id: 21, version: 1, pos: kink, tags: Tags::default() }));
+    objects.push(way(8, &[], &[11, 12, 13, 14, 11]));
+    objects.push(way(9, &[], &[15, 16, 21, 17, 18, 15, 20, 19, 18, 15]));
+    let Object::Relation(mut with_hole) = forest_of(&[8, 9]) else { panic!() };
+    with_hole.id += 1;
+    objects.push(Object::Relation(with_hole));
+    let mut store = Store::open(&dir("too-large".into())).unwrap();
+    apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
+    let mut reader = Reader::new(&store, tiles::context());
+    let mut is_drawn = |id| !reader.draw(id).unwrap().is_empty();
+    let ways = [1, 2, 3, 4, 6, 7].map(|id| is_drawn(ObjId { kind: Kind::Way, id }));
+    assert_eq!(ways, [false, false, false, false, true, true]);
+    let relations = objects.iter().map(Object::id).filter(|id| id.kind == Kind::Relation);
+    assert_eq!(relations.map(is_drawn).collect::<Vec<_>>(), [false, false]);
+    assert_eq!(reader.too_large.len(), 6);
+    assert_eq!(store.way(1).unwrap().map(|w| w.nodes.len()), Some(5), "the store has it all the same");
 }
 
 #[test]

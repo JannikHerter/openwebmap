@@ -60,6 +60,8 @@ pub struct Reader<'a> {
     /// What isn't from OSM's objects, for tiles.
     pub base: Option<&'a Base>,
     pub store: &'a Store,
+    /// What wasn't drawn, because it is a mistake (`MOST_TILES`).
+    pub too_large: BTreeSet<ObjId>,
     context: Context<'a>,
     before: Option<&'a Delta>,
     /// For `before`: who was whose parent among the relations that changed.
@@ -143,6 +145,7 @@ impl<'a> Reader<'a> {
         Reader {
             base: None,
             store,
+            too_large: BTreeSet::new(),
             context,
             before: None,
             old_parents: HashMap::new(),
@@ -264,14 +267,20 @@ impl<'a> Reader<'a> {
         self.drawings(&source, |geom| (geom == Geom::Point).then_some(Form::Point(at)))
     }
 
-    fn draw_way(&self, way: &Way, parents: &[ParentOf]) -> Vec<Drawing> {
+    fn draw_way(&mut self, way: &Way, parents: &[ParentOf]) -> Vec<Drawing> {
         if way.tags.is_empty() && parents.is_empty() {
             return Vec::new();
         }
-        let line = Rc::new(geometry::line(way));
-        if line.len() < 2 {
+        let lines: Vec<Path> = geometry::lines(way).collect();
+        if is_too_large(&[], &lines) {
+            self.too_large.insert(ObjId { kind: Kind::Way, id: way.id });
             return Vec::new();
         }
+        lines.into_iter().flat_map(|line| self.draw_line(way, Rc::new(line), parents)).collect()
+    }
+
+    /// `line`: all of the way, or a part of it if some of its points aren't known.
+    fn draw_line(&mut self, way: &Way, line: Rc<Path>, parents: &[ParentOf]) -> Vec<Drawing> {
         let closed = geometry::is_closed(way) && geometry::area2(&line) != 0;
         let shape = Shape::Way {
             line: !closed || !way.tags.is("area", &["yes"]),
@@ -291,6 +300,10 @@ impl<'a> Reader<'a> {
             envelope_area: geometry::bounds(&line).map_or(0.0, envelope),
             length: geometry::length(&line) / WORLD,
         };
+        if is_too_large(&area, &[]) {
+            self.too_large.insert(source.id);
+            return Vec::new();
+        }
         self.drawings(&source, |geom| match geom {
             Geom::Line => Some(Form::Line(line.clone())),
             other => area_form(other, &area),
@@ -323,6 +336,10 @@ impl<'a> Reader<'a> {
             envelope_area: envelope(around),
             length: 0.0,
         };
+        if is_too_large(&area, &[]) {
+            self.too_large.insert(source.id);
+            return Ok(Vec::new());
+        }
         Ok(self.drawings(&source, |geom| area_form(geom, &area)))
     }
 
@@ -478,6 +495,33 @@ const STEP: f64 = 256.0 / 4096.0;
 /// Square world units as a share of the world.
 fn share(area: f64) -> f64 {
     area / (WORLD * WORLD)
+}
+
+/// An area or a line in so many tiles of the deepest zoom is a mistake or vandalism: one that covers a continent, or
+/// goes from its one end to the other again and again. The tiles would take the memory and hours, so such a thing
+/// isn't drawn. Real ones are far from it: Svalbard's largest nature reserve, where the map is stretched the most, is
+/// in about 1.2 million.
+const MOST_TILES: f64 = 4.0 * (1 << 20) as f64;
+
+/// It only looks at the thing itself, so that a store that took changes leaves out the same ones as a new one.
+fn is_too_large(area: &[Polygon], lines: &[Path]) -> bool {
+    /// How long and high a tile is.
+    const SIDE: f64 = WORLD / (1u32 << MAX_ZOOM) as f64;
+    // a line goes through up to two tiles for each side of one
+    let paths = area.iter().flat_map(Polygon::rings).chain(lines);
+    let edges = 2.0 * paths.map(|p| geometry::length(p)).sum::<f64>() / SIDE;
+    if edges > MOST_TILES {
+        return true;
+    }
+    // what is filled is in the box around it: nearly everything is clear with that
+    let box_of =
+        |p: &Polygon| geometry::bounds(&p.outer).map_or(0.0, envelope) * (WORLD / SIDE) * (WORLD / SIDE);
+    if edges + area.iter().map(box_of).sum::<f64>() <= MOST_TILES {
+        return false;
+    }
+    // a hole can be left out later (`is_kept`), and then what is around it is filled: it counts like the rest
+    let filled = area.iter().flat_map(Polygon::rings).map(|r| geometry::filled(r, SIDE as u32) / SIDE);
+    edges + filled.sum::<f64>() > MOST_TILES
 }
 
 fn envelope(b: Bounds) -> f64 {
