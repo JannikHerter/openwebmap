@@ -104,6 +104,9 @@ describe("licenseParts", () => {
       ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
     ]);
+    expect(urls("Velospot / Swiss Federal Office of Energy (Opendata BY)")).toEqual([
+      ["Opendata BY", "https://opendata.swiss/en/terms-of-use#terms_by"],
+    ]);
     expect(urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified")).toEqual([
       ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
       ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],

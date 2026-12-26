@@ -49,9 +49,13 @@ export const config = {
   /**
    * Headers that a publisher of shared vehicles wants with every request (`header` in
    * scripts/data/sharing-feeds.jsonl). Without a value its systems are off and it isn't asked.
-   * Entur (Norway) wants "<company>-<application>".
+   * Entur (Norway) wants "<company>-<application>",
+   * sharedmobility.ch (Switzerland) a mail address.
    */
-  gbfsHeaders: { "ET-Client-Name": env("TRANSIT_ENTUR_CLIENT_NAME", "") },
+  gbfsHeaders: {
+    "ET-Client-Name": env("TRANSIT_ENTUR_CLIENT_NAME", ""),
+    Authorization: env("TRANSIT_SHAREDMOBILITY_CONTACT", ""),
+  },
   stationExits: env(
     "TRANSIT_STATION_EXITS_FILE",
     resolve(repoRoot, "data/transit/live/station-exits.json"),

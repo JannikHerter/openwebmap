@@ -82,6 +82,10 @@ class LicensesTest {
             urls("Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)"),
         )
         assertEquals(
+            listOf("Opendata BY" to "https://opendata.swiss/en/terms-of-use#terms_by"),
+            urls("Velospot / Swiss Federal Office of Energy (Opendata BY)"),
+        )
+        assertEquals(
             listOf("digitraffic.fi" to "https://www.digitraffic.fi/en/", "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/"),
             urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified"),
         )
