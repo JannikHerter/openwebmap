@@ -248,6 +248,8 @@ class OfflineSearchTest {
         }
         // whatever the map shows
         assertEquals("11", places("Hendolfstraat 15 Steenhuffel", "lat" to "51.0", "lon" to "5.3", "zoom" to "14").first().s("osm_id"))
+        // a search of some layers doesn't see the town's street, which has every word and lacks the number
+        assertTrue(places("Hendolfstraat 99 Londerzeel", "layer" to "house").isEmpty())
         // two villages of one name, in two countries
         for ((lat, lon, id) in listOf(Triple("51.36", "4.5", "91"), Triple("51.36", "4.52", "91"), Triple("51.5", "5.98", "101"))) {
             assertEquals(id, places("Kapelstraat 3 Heide", "lat" to lat, "lon" to lon, "zoom" to "12").first().s("osm_id"))

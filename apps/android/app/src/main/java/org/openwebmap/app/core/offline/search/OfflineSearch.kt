@@ -527,7 +527,7 @@ internal object W {
 private val CELL_LEVELS = intArrayOf(4, 7, 10, 12, 14)
 
 /** A block of map cells of one level (inclusive tile ranges): a document is in it when its point is. */
-internal class Block(val z: Int, val x0: Int, val x1: Int, val y0: Int, val y1: Int)
+internal data class Block(val z: Int, val x0: Int, val x1: Int, val y0: Int, val y1: Int)
 
 /** Wider cell blocks (level, radius in cells) tried in turn for a common name. */
 private val WIDER_CELLS = listOf(12 to 2, 10 to 1, 10 to 2, 10 to 4, 7 to 1)
@@ -547,7 +547,7 @@ const val MAX_RADIUS_KM = 50.0
 /** How far a house may be from the village typed with it (`nearVillage`). */
 private const val VILLAGE_KM = 10.0
 
-/** Villages of one name that are looked at: the best known, and as many around the map. */
+/** Villages of one name that are looked at: the best known, and as many of the map's country and around the map. */
 private const val VILLAGES = 8
 private val PLACES = setOf("city", "district", "locality")
 
@@ -857,8 +857,8 @@ class OfflineSearch(val index: RegionIndex) {
         val tScore = System.nanoTime()
         val hits = hits0
         // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
-        // (not when a street with every word lacks the number)
-        val address = house && postcodes.isEmpty() && p.tags.isEmpty() && (p.layers.isEmpty() || "house" in p.layers)
+        // (not when a street with every word lacks the number, which a search of some layers can't see)
+        val address = house && postcodes.isEmpty() && p.tags.isEmpty() && p.layers.isEmpty()
         val village = if (address) ({ nearVillage(p, ctx, readings, bias) }) else null
         return Pending(strong, foundHere, first.calledNear, hits.any { it.target.isHn }, village) { typo, foundStreet, nearVillage, near ->
             val all = if (near.isEmpty()) hits else (hits + near).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
@@ -1579,13 +1579,16 @@ class OfflineSearch(val index: RegionIndex) {
         return emptyList()
     }
 
-    /** The places called exactly so: the best known and those around the map. */
+    /** The places called exactly so: the best known, and those of the map's country and around the map. */
     private fun villages(p: SearchParams, ctx: Ctx, village: List<String>, bias: Bias?): List<Village> {
         val typed = village.joinToString(" ")
         val places = intersectAll(village.map(ctx.sets::nameWordOrSame))
             .filter { KINDS.getOrNull(index.kind(it)) in PLACES && index.flags(it) and F_HIDDEN == 0 }.toIntArray()
-        val around = if (bias == null || places.size <= VILLAGES) IntArray(0) else firstIn(places, cellsAroundN(bias.lon, bias.lat, 10, 1), VILLAGES)
-        return (places.take(VILLAGES) + around.asIterable()).distinct().mapNotNull { id ->
+        val more = places.size > VILLAGES
+        // (the country's code is a word of every address there)
+        val home = if (more && p.home != null) intersect(places, index.ctxWord(p.home.lowercase())).take(VILLAGES) else emptyList()
+        val around = if (more && bias != null) firstIn(places, cellsAroundN(bias.lon, bias.lat, 10, 1), VILLAGES) else IntArray(0)
+        return (places.take(VILLAGES) + home + around.asIterable()).distinct().mapNotNull { id ->
             val info = index.info(id)?.takeIf { isName(it.names, typed) } ?: return@mapNotNull null
             // of villages with one name that of the map, and of its country
             val abroad = p.home != null && !info.countryCode.equals(p.home, ignoreCase = true)

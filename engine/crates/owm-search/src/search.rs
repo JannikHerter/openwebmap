@@ -963,12 +963,12 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         }
     }
     // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
-    // (not when a street with every word lacks the number)
+    // (not when a street with every word lacks the number, which a search of some layers can't see)
     let mut near_village_found = false;
     if house
         && postcodes.is_empty()
         && p.tags.is_empty()
-        && (p.layers.is_empty() || p.layers.iter().any(|l| l == "house"))
+        && p.layers.is_empty()
         && !hits.iter().any(|h| matches!(h.target, Target::Hn(_)))
         && !found.values().any(|f| f.hn)
     {

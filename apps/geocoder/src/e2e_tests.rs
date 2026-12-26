@@ -1174,6 +1174,8 @@ fn addresses_with_a_village_the_address_does_not_have() {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
     }
+    // a search of some layers doesn't see the town's street, which has every word and lacks the number
+    assert!(features(&e, "q=Hendolfstraat+99+Londerzeel&layer=house", false).is_empty());
     // the only number 77 is far from the village, the only 33 on a street of another name
     for q in ["Hendolfstraat+77+Steenhuffel", "Hendolfstraat+33+Steenhuffel"] {
         let houses = features(&e, &format!("q={q}"), false);
