@@ -1,0 +1,47 @@
+# Trial, not for main: a release with only a new search index beside the index of the 49's release, one program for both.
+name: Trial - well-known places on both search indexes
+on: { push: { branches: [t3/check-49-far] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", OLD: data-europe49-20261225, NEW: data-europe49-search-20261225 }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Both indexes, one image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker build -q -t geocoder:here -f infra/geocoder/Dockerfile .
+          .github/trial/part.sh $OLD 0 search now & a=$!; .github/trial/part.sh $NEW 0 search new49.d; wait $a
+          python3 -I scripts/data/check-search-index.py new49.d/geocoder/index/meta.json now/geocoder/index/meta.json $(. scripts/data/regions.sh; echo "${COUNTRY_CODES[@]}") | tail -60
+          du -sB1 now new49.d | tee size.md; port=2322
+          for n in now new49.d; do
+            docker run -d --name "$n" --memory 1536m -v "$PWD/$n/geocoder:/data:ro" -p "127.0.0.1:$port:2322" geocoder:here
+            scripts/dev/wait-http.sh "http://127.0.0.1:$port/api?q=Berlin" --timeout 300 || { docker logs "$n" | tail; exit 1; }
+            port=$((port + 1))
+          done
+          cp now/geocoder/index/meta.json meta-old.json; cp new49.d/geocoder/index/meta.json meta-new.json
+      - name: Well-known towns and sights of all countries, by their names in other languages
+        run: |
+          cc=$(. scripts/data/regions.sh; IFS=,; echo "${COUNTRY_CODES[*]}")
+          node apps/geocoder/eval/gen-far.ts --url http://127.0.0.1:2322 --countries "$cc" --towns 60 --sights 20 --out far.jsonl; wc -l far.jsonl
+          node apps/geocoder/eval/run.ts --queries far.jsonl --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --concurrency 4 --out far.json | tee far.md
+      - name: Where Šempeter went
+        if: always()
+        run: |
+          for p in 2322 2323; do echo "== $p"
+            curl -sG "http://127.0.0.1:$p/api" --data-urlencode "q=Sankt Peter" -d 'limit=50&lang=default&lon=13.91031&lat=46.63066&zoom=6&location_bias_scale=0.3&debug=1' |
+              jq -r '.features|to_entries[]|"\(.key) \(.value.properties|"\(.name) \(.osm_value) \(.osm_type)\(.osm_id) \(.city) \(.countrycode) \(._debug)")"'; done | tee sempeter.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: far-check, path: "far.*\nsempeter.txt", retention-days: 14 }
