@@ -1,0 +1,93 @@
+name: Trial - house numbers with letters after a dash
+# "Gasthuisvest 13-ZW": the search before and after, on the Netherlands' dump. The same questions as address-photon.yml.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-additions.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 30 }
+  compare:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-number-additions" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-number-additions, path: new, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache@v6
+        with:
+          path: data/photon
+          key: photon-netherlands-austria-2026-52
+      - name: Programs and the index
+        run: |
+          set -o pipefail
+          mkdir -p out data/photon new/data; ln -s "$PWD/data/photon" new/data/photon; ls -l data/photon
+          (cd new; OWM_COUNTRIES="nl at" scripts/data/download.sh photon)
+          for v in main new; do echo "$v $(git -C $v rev-parse HEAD)"; (cd $v/apps/geocoder && cargo build --release --locked 2>&1 | tail -1); done | tee out/versions.txt
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' new/scripts/data/import-geocoder.sh)"
+          files=(new/data/photon/*.jsonl.zst)
+          { zstd -dcq "${files[0]}"; for f in "${files[@]:1}"; do zstd -dcq "$f" | tail -n +3; done; } | main/apps/geocoder/target/release/geocoder build --out index --tmp tmp --mem-mb 4000 --threads 4 \
+            --max-bad-ratio 0.001 --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+      - name: The questions
+        run: |
+          set -o pipefail
+          port=2401; for v in main new; do $v/apps/geocoder/target/release/geocoder serve --index index --listen 127.0.0.1:$port > out/$v.log 2>&1 & port=$((port + 1)); done
+          for port in 2401 2402; do curl -fsS --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:$port/status; done
+          cat > losses.py <<'P'
+          """Every question of a report (eval/run.ts) or of the registers' check where one engine finds what another doesn't.
+          losses.py <new> <than> <report.json> | losses.py <new> <than> <new.json> <than.json>"""
+          import collections, json, sys
+          new, than = sys.argv[1:3]
+          rows = []
+          if len(sys.argv) == 4:
+              for r in json.load(open(sys.argv[3]))["results"]:
+                  a, b = r["engines"][new], r["engines"][than]
+                  top = lambda e: "; ".join(" ".join(str(t.get(k)) for k in ("type", "name", "street", "housenumber", "postcode", "city", "osm") if t.get(k)) + f" ({t['d']} m)" for t in e["top"][:2])
+                  rows.append((r["category"] + ("/" + r["variant"] if r.get("variant") else ""), r.get("q") or r["id"], r.get("expected"), a["at1"], a["at5"], b["at1"], b["at5"], top(a), top(b)))
+          else:
+              # (the answers come in the order they arrive)
+              both = [collections.defaultdict(list) for _ in range(2)]
+              for d, path in zip(both, sys.argv[3:]):
+                  for r in json.load(open(path))["results"]: d[r["src"], r["q"]].append(r)
+              for k, list_a in both[0].items():
+                  for a, b in zip(list_a, both[1][k]):
+                      rows.append((k[0], k[1], None, a["r1"], a["r5"], b["r1"], b["r5"], a["top"], b["top"]))
+          n = collections.defaultdict(collections.Counter)
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              n[c]["n"] += 1
+              n[c]["+1"] += bool(a1) and not b1; n[c]["-1"] += bool(b1) and not a1
+              n[c]["+5"] += bool(a5) and not b5; n[c]["-5"] += bool(b5) and not a5
+          for c, v in sorted(n.items()):
+              if any(v[k] for k in ("+1", "-1", "+5", "-5")):
+                  print(f"{c:44} n {v['n']:5}  first: +{v['+1']} -{v['-1']}   in five: +{v['+5']} -{v['-5']}{'   WORSE' if v['-1'] > v['+1'] or v['-5'] > v['+5'] else ''}")
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              if (b1 and not a1) or (b5 and not a5):
+                  print(f"LOST {c} | {q} | wanted {want} | {new}: {ta} | {than}: {tb}")
+          P
+          cd new; eval=apps/geocoder/eval
+          for seed in 42 20261226 7; do
+            node $eval/gen-europe.ts --dumps data/photon --files netherlands,austria --n 600 --seed $seed --out ../out/europe-$seed.jsonl | tail -1
+            node $eval/gen.ts --dumps data/photon --countries nl --seed $seed --out ../out/four-$seed.jsonl | tail -1
+            for s in europe-$seed four-$seed; do
+              node $eval/run.ts --queries ../out/$s.jsonl --engine main=http://127.0.0.1:2401 --engine new=http://127.0.0.1:2402 --timeout 30000 --out ../out/$s-report.json > ../out/$s.txt
+              { echo "== $s"; python3 -I ../losses.py new main ../out/$s-report.json; } | tee -a ../out/losses.txt
+            done
+          done
+          { echo '```'; cat ../out/versions.txt ../out/losses.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: additions, path: out/, retention-days: 30 }
