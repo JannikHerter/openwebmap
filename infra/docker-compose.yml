@@ -335,6 +335,9 @@ services:
       # who we are for Entur, the publisher of Norway's scooters and cars ("<company>-<application>").
       # Empty: those systems are off and Entur isn't asked (docs/data-sources/transit.md)
       TRANSIT_ENTUR_CLIENT_NAME: "${TRANSIT_ENTUR_CLIENT_NAME:-}"
+      # the mail address sharedmobility.ch asks for, Switzerland's shared bikes and scooters. Empty:
+      # they are off and it isn't asked
+      TRANSIT_SHAREDMOBILITY_CONTACT: "${TRANSIT_SHAREDMOBILITY_CONTACT:-}"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
       TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
       TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
