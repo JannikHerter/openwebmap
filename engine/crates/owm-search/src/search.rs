@@ -3040,6 +3040,13 @@ mod address_vectors {
             ],
         ),
         (
+            "ge am",
+            &[
+                "შოთა რუსთაველის ქ. 19ა, 4600 ქუთაისი", "Rustavelis gamziri 5, 0108 Tbilisi", "მე-2 ქუჩა 6, გოდოგანი",
+                "Աբովյան փ. 3/1, 0001 Երևան", "Abovyan poghots 3, Yerevan", "улица Абовяна 3, Ереван",
+            ],
+        ),
+        (
             "es pt it fr ad mt ee lv lt ua",
             &[
                 "C/ Mayor 1, 3º B, 28013 Madrid", "Avda. de Francia", "Ermou 10, Atina, Yunanistan", "5 Rue du Lac 1003 Lausanne", "Calle Mayor s/n, Madrid", "Plaza Mayor 3, Vic", "Calle Mayor 94-90, Vic", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
