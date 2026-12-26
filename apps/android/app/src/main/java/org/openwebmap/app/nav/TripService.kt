@@ -29,8 +29,11 @@ import org.openwebmap.app.core.api.FollowedTrip
 import org.openwebmap.app.core.api.News
 import org.openwebmap.app.core.api.TripNews
 
-private const val CHANNEL = "followed"
+internal const val CHANNEL_FOLLOWED = "followed"
 private const val CHANNEL_ALERTS = "followedAlerts"
+
+/** How often the phone wakes, at most, while notifications are off. */
+private const val SILENT_MS = 10 * 60_000L
 
 /** Notifications were switched on or off in the settings, all or one kind ([NotificationManager]'s, from Android 9 on). */
 internal const val ACTION_ALLOWED = "android.app.action.APP_BLOCK_STATE_CHANGED"
@@ -71,7 +74,7 @@ class TripService : LifecycleService() {
     private var alerted: TripNotice? = null
 
     /** Whether the last notice could be seen. */
-    private var allowed = false
+    private var seen = false
 
     private val container get() = (application as OwmApp).container
     private val following get() = container.following
@@ -115,7 +118,7 @@ class TripService : LifecycleService() {
         super.onCreate()
         manager.createNotificationChannel(
             // (not a silent one, which the lock screen hides; it makes no sound: NavigationService's too)
-            NotificationChannel(CHANNEL, getString(R.string.channelFollow), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_FOLLOWED, getString(R.string.channelFollow), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -177,8 +180,8 @@ class TripService : LifecycleService() {
         if (now > trip.over) return following.stop()
         val notice = tripNotice(this, trip, now)
         // (one that was posted while notifications were off isn't there)
-        val before = shown.takeIf { allowed }
-        allowed = manager.areNotificationsEnabled()
+        val before = shown.takeIf { seen }
+        seen = isOn(this, CHANNEL_FOLLOWED)
         if (notice != before) post(NOTIFICATION_ID, ongoing(notice))
         shown = notice
         tell(trip, now)
@@ -193,11 +196,12 @@ class TripService : LifecycleService() {
         timer.removeCallbacks(timed)
         alarms.cancel(alarm)
         alarms.cancel(seldom)
-        val at = System.currentTimeMillis() + ms
+        // (without notifications it can't tell them anything, but they may allow them later)
+        val silent = !manager.areNotificationsEnabled()
+        val at = System.currentTimeMillis() + if (silent) ms.coerceAtLeast(SILENT_MS) else ms
         var hold = false
         when {
-            // (without notifications it can't tell them anything: no reason to stay awake, but they may allow them later)
-            far || !allowed -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, seldom)
+            far || silent -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, seldom)
             power.isDeviceIdleMode || !ringAt(at) -> {
                 hold = true
                 still.acquire(ms + AWAKE_MS)
@@ -234,6 +238,7 @@ class TripService : LifecycleService() {
         val news = if (trip.isFar(now)) emptyList() else trip.at(now).news(now, said)
         // (their trip works again: when it breaks once more, that is new)
         said.removeAll { it.what == News.LOST && it !in news }
+        trip.offLater(now)?.let { said -= TripNews(News.GET_OFF, it) }
         val fresh = news.firstOrNull { it !in said }
         val current = fresh ?: alert?.takeIf { it in news }
         if (current == null) {
@@ -305,7 +310,7 @@ class TripService : LifecycleService() {
             Intent(this, TripService::class.java).setAction(ACTION_END_TRIP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return builder(CHANNEL, notice)
+        return builder(CHANNEL_FOLLOWED, notice)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -321,9 +326,11 @@ class TripService : LifecycleService() {
         fun clear(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
 
         /** Whether a sound of a trip gets through. */
-        fun canAlert(context: Context): Boolean {
+        fun canAlert(context: Context) = isOn(context, CHANNEL_ALERTS)
+
+        private fun isOn(context: Context, channel: String): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java)
-            return manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL_ALERTS)?.importance != NotificationManager.IMPORTANCE_NONE
+            return manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
         /** Starts the service for the trip that was just begun, or lets it look again (from the app's screen). */

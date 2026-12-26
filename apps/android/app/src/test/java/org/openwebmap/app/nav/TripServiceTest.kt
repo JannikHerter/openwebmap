@@ -197,6 +197,35 @@ class TripServiceTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `get off is said again when the train was held`() {
+        follow()
+        wakeAt("17:52")
+        assertTrue(title(alert)!!, title(alert)!!.startsWith("Get off at Köln"))
+        // it comes only in 11 minutes, and the next one won't wait
+        late = 12
+        wakeAt("17:53")
+        assertTrue(title(alert)!!, title(alert)!!.startsWith("You will probably miss ICE 118"))
+        wakeAt("18:04")
+        assertTrue(title(alert)!!, title(alert)!!.startsWith("Get off at Köln"))
+    }
+
+    @Test
+    fun `the next step is back when its notifications are switched on again`() {
+        follow()
+        fun turn(importance: Int) {
+            manager.getNotificationChannel(CHANNEL_FOLLOWED).importance = importance
+        }
+        turn(NotificationManager.IMPORTANCE_NONE)
+        app.sendBroadcast(Intent(ACTION_ALLOWED).setPackage(app.packageName))
+        idle()
+        manager.cancel(40)
+        turn(NotificationManager.IMPORTANCE_DEFAULT)
+        app.sendBroadcast(Intent(ACTION_ALLOWED).setPackage(app.packageName))
+        idle()
+        assertNotNull(step)
+    }
+
+    @Test
     fun `a train that is lost once more sounds once more`() {
         follow()
         cancelled = true

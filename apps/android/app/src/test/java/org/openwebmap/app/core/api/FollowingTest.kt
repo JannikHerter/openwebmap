@@ -131,10 +131,25 @@ class FollowingTest {
         assertEquals(listOf(News.LOST, News.PLATFORM), news(trip.legs.dropLast(1)))
         assertEquals(listOf(News.LOST, News.PLATFORM), news(null))
         // back to the timetable's platform: said to who was sent to another one, and only to them
-        val moment = FollowedTrip(withLive(trip, live(0, 0).map { it.copy(from = it.from.copy(track = "7")) }), "", "").at(at("17:45"))
-        val from = trip.legs.first { it.kind == LegKind.TRANSIT }.from
-        fun back(name: String) = moment.news(at("17:45"), setOf(TripNews(News.PLATFORM, "$name 99"))).map { it.about }
-        assertEquals(listOf(listOf("${from.name} 7"), emptyList()), listOf(back(from.name), back("Bonn")))
+        fun back(ride: Int, realTime: Boolean = true): List<String> {
+            val legs = live(0, 0).map { it.copy(from = it.from.copy(track = "7"), realTime = realTime) }
+            return FollowedTrip(withLive(trip, legs), "", "").at(at("17:45")).news(at("17:45"), setOf(TripNews(News.PLATFORM, "$ride 99"))).map { it.about }
+        }
+        assertEquals(listOf(listOf("0 7"), emptyList()), listOf(back(0), back(1)))
+        // (nor when only the live data is gone for a while: then nobody knows)
+        assertEquals(emptyList<String>(), back(0, realTime = false))
+    }
+
+    @Test
+    fun `where they get off is said again when that is much later`() {
+        val stop = trip.legs.last { it.kind == LegKind.TRANSIT }.to.name
+        fun later(time: String, late: Long, said: Said? = null) = FollowedTrip(withLive(trip, live(0, late)), "", "", said).offLater(at(time))
+        // the train is held at 18:22, two minutes before it is there: for a minute, or for twelve
+        assertEquals(listOf(null, stop), listOf(1L, 12L).map { later("18:22", it) })
+        // they aren't in it
+        assertEquals(stop, later("18:22", 0, Said(1, aboard = false)))
+        // the one before is behind them
+        assertEquals(stop, later("17:55", 0))
     }
 
     @Test
