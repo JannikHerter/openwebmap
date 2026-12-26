@@ -1,5 +1,29 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.TransitPlan
+import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.sharingSummary
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -179,31 +203,33 @@ internal fun RentalsPanel(vm: AppViewModel, ui: UiState) {
     }
 }
 
-/** The connections found, with earlier and later ones a tap away. */
+/**
+ * The connections found, with earlier and later ones a tap away. Those with shared vehicles come
+ * later, in a list of their own below the others. [scroll]: of the panel they are in, for the way
+ * from the line above the connections to that list and back.
+ */
 @Composable
-internal fun TransitResults(vm: AppViewModel, ui: UiState) {
+internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? = null) {
     val plan = ui.visiblePlan ?: return
     val strings = vm.strings
+    val rentals = ui.panel == Panel.RENTALS
+    val search = ui.transitSearch?.takeIf { !rentals }
+    val sharing = search?.sharing
+    val shared = search?.sharedResults?.takeIf { it.itineraries.isNotEmpty() }
     Column(Modifier.testTag("transitResults")) {
+        if (sharing != null) {
+            val raise = LocalRaiseSheet.current
+            val scope = rememberCoroutineScope()
+            SharingLine(vm, search, sharing.load) {
+                raise()
+                // (scrolled up by hand meanwhile: there once more, and one Back)
+                if (sharing.from != null) scope.launch { scroll?.toShared(animate = true) }
+                else scroll?.let { vm.showShared(it.state.value) }
+            }
+        }
         // also next to a walk that is all there is: a bus may run later
         val pages = plan.itineraries.isNotEmpty() || plan.walk != null
-        if (plan.earlierCursor != null && pages) {
-            TextButton(onClick = { vm.moreTransit(earlier = true) }, Modifier.padding(start = 8.dp), enabled = !ui.transitPaging) {
-                Text(stringResource(R.string.transitEarlier))
-            }
-        }
-        val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
-        val locale = Locale.forLanguageTag(strings.locale)
-        plan.groups.forEachIndexed { i, group ->
-            val everyMin = group.singleOrNull()?.let { every[it.id] }
-            ItineraryCard(group, ui.arrivalDeadline, i, everyMin, locale, { formatDuration(it, strings) }, { ui.transitSearch?.live(it)?.trip ?: it }, vm::showItinerary)
-        }
-        Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (plan.laterCursor != null && pages) {
-                TextButton(onClick = { vm.moreTransit(earlier = false) }, enabled = !ui.transitPaging) { Text(stringResource(R.string.transitLater)) }
-            }
-            if (ui.transitPaging && ui.panel != Panel.RENTALS) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
-        }
+        Connections(vm, ui, plan, "itinerary", pages, paging = ui.transitPaging && !rentals, vm::moreTransit)
         plan.walk?.let { walk ->
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showItinerary(walk) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("transitWalk"),
@@ -213,11 +239,139 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
+        if (shared != null) {
+            Text(
+                stringResource(R.string.useSharing),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("sharingTitle")
+                    .then(scroll?.heading ?: Modifier).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Connections(vm, ui, shared, "shared", true, sharing?.paging == true, vm::moreShared)
+        }
         if (pages) TransitAttribution(
-            sharing = plan.itineraries,
-            timetable = ui.panel != Panel.RENTALS,
+            sharing = plan.itineraries + shared?.itineraries.orEmpty(),
+            timetable = !rentals,
         )
     }
+}
+
+/** One list. [tag]: what its cards are called in tests. */
+@Composable
+private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, paging: Boolean, more: (Boolean) -> Unit) {
+    val strings = vm.strings
+    if (plan.earlierCursor != null && pages) {
+        TextButton(onClick = { more(true) }, Modifier.padding(start = 8.dp).testTag("$tag-earlier"), enabled = !paging) {
+            Text(stringResource(R.string.transitEarlier))
+        }
+    }
+    val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
+    val locale = Locale.forLanguageTag(strings.locale)
+    plan.groups.forEachIndexed { i, group ->
+        val everyMin = group.singleOrNull()?.let { every[it.id] }
+        ItineraryCard(group, ui.arrivalDeadline, "$tag-$i", everyMin, locale, { formatDuration(it, strings) }, { ui.transitSearch?.live(it)?.trip ?: it }, vm::showItinerary)
+    }
+    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (plan.laterCursor != null && pages) {
+            TextButton(onClick = { more(false) }, Modifier.testTag("$tag-later"), enabled = !paging) { Text(stringResource(R.string.transitLater)) }
+        }
+        if (paging) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+    }
+}
+
+/**
+ * Above the connections: what there is with shared vehicles, whose list comes later and below
+ * them. As high while they are looked for as after it, and it stays when there are none: nothing
+ * under it moves while someone reads or taps (web: TransitPanel.tsx `SharingLine`).
+ */
+@Composable
+private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, open: () -> Unit) {
+    val summary = remember(search) { search.sharingSummary() }
+    @Composable
+    fun found(trips: Int, shortestS: Double, soonerMin: Long) = listOfNotNull(
+        pluralStringResource(R.plurals.sharingTrips, trips, trips, formatDuration(shortestS, vm.strings)),
+        if (soonerMin > 0) stringResource(R.string.sharingSooner, formatDuration(soonerMin * 60.0, vm.strings)) else null,
+    ).joinToString(" · ")
+    val text = when {
+        summary != null && summary.trips > 0 -> found(summary.trips, summary.shortestS, summary.soonerMin)
+        summary != null -> stringResource(R.string.sharingGone)
+        load == SharingLoad.LOADING -> stringResource(R.string.sharingSearching)
+        load == SharingLoad.ERROR -> stringResource(R.string.sharingUnknown)
+        else -> stringResource(R.string.sharingNone)
+    }
+    // On a narrow phone the result can take two lines. The room for it is there from the start,
+    // for one about as long as it gets: sharing is rarely slower than the shortest without.
+    val usual = search.plan.itineraries.minOfOrNull { it.durationS } ?: 0.0
+    val room = found(20, usual, if (search.arriveBy) 0 else (usual / 60).toLong() + 1)
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = if (summary != null) scheme.secondaryContainer else scheme.surface,
+        border = BorderStroke(1.dp, if (summary != null) scheme.primary else scheme.outlineVariant),
+    ) {
+        Row(
+            (if (summary != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
+                .testTag("sharingLine").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OwmIcon(R.drawable.ic_bike, null, size = 20.dp, tint = if (summary != null) scheme.primary else scheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
+                Box {
+                    Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                    Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            // (its room is there from the start too)
+            Box(Modifier.size(20.dp)) {
+                if (summary != null) OwmIcon(R.drawable.ic_arrow_down, null, size = 20.dp, tint = scheme.primary)
+            }
+        }
+    }
+}
+
+/** The scrolling of the panel with the connections, and where in it the list with shared vehicles starts. */
+internal class PanelScroll(val state: ScrollState) {
+    private var topPx = 0f
+    private val headingPx = mutableFloatStateOf(Float.NaN)
+    private val focus = FocusRequester()
+
+    /** For the panel itself, before it scrolls. */
+    val panel = Modifier.onGloballyPositioned { topPx = it.positionInRoot().y }
+
+    /** For the list's heading: a screen reader goes on from here. */
+    val heading = Modifier.onGloballyPositioned { headingPx.floatValue = it.positionInRoot().y - topPx + state.value }
+        .focusRequester(focus).focusable()
+
+    suspend fun toShared(animate: Boolean) {
+        val at = snapshotFlow { headingPx.floatValue }.first { !it.isNaN() }.roundToInt()
+        if (animate) state.animateScrollTo(at) else state.scrollTo(at)
+        focus.requestFocus()
+    }
+}
+
+/**
+ * Follows [from] ([SharedTrips.from]): to the list with shared vehicles when it is set, also when
+ * the panel comes back from one of its trips, and to where the panel was with Back.
+ */
+@Composable
+internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
+    val state = rememberScrollState()
+    val scroll = remember(state) { PanelScroll(state) }
+    var before by remember { mutableStateOf(from) }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(from) {
+        val back = before
+        val animate = entered
+        before = from
+        entered = true
+        if (from != null) scroll.toShared(animate)
+        // (not in the list of another search)
+        else if (back != null && listed) state.animateScrollTo(back)
+    }
+    return scroll
 }
 
 /**
@@ -263,7 +417,7 @@ internal fun TransitAttribution(sharing: List<TransitItinerary> = emptyList(), t
 private fun ItineraryCard(
     group: List<TransitItinerary>,
     deadline: Long?,
-    index: Int,
+    tag: String,
     everyMin: Int?,
     locale: Locale,
     duration: (Double) -> String,
@@ -276,7 +430,7 @@ private fun ItineraryCard(
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
     val fare = remember(itinerary) { itineraryFare(itinerary) }
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("itinerary-$index").clickable(role = Role.Button) { onClick(found) },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag).clickable(role = Role.Button) { onClick(found) },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -292,7 +446,7 @@ private fun ItineraryCard(
                 if (itinerary.recommended) {
                     Text(
                         stringResource(R.string.recommendedConnection),
-                        Modifier.padding(horizontal = 8.dp).testTag("recommended-$index"),
+                        Modifier.padding(horizontal = 8.dp).testTag("$tag-recommended"),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -487,7 +641,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        val group = ui.transit?.groups?.find { found in it }
+        val group = (ui.transit?.groups.orEmpty() + ui.transitSearch?.sharedResults?.groups.orEmpty()).find { found in it }
         if (group != null && group.size > 1) {
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary) }
         }

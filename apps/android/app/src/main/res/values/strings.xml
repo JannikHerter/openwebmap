@@ -998,6 +998,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
+    <string name="transitModesUnshared">No trips without shared vehicles use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>
@@ -1218,6 +1219,15 @@
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
     <string name="useSharing">Shared bikes and scooters</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trip, %2$s</item>
+        <item quantity="other">%1$d trips from %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Looking for trips…</string>
+    <string name="sharingSooner">there %1$s sooner</string>
+    <string name="sharingNone">No trips found</string>
+    <string name="sharingUnknown">Couldn\'t be checked just now</string>
+    <string name="sharingGone">No longer possible</string>
     <string name="directRentals">Rent a bike or scooter</string>
     <string name="noDirectRentals">No direct rental trip under an hour found. Coverage varies by area.</string>
     <string name="rentalAvailability">For departure now, including walks. Check availability and prices with the operator before you go.</string>

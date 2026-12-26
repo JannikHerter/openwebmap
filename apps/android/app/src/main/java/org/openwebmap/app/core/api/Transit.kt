@@ -811,6 +811,8 @@ data class TransitSearch(
     val foundAt: Long = time,
     /** How the connections that were opened go now, by id. [plan] stays as it was found. */
     val live: Map<String, LiveTrip> = emptyMap(),
+    /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
+    val sharing: SharedTrips? = null,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
 
@@ -819,7 +821,7 @@ data class TransitSearch(
 
     // Earlier/later pages can include trips outside the requested time. A rental for the
     // whole way also has zero transfers, but isn't a direct public transport connection.
-    private val ordered = if (!fewerTransfers) plan else plan.copy(
+    private fun ordered(plan: TransitPlan) = if (!fewerTransfers) plan else plan.copy(
         itineraries = plan.itineraries.sortedWith(compareBy(
             { it.cancelled },
             { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
@@ -833,9 +835,15 @@ data class TransitSearch(
 
     // Trips using a preferred mode come first, in the order above. A transitModes filter in
     // the request would lose mixed trips and alternatives.
-    val results = if (preferredModes.isEmpty()) ordered else ordered.copy(
-        itineraries = ordered.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others },
-    )
+    private fun arranged(plan: TransitPlan) = ordered(plan).let {
+        if (preferredModes.isEmpty()) it
+        else it.copy(itineraries = it.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others })
+    }
+
+    val results = arranged(plan)
+
+    /** The second list, in the same order. */
+    val sharedResults = sharing?.plan?.let(::arranged)
 
     /**
      * The one the service suggests, unless the user prefers something else: fewer transfers, or
@@ -862,7 +870,7 @@ internal data class CarParkResponse(val id: String, val name: String = "", val l
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
     // (nor with a bike of one's own)
-    val q = if (query.wheelchair || query.bike) query.copy(sharing = false) else query
+    val q = query.copy(sharing = query.asksForSharing)
     val long = q.longWalk || q.cursor?.startsWith(LONG_WALK) == true
     val walk = if (long) "2700" else "900"
     return buildList {

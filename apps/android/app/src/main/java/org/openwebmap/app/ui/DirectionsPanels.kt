@@ -182,7 +182,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         card = if (card == which) null else which
         if (card != null) raiseSheet()
     }
-    Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
+    val sharing = ui.transitSearch?.sharing
+    val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
+    Column(scroll.panel.verticalScroll(scroll.state).testTag("directionsPanel")) {
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
@@ -318,12 +320,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
-                        stringResource(R.string.transitModesUnavailable),
+                        stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                TransitResults(vm, ui)
+                TransitResults(vm, ui, scroll)
                 PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.

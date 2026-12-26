@@ -11,6 +11,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -43,6 +45,12 @@ import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
+import org.openwebmap.app.core.api.SharedTrips
+import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.cursor
+import org.openwebmap.app.core.api.planInSteps
+import org.openwebmap.app.core.api.sharedTripsOf
+import org.openwebmap.app.core.api.withPage
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.Geocoder
@@ -1026,6 +1034,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+
+    /** Earlier and later connections, for both lists. */
+    private val transitPages = SupervisorJob(viewModelScope.coroutineContext.job)
     private var rentalJob: Job? = null
     private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
@@ -1249,6 +1260,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadCategory(categories, place, at, zoom, fit = true)
             return true
         }
+        // from the list with shared bikes to where one was in the first one (web: its own history page)
+        if (s.panel == Panel.DIRECTIONS && s.transitSearch?.sharing?.from != null) {
+            updateSharing { it.copy(from = null) }
+            return true
+        }
         if (s.stack.size <= 1) return false
         val left = s.panel
         if (left == Panel.SEARCH) closeSearch()
@@ -1314,6 +1330,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPreview() {
         modeComparison = null
         routeJob?.cancel()
+        transitPages.cancelChildren()
         rentalJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
@@ -3353,7 +3370,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
                         transitPaging = false,
                         transitSearch = it.transitSearch?.let { search ->
-                            search.copy(plan = search.plan.copy(earlierCursor = null, laterCursor = null))
+                            fun TransitPlan.withoutPages() = copy(earlierCursor = null, laterCursor = null)
+                            search.copy(
+                                plan = search.plan.withoutPages(),
+                                sharing = search.sharing?.let { shared ->
+                                    shared.copy(load = if (shared.load == SharingLoad.LOADING) SharingLoad.ERROR else shared.load, plan = shared.plan.withoutPages(), paging = false)
+                                },
+                            )
                         },
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
@@ -4618,36 +4641,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Earlier (or later) connections than the ones on the screen. */
     fun moreTransit(earlier: Boolean) {
         val s = _ui.value
-        val plan = s.transit ?: return
-        val server = s.routeServer ?: return
-        val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
-        val from = transitFrom ?: return
-        val to = s.to ?: return
-        if (s.transitPaging) return
+        val search = s.transitSearch ?: return
+        if (s.transitPaging || search.plan.cursor(earlier) == null) return
         _ui.update { it.copy(transitPaging = true) }
-        routeJob?.cancel()
-        routeJob = viewModelScope.launch {
-            try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
-                val page = c.computeForServer(server) { c.transit.plan(query) }
-                _ui.update {
-                    val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
-                    val now = search.plan
-                    val known = now.itineraries.map { i -> i.id }.toSet()
-                    val added = page.itineraries.filterNot { i -> i.id in known }
-                    val combined = now.copy(
-                        itineraries = if (earlier) added + now.itineraries else now.itineraries + added,
-                        earlierCursor = if (earlier) page.earlierCursor else now.earlierCursor,
-                        laterCursor = if (earlier) now.laterCursor else page.laterCursor,
-                    )
-                    it.copy(transitPaging = false, transitSearch = search.copy(plan = combined))
-                }
-            } catch (_: TransitException) {
-                // the connections on the screen stay; the button can be tapped again
-                _ui.update { it.copy(transitPaging = false) }
+        viewModelScope.launch(transitPages) {
+            val page = transitPage(earlier, shared = false)
+            _ui.update {
+                // (none: the connections on the screen stay, the button can be tapped again)
+                it.copy(transitPaging = false, transitSearch = it.transitSearch?.let { now -> if (page == null) now else now.copy(plan = now.plan.withPage(page, earlier)) })
             }
+            if (page != null && search.sharing != null) followWithSharing(earlier)
         }
     }
+
+    /** The same for the list with shared bikes and scooters. */
+    fun moreShared(earlier: Boolean) {
+        val sharing = _ui.value.transitSearch?.sharing ?: return
+        if (sharing.paging || sharing.plan.cursor(earlier) == null) return
+        updateSharing { it.copy(paging = true) }
+        viewModelScope.launch(transitPages) { loadSharedPage(earlier) }
+    }
+
+    /** The one before it: pages of the second list come one after the other. */
+    private var followed: Job? = null
+
+    /**
+     * While there are no trips with shared vehicles, their list has no buttons of its own: it
+     * follows the first one, page by page, once its own first answer is there (web: transit/pages.ts).
+     */
+    private fun followWithSharing(earlier: Boolean) {
+        val before = followed
+        followed = viewModelScope.launch(transitPages) {
+            before?.join()
+            val sharing = _ui.map { it.transitSearch?.sharing }.first { it?.load != SharingLoad.LOADING }
+            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadSharedPage(earlier)
+        }
+    }
+
+    private suspend fun loadSharedPage(earlier: Boolean) {
+        val page = transitPage(earlier, shared = true)
+        updateSharing { it.copy(paging = false, plan = if (page == null) it.plan else it.plan.withPage(sharedTripsOf(page), earlier)) }
+    }
+
+    private fun updateSharing(change: (SharedTrips) -> SharedTrips) = _ui.update {
+        val search = it.transitSearch
+        val sharing = search?.sharing ?: return@update it
+        it.copy(transitSearch = search.copy(sharing = change(sharing)))
+    }
+
+    /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled now. */
+    fun showShared(from: Int) = updateSharing { it.copy(from = from) }
+
+    /** One page of a list, if it can be had. */
+    private suspend fun transitPage(earlier: Boolean, shared: Boolean): TransitPlan? {
+        val s = _ui.value
+        val search = s.transitSearch ?: return null
+        val cursor = (if (shared) search.sharing?.plan else search.plan)?.cursor(earlier) ?: return null
+        val server = s.routeServer ?: return null
+        val query = transitQuery(transitFrom ?: return null, s.to ?: return null, s, cursor)
+        return try {
+            // (of two lists the first has no shared vehicles)
+            c.computeForServer(server) { c.transit.plan(if (shared || search.sharing == null) query else query.copy(sharing = false)) }
+        } catch (_: TransitException) {
+            null
+        }
+    }
+
+    private fun transitQuery(start: LngLat, to: Place, s: UiState, cursor: String? = null) =
+        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
 
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
@@ -4660,23 +4721,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
-        try {
-            val asked = now()
-            val time = s.tripTime ?: asked
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
-            val plan = c.computeForServer(server) { c.transit.plan(query) }
+        val asked = now()
+        var listed = false
+        fun show(plan: TransitPlan, sharing: SharedTrips? = null) {
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked),
+                    transitSearch = TransitSearch(plan, s.tripTime ?: asked, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked, sharing = sharing),
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
+        }
+        try {
+            val plan = c.computeForServer(server) {
+                c.transit.planInSteps(transitQuery(start, to, s)) { first ->
+                    withContext(Dispatchers.Main.immediate) {
+                        c.ensureServer(server)
+                        show(first, SharedTrips())
+                        listed = true
+                    }
+                }
+            }
+            if (!listed) return show(plan)
+            // the trips on the screen stay as they are, and so does the map
+            val shared = sharedTripsOf(plan)
+            updateSharing { it.copy(load = SharingLoad.READY, plan = shared) }
+            val quickest = quickestS(shared) ?: return
+            _ui.update { it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to minOf(quickest, it.modeTimes[TRANSIT_TAB] ?: quickest))) }
         } catch (e: TransitException) {
+            // (the trips on the screen are right without the shared vehicles)
+            if (listed) return updateSharing { it.copy(load = SharingLoad.ERROR) }
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
             val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
             _ui.update { it.copy(transitSearch = null, routeLoad = load, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
@@ -4962,6 +5040,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val destination = s.to ?: return
         val server = c.settings.serverUrl
         routeJob?.cancel()
+        transitPages.cancelChildren()
         incidentsJob?.cancel()
         warningsJob?.cancel()
         alongJob?.cancel()

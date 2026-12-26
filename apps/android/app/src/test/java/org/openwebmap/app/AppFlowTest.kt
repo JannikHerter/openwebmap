@@ -3595,6 +3595,84 @@ open class AppFlowTest : AppTest() {
         waitForTag("transitWalk")
     }
 
+    /** The connections of a trip looked for with shared bikes; their answer waits for the returned one. */
+    private fun openTripWithSharing(): kotlinx.coroutines.CompletableDeferred<Boolean> {
+        val held = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        fakeHttp().sharingHeld = held
+        clock("17:45")
+        app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(sharing = true)) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        return held
+    }
+
+    private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun tripsWithSharedBikesComeLaterInAListOfTheirOwn() {
+        val held = openTripWithSharing()
+        val line = compose.onNodeWithTag("sharingLine")
+        scrollToInSheet("sharingLine").assertTextContains(app.getString(R.string.sharingSearching))
+        assertEquals(0, shown("shared-0"))
+        saveScreen("transit-sharing-searching")
+        val before = listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1"))
+        held.complete(true)
+        waitForTag("shared-0")
+        // three trips, the shortest 25 minutes; none is there sooner than the first list's
+        line.assertTextContains(app.resources.getQuantityString(R.plurals.sharingTrips, 3, 3, "25 min"))
+        assertEquals("nothing in the first list moves", before, listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1")))
+        saveScreen("transit-sharing-found")
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        // to the second list, to one of its trips, back to that list, and back to where it began
+        line.performClick()
+        compose.waitUntil(5_000) { compose.onNodeWithTag("sharingTitle").isDisplayed() && vm().ui.value.transitSearch?.sharing?.from != null }
+        saveScreen("transit-sharing-list")
+        tap("shared-0")
+        waitForTag("transitTripPanel")
+        pressBack()
+        compose.waitUntil(5_000) { shown("sharingTitle") > 0 && compose.onNodeWithTag("sharingTitle").isDisplayed() }
+        assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+        pressBack()
+        compose.waitUntil(5_000) { line.isDisplayed() }
+        assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+        // each list has pages of its own
+        tap("shared-later")
+        waitForTag("shared-3")
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        // one search without shared vehicles, then one with them, and its page
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL"), fakeHttp().planQueries.map { it["directModes"] })
+        pressBack()
+        assertNotEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+    }
+
+    @Test
+    fun withoutTripsWithSharedBikesTheFirstListLooksForThemOnItsPages() {
+        fakeHttp().sharedTrips = false
+        val held = openTripWithSharing()
+        // asked for before the first answer about shared bikes is there: looked at after it
+        tap("itinerary-later")
+        compose.waitUntil(5_000) { !vm().ui.value.transitPaging }
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK"), fakeHttp().planQueries.map { it["directModes"] })
+        held.complete(true)
+        waitForTag("shared-0")
+        assertEquals("LATER|1795201800", fakeHttp().planQueries.last()["pageCursor"])
+        assertEquals("WALK,RENTAL", fakeHttp().planQueries.last()["directModes"])
+    }
+
+    @Test
+    fun aFailedSearchForSharedBikesLeavesTheConnections() {
+        val held = openTripWithSharing()
+        held.complete(false)
+        compose.waitUntil(10_000) { vm().ui.value.transitSearch?.sharing?.load == org.openwebmap.app.core.api.SharingLoad.ERROR }
+        scrollToInSheet("sharingLine").assertTextContains(app.getString(R.string.sharingUnknown))
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        assertEquals(0, shown("sharingTitle"))
+    }
+
     @Test
     fun anOpenConnectionFollowsItsTrains() {
         val rb = "20261120_18:52_de_3485890759"
