@@ -27,8 +27,12 @@ kinds of answers (departures, search) use the same lines, so `report` takes seve
 - **The truth has a range.** Every measurement is wrong in its own way (below). An answer is `off` when it is more
   than 20 % and 15 s outside that range, `unclear` when it is only wrong if the measurement were
   exact, and `ok` otherwise.
-- **Never graded with our own input.** `truth.heldOut` is false when an engine uses the measurement
-  itself. Such a check is dropped from the report.
+- **Never graded with our own input.** A stretch one of the engines knows gets no check: with live traffic (`#live`) every
+  stretch but the cameras', with speeds learned from NDW's measurements (`#learned`) every one that isn't wholly inside the area they
+  were kept from (`--held-back`, the GeoJSON polygon the training used). Say `#learned` when you name such an engine, the tool can't see it.
+  Checks from elsewhere say it with `truth.heldOut`; the report drops those that are false.
+- **Too slow is no answer.** After a timeout an engine gets the same question once more. If the new one fails again, that counts as a mistake, or it
+  could win on the easy roads alone. If the old one does, the question isn't compared (a busy machine looks the same). The report says how many there were.
 - **Causes, not cases** (`src/causes.ts`). The report looks for the fact, or pair of facts, whose common error
   explains most of the total error, takes it out and looks again. "Primary roads: 35 % too long" is a
   thing to fix, 71 wrong stretches are not. So far for driving times only. The facts are the first engine's map's.
@@ -51,7 +55,7 @@ NDW, the Dutch road authorities' data platform, publishes the travel time of 67,
 | `ndw-car-data` | positions of cars and phones | 9 % too fast against the cameras in the median, a tenth of the stretches 31 %: it misses part of the waiting at lights. Against loops on motorways 4 % too fast |
 
 Live routing uses the car data (`ndw-traveltime`) and loop speeds (`ndw-speed`), so an engine with live
-traffic is judged by the cameras only. Without live traffic all three are held out.
+traffic is judged by the cameras only. Without live traffic and learned speeds all three are held out.
 
 Not a truth: Hamburg's traffic flow. It has four classes, and the km/h are our parser's.
 

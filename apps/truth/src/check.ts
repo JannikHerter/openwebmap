@@ -17,6 +17,8 @@ export interface Check<Q = unknown, V = number> {
   verdict: Record<string, Verdict>;
   /** By engine: (answer − truth) / truth for a time, metres for a place. Missing: no answer. */
   error: Record<string, number>;
+  /** Engines that were too slow twice for this question. Their answer is null. */
+  timedOut?: string[];
   /** Plain facts to find causes with, e.g. road class, limit, hour. */
   features: Record<string, string | number>;
   cause?: string;

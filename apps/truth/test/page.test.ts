@@ -15,7 +15,8 @@ it("shows a kind without times, and a source's name as text", () => {
         ok: 1941,
         off: 0,
         unclear: 59,
-        none: 0,
+        none: 3,
+        timedOut: 3,
         bias: Number.NaN,
         typical: Number.NaN,
         p90: Number.NaN,
@@ -25,5 +26,6 @@ it("shows a kind without times, and a source's name as text", () => {
     comparison: [],
   });
   expect(html).toContain("1,941");
+  expect(html).toContain("3 times too slow");
   expect(html).not.toMatch(/NaN|<b>|undefined/);
 });

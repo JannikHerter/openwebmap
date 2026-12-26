@@ -46,7 +46,7 @@ export function page(r: Report): string {
     .map(
       (
         s,
-      ) => `<tr><th>${esc(s.country)} · ${esc(KINDS[s.kind] ?? s.kind)}<small>${esc(s.engine)}, judged by ${esc(s.source)}</small></th>
+      ) => `<tr><th>${esc(s.country)} · ${esc(KINDS[s.kind] ?? s.kind)}<small>${esc(s.engine)}, judged by ${esc(s.source)}${s.timedOut ? `, ${number(s.timedOut)} times too slow` : ""}</small></th>
 <td class="wide">${bar(s)}</td><td>${number(s.ok)}</td><td>${number(s.unclear)}</td><td>${number(s.off)}</td>
 <td>${bias(s.bias)}</td><td>${pct(s.typical)}</td></tr>`,
     );

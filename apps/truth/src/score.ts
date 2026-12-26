@@ -13,6 +13,8 @@ export interface Score {
   unclear: number;
   /** Of those off: no answer at all. */
   none: number;
+  /** Of those without an answer: too slow, twice. */
+  timedOut: number;
 }
 
 export function score(checks: Check[], engine: string): Score {
@@ -28,6 +30,7 @@ export function score(checks: Check[], engine: string): Score {
     off: count("off"),
     unclear: count("unclear"),
     none: checks.filter((c) => c.answers[engine] === null).length,
+    timedOut: checks.filter((c) => c.timedOut?.includes(engine)).length,
   };
 }
 

@@ -83,16 +83,85 @@ test("an engine that has no answer where the other one has loses, a busy machine
   expect(check.answers.new).toBeNull();
   expect(check.verdict).toEqual({ today: "ok", new: "off" });
   expect(check.error).not.toHaveProperty("new");
-  const slow = { live: false, ask: () => Promise.reject(new DOMException("", "TimeoutError")) };
-  expect(await checkDrive(cars, t, { today: router(68), new: slow })).toBe("timed out");
+});
+
+test("an engine too slow for a road is asked again, then the road counts against it", async () => {
+  if (!cars) throw new Error("no fixture");
+  const t = {
+    id: cars.id,
+    at: "2026-12-24T09:19:00Z",
+    seconds: (cars.lengthM * 3.6) / 70,
+    quality: 90,
+  };
+  const slow = (times: number): Engine => ({
+    live: false,
+    ask: async (line) => {
+      if (times-- > 0) throw new DOMException("", "TimeoutError");
+      return router(68).ask(line);
+    },
+  });
+  const check = await checkDrive(cars, t, { today: router(68), new: slow(2) });
+  if (typeof check === "string") throw new Error(check);
+  expect(check.answers).toMatchObject({ today: expect.any(Number), new: null });
+  expect(check.verdict).toEqual({ today: "ok", new: "off" });
+  expect(check.timedOut).toEqual(["new"]);
+  const busyOnce = await checkDrive(cars, t, { today: router(68), new: slow(1) });
+  expect(busyOnce).toMatchObject({ verdict: { today: "ok", new: "ok" } });
+  expect(busyOnce).not.toHaveProperty("timedOut");
+  expect(await checkDrive(cars, t, { today: slow(2), new: slow(2) })).toBe("timed out");
 });
 
 test("live answers are never graded with the feeds they are made from", async () => {
   if (!cars || !loop) throw new Error("no fixture");
   const t = { at: "2026-12-24T09:19:00Z", seconds: 60, quality: 90 };
   const live = { live: router(40, 1, true) };
-  expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toMatch(/live/);
-  expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toMatch(/live/);
+  expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toMatch(/knows/);
+  expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toMatch(/knows/);
+});
+
+test("learned speeds are graded only by stretches wholly in the area they were kept from", async () => {
+  if (!cars) throw new Error("no fixture");
+  const t = {
+    id: cars.id,
+    at: "2026-12-24T09:19:00Z",
+    seconds: (cars.lengthM * 3.6) / 70,
+    quality: 90,
+  };
+  const lons = cars.line.map((p) => p[0]);
+  const box = (west: number, east: number): Engine => ({
+    ...router(68),
+    learnedOutside: {
+      type: "MultiPolygon",
+      coordinates: [
+        [
+          [
+            [west, 50],
+            [east, 50],
+            [east, 54],
+            [west, 54],
+            [west, 50],
+          ],
+        ],
+      ],
+    },
+  });
+  const [west, east] = [Math.min(...lons), Math.max(...lons)];
+  const ask = (e: Engine) => checkDrive(cars, t, { today: router(40), new: e });
+  expect(await ask(box(west - 1, east + 1))).toMatchObject({ verdict: { new: "ok" } });
+  // it leaves the area on the way, whichever end is inside
+  expect(await ask(box(west - 1, (west + east) / 2))).toMatch(/knows/);
+  expect(await ask(box((west + east) / 2, east + 1))).toMatch(/knows/);
+  expect(await ask(box(east + 1, east + 2))).toMatch(/knows/);
+  // the area is around it, but not here: a hole
+  const hole = box(west - 1, east + 1);
+  hole.learnedOutside?.coordinates[0]?.push([
+    [west - 0.1, 51],
+    [east + 0.1, 51],
+    [east + 0.1, 53],
+    [west - 0.1, 53],
+    [west - 0.1, 51],
+  ]);
+  expect(await ask(hole)).toMatch(/knows/);
 });
 
 test("a line matched in two pieces has no time", () => {

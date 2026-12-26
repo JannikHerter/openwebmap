@@ -1,5 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { type Area, isInside } from "./area.ts";
 import { type Check, judgeTime } from "./check.ts";
 import { isTrusted, type MeasuredTime, type Stretch, truthOf } from "./ndw.ts";
 
@@ -24,11 +25,13 @@ export interface DriveAnswer {
 export interface Engine {
   /** Answers with live traffic. */
   live: boolean;
+  /** Its graph has speeds learned from NDW's measurements, except from those that touch this area. */
+  learnedOutside?: Area;
   /** Undefined: it has no answer. Rejects with a TimeoutError if it was too slow or too busy. */
   ask(line: Position[]): Promise<DriveAnswer | undefined>;
 }
 
-export function valhalla(url: string, live = false): Engine {
+export function valhalla(url: string, live = false, learnedOutside?: Area): Engine {
   const ask = async (line: Position[]) => {
     const res = await fetch(`${url}/trace_attributes`, {
       method: "POST",
@@ -64,7 +67,7 @@ export function valhalla(url: string, live = false): Engine {
     if (!res.ok) return undefined;
     return parseTrace(await res.json());
   };
-  return { live, ask };
+  return { live, learnedOutside, ask };
 }
 
 interface Trace {
@@ -125,12 +128,32 @@ export function featuresOf(edges: Edge[], lengthM: number): Check["features"] {
 
 export type DriveQuestion = { line: string; name: string };
 
+/** Is the measurement an input of the engine? That would grade it with its own input. Nobody reads the cameras. */
+const knows = (e: Engine, s: Stretch) =>
+  s.by !== "camera" && (e.live || (!!e.learnedOutside && !isInside(s.line, e.learnedOutside)));
+
+const isTimeout = (e: unknown) => (e as Error).name === "TimeoutError";
+
+/** The same question once more after a timeout, alone: the first time the machine may have been busy. */
+async function askTwice(
+  e: Engine,
+  line: Position[],
+): Promise<DriveAnswer | "timed out" | undefined> {
+  for (let last = false; ; last = true)
+    try {
+      return await e.ask(line);
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      if (last) return "timed out";
+    }
+}
+
 /**
  * One check per measured stretch: "how long does it take to drive this?". An engine whose answer
  * is more than 5 % longer or shorter than the stretch drove another road: that is no answer (a
  * parallel road of the same length isn't noticed). A stretch no engine has an answer for is no check,
  * but the reason why: it says nothing about our times. One that only some have is, or a new engine
- * would be compared only where it works.
+ * would be compared only where it works. The same goes for one that is too slow for some roads.
  */
 export async function checkDrive(
   s: Stretch,
@@ -138,22 +161,16 @@ export async function checkDrive(
   engines: Record<string, Engine>,
 ): Promise<Check<DriveQuestion> | string> {
   if (!isTrusted(s, t)) return "measured too vaguely";
-  // live routes are fed with the car data and the loops: that would grade us with our own input
-  if (s.by !== "camera" && Object.values(engines).some((e) => e.live))
-    return "a live engine knows it";
+  if (Object.values(engines).some((e) => knows(e, s))) return "an engine knows it";
   const names = Object.keys(engines);
-  let all: Array<DriveAnswer | undefined>;
-  try {
-    all = await Promise.all(names.map((n) => engines[n]?.ask(s.line)));
-  } catch (e) {
-    // a busy machine, not a wrong answer
-    if ((e as Error).name === "TimeoutError") return "timed out";
-    throw e;
-  }
+  const asked = await Promise.all(names.map((n) => askTwice(engines[n] as Engine, s.line)));
+  const timedOut = names.filter((_, i) => asked[i] === "timed out");
+  const all = asked.map((a) => (a === "timed out" ? undefined : a));
   const found = all.map((a) => (a && Math.abs(a.lengthM / s.lengthM - 1) <= 0.05 ? a : undefined));
   const matched = found.filter((a) => a !== undefined);
   const [shown] = matched;
-  if (!shown) return all.some(Boolean) ? "another road" : "no answer";
+  if (!shown)
+    return timedOut.length ? "timed out" : all.some(Boolean) ? "another road" : "no answer";
   // the facts are the first engine's; the truth's range is the wider one if they disagree
   const features = featuresOf(shown.edges, shown.lengthM);
   const inTown = matched.some((a) => {
@@ -172,6 +189,7 @@ export async function checkDrive(
     truth,
     verdict: {},
     error: {},
+    ...(timedOut.length && { timedOut }),
     features: { ...features, by: s.by, hour: Number(t.at.slice(11, 13)) },
   };
   names.forEach((name, i) => {

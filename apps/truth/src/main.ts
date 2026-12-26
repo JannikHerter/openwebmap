@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
+import type { Area } from "./area.ts";
 import { findCauses } from "./causes.ts";
 import { type Check, hash } from "./check.ts";
 import { checkDrive, type Engine, valhalla } from "./drive.ts";
@@ -20,6 +21,7 @@ const USAGE = `node apps/truth/src/main.ts drive --stretches <reistijden_configu
     --out checks.ndjson [--n 1000] [--by camera,loop,car-data]
     Several --times: each stretch is judged by its first good measurement (cameras need a few cars).
     An engine with live traffic: --engine live=http://localhost:8002#live (only cameras can judge it)
+    One with speeds learned from NDW: --engine new=http://localhost:8003#learned --held-back <area.geojson>
 node apps/truth/src/main.ts report <checks.ndjson …> [--json report.json] [--html scoreboard.html]
     (docs/truth.md)`;
 
@@ -31,6 +33,7 @@ const { values, positionals } = parseArgs({
     engine: { type: "string", multiple: true },
     out: { type: "string" },
     n: { type: "string", default: "1000" },
+    "held-back": { type: "string" },
     by: { type: "string", default: "camera,loop,car-data" },
     json: { type: "string" },
     html: { type: "string" },
@@ -45,10 +48,19 @@ const AT_ONCE = 2;
 async function drive(): Promise<void> {
   const { stretches, times, out } = values;
   const engines: Record<string, Engine> = {};
+  const heldBack = values["held-back"];
+  const area = heldBack && (JSON.parse(await readFile(heldBack, "utf8")) as Area);
+  if (area && area.type !== "MultiPolygon") throw new Error(`${heldBack} is no MultiPolygon`);
   for (const e of values.engine ?? []) {
     const at = e.indexOf("=");
-    const [url = "", live] = e.slice(at + 1).split("#");
-    engines[e.slice(0, at)] = valhalla(url, live === "live");
+    const [url = "", kind] = e.slice(at + 1).split("#");
+    if (kind && kind !== "live" && kind !== "learned") throw new Error(USAGE);
+    if (kind === "learned" && !area) throw new Error("#learned needs --held-back");
+    engines[e.slice(0, at)] = valhalla(
+      url,
+      kind === "live",
+      kind === "learned" ? area || undefined : undefined,
+    );
   }
   if (!stretches || !times?.length || !out || !Object.keys(engines).length) throw new Error(USAGE);
   const measured = new Map<string, MeasuredTime[]>();
@@ -120,6 +132,8 @@ async function report(files: string[]): Promise<void> {
     ...new Map(
       counted
         .filter((c) => old && next && old in c.answers && next in c.answers)
+        // the new one's timeouts count against it. The old one's are no win for it: a busy machine looks the same
+        .filter((c) => !c.timedOut?.includes(old as string))
         .map((c) => [c.id, c]),
     ).values(),
   ];
@@ -176,6 +190,7 @@ async function report(files: string[]): Promise<void> {
       ok: s.ok,
       off: s.off,
       "no answer": s.none,
+      "of these too slow": s.timedOut,
       unclear: s.unclear,
     })),
   );
@@ -187,6 +202,8 @@ async function report(files: string[]): Promise<void> {
       );
   }
   if (old && next) {
+    const slow = counted.filter((c) => next in c.answers && c.timedOut?.includes(old)).length;
+    if (slow) console.log(`\nNot compared: ${slow} questions ${old} was too slow for`);
     console.log(`\nMay ${next} replace ${old}? ${mayReplace(comparison)}`);
     console.table(
       comparison.map((c) => ({
