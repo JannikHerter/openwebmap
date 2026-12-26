@@ -26,7 +26,7 @@ jobs:
           mkdir -p w out; from=$(cat trial/image.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
            gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
-          for x in now2:now given4:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
+          for x in now4:now given4:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test; ls -l w/*/tt.bin
       - name: What the files say
         run: |

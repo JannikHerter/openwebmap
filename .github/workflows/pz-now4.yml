@@ -1,0 +1,22 @@
+name: Trial - given transfer times, today's side without Mor
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/now4.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-now4, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 40 }
+  now:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    uses: ./.github/workflows/pz-import.yml
+    permissions: { contents: write, actions: read }
+    with: { set: now4 }
+  changes:
+    needs: now
+    uses: ./.github/workflows/pz-changes.yml
+    permissions: { contents: write, actions: read }
