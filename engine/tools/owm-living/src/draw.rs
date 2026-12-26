@@ -271,7 +271,14 @@ impl<'a> Reader<'a> {
         if way.tags.is_empty() && parents.is_empty() {
             return Vec::new();
         }
-        geometry::lines(way).flat_map(|line| self.draw_line(way, Rc::new(line), parents)).collect()
+        let mut lines: Vec<Path> = geometry::lines(way).collect();
+        if is_too_large(&[], &lines) {
+            self.too_large.insert(ObjId { kind: Kind::Way, id: way.id });
+            return Vec::new();
+        }
+        // by place and not along the way: when two of them change places, nothing looks different
+        lines.sort_unstable();
+        lines.into_iter().flat_map(|line| self.draw_line(way, Rc::new(line), parents)).collect()
     }
 
     /// `line`: all of the way, or a part of it if some of its points aren't known.
@@ -295,7 +302,7 @@ impl<'a> Reader<'a> {
             envelope_area: geometry::bounds(&line).map_or(0.0, envelope),
             length: geometry::length(&line) / WORLD,
         };
-        if is_too_large(source.area, source.length) {
+        if is_too_large(&area, &[]) {
             self.too_large.insert(source.id);
             return Vec::new();
         }
@@ -331,8 +338,7 @@ impl<'a> Reader<'a> {
             envelope_area: envelope(around),
             length: 0.0,
         };
-        let edges = area.iter().flat_map(Polygon::rings).map(|r| geometry::length(r)).sum::<f64>();
-        if is_too_large(source.area, edges / WORLD) {
+        if is_too_large(&area, &[]) {
             self.too_large.insert(source.id);
             return Ok(Vec::new());
         }
@@ -499,12 +505,23 @@ fn share(area: f64) -> f64 {
 /// in about 1.2 million.
 const MOST_TILES: f64 = 4.0 * (1 << 20) as f64;
 
-/// `area` and `length`: as shares of the world. It only looks at the thing itself, so that a store that took
-/// changes leaves out the same ones as a new one.
-fn is_too_large(area: f64, length: f64) -> bool {
-    let side = (1u32 << MAX_ZOOM) as f64;
+/// It only looks at the thing itself, so that a store that took changes leaves out the same ones as a new one.
+fn is_too_large(area: &[Polygon], lines: &[Path]) -> bool {
+    /// How long and high a tile is.
+    const SIDE: f64 = WORLD / (1u32 << MAX_ZOOM) as f64;
     // a line goes through up to two tiles for each side of one
-    area * side * side + 2.0 * length * side > MOST_TILES
+    let paths = area.iter().flat_map(Polygon::rings).chain(lines);
+    let edges = 2.0 * paths.map(|p| geometry::length(p)).sum::<f64>() / SIDE;
+    if edges > MOST_TILES {
+        return true;
+    }
+    // what is filled is in the box around it: nearly everything is clear with that
+    let box_of =
+        |p: &Polygon| geometry::bounds(&p.outer).map_or(0.0, envelope) * (WORLD / SIDE) * (WORLD / SIDE);
+    if edges + area.iter().map(box_of).sum::<f64>() <= MOST_TILES {
+        return false;
+    }
+    edges + area.iter().map(|p| geometry::filled(p, SIDE as u32) / SIDE).sum::<f64>() > MOST_TILES
 }
 
 fn envelope(b: Bounds) -> f64 {

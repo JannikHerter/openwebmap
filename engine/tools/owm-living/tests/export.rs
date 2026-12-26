@@ -1,5 +1,6 @@
 //! The archive of all tiles: also of those the store doesn't have, because nothing but the ocean is there.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use owm_living::apply::apply;
@@ -33,6 +34,73 @@ fn covered(layer: Layer, kind: &str) -> Vec<u8> {
 fn numbers(archive: &Path) -> [u64; 3] {
     let head = std::fs::read(archive).unwrap();
     [72, 80, 88].map(|at| u64::from_le_bytes(*head[at..].first_chunk().unwrap()))
+}
+
+/// What the archive has for a tile.
+fn bytes(file: &Path, archive: &Base, number: u64) -> Option<Vec<u8>> {
+    let data = std::fs::read(file).unwrap();
+    let tiles = u64::from_le_bytes(*data[56..].first_chunk().unwrap());
+    let (offset, len) = archive.find(number).unwrap().0?;
+    Some(data[(tiles + offset) as usize..][..len as usize].to_vec())
+}
+
+#[test]
+fn a_run_can_go_on_in_the_next_zoom() {
+    let dir = std::env::temp_dir().join(format!("owm-living-zooms-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut store = Store::open(&dir).unwrap();
+    // the whole of zoom 0 and the first tile of zoom 1
+    (0..2).for_each(|tile| store.kv.put((Section::Tiles, tile), covered(Layer::Water, "ocean")).unwrap());
+    store.kv.commit().unwrap();
+    let file = dir.join("map.pmtiles");
+    export(&store, None, &file, [-180.0, -85.0, 180.0, 85.0]).unwrap();
+    assert_eq!(numbers(&file), [2, 1, 1]);
+    assert_eq!(std::fs::read(&file).unwrap()[100..102], [0, 1], "the first and the last zoom");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_large_archive_says_how_far_an_answer_goes() {
+    let dir = std::env::temp_dir().join(format!("owm-living-leaves-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut store = Store::open(&dir).unwrap();
+    // so many entries that they are in several leaves, with gaps, runs, and lengths that don't pack well
+    let mut there: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
+    let (mut tile, mut random) = (1000u64, 1u64);
+    for n in 0..20_000u32 {
+        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let content: Vec<u8> =
+            n.to_le_bytes().into_iter().cycle().take(4 + (random >> 40) as usize % 60).collect();
+        for _ in 0..1 + (random >> 33) % 3 {
+            there.insert(tile, content.clone());
+            tile += 1;
+        }
+        tile += (random >> 50) % 4;
+    }
+    there.iter().for_each(|(tile, data)| store.kv.put((Section::Tiles, *tile), data.clone()).unwrap());
+    store.kv.commit().unwrap();
+    let file = dir.join("map.pmtiles");
+    export(&store, None, &file, [-180.0, -85.0, 180.0, 85.0]).unwrap();
+    let data = std::fs::read(&file).unwrap();
+    let number = |at: usize| u64::from_le_bytes(*data[at..].first_chunk().unwrap());
+    assert!(number(48) > 0, "it has leaves");
+    let archive = Base::open(&file).unwrap();
+    let found = |tile: u64| {
+        let (place, until) = archive.find(tile).unwrap();
+        let content = place.map(|(offset, len)| &data[(number(56) + offset) as usize..][..len as usize]);
+        (content, until)
+    };
+    let mut at = 0;
+    while at < tile + 10 {
+        let (content, until) = found(at);
+        assert!(until > at);
+        for tile in at..until.min(tile + 10) {
+            assert_eq!(there.get(&tile).map(|data| &data[..]), content, "{tile}");
+            assert_eq!(found(tile), (content, until), "{tile}");
+        }
+        at = until;
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -98,7 +166,8 @@ fn an_archive_has_the_ocean_too() {
     assert_eq!(numbers(&map)[0], 85);
     let archive = Base::open(&map).unwrap();
     assert_eq!(kinds(&archive, close(0, 0)), [Layer::Water]);
-    assert_eq!(kinds(&archive, close(3, 3)), [Layer::Water]);
+    let same = store.kv.get((Section::Tiles, close(3, 3).number())).unwrap().unwrap();
+    assert_eq!(bytes(&map, &archive, close(3, 3).number()).as_deref(), Some(&*same));
     assert_eq!(kinds(&archive, close(7, 7)), [Layer::Landcover]);
     assert_eq!(kinds(&archive, TileId { z: 12, x, y }), [Layer::Water]);
     assert_eq!(kinds(&archive, TileId { z: 12, x: x + 1, y }), []);

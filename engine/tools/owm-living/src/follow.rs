@@ -131,14 +131,22 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
 }
 
 /// The number of `file`, if it is the next one after `sequence`. Its name says it: "4927.osc.gz", or as on the server only the
-/// last three digits, "927.osc.gz". One that is missing would stay a gap, and one taken twice would count too far, so that a
-/// later one is skipped.
+/// last three digits, "927.osc.gz", the others in its folders if it is in such: "000/004/927.osc.gz". One that is missing would
+/// stay a gap, and one taken twice would count too far, so that a later one is skipped.
 pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let digits = name.split('.').next().unwrap_or_default();
     let next = sequence + 1;
-    let is_next = |n: u64| n == next || digits.len() == 3 && n == next % 1000;
-    if sequence == 0 || !digits.parse().is_ok_and(is_next) {
+    let digits = |path: Option<&Path>| -> Option<String> {
+        let name = path?.file_name()?.to_str()?.split('.').next()?.to_owned();
+        name.bytes().all(|b| b.is_ascii_digit()).then_some(name)
+    };
+    let three = |path: Option<&Path>| digits(path).filter(|d| d.len() == 3);
+    let (thousands, millions) = (file.parent(), file.parent().and_then(Path::parent));
+    let is_next = match (digits(Some(file)), three(thousands), three(millions)) {
+        (Some(c), Some(b), Some(a)) if c.len() == 3 => format!("{a}{b}{c}").parse() == Ok(next),
+        (Some(c), ..) => c.parse() == Ok(next) || c.len() == 3 && c.parse() == Ok(next % 1000),
+        _ => false,
+    };
+    if sequence == 0 || !is_next {
         return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
     }
     Ok(next)
@@ -202,12 +210,17 @@ impl Follow<'_> {
         // the one before stays open, wherever `live` leads
         let link = self.dir.join("live");
         let before = fs::read_link(&link).ok();
-        let old = link.exists().then(|| Store::open(&link));
+        let old = if link.exists() { open_whole(&link)? } else { None };
         // the server can say less than it said before: readers don't go back
-        let has = old.iter().flatten().map(|old| old.kv.sequence).max().unwrap_or(0);
+        let has = old.as_ref().map_or(0, |old| old.kv.sequence);
         self.catch_up(&mut live, self.newest()?.sequence.max(has))?;
         self.switch(&name)?;
-        if let Some(Err(e)) = old.map(|old| self.say_how_wrong(old?, &live)) {
+        let compared = match old {
+            Some(old) => self.say_how_wrong(old, &live),
+            None if before.is_some() => Err(broken("it is broken".into())),
+            None => Ok(()),
+        };
+        if let Err(e) = compared {
             (self.say)(format!("{name}: not compared with the one before: {e}"));
         }
         self.tidy(&name, before.as_deref(), from)
@@ -337,9 +350,14 @@ impl Follow<'_> {
         let mut old: Vec<String> =
             names(self.dir)?.into_iter().filter(|n| day(n).is_some() && n != live).collect();
         old.sort_by_key(|n| (before != Some(Path::new(n)), std::cmp::Reverse(day(n))));
-        let is_whole = |n: &String| Store::open(&self.dir.join(n)).is_ok_and(|s| s.kv.sequence > 0);
-        let kept = old.iter().position(is_whole);
-        for (_, old) in old.iter().enumerate().filter(|(at, _)| Some(*at) != kept) {
+        let mut kept = None;
+        for name in &old {
+            if open_whole(&self.dir.join(name))?.is_some() {
+                kept = Some(name);
+                break;
+            }
+        }
+        for old in old.iter().filter(|name| Some(*name) != kept) {
             remove(&self.dir.join(old))?;
         }
         let minutes = self.dir.join("minutes");
@@ -349,6 +367,18 @@ impl Follow<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// The store, `None` if it is broken or empty. That it can't be read at the moment is an error: then nobody knows, and
+/// nothing may be replaced or deleted for it.
+fn open_whole(dir: &Path) -> io::Result<Option<Store>> {
+    match Store::open(dir) {
+        Ok(store) => Ok(Some(store).filter(|s| s.kv.sequence > 0)),
+        Err(e) => match e.kind() {
+            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::NotFound => Ok(None),
+            _ => Err(e),
+        },
     }
 }
 

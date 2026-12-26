@@ -176,7 +176,9 @@ pub fn export(store: &Store, base: Option<&Base>, file: &Path, bounds: [f64; 4])
     );
     out.write_all(&leaves)?;
     out.write_all(&metadata)?;
-    let zoom = |e: Option<&Entry>| e.map_or(0, |e| TileId::from_number(e.tile).z);
+    // a run can go on in the next zoom
+    let zoom = |tile: Option<u64>| tile.map_or(0, |t| TileId::from_number(t).z);
+    let (first, last) = (entries.first().map(|e| e.tile), entries.last().map(|e| e.tile + e.run - 1));
     let mut head: Vec<u8> = b"PMTiles\x03".to_vec();
     let leaves_at = start + size;
     let metadata_at = leaves_at + leaves.len() as u64;
@@ -191,7 +193,7 @@ pub fn export(store: &Store, base: Option<&Base>, file: &Path, bounds: [f64; 4])
         head.extend(n.to_le_bytes());
     }
     // sorted by number, gzip for the directories and the tiles, vector tiles
-    head.extend([1, 2, 2, 1, zoom(entries.first()), zoom(entries.last())]);
+    head.extend([1, 2, 2, 1, zoom(first), zoom(last)]);
     let degrees = |v: f64| ((v * 1e7) as i32).to_le_bytes();
     bounds.iter().for_each(|v| head.extend(degrees(*v)));
     head.push(10);

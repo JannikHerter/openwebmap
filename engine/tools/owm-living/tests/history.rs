@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use owm_living::apply::apply;
 use owm_living::build::build_from;
 use owm_living::cell::World;
-use owm_living::draw::MAX_ZOOM;
+use owm_living::draw::{MAX_ZOOM, Reader};
 use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
@@ -445,6 +445,15 @@ fn a_road_has_a_gap_where_a_point_isnt_known() {
 }
 
 #[test]
+fn the_parts_of_a_road_can_change_places() {
+    // (node 10 isn't known)
+    let road = &[("highway", "residential")];
+    compare_ways("parts-swapped", road, &[1, 2, 10, 1, 3], &[1, 3, 10, 1, 2]);
+    compare_ways("part-turned", road, &[1, 2, 10, 1, 3], &[2, 1, 10, 1, 3]);
+    compare_ways("part-gone", road, &[1, 2, 10, 1, 3, 10, 4, 5], &[1, 3, 10, 5, 4]);
+}
+
+#[test]
 fn a_point_that_nobody_knew_is_taken_when_a_minute_has_it() {
     let region = Region::parse("x\n1\n 6 49\n 7 49\n 7 50\n 6 50\nEND\nEND\n").unwrap();
     let mut store = Store::open(&dir("unknown".into())).unwrap();
@@ -464,19 +473,40 @@ fn a_point_that_nobody_knew_is_taken_when_a_minute_has_it() {
     assert_eq!(taken(&[&[road(1, &[1, 3])], std::slice::from_ref(&gone), &far]), [gone]);
 }
 
+/// Only what is drawn is looked at: the tiles would take all the memory there is if the limit didn't work.
 #[test]
 fn a_mistake_as_large_as_a_continent_isnt_drawn() {
-    // a wood of 60 by 60 degrees, and a road that goes from one end of it to the other 300 times
-    let corner =
-        |id, lon, lat| Object::Node(Node { id, version: 1, pos: Pos { lon, lat }, tags: Tags::default() });
-    let (west, east) = (-100_000_000, 500_000_000);
-    let mut old = vec![corner(1, west, 0), corner(2, east, 0), corner(3, east, 600_000_000)];
-    old.push(corner(4, west, 600_000_000));
+    let corner = |id, lon: i32, lat: i32| {
+        let pos = Pos { lon: lon * 10_000_000, lat: lat * 10_000_000 };
+        Object::Node(Node { id, version: 1, pos, tags: Tags::default() })
+    };
+    let mut objects = vec![corner(1, 0, 0), corner(2, 60, 0), corner(3, 60, 60), corner(4, 0, 60)];
+    objects.extend([corner(5, 59, 0), corner(6, 10, 0), corner(7, 10, 10), corner(8, 0, 10)]);
+    let road = &[("highway", "motorway")];
+    // from one end to the other again and again, in one piece and in many: node 99 isn't known
     let there_and_back: Vec<i64> = (0..300).flat_map(|_| [1, 2]).collect();
-    let new = [way(1, FOREST, &[1, 2, 3, 4, 1]), way(2, &[("highway", "motorway")], &there_and_back)];
-    compare_states("too-large", &old, &new);
-    let store = Store::open(&dir_of("too-large")).unwrap();
-    assert!(!store.kv.keys().iter().any(|k| k.0 == Section::Tiles));
+    let in_pieces: Vec<i64> = (0..600).flat_map(|_| [1, 2, 99]).collect();
+    objects.extend([
+        way(1, FOREST, &[1, 2, 3, 4, 1]),
+        // it crosses itself: one half turns to the left, the other one to the right
+        way(2, FOREST, &[1, 3, 4, 5, 1]),
+        way(3, road, &there_and_back),
+        way(4, road, &in_pieces),
+        way(5, &[], &[1, 2, 3, 4, 1]),
+        // large, but there are such things
+        way(6, FOREST, &[1, 6, 7, 8, 1]),
+        way(7, road, &[1, 2]),
+    ]);
+    objects.push(forest_of(&[5]));
+    let mut store = Store::open(&dir("too-large".into())).unwrap();
+    apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
+    let mut reader = Reader::new(&store, tiles::context());
+    let mut is_drawn = |id| !reader.draw(id).unwrap().is_empty();
+    let ways = [1, 2, 3, 4, 6, 7].map(|id| is_drawn(ObjId { kind: Kind::Way, id }));
+    assert_eq!(ways, [false, false, false, false, true, true]);
+    let relation = objects.last().unwrap().id();
+    assert!(!is_drawn(relation));
+    assert_eq!(reader.too_large.len(), 5);
     assert_eq!(store.way(1).unwrap().map(|w| w.nodes.len()), Some(5), "the store has it all the same");
 }
 

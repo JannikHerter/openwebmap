@@ -60,6 +60,10 @@ fn the_next_file_is_the_one_that_follows() {
     assert_eq!(next("a/5008.osc.gz", 5007), Some(5008));
     assert_eq!(next("a/008.osc.gz", 5007), Some(5008));
     assert_eq!(next("000002105.osc.gz", 2104), Some(2105));
+    // the folders on the server say the rest of the number
+    assert_eq!(next("minute/007/430/859.osc.gz", 7_430_858), Some(7_430_859));
+    assert_eq!(next("minute/007/429/859.osc.gz", 7_430_858), None);
+    assert_eq!(next("2026/859.osc.gz", 7_430_858), Some(7_430_859));
     // again, a gap, and names that say nothing
     for wrong in ["5007.osc.gz", "007.osc.gz", "5009.osc.gz", "8.osc.gz", "changes.osc.gz", ""] {
         assert_eq!(next(wrong, 5007), None, "{wrong}");
@@ -156,12 +160,21 @@ fn follows_and_starts_again_from_each_day() {
     follow.days().unwrap();
     let days = || [7, 8, 9, 10].map(|n| there(&format!("live-{n}")));
     assert_eq!((live().kv.sequence, days()), (2105, [true, false, true, false]));
+    // one that can't be read at the moment isn't a broken one: nothing takes its place, and nothing is deleted
+    server.add("daily", 10, &time(1105), "");
+    let manifest = dir.join("live-9/manifest");
+    std::fs::rename(&manifest, dir.join("aside")).unwrap();
+    std::fs::create_dir(&manifest).unwrap();
+    assert!(follow.days().is_err());
+    std::fs::remove_dir(&manifest).unwrap();
+    std::fs::rename(dir.join("aside"), &manifest).unwrap();
+    assert_eq!((live().kv.sequence, there("live-7"), there("live-9")), (2105, true, true));
+    assert_eq!(std::fs::read_link(dir.join("live")).unwrap(), Path::new("live-9"));
     // a server that knows less than before: the next live store is as far as this one
     server.add("minute", 2106, &time(1106), &node(1, 3, 6.17));
     follow.minutes().unwrap();
     let old = server.files.borrow()["minute/000/002/105.state.txt"].clone();
     let new = server.files.borrow_mut().insert("minute/state.txt".into(), old).unwrap();
-    server.add("daily", 10, &time(1105), "");
     follow.days().unwrap();
     assert_eq!((live().kv.sequence, days()), (2106, [false, false, true, true]));
     server.files.borrow_mut().insert("minute/state.txt".into(), new);

@@ -244,6 +244,25 @@ pub fn length(path: &[World]) -> f64 {
         .sum()
 }
 
+/// How long all pieces are that a polygon fills of rows `step` apart, through the middle of each. By the even-odd rule,
+/// as it is drawn: the signed area of a ring that crosses itself says nothing about that.
+pub fn filled(polygon: &Polygon, step: u32) -> f64 {
+    let mut crossings: Vec<(u32, u32)> = Vec::new();
+    for s in polygon.rings().flat_map(|ring| ring.windows(2)) {
+        let (a, b) = if s[0].y <= s[1].y { (s[0], s[1]) } else { (s[1], s[0]) };
+        // the rows whose middle is after `a` and not after `b`: a corner counts for one of its two edges
+        let row = |y: u32| (y as u64 + step as u64 / 2) / step as u64;
+        for row in row(a.y)..row(b.y) {
+            let y = row * step as u64 + step as u64 / 2;
+            let along = (b.x as i128 - a.x as i128) * (y as i128 - a.y as i128);
+            let x = a.x as i128 + along.div_euclid(b.y as i128 - a.y as i128);
+            crossings.push((row as u32, x as u32));
+        }
+    }
+    crossings.sort_unstable();
+    crossings.as_chunks().0.iter().map(|[a, b]| (b.1 - a.1) as f64).sum()
+}
+
 /// A box to cut with. Signed and wider than the world, because a tile's buffer reaches over its edge.
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
