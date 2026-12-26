@@ -1,0 +1,231 @@
+name: Trial - the search of two versions, and Photon's
+# main's search, a branch's and Photon itself with the same dumps: known and never used questions, addresses of the official
+# registers, every single loss, the memory. And: how many houses have another municipality than the street they join?
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-photon.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 110 }
+  compare:
+    needs: slots
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { index: 0, name: belgium, countries: be, files: belgium, four: be, registers: be-wal be-bru be-vlg }
+          - { index: 1, name: netherlands-austria, countries: nl at, files: "netherlands,austria", four: nl, registers: at }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      # the main commit the branch is built on: another branch's change must not count for or against this one
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-municipality, path: new, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache@v6
+        with:
+          path: new/data/photon
+          key: photon-${{ matrix.name }}-2026-52
+      - name: Dumps, registers and Photon
+        run: |
+          mkdir -p out; cd new
+          OWM_COUNTRIES="${{ matrix.countries }}" scripts/data/download.sh photon; ls -l data/photon; sha256sum data/photon/*.zst | tee ../out/dumps.txt
+          scripts/data/download-addresses.sh ${{ matrix.registers }}; ls -l data/addresses/jsonl
+          version=$(sed -n 's/^ARG PHOTON_VERSION=//p' infra/photon/Dockerfile)
+          curl -fsSL --retry 3 -o ../photon.jar "https://github.com/komoot/photon/releases/download/$version/photon-$version.jar"
+          "$JAVA_HOME_21_X64/bin/java" -version; ls -l ../photon.jar
+      - name: The two versions, and the branch with a counter
+        run: |
+          set -o pipefail
+          for v in main new; do echo "$v $(git -C $v rev-parse HEAD)"; done | tee out/versions.txt
+          (cd main/apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+          cat > count.py <<'P'
+          """Puts a counter into the municipality branch's index builder (apps/geocoder/src/build.rs): how many houses that join a
+          street have another municipality than the street they join? count-municipalities.py <build.rs> changes the file."""
+          import sys
+          path = sys.argv[1]
+          s = open(path).read()
+          def put(old, new, n=1):
+              global s
+              assert s.count(old) == n, (s.count(old), old)
+              s = s.replace(old, new)
+          put("struct HnTmp {\n", "struct HnTmp {\n    addr_id: u32,\n")
+          put("    let a = &addresses.list[r.u32()? as usize].parts;\n    Ok(HnTmp { hn,",
+              "    let addr_id = r.u32()?;\n    let a = &addresses.list[addr_id as usize].parts;\n    Ok(HnTmp { addr_id, hn,")
+          put("/// What one group partition (a range of street keys) wrote.",
+              """static TOWNS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+          /// houses on a mapped street: all, same municipality, another, only the house has one, only the street, then streets
+          static COUNTS: [std::sync::atomic::AtomicU64; 7] = [const { std::sync::atomic::AtomicU64::new(0) }; 7];
+
+          /// What one group partition (a range of street keys) wrote.""")
+          put("""                Ok(serde_json::to_string(&address_terms(
+                              own.chain([&of_country[a.country as usize]]),
+                              &municipality,
+                          ))?)""", """                Ok((serde_json::to_string(&address_terms(
+                              own.chain([&of_country[a.country as usize]]),
+                              &municipality,
+                          ))?, municipality.join("|")))""")
+          put("""    for (i, t) in order.iter().zip(terms.into_iter().flatten()) {
+          """, """    let mut towns = vec![String::new(); list.len()];
+              let terms: Vec<String> = order.iter().zip(terms.into_iter().flatten()).map(|(i, (t, m))| { towns[*i as usize] = m; t }).collect();
+              let _ = TOWNS.set(towns);
+              for (i, t) in order.iter().zip(terms) {
+          """)
+          put("""            let centre = store::tile(doc.p.lon, doc.p.lat, store::OFFLINE_ZOOM);
+          """, """            if doc.f & store::F_HIDDEN == 0 {
+                          use std::sync::atomic::Ordering::Relaxed;
+                          let towns = TOWNS.get().unwrap();
+                          let street = &towns[doc.addr as usize];
+                          let mut others = 0;
+                          for h in &list {
+                              let own = &towns[h.addr_id as usize];
+                              let kind = if own == street { 1 } else if street.is_empty() { 3 } else if own.is_empty() { 4 } else { 2 };
+                              COUNTS[0].fetch_add(1, Relaxed);
+                              COUNTS[kind].fetch_add(1, Relaxed);
+                              if kind == 2 || kind == 3 {
+                                  others += 1;
+                                  if others == 1 {
+                                      COUNTS[6].fetch_add(1, Relaxed);
+                                      eprintln!("TOWN\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{:?}", doc.p.country, doc.p.osm, doc.p.names.get("default").map_or("", |n| n), street, own, h.hn, store::dec_osm(h.osm).unwrap_or(("-", 0)));
+                                  }
+                              }
+                          }
+                          COUNTS[5].fetch_add(1, Relaxed);
+                      }
+                      let centre = store::tile(doc.p.lon, doc.p.lat, store::OFFLINE_ZOOM);
+          """)
+          s += """
+          pub fn print_counts() {
+              let n: Vec<u64> = COUNTS.iter().map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).collect();
+              eprintln!("COUNTS houses on mapped streets {}, the street's municipality {}, another {}, only the house has one {}, only the street {}; streets {}, with such houses {}", n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+          }
+          """
+          open(path, "w").write(s)
+          P
+          cd new/apps/geocoder; cp src/build.rs ../../../build.rs; python3 -I ../../../count.py src/build.rs
+          sed -i 's/build::build(stdin.lock(), &opts)?;/build::build(stdin.lock(), \&opts)?; build::print_counts();/' src/main.rs
+          cargo build --release --locked 2>&1 | grep -E "^error|-->|Finished" ; cp target/release/geocoder ../../../counter
+          git checkout -q src; cargo build --release --locked 2>&1 | tail -1; git status --short | grep -v '^??' || true
+      - name: The indexes
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' new/scripts/data/import-geocoder.sh)"
+          files=(new/data/photon/*.jsonl.zst)
+          dump() { zstd -dcq "${files[0]}"; for f in "${files[@]:1}"; do zstd -dcq "$f" | tail -n +3; done; }
+          build() {
+            dump | /usr/bin/time -f "%E, peak %M KB: build $2" -a -o out/times.txt $1 build --out "index-$2" --tmp "tmp-$2" --mem-mb 4000 --threads 4 \
+              --max-bad-ratio 0.001 --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" > "out/build-$2.log" 2>&1 || { tail -20 "out/build-$2.log"; exit 1; }
+            tail -1 "out/build-$2.log"
+          }
+          build ./counter counted
+          grep '^COUNTS' out/build-counted.log | tee out/municipalities.txt
+          (grep -P '^TOWN\t' out/build-counted.log || true) | sort > out/streets-with-other-municipalities.tsv
+          grep -vP '^TOWN\t' out/build-counted.log | tail -1 > out/build-counted.txt; rm out/build-counted.log
+          head -60 out/streets-with-other-municipalities.tsv | tee -a out/municipalities.txt
+          build main/apps/geocoder/target/release/geocoder main; build new/apps/geocoder/target/release/geocoder new
+          cmp index-counted/terms.bin index-new/terms.bin || echo DIFFERENT; rm -r index-counted; du -sb index-* | tee out/sizes.txt
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES)\+?=' new/scripts/data/import-photon.sh)"
+          mkdir photon
+          dump | /usr/bin/time -f "%E, peak %M KB: import photon" -a -o out/times.txt "$JAVA_HOME_21_X64/bin/java" -Xmx8g -jar photon.jar import -import-file - \
+            -data-dir photon -languages "$LANGUAGES" -extra-tags "$EXTRA_TAGS" > out/photon-import.log 2>&1 || { tail -30 out/photon-import.log; exit 1; }
+          tail -3 out/photon-import.log; du -sb photon | tee -a out/sizes.txt; cat out/times.txt; df -h /
+      - name: The questions
+        run: |
+          set -o pipefail
+          for v in main new; do
+            port=2401; [ $v = new ] && port=2402
+            $v/apps/geocoder/target/release/geocoder serve --index "index-$v" --listen "127.0.0.1:$port" > "out/serve-$v.log" 2>&1 & echo $! > $v.pid
+          done
+          "$JAVA_HOME_21_X64/bin/java" -Xmx3g -jar photon.jar serve -data-dir photon -listen-ip 127.0.0.1 -listen-port 2403 > out/serve-photon.log 2>&1 & echo $! > photon.pid
+          for port in 2401 2402 2403; do curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://127.0.0.1:$port/status"; echo; done
+          engines=(--engine main=http://127.0.0.1:2401 --engine new=http://127.0.0.1:2402 --engine photon=http://127.0.0.1:2403)
+          cat > losses.py <<'P'
+          """Every question of a report (eval/run.ts) or of the registers' check where one engine finds what another doesn't.
+          losses.py <new> <than> <report.json> | losses.py <new> <than> <new.json> <than.json>"""
+          import collections, json, sys
+          new, than = sys.argv[1:3]
+          rows = []
+          if len(sys.argv) == 4:
+              for r in json.load(open(sys.argv[3]))["results"]:
+                  a, b = r["engines"][new], r["engines"][than]
+                  top = lambda e: "; ".join(" ".join(str(t.get(k)) for k in ("type", "name", "street", "housenumber", "postcode", "city", "osm") if t.get(k)) + f" ({t['d']} m)" for t in e["top"][:2])
+                  rows.append((r["category"] + ("/" + r["variant"] if r.get("variant") else ""), r.get("q") or r["id"], r.get("expected"), a["at1"], a["at5"], b["at1"], b["at5"], top(a), top(b)))
+          else:
+              # (the answers come in the order they arrive)
+              both = [collections.defaultdict(list) for _ in range(2)]
+              for d, path in zip(both, sys.argv[3:]):
+                  for r in json.load(open(path))["results"]: d[r["src"], r["q"]].append(r)
+              for k, list_a in both[0].items():
+                  for a, b in zip(list_a, both[1][k]):
+                      rows.append((k[0], k[1], None, a["r1"], a["r5"], b["r1"], b["r5"], a["top"], b["top"]))
+          n = collections.defaultdict(collections.Counter)
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              n[c]["n"] += 1
+              n[c]["+1"] += bool(a1) and not b1; n[c]["-1"] += bool(b1) and not a1
+              n[c]["+5"] += bool(a5) and not b5; n[c]["-5"] += bool(b5) and not a5
+          for c, v in sorted(n.items()):
+              if any(v[k] for k in ("+1", "-1", "+5", "-5")):
+                  print(f"{c:44} n {v['n']:5}  first: +{v['+1']} -{v['-1']}   in five: +{v['+5']} -{v['-5']}{'   WORSE' if v['-1'] > v['+1'] or v['-5'] > v['+5'] else ''}")
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              if (b1 and not a1) or (b5 and not a5):
+                  print(f"LOST {c} | {q} | wanted {want} | {new}: {ta} | {than}: {tb}")
+          P
+          cd new; eval=apps/geocoder/eval
+          # 42: the seed every measurement had until now. 20261226: nobody has seen these
+          for seed in 42 20261226; do
+            node $eval/gen-europe.ts --dumps data/photon --files ${{ matrix.files }} --n 300 --seed $seed --out ../out/europe-$seed.jsonl | tail -2
+            node $eval/gen.ts --dumps data/photon --countries ${{ matrix.four }} --seed $seed --out ../out/four-$seed.jsonl | tail -2
+            countries="${{ matrix.countries }}"
+            node $eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries "${countries// /,}" --n 300 --seed $seed --out ../out/other-town-$seed.jsonl | tail -2
+          done
+          node $eval/landmarks.ts --out ../all.jsonl | tail -1
+          for c in ${{ matrix.countries }}; do grep "\"country\":\"$c\"" ../all.jsonl || true; done > ../out/landmarks.jsonl
+          for s in europe-42 europe-20261226 four-42 four-20261226 other-town-42 other-town-20261226 landmarks; do
+            [ -s ../out/$s.jsonl ] || continue
+            node $eval/run.ts --queries ../out/$s.jsonl "${engines[@]}" --timeout 30000 --out ../out/$s-report.json > ../out/$s.txt; sed -n 1,60p ../out/$s.txt
+            for than in main photon; do
+              { echo "== $s: new against $than"; python3 -I ../losses.py new $than ../out/$s-report.json; } > ../out/losses-$s-$than.txt; grep -v ^LOST ../out/losses-$s-$than.txt
+            done
+          done
+          for seed in 1 20261226; do
+            node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 3000 --seed $seed --samples ../out/register-$seed-town.jsonl data/addresses/jsonl/*.jsonl > /dev/null
+            jq -c '.city.default = (.loc // .city.default)' ../out/register-$seed-town.jsonl > ../out/register-$seed-post.jsonl
+            jq -c '.city.default = (.pc // "") + " " + .city.default' ../out/register-$seed-post.jsonl > ../out/register-$seed-postcode.jsonl
+            for s in town post postcode; do
+              port=2401
+              for v in main new photon; do
+                echo "== $v, $s, seed $seed"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples ../out/register-$seed-$s.jsonl --out ../out/register-$seed-$s-$v.json
+                port=$((port + 1))
+              done
+              for than in main photon; do
+                { echo "== registers $s, seed $seed: new against $than"; python3 -I ../losses.py new $than ../out/register-$seed-$s-new.json ../out/register-$seed-$s-$than.json; } > ../out/losses-register-$seed-$s-$than.txt
+                grep -v ^LOST ../out/losses-register-$seed-$s-$than.txt
+              done
+            done
+          done | tee ../out/register.txt
+          cd ..
+          for v in main new photon; do echo "peak $v while serving: $(grep -E 'VmHWM|RssAnon' /proc/$(cat $v.pid)/status | tr -s '\t \n' ' ')"; done | tee out/memory.txt
+          { echo '```'; cat out/{versions,municipalities,sizes,times,memory}.txt; for f in out/losses-*.txt; do grep -v ^LOST "$f"; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: photon-${{ matrix.name }}
+          path: out/
+          retention-days: 30
