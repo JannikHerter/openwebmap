@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import { REALTIME, TIMETABLES } from "./publishers.ts";
+import type { SharingPublisher } from "./sharing-credits.ts";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
 export interface CreditedFeed {
@@ -16,6 +17,8 @@ export interface CreditedFeed {
   updated?: string;
   /** Not the timetable but its delays and alerts. */
   realtime?: boolean;
+  /** Not the timetable but where its stops are. */
+  positions?: boolean;
 }
 
 const TEXTS = {
@@ -27,10 +30,14 @@ const TEXTS = {
     method: "How we make this timetable, and how to build the same",
     odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
+    sharing: "Shared bikes, scooters and cars",
+    sharingIntro:
+      "Where the vehicles are comes from these publishers. We show it as they publish it.",
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
     realtime: "Delays and alerts",
+    positions: "station positions, some corrected by us",
     europe: "Across borders",
     legal: "Legal notice",
     legalPath: "/legal-notice",
@@ -42,10 +49,14 @@ const TEXTS = {
     method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
     odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
+    sharing: "Geteilte Räder, Roller und Autos",
+    sharingIntro:
+      "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir zeigen es so, wie sie es veröffentlichen.",
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
     realtime: "Verspätungen und Meldungen",
+    positions: "Lage der Bahnhöfe, teils von uns korrigiert",
     europe: "Grenzüberschreitend",
     legal: "Impressum",
     legalPath: "/impressum",
@@ -57,10 +68,14 @@ const TEXTS = {
     method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
     odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
     ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
+    sharing: "Deelfietsen, -scooters en -auto's",
+    sharingIntro:
+      "Waar de voertuigen staan, weten we van deze uitgevers. We tonen het zoals zij het publiceren.",
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
     realtime: "Vertragingen en meldingen",
+    positions: "ligging van de stations, deels door ons gecorrigeerd",
     europe: "Grensoverschrijdend",
     legal: "Juridische kennisgeving",
     legalPath: "/nl/legal-notice",
@@ -72,10 +87,14 @@ const TEXTS = {
     method: "Comment nous construisons cet horaire, et comment refaire le même",
     odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
     ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
+    sharing: "Vélos, trottinettes et voitures en libre-service",
+    sharingIntro:
+      "La position des véhicules vient de ces producteurs. Nous la montrons telle qu’ils la publient.",
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
     realtime: "Retards et alertes",
+    positions: "position des gares, en partie corrigée par nous",
     europe: "Transfrontalier",
     legal: "Mentions légales",
     legalPath: "/fr/legal-notice",
@@ -87,10 +106,14 @@ const TEXTS = {
     method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
     odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
+    sharing: "Paylaşımlı bisikletler, scooterlar ve arabalar",
+    sharingIntro:
+      "Araçların yerleri bu yayıncılardan gelir. Onları yayımlandıkları gibi gösteririz.",
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
     realtime: "Gecikmeler ve uyarılar",
+    positions: "istasyonların konumları, bir kısmını düzelttik",
     europe: "Sınır ötesi",
     legal: "Yasal bilgiler",
     legalPath: "/tr/legal-notice",
@@ -102,15 +125,35 @@ const TEXTS = {
     method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
+    sharing: "الدراجات والسكوترات والسيارات المشتركة",
+    sharingIntro: "تأتي مواقع المركبات من هذه الجهات الناشرة، ونعرضها كما تنشرها.",
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
     realtime: "التأخيرات والتنبيهات",
+    positions: "مواقع المحطات، صحّحنا بعضها",
     europe: "عبر الحدود",
     legal: "إشعار قانوني",
     legalPath: "/ar/legal-notice",
   },
 } as const;
+
+/**
+ * Publishers whose terms ask for their logo, not only their name, "in a clearly visible position in any
+ * application" (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24): above
+ * the lists, while one of their files is loaded. The picture is the web app's (apps/web/public), so
+ * nothing is asked of the publisher's server.
+ */
+const LOGOS = [
+  {
+    publisher: /^CYNAP\b/,
+    name: "CYNAP",
+    url: "https://www.traffic4cyprus.org.cy/",
+    image: "/cynap-logo.png",
+    width: 218,
+    height: 48,
+  },
+];
 
 /** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
 const METHOD =
@@ -147,7 +190,11 @@ const licensed = (text: string) =>
     .join("");
 
 /** The page in the first of our languages in `wanted` ("de-CH", an Accept-Language header …). */
-export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
+export function creditsPage(
+  feeds: CreditedFeed[],
+  wanted: string,
+  sharing: SharingPublisher[] = [],
+): string {
   const lang = wanted
     .toLowerCase()
     .split(",")
@@ -164,27 +211,44 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
     groups.set(name, [...(groups.get(name) ?? []), f]);
   }
+  const note = (f: CreditedFeed) =>
+    f.realtime ? ` (${t.realtime})` : f.positions ? ` (${t.positions})` : "";
   const odbl = feeds.some((f) => f.licence?.startsWith("ODbL"));
   // CC BY-SA asks it of who shares a database made from theirs, so not for alerts, which aren't in it
   const shareAlike = feeds.some((f) => !f.realtime && f.licence?.startsWith("CC BY-SA"));
   const compare = new Intl.Collator(locale).compare;
+  // (a publisher with several feeds of the same licence and day: once)
+  const table = (list: CreditedFeed[]) => {
+    const rows = new Set(
+      list
+        .sort((a, b) => compare(a.credit, b.credit))
+        .map((f) => {
+          const when = f.updated && !Number.isNaN(Date.parse(f.updated));
+          return (
+            `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${note(f)}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
+            `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
+          );
+        }),
+    );
+    return `<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
+  };
   const sections = [...groups]
     .sort(([a], [b]) => compare(a, b))
-    .map(([country, list]) => {
-      // (a publisher with several feeds of the same licence and day: once)
-      const rows = new Set(
-        list
-          .sort((a, b) => compare(a.credit, b.credit))
-          .map((f) => {
-            const when = f.updated && !Number.isNaN(Date.parse(f.updated));
-            return (
-              `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
-              `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
-            );
-          }),
-      );
-      return `${country ? `<h2>${html(country)}</h2>\n` : ""}<table><thead><tr><th>${t.publisher}</th><th>${t.licence}</th><th>${t.updated}</th></tr></thead><tbody>\n${[...rows].join("\n")}\n</tbody></table>`;
-    });
+    .map(([country, list]) => `${country ? `<h2>${html(country)}</h2>\n` : ""}${table(list)}`);
+  if (sharing.length) {
+    const rows = sharing.map(({ name, licence, url, updated }) => ({
+      credit: name,
+      licence,
+      licenceUrl: licenseUrl(licence),
+      ...(url && { url }),
+      ...(updated && { updated }),
+    }));
+    sections.push(`<h2 id="sharing">${t.sharing}</h2>\n<p>${t.sharingIntro}</p>\n${table(rows)}`);
+  }
+  const logos = LOGOS.filter((l) => feeds.some((f) => l.publisher.test(f.credit))).map(
+    (l) =>
+      `<a class="logo" href="${l.url}" rel="noopener noreferrer"><img src="${l.image}" alt="${l.name}" width="${l.width}" height="${l.height}" /></a>`,
+  );
   return `<!doctype html>
 <html lang="${locale}"${locale === "ar" ? ' dir="rtl"' : ""}>
 <head>
@@ -194,7 +258,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <meta name="robots" content="noindex" />
 <link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/legal.css" />
-<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 }</style>
+<style>table { width: 100%; border-collapse: collapse } th, td { padding: 0.3rem 0; padding-inline-end: 1rem; text-align: start; vertical-align: top } td:first-child { overflow-wrap: anywhere } th:first-child { width: 55% } th:last-child, td:last-child { white-space: nowrap; padding-inline-end: 0 } .logo { display: inline-block; padding: 12px 16px; border-radius: 8px; background: #fff } .logo img { display: block; max-width: 100%; height: auto }</style>
 <title>${t.title} · OpenWebMap</title>
 </head>
 <body>
@@ -202,7 +266,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
 ${sections.join("\n")}
 </main>
 </body>

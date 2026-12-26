@@ -90,8 +90,25 @@ class DocInfo(
 ) {
     /** Without an airport's codes, for a query they don't count for (`airportCodesCount`). */
     fun withoutCodes(): DocInfo =
-        if ("iata" !in names && "icao" !in names) this
-        else DocInfo(osm, names - "iata" - "icao", housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
+        if ("iata" !in names && "icao" !in names) this else with(names - "iata" - "icao")
+
+    /**
+     * For a typo search, which corrects words to those of a place's names, but not to its
+     * abbreviations and official names, which nobody sees: "hhu düseldorf" is the university, but
+     * "Verdun" not the town Verden (Aller), "Verden" for short (search.rs `only_typed_right`).
+     */
+    fun onlyTypedRight(words: Collection<String>): DocInfo {
+        if ("short" !in names && "official" !in names) return this
+        val left = names.toMutableMap()
+        for (k in listOf("short", "official")) {
+            val typed = names[k]?.split(';')?.filter { n -> normPhrase(n).split(' ').all { it in words } }.orEmpty()
+            if (typed.isEmpty()) left -= k else left[k] = typed.joinToString(";")
+        }
+        return with(left)
+    }
+
+    private fun with(names: Map<String, String>) =
+        DocInfo(osm, names, housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
 }
 
 @Serializable
@@ -582,6 +599,27 @@ class RegionIndex(private val db: IndexDb) {
         db.query("SELECT n FROM nw WHERE w = ? AND k = 0", arrayOf(w)) { it.long(0).toInt() }.firstOrNull() ?: 0
 
     fun ctxWord(w: String): IntArray = postings("SELECT p FROM cw WHERE w = ? ORDER BY k", arrayOf(w))
+
+    /** Documents with any of these address words, ascending. */
+    fun ctxWords(words: Collection<String>): IntArray {
+        val out = IntList(1024)
+        // (SQLite takes 999 arguments at most)
+        for (some in words.chunked(500)) {
+            val marks = some.joinToString(",") { "?" }
+            db.query("SELECT p FROM cw WHERE w IN ($marks)", some.toTypedArray()) { it.blob(0) }.forEach { decodePostings(it, out, docs) }
+        }
+        return sortedDistinct(out.toArray())
+    }
+
+    /**
+     * The address words that are no name word, which the typo search's word list lacks: a town
+     * whose own point is outside the region, a country in another language. Few (262 of 70,000 in
+     * Baden-Württemberg, besides postcodes), read at the first search for an address with a typo.
+     */
+    val addressOnlyWords: List<String> by lazy {
+        // (in SQLite: a region of the Netherlands has hundreds of thousands of address words, postcodes)
+        db.query("SELECT w FROM cw WHERE k = 0 AND NOT EXISTS (SELECT 1 FROM nw WHERE nw.w = cw.w AND nw.k = 0)", emptyArray()) { it.text(0) }
+    }
 
     /** Whether names in this language are in the index, at least the towns'. */
     fun hasLanguage(l: String) = l in languages || l in placeLanguages

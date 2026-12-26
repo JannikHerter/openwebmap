@@ -9,6 +9,12 @@
 //! ```
 //!
 //! The tables are files beside the archive.
+//!
+//! **Nothing reads it yet, and a server can't unpack it unnoticed for the apps of today.** They read the archive's
+//! directory and ask for byte ranges; an unpacked tile has another length than the directory says, and Android keeps the
+//! ranges and the header. So a version of the apps has to come first that asks for a tile by its name (zoom/x/y), which
+//! a server can answer from any archive, or that reads this one with `owm_map`. Until the older versions are gone they
+//! need an ordinary archive.
 
 pub mod check;
 pub mod compare;
@@ -55,7 +61,7 @@ pub fn pack(
         f.write(output.parent().unwrap_or(Path::new("")))?;
     }
     let metadata = serde_json::to_vec(&metadata)?;
-    let job = Job { output, metadata, recipe: &recipe, tiles: Some(TILES), threads };
+    let job = Job { output, metadata, recipe: &recipe, tiles: Some(TILES), threads, leave_out: None };
     convert::run(&job, reader, |z, _, _, stored| {
         let mvt = gunzip(stored)?;
         let file = tables::of_zoom(files, z)?;

@@ -8,6 +8,7 @@
 
 use crate::convert::{self, Job, Result};
 use crate::filter::{Expr, Subject, parse};
+use crate::leave_out;
 use crate::mvt::{self, Proto, Value};
 use crate::pmtiles::Reader;
 use libdeflater::{CompressionLvl, Compressor, Decompressor};
@@ -83,7 +84,13 @@ impl LayerRules {
 }
 
 /// `keep`: the rules' file (keep.json)
-pub fn run(reader: &Reader, output: &Path, threads: usize, keep: &Path) -> Result<()> {
+pub fn run(
+    reader: &Reader,
+    output: &Path,
+    threads: usize,
+    keep: &Path,
+    leave_out: Option<&leave_out::Rule>,
+) -> Result<()> {
     let keep = std::fs::read_to_string(keep).map_err(|e| format!("{}: {e}", keep.display()))?;
     let slimmer = Slimmer::new(&keep)?;
     if reader.header().0[98..100] != [2, 1] {
@@ -93,8 +100,8 @@ pub fn run(reader: &Reader, output: &Path, threads: usize, keep: &Path) -> Resul
     hash.write(keep.as_bytes());
     // the version: count it up when the same rules give other bytes
     let recipe = format!("slim 1, rules {:016x}", hash.finish());
-    let metadata = slimmer.metadata(&reader.metadata()?, &recipe)?;
-    let job = Job { output, metadata, recipe: &recipe, tiles: None, threads };
+    let metadata = slimmer.metadata(&reader.metadata()?, &recipe, leave_out)?;
+    let job = Job { output, metadata, recipe: &recipe, tiles: None, threads, leave_out };
     thread_local!(static TOOLS: RefCell<Tools> = RefCell::new(Tools::default()));
     convert::run(&job, reader, |z, _, _, stored| {
         TOOLS.with_borrow_mut(|t| {
@@ -222,7 +229,7 @@ impl Slimmer {
 
     /// The archive's metadata, with what it says of its layers cut to what is left, and what
     /// made it so.
-    fn metadata(&self, json: &[u8], recipe: &str) -> Result<Vec<u8>> {
+    fn metadata(&self, json: &[u8], recipe: &str, leave_out: Option<&leave_out::Rule>) -> Result<Vec<u8>> {
         let mut meta: serde_json::Value = serde_json::from_slice(json)?;
         if let Some(layers) = meta.get_mut("vector_layers").and_then(|l| l.as_array_mut()) {
             let rules = |l: &serde_json::Value| self.layers.get(l["id"].as_str().unwrap_or(""));
@@ -235,6 +242,9 @@ impl Slimmer {
             }
         }
         meta["openwebmap:slim"] = recipe.into();
+        if let Some(rule) = leave_out {
+            meta[leave_out::KEY] = rule.text.as_str().into();
+        }
         Ok(serde_json::to_vec(&meta)?)
     }
 

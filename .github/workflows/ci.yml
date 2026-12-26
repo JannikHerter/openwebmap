@@ -34,9 +34,9 @@ jobs:
     # servers run is built and tried on x64 (`images`).
     runs-on: ubuntu-26.04-arm
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -63,7 +63,7 @@ jobs:
               pnpm --filter @openwebmap/web build
               scripts/ci/smoke-gateway.sh
       # for the budgets job: the very build this job checks
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
           path: apps/web/dist
@@ -78,7 +78,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       - id: changed
@@ -87,7 +87,7 @@ jobs:
         env:
           PASSED: geocoder
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.changed.outputs.skip != 'true'
         with:
           path: |
@@ -111,7 +111,7 @@ jobs:
       - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
         run: mkdir -p passed && date >passed/at
       - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.changed.outputs.key }}
           path: passed
@@ -136,7 +136,7 @@ jobs:
       apk-bytes: ${{ steps.apk.outputs.bytes }}
       skipped: ${{ steps.changed.outputs.unchanged }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           # Gradle and its plugins don't get the token that may delete caches
@@ -145,14 +145,15 @@ jobs:
       - id: changed
         run: |
           scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
-            apps/web/src/search/fixtures/plus-codes engine/crates/owm-search/testdata/text-vectors.json \
+            apps/web/src/search/fixtures/plus-codes apps/web/src/importer/fixtures engine/crates/owm-search/testdata/text-vectors.json \
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
-            packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
+            packages/shared/src/fixtures/towns.tsv packages/shared/src/fixtures/closed-areas.tsv \
+            packages/shared/testdata/zones.json
         env:
           PASSED: android${{ env.QUICK && '-quick' }}
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.changed.outputs.skip != 'true'
         with:
           distribution: temurin
@@ -169,7 +170,7 @@ jobs:
       # step. An entry is saved only under a new key: when this job starts downloading more
       # without a change of those files (a new task below), raise the number in front (ui1:
       # the UI tests' downloads).
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         if: steps.changed.outputs.skip != 'true'
         env:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
@@ -188,7 +189,7 @@ jobs:
       - id: tree
         if: steps.changed.outputs.skip != 'true'
         run: echo "app=$(git rev-parse HEAD:apps/android)" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.changed.outputs.skip != 'true' && github.ref != 'refs/heads/main'
         with:
           path: &android-build |
@@ -211,7 +212,7 @@ jobs:
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
       - if: ${{ !cancelled() && steps.changed.outputs.skip != 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-ui-screens
           retention-days: 7
@@ -226,7 +227,7 @@ jobs:
           echo "bytes=$(cat passed/apk-bytes)" >>"$GITHUB_OUTPUT"
       # the same files needn't do this again (skip-unchanged.sh)
       - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.changed.outputs.key }}
           path: passed
@@ -241,7 +242,7 @@ jobs:
         run: |
           ./gradlew --stop
           rm -rf .gradle/configuration-cache app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main'
         with:
           path: *android-build
@@ -271,7 +272,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 50
       # HEAD's first parent is the commit of main this builds on: for a pull request (HEAD is its
@@ -284,15 +285,15 @@ jobs:
             echo EOF
           } >>"$GITHUB_OUTPUT"
       # Node runs the TypeScript directly; nothing to install (the map style has no dependencies)
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.check.result == 'success'
         with:
           name: web-dist
           path: apps/web/dist
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .perf/main.json
           key: perf-budgets-nearest-${{ github.sha }}
@@ -309,7 +310,7 @@ jobs:
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: cp .perf/metrics.json .perf/main.json
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .perf/main.json
           key: perf-budgets-${{ github.sha }}
@@ -330,7 +331,7 @@ jobs:
       BUILDX: 1
     steps:
       - &images-checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       # ghcr.io wants lower case, and the owner's name may not be

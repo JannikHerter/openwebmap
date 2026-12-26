@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
@@ -18,7 +19,7 @@ class TransferTest {
 
     @Test
     fun `round-trips saved places through the link`() {
-        val link = transferLink(places, "https://owm.test")
+        val link = transferLink(places, "https://owm.test")!!
         assertTrue(link.startsWith("https://owm.test/#import="))
         val back = readTransfer(link.substringAfter("#import="))
         assertEquals(listOf("Kölner Dom", "Home & garden <3"), back.map { it.place.name })
@@ -26,9 +27,21 @@ class TransferTest {
     }
 
     @Test
+    fun `makes no link of more places than one can carry`() {
+        fun many(n: Int, note: String? = null) = List(n) { i ->
+            val at = LngLat(6 + i * 7919 % 10007 / 1e4, 50 + i * 6007 % 9973 / 1e4)
+            SavedPlace(Place(id = "w$i", name = "Place ${i * 7919 % 10007}", lngLat = at, osmType = "way", osmId = i * 104729L % 1_000_000_000), note = note)
+        }
+        val link = transferLink(many(1000), "https://owm.test")!!
+        assertEquals(1000, readTransfer(link.substringAfter("#import=")).size)
+        // (few bytes packed, but more than a reader unpacks)
+        assertNull(transferLink(many(MAX_SAVED, "x".repeat(1000)), "https://owm.test"))
+    }
+
+    @Test
     fun `stays short enough for a QR code for a typical list`() {
         val many = (0 until 20).map { i -> SavedPlace(Place(id = "n$i", name = "Place $i", lngLat = LngLat(6.9 + i / 100.0, 50.9))) }
-        assertTrue(transferLink(many, "https://owm.test").length < 1800)
+        assertTrue(transferLink(many, "https://owm.test")!!.length < 1800)
     }
 
     @Test
@@ -36,7 +49,7 @@ class TransferTest {
         assertEquals(emptyList<SavedPlace>(), readTransfer("not base64!"))
         assertEquals(emptyList<SavedPlace>(), readTransfer("AAAAAAAAAAAAAAAA"))
         // cut off: no places rather than half of them
-        val value = transferLink(places, "https://owm.test").substringAfter("#import=")
+        val value = transferLink(places, "https://owm.test")!!.substringAfter("#import=")
         assertEquals(emptyList<SavedPlace>(), readTransfer(value.take(value.length / 2)))
     }
 

@@ -44,7 +44,10 @@ class AddressRulesTest {
                 val query = QueryWords(list(r["words"]), seps)
                 val whole = r.getValue("whole").takeIf { it != JsonNull }
                 if (whole != null) assertEquals(input, readings(whole), wholeReadings(query, rules))
-                Rewrite(query, r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull, whole != null)
+                Rewrite(
+                    query, r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull, whole != null,
+                    r["quarter"]?.let(::list).orEmpty(), r["postcode"]?.jsonPrimitive?.content,
+                )
             }
             assertEquals(input, rewrites, rules.rewrites(q))
         }

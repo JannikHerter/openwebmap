@@ -22,14 +22,6 @@ export interface Reach {
   snapM: number;
 }
 
-/** Valhalla's expansion GeoJSON (only what we read). */
-export interface ExpansionGeoJson {
-  features: Array<{
-    geometry: { coordinates: number[][] };
-    properties: { duration: number; distance: number; edge_id: number; pred_edge_id: number };
-  }>;
-}
-
 /** An expansion as flat arrays: edge i has coordinates off[i] .. off[i+1] (lat, lon pairs). */
 export interface CompactExpansion {
   n: number;
@@ -41,170 +33,112 @@ export interface CompactExpansion {
   predId: Float64Array;
 }
 
-export function compactFromGeoJson(json: ExpansionGeoJson): CompactExpansion {
-  const fs = json.features;
-  const n = fs.length;
-  let total = 0;
-  for (const f of fs) total += f.geometry.coordinates.length;
-  const out: CompactExpansion = {
-    n,
-    off: new Int32Array(n + 1),
-    coords: new Float64Array(total * 2),
-    duration: new Float64Array(n),
-    distance: new Float64Array(n),
-    edgeId: new Float64Array(n),
-    predId: new Float64Array(n),
-  };
-  let k = 0;
-  for (let i = 0; i < n; i++) {
-    const f = fs[i] as (typeof fs)[number];
-    out.off[i] = k / 2;
-    for (const c of f.geometry.coordinates) {
-      out.coords[k++] = c[1] as number;
-      out.coords[k++] = c[0] as number;
-    }
-    out.duration[i] = f.properties.duration;
-    out.distance[i] = f.properties.distance;
-    out.edgeId[i] = f.properties.edge_id;
-    out.predId[i] = f.properties.pred_edge_id;
-  }
-  out.off[n] = k / 2;
-  return out;
-}
-
-/** Growable Float64Array. */
-class Floats {
-  a = new Float64Array(1024);
-  n = 0;
-  push(v: number): void {
-    if (this.n === this.a.length) {
-      const b = new Float64Array(this.a.length * 2);
-      b.set(this.a);
-      this.a = b;
-    }
-    this.a[this.n++] = v;
-  }
-  done(): Float64Array {
-    return this.a.slice(0, this.n);
-  }
-}
+/** Valhalla's messages (proto/api.proto, expansion.proto), the fields we read. */
+const API_EXPANSION = 7;
+const DURATIONS = 2;
+const DISTANCES = 3;
+const EDGE_IDS = 5;
+const PRED_EDGE_IDS = 6;
+const GEOMETRIES = 7;
 
 /**
- * Reads Valhalla's expansion GeoJSON without building it as objects (a 15 min bike tree is
- * ~27k features, several MB of JSON: as objects that is tens of MB per tree). Expects the
- * layout Valhalla writes: per feature a LineString's "coordinates" followed by "properties"
- * with numeric values. Throws on anything else.
+ * Reads Valhalla's expansion as a protocol buffer (`format: "pbf"`): the same values as its
+ * GeoJSON in a fifth of the bytes, which takes Valhalla and us less than half as long. Straight
+ * into flat arrays: a tree has up to 100,000 edges. Throws on anything it doesn't know.
  */
-export function parseExpansion(input: string | Buffer): CompactExpansion {
-  // as a one-byte string: what we read is ASCII (faster to scan than the Buffer, measured)
-  const text = typeof input === "string" ? input : input.toString("latin1");
-  const coords = new Floats();
-  const off: number[] = [];
-  const duration = new Floats();
-  const distance = new Floats();
-  const edgeId = new Floats();
-  const predId = new Floats();
+export function parseExpansion(buf: Uint8Array): CompactExpansion {
   let i = 0;
-  // numbers without substrings: [-]digits[.digits]; anything else (exponents) the slow way
-  const num = (): number => {
-    const start = i;
-    let c = text.charCodeAt(i);
-    const neg = c === 45;
-    if (neg) c = text.charCodeAt(++i);
-    let v = 0;
-    let digits = 0;
-    while (c >= 48 && c <= 57) {
-      v = v * 10 + (c - 48);
-      digits++;
-      c = text.charCodeAt(++i);
-    }
-    if (c === 46) {
-      c = text.charCodeAt(++i);
-      let scale = 1;
-      while (c >= 48 && c <= 57) {
-        v = v * 10 + (c - 48);
-        scale *= 10;
-        digits++;
-        c = text.charCodeAt(++i);
-      }
-      v /= scale;
-    }
-    if (c === 101 || c === 69 || digits === 0 || digits > 15) {
-      while (c === 45 || c === 43 || c === 46 || c === 101 || c === 69 || (c >= 48 && c <= 57))
-        c = text.charCodeAt(++i);
-      const w = Number(text.slice(start, i));
-      if (start === i || Number.isNaN(w)) throw new Error(`expansion: number expected at ${start}`);
-      return w;
-    }
-    return neg ? -v : v;
+  // (edge ids have 46 bits: no bit operations)
+  const varint = (): number => {
+    let c = buf[i++] as number;
+    if (c < 128) return c;
+    let v = c & 127;
+    let scale = 128;
+    do {
+      if (i >= buf.length) throw new Error("expansion: cut off");
+      c = buf[i++] as number;
+      v += (c & 127) * scale;
+      scale *= 128;
+    } while (c >= 128);
+    return v;
   };
-  for (;;) {
-    const c0 = text.indexOf('"coordinates":[', i);
-    if (c0 < 0) break;
-    i = c0 + 15;
-    off.push(coords.n / 2);
-    // [[lon,lat],[lon,lat],...]
-    for (;;) {
-      if (text.charCodeAt(i) !== 91) throw new Error(`expansion: [ expected at ${i}`);
-      i++;
-      const lon = num();
-      if (text.charCodeAt(i) !== 44) throw new Error(`expansion: , expected at ${i}`);
-      i++;
-      const lat = num();
-      if (text.charCodeAt(i) !== 93) throw new Error(`expansion: ] expected at ${i}`);
-      i++;
-      coords.push(lat);
-      coords.push(lon);
-      const c = text.charCodeAt(i++);
-      if (c === 93) break;
-      if (c !== 44) throw new Error(`expansion: , or ] expected at ${i - 1}`);
+  /** The length-delimited fields up to `end`; others are skipped. */
+  const fields = (end: number, on: (field: number, from: number, to: number) => void): void => {
+    while (i < end) {
+      const tag = varint();
+      const wire = tag & 7;
+      if (wire === 0) varint();
+      else if (wire === 1) i += 8;
+      else if (wire === 5) i += 4;
+      else if (wire === 2) {
+        const length = varint();
+        const from = i;
+        if (from + length > end) throw new Error("expansion: cut off");
+        on(tag >>> 3, from, from + length);
+        i = from + length;
+      } else throw new Error(`expansion: wire type ${wire}`);
     }
-    const p0 = text.indexOf('"properties":{', i);
-    if (p0 < 0) throw new Error("expansion: properties missing");
-    i = p0 + 14;
-    let d = Number.NaN;
-    let m = Number.NaN;
-    let e = Number.NaN;
-    let pr = Number.NaN;
-    while (i < text.length && text.charCodeAt(i) !== 125) {
-      if (text.charCodeAt(i) === 44) i++;
-      const k0 = i + 1;
-      const k1 = text.indexOf('"', k0);
-      const key = text.slice(k0, k1);
-      i = k1 + 2; // past `":`
-      if (text.charCodeAt(i) === 34) {
-        // a string value (e.g. edge_status): skip it
-        i = text.indexOf('"', i + 1) + 1;
-        continue;
-      }
-      const v = num();
-      if (key === "duration") d = v;
-      else if (key === "distance") m = v;
-      else if (key === "edge_id") e = v;
-      else if (key === "pred_edge_id") pr = v;
+    if (i !== end) throw new Error("expansion: cut off");
+  };
+  const packed = (from: number, to: number): Float64Array => {
+    let n = 0;
+    for (let k = from; k < to; k++) if ((buf[k] as number) < 128) n++;
+    const out = new Float64Array(n);
+    i = from;
+    for (let k = 0; k < n; k++) out[k] = varint();
+    return out;
+  };
+  const none = new Float64Array(0);
+  const lists = new Map<number, Float64Array>();
+  /** Where each edge's packed coordinates are in `buf`. */
+  const shapes: number[] = [];
+  fields(buf.length, (api, from, to) => {
+    if (api !== API_EXPANSION) return;
+    i = from;
+    fields(to, (field, a, b) => {
+      if (field === GEOMETRIES) {
+        i = a;
+        fields(b, (coords, c, d) => {
+          if (coords === 1) shapes.push(c, d);
+        });
+      } else if (field >= DURATIONS && field <= PRED_EDGE_IDS) lists.set(field, packed(a, b));
+    });
+  });
+  const n = shapes.length / 2;
+  const list = (field: number): Float64Array => {
+    const values = lists.get(field) ?? none;
+    if (values.length !== n) throw new Error(`expansion: ${values.length} values for ${n} edges`);
+    return values;
+  };
+  let total = 0;
+  for (let e = 0; e < n; e++)
+    for (let k = shapes[2 * e] as number; k < (shapes[2 * e + 1] as number); k++)
+      if ((buf[k] as number) < 128) total++;
+  const off = new Int32Array(n + 1);
+  const coords = new Float64Array(total);
+  // lon, lat in millionths of a degree, zigzag
+  const degrees = (): number => {
+    const z = varint();
+    return (z % 2 ? -(z + 1) / 2 : z / 2) / 1e6;
+  };
+  let k = 0;
+  for (let e = 0; e < n; e++) {
+    off[e] = k / 2;
+    i = shapes[2 * e] as number;
+    for (const end = shapes[2 * e + 1] as number; i < end; k += 2) {
+      coords[k + 1] = degrees();
+      coords[k] = degrees();
     }
-    if (Number.isNaN(d) || Number.isNaN(m) || Number.isNaN(e) || Number.isNaN(pr))
-      throw new Error("expansion: duration, distance, edge_id or pred_edge_id missing");
-    duration.push(d);
-    distance.push(m);
-    edgeId.push(e);
-    predId.push(pr);
   }
-  const n = duration.n;
-  // features but none read: a layout this reader doesn't know (fall back to JSON.parse)
-  if (n === 0 && /"features"\s*:\s*\[\s*\{/.test(text))
-    throw new Error("expansion: unknown layout");
-  const offs = new Int32Array(n + 1);
-  offs.set(off);
-  offs[n] = coords.n / 2;
+  off[n] = k / 2;
   return {
     n,
-    off: offs,
-    coords: coords.done(),
-    duration: duration.done(),
-    distance: distance.done(),
-    edgeId: edgeId.done(),
-    predId: predId.done(),
+    off,
+    coords,
+    duration: list(DURATIONS),
+    distance: list(DISTANCES),
+    edgeId: list(EDGE_IDS),
+    predId: list(PRED_EDGE_IDS),
   };
 }
 
@@ -372,13 +306,7 @@ export class ExpansionTree extends TreePaths {
   /** Walking speed for the snap distance (m/s). */
   private readonly snapSpeed: number;
 
-  constructor(
-    input: ExpansionGeoJson | CompactExpansion,
-    origin: LatLon,
-    reverse: boolean,
-    snapSpeed: number,
-  ) {
-    const x = "features" in input ? compactFromGeoJson(input) : input;
+  constructor(x: CompactExpansion, origin: LatLon, reverse: boolean, snapSpeed: number) {
     super(origin, reverse, x.off, x.coords);
     this.snapSpeed = snapSpeed;
     const n = x.n;
@@ -431,48 +359,54 @@ export class ExpansionTree extends TreePaths {
         this.dA[i] = Math.max(0, d - len);
       }
     }
-    // the grid: for every cell the (segment, edge) pairs in it, in flat arrays sorted by
-    // cell (a Map per cell costs more than the tree itself)
-    const counts = new Map<number, number>();
+    // the grid: for every cell the (segment, edge) pairs in it, in flat arrays, cell after cell
+    // (a Map per cell costs more than the tree itself)
+    const counts: number[] = [];
+    let cellOf = new Int32Array(this.coords.length);
+    let pairs = 0;
+    const add = (key: number) => {
+      let cell = this.cells.get(key);
+      if (cell === undefined) {
+        cell = counts.length;
+        this.cells.set(key, cell);
+        counts.push(0);
+      }
+      counts[cell] = (counts[cell] as number) + 1;
+      if (pairs === cellOf.length) {
+        const larger = new Int32Array(2 * pairs);
+        larger.set(cellOf);
+        cellOf = larger;
+      }
+      cellOf[pairs++] = cell;
+    };
+    // how many cells each segment is in
+    const spread = new Int32Array(this.coords.length / 2);
+    for (let i = 0; i < n; i++)
+      for (let s = this.off[i] as number; s < (this.off[i + 1] as number) - 1; s++) {
+        const before = pairs;
+        this.forEachCell(s, add);
+        spread[s] = pairs - before;
+      }
+    this.cellStart = new Int32Array(counts.length + 1);
+    for (let k = 0; k < counts.length; k++)
+      this.cellStart[k + 1] = (this.cellStart[k] as number) + (counts[k] as number);
+    this.cellSeg = new Int32Array(pairs);
+    this.cellEdge = new Int32Array(pairs);
+    const fill = this.cellStart.slice(0, counts.length);
+    let pair = 0;
     for (let i = 0; i < n; i++)
       for (let s = this.off[i] as number; s < (this.off[i + 1] as number) - 1; s++)
-        this.forEachCell(s, (key) => counts.set(key, (counts.get(key) ?? 0) + 1));
-    this.cellKeys = Float64Array.from(counts.keys()).sort();
-    this.cellStart = new Int32Array(this.cellKeys.length + 1);
-    for (let k = 0; k < this.cellKeys.length; k++)
-      this.cellStart[k + 1] =
-        (this.cellStart[k] as number) + (counts.get(this.cellKeys[k] as number) as number);
-    const total2 = this.cellStart[this.cellKeys.length] as number;
-    this.cellSeg = new Int32Array(total2);
-    this.cellEdge = new Int32Array(total2);
-    const fill = this.cellStart.slice(0, this.cellKeys.length);
-    for (let i = 0; i < n; i++)
-      for (let s = this.off[i] as number; s < (this.off[i + 1] as number) - 1; s++)
-        this.forEachCell(s, (key) => {
-          const c = this.cellIndex(key);
-          const k = fill[c] as number;
+        for (let j = spread[s] as number; j > 0; j--) {
+          const cell = cellOf[pair++] as number;
+          const k = fill[cell] as number;
           this.cellSeg[k] = s;
           this.cellEdge[k] = i;
-          fill[c] = k + 1;
-        });
+          fill[cell] = k + 1;
+        }
   }
 
-  /** Index of a cell in cellKeys, or -1. */
-  private cellIndex(key: number): number {
-    const keys = this.cellKeys;
-    let lo = 0;
-    let hi = keys.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const k = keys[mid] as number;
-      if (k < key) lo = mid + 1;
-      else if (k > key) hi = mid - 1;
-      else return mid;
-    }
-    return -1;
-  }
-
-  private readonly cellKeys: Float64Array;
+  /** Cell key → its index in cellStart. */
+  private readonly cells = new Map<number, number>();
   private readonly cellStart: Int32Array;
   private readonly cellSeg: Int32Array;
   private readonly cellEdge: Int32Array;
@@ -588,26 +522,33 @@ export class ExpansionTree extends TreePaths {
     const cx = Math.floor(lon / CELL_DEG);
     const cy = Math.floor(lat / CELL_DEG);
     const c = this.coords;
+    // a segment wholly beyond one of these isn't within maxSnapM (with a little to spare)
+    const dLat = (1.001 * maxSnapM) / METRES_PER_DEG_LAT;
+    const dLon = (1.001 * maxSnapM) / kx;
+    const [south, north, west, east] = [lat - dLat, lat + dLat, lon - dLon, lon + dLon];
     // per edge: nearest point
     const cand = new Map<number, { segDist: number; seg: number; t: number }>();
     for (let x = cx - rx; x <= cx + rx; x++)
       for (let y = cy - ry; y <= cy + ry; y++) {
-        const cell = this.cellIndex(this.cellKey(x, y));
-        if (cell < 0) continue;
+        const cell = this.cells.get(this.cellKey(x, y));
+        if (cell === undefined) continue;
         const j0 = this.cellStart[cell] as number;
         const j1 = this.cellStart[cell + 1] as number;
         for (let j = j0; j < j1; j++) {
           const s = this.cellSeg[j] as number;
+          const la0 = c[2 * s] as number;
+          const lo0 = c[2 * s + 1] as number;
+          const la1 = c[2 * s + 2] as number;
+          const lo1 = c[2 * s + 3] as number;
+          if (
+            (la0 < south && la1 < south) ||
+            (la0 > north && la1 > north) ||
+            (lo0 < west && lo1 < west) ||
+            (lo0 > east && lo1 > east)
+          )
+            continue;
           const e = this.cellEdge[j] as number;
-          const { t, distM } = projectOnSegment(
-            lat,
-            lon,
-            c[2 * s] as number,
-            c[2 * s + 1] as number,
-            c[2 * s + 2] as number,
-            c[2 * s + 3] as number,
-            kx,
-          );
+          const { t, distM } = projectOnSegment(lat, lon, la0, lo0, la1, lo1, kx);
           if (distM > maxSnapM) continue;
           const prev = cand.get(e);
           if (!prev || distM < prev.segDist) cand.set(e, { segDist: distM, seg: s, t });

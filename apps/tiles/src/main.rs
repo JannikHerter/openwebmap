@@ -2,12 +2,14 @@
 //! One subcommand per archive; the reading, writing and resuming is shared (`convert.rs`).
 
 use openwebmap_tiles::pmtiles::Reader;
-use openwebmap_tiles::{convert, slim, terrain};
+use openwebmap_tiles::{convert, leave_out, slim, terrain};
 use std::path::Path;
 
 const USAGE: &str = "usage: owm-tiles slim <in.pmtiles> <out.pmtiles> <threads> <keep.json>
        owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>
-       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]";
+       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]
+Before the command, --coarse-outside=<zoom>:<west,south,east,north>[;…] leaves the deeper tiles out
+that touch none of these areas.";
 
 fn main() {
     if let Err(e) = run() {
@@ -23,7 +25,10 @@ fn run() -> convert::Result<()> {
         Some(n) => n.parse().map_err(|_| USAGE),
         None => Ok(std::thread::available_parallelism().map_or(1, usize::from)),
     };
-    match args[..] {
+    let coarse = args.first().and_then(|a| a.strip_prefix("--coarse-outside="));
+    let rule = coarse.map(leave_out::Rule::parse).transpose()?;
+    let rule = rule.as_ref();
+    match args[usize::from(coarse.is_some())..] {
         ["slim", input, output, ref n, keep, ref area @ ..] => {
             let reader = match area {
                 [] => Reader::open(Path::new(input))?,
@@ -34,10 +39,10 @@ fn run() -> convert::Result<()> {
                 }
                 _ => return Err(USAGE.into()),
             };
-            slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep))
+            slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep), rule)
         }
         ["terrain", input, output, ref rest @ ..] if rest.len() < 2 => {
-            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?)
+            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?, rule)
         }
         _ => Err(USAGE.into()),
     }

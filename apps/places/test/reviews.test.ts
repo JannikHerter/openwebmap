@@ -1,7 +1,16 @@
+import { generateKeyPairSync, sign as signBytes } from "node:crypto";
+import type { ReviewOriginal, ReviewsResponse } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
+import { NoteLimiter } from "../src/notes.ts";
 import { regionWithMargin } from "../src/region.ts";
-import { geoSubject, selectReviews } from "../src/reviews.ts";
+import {
+  geoSubject,
+  ReviewMirror as Mirror,
+  selectReviews,
+  validateReviewJwt,
+} from "../src/reviews.ts";
 import { createApp } from "../src/server.ts";
+import { standInMangrove } from "./mangrove-stand-in.ts";
 
 const review = (sub: string, extra: Record<string, unknown> = {}) => ({
   payload: { sub, rating: 80, opinion: "Good", iat: 1_795_533_971, ...extra },
@@ -191,27 +200,210 @@ describe("Reviews with a translated name", () => {
   });
 });
 
-describe("POST /v1/reviews", () => {
-  /** A review signed like the app does (ES256 over header.payload, key in the header). */
-  async function signed(payload: Record<string, unknown>) {
-    const { generateKeyPairSync, sign } = await import("node:crypto");
-    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const jwk = publicKey.export({ format: "jwk" });
-    const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
-    const header = {
-      alg: "ES256",
-      typ: "JWT",
-      kid: `-----BEGIN PUBLIC KEY-----${spki}-----END PUBLIC KEY-----`,
-      jwk: JSON.stringify(jwk),
-    };
-    const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const data = `${enc(header)}.${enc(payload)}`;
-    const sig = sign("sha256", Buffer.from(data), { key: privateKey, dsaEncoding: "ieee-p1363" });
+/** Signs like the app does (ES256 over header.payload, key in the header), with a key of its own. */
+function signer() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const header = {
+    alg: "ES256",
+    typ: "JWT",
+    kid: `-----BEGIN PUBLIC KEY-----${spki}-----END PUBLIC KEY-----`,
+    jwk: JSON.stringify(publicKey.export({ format: "jwk" })),
+  };
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return (payload: Record<string, unknown>) => {
+    const data = `${enc(header)}.${enc({ iat: Math.floor(Date.now() / 1000), ...payload })}`;
+    const sig = signBytes("sha256", Buffer.from(data), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
     return `${data}.${sig.toString("base64url")}`;
+  };
+}
+
+describe("photos in reviews", () => {
+  const sub = "geo:50.9413,6.9583?q=Fr%C3%BCh";
+  const stored = (c: string) => `https://files.mangrove.reviews/${c.repeat(43)}`;
+  const photosOf = (images: unknown, extra: Record<string, unknown> = {}) =>
+    selectReviews({ reviews: [review(sub, { images, ...extra })] }, place, (src) => `/p?${src}`)
+      .reviews[0]?.photos;
+
+  it("go through the proxy, with their label", () => {
+    expect(
+      photosOf([
+        { src: stored("a"), label: null },
+        { src: stored("b"), label: " The  courtyard " },
+      ]),
+    ).toEqual([{ url: `/p?${stored("a")}` }, { url: `/p?${stored("b")}`, label: "The courtyard" }]);
+  });
+
+  it("are only those of Mangrove's own store, at most five", () => {
+    expect(
+      photosOf([
+        { src: "https://example.org/a.jpg" },
+        { src: `https://files.mangrove.reviews/${"a".repeat(43)}?x=1` },
+        { src: `http://files.mangrove.reviews/${"a".repeat(43)}` },
+        { src: 7 },
+        null,
+      ]),
+    ).toBeUndefined();
+    expect(photosOf("https://files.mangrove.reviews")).toBeUndefined();
+    expect(photosOf([..."abcdefg"].map((c) => ({ src: stored(c) })))).toHaveLength(5);
+  });
+
+  it("are enough for a review without stars or words", () => {
+    expect(
+      photosOf([{ src: stored("a") }], { rating: undefined, opinion: undefined }),
+    ).toHaveLength(1);
+  });
+});
+
+describe("editing and deleting a review", () => {
+  const dom = { name: "Kölner Dom", lat: "50.9413", lon: "6.9583" };
+  const sub = "geo:50.941300,6.958300?q=K%C3%B6lner%20Dom&u=30";
+  const photo = `https://files.mangrove.reviews/${"a".repeat(43)}`;
+  const idOf = (jwt: string) => jwt.split(".")[2] ?? "";
+
+  async function service({ mirrored }: { mirrored: boolean }) {
+    const mangrove = standInMangrove();
+    const forgotten: string[] = [];
+    const mirror = mirrored ? new Mirror("test", mangrove.get) : undefined;
+    await mirror?.refresh();
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: { forget: async (src: string) => void forgotten.push(src) } as never,
+      fetchJson: mangrove.get,
+      reviewWrites: { limiter: new NoteLimiter(100, 100), fetch: mangrove.submit },
+      ...(mirror ? { reviewMirror: mirror } : {}),
+    });
+    const post = async (jwt: string) =>
+      (
+        await app.request("/v1/reviews", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jwt }),
+        })
+      ).status;
+    const card = async () =>
+      (await (
+        await app.request(`/v1/reviews?${new URLSearchParams(dom)}`)
+      ).json()) as ReviewsResponse;
+    return { app, mangrove, mirror, forgotten, post, card };
   }
 
+  for (const mirrored of [true, false])
+    it(`shows at once what its author changed (${mirrored ? "copy of the region" : "search by name"})`, async () => {
+      const { app, post, card } = await service({ mirrored });
+      const mine = signer();
+      const written = mine({ sub, rating: 25, opinion: "Two\nlines", metadata: { nickname: "A" } });
+      expect(await post(written)).toBe(200);
+      const id = idOf(written);
+      const [shown] = (await card()).reviews;
+      expect(shown).toMatchObject({ id, rating: 25, opinion: "Two lines" });
+      const { kid } = JSON.parse(Buffer.from(written.split(".")[0] ?? "", "base64url").toString());
+      expect(shown?.kid).toBe(kid);
+
+      // the author's device starts from the review as it was signed
+      const res = await app.request(`/v1/reviews/original/${id}`);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const original = (await res.json()) as ReviewOriginal;
+      expect(original).toMatchObject({ opinion: "Two\nlines", metadata: { nickname: "A" } });
+
+      const edit = { sub: `urn:maresi:${id}`, action: "edit" };
+      // the newest edit counts: their times are set here, not by how long the test takes
+      const better = { rating: 100, opinion: "Better", iat: original.iat + 1 };
+      expect(await post(mine({ ...edit, ...better }))).toBe(200);
+      let after = await card();
+      // the id stays that of the first version: a second edit names it too
+      expect(after).toMatchObject({ count: 1, average: 100, reviews: [{ id, opinion: "Better" }] });
+      const fair = { rating: 50, opinion: "Fair", iat: original.iat + 2 };
+      expect(await post(mine({ ...edit, ...fair }))).toBe(200);
+      after = await card();
+      expect(after).toMatchObject({ count: 1, average: 50, reviews: [{ id, opinion: "Fair" }] });
+      expect(await (await app.request(`/v1/reviews/original/${id}`)).json()).toMatchObject({
+        opinion: "Fair",
+      });
+
+      expect(await post(mine({ sub: edit.sub, action: "delete" }))).toBe(200);
+      expect(await card()).toMatchObject({ count: 0, reviews: [] });
+      expect((await app.request(`/v1/reviews/original/${id}`)).status).toBe(404);
+      // deleted before, with another app: that is what was asked for
+      expect(await post(mine({ sub: edit.sub, action: "delete" }))).toBe(200);
+      expect(await post(mine({ ...edit, rating: 0 }))).toBe(502);
+    });
+
+  it("is up to Mangrove's check of the key: another's review stays as it is", async () => {
+    const { post, card } = await service({ mirrored: true });
+    const written = signer()({ sub, rating: 100 });
+    await post(written);
+    const other = signer();
+    const about = `urn:maresi:${idOf(written)}`;
+    expect(await post(other({ sub: about, action: "edit", rating: 0 }))).toBe(502);
+    expect(await post(other({ sub: about, action: "delete" }))).toBe(502);
+    expect(await card()).toMatchObject({ count: 1, average: 100 });
+  });
+
+  it("a reload that asked before an edit or a deletion doesn't undo it, and a deleted review's photos go", async () => {
+    const mine = signer();
+    const written = mine({ sub, rating: 100, images: [{ src: photo }] });
+    const row = {
+      signature: idOf(written),
+      kid: JSON.parse(Buffer.from(written.split(".")[0] ?? "", "base64url").toString()).kid,
+      payload: JSON.parse(Buffer.from(written.split(".")[1] ?? "", "base64url").toString()),
+    };
+    const { post, card, mangrove, mirror, forgotten } = await service({ mirrored: true });
+    mangrove.reviews.push(row);
+    await mirror?.refresh();
+    expect((await card()).reviews[0]?.photos).toHaveLength(1);
+    const about = `urn:maresi:${row.signature}`;
+    const edit = { rating: 50, images: [{ src: photo }], iat: row.payload.iat + 1 };
+    expect(await post(mine({ sub: about, action: "edit", ...edit }))).toBe(200);
+    mangrove.reviews.pop();
+    await mirror?.refresh();
+    expect(await card()).toMatchObject({ count: 1, average: 50 });
+    expect(await post(mine({ sub: about, action: "delete" }))).toBe(200);
+    expect(forgotten).toEqual([photo]);
+    mangrove.reviews.push(row);
+    await mirror?.refresh();
+    expect((await card()).count).toBe(0);
+  });
+
+  it("passes on only what an edit or a deletion may say", () => {
+    const mine = signer();
+    const about = `urn:maresi:${"a".repeat(86)}`;
+    const check = (payload: Record<string, unknown>) => {
+      const r = validateReviewJwt(mine(payload));
+      return typeof r === "string" ? r : r.action;
+    };
+    const edit = { sub: about, action: "edit", rating: 50 };
+    expect(check(edit)).toBe("edit");
+    // everything the review had, also what another app wrote
+    expect(
+      check({
+        ...edit,
+        opinion: "ü".repeat(1000),
+        images: [{ src: photo, label: "The nave" }, { src: "https://example.org/a.jpg" }],
+        metadata: { age: 40, original_url: `https://example.org/${"a".repeat(400)}` },
+      }),
+    ).toBe("edit");
+    expect(check({ ...edit, rating: undefined })).toBe("rating or opinion required");
+    expect(check({ ...edit, sub })).toBe("review subject required");
+    expect(check({ ...edit, sub: "urn:maresi:abc" })).toBe("review subject required");
+    expect(check({ ...edit, images: [{ src: "javascript:alert(1)" }] })).toBe("bad images");
+    expect(check({ sub: about, action: "delete" })).toBe("delete");
+    expect(check({ sub: about, action: "delete", opinion: "x" })).toMatch(/no rating/);
+    for (const action of ["report_abuse", "comment", null])
+      expect(check({ ...edit, action })).toBe("reviews only");
+    // new reviews bring no photos (yet), and are about a place
+    expect(check({ sub, rating: 50, images: [{ src: photo }] })).toBe("reviews only");
+    expect(check({ sub: about, rating: 50 })).toBe("geo subject required");
+  });
+});
+
+describe("POST /v1/reviews", () => {
   it("checks a signed review and passes it on to Mangrove", async () => {
-    const { NoteLimiter } = await import("../src/notes.ts");
     const calls: Array<{ url: string; body: unknown; method?: string }> = [];
     const fakeFetch = (async (url: string, init?: RequestInit) => {
       calls.push({ url, body: init?.body, method: init?.method });
@@ -224,10 +416,9 @@ describe("POST /v1/reviews", () => {
       images: {} as never,
       reviewWrites: { limiter: new NoteLimiter(1, 10), fetch: fakeFetch },
     });
-    const jwt = await signed({
+    const jwt = signer()({
       sub: "geo:50.941300,6.958300?q=Fr%C3%BCh%20am%20Dom&u=30",
       rating: 75,
-      iat: Math.floor(Date.now() / 1000),
       metadata: { client_id: "https://openwebmap.example" },
     });
     const post = (body: unknown, headers: Record<string, string> = {}) =>

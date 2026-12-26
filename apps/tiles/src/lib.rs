@@ -3,6 +3,7 @@
 
 pub mod convert;
 mod filter;
+pub mod leave_out;
 mod mvt;
 pub mod pmtiles;
 #[cfg(feature = "remote")]

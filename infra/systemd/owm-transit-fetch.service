@@ -1,0 +1,20 @@
+# Loads the timetables whose publishers don't answer GitHub's runners, for the import there
+# (scripts/data/transit-feeds.py serve; the transit service passes them on). On its own: when it
+# fails or takes too long, the import starts all the same.
+# Installed only by "scripts/data/install-transit-timer.sh fetch", which fills in @ROOT@.
+[Unit]
+Description=OpenWebMap: load timetables for the import that only this server gets
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=/usr/bin/python3 -I @ROOT@/scripts/data/transit-feeds.py serve
+# (the downloads; then preparing the files, well under a minute each)
+Environment=TRANSIT_DOWNLOAD_MINUTES=5
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+# (0.4 GB for Warsaw's file: it must not take memory from the services)
+MemoryMax=1G
