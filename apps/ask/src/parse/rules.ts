@@ -2706,6 +2706,17 @@ const IN_TOTAL = /(?<!\p{L})(?:in total|in totaal|au total)(?!\p{L})(?<!\d.*)(?!
 /** "wir haben den Hund bei uns", "we hebben een hond bij ons": that is where the dog is. */
 const WITH_US =
   /(?<!\p{L})(?<!(?:f[üu]r|voor)\s+(?:\p{L}+\s+)?)(?:hund(?:e[ns]?)?|hond(?:en)?|rollst[uü]hl(?:en?|s)?|rolstoel(?:en)?|kind(?:ern?|eren)?)(?<us>\s+(?:bei\s+(?:uns|mir)|bij\s+(?:ons|mij|me)))(?=\s*(?:$|[,.;!?]|(?:haben?|hebben|heb)(?!\p{L})))/iu;
+/** "gibt es bei uns was zum Essen?": that is around here, and "bij ons hotel" is another place. */
+const AROUND_US =
+  /(?<!\p{L})(?:bei\s+uns|bij\s+ons)(?!\p{L})(?!\s+(?:in\s+der\s+(?:ganz\s+)?n[äa]he|in\s+de\s+buurt|um\s+die\s+ecke|om\s+de\s+hoek)(?!\p{L}))(?!\s+(?:hotel|t?huis|appartement|vakantie|pension|camping|adres|kantoor|werk|hostel|kamer|dorp|station))/iu;
+/** "accessible toilet near the town hall": the toilet is looked for, and no town hall with one. */
+const TOILET_NEAR = new RegExp(
+  `(?<!\\p{L})(?<toilet>${(W.TRAITS.find(([id]) => id === "wheelchairToilet")?.[1] ?? "").replaceAll(" ", "[\\s-]+")})\\s+(?:near|close\\s+to|next\\s+to|by|bei[m]?|neben|nahe|in\\s+der\\s+n[äa]he\\s+(?:vom?n?|des|der)|vlak\\s?bij|bij|naast|pr[èe]s\\s+d(?:e|u|es)|[àa]\\s+c[ôo]t[ée]\\s+d(?:e|u|es))\\s+(?!(?:me|us|here|mir|uns|mij|ons|moi|nous)(?!\\p{L}))\\p{L}`,
+  "iu",
+);
+/** "welches ist am ruhigsten?": no place is called so. */
+const MOST =
+  /(?<=(?<!\p{L})[Aa]m\s+)(?!(?:n[äa]ch|be|lieb|ehe|mei|g[üu]nstig|billig)sten)[a-zäöüß]{3,}sten(?!\p{L})/u;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2721,6 +2732,24 @@ function reworded(asked: string, first: boolean) {
   const beside = WITH_US.exec(text);
   if (beside?.groups?.us)
     put(beside.groups.us, "", beside.index + beside[0].length - beside.groups.us.length);
+  const us = AROUND_US.exec(text);
+  if (us) put(us[0], "", us.index);
+  const wc = TOILET_NEAR.exec(text);
+  const { toilet } = wc?.groups ?? {};
+  if (
+    wc &&
+    toilet &&
+    !pieces(tokensOf(text.slice(0, wc.index))).some(
+      (p) => isWished(p) || WITH.test(p.words[0]?.text ?? ""),
+    )
+  )
+    put(toilet, "wheelchair toilet", wc.index);
+  const most = MOST.exec(text);
+  if (most) {
+    left.push(most[0]);
+    text =
+      text.slice(0, most.index).replace(/am\s+$/iu, "") + text.slice(most.index + most[0].length);
+  }
   const meal = DINER.exec(text);
   if (meal?.[1] && DUTCH_OR_FRENCH_TIME.test(text)) put(meal[1], "dîner", meal.index);
   // ("und wo kann man danach was trinken?")
@@ -2803,7 +2832,7 @@ function reworded(asked: string, first: boolean) {
     put(none, "");
   }
   const own = (said: string) =>
-    said === turned
+    said === turned || (!first && said === text)
       ? asked
       : back.reduce(
           (t, [now, was]) =>
@@ -2835,7 +2864,11 @@ export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon
   const read = onTheDay(text, previous, parseOne(text, previous, lexicon), lexicon);
   const { left, query } = withCompany(asked, read);
   if (text === asked) return { left, ...(query ? { query: withMeal(asked, query) } : {}) };
-  const words = (said: string[]) => [...no, ...said.map(own)].filter((said) => said.trim());
+  const words = (said: string[]) => {
+    const all = [...no, ...said.map(own)].filter((said) => said.trim());
+    // (what is handed back as a whole is handed back once)
+    return all.includes(asked) ? all.filter((w) => w === asked || !saidIn(asked, w)) : all;
+  };
   return {
     left: words(left),
     ...(query

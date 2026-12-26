@@ -128,10 +128,15 @@ function ask(
 }
 
 /** What is said of one place. */
-function check(tags: Record<string, string>, dishes: Dish[], stop: Partial<AskStop>) {
+function check(
+  tags: Record<string, string>,
+  dishes: Dish[],
+  stop: Partial<AskStop>,
+  facts: Fact[] = [],
+) {
   const own = new Store(":memory:", true);
   own.setMeta("area", "[9.9,48.3,10.1,48.5]");
-  own.add({ id: "n1", lon: 10, lat: 48.4, tags: { name: "Eins", ...tags } }, [], dishes);
+  own.add({ id: "n1", lon: 10, lat: 48.4, tags: { name: "Eins", ...tags } }, facts, dishes);
   const query: AskQuery = {
     stops: [{ find: ["amenity=restaurant"], traits: [], nearby: [], ...stop }],
     where: { kind: "map" },
@@ -166,6 +171,19 @@ describe("what is asked for", () => {
     expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("yes");
     expect(open("Mo-Su 17:00-22:00", "breakfast", { day: "today" })).toBe("unknown");
     expect(open("Mo-Su 09:00-14:00", "breakfast", { day: "today" })).toBe("no");
+  });
+
+  it("knows no hours for breakfast where the website and OSM contradict each other", () => {
+    const open = (site: string) =>
+      check(
+        { amenity: "cafe", breakfast: "yes", opening_hours: "Mo-Su 10:00-17:00" },
+        [],
+        { find: ["amenity=cafe"], traits: [{ id: "breakfast" }], time: { day: "su" } },
+        [{ type: "hours", value: site, url, quote: site, seen }],
+      ).open?.verdict;
+    expect(open("Mo-Su 10:00-18:00")).toBe("yes");
+    expect(open("Su 15:00-19:00")).toBe("unknown");
+    expect(open("Su off")).toBe("unknown");
   });
 
   it("takes no steak of vegetables for a steak", () => {

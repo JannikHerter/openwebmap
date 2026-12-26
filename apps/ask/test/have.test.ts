@@ -1775,6 +1775,68 @@ it("reads that near us is near me", () => {
   ).toMatchObject([{ traits: [], time: { day: "today" } }]);
 });
 
+it('takes neither "bei uns" nor "am ruhigsten" for a place', () => {
+  for (const [first, then, where] of [
+    ["Museum in Ulm", "gibt es bei uns was zum Essen?", { kind: "map" }],
+    ["Restaurant in Ulm", "irgendwo bei uns zum Essen", { text: "Ulm" }],
+    ["Restaurant in Ulm", "was gibt es bei uns zum Essen?", { text: "Ulm" }],
+  ] as const) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toMatchObject(where);
+    expect(query?.stops[0]?.find, then).toHaveLength(7);
+  }
+  // (as a whole, in the person's words)
+  for (const [first, then] of [
+    ["Restaurant in Ulm", "gibt es bei uns was zum Essen?"],
+    ["Restaurant in Ulm", "en bij ons?"],
+    ["Hotel in Ulm mit Parkplatz", "welches ist am ruhigsten?"],
+  ] as const)
+    expect(after(first, then), then).toMatchObject({
+      left: [then],
+      query: { where: { text: "Ulm" } },
+    });
+  for (const [question, where] of [
+    ["Speeltuin bij ons", { kind: "map" }],
+    ["waar kun je bij ons lekker eten?", { kind: "map" }],
+    ["Restaurant bij ons in Ulm", { text: "Ulm" }],
+    ["Restaurant bei uns zum Abendessen", { kind: "map" }],
+    ["Bäckerei bei uns um die Ecke", { kind: "me" }],
+  ] as const) {
+    const { query, left } = ask(question);
+    expect(left, question).toEqual([]);
+    expect(query?.where, question).toMatchObject(where);
+    expect(query?.stops[0]?.nearby, question).toEqual([]);
+  }
+  expect(ask("Welches Café ist am ruhigsten?")).toMatchObject({
+    left: ["ruhigsten"],
+    query: { where: { kind: "map" } },
+  });
+});
+
+it("looks for an accessible toilet near the town hall, and for no town hall", () => {
+  for (const question of [
+    "wheelchair accessible toilet near the town hall",
+    "wo ist eine Behindertentoilette beim Rathaus?",
+    "toilettes accessibles près de la mairie",
+  ])
+    expect(ask(question), question).toMatchObject({
+      left: [],
+      query: {
+        stops: [
+          {
+            find: ["amenity=toilets"],
+            traits: [{ id: "wheelchair" }],
+            nearby: [{ find: ["amenity=townhall"] }],
+          },
+        ],
+      },
+    });
+  expect(ask("Museum mit barrierefreier Toilette in der Nähe vom Park").query?.stops).toMatchObject(
+    [{ find: ["tourism=museum"], traits: [{ id: "wheelchairToilet" }] }],
+  );
+});
+
 it('reads "which places" as "which ones", and at no zoo as any place to eat', () => {
   for (const [first, then, wish] of [
     ["Pizza in Ulm", "which places are open for lunch?", { time: { at: "12:30" } }],

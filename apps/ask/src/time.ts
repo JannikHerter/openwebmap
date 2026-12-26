@@ -203,7 +203,7 @@ const OPEN_END = /^Specified as open end/;
 const ONLY_BY =
   /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
-/** `morning`: who opens in the evening has no breakfast "on Saturday", as far as we know. */
+/** `morning`: for breakfast "on Saturday" it isn't enough to open in the evening. */
 export function openThen(
   value: string,
   time: AskTime,
@@ -361,7 +361,7 @@ function openIn(
     }
     const isEarly = (i: (typeof intervals)[number]) =>
       i.from < noonOf(day) && i.to > at(day, `0${DAY_ENDS_H}:00`);
-    if (morning && !span.all && verdict === "yes" && !intervals.some(isEarly)) verdict = "unknown";
+    if (morning && !span.all && verdict === "yes" && !intervals.some(isEarly)) verdict = "no";
     const found = { verdict, ...(hours ? { hours } : {}) };
     if (verdict === "yes") return found;
     if (verdict === "unknown" || !best.hours) best = found;

@@ -172,6 +172,11 @@ function checkOpen(
       : undefined;
   const tag = place.tags[key];
   const said = weigh(site, tag ? read(tag, fromTag(place, `${key}=${tag}`)) : undefined);
+  // (who opens in the evening is open that day: whether there is breakfast nobody knows)
+  if (morning && said.verdict === "no") {
+    const { verdict } = checkOpen(place, time, clock, kitchen);
+    if (verdict !== "no") return { ...said, verdict: "unknown" };
+  }
   // a playground has no hours because it is always there
   const always = said.evidence || kitchen ? undefined : ALWAYS_THERE(place.tags);
   if (always) return { verdict: "yes", likely: "always", evidence: fromTag(place, always) };
