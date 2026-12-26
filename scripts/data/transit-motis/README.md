@@ -310,8 +310,6 @@ country it gets to, so each new country made them slower. Now they share their w
 - **Back:** the search back keeps its times, too, and goes from one arrival to the next. For a later arrival, it only looks at
   what is better than for the one before. If it gives up because it's too much work, it can go on at the same place later.
   It must never go back to an earlier arrival: its times are wrong for that.
-- **Fewer lines:** before a dear search by rounds for connections with fewer changes, it looks at the next arrivals. The next
-  start times need them anyway, and often the ones with fewer changes are among them.
 - **Lower bounds** of the travel time were a third to a half of a long search's CPU time, and grow with every country. The
   search back asks for them only close to the start, where they say more than the times. And they load the memory that
   the next stops need ahead of time.
