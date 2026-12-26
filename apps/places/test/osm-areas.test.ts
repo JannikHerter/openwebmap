@@ -124,9 +124,10 @@ describe("areas that are the sea or the coast", () => {
     // (names from the feeds of 2026-12-26)
     ["PL803", "Western coastal zone"],
     ["PL801", "Strefa brzegowa - część wschodnia"],
-    ["ES852", "Costa - Litoral gaditano"],
     ["LV804", "Gulf of Riga West"],
     ["LV803", "Central Baltic East"],
+    ["LV803", "Baltijas jūras centrālā daļa"],
+    ["LV804", "Rīgas līča rietumu daļa"],
     ["FI802", "Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa, Ahvenanmeri"],
   ])("knows %s, %s", (code, name) => {
     expect(isCoast([`EMMA_ID:${code}`], name)).toBe(true);
@@ -139,7 +140,10 @@ describe("areas that are the sea or the coast", () => {
     ["PL801", "Zatoka"],
     // nor does the name
     ["PL0811", "Western coastal zone"],
-    ["ES011", "Costa - Litoral gaditano"],
+    ["LV011", "Gulf of Riga West"],
+    // any name can follow "Costa - "
+    ["ES852", "Costa - Litoral gaditano"],
+    ["ES852", "Costa - Litoral gaditano, interior de Cádiz"],
     // one of several names isn't known
     ["FI802", "Selkämeren eteläosa, Lappi"],
     // a town, the town of Lahti, and more than the gulf
@@ -294,7 +298,7 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
       expect(await why(DURING + POLL)).toEqual([undefined, undefined]);
       return during;
     };
-    // named by the feed only, as nothing in the file could be drawn
+    // in a file of its own, of which nothing can be drawn
     expect(await gapsOf([POZNAN], [COAST])).toEqual(["coast", "areas"]);
     // in a file next to a district
     expect(await gapsOf([POZNAN, COAST])).toEqual(["coast", "areas"]);
@@ -311,12 +315,41 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     expect(parseCap(other, "x", undefined, { osm })).toMatchObject({ coast: [], unplaced: [ENDS] });
   });
 
+  it("reads the file for that: the feed has one language", async () => {
+    const both = capFor(["Western coastal zone", "EMMA_ID:PL803"]);
+    const last = both.lastIndexOf("Western coastal zone");
+    const other = `${both.slice(0, last)}Zachodniopomorskie${both.slice(last + 20)}`;
+    const seen = async (file: string) => {
+      const asked: string[] = [];
+      const impl = (async (url: string) => {
+        asked.push(url.slice(url.lastIndexOf("/") + 1));
+        return new Response(
+          url.endsWith("/w")
+            ? file
+            : `<feed>${entry("w", "EMMA_ID:PL803", "Western coastal zone")}</feed>`,
+        );
+      }) as typeof fetch;
+      const store = new MeteoAlarm(["pl"], "test", impl, osm);
+      await store.poll(DURING);
+      await store.poll(DURING + 5 * 60_000);
+      // (once, not at every poll)
+      expect(asked.filter((name) => name === "w")).toHaveLength(1);
+      return store.mapFeeds(DURING + 5 * 60_000)[0];
+    };
+    expect(await seen(both)).toMatchObject({ missing: false, coast: true });
+    expect(await seen(other)).toMatchObject({ missing: true, coast: false });
+  });
+
   it("isn't sure of the coast while a file can't be read, which may be for the land", async () => {
     let feed = "";
     const impl = (async (url: string) =>
       url.endsWith("/w1")
         ? new Response("", { status: 503 })
-        : new Response(`<feed>${feed}</feed>`)) as typeof fetch;
+        : new Response(
+            url.endsWith("/w0")
+              ? capFor(["Western coastal zone", "EMMA_ID:PL803"])
+              : `<feed>${feed}</feed>`,
+          )) as typeof fetch;
     const store = new MeteoAlarm(["pl"], "test", impl, osm);
     feed = entry("w0", "EMMA_ID:PL803", "Western coastal zone");
     await store.poll(DURING);
@@ -329,9 +362,11 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
 
   it("forgets a warning that has ended before the next poll", async () => {
     const feed = `<feed>${entry("w", "EMMA_ID:PL803", "Western coastal zone")}</feed>`;
-    const impl = (async () => new Response(feed)) as typeof fetch;
+    const file = capFor(["Western coastal zone", "EMMA_ID:PL803"]);
+    const impl = (async (url: string) =>
+      new Response(url.endsWith("/w") ? file : feed)) as typeof fetch;
     const store = new MeteoAlarm(["pl"], "test", impl, osm);
-    const ends = Date.parse("2026-12-22T07:00:00Z");
+    const ends = ENDS;
     await store.poll(ends - 60_000);
     expect(store.mapFeeds(ends - 1)[0]?.coast).toBe(true);
     expect(store.mapFeeds(ends + 1)[0]?.coast).toBe(false);

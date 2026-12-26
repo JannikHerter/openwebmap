@@ -178,12 +178,14 @@ describe("the warnings' status", () => {
       ],
     };
     let up = true;
+    let name = "a.json";
+    let live: unknown = { warnings: [warning] };
     const impl = answers((url) => {
       if (!up) return new Response("", { status: 429 });
-      if (url.includes("/files?")) return Response.json({ files: [{ filename: "a.json" }] });
+      if (url.includes("/files?")) return Response.json({ files: [{ filename: name }] });
       return url.endsWith("/url")
         ? Response.json({ temporaryDownloadUrl: "https://example.org/a.json" })
-        : Response.json({ warnings: [warning] });
+        : Response.json(live);
     });
     const start = () => new WarningStore("test", impl, [], undefined, copy);
     const seen = (store: WarningStore) => {
@@ -220,12 +222,46 @@ describe("the warnings' status", () => {
       writeFileSync(copy, readFileSync(copy).subarray(0, 50));
       const cut = start();
       cut.loadKnmi();
-      // (nor does one without a list of warnings, which would look like a day without any)
-      const empty = { file: "a.json", checked: NOW + HOUR, answer: {} };
-      writeFileSync(copy, gzipSync(JSON.stringify(empty)));
-      const bare = start();
-      bare.loadKnmi();
-      for (const store of [late, cut, bare]) expect(seen(store)).toEqual({ ids: [], gap: "old" });
+      const stores = [late, cut];
+      // (nor does a fresh one without a list of warnings, which would look like a day without any)
+      const { parts, warning_type, ...rest } = warning;
+      const wrong = [
+        {},
+        { warnings: ["error"] },
+        { warnings: [null] },
+        { warnings: [warning, { ...rest, parts }] },
+        { warnings: [{ ...rest, warning_type }] },
+        { warnings: [{ ...warning, parts: ["a"] }] },
+      ];
+      const now = Date.now();
+      const kept = (answer: unknown) => {
+        const file = { file: "a.json", checked: now, answer };
+        writeFileSync(copy, gzipSync(JSON.stringify(file)));
+        const store = start();
+        store.loadKnmi();
+        return store;
+      };
+      stores.push(...wrong.map(kept));
+      for (const store of stores) {
+        expect(seen(store)).toEqual({ ids: [], gap: "old" });
+        const status = statusOf([store]).find((s) => s.id === "warnings-nl");
+        expect(status?.lastSuccessAt ?? null).toBeNull();
+      }
+      // (the same copy with a warning is taken)
+      const good = kept({ warnings: [warning] });
+      expect(seen(good)).toMatchObject({ ids: ["knmi:a"], gap: undefined });
+      // a live answer like that leaves the last warnings and their time
+      up = true;
+      name = "b.json";
+      for (const answer of wrong) {
+        live = answer;
+        await expect(good.refreshKnmi()).rejects.toThrow("KNMI warnings");
+        expect(seen(good)).toEqual({
+          ids: ["knmi:a"],
+          gap: undefined,
+          checked: new Date(now).toISOString(),
+        });
+      }
     } finally {
       rmSync(dir, { recursive: true });
     }

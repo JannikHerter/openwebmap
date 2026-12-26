@@ -117,7 +117,7 @@ export interface FeedEntry {
   polygon: boolean;
   /** "EMMA_ID:BE001", where the area is only a code. */
   codes: string[];
-  /** All its areas are the sea or the coast (`isCoast`). */
+  /** All its areas are the sea or the coast (`isCoast`), by their names in the feed. */
   coast: boolean;
 }
 
@@ -583,7 +583,9 @@ export class MeteoAlarm {
       if (e.expires < now || country.alerts.has(e.url)) return false;
       const { osm, eumetnet } = this.outlines;
       if (e.polygon || osm?.knows(e.codes) || e.codes.some((c) => eumetnet?.has(c))) return true;
-      (e.coast ? coast : unplaced).push(e.expires);
+      // (the feed has one language: whether it is the coast in all of them is in the file)
+      if (e.coast) return true;
+      unplaced.push(e.expires);
       return false;
     });
     const read = async ({ url }: FeedEntry) => {

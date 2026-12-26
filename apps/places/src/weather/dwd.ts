@@ -140,10 +140,21 @@ interface KnmiAnswer {
   warnings: KnmiWarning[];
 }
 
+const isObject = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** Anything else than a list of warnings is a mistake, not a day without warnings. */
 function knmiAnswer(json: unknown): KnmiAnswer {
   const answer = json as KnmiAnswer | null;
   if (!Array.isArray(answer?.warnings)) throw new Error("KNMI warnings: no list");
+  // (`parseKnmi` passes over what isn't an actual warning: that has to be said, not missing)
+  const read = (w: KnmiWarning) =>
+    isObject(w) &&
+    typeof w.operational_status === "string" &&
+    typeof w.warning_type === "string" &&
+    Array.isArray(w.parts) &&
+    w.parts.every(isObject);
+  if (!answer.warnings.every(read)) throw new Error("KNMI warnings: not a warning");
   return answer;
 }
 

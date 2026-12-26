@@ -237,10 +237,10 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   | `old` | Its service hasn't answered for 10 min (MeteoAlarm), 20 min (DWD, GeoSphere) or 35 min (KNMI, MeteoLux) |
 
   An area is the sea or the coast only if its code is one of MeteoAlarm's 8xx **and** the service's own words
-  say so (`isCoast` in `osm-areas.ts`: "Western coastal zone", "Costa - Menorca", "Gulf of Riga East",
-  "Selkämeren eteläosa"), all of the name and in every language of the warning. The code alone isn't enough: EUMETNET publishes no definition we could find, and
+  say so (`isCoast` in `osm-areas.ts`: "Western coastal zone", "Gulf of Riga East",
+  "Selkämeren eteläosa"), all of the name and in every language of the warning (so its file is read). The code alone isn't enough: EUMETNET publishes no definition we could find, and
   Croatia, Montenegro, Ireland, Belgium and Portugal give such codes names that may be land ("Kvarner",
-  "Adriatic coast region"). Those stay `areas`: where it is unclear, the hatching stays (decided on 2026-12-26).
+  "Adriatic coast region"). Spain's "Costa - …" can be followed by any place name, and its land zones have no outline either. Those stay `areas`: where it is unclear, the hatching stays (decided on 2026-12-26).
 
   A country whose warnings name their area by a code only is no gap on a day without warnings:
   then the empty map is right. In the recorded feeds of 2026-12-23, 8 countries have some without an area (12 without

@@ -76,11 +76,10 @@ export const AREA_RULES: Record<string, AreaRule> = {
  * Areas that are the sea or the coast, by country. MeteoAlarm's 8xx codes are for those, but
  * EUMETNET publishes no definition, and some services use them for land by the sea (Montenegro's
  * "Adriatic coast region", Croatia's Kvarner). So the service's own words have to say it too,
- * in its language or in English. A country whose names don't isn't here: unknown stays unknown.
+ * in its language and in English. A country whose names don't isn't here: unknown stays unknown.
+ * Nor is Spain: after "Costa - " any place name follows, which may say more than the coast.
  */
 const COAST: { codes: RegExp; name: RegExp; list?: boolean }[] = [
-  // "Costa - Menorca": its coastal zones, next to land zones with other codes
-  { codes: /^EMMA_ID:ES8\d\d$/, name: /^Costa - / },
   // "Ahvenanmeri, Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": a sea, a part of a sea
   // or gulf, the strait between two (not "Merijärvi", which is a town)
   {
@@ -88,10 +87,11 @@ const COAST: { codes: RegExp; name: RegExp; list?: boolean }[] = [
     name: /^(Merenkurkku|[\p{L}-]+meri|[\p{L}-]+(meren|lahden) \p{L}+osa)$/iu,
     list: true,
   },
-  // "Southern Gulf of Riga", "Gulf of Riga East", "Central Baltic East"
+  // "Southern Gulf of Riga", "Gulf of Riga East", "Central Baltic East", "Rīgas līča rietumu daļa",
+  // "Baltijas jūras centrālā daļa"
   {
     codes: /^EMMA_ID:LV8\d\d$/,
-    name: /^((North|South|East|West)ern |Central )?(Gulf of \p{L}+|Baltic( Sea)?)( (North|South|East|West))?$/iu,
+    name: /^(((North|South|East|West)ern |Central )?(Gulf of Riga|Baltic( Sea)?)( (North|South|East|West))?|(Rīgas līča|Baltijas jūras) \p{L}+ daļa)$/iu,
   },
   // "Strefa brzegowa - część zachodnia", "Western coastal zone": of the Baltic
   {
