@@ -75,7 +75,9 @@ fn reduce(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         match c {
-            'à' | 'á' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'à' | 'á' | 'â' | 'ã' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            // ("Aaby" and "Åby")
+            'å' => out.push_str("aa"),
             'ä' | 'æ' => out.push_str("ae"),
             'ç' | 'č' | 'ć' => out.push('c'),
             'ď' => out.push('d'),
