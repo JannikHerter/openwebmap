@@ -563,7 +563,8 @@ What is different from the update to 49:
   | `offline` | 27 e | as for the 49 |
 
   On 2026-12-26 87 GB were free on openwebmap.org. That leaves 10 to 14 GB e to spare before `graph`, the tightest place, ~28 e after it, and ~82 e after `basemap`, which deletes the
-  previous graph and replaces the 49's map. `offline` then frees the 48's map and packed graph (52 GB m) and writes a new packed graph (~14 e).
+  previous graph and replaces the 49's map. `offline` then writes a new packed graph (~14 e) and frees the 48's (13.6 m).
+  The 48's map (38 GB m) only goes with `data/keep`, which links the same file.
   `disk` prints the sizes without the 10 GB that stay free: add them.
 - **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
   never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
@@ -571,6 +572,8 @@ What is different from the update to 49:
   Filling the cache later changes nothing in a region that is built: its texts come with the next build of the offline regions.
 - **The way back** is the 49's: `GENERATION=data-europe49-20261225` for the graph, the layers and the map, `data-europe49-search-20261225` for the search, with `ALLOW_SHRINK=1`.
   Going back needs no change of `regions.sh`: the closed lines of a country that isn't in the release don't count.
+  After `graph-back` the 51's graph waits in `data/valhalla-next` and takes 58 GB e, so the 49's search (31 GB) doesn't fit next to it. Once the old graph answers routes, delete it first:
+  `scripts/data/packed-files.sh drop data/valhalla-next`. To go forward again it is downloaded again.
 - **No other release until you are sure of the 51.** GitHub keeps three: the 49's, its search and the 51's. One more, a search alone too (step 7), deletes the 49's,
   and after the step `basemap` that is the only way back to its graph. If the 51's build is rejected, delete its release before the next one.
 
