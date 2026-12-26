@@ -295,7 +295,15 @@ describe("station departures", () => {
       tripTo: { stopId: "sk-zsr_9", name: "Kiel Hbf", lat: 54.315, lon: 10.132 },
       place: { stopId: "sk-zsr_5", ...at },
     };
-    expect(await board(rj, slovak, part)).toEqual([slovak]);
+    const { headsign, tripTo, tripFrom } = slovak;
+    // (DELFI's row stays: its trip goes on to Kiel with every stop)
+    expect(await board(rj, slovak, part)).toEqual([{ ...rj, headsign, tripTo, tripFrom }]);
+    // unless the train ends in DELFI's file, and goes on in the other
+    const ends = { ...rj, headsign: "Decin hl.n." };
+    expect(await board(ends, slovak, part)).toEqual([slovak]);
+    // or the other one has a report
+    const late = { ...slovak, realTime: true };
+    expect(await board(rj, late, part)).toEqual([late]);
     // the same way twice: the one with a name stays
     const whole = { ...part, routeShortName: "RJ" };
     expect(await board(part, whole)).toEqual([whole]);
@@ -304,6 +312,8 @@ describe("station departures", () => {
     const zurich = { stopId: "de_z", name: "Zürich HB", lat: 47.378, lon: 8.54 };
     const later = { ...part.place, scheduledDeparture: "2027-01-13T10:13:00Z" };
     for (const other of [
+      // named like the other: maybe two portions
+      { ...part, routeShortName: "RJ" },
       // people stay seated in it to somewhere else
       { ...part, headsign: "Zürich HB" },
       // a portion for somewhere else, or from there

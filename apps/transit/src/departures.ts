@@ -304,7 +304,7 @@ function despiteTimes(groups: Listing[][]): Listing[][] {
  * With two live reports all listings stay: nobody knows which one is right.
  * If the files' times differ, the one with most of this board's trains has the say.
  */
-function oncePerTrain(rows: StopTime[]): StopTime[] {
+function oncePerTrain(rows: StopTime[], whole: Set<StopTime>): StopTime[] {
   const trains = new Map<string, Listing[][]>();
   const size = new Map<string, number>();
   for (const row of rows) {
@@ -336,6 +336,11 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
     const live = group.filter((l) => reported(l.row));
     if (live.length > 1) continue;
     const goal = furthest(group, size);
+    const all = wholeOne(group, whole);
+    if (all) {
+      replace(instead, group, all, goal);
+      continue;
+    }
     const differ = group.some((a) => group.some((b) => later(a, b) > SAME_TRAIN_MS));
     replace(instead, group, live[0] ?? (differ ? mainFile(group, size) : goal), goal);
   }
@@ -369,28 +374,56 @@ function hasPart(part: Listing, row: Listing): boolean {
   );
 }
 
+/** The line's own number in the file ("27", "12N"), not the name on the train ("RJ"). */
+const numbered = (s: StopTime) => /^\d+[A-Z]?$/.test(s.routeShortName ?? "");
+
 /**
- * DELFI has some long-distance trains twice: "RJ" 174 Štúrovo – Děčín, on to Kiel, and "27" 174 Kúty – Děčín. The second is
- * only a part of the first, so it goes. Only if it ends where its headsign says: else people stay seated in it to
- * somewhere further, which a board's row doesn't tell. A portion for another place ends off the other's way, and stays.
+ * DELFI has long-distance trains twice: "RJ" 174 Štúrovo – Děčín, on to Kiel, and "27" 174 Kúty – Děčín. The second, by the
+ * line's number, has only a part of the first's way, so it goes. Only if it ends where its headsign says: else people stay
+ * seated in it to somewhere further. Two with names stay both: Renfe's "Intercity" 622 to Ourense and to Vigo are two portions.
+ * `whole`: the listings that had such a part.
  */
-function withoutParts(rows: StopTime[]): StopTime[] {
+function withoutParts(rows: StopTime[]): { rows: StopTime[]; whole: Set<StopTime> } {
   const trains = new Map<string, Listing[]>();
   for (const row of rows) {
     const l = listing(row);
     if (l?.far) trains.set(l.train, [...(trains.get(l.train) ?? []), l]);
   }
   const skip = new Set<StopTime>();
+  const whole = new Set<StopTime>();
   for (const group of trains.values()) {
-    // (of two with the same way the one named by a number: "90" is DELFI's own, "RJX" is on the train)
-    const digits = (l: Listing) => /^\d+$/.test(l.row.routeShortName ?? "");
-    for (const part of [...group].sort((a, b) => Number(digits(b)) - Number(digits(a)))) {
+    for (const part of group) {
       const { row } = part;
-      if (updated(row) || !row.headsign || row.headsign !== row.tripTo?.name) continue;
-      if (group.some((o) => o !== part && !skip.has(o.row) && hasPart(part, o))) skip.add(row);
+      if (!numbered(row) || updated(row) || !row.headsign || goesOn(row)) continue;
+      const all = group.find((o) => !numbered(o.row) && hasPart(part, o));
+      if (!all) continue;
+      skip.add(row);
+      whole.add(all.row);
     }
   }
-  return rows.filter((s) => !skip.has(s));
+  return { rows: rows.filter((s) => !skip.has(s)), whole };
+}
+
+/** Whether people stay seated in it to somewhere further than its last stop: the headsign names another place. */
+function goesOn(row: StopTime): boolean {
+  return !!row.headsign && row.headsign !== row.tripTo?.name;
+}
+
+/**
+ * The listing of a train that DELFI has twice (withoutParts), if it is as good as the other files': they often end at the border,
+ * and so does its row, but its trip goes on in the next one, and has all stops. Not with another time or report in one of them.
+ */
+function wholeOne(group: Listing[], whole: Set<StopTime>): Listing | undefined {
+  const all = group.find((l) => whole.has(l.row));
+  if (!all) return;
+  const others = group.filter((l) => l !== all);
+  const good = others.every(
+    (o) =>
+      !reported(o.row) &&
+      apart(all, o) <= SAME_TRAIN_MS &&
+      (goesOn(all.row) || reach(o) - reach(all) <= BORDER_M),
+  );
+  return good ? all : undefined;
 }
 
 const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
@@ -519,7 +552,8 @@ function oncePerRide(rows: StopTime[]): StopTime[] {
 
 /** A board of departures or arrivals as people expect it: each train, bus and tram once. */
 export function departures(rows: StopTime[]): StopTime[] {
-  return oncePerRide(oncePerTrain(withoutParts(oncePerFeed(rows))));
+  const { rows: trains, whole } = withoutParts(oncePerFeed(rows));
+  return oncePerRide(oncePerTrain(trains, whole));
 }
 
 /** A delay, a cancellation or "on time". */
