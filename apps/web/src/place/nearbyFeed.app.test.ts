@@ -317,6 +317,8 @@ test("the same chargers keep their counts until a new search has newer ones", as
     capped(station("East", 0.0015, east), station("West", 0.004, west));
   await (await charging.call(1)).answer(counts(1, 2));
   await waitFor(() => expect(badges()).toEqual(["1 of 4 free", "2 of 4 free"]));
+  // The hours too: a list that waits for what reads them asks for its counts later.
+  await waitFor(() => expect(document.querySelectorAll(".result-open")).toHaveLength(2));
   await click(button("Open now"));
   await (await charging.call(2)).answer(capped());
   // The new list is there and asks for its counts, for the stations it had before.
