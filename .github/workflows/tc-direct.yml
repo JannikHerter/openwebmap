@@ -1,0 +1,39 @@
+name: Trial - Trenord's S10 with the Swiss file only, direct rides
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/direct.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  direct:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # a draft can't be read with less
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_IMPORT_MEM: none, MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir out
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img
+          echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
+          zstd -dq img/motis-image.tar.zst -o motis.tar; rm -r img; docker load -qi motis.tar; rm motis.tar
+          mkdir f; gh api "repos/$GITHUB_REPOSITORY/tarball/t3/transit-basque-sardinia" | tar -xz --strip-components 1 -C f
+          rm -rf scripts/data; mv f/scripts/data scripts/data; rm -rf f
+          TRANSIT_COUNTRIES=ch python3 -I scripts/data/transit-store.py restore >/dev/null; cp data/transit/feeds/state.json store.json
+          gh release download trial-transit-countries -p cities-feeds.tar -O - | tar -x
+          python3 -I - <<'P'
+          import json
+          s = json.load(open("store.json")); s.update(json.load(open("cities-state.json"))); json.dump(s, open("data/transit/feeds/state.json", "w"))
+          P
+          export TRANSIT_ONLY_FEEDS="ch it-lombardia-trenord"
+          scripts/data/import-transit.sh build >out/import.log 2>&1 || { tail -40 out/import.log; exit 1; }
+          grep -n "S10" out/import.log | head; D=data/transit/build/data; sudo chown -R "$(id -u)" $D
+          docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/$D:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
+          python3 -I trial/direct.py 8095 data/transit/feeds/it-lombardia-trenord.gtfs.zip S10 2027-01-12 2027-01-23 2>&1 | tee out/direct.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: direct, path: out, retention-days: 1 }
