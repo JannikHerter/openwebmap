@@ -7,9 +7,6 @@
                                  credit
     sharing-feeds.py json-header  the systems that need a header (gbfs-header-feeds.json). Apart:
                                  a service from before the headers would ask them without
-    sharing-feeds.py check FILE HEADER_FILE
-                                 exit 1 when these two, made elsewhere, have an address that isn't on
-                                 this list (refresh-transit.sh). The second may be missing
 
 The list is sharing-feeds.jsonl, one system per line:
     id            the provider's id in the API's answers. Don't change one: apps may keep it
@@ -85,24 +82,6 @@ def write(needs_header):
     print("[\n" + ",\n".join(lines) + "\n]")
 
 
-def check(path, needs_header):
-    """The uploader of an import decides about timetables. What an entry says about a system is
-    what the box's own list says."""
-    name = os.path.basename(path)
-    with open(path, encoding="utf-8") as f:
-        feeds = json.load(f)
-    if not isinstance(feeds, list):
-        raise SystemExit(f"{name}: not a list")
-    known = {s["id"]: entry(s) for s in active() if bool(s.get("header")) == needs_header}
-    for f in feeds:
-        s = known.get(f["id"]) if isinstance(f, dict) and isinstance(f.get("id"), str) else None
-        # (an import from before the credits has only id and url)
-        if s is None or f.get("url") != s["url"] or {**s, **f} != s or f.get("header") != s.get("header"):
-            raise SystemExit(f"{name}: {json.dumps(f)} is not a feed this box lists")
-    if len({f["id"] for f in feeds}) != len(feeds):
-        raise SystemExit(f"{name}: an id twice")
-
-
 if __name__ == "__main__":
     command = sys.argv[1:2]
     if command == ["shell"]:
@@ -113,9 +92,5 @@ if __name__ == "__main__":
         write(needs_header=False)
     elif command == ["json-header"]:
         write(needs_header=True)
-    elif command == ["check"] and len(sys.argv) == 4:
-        check(sys.argv[2], needs_header=False)
-        if os.path.exists(sys.argv[3]):
-            check(sys.argv[3], needs_header=True)
     else:
         raise SystemExit(__doc__)

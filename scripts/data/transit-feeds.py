@@ -5,14 +5,17 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py shell              the feeds and realtime feeds for transit-feeds.sh
     transit-feeds.py publishers         who to credit, as JSON (scripts/data/transit-credits.ts)
     transit-feeds.py download [ID …]    downloads what changed (download-transit.sh)
+    transit-feeds.py serve              our server: downloads the feeds with `fetch` and puts them where
+                                        the transit service serves them from (see serve)
     transit-feeds.py broken ID WHY      the import failed on this feed's file: puts the file of
                                         the last import back, or sets the feed aside
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
-    transit-feeds.py new FILE           exit 1 when a feed that isn't in FILE (the "shell" output of
-                                        the branch before), or has another address there, has no
-                                        file: a pull request's import
+    transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
+                                        (the "shell" output of the branch before), or has another
+                                        address there, has no file, or when any feed's file loaded
+                                        but couldn't be read or unpacked, or broke the import
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -63,6 +66,9 @@ The list is transit-feeds.jsonl, one feed per line:
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
+    fetch         "server": the publisher's server doesn't answer GitHub's runners, which import the
+                  timetables, but it answers ours. That one loads the file once a day and passes it
+                  on (see serve). Only for a licence in PASSED_ON
     rt_trips      false: its realtime feeds never name a trip, only lines and stops (notices). Then
                   its trips can be merged (transit-prepare-feed.py, 9.). Every download looks whether
                   that is still so. Once a message names a trip, they aren't merged any more, and the
@@ -81,6 +87,8 @@ Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
     TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
     TRANSIT_FEEDS_FILE        another list
+    TRANSIT_SERVED_FROM       where the feeds with `fetch` are asked for first, before the publisher
+                              (the import's workflow: our server's /api/transit/v1/timetables)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
     FORCE=1                   downloads everything again and takes files that look too small
@@ -141,6 +149,18 @@ LICENCES = {
     "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
 }
 
+# The licences under which our server may pass a publisher's file on (`fetch`), and how: "whole", as it
+# came, or "prepared", only after transit-prepare-feed.py. One goes in here once someone has read in
+# it that others may be given the file (docs/data-sources/transit.md#feeds). "prepared" runs without the
+# feed's own options (rail_class …), which the import then gets too late: not for a feed that has some.
+PASSED_ON = {
+    # "umnožavanje (reproduciranje), distribuiranje, stavljanje na raspolaganje trećima te izmjene uz
+    # obavezno navođenje izvora informacije" (Narodne novine 67/2017, article 4)
+    "HR-OD-1.0": "whole",
+    # "udostępnianie przetworzonych danych innym podmiotom": processed data, so not the file itself
+    "ZTM-Warszawa-open-data": "prepared",
+}
+
 # Questions that feeds wait for (`waits_for`): True once the answer is yes, and all of them are used.
 QUESTIONS = {
     # Asked at France's access point, transport.data.gouv.fr: MOTIS computes all transfer times anew,
@@ -170,6 +190,10 @@ class Bad(Exception):
     """Why a feed has no new file today."""
 
 
+class Away(Bad):
+    """The server gave no file (not: the file was no good)."""
+
+
 def today():
     return dt.date.fromisoformat(os.environ["OWM_TODAY"]) if os.environ.get("OWM_TODAY") else dt.datetime.now(dt.timezone.utc).date()
 
@@ -186,8 +210,8 @@ def region_countries():
         check=True, stdout=subprocess.PIPE, text=True).stdout.split()
 
 
-def active():
-    """The feeds in use, in the list's order."""
+def listed():
+    """All feeds, in the list's order, also those that aren't used."""
     path = os.environ.get("TRANSIT_FEEDS_FILE") or os.path.join(HERE, "transit-feeds.jsonl")
     with open(path, encoding="utf-8") as f:
         feeds = [json.loads(line) for line in f if line.strip()]
@@ -197,8 +221,16 @@ def active():
             raise SystemExit(f"{path}: {f['id']!r}: an id or text that can't be used")
         if f.get("waits_for") and f["waits_for"] not in QUESTIONS:
             raise SystemExit(f"{path}: {f['id']!r} waits for an unknown question")
+        if f.get("fetch", "server") != "server" or f.get("fetch") and f.get("licence") not in PASSED_ON:
+            raise SystemExit(f"{path}: {f['id']!r}: our server may not pass on a file under {f.get('licence')}")
     if len({f["id"] for f in feeds}) != len(feeds):
         raise SystemExit(f"{path}: an id twice")
+    return feeds
+
+
+def active():
+    """The feeds in use, in the list's order."""
+    feeds = listed()
     if os.environ.get("TRANSIT_ONLY_FEEDS"):
         only = set(os.environ["TRANSIT_ONLY_FEEDS"].split())
         if only - {f["id"] for f in feeds}:
@@ -357,6 +389,13 @@ def get(url, accept="*/*"):
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
     return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
+
+
+def addresses(feed):
+    """Where a feed's file is loaded from, in this order: our server, if that loads it, and the publisher
+    (our server may have no file: its timer is off, or the publisher didn't answer it either)."""
+    base = os.environ.get("TRANSIT_SERVED_FROM")
+    return [*([f"{base}/{feed['id']}.zip"] if base and feed.get("fetch") else []), feed["url"]]
 
 
 def resolve(url):
@@ -594,9 +633,20 @@ def romania(url, part, head, same):
 
 def fetch(feed, old, seconds, checks):
     """Downloads one feed. Returns (its new state, a line for the log); raises Bad."""
-    fid, path = feed["id"], zip_of(feed["id"])
-    url = files = resolve(feed["url"])
-    xml, said, notes = feed["url"].startswith("ro-xml:"), "", {}
+    end, tries = time.monotonic() + seconds, addresses(feed)
+    for i, address in enumerate(tries):
+        try:
+            return fetch_from(address, feed, old, end - time.monotonic(), checks)
+        except Away as e:
+            if i + 1 == len(tries) or end - time.monotonic() < 5:
+                raise
+            print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
+
+
+def fetch_from(address, feed, old, seconds, checks):
+    path = zip_of(feed["id"])
+    url = files = resolve(address)
+    xml, said, notes = address.startswith("ro-xml:"), "", {}
     if xml:  # (a better converter or a position more makes a new file too)
         made = [sha256(os.path.join(HERE, name))[:12] for name in ("transit-ro-gtfs.py", "transit-ro-stations.csv")]
         url += " " + "-".join(made)
@@ -611,8 +661,10 @@ def fetch(feed, old, seconds, checks):
             "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
             "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
+    served = address != feed["url"]
     if same:
-        args += ["-z", path]
+        # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
+        args += [] if served else ["-z", path]
         if old.get("etag"):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
@@ -628,16 +680,21 @@ def fetch(feed, old, seconds, checks):
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
         if r.returncode:
-            raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+            raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+        with open(head, encoding="latin-1") as f:
+            # (the last answer's headers: those before it are redirects')
+            headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        # our server may have asked the publisher some days ago
+        confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
+        if served and confirmed:
+            now = min(now, confirmed[0])
         good = {k: v for k, v in old.items() if k != "error"}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
-                raise Bad(f"download: HTTP {r.stdout.decode()} without a file")
+                raise Away(f"download: HTTP {r.stdout.decode()} without a file")
             return {**good, "checked": now}, "not modified"
-        # (the last answer's headers: those before it are redirects')
-        with open(head, encoding="latin-1") as f:
-            etags = re.findall(r"^etag:\s*(.*?)\s*$", re.split(r"\r?\n\r?\n", f.read().strip())[-1], re.I | re.M)
+        etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
         digest = sha256(part)
         if os.path.exists(path) and digest == old.get("sha256"):
@@ -677,6 +734,11 @@ def download(only):
     feeds = [f for f in active() if not only or f["id"] in only]
     if only - {f["id"] for f in feeds}:
         raise SystemExit(f"not a feed of this region: {' '.join(sorted(only - {f['id'] for f in feeds}))}")
+    download_feeds(feeds)
+
+
+def download_feeds(feeds):
+    """Downloads what changed. Returns the ids of the feeds that failed."""
     os.makedirs(FEEDS, exist_ok=True)
     state, lock, known = load_state(), threading.Lock(), hosts()
     end = time.monotonic() + 60 * float(os.environ.get("TRANSIT_DOWNLOAD_MINUTES") or 60)
@@ -685,7 +747,7 @@ def download(only):
     queues = collections.defaultdict(list)
     # (the required and the big ones first: they matter and take longest)
     for f in sorted(feeds, key=lambda f: (not f.get("required"), -state.get(f["id"], {}).get("bytes", 0))):
-        queues[server(f["url"])].append(f)
+        queues[server(addresses(f)[0])].append(f)
     slots, checks = threading.BoundedSemaphore(8), threading.BoundedSemaphore(os.cpu_count() or 2)
 
     def work(queue):
@@ -719,6 +781,113 @@ def download(only):
     look_for_trips(feeds, state)
     failed = [f["id"] for f in feeds if state[f["id"]].get("error")]
     print(f"==> {len(feeds)} feeds: {len(feeds) - len(failed)} up to date, {len(failed)} failed")
+    return failed
+
+
+# --- the files our server passes on ---------------------------------------------------------
+
+
+def pack(src, out, date):
+    """A feed's file after transit-prepare-feed.py, as a zip that is the same for the same input.
+    Returns the names of the tables that this changed."""
+    folder = out + ".d"
+    try:
+        subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-prepare-feed.py"), src, folder], check=True)
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in sorted(os.listdir(folder)):
+                info = zipfile.ZipInfo(name, (*map(int, date.split("-")), 0, 0, 0))
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                with open(os.path.join(folder, name), "rb") as f, z.open(info, "w", force_zip64=True) as to:
+                    shutil.copyfileobj(f, to, 1 << 20)
+        with zipfile.ZipFile(src) as a, zipfile.ZipFile(out) as b:
+            was = {i.filename: i.CRC for i in a.infolist()}
+            return [i.filename for i in b.infolist() if was.get(i.filename) != i.CRC]
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(folder + ".part", ignore_errors=True)
+
+
+def serve():
+    """On our server, daily before the import (owm-transit-fetch.timer): loads the feeds marked `fetch`
+    from their publishers, with the same checks as the import's download, into data/transit/served.
+    What the transit service gives out is in its folder public: files.json, the list of the files with
+    their source and licence, and <id>.<hash>.zip. A file that couldn't be loaded today stays as it is
+    with the day it was last confirmed; the service stops giving it out after a few days
+    (apps/transit/src/timetables.ts). Also feeds that are off: the pull request that turns one on is
+    tested with its file. Exit 1 when one failed."""
+    global FEEDS, STATE
+    os.environ.pop("TRANSIT_SERVED_FROM", None)
+    FEEDS = os.path.join(ROOT, "data/transit/served")
+    STATE = os.path.join(FEEDS, "state.json")
+    public = os.path.join(FEEDS, "public")
+    os.makedirs(public, exist_ok=True)
+    # (those that only need a copy first: preparing the others takes longer)
+    feeds = sorted((f for f in listed() if f.get("fetch")), key=lambda f: PASSED_ON[f["licence"]] != "whole")
+    failed = download_feeds(feeds)
+    marked = {f["id"]: PASSED_ON[f["licence"]] for f in feeds}
+    try:
+        with open(os.path.join(public, "files.json"), encoding="utf-8") as f:
+            # (only what was made the way the licence is read today)
+            entries = {e["id"]: e for e in json.load(f)
+                       if e["id"] in marked and "sha256" in e and e.get("how") == marked[e["id"]]}
+    except (FileNotFoundError, ValueError, TypeError, KeyError):
+        entries = {}
+
+    def write_list():
+        with open(os.path.join(public, "files.json.part"), "w", encoding="utf-8") as f:
+            json.dump(list(entries.values()), f, ensure_ascii=False, indent=1)
+        os.replace(os.path.join(public, "files.json.part"), os.path.join(public, "files.json"))
+
+    def file_of(e):
+        return f"{e['id']}.{e['sha256']}.zip"
+
+    write_list()
+    state = load_state()
+    for f in feeds:
+        fid, st, how = f["id"], state.get(f["id"], {}), PASSED_ON[f["licence"]]
+        src, part = zip_of(fid), os.path.join(public, f"{fid}.part")
+        if not os.path.exists(src) or "sha256" not in st:
+            continue
+        old = entries.get(fid)
+        # (what the public file was made from: a new file, or a new way of preparing it)
+        made = st["sha256"] if how == "whole" else f"{st['sha256']} {sha256(os.path.join(HERE, 'transit-prepare-feed.py'))}"
+        try:
+            if old and old.get("made") == made and os.path.exists(os.path.join(public, file_of(old))):
+                about = {k: old[k] for k in ("sha256", "bytes", "changes")}
+            else:
+                if how == "whole":
+                    shutil.copyfile(src, part)
+                    changes = "none"
+                else:
+                    changed = pack(src, part, st["date"])
+                    if not changed:
+                        raise Bad("nothing in it was processed, and its licence is only for processed data")
+                    changes = f"processed by OpenWebMap (scripts/data/transit-prepare-feed.py), changed: {', '.join(changed)}"
+                about = {"sha256": sha256(part), "bytes": os.path.getsize(part), "changes": changes}
+                os.replace(part, os.path.join(public, file_of({"id": fid, **about})))
+            name, text = LICENCES[f["licence"]]
+            entries[fid] = {
+                "id": fid, "how": how, "made": made, **about,
+                "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
+                "fileOf": st["date"], "confirmed": st["checked"],
+            }
+            # (after each feed: one that takes all the time or memory doesn't stop the others')
+            write_list()
+        except (Bad, OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as e:
+            print(f"    {fid}: FAILED: {e}", flush=True)
+            failed.append(fid)
+    # what is on the list, and the publishers' files of the marked feeds. Nothing else stays
+    write_list()  # (if that isn't possible, the files of the older list must stay: it ends here)
+    keep = {"files.json", *map(file_of, entries.values())}
+    for name in os.listdir(public):
+        if name not in keep and os.path.isfile(os.path.join(public, name)):
+            os.remove(os.path.join(public, name))
+    for name in os.listdir(FEEDS):
+        if ".gtfs.zip" in name and name.split(".")[0] not in marked:
+            os.remove(os.path.join(FEEDS, name))
+    print(f"==> {len(entries)} files to pass on")
+    return 1 if failed else 0
 
 
 def message_fields(b):
@@ -852,13 +1021,30 @@ def new(before):
     if not old:
         raise SystemExit(f"{before}: no feeds")
     state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
-    missing = [fid for fid in added if not os.path.exists(zip_of(fid))]
+    # A file that loaded, but that our scripts or MOTIS couldn't take: the import goes on without the
+    # feed, or from its zip as it is, with only a warning in the log. On 2026-12-26 a change of
+    # transit-prepare-feed.py did that to Belgrade's two feeds, and every check was green.
+    with open(os.path.join(ROOT, "data/transit/build/config.yml"), encoding="utf-8") as f:
+        paths = re.findall(r"^ +path: /transit/(?:(feeds)|build/feeds)/(\S+?)(?:\.gtfs\.zip)?$", f.read(), re.M)
+    if not paths:
+        raise SystemExit("the import's config.yml names no feeds")
+    bad = {fid: "could not be unpacked, imported from its zip" for as_zip, fid in paths if as_zip}
+    for f in active():
+        # (no zip at all is mostly a page of the publisher's instead of the file)
+        why = re.match(r"import: (.*)|file: (unreadable: (?!BadZipFile).*)", state.get(f["id"], {}).get("error", ""), re.S)
+        if why:
+            bad[f["id"]] = why[1] or why[2]
+    missing = [fid for fid in added if fid not in bad and not os.path.exists(zip_of(fid))]
     for fid in missing:
         print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
     print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
     if missing:
         print("Was a publisher only away for a moment? Then run the job again.")
-    return 1 if missing else 0
+    for fid, why in sorted(bad.items()):
+        print(f"{fid} loaded, but the import had trouble with it: {why}", file=sys.stderr)
+    if bad:
+        print("Did main's last import have a problem with it too (its summary and log)? Then it is the publisher's file, not this pull request.")
+    return 1 if missing or bad else 0
 
 
 def report(out):
@@ -954,6 +1140,8 @@ def main(argv):
         download(set(args))
     elif command == "broken" and len(args) == 2:
         return broken(*args)
+    elif command == "serve" and not args:
+        return serve()
     elif command == "imported":
         imported()
     elif command == "required":
