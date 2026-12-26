@@ -294,7 +294,8 @@ the same day.
   65 % of the POIs. What the dump leaves out isn't asked about either.
 - **Rows about one object**: the dump often has several, in Vysočina for 17,582 of 76,028 objects: a Czech house has one with its street and one with
   its village. The dump is right if one of them is. (Until 26 December 2026 the last one counted.)
-- **Addresses at one spot**: those of one street and number that are about equally near speak together. What they don't agree about isn't judged.
+- **Addresses at one spot**: those of one street and number that are about equally near speak together. What they don't agree about isn't judged; any of
+  their towns may be shown.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"), and "Aaby" is "Åby". The same for both sides.
 - **Town shown**: is the town on the card one that people there use: the register's place, its municipality or the post's town? Whoever always says the
@@ -323,8 +324,8 @@ to cut the same region into other sizes:
 | Brandenburg | 1, 8 and 32 | the same | the same 145,689 |
 
 (26 December 2026, commit `315792d57`. Only two counts beside the scores differ, by one each: in Brandenburg 905,341 or 905,342 objects of the dump, which is
-that of all of Germany, aren't in the extract, and 47,905 or 47,906 are places, land and water. Probably objects with two rows that lie in different
-pieces. They aren't judged.)
+that of all of Germany, aren't in the extract, and 47,905 or 47,906 are places, land and water. Probably objects with two rows that lay in different
+pieces. They aren't judged, and since then all rows about one object go to the same piece.)
 
 It was not so until 26 December 2026: a piece knew only the places in it, and a wrong village from the next piece didn't count as wrong. The tables under
 "Results" are from before that until all regions are measured again. The extract has only what has a name or an address:
