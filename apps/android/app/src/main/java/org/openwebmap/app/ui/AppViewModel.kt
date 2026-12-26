@@ -42,6 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.Said
+import org.openwebmap.app.core.api.canFollow
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -320,7 +322,7 @@ import kotlin.math.pow
 import androidx.annotation.StringRes
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, FOLLOWING, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -806,7 +808,7 @@ const val AIR_REFRESH_MS = 15 * 60_000L
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
 
 /** Panels of a route being planned or looked at. */
-internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP)
+internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP, Panel.FOLLOWING)
 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
 private const val REACH_FILL = "#16a34a"
@@ -4420,7 +4422,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showItinerary(itinerary: TransitItinerary) {
         _ui.update { it.copy(itinerary = itinerary) }
         push(Panel.TRANSIT_TRIP)
-        val shape = itinerary.legs.flatMap { it.shape }
+        fitLegs(itinerary)
+    }
+
+    /** The trip by public transport somebody is on (nav/TripFollower.kt). */
+    val following get() = c.following.state
+
+    /** Sets out on a connection. Null while it can't be followed: the trial is off, or no vehicle is in it. */
+    fun followable(itinerary: TransitItinerary): (() -> Unit)? {
+        val s = _ui.value
+        val server = s.routeServer ?: return null
+        val from = transitFrom ?: return null
+        val to = s.to ?: return null
+        if (!prefs.value.chances || Panel.RENTALS in s.stack || !canFollow(itinerary)) return null
+        return {
+            val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
+            c.following.start(itinerary, c.transit.paramsOf(query), server)
+            openFollowing()
+        }
+    }
+
+    /** From the trip, the home screen or the notification. */
+    fun openFollowing() {
+        val trip = c.following.state.value ?: return
+        push(Panel.FOLLOWING)
+        fitLegs(trip.shown)
+    }
+
+    fun takeWay(way: TransitItinerary) {
+        c.following.take(way)
+        fitLegs(way)
+    }
+
+    fun sayAboutRide(said: Said?) = c.following.say(said)
+
+    fun endFollowing() {
+        c.following.stop()
+        if (_ui.value.panel == Panel.FOLLOWING) back()
+    }
+
+    private fun fitLegs(trip: TransitItinerary) {
+        val shape = trip.legs.flatMap { it.shape }
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 

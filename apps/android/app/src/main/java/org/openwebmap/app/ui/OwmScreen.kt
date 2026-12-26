@@ -1038,9 +1038,11 @@ private fun MapEffects(
             else -> c.setRoutes(ui.routes, ui.selectedRoute)
         }
     }
-    // public transport: the open connection, or the first of the list
+    // public transport: the trip somebody is on, the open connection, or the first of the list
+    val following by vm.following.collectAsStateWithLifecycle()
     val transitLegs = when {
         navigating -> emptyList()
+        ui.besideCard.panel == Panel.FOLLOWING -> following?.trip?.legs.orEmpty()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()

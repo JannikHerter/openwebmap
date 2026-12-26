@@ -1,0 +1,220 @@
+package org.openwebmap.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import org.openwebmap.app.R
+import org.openwebmap.app.core.api.Chances
+import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.Lost
+import org.openwebmap.app.core.api.Ride
+import org.openwebmap.app.core.api.Said
+import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.TransitLeg
+import org.openwebmap.app.core.api.TripMoment
+import org.openwebmap.app.core.api.TripStep
+import org.openwebmap.app.core.geo.zoneAt
+import kotlin.math.roundToInt
+
+/**
+ * Somebody's trip while it runs: the next step in large, then when they are there, and another way
+ * only when they need one (web: transit/Following.tsx).
+ */
+@Composable
+internal fun FollowingPanel(vm: AppViewModel) {
+    val following by vm.following.collectAsStateWithLifecycle()
+    var now by remember { mutableLongStateOf(vm.now()) }
+    LaunchedEffect(following) {
+        while (true) {
+            now = vm.now()
+            delay(5_000)
+        }
+    }
+    val context = LocalContext.current
+    Column(Modifier.verticalScroll(rememberScrollState()).testTag("followingPanel")) {
+        PanelHeader(stringResource(R.string.followTitle), onBack = { vm.back() })
+        val trip = following
+        if (trip == null) {
+            StatusRow(stringResource(R.string.followOver))
+            return@Column
+        }
+        val shown = trip.shown
+        val moment = trip.at(now)
+        val answer = trip.answer
+        if (!moment.stuck) NextStep(moment, shown, now)
+        if (moment.lost != null || moment.way != null) OtherWay(vm, moment, shown, answered = answer?.plan != null)
+        if (!moment.stuck) There(shown, answer?.ownChances)
+        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val step = moment.step
+            if (trip.said != null) {
+                OutlinedButton(onClick = { vm.sayAboutRide(null) }, Modifier.testTag("followOn")) { Text(stringResource(R.string.followOn)) }
+            } else if (step is TripStep.Alight) {
+                OutlinedButton(onClick = { vm.sayAboutRide(Said(step.ride.index, aboard = false)) }, Modifier.testTag("followNotOn")) { Text(stringResource(R.string.followNotOn)) }
+            }
+            OutlinedButton(onClick = vm::endFollowing, Modifier.testTag("followEnd")) { Text(stringResource(R.string.followEnd)) }
+        }
+        val old = answer != null && trip.failed
+        if (old || trip.failed || (answer != null && answer.rides == null)) {
+            Text(
+                if (old) stringResource(R.string.followStale, clockTime(context, answer.at)) else stringResource(R.string.followTimetable),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("followOld"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TripLegs(vm, shown)
+        TransitAttribution()
+    }
+}
+
+@Composable
+private fun NextStep(moment: TripMoment, trip: TransitItinerary, now: Long) {
+    val context = LocalContext.current
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("followStep"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (val step = moment.step) {
+                TripStep.Walk -> Text(stringResource(R.string.followWalk), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                is TripStep.Board -> {
+                    LineTo(stringResource(R.string.followTake), step.ride)
+                    Where(step.ride.on.from.name)
+                    When(step.ride.on, off = false, now, large = true)
+                }
+                is TripStep.Alight -> {
+                    Text(stringResource(R.string.followGetOff), style = MaterialTheme.typography.titleMedium)
+                    Where(step.ride.off.to.name)
+                    When(step.ride.off, off = true, now, large = true)
+                    // (one that will be missed is said below)
+                    step.next?.takeIf { it != moment.lost }?.let {
+                        LineTo(stringResource(R.string.followThen), it, Modifier.padding(top = 8.dp))
+                        When(it.on, off = false, now, large = false)
+                    }
+                }
+            }
+            val first = trip.legs.first()
+            if (first.kind != LegKind.TRANSIT && now < first.start) {
+                Text(stringResource(R.string.followLeave, clockTime(context, first.start, zoneAt(first.from.lngLat))), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+/** The stop to go to or to get off at; read out when it changes. */
+@Composable
+private fun Where(name: String) {
+    Text(
+        name.forDisplay(80),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+    )
+}
+
+@Composable
+private fun LineTo(what: String, ride: Ride, modifier: Modifier = Modifier) {
+    val leg = ride.on
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(what, style = MaterialTheme.typography.titleMedium)
+        LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+        leg.headsign?.let { Text(it.forDisplay(60), style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+/** "10:31 +4 min · Platform 7 · in 12 min" */
+@Composable
+private fun When(leg: TransitLeg, off: Boolean, now: Long, large: Boolean) {
+    val stop = if (off) leg.to else leg.from
+    val at = if (off) leg.end else leg.start
+    val min = ((at - now) / 60_000.0).roundToInt()
+    val style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(clockTime(LocalContext.current, at, zoneAt(stop.lngLat)), style = style, fontWeight = FontWeight.SemiBold)
+        delayText(if (off) leg.arrivalDelayMin else leg.departureDelayMin)?.let { Text(it, style = style, color = MaterialTheme.colorScheme.error) }
+        stop.track?.let { Text(platformText(leg.vehicle, it, stop.trackChanged), style = style, color = if (stop.trackChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+        if (min < 60) Text(if (min > 0) stringResource(R.string.followInMinutes, min.toString()) else stringResource(R.string.followNow), style = style)
+    }
+}
+
+/** What went wrong, and the way to take instead. */
+@Composable
+private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerary, answered: Boolean) {
+    val way = moment.way
+    val lost = moment.lost
+    val line = lost?.name.orEmpty().forDisplay(40)
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("followWay"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.tertiary),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                when (moment.why) {
+                    Lost.MISSED -> stringResource(R.string.followMissed, line)
+                    Lost.CANCELLED -> stringResource(R.string.followCancelled, line)
+                    Lost.WILL_MISS -> stringResource(R.string.followMissing, line, lost?.on?.from?.name.orEmpty().forDisplay(60))
+                    null -> stringResource(R.string.followBetter)
+                },
+                Modifier.semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Assertive
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (way != null) {
+                TripRides(way, now = trip.end)
+                There(way, way.chances, Modifier)
+                Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
+            } else if (answered) {
+                Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+/** "There at 13:20 · 95% sure by 13:50" */
+@Composable
+private fun There(trip: TransitItinerary, chances: Chances?, modifier: Modifier = Modifier.padding(horizontal = 16.dp)) {
+    val context = LocalContext.current
+    val zone = zoneAt(trip.legs.last().to.lngLat)
+    Text(
+        listOfNotNull(
+            stringResource(R.string.followThere, clockTime(context, trip.end, zone)),
+            chances?.sure?.let { stringResource(R.string.chancesSure, clockSpan(context, it, zone, now = trip.end)) },
+            stringResource(R.string.chancesGuess).takeIf { chances?.sure != null && chances.guessed },
+        ).joinToString(" · "),
+        modifier.padding(vertical = 8.dp).testTag("followThere"),
+        style = MaterialTheme.typography.titleMedium,
+    )
+}

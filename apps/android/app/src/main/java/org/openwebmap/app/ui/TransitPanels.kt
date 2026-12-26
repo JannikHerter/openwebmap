@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -451,6 +452,9 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },
         )
+        vm.followable(itinerary)?.let { follow ->
+            Button(onClick = follow, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("followTrip")) { Text(stringResource(R.string.followStart)) }
+        }
         ArrivalNote(itinerary)
         remember(itinerary) { itineraryFare(itinerary) }?.let { fare ->
             Text(
@@ -465,11 +469,7 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, itinerary, ui.arrivalDeadline, vm::showItinerary) }
         }
         val localTicket = remember(itinerary, regionalOnly) { regionalOnly && deutschlandticketCovers(itinerary) }
-        itinerary.legs.forEachIndexed { i, leg ->
-            HorizontalDivider(Modifier.padding(top = 12.dp))
-            IfMissedRow(itinerary, leg, i, localTicket) { formatDuration(it, strings) }
-            if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
-        }
+        TripLegs(vm, itinerary, localTicket)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         itinerary.legs.firstOrNull()?.let { first ->
             val notices = itinerary.legs.flatMap { it.notices + it.from.notices + it.to.notices }
@@ -478,6 +478,38 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
         val shared = itinerary.legs.any { it.kind == LegKind.RENTAL }
         TransitAttribution(sharing = shared, timetable = !shared || itinerary.legs.any { it.kind == LegKind.TRANSIT })
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Leg by leg, with what to do when a change fails. */
+@Composable
+internal fun TripLegs(vm: AppViewModel, itinerary: TransitItinerary, localTicket: Boolean = false) {
+    val strings = vm.strings
+    val duration = { s: Double -> formatDuration(s, strings) }
+    itinerary.legs.forEachIndexed { i, leg ->
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        IfMissedRow(itinerary, leg, i, localTicket, duration)
+        if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, duration, Locale.forLanguageTag(strings.locale))
+    }
+}
+
+/** A trip's rides, a line each: when, which, from where to where. */
+@Composable
+internal fun TripRides(trip: TransitItinerary, now: Long, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    trip.legs.filter { it.kind == LegKind.TRANSIT }.forEach { ride ->
+        Row(modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(clockSpan(context, ride.start, zoneAt(ride.from.lngLat), now = now), style = MaterialTheme.typography.bodyMedium)
+            LineBadge(ride.vehicle, ride.line, ride.color, ride.textColor)
+            Text(
+                listOfNotNull(
+                    ride.from.name.forDisplay(40),
+                    ride.from.track?.let { platformText(ride.vehicle, it, ride.from.trackChanged) },
+                ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${clockTime(context, ride.end, zoneAt(ride.to.lngLat))}",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 
@@ -669,20 +701,7 @@ private fun IfMissedRow(itinerary: TransitItinerary, leg: TransitLeg, index: Int
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (open) trip?.legs?.filter { it.kind == LegKind.TRANSIT }?.forEach { ride ->
-            Row(Modifier.padding(start = 26.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(clockSpan(context, ride.start, zoneAt(ride.from.lngLat), now = itinerary.end), style = MaterialTheme.typography.bodyMedium)
-                LineBadge(ride.vehicle, ride.line, ride.color, ride.textColor)
-                Text(
-                    listOfNotNull(
-                        ride.from.name.forDisplay(40),
-                        ride.from.track?.let { platformText(ride.vehicle, it, ride.from.trackChanged) },
-                    ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${clockTime(context, ride.end, zoneAt(ride.to.lngLat))}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
+        if (open && trip != null) TripRides(trip, now = itinerary.end, Modifier.padding(start = 26.dp))
     }
 }
 

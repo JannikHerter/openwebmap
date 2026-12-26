@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import java.net.URLEncoder
 import kotlin.math.roundToLong
 
 /*
@@ -169,6 +170,69 @@ fun stepAt(rides: List<Ride>, now: Long, said: Said? = null): TripStep {
     if (ride != null && ride.off.end > now) return TripStep.Alight(ride, next)
     return if (next != null) TripStep.Board(next) else TripStep.Walk
 }
+
+enum class Lost { MISSED, WILL_MISS, CANCELLED }
+
+/** What to tell somebody on a trip at one moment. */
+data class TripMoment(
+    val step: TripStep,
+    /** The ride they can't take, and why. */
+    val lost: Ride?,
+    val why: Lost?,
+    /** A way to take instead: only when they need one or it is clearly better. */
+    val way: TransitItinerary?,
+) {
+    /** The next vehicle is the one they can't take: there is no next step but the other way. */
+    val stuck: Boolean get() = lost != null && (step as? TripStep.Board)?.ride == lost
+}
+
+/** A trip that somebody is on (web: transit/Following.tsx). */
+data class FollowedTrip(
+    val trip: TransitItinerary,
+    /** The plan's parameters ([TransitApi.paramsOf]). */
+    val query: String,
+    val server: String,
+    val said: Said? = null,
+    val answer: FollowAnswer? = null,
+    /** The last question had no answer: the times are older. */
+    val failed: Boolean = false,
+) {
+    /** With the times known last. */
+    val shown: TransitItinerary = answer?.rides?.let { withLive(trip, it) } ?: trip
+    val rides: List<Ride> = ridesOf(shown)
+
+    fun at(now: Long): TripMoment {
+        val step = stepAt(rides, now, said)
+        val missed = (step as? TripStep.Board)?.ride?.takeIf { said?.aboard == false }
+        val broken = brokenAt(rides)
+        val why = when {
+            missed != null -> Lost.MISSED
+            broken == null -> null
+            broken.cancelled -> Lost.CANCELLED
+            else -> Lost.WILL_MISS
+        }
+        val lost = missed ?: broken?.ride
+        return TripMoment(step, lost, why, if (step == TripStep.Walk) null else answer?.otherWay(needed = lost != null))
+    }
+
+    /** On another way from now on, which starts where it says. */
+    fun taking(way: TransitItinerary): FollowedTrip {
+        val from = way.legs.first().from.lngLat
+        val start = URLEncoder.encode("${from.lat},${from.lon}", "UTF-8")
+        return FollowedTrip(way, query.replace(FROM_PLACE, "fromPlace=$start"), server)
+    }
+
+    /** Until when it is worth asking about, epoch ms: people arrive late. */
+    val over: Long get() = shown.end + 30 * 60_000
+
+    /** How long until the next question: often near a change, else it would only cost battery. */
+    fun nextAskMs(now: Long): Long {
+        val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
+        return if (soon || said != null) 60_000 else 180_000
+    }
+}
+
+private val FROM_PLACE = Regex("fromPlace=[^&]*")
 
 @Serializable
 internal data class MotisFollowing(

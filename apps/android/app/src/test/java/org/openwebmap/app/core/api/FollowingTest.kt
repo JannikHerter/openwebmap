@@ -10,7 +10,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.testing.FakeHttp
-import org.openwebmap.app.core.model.LngLat
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.ok
 import java.time.Instant
 
 /** The recorded trip from Köln to Düsseldorf: RB 48 (17:52 to 17:54), two minutes on foot, ICE 118 (17:58 to 18:24). */
