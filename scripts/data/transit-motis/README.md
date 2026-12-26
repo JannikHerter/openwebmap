@@ -8,6 +8,14 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+`nigiri-starts.patch` is a backport too, of
+[nigiri#490](https://github.com/motis-project/nigiri/commit/e91c1a47a40a8388bf59e8a4056ec458e6edf110), for the
+server's searches. When a search with several stops near a place widened its time window (earlier for "depart at",
+later for "arrive by"), it left out a scheduled departure if the last one noted before it was from another stop, for
+the same minute of leaving the place, and no later at its stop (for "arrive by" the other way round). A connection
+could be missing then. Now only departures from the same stop are compared. Live trips are never left out. Test:
+`routing.start_times`. Drop it, too, once MOTIS pins a nigiri with that fix.
+
 ## Walks between stops
 
 `nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
