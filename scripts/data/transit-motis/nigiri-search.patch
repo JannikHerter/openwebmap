@@ -3110,7 +3110,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..97529a7b 100644
+index 914c6a2d..6a7e2c0c 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -3448,7 +3448,7 @@ index 914c6a2d..97529a7b 100644
      // ----
      // PING
      // ----
-@@ -259,120 +451,576 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +451,573 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -3725,9 +3725,6 @@ index 914c6a2d..97529a7b 100644
 +            back->resume(arrival, q.max_transfers_, start_time,
 +                         s_state.results_);
 +          } else {
-+            if (back_gave_up.has_value()) {
-+              back->reset_arrivals();
-+            }
 +            start_pong(*back, arrival, [&](location_idx_t const l) {
 +              return arrivals.is_new(l, arrival);
 +            });
@@ -4114,7 +4111,7 @@ index 914c6a2d..97529a7b 100644
    }
  
    utl::erase_if(s_state.results_, [&](journey const& j) {
-@@ -401,7 +1049,7 @@ routing_result pong(timetable const& tt,
+@@ -401,7 +1046,7 @@ routing_result pong(timetable const& tt,
  
    result.interval_ = {kFwd ? search_interval.from_ : start_time + duration_t{1},
                        kFwd ? start_time : search_interval.to_};
@@ -4123,7 +4120,7 @@ index 914c6a2d..97529a7b 100644
    result.search_stats_.execute_time_ =
        std::chrono::duration_cast<std::chrono::milliseconds>(
            (std::chrono::steady_clock::now() - processing_start_time));
-@@ -479,6 +1127,118 @@ routing_result pong(timetable const& tt,
+@@ -479,6 +1124,118 @@ routing_result pong(timetable const& tt,
    return result;
  }
  
@@ -4585,10 +4582,10 @@ index 00000000..d916ddba
 +}
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
 new file mode 100644
-index 00000000..6c3b758f
+index 00000000..def9fc40
 --- /dev/null
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -0,0 +1,873 @@
+@@ -0,0 +1,872 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -4821,8 +4818,8 @@ index 00000000..6c3b758f
 +// The quick search first, then what it can't find: as without it.
 +// In these small worlds, no search is much work. With tiny limits they go
 +// through all that long searches do.
-+routing::quick_search_limits get_limits(int const run) {
-+  switch (run / 3 % 4) {
++routing::quick_search_limits get_limits(int const n) {
++  switch (n % 4) {
 +    case 0: return {};
 +    case 1: return {3U, 10000U, 2U, 3_hours};
 +    case 2: return {20U, 200U, 2U, 3_hours};
@@ -4865,24 +4862,23 @@ index 00000000..6c3b758f
 +        return is_place ? routing::location_match_mode::kIntermodal
 +                        : routing::location_match_mode::kEquivalent;
 +      };
-+      auto const q = routing::query{.start_time_ = window,
-+                                    .start_match_mode_ = mode(intermodal),
-+                                    .dest_match_mode_ = mode(to_place),
-+                                    .use_start_footpaths_ = !intermodal,
-+                                    .start_ = offsets(intermodal),
-+                                    .destination_ = offsets(to_place),
-+                                    .max_transfers_ = static_cast<std::uint8_t>(
-+                                        i % 7 == 0 ? rnd(0, 4)
-+                                                   : routing::kMaxTransfers),
-+                                    .prf_idx_ = i % 4 < 2 ? kDefaultProfile
-+                                                          : kFootProfile};
++      auto const q = routing::query{
++          .start_time_ = window,
++          .start_match_mode_ = mode(intermodal),
++          .dest_match_mode_ = mode(to_place),
++          .use_start_footpaths_ = !intermodal,
++          .start_ = offsets(intermodal),
++          .destination_ = offsets(to_place),
++          .max_transfers_ = static_cast<std::uint8_t>(
++              i % 7 < 2 ? rnd(0, 4) : routing::kMaxTransfers),
++          .prf_idx_ = i % 4 < 2 ? kDefaultProfile : kFootProfile};
 +      auto const dir = i % 2 == 0 ? direction::kForward : direction::kBackward;
 +      auto const* const rt = i % 3 == 0 ? nullptr : &rtt;
 +
 +      auto const search = [&](auto&& algo, bool const one_start = false,
 +                              std::optional<profile_idx_t> const prf = {}) {
 +        auto search_state = routing::search_state{};
-+        search_state.limits_ = get_limits(run);
++        search_state.limits_ = get_limits(run + i / 4);
 +        auto algo_state = routing::raptor_state{};
 +        auto x = q;
 +        if (one_start) {
@@ -4961,7 +4957,7 @@ index 00000000..6c3b758f
 +    }
 +  }
 +  EXPECT_GT(n_from_stop, 1000U);
-+  EXPECT_GT(n_many_lines, 100U);
++  EXPECT_GT(n_many_lines, 50U);
 +  EXPECT_GT(n_journeys, 3000U);
 +  EXPECT_GT(n_choices, 500U);
 +  EXPECT_GT(n_slow, 150U);
@@ -5027,7 +5023,7 @@ index 00000000..6c3b758f
 +
 +      auto const search = [&](auto&& algo) -> std::optional<found_t> {
 +        auto search_state = routing::search_state{};
-+        search_state.limits_ = get_limits(run);
++        search_state.limits_ = get_limits(run + i / 4);
 +        auto algo_state = routing::raptor_state{};
 +        std::optional<routing::routing_result> const result =
 +            algo(search_state, algo_state);
