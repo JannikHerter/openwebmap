@@ -139,3 +139,45 @@ fn a_long_line_feels_its_ends() {
     // so the change has to reach the line
     assert!(new.reach().unwrap().meets(along.looks_at().unwrap()));
 }
+
+#[test]
+fn what_a_line_says_itself_is_about_its_houses() {
+    let end = |id, east, number, street| {
+        point(id, east, &[("addr:housenumber", number), ("addr:street", street), ("addr:postcode", "4000")])
+    };
+    let with = |tags: &[(&str, &str)]| {
+        let mut line = line(&[0.0, 90.0]);
+        line.tags = Tags::new([("addr:interpolation", "odd")].iter().chain(tags).copied());
+        line
+    };
+    let two_streets = [end(1, 0.0, "1", "Ring"), end(2, 90.0, "5", "Weg")];
+    let found = |houses: &[Thing], line: &Thing| Evidence::new(houses, &[]).houses_along(line);
+    assert!(found(&two_streets, &with(&[])).is_empty());
+    let house = &found(&two_streets, &with(&[("addr:street", "Weg"), ("addr:postcode", "4001")]))[0];
+    let says = ["addr:housenumber", "addr:street", "addr:postcode"].map(|k| house.tags.get(k).unwrap());
+    assert_eq!((says, house.tags.get("addr:interpolation")), (["3", "Weg", "4001"], None));
+    // the 3 of that street is on the map
+    let more = [&two_streets[..], &[end(3, 200.0, "3", "Weg")]].concat();
+    assert!(found(&more, &with(&[("addr:street", "Weg")])).is_empty());
+    assert_eq!(found(&more, &with(&[("addr:street", "Ring")])).len(), 1);
+}
+
+#[test]
+fn a_letter_is_the_same_in_capitals() {
+    let end = |id, east, number| point(id, east, &[("addr:housenumber", number), ("addr:street", "Weg")]);
+    let houses = [end(1, 0.0, "7a"), end(2, 60.0, "7c"), end(3, 200.0, "7B")];
+    let mut line = line(&[0.0, 60.0]);
+    line.tags = Tags::new([("addr:interpolation", "alphabetic")]);
+    assert_eq!(Evidence::new(&houses[..2], &[]).houses_along(&line).len(), 1);
+    assert!(Evidence::new(&houses, &[]).houses_along(&line).is_empty());
+}
+
+#[test]
+fn a_village_stays_a_village() {
+    let end = |id, east, number| {
+        point(id, east, &[("addr:housenumber", number), ("addr:street", "Weg"), ("addr:village", "Log")])
+    };
+    let house =
+        &Evidence::new(&[end(1, 0.0, "1"), end(2, 90.0, "5")], &[]).houses_along(&line(&[0.0, 90.0]))[0];
+    assert_eq!((house.tags.get("addr:village"), house.tags.get("addr:city")), (Some("Log"), None));
+}
