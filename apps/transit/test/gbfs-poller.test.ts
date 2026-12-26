@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type FeedMemory,
   GbfsPoller,
+  type HeaderValue,
   leftOut,
   loadFeedList,
   validateFeedList,
@@ -210,14 +211,49 @@ describe("GbfsPoller", () => {
     ];
     // without a value the feed is off: it isn't asked at all
     expect(validateFeedList(list).map((f) => f.id)).toEqual(["nextbikele"]);
-    expect(validateFeedList(list, { "X-Client": "" }).map((f) => f.id)).toEqual(["nextbikele"]);
-    expect(validateFeedList(list, { "X-Other": "a" }).map((f) => f.id)).toEqual(["nextbikele"]);
-    const { server, poller } = setup(validateFeedList(list, { "X-Client": "somebody-app" }));
+    const origin = new URL((FEEDS[2] as FeedConfig).url).origin;
+    const unusable: Array<Record<string, HeaderValue>> = [
+      { "X-Client": { origin, value: "" } },
+      { "X-Other": { origin, value: "a" } },
+      // meant for another publisher
+      { "X-Client": { origin: "https://other.example", value: "a" } },
+      // (fetch would quote it in its error)
+      { "X-Client": { origin, value: "a@example.org\nb" } },
+    ];
+    for (const headers of unusable)
+      expect(validateFeedList(list, headers).map((f) => f.id)).toEqual(["nextbikele"]);
+    const { server, poller } = setup(
+      validateFeedList(list, { "X-Client": { origin, value: "somebody-app" } }),
+    );
     await poller.pollDue();
     const sent = (host: string) =>
       new Set(server.calls.filter((c) => c.url.includes(host)).map((c) => c.headers["X-Client"]));
     expect(sent("esel.ac")).toEqual(new Set(["somebody-app"]));
     expect(sent("nextbike.net")).toEqual(new Set([undefined]));
+  });
+
+  it("doesn't take a feed's header to another server of its domain", async () => {
+    const asked: string[] = [];
+    const fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      asked.push(url);
+      if (url.endsWith("/moved"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://b.example.org/moved" },
+        });
+      const feeds = [
+        { name: "system_information", url: "https://b.example.org/info" },
+        { name: "vehicle_types", url: "https://example.org:8443/types" },
+        { name: "station_information", url: "https://example.org/moved" },
+      ];
+      return Response.json({ last_updated: 0, ttl: 60, version: "2.3", data: { en: { feeds } } });
+    }) as typeof globalThis.fetch;
+    const store = new GbfsStore();
+    const feed = { id: "a", url: "https://example.org/gbfs", headers: { Authorization: "me" } };
+    await new GbfsPoller({ feeds: [feed], store, userAgent: "test", fetch }).pollDue();
+    expect(asked).toEqual(["https://example.org/gbfs", "https://example.org/moved"]);
+    expect(store.status()[0]?.error).toContain("on another server");
   });
 
   it("asks once for a file that several systems list, however many they are", async () => {
