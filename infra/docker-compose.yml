@@ -332,6 +332,9 @@ services:
       TRANSIT_MOTIS_URL: "http://motis:8080"
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # who we are for Entur, the publisher of Norway's scooters and cars ("<company>-<application>").
+      # Empty: those systems are off and Entur isn't asked (docs/data-sources/transit.md)
+      TRANSIT_ENTUR_CLIENT_NAME: "${TRANSIT_ENTUR_CLIENT_NAME:-}"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
       TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
       TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
@@ -364,7 +367,7 @@ services:
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
       TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-10}"
-      TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.1}"
+      TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.2}"
       # as for traffic
       RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
