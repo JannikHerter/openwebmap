@@ -231,6 +231,11 @@ impl Kv {
         Ok(())
     }
 
+    /// Nothing was ever committed, or its manifest was cut off.
+    pub fn is_empty(&self) -> bool {
+        self.packs.is_empty()
+    }
+
     /// Every block's key, in order.
     pub fn keys(&self) -> Vec<Key> {
         let mut keys: BTreeMap<Key, bool> = BTreeMap::new();

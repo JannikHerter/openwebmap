@@ -76,6 +76,12 @@ fn the_next_file_is_the_one_that_follows() {
 
 #[test]
 fn follows_and_starts_again_from_each_day() {
+    // two ways in which the live store is broken later: one can't be read, and one looks like a store with nothing in it
+    follows_and_starts_again("sequence");
+    follows_and_starts_again("sequence 2105\n");
+}
+
+fn follows_and_starts_again(broken_manifest: &str) {
     let dir = std::env::temp_dir().join(format!("owm-living-follow-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     // a region from 6 to 7 degrees east. Its store on day 7: a street of two nodes inside
@@ -157,7 +163,7 @@ fn follows_and_starts_again_from_each_day() {
     let others = ["live-backup", "live-007", "live-8-old"];
     others.iter().for_each(|name| std::fs::create_dir(dir.join(name)).unwrap());
     // a live store that is broken doesn't keep the next one from its place, and isn't one to go back to
-    std::fs::write(dir.join("live/manifest"), "sequence").unwrap();
+    std::fs::write(dir.join("live/manifest"), broken_manifest).unwrap();
     server.add("daily", 9, &time(1105), &node(1, 2, 6.15));
     assert!(follow.minutes().is_err());
     follow.days().unwrap();
@@ -169,6 +175,10 @@ fn follows_and_starts_again_from_each_day() {
     std::fs::write(dir.join("live-9/mark"), "").unwrap();
     assert!(follow.days().is_err() && there("live-9/mark"), "it wasn't made anew either");
     std::fs::remove_dir(dir.join("live")).unwrap();
+    // a link made by hand, with the whole path: it is the same store, and there is nothing to do
+    std::os::unix::fs::symlink(dir.join("live-9"), dir.join("live")).unwrap();
+    follow.days().unwrap();
+    assert!(there("live-9/mark"));
     std::fs::rename(dir.join("aside"), dir.join("live")).unwrap();
     // one that can't be read at the moment isn't a broken one: nothing takes its place, and nothing is deleted
     server.add("daily", 10, &time(1105), "");

@@ -7,6 +7,7 @@
 //! Each step can stop anywhere and be done again.
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -199,17 +200,18 @@ impl Follow<'_> {
         }
         let name = format!("live-{}", base.kv.sequence);
         let link = self.dir.join("live");
-        let before = match fs::read_link(&link) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            before => Some(before?),
+        let new = self.dir.join(&name);
+        // the folders themselves are compared: a link made by hand can say the same one in another way
+        let before = match there(fs::read_link(&link))? {
+            Some(to) => there(fs::canonicalize(self.dir.join(to)))?,
+            None => None,
         };
-        if before.as_deref() == Some(Path::new(&name)) {
+        if before.is_some() && before == there(fs::canonicalize(&new))? {
             return Ok(());
         }
         // the base's own time, also when it has not got a new day
         let time = state(self.source, &numbered(self.daily, base.kv.sequence, "state.txt"))?.time;
         let from = self.minute_at(&time)?;
-        let new = self.dir.join(&name);
         // from a run that was stopped: it can have more minutes than were kept
         remove(&new)?;
         let mut live = Store { kv: base.kv.fork(&new, from)? };
@@ -227,7 +229,7 @@ impl Follow<'_> {
         if let Err(e) = compared {
             (self.say)(format!("{name}: not compared with the one before: {e}"));
         }
-        self.tidy(&name, before.as_deref(), from)
+        self.tidy(&name, before.as_deref().and_then(Path::file_name), from)
     }
 
     /// Takes the planet's new minutes into the live store. Gives what it has now.
@@ -242,7 +244,7 @@ impl Follow<'_> {
     /// Not an empty one: it would ask for all of OSM's changes since 2012.
     fn open(&self, name: &str) -> io::Result<Store> {
         let store = Store::open(&self.dir.join(name))?;
-        if store.kv.sequence == 0 {
+        if store.kv.sequence == 0 || store.kv.is_empty() {
             return Err(broken(format!(
                 "{} has no {name} store, or one whose extract didn't say which daily file it is from",
                 self.dir.display()
@@ -296,7 +298,7 @@ impl Follow<'_> {
     }
 
     /// The last minute whose changes a base of this time has for sure. If the time is within the next one, a part of that
-    /// one is taken twice. All that can do is to keep a point that came into the region and left it in that minute.
+    /// one is taken twice. All that can do is to keep an object that came into the region and left it in that minute.
     fn minute_at(&self, time: &str) -> io::Result<u64> {
         let has = |n: u64| -> io::Result<bool> {
             let state = state(self.source, &numbered(self.minutely, n, "state.txt"))?;
@@ -344,7 +346,7 @@ impl Follow<'_> {
 
     /// What isn't needed any more goes: minutes, and live stores but for the one before, to go back to. If that one
     /// is broken, the newest that isn't.
-    fn tidy(&self, live: &str, before: Option<&Path>, from: u64) -> io::Result<()> {
+    fn tidy(&self, live: &str, before: Option<&OsStr>, from: u64) -> io::Result<()> {
         let names = |dir: &Path| -> io::Result<BTreeSet<String>> {
             fs::read_dir(dir)?.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect()
         };
@@ -353,7 +355,7 @@ impl Follow<'_> {
         };
         let mut old: Vec<String> =
             names(self.dir)?.into_iter().filter(|n| day(n).is_some() && n != live).collect();
-        old.sort_by_key(|n| (before != Some(Path::new(n)), std::cmp::Reverse(day(n))));
+        old.sort_by_key(|n| (before != Some(OsStr::new(n)), std::cmp::Reverse(day(n))));
         let mut kept = None;
         for name in &old {
             if open_whole(&self.dir.join(name))?.is_some() {
@@ -378,11 +380,19 @@ impl Follow<'_> {
 /// nothing may be replaced or deleted for it.
 fn open_whole(dir: &Path) -> io::Result<Option<Store>> {
     match Store::open(dir) {
-        Ok(store) => Ok(Some(store).filter(|s| s.kv.sequence > 0)),
+        Ok(store) => Ok(Some(store).filter(|s| s.kv.sequence > 0 && !s.kv.is_empty())),
         Err(e) => match e.kind() {
             io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::NotFound => Ok(None),
             _ => Err(e),
         },
+    }
+}
+
+/// `None` if there is no such file. Every other error is one.
+fn there(path: io::Result<PathBuf>) -> io::Result<Option<PathBuf>> {
+    match path {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        path => path.map(Some),
     }
 }
 
