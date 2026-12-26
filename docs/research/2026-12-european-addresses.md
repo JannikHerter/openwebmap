@@ -4,7 +4,7 @@ The search knew how DE, NL, BE, LU, AT and CH write addresses ([expansion audit]
 findings 5, 7 and 18). In Prague it read the postcode `110 00` as house number 110, in Madrid it found
 nothing for "Calle Mayor 1, 3º B", and "Ermou 10, Athina" had no answer because the index has "Ερμού".
 
-Now every country is a row of one table, [`apps/geocoder/src/countries.json`](../../apps/geocoder/src/countries.json)
+Now every country is a row of one table, [`engine/crates/owm-search/src/countries.json`](../../engine/crates/owm-search/src/countries.json)
 (53 countries): postcode patterns, languages, the order of an address, abbreviations, generic street
 words, words written in one with the name, double house numbers, blocks. How the search uses it:
 [architecture](../architecture.md). How to add or change a row: [development](../development.md#search-geocoder).
@@ -80,10 +80,10 @@ The Baltic states, Norway, Sweden and Finland (2,615 queries): none lost, 574 wo
 
 Italy, San Marino and the Vatican (1,389 queries): none lost, 228 won. The table has them without the lists of street words (see below).
 
-Romania, Moldova, Serbia, Ukraine, Turkey and Georgia (2,731 queries): none lost, 510 won. Two gaps are left:
+Romania, Moldova, Serbia, Ukraine, Turkey and Georgia (2,731 queries): none lost, 510 won. Two gaps were left:
 
-- Turkey's numbered streets ("1974 Sokak 22, 07160 Antalya"): 27 of 60 are right, of the other Turkish addresses 158 of 164. The answer is
-  often the same house number in another numbered street.
+- Turkey's numbered streets ("1974 Sokak 22, 07160 Antalya"): 27 of 60 were right, of the other Turkish addresses 158 of 164. The answer was
+  often the same house number in another numbered street. Solved since: [Türkiye's numbered streets](#türkiyes-numbered-streets).
 - Ukrainian addresses in Latin letters: 1 of 40. The index has Ukraine's official spelling ("vulytsia"), the queries are in the
   older BGN one ("vulytsya"). Queries in the official spelling were not measured.
 
@@ -122,6 +122,38 @@ understood no longer needs the typo-tolerant search, the expensive one.
 
 **The phone's offline search** (region file 19–24.2° E, 37.6–43.4° N: Albania, North Macedonia, parts of Greece, Bulgaria and
 Montenegro; 1,340 queries, `OfflineEvalServer`): no query that the server gets right and the phone doesn't, 2 the other way round.
+
+## Türkiye's numbered streets
+
+36 % of the 263,397 houses with a number that OSM has in Türkiye are in a street with a number for a name: "1974. Sokak", "641/1. Sokak",
+"4800/A Sokak". Main took that number for the house's. Measured on 2026-12-24 with an index of Türkiye alone, 2,188 queries drawn
+from its houses, the right house first (%):
+
+| Written | main | now |
+|---|---|---|
+| "1974. Sokak 22, Antalya", as in OSM | 91.9 | 100 |
+| "1974. Sk. No:22, Antalya" | 90.9 | 100 |
+| "1974. Sokak 22", the map near it | 73.7 | 100 |
+| "641/1. Sk. No:8, İzmir" | 17.0 | 100 |
+| "Kızıltoprak Mah. 1974. Sk. No:22/3 07160 Antalya" | 11.1 | 98.0 |
+| the same in a street like "641/1." | 0 | 96.8 |
+| "1974 nolu sokak no:22, Antalya" | 0 | 100 |
+| Named streets, whole: "… Mah. Atatürk Cad. No:5 Kat:2 Daire:4 …" | 0 | 98.9 |
+| Named streets, short, with their town or near the map | 97.7–98.9 | the same |
+| Named streets typed without ı, ş, ğ, ç, ö, ü | 97.7 | the same |
+
+What is missing to 100 % in the named streets are houses that OSM has twice under one address: the first answer has the address that was typed.
+The usual set (1,098 queries of all kinds) went from 93.0 to 97.0 %, its addresses from 90.8 to 98.2 %, and isn't slower.
+
+How: `numbered` and `quarters` in Türkiye's row, see [architecture.md](../architecture.md) (search). The rows apply only when their country is in the index,
+so they don't yet. New for every country, from today on:
+
+- "kat" and "daire" (floor, flat) are words before a flat's number. "Kat" is a floor in Croatian, Serbian and Bosnian too.
+- The letter stays in "27/D Kat:2": the house 27/D before the house 27.
+- A house found by the address in other words comes before its postcode alone, if a house number besides the postcode was typed.
+
+Do Türkiye's rules disturb the other countries once they apply? Tried with the index of the 48 countries and the rules switched on: over 9,473
+queries (all kinds in the 48 countries, and street names in two languages) every kind finds as much as main, first and among the first five.
 
 ## Street words in two languages
 

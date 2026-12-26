@@ -55,7 +55,7 @@ import java.util.Locale
 /** "Reachable in 15 min" around a place, by car, bike or on foot (web: reach/ReachPanel.tsx). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReachPanel(vm: AppViewModel, reach: ReachUi) {
+fun ReachPanel(vm: AppViewModel, reach: ReachUi, failure: String) {
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("reachPanel")) {
         PanelHeader(stringResource(R.string.reachTitle, reach.minutes), onBack = { vm.back() })
         Text(
@@ -92,7 +92,7 @@ fun ReachPanel(vm: AppViewModel, reach: ReachUi) {
         when (reach.load) {
             Load.LOADING -> StatusRow(stringResource(R.string.reachLoading), loading = true)
             Load.ERROR -> Text(
-                stringResource(R.string.reachError),
+                failure,
                 Modifier.padding(16.dp).testTag("reachError"),
                 color = MaterialTheme.colorScheme.error,
             )

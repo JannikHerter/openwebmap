@@ -163,7 +163,9 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
  * `CREDITED`): the service sends only theirs, so a publisher added later never shows up
  * without its credit line.
  */
-val CHARGING_SOURCE_IDS = listOf("ndw", "chargy", "ocpdb", "bnetza", "bfe", "ecomovement")
+val CHARGING_SOURCE_IDS = listOf(
+    "ndw", "chargy", "ocpdb", "bnetza", "bfe", "ecomovement", "irve", "fintraffic", "vialietuva", "tii", "yme",
+)
 
 private fun number(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
