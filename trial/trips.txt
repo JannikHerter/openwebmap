@@ -1,0 +1,6 @@
+Poznań Główny|52.4022|16.9115|Rynek Jeżycki|52.4107|16.9030|28 08:00
+Osiedle Sobieskiego|52.4625|16.9170|Rondo Rataje|52.3905|16.9560|28 07:30
+Port lotniczy Ławica|52.4180|16.8290|Stary Rynek|52.4083|16.9335|28 12:00
+Franowo|52.3830|16.9880|Ogrody|52.4170|16.8770|28 16:00
+Luboń, Pajzderskiego|52.3470|16.8900|Śródka|52.4120|16.9480|28 09:00
+Rondo Kaponiera, night|52.4078|16.9110|Os. Kopernika|52.3780|16.8830|28 01:30
