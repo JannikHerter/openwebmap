@@ -537,12 +537,16 @@ Served from their data update on, both in one.
 - **Only through `region-update.sh`,** which takes the countries from the release. Between this version's deploy and the new data, scripts run by hand take 51 countries:
   `build-offline.sh` would look for Georgia in a map without it, and `build-routing.sh swap` refuses the 49's graph.
   `update-stack.sh` suggests a new basemap and terrain then: don't, the update brings them.
+- **Until the data is in,** the apps offer the 49. Only the page's text for search engines names the two already.
 - **Terrain comes again** although it is new, because the box now ends at 46.8° E instead of 44.9°. That is the step that needs the most room next to the graph.
 - **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
   never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
-- **The Wikipedia texts** of the two offline regions aren't in the server's cache: with `OFFLINE_WIKI=cached` the two come without them, until the job that loads the texts has them.
+- **The Wikipedia texts:** with `OFFLINE_WIKI=cached` the two new offline regions only get the texts that happen to be in the server's cache already.
+  Filling the cache later changes nothing in a region that is built: its texts come with the next build of the offline regions.
 - **The way back** is the 49's: `GENERATION=data-europe49-20261225` for the graph, the layers and the map, `data-europe49-search-20261225` for the search, with `ALLOW_SHRINK=1`.
   Going back needs no change of `regions.sh`: the closed lines of a country that isn't in the release don't count.
+- **No other release until you are sure of the 51.** GitHub keeps three: the 49's, its search and the 51's. One more, a search alone too (step 7), deletes the 49's,
+  and after the step `basemap` that is the only way back to its graph. If the 51's build is rejected, delete its release before the next one.
 
 **What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
 
