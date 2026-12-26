@@ -303,7 +303,31 @@ fn land_beside_the_squares_that_are_there() {
     assert_eq!(missing(&|_| 0), None);
     // (heights reach a little over the edge)
     assert_eq!(missing(&|i| i32::from(i + 2 >= border)), None);
+    // … but not higher than what is beside it
+    let island = missing(&|i| 1000 * i32::from(i + 2 >= border)).unwrap();
+    assert!(island.starts_with("12/2161/419 exact"), "{island}");
     // one pixel wide, and one metre high
     let error = missing(&|i| i32::from(i == 100)).unwrap();
     assert!(error.starts_with("12/2161/419 exact\n1 tiles"), "{error}");
+
+    // the tile across 11 degrees, where the square ends, with its three neighbours in the cell: the line that the
+    // message asks for is enough, though the samples around the three are around this one too
+    let mut tiles = Tiles::new();
+    for (x, y) in [(2172, 418), (2173, 418), (2172, 419), (2173, 419)] {
+        let mut tile = drawn(x, y);
+        let border = ((191.0 / 360.0 * 4096.0 - 2173.0) * SIZE as f64) as usize;
+        if (x, y) == (2173, 419) {
+            tile.as_chunks_mut::<SIZE>().0.iter_mut().for_each(|line| line[border..].fill(0));
+        }
+        tiles.insert((12, x, y), tile);
+    }
+    write_archive(&path("terrain.pmtiles"), &pyramid(tiles));
+    let published = Published::open(&path("terrain.pmtiles"), area()).unwrap();
+    let need = |list: &str| {
+        let plan = Plan::new(&published, &National::parse(list).unwrap()).unwrap();
+        plan.need_samples(&published, &glo)
+    };
+    let error = need("").unwrap_err().to_string();
+    assert!(error.starts_with("12/2173/418 exact\n1 tiles"), "{error}");
+    need("12/2173/418 exact").unwrap();
 }
