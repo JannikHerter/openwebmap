@@ -97,7 +97,7 @@ its body is read (cancel the request: the body can be 13 GB), and so is a wrong 
 - **Shared tables** (dictionaries, frequency tables) that every reader needs are a section of their own if they are over 4 KB, not `meta`: the root stays small, and they are
   asked for in the same round trip as the first directory. Aim: ≤ 50 KB stored per dataset. They change only with a new base pack.
 - A dataset names the ids of the packs it was made from (`hierarchy.car` → `graph`). A reader never mixes others.
-- Format changes: every section has a version. (The road graph's `shared`, `roads`, `shapes`, `guide`: `owm_graph::VERSION`, now 2.) Readers know the current and the previous one. A server keeps writing the previous one until the apps
+- Format changes: every section has a version. (The road graph's `shared`, `roads`, `shapes`, `guide`: `owm_graph::VERSION`, now 3: the limits for width, height, length and weight stand in the block that a search reads, so no car is led onto a road it does not fit on. Packs in version 2 are refused.) Readers know the current and the previous one. A server keeps writing the previous one until the apps
   that need it are gone.
 
 ## 5. Ids
