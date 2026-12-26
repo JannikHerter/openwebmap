@@ -17,8 +17,8 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, VehicleKind } from "./transit/motis.ts";
-import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
+import type { TransitItinerary, TransitPlan, VehicleKind } from "./transit/motis.ts";
+import { storedModes, usesPreferredMode, usesSharing } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
 export type CategoryId =
@@ -83,6 +83,7 @@ export type View =
   | "addPlace"
   | "navigating";
 
+export type TransitCursors = { earlier?: string | undefined; later?: string | undefined };
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
 
 /**
@@ -177,7 +178,14 @@ export interface AppState {
     selectedRoute: number;
   };
   /** Paging cursors of the current transit plan (earlier / later connections). */
-  transitCursors?: { earlier?: string | undefined; later?: string | undefined };
+  transitCursors?: TransitCursors;
+  /**
+   * The trips with shared vehicles come later than the others and are a list of their own below
+   * them, with its own pages. Both are in `itineraries`. Unset: there is one list.
+   */
+  sharing?: { status: "loading" | "ready" | "error"; cursors?: TransitCursors };
+  /** Went from the line above the trips to that list: a page of its own, Back returns. */
+  atSharing?: boolean;
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
   /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
@@ -375,10 +383,15 @@ export type Action =
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
       requestedAt?: number;
-      cursors?: { earlier?: string | undefined; later?: string | undefined };
+      cursors?: TransitCursors;
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: "earlier" | "later";
+      /** The trips with shared vehicles are still to come. With `page`: it is one of theirs. */
+      sharing?: "loading" | "page" | undefined;
     }
+  /** The whole plan after the trips without shared vehicles. None: it failed. */
+  | { type: "sharingLoaded"; plan?: TransitPlan }
+  | { type: "showSharing" }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -494,7 +507,14 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const {
+    transitCursors: _cursors,
+    sharing: _sharing,
+    atSharing: _at,
+    destinationQuery: _query,
+    rentals: _rentals,
+    ...rest
+  } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -1156,13 +1176,17 @@ export function reducer(state: AppState, action: Action): AppState {
         // keep the selection on the same itinerary while the list grows
         const selected = state.itineraries[state.selectedRoute];
         const merged = mergeItineraries(state.itineraries, action.itineraries);
-        const cursors = { ...state.transitCursors };
+        const { sharing } = state;
+        const theirs = action.sharing === "page";
+        const cursors = { ...(theirs ? sharing?.cursors : state.transitCursors) };
         if (action.page === "earlier") cursors.earlier = action.cursors?.earlier;
         else cursors.later = action.cursors?.later;
         return {
           ...state,
           itineraries: merged,
-          transitCursors: cursors,
+          ...(theirs && sharing
+            ? { sharing: { ...sharing, cursors } }
+            : { transitCursors: cursors }),
           selectedRoute: Math.max(
             0,
             merged.findIndex((i) => i.id === selected?.id),
@@ -1176,9 +1200,23 @@ export function reducer(state: AppState, action: Action): AppState {
         itineraries: action.itineraries,
         transitRequestedAt: action.requestedAt ?? 0,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
+        sharing: action.sharing === "loading" ? { status: "loading" } : undefined,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
     }
+    case "sharingLoaded": {
+      const { plan } = action;
+      if (!plan) return { ...state, sharing: { status: "error" } };
+      const cursors = { earlier: plan.earlierCursor, later: plan.laterCursor };
+      return {
+        ...state,
+        // after the others: their order and the selected one stay as they are
+        itineraries: [...state.itineraries, ...plan.itineraries.filter(usesSharing)],
+        sharing: { status: "ready", cursors },
+      };
+    }
+    case "showSharing":
+      return { ...state, atSharing: true };
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or
       // last trip in the list can be outside the requested time.
@@ -1245,6 +1283,7 @@ export function reducer(state: AppState, action: Action): AppState {
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
         rentals: _rentals,
+        atSharing: _at,
         tripImport: _pending,
         place: _place,
         pendingLabel: _label,
@@ -1286,6 +1325,7 @@ export function reducer(state: AppState, action: Action): AppState {
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
         transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };
+      if (action.snapshot.atSharing) next.atSharing = true;
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
@@ -1337,7 +1377,9 @@ function byTransfers({ transitTime, transitRequestedAt }: AppState) {
 }
 
 function selectTransitDefault(state: AppState): AppState {
-  const rows = transitOrder(state);
+  const all = transitOrder(state);
+  // (the list with shared vehicles comes after the one that is selected from)
+  const rows = state.sharing ? all.filter(([, it]) => !usesSharing(it)) : all;
   const preferred = rows.filter(([, it]) => usesPreferredMode(it, state));
   const choices = preferred.length ? preferred : rows;
   // The one the service suggests. Else (an older one) "arrive by" selects the last connection.

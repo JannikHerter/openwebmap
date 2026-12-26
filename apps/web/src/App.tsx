@@ -576,7 +576,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, atSharing } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -613,7 +613,9 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() =>
+                rentals || atSharing ? window.history.back() : dispatch({ type: "home" })
+              }
             >
               <Icon name="back" />
             </button>

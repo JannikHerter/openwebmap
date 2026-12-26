@@ -461,6 +461,7 @@ export interface HistorySnapshot {
   /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
   beforeTour?: AppState["beforeTour"];
   addPlace?: AppState["addPlace"];
+  atSharing?: true;
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -491,6 +492,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
+  if (state.atSharing) snap.atSharing = true;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
     // a note on its way: back here later, its answer went to the page of then
@@ -515,6 +517,7 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
+  if (state.view === "directions" && state.atSharing) return "directions:sharing";
   return state.view;
 }
 
