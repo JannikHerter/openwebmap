@@ -107,6 +107,12 @@ if x.split("-")[0] == y.split("-")[0]:   # the same timetable: where does the ne
         ks = [k for k in order if k.startswith(st + "-")]; m = sorted(((res[y, k][1] - res[x, k][1]) * 1000, res[y, k][1] / max(.001, res[x, k][1]), k) for k in ks)
         w = [z for z in m if z[0] > 50 and z[1] > 1.1]
         print(f"{st:8} {sum(res[x, k][3] == res[y, k][3] for k in ks)} of {len(ks)} the same, CPU {sum(res[y, k][1] for k in ks) / sum(res[x, k][1] for k in ks):.2f} times; more than 10 % and 50 ms dearer: {len(w)}" + "".join(f", {k} +{d:.0f} ms (x{q:.2f})" for d, q, k in w[::-1][:4]))
+if os.environ.get("BASE"):
+    from datetime import datetime as D
+    for name, *_ in servers:
+        L = [l for k in order if isinstance(res[name, k][3], dict) for i in res[name, k][3].get("itineraries", []) for l in i["legs"] if l.get("realTime")]
+        late = [(D.fromisoformat(l["endTime"].replace("Z", "+00:00")) - D.fromisoformat(l["scheduledEndTime"].replace("Z", "+00:00"))).total_seconds() / 60 for l in L]
+        print(f"{name}: {len(L)} rides with live data, {sum(x >= 1 for x in late)} late, {sum(x >= 15 for x in late)} by 15 min or more, most {max(late, default=0):.0f} min, cancelled in the answers: {sum(bool(l.get('cancelled')) for l in L)}")
 for a in range(len(servers)):
     for b in range(a + 1, len(servers)):
         x, y = servers[a][0], servers[b][0]
