@@ -115,9 +115,10 @@ lights: against cameras they are 9 % too short in town. Links are the next cause
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
-It changes routes, not only times. Between the same two graphs 35 of 291 car trips take another way (less than 80 %
-shared). Over all trips the planned time is 3 to 7 % shorter in the median, by distance. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
-kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
+It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
+shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
+speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
+Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
 ## Limits
