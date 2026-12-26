@@ -987,6 +987,11 @@
     <string name="layerTerrain">Relief</string>
     <string name="layerTransit">Transports en commun</string>
     <string name="transitModes">Modes</string>
+    <string name="extraChangeTime">Temps en plus par correspondance</string>
+    <string name="neverBy">Ne jamais emprunter ces transports</string>
+    <string name="excludeMode">Exclure ce mode (%1$s)</string>
+    <string name="allowMode">Autoriser ce mode (%1$s)</string>
+    <string name="noTransitWithExclusions">Aucune liaison trouvée avec ces exclusions. Essayez de réautoriser un mode.</string>
     <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
     <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>

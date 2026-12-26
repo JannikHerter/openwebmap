@@ -2,6 +2,7 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
@@ -171,6 +172,7 @@ data class RouteOptions(
      * by public transport; docs/data-sources/transit.md#park-and-ride.
      */
     val parkRide: Boolean = false,
+    val transitFilters: TransitFilters = TransitFilters(),
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.

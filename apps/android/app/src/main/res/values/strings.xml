@@ -996,6 +996,11 @@
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>
     <string name="transitModes">Modes</string>
+    <string name="extraChangeTime">Extra time per transfer</string>
+    <string name="neverBy">Never use these modes</string>
+    <string name="excludeMode">Exclude %1$s</string>
+    <string name="allowMode">Allow %1$s</string>
+    <string name="noTransitWithExclusions">No connection found with these exclusions. Try allowing a mode.</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>

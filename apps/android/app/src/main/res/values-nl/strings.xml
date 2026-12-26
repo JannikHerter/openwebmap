@@ -981,6 +981,11 @@
     <string name="layerTerrain">Reliëf</string>
     <string name="layerTransit">Openbaar vervoer</string>
     <string name="transitModes">Vervoermiddelen</string>
+    <string name="extraChangeTime">Extra tijd per overstap</string>
+    <string name="neverBy">Deze vervoermiddelen nooit gebruiken</string>
+    <string name="excludeMode">%1$s uitsluiten</string>
+    <string name="allowMode">%1$s toestaan</string>
+    <string name="noTransitWithExclusions">Geen verbinding gevonden met deze uitsluitingen. Probeer een vervoermiddel toe te staan.</string>
     <string name="transitModesNote">Toon eerst reizen met minstens één van de gekozen vervoermiddelen.</string>
     <string name="transitModesUnavailable">Geen van deze reizen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
     <string name="ptRail">Trein</string>
