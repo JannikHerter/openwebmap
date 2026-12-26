@@ -220,6 +220,10 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         layers: p.layers()?,
         extra: p.extra()?,
     };
+    if let Some(t) = search::unlisted(e, &rp) {
+        let [k, v] = [&t.key, &t.value].map(|s| s.as_deref().unwrap_or_default());
+        return Err(format!("This index has no list of places with osm_tag {k}:{v}").into());
+    }
     let Some(steps) = p.get("radius_steps") else {
         return Ok(format::collection(e, &search::reverse(e, &rp)?, &lang)?);
     };
