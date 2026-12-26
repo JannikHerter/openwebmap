@@ -96,14 +96,18 @@ trip without its date (`start_date`), and nigiri then took the UTC date of the f
 timetable of the day before ("25:30"), so from midnight UTC on its delay went to the next night's bus. If the feed has times, that bus
 moved by a day, and the search didn't have it anymore. Other feeds (Zagreb) do give a date, but the one on which the bus leaves.
 
-- **No date, but times:** the day whose run is closest to the times.
+- **No date, but times:** the day whose run is closest to the times, if they fit it.
 - **Neither** (delays only, cancellations, vehicles): the run closest to the feed's timestamp, if it's running or starts or ended less than
   3 hours from it. Otherwise today, as before: in the evening a feed can still have this morning's cancelled trains, and tomorrow's do run.
-- **A date whose run is hours off the times**, or without a run: the day before or after, if its run is less than 3 hours from them.
+- **A date whose run is hours off the times**, or without a run: the day before or after, if its run is less than 3 hours from them and all
+  of them fit it.
 - **Times that still are over an hour before the trip or 12 hours after it** are wrong or another day's: the update is left out, and the
   trip runs as planned. Not if it gives delays or cancels the trip, as those say enough without the times.
 - **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
   late January days too early.
+
+The transit service still keeps updates without a date from MOTIS between midnight UTC and 5:00 (`plausible` in
+`apps/transit/src/realtime.ts`). That can go once the image with this patch runs, not before.
 
 Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
 
