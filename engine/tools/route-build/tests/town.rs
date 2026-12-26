@@ -269,9 +269,13 @@ fn measure(roads: &Roads, r: &Route) {
     assert!(way.len() == 1 || drive.abs_diff(length) < 2, "{length} m, {time} ms, {wait} of them before it");
 }
 
-fn build(seed: u64) -> (Town, String) {
+/// The whole town at once, or in about seven parts.
+const WHOLE: usize = usize::MAX;
+const PARTS: usize = 150;
+
+fn build(seed: u64, part: usize) -> (Town, String) {
     let t = town(seed);
-    let folder = format!("{}/town-{seed}", env!("CARGO_TARGET_TMPDIR"));
+    let folder = format!("{}/town-{seed}-{part}", env!("CARGO_TARGET_TMPDIR"));
     std::fs::create_dir_all(&folder).unwrap();
     let source = graph::Source {
         d: &t.d,
@@ -282,14 +286,14 @@ fn build(seed: u64) -> (Town, String) {
     };
     graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
     // small cells, so that a town this size has a hierarchy, and small search blocks, so that it is a high one
-    tree::write(&folder, &tree::Options { cell: 60, kb: 0.3, fast: 200 });
+    tree::write(&folder, &tree::Options { cell: 60, kb: 0.3, fast: 200, part });
     (t, folder)
 }
 
 #[test]
 fn routes_are_the_best_and_break_no_rule() {
-    for seed in 1..=3 {
-        let (t, folder) = build(seed);
+    for (seed, part) in [WHOLE, PARTS].into_iter().flat_map(|part| (1..=3).map(move |seed| (seed, part))) {
+        let (t, folder) = build(seed, part);
         let blocks = t.blocks.iter().map(|b| (b.key, Rc::new(b.clone()))).collect();
         let roads = Roads::new(Rc::new(t.d.clone()), blocks);
         let mut files = Files::open(&folder);
@@ -341,7 +345,7 @@ fn routes_are_the_best_and_break_no_rule() {
 fn times_to_many_places_are_those_of_the_routes() {
     // seeds of their own: the tests run at the same time
     for seed in 11..=13 {
-        let (t, folder) = build(seed);
+        let (t, folder) = build(seed, if seed == 12 { PARTS } else { WHOLE });
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 300);
         let (mut some, mut close, mut waited) = (0, 0, 0);
@@ -417,7 +421,7 @@ fn at_a_junction_all_its_roads_count() {
     };
     let inside = |k: usize| (k % (TOWN - 2) + 1) + (k / 7 % (TOWN - 2) + 1) * TOWN;
     for seed in [5, CLOSE] {
-        let (t, folder) = build(seed);
+        let (t, folder) = build(seed, WHOLE);
         let mut files = Files::open(&folder);
         let (mut compared, mut other_one) = (0, 0);
         for i in 0..60 {
@@ -451,11 +455,16 @@ fn at_a_junction_all_its_roads_count() {
 
 #[test]
 fn the_same_data_gives_the_same_files() {
-    let (_, a) = build(9);
+    let (_, a) = build(9, PARTS);
     let read = |name: &str| std::fs::read(format!("{a}/{name}")).unwrap();
     let before = ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read);
-    build(9);
+    build(9, PARTS);
     assert!(before == ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read));
+    // and from the finished graph
+    let copy = format!("{a}-copy");
+    std::fs::create_dir_all(&copy).unwrap();
+    graph::copy(&format!("{a}/graph.pack"), &copy, "6,49.5,6.05,49.55");
+    assert!(std::fs::read(format!("{copy}/graph.pack")).unwrap() == before[0]);
 }
 
 /// Writes a pack again with some bytes of one block changed. The checksums are right: this is what a faulty
@@ -514,7 +523,7 @@ fn with_block(
 /// `ROUNDS=<n> SEED=<n>`: more than usual.
 #[test]
 fn damaged_files_never_panic() {
-    let (t, folder) = build(4);
+    let (t, folder) = build(4, WHOLE);
     let mut whole = Files::open(&folder);
     let number = |name: &str, usual| std::env::var(name).map_or(usual, |v| v.parse().unwrap());
     let mut rng = Rng(number("SEED", 5));

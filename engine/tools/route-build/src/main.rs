@@ -1,6 +1,9 @@
 //! Writes the packs `graph` and `hierarchy.car` of a part of a Valhalla graph, and `manifest.json` next to them.
-//!   route-build <valhalla_tiles.tar> <west,south,east,north> <folder> [--name release] [--block junctions]
-//!     [--cell states] [--kb size of a search block] [--fast states] [--limits]
+//! From a pack of `graph-pack` (`<file>.pack`) it takes all roads: the box is only noted in the manifest, and `--name`,
+//! `--block` and `--limits` are that program's.
+//!   route-build <valhalla_tiles.tar | graph.pack> <west,south,east,north> <folder> [--name release] [--block junctions]
+//!     [--cell states] [--kb size of a search block] [--fast states] [--part junctions] [--limits]
+//! `--part`: works on parts of so many junctions, one after the other, which takes less memory.
 //! `--limits`: driving speeds follow the tagged speed limit. The order is kept in the folder for the next time.
 
 use graph_pack::{convert, order, valhalla};
@@ -14,7 +17,11 @@ fn main() {
     let bbox: Vec<f64> = args[2].split(',').map(|v| v.parse().unwrap()).collect();
     let folder = &args[3];
     std::fs::create_dir_all(folder).unwrap();
-    {
+    if args[1].ends_with(".pack") {
+        let late = ["--name", "--block", "--limits"].into_iter().find(|&o| args.iter().any(|a| a == o));
+        assert!(late.is_none(), "{} is for graph-pack: this graph is finished", late.unwrap());
+        graph::copy(&args[1], folder, &args[2]);
+    } else {
         let file = File::open(&args[1]).unwrap();
         // the file isn't written while this runs
         let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
@@ -43,6 +50,7 @@ fn main() {
             cell: number("--cell", o.cell as usize) as u32,
             kb: number("--kb", o.kb as usize) as f32,
             fast: number("--fast", o.fast as usize) as u32,
+            part: number("--part", o.part),
         },
     );
 }

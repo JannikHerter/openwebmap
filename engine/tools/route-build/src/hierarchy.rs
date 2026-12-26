@@ -14,6 +14,9 @@ pub struct Task<'a> {
     /// Nodes of one group get neighbouring places in the order.
     pub group: &'a [u32],
     pub position: &'a [(i32, i32)],
+    /// Of a node that belongs to a road between two parts its number among all of those, else [`NONE`]. Empty for a
+    /// whole graph.
+    pub outer: &'a [u32],
 }
 
 pub struct Hierarchy {
@@ -22,6 +25,8 @@ pub struct Hierarchy {
     /// Node → its place in the order.
     pub rank: Vec<u32>,
     pub node: Vec<u32>,
+    /// [`Task::outer`], by place in the order.
+    pub outer: Vec<u32>,
 }
 
 pub struct Weighted {
@@ -46,12 +51,18 @@ pub struct Work {
 
 impl Hierarchy {
     pub fn new(task: &Task, cache: &str) -> Self {
-        let mut names: Vec<u32> = task.group.to_vec();
+        let outer = |s: usize| task.outer.get(s).copied().unwrap_or(NONE);
+        let mut names: Vec<u32> =
+            (0..task.count).filter(|&s| outer(s) == NONE).map(|s| task.group[s]).collect();
         names.sort_unstable();
         names.dedup();
-        let group: Vec<u32> = task.group.iter().map(|g| names.binary_search(g).unwrap() as u32).collect();
+        // `NONE`: between parts
+        let of = |s: usize| {
+            if outer(s) == NONE { names.binary_search(&task.group[s]).unwrap() as u32 } else { NONE }
+        };
+        let group: Vec<u32> = (0..task.count).map(of).collect();
         let mut position = vec![(0, 0); names.len()];
-        for (g, p) in group.iter().zip(task.position) {
+        for (g, p) in group.iter().zip(task.position).filter(|x| *x.0 != NONE) {
             position[*g as usize] = *p;
         }
         // an order belongs to exactly this numbering of the roads
@@ -68,7 +79,7 @@ impl Hierarchy {
                 .arcs
                 .iter()
                 .map(|a| (group[a.0 as usize], group[a.1 as usize]))
-                .filter(|a| a.0 != a.1)
+                .filter(|a| a.0 != a.1 && a.0 != NONE && a.1 != NONE)
                 .map(|a| (a.0.min(a.1), a.0.max(a.1)))
                 .collect();
             meet.sort_unstable();
@@ -79,12 +90,26 @@ impl Hierarchy {
             r
         };
         let mut nodes: Vec<u32> = (0..task.count as u32).collect();
-        nodes.sort_by_key(|&s| (order[group[s as usize] as usize], s));
+        // those between parts last
+        nodes.sort_by_key(|&s| match group[s as usize] {
+            NONE => (NONE, outer(s as usize)),
+            g => (order[g as usize], s),
+        });
         let mut rank = vec![0; task.count];
         nodes.iter().enumerate().for_each(|(k, &s)| rank[s as usize] = k as u32);
         let (c, rank) = cch::build(task.arcs, rank);
+        Self::made(c, rank, &outer)
+    }
+
+    /// Of the roads between parts: `arcs` as their numbers.
+    pub fn between(count: usize, arcs: &[(u32, u32)]) -> Self {
+        let (c, rank) = cch::build(arcs, (0..count as u32).collect());
+        Self::made(c, rank, &|s| s as u32)
+    }
+
+    fn made(c: Cch, rank: Vec<u32>, outer: &dyn Fn(usize) -> u32) -> Self {
         let t = tree(&c);
-        let mut node = vec![0; task.count];
+        let mut node = vec![0; c.n];
         rank.iter().enumerate().for_each(|(s, &r)| node[r as usize] = s as u32);
         let (mut depth, mut sum) = (0u64, 0u64);
         let mut above = vec![0u64; c.n];
@@ -101,22 +126,54 @@ impl Hierarchy {
             depth / c.n as u64,
             sum / c.n as u64
         );
-        Hierarchy { c, t, rank, node }
+        let outer = node.iter().map(|&s| outer(s as usize)).collect();
+        Hierarchy { c, t, rank, node, outer }
     }
 
     pub fn metric(&self, arcs: impl Iterator<Item = (u32, u32)>, w: Vec<u32>) -> Weighted {
+        let m = self.weigh(arcs, w);
+        let keep = cch::finite(&m);
+        self.finish(m, keep)
+    }
+
+    /// The roads between parts are above everything, however little of it is here.
+    pub fn top_is_large(&mut self) {
+        let outer = self.outer.iter().zip(&mut self.t.size).filter(|x| *x.0 != NONE);
+        outer.for_each(|(_, size)| *size = u32::MAX);
+    }
+
+    /// How far below the top everything is, when that is known (`depth`) of the roads between parts.
+    pub fn hang(&mut self, depth: &dyn Fn(u32) -> u32) {
+        for v in (0..self.c.n).rev() {
+            self.t.depth[v] = match (self.outer[v], self.c.parent[v]) {
+                (NONE, NONE) => 0,
+                (NONE, p) => self.t.depth[p as usize] + 1,
+                (o, _) => depth(o),
+            };
+        }
+    }
+
+    fn inner(&self, v: usize) -> bool {
+        self.outer[v] == NONE
+    }
+
+    /// The weights of the shortcuts over nodes of this part.
+    pub fn weigh(&self, arcs: impl Iterator<Item = (u32, u32)>, w: Vec<u32>) -> Metric {
         let by_rank = arcs.zip(&w).map(|(a, &w)| (self.rank[a.0 as usize], self.rank[a.1 as usize], w));
         let (up, dn) = cch::initial(&self.c, by_rank);
         drop(w);
-        let (mut m, triangles) = cch::customize(&self.c, up, dn);
+        let (m, triangles) = cch::customize(&self.c, up, dn, &|v| self.inner(v));
         let real = m.up.iter().chain(&m.dn).filter(|&&w| w < INF).count();
-        let mut keep = cch::needed(&self.c, &mut m);
+        println!("weights: {triangles} triangles, {real} of {} directed arcs lead somewhere", 2 * m.up.len());
+        m
+    }
+
+    /// Which shortcuts are needed: those between nodes of other parts too have to be right in `m` and `keep`.
+    pub fn finish(&self, mut m: Metric, mut keep: Vec<u8>) -> Weighted {
+        cch::needed(&self.c, &mut m, &mut keep, &|v| self.inner(v));
         close_for_unpacking(&self.c, &m, &mut keep);
         let kept: usize = keep.iter().map(|k| k.count_ones() as usize).sum();
-        println!(
-            "weights: {triangles} triangles, {real} of {} directed arcs lead somewhere, {kept} are needed",
-            2 * m.up.len()
-        );
+        println!("{kept} arcs are needed");
         Weighted { m, keep }
     }
 
@@ -330,7 +387,15 @@ pub struct Layout {
 
 impl Layout {
     /// `group`: of each state. A group is above the cells as a whole or not at all.
-    pub fn new(h: &Hierarchy, w: &Weighted, group: &[u32], cell: u32, kb: f32) -> Self {
+    /// `placed`: as for [`pack`].
+    pub fn new(
+        h: &Hierarchy,
+        w: &Weighted,
+        group: &[u32],
+        cell: u32,
+        kb: f32,
+        placed: Option<(&[u32], u32)>,
+    ) -> Self {
         let c = &h.c;
         let mut cells = cells(c, &h.t, cell);
         let groups = group.iter().max().map_or(0, |&g| g as usize + 1);
@@ -338,15 +403,15 @@ impl Layout {
         let cost: Vec<f32> = (0..c.n)
             .map(|v| 1.5 + c.up(v).map(|i| w.keep[i].count_ones() as f32 * 1.35).sum::<f32>())
             .collect();
-        let blocks = pack(c, &h.t, &cost, kb * 1024.0, Some(&cells.of));
+        let blocks = pack(c, &h.t, &cost, kb * 1024.0, &cells.of, placed);
         let size: Vec<[u32; 2]> = blocks.nodes.iter().map(|n| Self::stored(h, w, n)).collect();
         let mut level = vec![0; blocks.nodes.len()];
         for i in 0..level.len() {
             if blocks.parent[i] != NONE {
-                level[i] = level[blocks.parent[i] as usize] + 1;
+                level[i] = blocks.parent[i].checked_sub(blocks.base).map_or(0, |b| level[b as usize]) + 1;
             }
         }
-        let above = cells.of.iter().filter(|&&x| x == NONE).count();
+        let above: usize = blocks.nodes.iter().map(Vec::len).sum();
         println!(
             "{} cells of up to {cell}; {above} nodes above them in {} blocks: {:.2} MB",
             cells.roots.len(),
@@ -354,6 +419,15 @@ impl Layout {
             size.iter().flatten().map(|&x| f64::from(x)).sum::<f64>() / 1e6
         );
         Layout { cells, blocks, size, level }
+    }
+
+    /// Of each node its place in its block.
+    pub fn index(&self) -> Vec<u32> {
+        let mut index = vec![NONE; self.blocks.of.len()];
+        for nodes in &self.blocks.nodes {
+            (0..).zip(nodes).for_each(|(i, &v)| index[v as usize] = i);
+        }
+        index
     }
 
     fn stored(h: &Hierarchy, w: &Weighted, nodes: &[u32]) -> [u32; 2] {
@@ -494,20 +568,13 @@ pub struct Ways {
     /// How long it takes, in milliseconds.
     time: Vec<[u32; 2]>,
     all: Vec<u32>,
-    /// Roads that any of these shortcuts uses.
-    pub used: Vec<bool>,
 }
 
+/// From one node to the next: tells the blocks it comes to and says how long it takes.
+pub type Step<'a> = dyn Fn(u32, u32, &mut dyn FnMut(u32)) -> u32 + 'a;
+
 impl Ways {
-    /// `place`: the block and the road of a node. `time`: from one node to the next.
-    pub fn new(
-        h: &Hierarchy,
-        w: &Weighted,
-        l: &Layout,
-        roads: usize,
-        place: &dyn Fn(u32) -> (u32, u32),
-        time: &dyn Fn(u32, u32) -> u32,
-    ) -> Self {
+    pub fn new(h: &Hierarchy, w: &Weighted, l: &Layout, step: &Step) -> Self {
         let c = &h.c;
         let mut n = 0;
         let first = (0..c.n)
@@ -524,7 +591,6 @@ impl Ways {
             length: vec![[0; 2]; n],
             time: vec![[0; 2]; n],
             all: Vec::new(),
-            used: vec![false; roads],
         };
         let push = |all: &mut Vec<u32>, from: usize, b: u32| {
             if all.len() == from || *all.last().unwrap() != b {
@@ -563,10 +629,8 @@ impl Ways {
                                 let (tail, head) =
                                     (h.node[tail as usize], h.node[c.head[i as usize] as usize]);
                                 let (from_node, to) = if up { (tail, head) } else { (head, tail) };
-                                sum = sum.saturating_add(time(from_node, to));
-                                let (block, road) = place(to);
-                                push(&mut ways.all, from, block);
-                                ways.used[road as usize] = true;
+                                let all = &mut ways.all;
+                                sum = sum.saturating_add(step(from_node, to, &mut |b| push(all, from, b)));
                             }
                         }
                     }
@@ -596,6 +660,13 @@ impl Ways {
                 (list, h.t.size[v as usize] >= least)
             })
             .collect()
+    }
+
+    /// The blocks behind one arc of node `v`, and how long it takes.
+    pub fn of_arc(&self, v: u32, i: usize, up: bool) -> (&[u32], u32) {
+        let (at, k) = (self.arc(v, i), usize::from(!up));
+        let from = self.at[at][k] as usize;
+        (&self.all[from..from + self.length[at][k] as usize], self.time[at][k])
     }
 
     /// How long the same arcs take, in the same order.
