@@ -215,8 +215,16 @@ it). The legal notices link to the page too.
   a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
   the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none. With
-  two live reports all listings stay. With the number twice in one file (DELFI's RJX 260 to Salzburg and to München) both of its
+  two live reports all listings stay. With the number twice in one file (two portions, or DELFI's copies below if one has a report) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
+  **DELFI has many long-distance trains twice in its own file**: by name with the whole way ("RJ" 174 Štúrovo – Děčín, where people stay
+  seated in the next trip to Kiel) and by the line's number with a part of it ("27" 174 Kúty – Děčín). The copy goes if it has the same number and
+  the same minutes here, no report, its headsign is its own last stop, and both its ends are on the other's way, no further from here than the other's (as the crow flies, at most 10 %
+  longer: a portion that branches off at a sharper angle stays, one along nearly the same line couldn't be told apart, like Wien beside Budapest at Berlin. The trial had none). Listings with names stay both: they can be portions
+  (Renfe's Intercity 622 to Ourense and to Vigo). The listing that had a copy then also stays instead of the other country's, which often ends at the border;
+  on a board of arrivals only if none comes from further away. On whole-day boards of 2027-01-12, 2027-01-16 and 2027-02-17 at 137 places
+  (826,526 rows, timetable only) 1,391 rows went: no train was lost and no other row changed. Where the files differ, the board now shows one version:
+  on 2027-02-17 DELFI sends rj 175 through Berlin another way than Slovakia's file, whose row stays on arrivals.
   **A long-distance train may be there up to 40 minutes apart**, when only one file knows of work on the track: it is listed
   once, at the time in the file with most of the board's trains (usually the country's own), or the earliest time if none has twice as many as the other. (At a station in neither file's country that is a guess: of EC 115 at Ljubljana
   it keeps Austria's 16:55, not Germany's 16:45. Slovenia's own file says 16:45 too, but has the number only in the line's name, so its row

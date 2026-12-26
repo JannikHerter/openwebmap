@@ -33,7 +33,10 @@ const vbb = {
 };
 const path = "/api/v6/stoptimes?center=52.524945,13.369661&radius=150&n=12&language=de";
 
-async function board(...stopTimes: unknown[]) {
+const board = (...stopTimes: unknown[]) => boardAt(path, stopTimes);
+const arrivals = (...stopTimes: unknown[]) => boardAt(`${path}&arriveBy=true`, stopTimes);
+
+async function boardAt(path: string, stopTimes: unknown[]) {
   const motis = new Motis("http://motis", async (url) => {
     expect(url).toBe(`http://motis${path}`);
     return Response.json({ stopTimes, nextPageCursor: "more" });
@@ -258,6 +261,261 @@ describe("station departures", () => {
     const milan = { ...swiss, tripTo: { stopId: "x", lat: 45.486, lon: 9.204 } };
     const short = [delfi, berlin].map((row) => ({ ...row, tripTo: swiss.tripTo }));
     expect(await board(...short, milan)).toEqual([...short, milan]);
+  });
+
+  it("leaves out a file's second listing of a train that has only a part of its way", async () => {
+    // Břeclav on 13 Jan 2027: DELFI has rj 174 to Kiel as "RJ" (from Děčín on as another trip) and, from Kúty to Děčín, as "27"
+    const decin = { stopId: "de_9", name: "Decin hl.n.", lat: 50.774, lon: 14.201 };
+    const at = { lat: 48.7547, lon: 16.893, scheduledDeparture: "2027-01-13T10:12:00Z" };
+    const rj = {
+      mode: "HIGHSPEED_RAIL",
+      routeShortName: "RJ",
+      tripShortName: "000174",
+      tripId: "20270113_07:12_de_1",
+      headsign: "Kiel Hbf",
+      tripFrom: { stopId: "de_1", name: "Sturovo", lat: 47.813, lon: 18.695 },
+      tripTo: decin,
+      realTime: false,
+      place: { stopId: "de_5", ...at },
+    };
+    const part = {
+      ...rj,
+      routeShortName: "27",
+      tripId: "20270113_09:55_de_2",
+      headsign: "Decin hl.n.",
+      tripFrom: { stopId: "de_2", name: "Kuty(Gr)", lat: 48.66, lon: 17.048 },
+    };
+    expect(await board(rj, part)).toEqual([rj]);
+    expect(await board(part, rj)).toEqual([rj]);
+    // so Slovakia's listing isn't a third one, but joined
+    const slovak = {
+      ...rj,
+      mode: "LONG_DISTANCE",
+      routeShortName: "rj 174",
+      tripShortName: "174",
+      tripId: "20270113_06:30_sk-zsr_1",
+      tripFrom: { stopId: "sk-zsr_1", name: "Budapest-Nyugati pu", lat: 47.511, lon: 19.057 },
+      tripTo: { stopId: "sk-zsr_9", name: "Kiel Hbf", lat: 54.315, lon: 10.132 },
+      place: { stopId: "sk-zsr_5", ...at },
+    };
+    const { tripFrom } = slovak;
+    // (DELFI's row stays: its trip goes on to Kiel with every stop)
+    expect(await board(rj, slovak, part)).toEqual([{ ...rj, tripTo: slovak.tripTo, tripFrom }]);
+    // unless the train ends in DELFI's file, and goes on in the other
+    const ends = { ...rj, headsign: "Decin hl.n." };
+    expect(await board(ends, slovak, part)).toEqual([slovak]);
+    // or the other one has a report
+    const late = { ...slovak, realTime: true };
+    expect(await board(rj, late, part)).toEqual([late]);
+    // where it arrives, the one that comes from further away stays: ŽSR's rj 175 from Hamburg, DELFI's only from Děčín
+    const budapest = { headsign: "Budapest-Nyugati pu", tripTo: slovak.tripFrom };
+    const back = { ...rj, ...budapest, tripFrom: decin };
+    const backPart = { ...part, headsign: "Kuty(Gr)", tripFrom: decin, tripTo: part.tripFrom };
+    const hamburg = { stopId: "sk-zsr_2", name: "Hamburg-Altona", lat: 53.552, lon: 9.935 };
+    const fromHamburg = { ...slovak, ...budapest, tripFrom: hamburg };
+    expect(await arrivals(back, fromHamburg, backPart)).toEqual([fromHamburg]);
+    expect(await board(back, fromHamburg, backPart)).toEqual([{ ...back, tripFrom: hamburg }]);
+    // the listings that go still count for which file has most of the board's trains
+    const munich = {
+      ...rj,
+      routeShortName: "RJX",
+      tripShortName: "62",
+      headsign: "München Hbf",
+      tripTo: { stopId: "de_m", name: "München Hbf", lat: 48.14, lon: 11.558 },
+      place: { stopId: "de_5", ...at, scheduledDeparture: "2027-01-13T11:00:00Z" },
+    };
+    const itsTwin = {
+      ...munich,
+      tripId: "20270113_08:00_sk-zsr_2",
+      place: { ...munich.place, stopId: "sk-zsr_5" },
+    };
+    const another = { ...slovak, tripShortName: "80", tripId: "20270113_08:00_sk-zsr_3" };
+    const rows = await board(itsTwin, munich, another, rj, part);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({ tripId: munich.tripId });
+    // the same way twice: the one with a name stays
+    const whole = { ...part, routeShortName: "RJ" };
+    expect(await board(part, whole)).toEqual([whole]);
+    expect(await board(whole, part)).toEqual([whole]);
+
+    const zurich = { stopId: "de_z", name: "Zürich HB", lat: 47.378, lon: 8.54 };
+    const later = { ...part.place, scheduledDeparture: "2027-01-13T10:13:00Z" };
+    for (const other of [
+      // named like the other: maybe two portions
+      { ...part, routeShortName: "RJ" },
+      // people stay seated in it to somewhere else
+      { ...part, headsign: "Zürich HB" },
+      // a portion for somewhere else, or from there
+      { ...part, headsign: "Zürich HB", tripTo: zurich },
+      { ...part, tripFrom: { stopId: "de_g", name: "Graz Hbf", lat: 47.073, lon: 15.417 } },
+      // nobody knows where to
+      { ...part, tripTo: undefined },
+      // it says something of its own
+      { ...part, realTime: true },
+      { ...part, alerts: [{ headerText: "Bauarbeiten" }] },
+      { ...part, tripShortName: "000176" },
+      { ...part, place: later },
+    ])
+      expect(await board(rj, other)).toHaveLength(2);
+  });
+
+  it("keeps portions of a train, and what only one of its listings knows", async () => {
+    const places = {
+      amsterdam: ["Amsterdam Centraal", 52.379, 4.9],
+      wien: ["Wien Hbf", 48.185, 16.377],
+      innsbruck: ["Innsbruck Hbf", 47.263, 11.401],
+      hamburg: ["Hamburg Hbf", 53.553, 10.007],
+      basel: ["Basel SBB", 47.547, 7.589],
+      zurich: ["Zürich HB", 47.378, 8.54],
+      liestal: ["Liestal", 47.484, 7.731],
+      muenchen: ["München Hbf", 48.14, 11.558],
+      bremen: ["Bremen Hbf", 53.083, 8.814],
+      frankfurt: ["Frankfurt (Main) Hauptbahnhof", 50.107, 8.663],
+      passau: ["Passau Hbf", 48.574, 13.451],
+      budapest: ["Budapest-Keleti", 47.5, 19.084],
+      kuty: ["Kuty(Gr)", 48.66, 17.048],
+      decin: ["Decin hl.n.", 50.774, 14.201],
+      dresden: ["Dresden Hbf", 51.04, 13.732],
+      lindau: ["Lindau, Reutin Bahnhof", 47.552, 9.702],
+      margrethen: ["St. Margrethen SG", 47.453, 9.638],
+      reutin: [47.552, 9.703],
+      koeln: [50.943, 6.959],
+      hannover: [52.377, 9.741],
+      wuerzburg: [49.802, 9.936],
+      linz: [48.29, 14.292],
+      breclav: [48.7547, 16.893],
+    } as const;
+    type End = Exclude<
+      keyof typeof places,
+      "koeln" | "hannover" | "wuerzburg" | "linz" | "breclav" | "reutin"
+    >;
+    type Here = Exclude<keyof typeof places, End>;
+    let n = 0;
+    const train = (line: string, no: string, from: End, here: Here, to: End, feed = "de") => {
+      const end = (e: End) => {
+        const [name, lat, lon] = places[e];
+        return { stopId: `${feed}_${e}`, name, lat, lon };
+      };
+      const [lat, lon] = places[here];
+      const t = "2027-01-13T10:12:00Z";
+      return {
+        mode: "HIGHSPEED_RAIL",
+        routeShortName: line,
+        tripShortName: no,
+        tripId: `20270113_07:12_${feed}_${++n}`,
+        headsign: places[to][0] as string,
+        tripFrom: end(from),
+        tripTo: end(to),
+        realTime: false,
+        place: { stopId: `${feed}_5`, lat, lon, scheduledDeparture: t, scheduledArrival: t },
+      };
+    };
+    for (const [a, b] of [
+      // a night train that splits on the way, and comes together there
+      [
+        train("NJ", "429", "amsterdam", "koeln", "wien"),
+        train("91N", "429", "amsterdam", "koeln", "innsbruck"),
+      ],
+      [
+        train("NJ", "428", "wien", "koeln", "amsterdam"),
+        train("91N", "428", "innsbruck", "koeln", "amsterdam"),
+      ],
+      [
+        train("ICE", "588", "muenchen", "wuerzburg", "hamburg"),
+        train("25", "588", "muenchen", "wuerzburg", "bremen"),
+      ],
+      // the one by number goes further, or comes from further away
+      [
+        train("ICE", "71", "hamburg", "hannover", "basel"),
+        train("20", "71", "hamburg", "hannover", "zurich"),
+      ],
+      [
+        train("ICE", "73", "hamburg", "hannover", "basel"),
+        train("20", "73", "hamburg", "hannover", "liestal"),
+      ],
+      [
+        train("ICE", "72", "basel", "hannover", "hamburg"),
+        train("20", "72", "zurich", "hannover", "hamburg"),
+      ],
+      // both by number, or in two files
+      [
+        train("27", "174", "kuty", "breclav", "decin"),
+        train("28", "174", "kuty", "breclav", "decin"),
+      ],
+    ]) {
+      expect(await board(a, b)).toHaveLength(2);
+      expect(await arrivals(a, b)).toHaveLength(2);
+    }
+
+    // arrivals: the one from Frankfurt stays, though another file's goes further from here
+    const ice = train("ICE", "21", "frankfurt", "linz", "wien");
+    const copy = train("91", "21", "passau", "linz", "wien");
+    const further = train("EC", "21", "passau", "linz", "budapest", "at-oebb");
+    expect(await arrivals(ice, copy, further)).toMatchObject([{ tripId: ice.tripId }]);
+
+    // DELFI's trip goes on to Kiel: a file that ends in Dresden doesn't say where the train goes
+    const kiel = {
+      ...train("RJ", "174", "budapest", "breclav", "decin"),
+      headsign: "Kiel Hbf",
+    };
+    const part = train("27", "174", "kuty", "breclav", "decin");
+    const short = train("rj", "174", "budapest", "breclav", "dresden", "sk-zsr");
+    expect(await board(kiel, part, short)).toEqual([kiel]);
+    // but it does if DELFI only says "Hauptbahnhof"
+    const vague = { ...kiel, headsign: "Hauptbahnhof" };
+    expect(await board(vague, part, short)).toMatchObject([
+      { tripId: kiel.tripId, headsign: "Dresden Hbf" },
+    ]);
+    // "Decin" is no other place than "Decin hl.n.": the train ends there, the other file's goes on
+    const ends = { ...kiel, headsign: "Decin" };
+    expect(await board(ends, part, short)).toMatchObject([{ tripId: short.tripId }]);
+
+    // (Ulm has three letters, and Amsterdam's "Centraal" is Arnhem's too)
+    const ulm = { ...kiel, headsign: "Ulm Hbf" };
+    expect(await board(ulm, part, short)).toMatchObject([{ headsign: "Ulm Hbf" }]);
+    const centraal = {
+      ...kiel,
+      headsign: "Amsterdam Centraal",
+      tripTo: { ...kiel.tripTo, name: "Arnhem Centraal" },
+    };
+    expect(await board(centraal, part, short)).toMatchObject([{ headsign: "Amsterdam Centraal" }]);
+    // "Koebenhavn H" is København H: the other file's name of it is the better one
+    const danish = { ...short, headsign: "København H" };
+    expect(await board({ ...kiel, headsign: "Koebenhavn H" }, part, danish)).toMatchObject([
+      { tripId: kiel.tripId, headsign: "København H" },
+    ]);
+    // a line's number with a letter, and a border station a little beside the way: Lindau – St. Margrethen (– Zürich)
+    const ec = train("EC", "98", "lindau", "reutin", "zurich");
+    expect(await board(ec, train("88", "98", "lindau", "reutin", "margrethen"))).toEqual([ec]);
+    expect(await board(ec, train("12N", "98", "lindau", "reutin", "margrethen"))).toEqual([ec]);
+
+    // the platform that only the copy has
+    const track = { ...part, place: { ...part.place, scheduledTrack: "3" } };
+    expect(await board(kiel, track)).toMatchObject([
+      { tripId: kiel.tripId, place: { scheduledTrack: "3" } },
+    ]);
+    // DELFI's report stays where another file's listing comes from further away
+    const late = { ...train("RJ", "175", "decin", "breclav", "budapest"), realTime: true };
+    const latePart = train("27", "175", "decin", "breclav", "kuty");
+    const far = train("rj", "175", "hamburg", "breclav", "budapest", "sk-zsr");
+    expect(await arrivals(late, latePart, far)).toMatchObject([{ tripId: late.tripId }]);
+    // a copy that doesn't say where to, or at another station of the city
+    for (const other of [
+      { ...part, headsign: undefined, tripTo: { ...part.tripTo, name: undefined } },
+      { ...part, place: { ...part.place, lat: 48.77 } },
+      // with another time of departure or arrival
+      { ...part, place: { ...part.place, scheduledDeparture: "2027-01-13T10:14:00Z" } },
+      { ...part, place: { ...part.place, scheduledArrival: "2027-01-13T10:10:00Z" } },
+    ])
+      expect(await board(kiel, other)).toHaveLength(2);
+    // one only arrives and the other only leaves: no time to compare
+    const from = { ...kiel, place: { ...kiel.place, scheduledArrival: undefined } };
+    const to = { ...part, place: { ...part.place, scheduledDeparture: undefined } };
+    expect(await board(from, to)).toHaveLength(2);
+    // another country's file with a number for a line has no copy: the two are joined as ever (the first one of a tie)
+    const foreign = train("27", "174", "budapest", "breclav", "decin", "sk-zsr");
+    const named = train("RJ", "174", "budapest", "breclav", "decin");
+    expect(await board(foreign, named)).toMatchObject([{ tripId: foreign.tripId }]);
   });
 
   it("shows a train that ends here once on a board of arrivals, from where it really starts", async () => {
