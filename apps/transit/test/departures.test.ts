@@ -134,6 +134,20 @@ describe("station departures", () => {
     expect(await board(late, located)).toEqual([
       { ...late, place: { ...late.place, scheduledTrack: "8", track: "8" } },
     ]);
+    // two reports with two platforms: nobody knows which one a third is about
+    const [five, six] = ["5", "6"].map((track) => ({
+      ...located,
+      realTime: true,
+      place: { ...located.place, track },
+    }));
+    expect(await board(five, six, late)).toEqual([five, six, late]);
+    // two stations 670 m apart, and a stop in between
+    const [south, between, north] = [52.522, 52.525, 52.528].map((lat, i) => ({
+      ...located,
+      place: { ...(i === 1 ? at : located.place), parentId: undefined, stopId: `de_${i}`, lat },
+    }));
+    expect(await board(between, south, north)).toEqual([south, north]);
+    expect(await board(south, between, north)).toEqual([south, north]);
     // "3" is a line's number, not a train's: two may leave at once
     const line = [operator, located].map((row) => ({ ...row, tripShortName: "3" }));
     expect(await board(...line)).toEqual(line);
@@ -309,6 +323,10 @@ describe("station departures", () => {
     // DELFI has most of the trains here: the station is in Austria all the same
     const more = [1, 2, 3].map((n) => ({ ...german, tripShortName: `RJ ${n}` }));
     expect(await board(...more, german, oebb)).toEqual([...more, { ...german }]);
+    expect(await board(...more, german, late)).toEqual([
+      ...more,
+      { ...late, headsign: "S+U Berlin Hauptbahnhof" },
+    ]);
     // DELFI's says no more than the last stop, or no place
     for (const headsign of ["Breclav", "Břeclav", "via Brno", "250"])
       expect(await board(...others, oebb, { ...german, headsign })).toEqual([...others, oebb]);
@@ -322,6 +340,11 @@ describe("station departures", () => {
       place: { ...wien, stopId: "cz-pid_1" },
     };
     expect(await board(...others, oebb, german, czech)).toEqual([...others, oebb]);
+    const [viaBrno, viaPardubice] = [
+      { ...german, headsign: "Berlin via Brno" },
+      { ...czech, headsign: "Dresden via Pardubice" },
+    ];
+    expect(await board(...others, oebb, viaBrno, viaPardubice)).toEqual([...others, oebb]);
     // at a station of a third country neither knows better
     const hungary = [oebb, german].map((row) => {
       const [feed] = row.place.stopId.split("_");

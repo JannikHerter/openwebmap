@@ -78,13 +78,15 @@ function oncePerFeed(rows: StopTime[]): StopTime[] {
     if (!key) continue;
     const known = calls.get(key) ?? [];
     calls.set(key, known);
-    const here = known.find(([first]) => first && sameStation(first, row));
+    const here = known.find((copies) => copies.every((c) => sameStation(c, row)));
     if (here) here.push(row);
     else known.push([row]);
   }
   const instead = new Map<StopTime, StopTime | undefined>();
   const once = (copies: StopTime[]) => {
-    const from = copies.map(platform).find((p) => p);
+    // (two reports may name two platforms)
+    const tracks = new Map(copies.flatMap((c) => platform(c) ?? []).map((p) => [p.track, p]));
+    const [from] = tracks.size === 1 ? tracks.values() : [];
     const updates = copies.filter(updated);
     const kept = updates.length ? updates : [copies.find(platform) ?? copies[0]];
     for (const row of copies) {
@@ -271,24 +273,20 @@ const stopCountry = ({ row }: Listing) => row.place.stopId?.match(/^[^_]+_([a-z]
  * Two files of one train may both end at the border, and people stay seated there: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's
  * "to Berlin" both end at Břeclav. How far those are, no row says. But another country's file has a train at this
  * station only because it goes there, so it knows the way ahead better than the station's own.
- * Undefined if that doesn't tell: the other files disagree, or the goal isn't from the station's country.
+ * Undefined if that doesn't tell: the files disagree. (Without the station's country only one of them may name a place.)
  */
 function destination(goal: Listing, group: Listing[]): string | undefined {
   const end = point(goal.row.tripTo);
-  const onward = ({ row }: Listing) =>
-    goesOn(row) && words(row.headsign).length > 0 && !/^(via|über)\s/i.test(row.headsign ?? "");
-  const others = group.filter((l) => {
-    const to = point(l.row.tripTo);
+  const onward = group.filter(({ row }) => {
+    const to = point(row.tripTo);
     return (
-      country(l) !== country(goal) && end && to && distanceM(end, to) <= SAME_END_M && onward(l)
+      end && to && distanceM(end, to) <= SAME_END_M && goesOn(row) && words(row.headsign).length > 0
     );
   });
-  const [first] = others;
   const home = group.map(stopCountry).find((c) => c);
-  if (!first || (onward(goal) && country(goal) !== home)) return;
-  if (sameWord(first.row.headsign, goal.row.headsign)) return;
-  if (!others.every((l) => sameWord(l.row.headsign, first.row.headsign))) return;
-  return first.row.headsign;
+  const foreign = home ? onward.filter((l) => country(l) !== home) : [];
+  const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign);
+  return names.every((name) => sameWord(name, names[0])) ? names[0] : undefined;
 }
 
 function replace(
@@ -300,7 +298,8 @@ function replace(
 ) {
   for (const l of group) instead.set(l.row, undefined);
   const row = merged(kept, goal, start(group), group);
-  instead.set(kept.row, headsign ? { ...row, headsign } : row);
+  if (headsign && !sameWord(headsign, row.headsign)) row.headsign = headsign;
+  instead.set(kept.row, row);
 }
 
 /** Whether one goes where the other comes from (or a file doesn't say where from and to). */
@@ -486,9 +485,12 @@ function withoutParts(rows: StopTime[]): { rows: StopTime[]; whole: Set<StopTime
 /** Words that the stations of many cities have. */
 const COMMON = /^(hbf|(haupt)?bahnhof|tief|bad|centraal|central|flughafen|gare)$/;
 
-/** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none. */
+/** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none, nor what comes after "via". */
 function words(name = ""): string[] {
-  const plain = name.toLowerCase().replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
+  const plain = name
+    .toLowerCase()
+    .replace(/(^|\s)(via|über)\s.*$/, "")
+    .replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
   // ("Břeclav" is "Breclav" in DELFI's file)
   const letters = plain.normalize("NFD").replace(/\p{M}/gu, "");
   return (letters.match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.test(w));
