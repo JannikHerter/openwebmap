@@ -1,4 +1,10 @@
-import { type LatLon, METRES_PER_DEG_LAT, metresPerDegLon, projectOnSegment } from "./geo.ts";
+import {
+  type LatLon,
+  METRES_PER_DEG_LAT,
+  metresPerDegLon,
+  nearDistanceM,
+  projectOnSegment,
+} from "./geo.ts";
 
 /**
  * A shortest-path tree from Valhalla's `/expansion` (action "isochrone"): every edge reached
@@ -144,6 +150,13 @@ export function parseExpansion(buf: Uint8Array): CompactExpansion {
 
 /** Valhalla's invalid GraphId (2^46 − 1): the predecessor of edges at the origin. */
 const INVALID_EDGE = 70368744177663;
+
+/** Width of the rings of `leastTimeS`. */
+const RING_M = 25;
+/** A point farther from every street reached than this can't be reached. */
+const MAX_SNAP_M = 100;
+/** Streets this much farther from a point than the nearest one can be the way to it too. */
+export const SNAP_SLACK_M = 15;
 
 const CELL_DEG = 0.001; // ~110 m × 70 m: segments are indexed in every cell they touch
 
@@ -489,6 +502,37 @@ export class ExpansionTree extends TreePaths {
   }
   private nodes: Array<{ lat: number; lon: number; timeS: number }> | undefined;
 
+  /**
+   * No point `distM` from the origin, as the crow flies, is reached in less: from the times in
+   * the tree itself, as rides downhill can be faster than any speed we would assume.
+   */
+  leastTimeS(distM: number): number {
+    if (!this.leastByRing) {
+      // per ring around the origin the first time an edge begins that gets as far
+      const rings: number[] = [];
+      for (let i = 0; i < this.n; i++) {
+        let far = 0;
+        for (let k = this.off[i] as number; k < (this.off[i + 1] as number); k++) {
+          const p = { lat: this.coords[2 * k] as number, lon: this.coords[2 * k + 1] as number };
+          far = Math.max(far, nearDistanceM(this.origin, p));
+        }
+        const ring = Math.floor(far / RING_M);
+        const t = Math.min(this.tA[i] as number, this.tB[i] as number);
+        rings[ring] = Math.min(rings[ring] ?? Number.POSITIVE_INFINITY, t);
+      }
+      let least = Number.POSITIVE_INFINITY;
+      this.leastByRing = new Float32Array(rings.length);
+      for (let ring = rings.length - 1; ring >= 0; ring--) {
+        least = Math.min(least, rings[ring] ?? Number.POSITIVE_INFINITY);
+        this.leastByRing[ring] = least;
+      }
+    }
+    // (a hundredth for the distances, which are approximate)
+    const reached = Math.max(0, 0.99 * distM - MAX_SNAP_M);
+    return this.leastByRing[Math.floor(reached / RING_M)] ?? Number.POSITIVE_INFINITY;
+  }
+  private leastByRing: Float32Array | undefined;
+
   /** Time at fraction f along edge i. */
   timeAt(i: number, f: number): number {
     const of = this.originFrac[i] as number;
@@ -514,7 +558,7 @@ export class ExpansionTree extends TreePaths {
    * `slackM` farther than the nearest one, the one with the least time (incl. walking the
    * snap distance). Undefined if no reached edge is that close.
    */
-  snap(lat: number, lon: number, maxSnapM = 100, slackM = 15): Reach | undefined {
+  snap(lat: number, lon: number, maxSnapM = MAX_SNAP_M, slackM = SNAP_SLACK_M): Reach | undefined {
     const kx = metresPerDegLon(lat);
     // +1: a segment is indexed in the cells of points sampled along it, not every cell it touches
     const rx = Math.ceil(maxSnapM / kx / CELL_DEG) + 1;

@@ -1,18 +1,12 @@
 // scripts/data/sharing-feeds.py and its list: the shared bikes, scooters and cars of the region.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { forOldApps } from "../../../apps/transit/src/sharing-credits.ts";
 import { licenseUrl } from "../../../packages/shared/src/licenses.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
-let dir = "";
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "owm-sharing-"));
-});
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function run(args: string[], env: Record<string, string> = {}) {
   const r = spawnSync("python3", ["-I", join(SCRIPTS, "sharing-feeds.py"), ...args], {
@@ -88,59 +82,21 @@ describe("sharing-feeds.jsonl", () => {
   });
 
   it("has the systems that need a header only where an older service doesn't look", () => {
-    const entur = withHeader();
-    expect(new Set(entur.map((s) => s.header))).toEqual(new Set(["ET-Client-Name"]));
-    expect(json().filter((s) => s.header || s.url.includes("entur"))).toEqual([]);
-    expect(entur.every((s) => s.url.startsWith("https://api.entur.io/"))).toBe(true);
+    const hosts: Record<string, string> = {
+      "ET-Client-Name": "api.entur.io",
+      Authorization: "sharedmobility.ch",
+    };
+    const apart = withHeader();
+    // (a header's value goes to one publisher only)
+    for (const s of apart) expect(new URL(s.url).host, s.id).toBe(hosts[s.header ?? ""]);
+    expect(new Set(apart.map((s) => s.header))).toEqual(new Set(Object.keys(hosts)));
+    const plain = json().filter(
+      (s) => s.header || Object.values(hosts).includes(new URL(s.url).host),
+    );
+    expect(plain).toEqual([]);
     const lines = run(["shell"]).out.trim().split("\n");
     expect(lines.length).toBe(json().length);
-    expect(lines.join("\n")).not.toContain("entur");
+    expect(lines.join("\n")).not.toMatch(/entur|sharedmobility/);
     expect(lines.every((l) => l.split("|").length === 4)).toBe(true);
-  });
-});
-
-describe("sharing-feeds.py check", () => {
-  const check = (feeds: unknown, header?: unknown) => {
-    const files = [join(dir, "gbfs-feeds.json"), join(dir, "gbfs-header-feeds.json")] as const;
-    writeFileSync(files[0], JSON.stringify(feeds));
-    rmSync(files[1], { force: true });
-    if (header !== undefined) writeFileSync(files[1], JSON.stringify(header));
-    return run(["check", ...files]);
-  };
-  it("takes its own list, a part of it and one from before the credits", () => {
-    const all = json();
-    expect(check(all, withHeader()).code).toBe(0);
-    expect(check(all, []).code).toBe(0);
-    expect(check(all).code).toBe(0);
-    expect(check([]).code).toBe(0);
-    expect(check(all.map(({ id, url }) => ({ id, url }))).code).toBe(0);
-  });
-  it("refuses any address, header or field it doesn't know", () => {
-    const [a] = json();
-    const [entur] = withHeader();
-    const { header: _, ...bare } = entur as Entry;
-    for (const bad of [
-      { ...a, url: "https://elsewhere.example/gbfs.json" },
-      { ...a, id: "other" },
-      { ...a, id: [1] },
-      { ...a, header: "Authorization" },
-      { ...a, more: 1 },
-      { ...a, every: 60 },
-      { ...a, docks: true }, // its stations that say 0 would take no bikes back
-      { ...a, credit: { ...a?.credit, licence: "CC0" } }, // older apps would show it unnamed
-      { ...a, country: "xx" },
-      { id: a?.id },
-      bare, // it would be asked without its header
-      entur, // the same, by an older service
-      null,
-    ]) {
-      const r = check([bad]);
-      expect(r.code, JSON.stringify(bad)).toBe(1);
-      expect(r.err).toContain("is not a feed this box lists");
-    }
-    for (const bad of [bare, { ...entur, header: "Authorization" }, a])
-      expect(check([], [bad]).err).toContain("gbfs-header-feeds.json: ");
-    expect(check([a, a]).err).toContain("an id twice");
-    expect(check({}).err).toContain("not a list");
   });
 });

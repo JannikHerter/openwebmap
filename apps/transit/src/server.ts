@@ -15,6 +15,7 @@ import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
 import { creditVehicles, forOldApps, namesPublishers } from "./sharing-credits.ts";
 import { transitSources } from "./sources.ts";
+import { servedTimetable } from "./timetables.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -39,6 +40,10 @@ export interface AppDeps extends PlanDeps {
   maxFarSearches?: number;
   /** Per client (X-Client-IP from the gateway): all plans, and plans with shared vehicles. */
   limits?: { plans: RateLimiter; sharing: RateLimiter };
+  /** The folder with the timetable files this server passes on (timetables.ts); none: no files. */
+  servedDir?: string;
+  /** Per client: downloads of those files. */
+  fileLimit?: RateLimiter;
   /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
   hikingRoutes?: HikingRoutes;
   /** MOTIS' timetable file when the two services share it. */
@@ -89,8 +94,10 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
+  // (some 20 MB each, and the import asks once a day)
+  const fileLimit = deps.fileLimit ?? new RateLimiter(5, 1 / 60);
   const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
-  const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
+  const oldApps = forOldApps(sharingCredits);
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
@@ -129,7 +136,8 @@ export function createApp(deps: AppDeps): Hono {
     try {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
-      const res = await plan({ ...planDeps, turn }, params, signal);
+      // (`deps` as it is now: main.ts replaces the car parks and airports when their files change)
+      const res = await plan({ ...deps, forOldApps: oldApps, turn }, params, signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
@@ -183,6 +191,14 @@ export function createApp(deps: AppDeps): Hono {
       { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
     ),
   );
+
+  // Publishers' files for the import, where only our server can load them (timetables.ts)
+  app.get("/api/v1/timetables/:name", async (c) => {
+    if (!deps.servedDir) return c.json({ error: "no such file" }, 404);
+    if (!fileLimit.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "60" });
+    return servedTimetable(deps.servedDir, c.req.param("name"), c.req.raw);
+  });
 
   // How the live feeds are doing (sources.ts): the monitor reports the ones that are too old
   app.get("/api/v1/sources", (c) =>

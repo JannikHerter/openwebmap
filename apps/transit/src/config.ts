@@ -49,9 +49,19 @@ export const config = {
   /**
    * Headers that a publisher of shared vehicles wants with every request (`header` in
    * scripts/data/sharing-feeds.jsonl). Without a value its systems are off and it isn't asked.
-   * Entur (Norway) wants "<company>-<application>".
+   * Entur (Norway) wants "<company>-<application>",
+   * sharedmobility.ch (Switzerland) a mail address. Each value goes only to its `origin`.
    */
-  gbfsHeaders: { "ET-Client-Name": env("TRANSIT_ENTUR_CLIENT_NAME", "") },
+  gbfsHeaders: {
+    "ET-Client-Name": {
+      origin: "https://api.entur.io",
+      value: env("TRANSIT_ENTUR_CLIENT_NAME", ""),
+    },
+    Authorization: {
+      origin: "https://sharedmobility.ch",
+      value: env("TRANSIT_SHAREDMOBILITY_CONTACT", ""),
+    },
+  },
   stationExits: env(
     "TRANSIT_STATION_EXITS_FILE",
     resolve(repoRoot, "data/transit/live/station-exits.json"),
@@ -59,8 +69,12 @@ export const config = {
   occupancy: env("TRANSIT_OCCUPANCY_FILE", resolve(repoRoot, "data/transit/live/occupancy.sqlite")),
   /** The import's timetables and their publishers (credits.ts), written by import-transit.sh. */
   credits: env("TRANSIT_CREDITS_FILE", resolve(repoRoot, "data/transit/live/feeds.json")),
+  /** The timetable files this server fetched and passes on (timetables.ts). */
+  served: env("TRANSIT_SERVED_DIR", resolve(repoRoot, "data/transit/served/public")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
+  /** The outlines of airports and terminals, among other venues', by scripts/data/build-venues.sh. */
+  venues: env("TRANSIT_VENUES_FILE", resolve(repoRoot, "data/geocoder/venues.geojsonl")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */
   hikingRoutes: env(
     "TRANSIT_HIKING_ROUTES_FILE",

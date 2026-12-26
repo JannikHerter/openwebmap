@@ -50,13 +50,15 @@ the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)
 because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
-`at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb). Belgium's `be-tec`
+timetable covers Wallonia only and remains off. The apps currently show Belgium as having
+no domestic timetables.
 
 **France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
-2026-12-23, together with today's four. All 413 downloaded and imported:
+2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
-| | Today's four | With France |
+| | Original four | With France |
 |---|---|---|
 | Import | 168 s | 254 s |
 | Heap of the import | 4.4 GB | 4.4 GB |
@@ -64,7 +66,7 @@ transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered.
 
 All 42 searches in and between French cities found trips, and 12 in the networks that came last (Caen,
 Alençon, Saint-Lô, Montluçon, Le Puy). So did 26 across the border and 12 for local transport only,
-those without a TGV, Eurostar or Trenitalia train. Of 80 in today's countries 73 gave the same answer
+those without a TGV, Eurostar or Trenitalia train. Of 80 in the original region 73 gave the same answer
 with France, the others got one more connection (which can push the last one off the list), a train
 1 min earlier or another name for it. Our changes alone, without France: the same answer to all 172.
 What an earlier trial that day and this one found, and what became of it:
@@ -111,7 +113,10 @@ publishers the apps name under every result (a test compares them). A new licenc
 **A new feed has to load on GitHub.** The daily import runs there, on machines in the USA, and some publishers let those in
 badly or not at all: on 2026-12-26 Warsaw's server didn't answer them, and Sassari's sent them to google.com, while both
 files came to Germany at once. A pull request's import fails when a feed that is new in it, or has a new address, didn't
-load. It doesn't look into the file: one that has no trips in the imported days counts as loaded.
+load. It doesn't look into the file: one that has no trips in the imported days counts as loaded. It also fails when
+any feed's file loaded but couldn't be read or unpacked, or broke the import: the import itself goes on with a warning (from the
+zip as it is, or without the feed), and a change of our scripts can do that to feeds that worked before.
+It loads only the new feeds, the others are the daily import's stored files ([hosting.md](../hosting.md#updating-data)).
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
@@ -119,6 +124,28 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day.
+
+**Files our server fetches** (`"fetch": "server"` in the list). Some publishers' servers don't answer GitHub's runners, which
+import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
+connection). On 2026-12-26 our server got the file at once.
+
+- **It is off until someone switches it on** with `scripts/data/install-transit-timer.sh fetch` on the server (`fetch-off` ends it and removes the files). Neither a
+  deploy nor `install-transit-timer.sh` alone does that, and the import works without it.
+- **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` then runs `transit-feeds.py serve`.
+  It asks only for a newer file, with the same name and checks as the import, and has 10 min. The import doesn't wait for it.
+- **The transit service passes the files on**, at `/api/transit/v1/timetables/<id>.zip`, with the source, the licence, the day
+  and what we changed in `<id>.json` beside it. It knows only the files on the list the script writes, and there is no list to browse.
+- **The import** takes them from there (`TRANSIT_SERVED_FROM` in the workflow). Without that variable, on a server that
+  imports itself or on your computer, they come from the publisher. If our server has no file, the import asks the publisher too, as
+  for every other feed.
+- **When the publisher doesn't answer our server either,** the last file is given out for three days, then no longer.
+  There is no third way to ask it. The import uses its own last good file and reports the feed as failed.
+- **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error).
+  Croatia's open licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
+  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Where a licence allows giving others only
+  *processed* data, as [Warsaw's](#warsaw) does, the file goes out only after `transit-prepare-feed.py`, and only if that changed something.
+- **For another feed:** read its licence for this, add it to `PASSED_ON`, and mark the feed while it is still `off`. The server then loads
+  it already, and the pull request that turns it on is tested with its file.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
 server that allows less or more), at most 60 min in all. It asks with ETag and
@@ -795,7 +822,8 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 ### Warsaw
 
 `pl-warszawa` is ready but `off`: GitHub's runners, which import the timetables, get no connection to ZTM's server. On 2026-12-26 three test imports (four tries each) and three more runners
-failed, while the 50 MB came in 4 seconds in Germany. It comes back once our own server loads the file for them. Read, counted and tried on 2026-12-25:
+failed, while the 50 MB came in 4 seconds in Germany. Our own server gets it too and could pass it on ([Feeds](#feeds)), but ZTM's terms name
+only processed data there ("udostępnianie przetworzonych danych innym podmiotom"), so that is an open question. Read, counted and tried on 2026-12-25:
 
 - **There:** 30,800 trips on Tuesday, 29 December: buses, trams, the S trains (SKM), no metro. The file covers ten days (until 31 December: the one of 22 December was still the newest on the 25th).
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
@@ -803,8 +831,8 @@ failed, while the 50 MB came in 4 seconds in Germany. It comes back once our own
   we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that Warsaw's metro is missing. If a file with the metro comes, Poland goes back to `noTrains`.
 - **Warsaw's trips can't be merged** (`--same-trips`): its line ids have the day in front, so the same trip on two days is on two lines. All 227,586 trips of the ten days stay.
 - **Licence:** ZTM's [terms](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) agree to "wykorzystanie danych", "przetwarzanie danych, w tym ich modyfikacji", "publiczne udostępnianie wyników przetwarzania
-  danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps name "ZTM Warszawa" and link the terms.
-  They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). The import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
+  danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps will name "ZTM Warszawa" and link the terms.
+  They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). Once it is on, the import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
   a file covers ten days from the day it was made, and after its last day it has no trips to show.
 
 ### Basque Country, Lombardy's trains, Sardinia, Bologna, Ferrara and Thessaloniki
@@ -871,7 +899,6 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **SNCB/NMBS** (BE rail) | GTFS + GTFS-RT | Download link is personal, issued after accepting the [SNCB open data licence](https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data) | Request access, put the personal URL into `TRANSIT_FEEDS` (id `be-sncb`) and `TRANSIT_RT_FEEDS` |
 | **De Lijn** (Flanders) | GTFS + GTFS-RT (trip updates, alerts) | API key (`bmc-partner-key`) from the [De Lijn open data portal](https://data.delijn.be) | Register, then the download needs a header: extend `download-transit.sh` with per-feed headers |
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
-| **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
@@ -879,10 +906,9 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
-Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
-trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
-Aachen–Liège …). Domestic Belgian trains, trams, buses and metro are missing until the owner
-registers.
+Belgium still has cross-border trains from neighbouring countries' feeds, such as the
+Amsterdam–Brussels IC, and [international coaches](transit-timetable.md#coaches-across-borders).
+The static [TEC timetable](#feeds) for Wallonia is available without registration but disabled.
 
 ## Import
 
@@ -1265,6 +1291,14 @@ before, after or instead of transit (`preTransitModes`/`postTransitModes`/`direc
 `WALK,RENTAL`), in MOTIS' format ([Streets](#streets)). A rental leg shows the system, the
 vehicle type, the pick-up station and the operator's web link.
 
+**Only walking hides connections, not a shared vehicle.** MOTIS leaves out every trip that takes as long as the
+fastest direct one, and so did we: in Prague a bike of 14 min hid all trams of 15 and 16, and one trip was left.
+Now every trip on the first page is only held to the walk, as without sharing (`fastestDirect` in `plan.ts`). A
+ride to or from a stop that takes as long as riding the whole way isn't offered (`shorterRides`, before MOTIS
+plans). Later pages know no direct trips and leave out neither. A connection can still come with a ride to its stop
+instead of a walk, or to another stop with a better line: MOTIS leaves out a trip when another one leaves no
+earlier, arrives no later and has no more changes, however one gets to the stop.
+
 On web and Android, **Rent a bike or scooter** in Bike or Transit asks only for direct
 rides now (`directModes=RENTAL`, empty pre/post modes). Both walks count toward the
 one-hour limit. The service returns at most the three fastest systems (shared cars, which
@@ -1276,8 +1310,8 @@ remaining battery ranges or prices.
   system: id, country, address, licence and where it was read, whom to name with which page.
   A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
   it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
-  `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it says
-  anything about a system that this checkout's list doesn't, a changed credit too (`refresh-transit.sh`). The systems that need a header are in
+  `data/transit/live/gbfs-feeds.json`, and a box that gets its imports from elsewhere writes
+  it from its own checkout's list (`refresh-transit.sh`). The systems that need a header are in
   `gbfs-header-feeds.json` next to it: a transit service from before the headers, also after a
   rollback, reads only the first file and would ask these publishers without.
 - Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
@@ -1311,6 +1345,7 @@ makes of it.
 | Donkey Republic | 37 | FI 11, CH 6, DE 6, NL 5, BE 3, DK 3, GB 2, FR 1 |
 | MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
 | Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
+| sharedmobility.ch (Velospot, Voi, Dott, Bolt, Pick-e-Bike, LIEmobil; [off](#sharedmobilitych-switzerland)) | 13 | CH 12, LI 1 |
 | Ecovelo | 27 | FR |
 | JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
 | Beryl | 16 | GB |
@@ -1318,7 +1353,7 @@ makes of it.
 | other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
 | esel.ac (Aachen) | 1 | DE |
 
-340 systems in 28 countries, 304 of them without Entur (2026-12-25). Donkey Republic's systems are
+353 systems in 29 countries, 304 of them without Entur and sharedmobility.ch (2026-12-26). Donkey Republic's systems are
 accounts, not places: several can list the same bikes, one of them with the stations (the Oxford one and eleven
 others). Check a new one against those we have by its vehicles.
 
@@ -1327,7 +1362,7 @@ Systems of one operator are alike, so a sample of each family is a fixture
 
 ### Licences of the sharing systems
 
-All read on 2026-12-25; for the families by a script in every single feed.
+Read on 2026-12-25 where nothing else is said; for the families by a script in every single feed.
 
 | Systems | Licence | Where it says so |
 | --- | --- | --- |
@@ -1339,6 +1374,7 @@ All read on 2026-12-25; for the families by a script in every single feed.
 | Oslo, Bergen, Trondheim (Urban Sharing) | NLOD 2.0 | <https://oslobysykkel.no/en/open-data>, <https://bergenbysykkel.no/en/open-data>, <https://trondheimbysykkel.no/en/open-data>: "The data is published under the Norwegian Licence for Open Government Data (NLOD) 2.0" |
 | BikeMi Milano (Urban Sharing) | NLOD 2.0 | <https://bikemi.com/dati-aperti>: "I dati pubblicati ai sensi di Norwegian Licence for Open Government Data (NLOD) 2.0" |
 | Entur (Norway) | NLOD 2.0 | <https://entur.atlassian.net/wiki/spaces/PUBLIC/pages/1883439205>: "All data exchanged with Entur will be distributed as open data under the NLOD-license." |
+| sharedmobility.ch (Swiss Federal Office of Energy) | Opendata BY | <https://github.com/SFOE/sharedmobility/blob/main/Access%20the%20data.md>, read 2026-12-26: "Open use. Must provide the source. […] You may use this dataset for commercial purposes. You must provide the source (author, title and link to the dataset)." One licence for all operators' data; its open feed names none for a single one |
 | esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
 | the other French systems | Licence Ouverte 1.0 or 2.0, or ODbL | the record of each on transport.data.gouv.fr (`licence_at`) |
 
@@ -1444,7 +1480,20 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   keeps only those bytes with the 0.05° cells that have stations or vehicles
   (`src/gbfs/packed.ts`). A plan opens the systems within its reach (`GbfsStore.near`): they
   are built from the packed files in slices of 5 ms and stay built in a cache of bounded size
-  (`MAX_BUILT_BYTES`), where a system is rebuilt right after each of its polls.
+  (`MAX_BUILT_BYTES`), where a system is rebuilt right after each of its polls. It leaves when the cache
+  is full, or when its status gets too old: usually some 35 minutes after the last plan near it. With room for
+  16 MB of files, Oslo's five systems (13.6 MB) and Berlin's two (6.1 MB) pushed each other out, and each search in
+  turn built them again: 0.1 to 0.3 s on a laptop, 0 to 10 ms when they are still there. So it is 32 MB since
+  2026-12-26. Measured with the cache full, three plans with shared vehicles computed at once (`RentalPlanner`'s
+  limit; more wait), a system rebuilt every 0.3 s and the service's heap cap (256 MB), without its poller, twice each:
+
+  | Room for files | 16 MB | 32 MB |
+  | --- | ---: | ---: |
+  | Highest heap, with garbage | 157, 163 MB | 193, 205 MB |
+  | Highest RSS | 480, 489 MB | 509, 523 MB |
+  | Heap afterwards, garbage collected | 39, 40 MB | 73, 80 MB |
+
+  With 15 plans at once it also ran through with a heap cap of 128 MB.
 - Status per feed: `GET :8096/health` (`idle`: nobody plans there; `stale`: its status is too old; `error`).
   `/v1/sources` has a line per operator for the monitor
   ([hosting](../hosting.md#feeds-that-are-too-old)).
@@ -1484,15 +1533,39 @@ client for a name in the header `ET-Client-Name`, as "company-application". They
 the service sends Entur nothing. No request was made with a name so far, so look at `/health`
 after setting it, and at the return rules of its three car systems, which are `off`. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
 
+### sharedmobility.ch (Switzerland)
+
+The Swiss Federal Office of Energy publishes 46 systems (an operator can have several, Dott has five). It has two feeds:
+
+- **GBFS 2.3**, in which each of them is a normal system, which it recommends. Every client has to send a mail address in
+  the header `Authorization`, else it answers 401. The 13 systems we use are in the list with `header`, like Entur's, and
+  **off until `TRANSIT_SHAREDMOBILITY_CONTACT` is set** in `infra/.env`: without it the service sends nothing there.
+  Give an address of the project there, no private one. One with a space or a line break in it counts as not set.
+- **GBFS 2.0** without a key, all operators in one system. It has no vehicle types and calls the scooters of Voi and Lime
+  "E-Bike", so people would be sent to a bike where a scooter stands. Not used.
+
+No operator's file of the first feed was opened so far. **After setting the address:**
+
+- `/health` has the number of vehicles and stations of each system, and its errors. A system that lists its zones
+  on another server shows one, and nothing of it is offered until its zones could be read once: the address goes only to `https://sharedmobility.ch`. (The zones of
+  the 2.0 feed are at `uvek-gis.admin.ch`.)
+- In the files themselves, asked for with the address: whether each system has `vehicle_types`, whether its
+  `system_information` names a licence of its own, and whether Bolt's `last_updated` says how old Bolt's data is. A
+  status is deleted 15 minutes after that time, also when newer requests fail, as Bolt's licence wants it.
+
+The other 33 are `off` in the list: Donkey Republic and nextbike come from their own feeds, Lime has terms of its own,
+and cars and cargo bikes that go back to where they were taken are of no use to a trip.
+
+**Size** (2.0 feed, 2026-12-26): 12,957 stations and 22,433 vehicles of all 46 take 0.9 MB packed. In the cache of
+32 MB for systems in use Voi takes 2.1 MB and Velospot 1.6 MB, without the zones and vehicle types.
+
 ### Not included
 
 - **ODbL outside France:** City Bikes Helsinki, swabi Augsburg and MugiBIKE Vitoria-Gasteiz.
-- **sharedmobility.ch** (Switzerland, one feed for all operators): its vehicles and stations of
-  dozens of operators are in one GBFS system. The service takes a feed for one system with one
-  set of rules and one credit, so it would have to split the files by `provider_id` first, each part
-  with the rules of its provider, and the licence of each has to be read.
+- **Warsaw** (Veturilo): its nextbike feed answered 404 on 2026-12-26, perhaps for the winter: look again in March 2027.
+- **London** (Santander Cycles): no GBFS feed.
 - **NS OV-fiets** (CC BY-SA 4.0), **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
-  outside of Baden-Württemberg and Norway: no licence stated.
+  outside of Baden-Württemberg, Norway and Switzerland: no licence stated.
 - **French systems whose licence isn't clear:** the feed says ODbL and the record
   Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
   Auxerre, Saint-Étienne), or the record says none (Caen, Metz).
@@ -1671,6 +1744,17 @@ parameters and answer format, so the app didn't change.
   Milchhof → Heidehofstraße, `returnConstraint: ROUNDTRIP_STATION`), which the operator
   doesn't allow.
 
+  A city has thousands of vehicles, and several fleets on the same corners. So near the destination
+  only the ones that can still win are looked at: per stop the most promising first, until the rest
+  can't be faster any more: the tree of rides knows how soon anything at a distance is reached. The walks from the stops to the 32 vehicles most used are
+  computed exactly, each tree only as long as a walk still counts (mostly 2 to 8 min instead of 14).
+  Where such a small tree reaches a stop only from more than 15 m away, or not at all, and `/locate`
+  knows a nearer street, the long tree is asked after all: the stop may be on the other side of a
+  railway. Otherwise both find the same walk, as Valhalla lists every street that begins within the
+  time to its end (checked on 2026-12-26 around 7 points: none of 10,000 missing). Where a vehicle
+  may be parked near a destination in a no-parking zone is looked up once for all types of an
+  operator with the same rules.
+
   Opening Transit after the duration preview or changing a filter asks for a new plan.
   The service repeats the GBFS queries, range and geofence checks, stop selection and
   timetable search. For 30 s it can reuse the untimed street geometry, distances and
@@ -1833,8 +1917,10 @@ holds ~30 MB.
 
 ### Much slower than walking
 
-The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
-slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+The apps ask for a walk the whole way of up to an hour, and the first page has nothing
+slower than that walk. With shared vehicles they ask for 20 min, which is meant for the ride: the service
+looks for a walk of up to an hour then too. (A ride routed exactly only after that can make a trip a few
+minutes longer than the walk. It stays: without it its tram would be gone.) For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
 foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
 
 So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
@@ -2192,6 +2278,37 @@ or Monday morning:
 | Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
 | Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
 
+## Airports
+
+Search knows one point of each airport: the middle of its area, mostly on the airfield. From there no
+stop is in reach, or only one at a staff gate, so a trip to "Flughafen Stuttgart" found nothing. Whoever
+picks an airport wants its terminal: the transit service plans from and to one of its terminals
+instead (`apps/transit/src/airports.ts`), for every app that asks.
+
+- **Which point is an airport's:** the apps send coordinates only. The service computes the point
+  search has from the airport's outline (PostGIS' `ST_PointOnSurface`, as Nominatim does): the same to
+  the centimetre for all 156 airports compared on 2026-12-26. Only a place within 30 m of it counts. A pin elsewhere in the airport
+  stays where it is.
+- **Outlines** of airports and terminals come from OSM, with those of "At this place"
+  (`data/geocoder/venues.geojsonl`, `scripts/data/build-venues.sh`). They are read at start and when
+  the file changes. 879 airports have a terminal, in the outline or up to 500 m beside it. Without the
+  file, or without a terminal, the plan goes to the airport's point as before.
+- **Which terminal:** the largest first (at most four, none smaller than a quarter of it). Those tried last: piers
+  and the like by name, those without a stop within 300 m (a terminal no longer in use), and those whose own stops
+  are only reached by a long detour (behind security). If no trip is found (or only one slower than walking to the main terminal), the next one is
+  tried for up to 5 s, between two airports every pair, at last the airport's own point.
+- **Which side of it:** the one from which its stops are the shortest walk. From the middle of the
+  building the walk often begins behind security: 22 min to Helsinki's station instead of 4. The
+  side is looked up once per airport (~0.2 s, up to 16 walking trees) and kept until the service restarts, as an import makes it.
+- The walk is a real one, to the terminal's wall. The walk's end has the terminal's name instead of
+  MOTIS' `END`: the apps show it, so people see which terminal a trip goes to.
+
+Of the 78 airports with the largest terminals 18 had a stop within 15 min of their point, now 61 have one
+(2026-12-26); 14 of the others have no stop near a terminal in our timetables. Other large areas were
+checked too: trade fairs, zoos, theme parks, universities and a race track get trips from their middle. In a large park or
+harbour (Tempelhofer Feld, Bois de Vincennes) the middle is a place of its own, and the apps' second question, with walks of
+up to 45 min, is the honest answer.
+
 ## Designed Tours
 
 "Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;
@@ -2448,10 +2565,11 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
-  Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
-  **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
-  **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).
+- **Coverage** varies by operator and region. See the [country table](coverage.md) and
+  [individual feeds](#in-use). For example, the default import includes Italian trains in
+  [Lombardy and Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki)
+  but lacks a national rail timetable. Check the [live timetable credits](https://openwebmap.org/api/transit/v1/credits)
+  for the feeds in the running service.
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

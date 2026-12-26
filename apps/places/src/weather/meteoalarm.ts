@@ -3,7 +3,7 @@ import { type Feed, meteoalarmFeed } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
 import type { MapFeed } from "./map.ts";
 import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
-import { byType, type OsmAreas, type Placed } from "./osm-areas.ts";
+import { byType, isCoast, type OsmAreas, type Placed } from "./osm-areas.ts";
 import { type Shape, shapeOf } from "./shapes.ts";
 import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
 
@@ -117,6 +117,8 @@ export interface FeedEntry {
   polygon: boolean;
   /** "EMMA_ID:BE001", where the area is only a code. */
   codes: string[];
+  /** All its areas are the sea or the coast (`isCoast`), by their names in the feed. */
+  coast: boolean;
 }
 
 /**
@@ -145,12 +147,15 @@ export function parseFeed(xml: string): FeedEntry[] {
       urgent: false,
       polygon: false,
       codes: [],
+      coast: true,
     };
     const expires = Date.parse(textOf(e, "expires") ?? "");
     entry.expires = Math.max(entry.expires, Number.isNaN(expires) ? Infinity : expires);
     entry.urgent ||= /^(Severe|Extreme)$/.test(textOf(e, "severity") ?? "");
     entry.polygon ||= childrenOf(e, "polygon").length > 0;
-    entry.codes.push(...codesOf(e));
+    const codes = codesOf(e);
+    entry.codes.push(...codes);
+    entry.coast &&= isCoast(codes, textOf(e, "areaDesc") ?? "");
     byUrl.set(url, entry);
   }
   return [...byUrl.values()];
@@ -195,6 +200,8 @@ export interface Alert {
    * one time (ms) for each, Infinity for one without an end.
    */
   unplaced: number[];
+  /** The same for those that are the sea or the coast (`isCoast`): nothing on land is missing. */
+  coast: number[];
 }
 
 /** Where the outlines of area codes come from. */
@@ -243,9 +250,14 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
   /** Polygons read so far: a file may repeat them. */
   const read = new Set<string>();
   let unplaced = 0;
+  /** How many of them are the sea or the coast. */
+  let coast = 0;
   let coded = false;
   let osmUsed = false;
-  for (const area of childrenOf(info, "area")) {
+  const areas = childrenOf(info, "area");
+  // (a file gone wrong: it warns, but doesn't say where)
+  if (!areas.length) unplaced++;
+  for (const area of areas) {
     const texts = [...new Set(childrenOf(area, "polygon").map((p) => p.text.trim()))];
     const ids = codesOf(area);
     if (texts.length && (usePolygon || !ids.length)) {
@@ -277,6 +289,7 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
       }
     }
     if (found.missing) unplaced++;
+    if (!found.shapes.length && isCoast(ids, name)) coast++;
     if (!found.shapes.length) continue;
     parts.push(found.shapes);
     if (own) osmUsed = true;
@@ -289,6 +302,7 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
     key: key.join(" "),
     osmArea: osmUsed ? listNames(names) : undefined,
     unplaced,
+    coast,
     coded,
   };
 }
@@ -312,6 +326,7 @@ export function parseCap(
     replaces: kept((textOf(alert, "references") ?? "").split(/[\s,]+/).filter(Boolean)),
     warnings: [],
     unplaced: [],
+    coast: [],
   };
   const issued = iso(textOf(alert, "sent"));
   const type = textOf(alert, "msgType");
@@ -354,13 +369,16 @@ export function parseCap(
     if (known) {
       known.infos.push({ info, lang });
       // (a name can be known in one language and not in the other)
+      const coast = Math.min(area.coast, known.area.coast);
       if (area.unplaced < known.area.unplaced) known.area = area;
+      // (the coast only if it is that in every language)
+      known.area.coast = coast;
     } else groups.set(key, { severity, group, onset, expires, area, infos: [{ info, lang }] });
   }
 
   for (const { severity, group, onset, expires, area, infos } of groups.values()) {
     const ends = expires ? Date.parse(expires) : Number.POSITIVE_INFINITY;
-    for (let i = 0; i < area.unplaced; i++) out.unplaced.push(ends);
+    for (let i = 0; i < area.unplaced; i++) (i < area.coast ? out.coast : out.unplaced).push(ends);
     if (!area.shapes.length) continue;
     const primary = (lang: string) => lang.split("-")[0] as string;
     // the service's own language first; English is its translation
@@ -415,8 +433,13 @@ interface Country extends Member {
   feed: Feed;
   /** By file URL: every file is read once while the feed names it. */
   alerts: Map<string, Alert>;
-  /** Warnings and areas the feed names that couldn't be placed (only a code). */
-  unplaced: number;
+  /**
+   * When the warnings and areas end (ms) that the feed names and that couldn't be placed (only a
+   * code) or read.
+   */
+  unplaced: number[];
+  /** Those for the sea or the coast, which aren't in `unplaced`. */
+  coast: number[];
   /** When its feed and all of its files were last read (ms). */
   checked?: number;
   nextAt: number;
@@ -479,7 +502,8 @@ export class MeteoAlarm {
           ...m,
           feed: meteoalarmFeed(codeOf(m.slug), m.slug, m.service),
           alerts: new Map(),
-          unplaced: 0,
+          unplaced: [],
+          coast: [],
           nextAt: 0,
           failures: 0,
           busy: false,
@@ -503,6 +527,7 @@ export class MeteoAlarm {
   /** For the map: how each country's feed is, and whether it has warnings we can't draw. */
   mapFeeds(now: number): MapFeed[] {
     const bySlug = new Map(this.countries.map((c) => [c.slug, c]));
+    const some = (ends: number[]) => ends.some((end) => end >= now);
     return this.codesOfCountries.flatMap((code): MapFeed[] => {
       const country = bySlug.get(METEOALARM_MEMBERS[code]?.slug ?? "");
       if (!country) return [];
@@ -514,7 +539,8 @@ export class MeteoAlarm {
           source: "meteoalarm",
           country: code,
           checked: country.checked,
-          missing: coded || country.unplaced > 0,
+          missing: coded || some(country.unplaced),
+          coast: some(country.coast),
         },
       ];
     });
@@ -554,12 +580,15 @@ export class MeteoAlarm {
     const listed = entries
       .sort((a, b) => Number(b.urgent) - Number(a.urgent))
       .slice(0, MAX_FILES_PER_COUNTRY);
-    let unplaced = 0;
+    const unplaced: number[] = entries.slice(MAX_FILES_PER_COUNTRY).map((e) => e.expires);
+    const coast: number[] = [];
     const missing = listed.filter((e) => {
       if (e.expires < now || country.alerts.has(e.url)) return false;
       const { osm, eumetnet } = this.outlines;
       if (e.polygon || osm?.knows(e.codes) || e.codes.some((c) => eumetnet?.has(c))) return true;
-      unplaced++;
+      // (the feed has one language: whether it is the coast in all of them is in the file)
+      if (e.coast) return true;
+      unplaced.push(e.expires);
       return false;
     });
     const read = async ({ url }: FeedEntry) => {
@@ -578,7 +607,10 @@ export class MeteoAlarm {
     await Promise.all(
       Array.from({ length: REQUESTS_PER_COUNTRY }, async () => {
         for (const entry of queue)
-          await read(entry).catch((err: unknown) => errors.push(`${entry.url}: ${String(err)}`));
+          await read(entry).catch((err: unknown) => {
+            errors.push(`${entry.url}: ${String(err)}`);
+            unplaced.push(entry.expires);
+          });
       }),
     );
 
@@ -592,9 +624,12 @@ export class MeteoAlarm {
       const over = replaced.has(alert.identifier);
       alert.warnings = alert.warnings.filter((w) => !over && (!w.expires || w.expires >= now));
       alert.unplaced = alert.unplaced.filter((ends) => !over && ends >= now);
-      unplaced += alert.unplaced.length;
+      unplaced.push(...alert.unplaced);
+      alert.coast = alert.coast.filter((ends) => !over && ends >= now);
+      coast.push(...alert.coast);
     }
     country.unplaced = unplaced;
+    country.coast = coast;
     this.points = 0;
     this.shapes.clear();
     for (const c of this.countries) for (const a of c.alerts.values()) this.count(a);
@@ -634,12 +669,18 @@ export class MeteoAlarm {
     );
   }
 
-  /** "69 warnings from 2 feeds, without an outline: belgium 4" */
+  /** "69 warnings from 2 feeds, without an outline: belgium 4, for the sea or coast: poland 8" */
   summary(now = Date.now()): string {
-    const unplaced = this.countries.filter((c) => c.unplaced).map((c) => `${c.slug} ${c.unplaced}`);
-    return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${
-      unplaced.length ? `, without an outline: ${unplaced.join(", ")}` : ""
-    }`;
+    const list = (title: string, of: "unplaced" | "coast") => {
+      const some = this.countries
+        .filter((c) => c[of].length)
+        .map((c) => `${c.slug} ${c[of].length}`);
+      return some.length ? `, ${title}: ${some.join(", ")}` : "";
+    };
+    return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${list(
+      "without an outline",
+      "unplaced",
+    )}${list("for the sea or coast", "coast")}`;
   }
 
   /** EUMETNET's outlines of the region's codes (meteoalarm-areas.ts; only with permission). */

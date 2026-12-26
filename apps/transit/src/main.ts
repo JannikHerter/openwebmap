@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
+import { Airports } from "./airports.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
@@ -58,6 +59,14 @@ log(
     : `park and ride: no car parks at ${config.carParks}`,
 );
 
+// A plan to an airport goes to its terminal (scripts/data/build-venues.sh)
+const airports = await Airports.load(config.venues);
+log(
+  airports.size
+    ? `airports: ${airports.size} with terminals`
+    : `airports: no outlines at ${config.venues}`,
+);
+
 // Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh)
 const hikingRoutes = await HikingRoutes.load(config.hikingRoutes, log);
 log(
@@ -99,6 +108,7 @@ log(`credits: ${credits.length} timetables from ${config.credits}`);
 
 const deps: AppDeps = {
   credits,
+  servedDir: config.served,
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,
@@ -114,6 +124,7 @@ const deps: AppDeps = {
     : {}),
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
+  airports,
   ...(hikingRoutes.size ? { hikingRoutes } : {}),
   hikeTimetable: config.hikeTimetable,
   // the hiking Stages' climb: the terrain archive, Valhalla's /height where it has none
@@ -132,6 +143,10 @@ watchFile(config.carParks, { interval: 10 * 60_000, persistent: false }, async (
   const next = await CarParks.load(config.carParks);
   deps.carParks = next.size ? next : undefined;
   log(`park and ride: reloaded, ${next.size} car parks`);
+});
+watchFile(config.venues, { interval: 10 * 60_000, persistent: false }, async () => {
+  deps.airports = await Airports.load(config.venues);
+  log(`airports: reloaded, ${deps.airports.size} with terminals`);
 });
 watchFile(config.hikingRoutes, { interval: 10 * 60_000, persistent: false }, async () => {
   const next = await HikingRoutes.load(config.hikingRoutes, log);

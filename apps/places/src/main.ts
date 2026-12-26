@@ -145,11 +145,13 @@ const outlines = (own: boolean) =>
   Object.entries(coverage)
     .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
     .flatMap(([, rings]) => rings.map((ring) => shapeOf([[Float32Array.from(ring.flat())]])));
-const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
-  store: meteoalarm,
-  own: outlines(true),
-  asked: outlines(false),
-});
+const warnings = new WarningStore(
+  config.userAgent,
+  fetch,
+  coverage.LU ?? [],
+  { store: meteoalarm, own: outlines(true), asked: outlines(false) },
+  join(config.cacheDir, "knmi-warnings.json.gz"),
+);
 if (process.env.PLACES_WARNINGS !== "0") {
   warnings.start();
   readers.push(warnings);

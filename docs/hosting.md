@@ -3,6 +3,10 @@
 Goal: cheap enough to run as a hobby/community project, and able to grow without
 re-architecting.
 
+For the full European region, see the [disk and memory estimates](rollout-europe.md#3-what-fits-on-the-server)
+and [region updates from GitHub Actions](#region-data-from-github-actions). The smaller
+configurations below are useful for hosting a subset of countries.
+
 ## What needs to run
 
 | Part | Kind | Resources (DE + NL) | Scales by |
@@ -113,7 +117,8 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   serves the web app, the PMTiles archives (range requests from local NVMe) and the APIs from
   one origin, as in development. The images come from CI ([Deploying](#deploying)).
 - **Why not tiles in R2 behind the Cloudflare cache:** the cache only holds files up to 512 MB
-  on the free/Pro/Business plans, and `basemap.pmtiles` is 9.4 GB. Every tile would then be an
+  on the free/Pro/Business plans, and the [European basemap](rollout-europe.md#disk) is tens of GB.
+  Every tile would then be an
   R2 read (free up to 10 M/month, then $0.36 per million, with 500 ms+ latency). The working
   Cloudflare variant is a Worker serving `/z/x/y` tiles ($5/month from 10 M requests), which
   needs the app to switch from `pmtiles://` to z/x/y URLs. A session loads ~1–3 MB of tiles,
@@ -746,7 +751,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   ```bash
   (cd apps/web && node scripts/bundle-shield-builder.ts)
-  tar -cf - scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
+  tar -cf - scripts/data/{build-shields,regions}.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
     ssh owm@<box> 'mkdir -p openwebmap/data/jobs/shields && tar -xf - -C openwebmap/data/jobs/shields'
   ssh owm@<box> 'cd openwebmap && OWM_DATA=$PWD/data nice -n 19 \
     data/jobs/shields/scripts/data/build-shields.sh data/tiles/basemap.pmtiles'
@@ -1037,15 +1042,20 @@ After a change: `docker compose … up -d limits`. All clients then start with f
 
 ### The monthly update
 
-(There is also a way without your own machine, not in use yet:
-[region data from GitHub Actions](#region-data-from-github-actions).)
+For openwebmap.org's European region, use [region data from GitHub Actions](#region-data-from-github-actions).
+The server runs `scripts/data/region-update.sh` to fetch and swap one part at a time.
+The older `monthly-update.sh` process needs [more disk space than the server has](rollout-europe.md#disk).
 
-On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
-own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
-the search index itself and cuts the offline regions. One command, from your checkout:
+#### Building a smaller region on your own machine
+
+With this setup your machine builds the routing graph and map overlays and pushes them
+to the server. The server downloads the basemap and terrain, builds the search index and
+cuts the offline regions. Use this method only with a checkout whose `SERVED` list in
+`scripts/data/regions.sh` matches the smaller region on both machines. A local
+`OWM_COUNTRIES` setting alone won't reach the remote build steps.
 
 ```bash
-OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@62.83.174.116   # (empty: the box cuts the search files itself)
+OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org   # (empty: the server cuts the search files itself)
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
@@ -1072,13 +1082,13 @@ OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@62.83.174.116   # (empty: the
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
-   build is listed. Only this step again: `OFFLINE_SEARCH= ... monthly-update.sh owm@62.83.174.116 offline`.
+   build is listed. Repeat just this step with
+   `OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org offline`.
 
 #### Region data from GitHub Actions
 
-The same update without your own machine: GitHub's free runners build the map layers, the
-routing graph and the search index, and the box fetches the finished files, checks them and
-swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
+GitHub's runners build the map layers, routing graph and search index. The server fetches
+the finished files, checks them and swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
 the box starts the run and downloads the result like anybody could.
 
 ```
@@ -1255,8 +1265,8 @@ GitHub account". For release files, the
 allow it to "throttle your file hosting, or otherwise limit your activity" when usage is
 "significantly excessive in relation to other users of similar features".
 
-So keep it small: monthly, not daily, one server fetching, never phones or other servers. The
-way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask GitHub's
+Limit downloads to one server once a month. For a smaller region with enough disk space,
+`monthly-update.sh` works without GitHub Actions. To be sure, ask GitHub's
 support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
@@ -1388,7 +1398,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 |---|---|---|
 | Traffic | continuous | traffic service |
 | Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-worship-names.sh` (names for churches without one: [worship-names.md](data-sources/worship-names.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
-| Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
+| Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section, and trips to an airport go to the middle of its area; the transit service reads the file too and takes a new one by itself). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
@@ -1465,6 +1475,10 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
+Before that the box can load the few timetables whose publishers don't answer GitHub's runners, and pass them on to the import
+([data-sources/transit.md](data-sources/transit.md#feeds)). That is optional and off: `scripts/data/install-transit-timer.sh fetch` switches it on
+(daily at 04:40 UTC, `journalctl --user -u owm-transit-fetch`), `systemctl --user start owm-transit-fetch` runs it at once.
+
 1. It restores the last good file of every feed from the **draft release** `transit-feeds`
    (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
    asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,
@@ -1473,8 +1487,8 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
    out on 2026-12-11. A draft is visible only to people who can write to the repository, so
    the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
-   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
-   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   every feed again. A trial of a pull request or a branch only reads it
+   ([below](#updating-data)). Which files are accepted, what happens to a feed that breaks the import and
    when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
@@ -1519,18 +1533,21 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload,
-once it has the `ready-to-merge` label. A run from the Actions tab
-(`workflow_dispatch` on main) uploads as well.
+once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
+from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
+ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
+stops at any request that would change it. Its summary begins with the feeds it asks for. A green trial says nothing about whether the other
+publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
+the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
+(`workflow_dispatch`) on main uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime feeds are refused until the box's checkout lists them: deploy first. **A change of
-the shared vehicles' list (`sharing-feeds.jsonl`): merge and deploy between two imports.** An upload
-is refused when it says something about a system that the box's list doesn't: a new system before
-the deploy, one that was removed or set to `off` after it, and a changed credit, licence or `docks` both
-ways, as long as only one side has it. A refused upload changes nothing, the box keeps the old
-timetables. A change that needs a newer service image (like the
+new realtime feeds are refused until the box's checkout lists them: deploy first. A refused upload
+changes nothing, the box keeps the old timetables. The shared vehicles' feed lists the box writes from
+its own `sharing-feeds.jsonl`, whatever the upload says: a change of that list needs a deploy, in
+any order, and goes live with the next import after it. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -1592,8 +1609,9 @@ remains:
   container as uid 1000 with the data mounted read-only: an exploit would run there, reach
   the internet and the other services on the compose network, but not the host's files.
 - It can't choose where the box connects to: an upload whose MOTIS config names anything but
-  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
-  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+  the realtime relay, or whose list of realtime feeds names one the box doesn't list, is refused
+  (that config is plain `key: value` lines, so an address can't hide in YAML syntax). The
+  shared vehicles' addresses, headers and credits are never taken from an upload.
 - Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
   so the key holder also decides how often that happens.
 - It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.
@@ -1718,13 +1736,12 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
-only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
-shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
-[map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
-`TILES_ON=serve` (the default) the serve host does that itself instead of receiving them
-from the build host: on its 1 Gbit/s line that is faster than any upload, and the upload
-from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
+The server extracts the basemap and world overview from Protomaps and the terrain
+from Mapterhorn with `pmtiles extract`. It [slims the tiles](map-style.md#slim-tiles)
+and builds the [road shields](map-style.md#road-shields) from the new basemap.
+With `TILES_ON=serve` (the default), these steps run on the serving host. This saves
+uploading the archives from the build host. The [archive sizes](rollout-europe.md#disk)
+depend on the region.
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
   `regions.sh`, `convert-tiles.sh`, `build-shields.sh` and `terrain-sources.json` are sent to `data/jobs/tile-scripts`
