@@ -124,19 +124,19 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
-      ..."it-sardegna-arst it-sardegna-aspo-olbia it-sardegna-atp-nuoro".split(" "),
-      ..."it-sardegna-atp-sassari it-sardegna-contributate it-sardegna-ctm".split(" "),
+      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
+      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
       ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi no pl-gdansk pl-gdynia".split(
         " ",
       ),
-      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin pl-warszawa".split(" "),
+      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
       ..."pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban rs-nis se".split(" "),
       ..."si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 328",
-      "prepare 389",
+      "merged 325",
+      "prepare 386",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
