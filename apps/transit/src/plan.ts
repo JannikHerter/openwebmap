@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
@@ -32,6 +33,7 @@ import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { namesPublishers } from "./sharing-credits.ts";
+import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -76,6 +78,8 @@ export interface PlanDeps {
   maxPrePostS: number;
   maxDirectS: number;
   now?: () => Date;
+  /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
+  chances?: { set: (id: string, question: ChancesOf) => void };
 }
 
 export class PlanError extends Error {
@@ -606,6 +610,8 @@ function nameTerminals(plan: MotisPlan, from?: Door, to?: Door): MotisPlan {
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
+  // (ours: whether somebody will ask for the chances, strategy/chances.ts)
+  "chances",
   // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
   "credits",
   "preTransitModes",
@@ -861,6 +867,16 @@ async function planBetween(
     signal?.throwIfAborted();
     return { ...res, itineraries };
   };
+  /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
+  const withChancesId = (res: MotisPlan): MotisPlan => {
+    if (params.get("chances") !== "true" || !deps.chances) return res;
+    const deadline = arriveBy ? time.getTime() : undefined;
+    const of = chancesOf(res.itineraries, { query: routed, fromOffsets, toOffsets, deadline });
+    if (!of) return res;
+    const id = randomUUID();
+    deps.chances.set(id, of);
+    return { ...res, chancesId: id };
+  };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
@@ -900,7 +916,7 @@ async function planBetween(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return weighed({ ...res, itineraries });
+    return withChancesId(await weighed({ ...res, itineraries }));
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
@@ -936,7 +952,7 @@ async function planBetween(
       ...it,
       legs: it.legs.map((leg) => walks.get(leg) ?? leg),
     }));
-    return { ...chosen, itineraries };
+    return withChancesId({ ...chosen, itineraries });
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again

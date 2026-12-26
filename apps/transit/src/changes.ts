@@ -293,7 +293,7 @@ const missedKey = (onward: MotisLeg) =>
   `${onward.tripId}\u0000${onward.from.stopId}\u0000${onward.startTime}`;
 
 /** The plan's query for the ways on: the same options, but not its page. */
-function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
+export function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
   const q = new URLSearchParams(query);
   for (const p of ["pageCursor", "searchWindow", "numItineraries", "numLegAlternatives"])
     q.delete(p);

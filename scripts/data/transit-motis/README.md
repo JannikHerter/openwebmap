@@ -391,6 +391,59 @@ to 75 % (regional) of the processor time with one thread. nigiri's test asks for
 150 random timetables, half of them with delayed and cancelled trips, and compares each with a search
 of its own.
 
+## The chances of a trip
+
+`nigiri.strategy.patch` and `motis.strategy.patch` are ours: with `strategy` in the body of `POST /api/v6/plan` MOTIS doesn't look for trips but says of
+trips that it is given when one gets there, with the chance of each minute: with the trip for as long as its changes work out, and with
+what is best from there when a vehicle is too late, was missed or doesn't run. The transit service makes the
+[chances](../../../docs/data-sources/transit.md#chances) of a plan's connections from it.
+
+- **Request:** `strategy: {now, until, trips, delays}` next to `fromOffsets` and `toOffsets`, with `timetableView=false`, `directModes=` empty, and no `arriveBy`.
+  A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
+  (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess. Coaches, planes and ride sharing, and ships, cable cars and the rest, are two kinds
+  that are measured nowhere: they don't borrow the curves of trains or buses.
+  A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
+  more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
+- **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
+  and `guessed` (no delays measured where one gets on or off, on the trip or for 1 in 100 or more behind it). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
+- **Limits:** it gives up after `timeout` seconds (the service asks for 8), which it looks at in each step (but not within its first two searches over all stops, which can't be stopped, as in a plan), and when there are more than 3 million rides from stop to stop to look at, or ways to go on worth keeping: some 350 MB. Paris to Berlin
+  has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
+- **What it costs on all timetables of openwebmap.org** (434 feeds, 2026-12-26, a GitHub runner; 60 trips between 28 cities from Stockholm to Madrid, every third one to a
+  neighbour): 0.9 s in the middle, one in ten 1.7 s, 2.3 s at most; the same connections' plans took 0.3, 1.0 and 3.3 s. With a plan at the same time, 40 trips: 0.8, 2.7 and 3.3 s. Anonymous memory
+  went from 0.40 GB to 0.71 GB at the peak, with a plan beside it to 0.96 GB (plans alone: 0.46 GB). It gave up on 15 of the 60, all of them where it had to look 18 hours ahead or more. These servers had no memory
+  limit; on the server look at it as [hosting.md](../../../docs/hosting.md#a-new-motis) says.
+- **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
+- With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
+
+How it works (`src/routing/strategy.cc`):
+
+1. Two searches bound what is of use: when one can be at each stop at the earliest, and has to be there at the latest. Both leave out what can't
+   get to the other end in time (`one_to_all` with `towards_destination`).
+2. All vehicles between the two are collected, also those that should have left up to a quarter of an hour before one gets there: they may be late, and an ordinary
+   search never names them.
+3. Back from the destination: the expected arrival with each of them (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with
+   Minimum Expected Arrival Time). A missed change counts with its chance and with what is left then. A train that is in the timetable twice (split on the way, or in the files of both countries)
+   counts once: who has missed it has no second chance with its copy. That holds while both have the same times: when only one country's file gets live delays, a late train
+   counts as two.
+4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
+   less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
+
+The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
+questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.
+
+What it costs, for a plan's five connections with the timetables of Germany with buses, the Netherlands, Luxembourg, Switzerland, Czechia and France of 24 December 2026 (random trips between
+big stops, without live delays, one core of a busy laptop, so read it as a comparison):
+
+| | Plan, median / 90 % / most | Chances, median / 90 % / most | Rides from stop to stop looked at, median / most |
+| --- | --- | --- | --- |
+| Across town (2 to 15 km) | 0.04 / 0.09 / 0.16 s | 0.08 / 0.2 / 0.6 s | 48,000 / 420,000 |
+| 30 to 300 km | 0.3 / 0.4 / 0.6 s | 0.6 / 1.4 / 2.3 s | 500,000 / 1.8 million |
+| 300 to 900 km | 0.4 / 1.3 / 1.5 s | 0.8 / 1.8 / 2.8 s | 630,000 / 3 million (the limit) |
+
+So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
+nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
+
 ## Optional build: compact import
 
 `MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and

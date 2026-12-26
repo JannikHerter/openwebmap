@@ -305,7 +305,7 @@ differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no s
 | Germany, trains only | 63,000 | 10,000 / 35,000 / 76,000 | 1,300 | 0.03 / 0.06 s |
 
 Too much to hand from MOTIS to another service for each question. Inside MOTIS, which has the timetable in memory, it looks little enough, but the German table has trains only: Germany with its buses and trams, and all of Europe, were never timed.
-That is the first thing to measure there.
+Measured since, inside MOTIS: [what it costs on all timetables](../../../scripts/data/transit-motis/README.md#the-chances-of-a-trip).
 
 ## Data
 
@@ -337,6 +337,7 @@ The counts of `learn` also say how often a change fails. The transit service use
 
 ```bash
 python3 change_risk.py ch=<model>[,<model of later days>…] de=<model>[,…] > ../src/change-risk.json   # then `pnpm fix`
+python3 delay_curves.py ch=<model> de=<model> > ../src/strategy/delay-curves.json   # the curves of the transit service
 python3 change_risk.py --compare ch=<model> ch=<model of later days>        # how well one month foretells the next
 python3 change_risk.py --pairs ch=<model> <later days…>                     # against vehicles that really met there
 ```

@@ -1761,7 +1761,8 @@ MOTIS runs one search per core at once. Without a limit a few long trips take al
 city, departure boards and live delays wait behind them. So the transit service asks for at most
 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
 (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
-that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+that leaves two for everything else (one while it works out [chances](#chances), one plan at a time and
+in a line of their own), and two of the 6 for trips in a city. More at once hardly get
 more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
 
 - **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
@@ -2203,6 +2204,42 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 
 A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
+
+## Chances
+
+`chances=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+one gets there on each connection of that plan, in its order:
+
+```json
+{ "trips": [{ "chances": { "likely": "2026-12-28T15:37:00.000Z", "sure": "2026-12-28T16:39:00.000Z", "inTime": 0.97, "guessed": true }, "recommended": true }, {}] }
+```
+
+It is a question of its own, so that a plan doesn't wait for it: across town it takes a tenth of a second, across Germany mostly less than one and at most three. The service keeps what it needs for it for five
+minutes, in memory only. After that the answer is 404, and the app does without.
+
+- `likely`: there by then in half of the cases, `sure`: in 95 of 100. No `sure`: too much would have to go right to name a time.
+- `inTime`, with "arrive by" only: the chance to be there by the time asked for.
+- `guessed`: it is no more than a guess, and an app mustn't show it as a percentage. The delays of a vehicle on the way aren't measured where it runs, or those of what at least 1 in 100 would have to take when something goes wrong.
+  Measured are trains, trams and buses in Switzerland and trains in Germany. No coach, plane, ship or cable car is, and none counts as the train or bus it comes closest to.
+- `recommended`: the connection to suggest by these chances, on a page on which the plan suggests one: the least of the arrival to expect + a quarter of the travel time + the changes. With "arrive by" it is the last
+  connection to leave that is there in time in 95 of 100 cases, or else the surest one.
+
+It means: take this connection for as long as its changes work out, and the best way on when one doesn't. How it is made:
+
+1. **How late vehicles are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
+   Measured for the same places and days as [how often a change fails](#missed-changes), but learned from the first of the two months only; elsewhere the guess that is described there. Made by
+   `apps/transit/replay/delay_curves.py`. It includes that some vehicles don't run at all. Behind a border a train keeps the delays of the country it comes from for an hour.
+2. **The question** (`chances.ts`): MOTIS gets the plan's connections and these delays. It looks at every vehicle one could catch until two hours after the last
+   connection arrives; if that is after 22:30, until 8:00 in the morning. Connections that arrive more than four hours after the first one go without chances.
+3. **The answer** is ours, in MOTIS ([The chances of a trip](../../scripts/data/transit-motis/README.md#the-chances-of-a-trip)): the chance of each minute of arrival, for each connection.
+
+It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same expected arrival on its random
+timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the chances kept 80 % (68 to 94) of what looking at all vehicles wins in the replay of
+real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
+answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
+
+What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+aren't known; and nothing is measured outside Switzerland and Germany.
 
 ## Bikes
 
