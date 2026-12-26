@@ -2,7 +2,7 @@
 earlier, there no later)? If not, how much later is one there that starts no earlier? With ROUTED "true" as people on foot get their
 trips (with the walks between stops), "false" as in a wheelchair. Same questions, same requests as europe.py."""
 import concurrent.futures, datetime, json, re, sys, collections as C, statistics, urllib.parse
-qf, pn, pg, pairs, cfg, out, routed = sys.argv[1:]
+qf, pn, pg, pairs, cfg, answers, routed = sys.argv[1:]   # (europe.py has an `out` of its own)
 sys.argv = ["europe.py", "/tmp/given", qf, "100000"]; src = open(__file__.replace("given.py", "europe.py")).read(); exec(src[:src.index("def ask(")])
 ts = lambda s: int(datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
 hm = lambda t: f"{datetime.datetime.fromtimestamp(t, datetime.timezone.utc):%d. %H:%M}"
@@ -31,7 +31,7 @@ def one(k):
     more = sum(not any(ts(i["startTime"]) >= ts(j["startTime"]) and ts(i["endTime"]) <= ts(j["endTime"]) for i in x) for j in y)
     return k, len(x), len(y), more, r
 with concurrent.futures.ThreadPoolExecutor(4) as ex: R = list(ex.map(one, qs))
-json.dump(R, open(out, "w"), ensure_ascii=False)
+json.dump(R, open(answers, "w"), ensure_ascii=False)
 print(f"{'set':22} questions, trips | later: trips (questions), minutes median/p90/most | none any more | later without a shorter change of the file's")
 for s in dict.fromkeys(k.split("-")[0] for k in qs):
     r = [x for x in R if x[0].split("-")[0] == s]; t = [(x[0], *i) for x in r for i in x[4]]; late = [i for i in t if i[3] and i[3] > i[2]]; gone = [i for i in t if i[3] is None]

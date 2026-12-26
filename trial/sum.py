@@ -5,6 +5,7 @@ N = C.defaultdict(C.Counter); S = []; ids = sorted(re.findall(r"^    ([a-z0-9-]+
 for l in open(sys.argv[1]):
     r = l.rstrip("\n").split("\t")
     if r[0] == "S": S.append((int(r[1]), ids[int(r[2])] if int(r[2]) < len(ids) else r[2], *map(int, r[3:]))); continue
+    if r[0] == "X": raise SystemExit(f"NOT COMPARED: the two timetables have {r[1]} and {r[2]} places")
     if r[0] != "P": print(l); continue
     _, f, a, b, s, d0, w0, d1, w1 = r; s = int(s); c = N[f]; c["n"] += 1
     for k, m in (("now", d0), ("given", d1), ("now foot", w0), ("given foot", w1)):
