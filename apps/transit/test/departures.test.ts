@@ -140,7 +140,16 @@ describe("station departures", () => {
     // two platforms: two trains, and the one without a platform is one of them
     const nine = { ...located, place: { ...located.place, scheduledTrack: "9", track: "9" } };
     const eight = { ...located, tripId: "20261215_08:41_de_8" };
-    expect(await board(eight, nine, operator)).toEqual([eight, nine]);
+    for (const rows of [
+      [eight, nine, operator],
+      [eight, operator, nine],
+      [operator, eight, nine],
+    ]) {
+      expect(await board(...rows)).toEqual([eight, nine]);
+      // nobody knows which of them a report is about
+      const live = rows.map((row) => (row === operator ? late : row));
+      expect(await board(...live)).toEqual(live);
+    }
   });
 
   it("leaves distinct trains, incomplete identities and other modes alone", async () => {
@@ -297,9 +306,15 @@ describe("station departures", () => {
       ...others,
       { ...late, headsign: german.headsign },
     ]);
-    // DELFI's says no more than the last stop
-    const ends = { ...german, headsign: "Breclav" };
-    expect(await board(...others, oebb, ends)).toEqual([...others, oebb]);
+    // DELFI has most of the trains here: the station is in Austria all the same
+    const more = [1, 2, 3].map((n) => ({ ...german, tripShortName: `RJ ${n}` }));
+    expect(await board(...more, german, oebb)).toEqual([...more, { ...german }]);
+    // DELFI's says no more than the last stop, or no place
+    for (const headsign of ["Breclav", "Břeclav", "via Brno", "250"])
+      expect(await board(...others, oebb, { ...german, headsign })).toEqual([...others, oebb]);
+    // it ends elsewhere, as far from here
+    const west = { ...german, headsign: "Dresden", tripTo: { ...german.tripTo, lon: 15.86 } };
+    expect(await board(...others, oebb, west)).toEqual([...others, oebb]);
     // two others that disagree
     const czech = {
       ...german,
@@ -308,14 +323,11 @@ describe("station departures", () => {
     };
     expect(await board(...others, oebb, german, czech)).toEqual([...others, oebb]);
     // at a station of a third country neither knows better
-    const third = [1, 2, 3].map((n) => ({ ...czech, tripShortName: `EC ${n}` }));
-    expect(await board(...third, oebb, german)).toEqual([...third, oebb]);
-    // the board's own file is DELFI's
-    const own = ["RJ 1", "RJ 2"].map((tripShortName) => ({ ...german, tripShortName }));
-    expect(await board(...own, oebb, german)).toEqual([
-      ...own,
-      { ...german, headsign: "Praha hl.n." },
-    ]);
+    const hungary = [oebb, german].map((row) => {
+      const [feed] = row.place.stopId.split("_");
+      return { ...row, place: { ...row.place, stopId: `${feed}_hu:1` } };
+    });
+    expect(await board(...hungary)).toEqual([hungary[0]]);
   });
 
   it("moves an alert to the listing that goes further", async () => {
