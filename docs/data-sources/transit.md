@@ -2238,7 +2238,12 @@ timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the c
 real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
-What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
+four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. With that, "95 % sure by" was true for 95.1 % of the recommended trips in Germany and 94.6 % in Switzerland (there with a range of 91.4 to 97.1 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays), and as often for somebody who has only the app to go by. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
 
 ## Bikes

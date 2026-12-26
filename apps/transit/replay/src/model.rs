@@ -1,6 +1,6 @@
 //! How late a vehicle will be, given what is known of it now: learned as plain counts from past days, or one fixed guess.
 
-use crate::world::{CLASSES, World};
+use crate::world::{CLASSES, NEVER, World};
 use std::io::Write;
 
 /// How late it is now: not started yet, then from "a minute early" to "over half an hour late".
@@ -97,12 +97,34 @@ pub struct Learner {
     again: [[u32; 2]; CLASSES * AFTERS],
     /// from one stop to the next: how many went, and how many were cancelled
     hops: [[u32; 2]; CLASSES],
+    /// [`Learner::counts`] of what hasn't started, and [`Learner::hops`], by how another vehicle at the same stop did within
+    /// the hour before (`TROUBLE`)
+    after: Vec<u32>,
+    after_hops: [[u32; 2]; TROUBLES * CLASSES],
+    /// the same where the last 1, 2, … `ROW` or more of its class to the same next stop didn't run
+    after_same: [[u32; 2]; ROW * CLASSES],
 }
+
+/// What somebody at a stop has gone through: the last vehicle came up to so many seconds late, or later. Then the same again for somebody
+/// who on the way before had one that was later than the first limit, and for one that didn't run. Before these two: one didn't run here.
+const TROUBLE: [i32; 1] = [599];
+const RIDES: usize = TROUBLE.len() + 1;
+const TROUBLES: usize = 3 * RIDES + 1;
+/// How many other vehicles are looked at for each one.
+const OTHERS: usize = 3;
+/// The last one counts for so many seconds.
+const SAME: i32 = 7200;
+const ROW: usize = 4;
 
 impl Default for Learner {
     fn default() -> Self {
-        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES] }
+        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES], after: vec![0; TROUBLES * CLASSES * AHEADS * 2 * BINS], after_hops: [[0; 2]; TROUBLES * CLASSES], after_same: [[0; 2]; ROW * CLASSES] }
     }
+}
+
+/// One of `n`, the same each time.
+fn roll_among(n: u32, seed: u32) -> u32 {
+    (seed.wrapping_mul(2_654_435_761) >> 7) % n
 }
 
 fn cell(row: u16, ahead: i32, arrival: bool) -> usize {
@@ -135,6 +157,7 @@ impl Learner {
                 }
             }
         }
+        self.trouble(w);
         let mut dice = 1u32;
         for (id, trip) in w.trips.iter().enumerate() {
             let calls = w.calls_of(id as u32);
@@ -179,9 +202,97 @@ impl Learner {
         }
     }
 
+    /// Delays and cancellations come together: what a vehicle does, by what somebody may have gone through who changes to it.
+    fn trouble(&mut self, w: &World) {
+        let mut here: Vec<Vec<u32>> = vec![Vec::new(); w.names.len()];
+        for (c, call) in w.calls.iter().enumerate() {
+            here[call.stop as usize].push(c as u32);
+        }
+        // when one is there with it; by the timetable, if it doesn't come
+        let comes = |c: u32| {
+            let call = &w.calls[c as usize];
+            if call.real_arr < NEVER { call.real_arr } else { call.arr }
+        };
+        for calls in &mut here {
+            calls.sort_unstable_by_key(|c| comes(*c));
+        }
+        let trip = |c: u32| w.trip_of[c as usize];
+        let end = |c: u32| w.trips[trip(c) as usize].first + w.trips[trip(c) as usize].calls;
+        let gone = |c: u32| if c + 1 < end(c) { !w.went(c) } else { w.calls[c as usize].real_arr >= NEVER };
+        let mut dice = 1u32;
+        let mut roll = |n: usize| {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as usize % n
+        };
+        // some other vehicle that came within the hour before this one leaves
+        let mut other = |c: u32| {
+            let (calls, dep) = (&here[w.calls[c as usize].stop as usize], w.calls[c as usize].dep);
+            let from = calls.partition_point(|o| comes(*o) < dep - 3600);
+            let to = calls.partition_point(|o| comes(*o) < dep);
+            let o = (from < to).then(|| calls[from + roll(to - from)])?;
+            (trip(o) != trip(c) && !w.trips[trip(o) as usize].extra && !w.known(o)).then_some(o)
+        };
+        let late = |c: u32| bucket(&TROUBLE, comes(c) - w.calls[c as usize].arr);
+        for calls in &here {
+            let mut same = std::collections::HashMap::new();
+            let mut calls = calls.clone();
+            calls.sort_unstable_by_key(|c| w.calls[*c as usize].dep);
+            for c in calls {
+                let call = &w.calls[c as usize];
+                let t = &w.trips[trip(c) as usize];
+                if c + 1 >= end(c) || t.extra || w.known(c) || w.calls[t.first as usize].dep >= crate::world::DAY {
+                    continue;
+                }
+                let gone_too = usize::from(!w.went(c));
+                // (how many in a row didn't run, and when the last one should have left)
+                let last: &mut (usize, i32) = same.entry((t.class, w.calls[c as usize + 1].stop)).or_default();
+                if call.dep - last.1 > SAME {
+                    last.0 = 0;
+                }
+                if last.0 > 0 {
+                    self.after_same[(last.0.min(ROW) - 1) * CLASSES + t.class as usize][gone_too] += 1;
+                }
+                *last = (if gone_too == 0 { 0 } else { last.0 + 1 }, call.dep);
+                for _ in 0..OTHERS {
+                    let Some(o) = other(c) else { continue };
+                    let state = if gone(o) {
+                        RIDES
+                    } else {
+                        // somebody came with it, from one of its stops before, and had something else in mind there
+                        let first = w.trips[trip(o) as usize].first;
+                        if o == first || w.calls[o as usize].real_arr >= NEVER {
+                            continue;
+                        }
+                        let on = first + roll_among(o - first, c);
+                        let before = if gone(on) { None } else { other(on) };
+                        match before {
+                            Some(b) if gone(b) => 1 + 2 * RIDES + late(o),
+                            Some(b) if late(b) > 0 => 1 + RIDES + late(o),
+                            _ => late(o),
+                        }
+                    };
+                    self.after_hops[state * CLASSES + t.class as usize][gone_too] += 1;
+                    if t.cut {
+                        continue;
+                    }
+                    let start = w.calls[t.first as usize].dep;
+                    let mut count = |ahead: i32, arrival: bool, diff: i32| {
+                        let cell = ((state * CLASSES + t.class as usize) * AHEADS + bucket(&AHEAD, ahead)) * 2 + usize::from(arrival);
+                        self.after[cell * BINS + bin(diff)] += 1;
+                    };
+                    count(call.dep - start, false, call.real_dep - call.dep);
+                    for x in &w.calls[c as usize + 1..end(c) as usize] {
+                        count(x.arr - start, true, x.real_arr - x.arr);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn merge(&mut self, other: &Learner) {
         self.counts.iter_mut().zip(&other.counts).for_each(|(a, b)| *a += b);
-        for (a, b) in self.hops.iter_mut().chain(&mut self.again).zip(other.hops.iter().chain(&other.again)) {
+        self.after.iter_mut().zip(&other.after).for_each(|(a, b)| *a += b);
+        for (a, b) in self.hops.iter_mut().chain(&mut self.again).chain(&mut self.after_hops).chain(&mut self.after_same).zip(other.hops.iter().chain(&other.again).chain(&other.after_hops).chain(&other.after_same)) {
             a[0] += b[0];
             a[1] += b[1];
         }
@@ -193,6 +304,14 @@ impl Learner {
             writeln!(f, "{} {}", t[0], t[1]).expect("write");
         }
         for (i, c) in self.counts.iter().enumerate().filter(|(_, c)| **c > 0) {
+            writeln!(f, "{i} {c}").expect("write");
+        }
+        // (a file of its own: the travellers here don't use it, delay_curves.py does)
+        let mut f = std::io::BufWriter::new(std::fs::File::create(format!("{path}.trouble")).expect("trouble file"));
+        for t in self.after_hops.iter().chain(&self.after_same) {
+            writeln!(f, "{} {}", t[0], t[1]).expect("write");
+        }
+        for (i, c) in self.after.iter().enumerate().filter(|(_, c)| **c > 0) {
             writeln!(f, "{i} {c}").expect("write");
         }
     }
