@@ -32,7 +32,9 @@ file or by nigiri itself because they are close, is shorter, that one counts. An
 Paris' region 42,678 of 193,577 changes became shorter by a minute or more that way.
 
 With the patch, the time that a file gives for A to B is the least that this change takes, whichever way it is found
-(`given_time()` in `build_footpaths.cc`), and it is rounded up. This holds in both sets of walks: the default one, which is the
+(`given_time()` in `build_footpaths.cc`), and it is rounded up. Changes without a time of their own stay as they were: as
+a link in a longer chain the time is still rounded down. (Rounded up there too, Sofia lost 87,503 chains to the limit of
+15 minutes, tried on 2026-12-26.) This holds in both sets of walks: the default one, which is the
 only one in a wheelchair, and that of `nigiri.walks.patch`, which asks `given_time()` too.
 
 - Only rows for everybody count, with a time above 0. Those that name a trip or a line are read as before, but are no
