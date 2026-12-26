@@ -3,8 +3,8 @@ package org.openwebmap.app.core.offline.search
 import java.util.Locale
 
 /*
- * Port of engine/crates/owm-search/src/translit.rs for what is typed: Greek, Cyrillic and Georgian letters
- * in Latin ones. The names' Latin spellings, which differ by country, are in the region's
+ * Port of engine/crates/owm-search/src/translit.rs for what is typed: Greek, Cyrillic, Georgian and
+ * Armenian letters in Latin ones. The names' Latin spellings, which differ by country, are in the region's
  * index already (`latn`). Both are checked against engine/crates/owm-search/testdata/text-vectors.json.
  */
 
@@ -22,6 +22,11 @@ private val SERBIAN: Map<Char, String> = mapOf('ж' to "z", 'ч' to "c", 'ц' to
 private val GEORGIAN = listOf(
     "a", "b", "g", "d", "e", "v", "z", "t", "i", "k", "l", "m", "n", "o", "p", "zh", "r", "s", "t", "u",
     "p", "k", "gh", "q", "sh", "ch", "ts", "dz", "ts", "ch", "kh", "j", "h",
+)
+
+private val ARMENIAN = listOf(
+    "a", "b", "g", "d", "e", "z", "e", "y", "t", "zh", "i", "l", "kh", "ts", "k", "h", "dz", "gh", "ch", "m",
+    "y", "n", "sh", "o", "ch", "p", "j", "r", "s", "v", "t", "r", "ts", "v", "p", "k", "o", "f", "ev",
 )
 
 private val GREEK: Map<Char, String> = mapOf(
@@ -69,16 +74,34 @@ private fun greek(s: String, i: Int): Pair<String, Int>? {
     return GREEK[c]?.let { it to 1 }
 }
 
-/** `s` in Latin letters, in lower case, or null if it has no Greek, Cyrillic or Georgian letters. */
+/** The Armenian letters from `i` on: their Latin letters and how many they are. */
+private fun armenian(s: String, i: Int): Pair<String, Int>? {
+    val one = ARMENIAN.getOrNull(s[i] - '\u0561') ?: return null
+    val next = s.getOrNull(i + 1)
+    // the letter of a house number starts no word: "3Ե" is "3e", as people type it
+    val starts = i == 0 || !s[i - 1].isLetterOrDigit()
+    return when {
+        s[i] == 'ո' && next == 'ւ' -> "u" to 2
+        s[i] == 'ե' && starts -> "ye" to 1
+        s[i] == 'և' && starts -> "yev" to 1
+        s[i] == 'ո' && starts && next != 'վ' -> "vo" to 1
+        else -> one to 1
+    }
+}
+
+/** `s` in Latin letters, in lower case, or null if it has no Greek, Cyrillic, Georgian or Armenian letters. */
 fun latin(s: String): String? {
-    if (s.none { it in '\u0370'..'\u03FF' || it in '\u0400'..'\u052F' || it in '\u10D0'..'\u10F0' }) return null
+    val foreign = { c: Char ->
+        c in '\u0370'..'\u03FF' || c in '\u0400'..'\u052F' || c in '\u0531'..'\u0587' || c in '\u10D0'..'\u10F0'
+    }
+    if (s.none(foreign)) return null
     val low = s.lowercase(Locale.ROOT)
     val serbian = low.any { it in "ђјљњћџ" }
     return buildString {
         var i = 0
         while (i < low.length) {
             val c = low[i]
-            val g = greek(low, i)
+            val g = greek(low, i) ?: armenian(low, i)
             if (g != null) {
                 append(g.first)
                 i += g.second

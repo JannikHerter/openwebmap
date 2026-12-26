@@ -65,3 +65,26 @@ describe("stepsOn", () => {
     expect(spots?.[0]?.lon).toBeCloseTo(6.959, 6);
   });
 });
+
+describe("streetDistances", () => {
+  it("measures to the street itself, not to a junction near by", async () => {
+    let asked: { locations: Record<string, number>[] } | undefined;
+    const valhalla = new Valhalla({
+      baseUrl: "http://valhalla",
+      walkSpeed: 1.2,
+      bikeSpeed: 4.2,
+      fetch: async (_url, init) => {
+        asked = JSON.parse(String(init?.body));
+        const edges = [{ correlated_lat: 50, correlated_lon: 7.001 }];
+        return Response.json([{ edges }, { edges: null }]);
+      },
+    });
+    const far = await valhalla.streetDistances([
+      { lat: 50, lon: 7 },
+      { lat: 51, lon: 7 },
+    ]);
+    expect(asked?.locations.map((l) => l.node_snap_tolerance)).toEqual([0, 0]);
+    expect(far[0]).toBeCloseTo(71.55, 1);
+    expect(far[1]).toBeUndefined();
+  });
+});

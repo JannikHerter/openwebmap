@@ -395,6 +395,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
     route.fulfill({ json: { picture: inTile } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
+  await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   for (const [{ lngLat, author }, layer] of [
     [searched, "owm-street-pictures"],

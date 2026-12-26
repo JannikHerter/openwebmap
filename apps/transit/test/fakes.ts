@@ -74,6 +74,35 @@ export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): Ex
   };
 }
 
+/**
+ * The same network with streets of at most `m` metres, one after the other, as real ones are. Only
+ * those that begin within `maxS`.
+ */
+export function inPieces(
+  { features }: ExpansionGeoJson,
+  m: number,
+  maxS = Number.POSITIVE_INFINITY,
+): ExpansionGeoJson {
+  let id = 1;
+  return {
+    features: features.flatMap(({ geometry, properties }) => {
+      const [a, b] = geometry.coordinates as [[number, number], [number, number]];
+      const n = Math.max(1, Math.ceil(properties.distance / m));
+      const at = (k: number) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      const within = Math.min(n, Math.floor((maxS * n) / properties.duration) + 1);
+      return Array.from({ length: within }, (_, k) => ({
+        geometry: { coordinates: [at(k), at(k + 1)] },
+        properties: {
+          duration: (properties.duration * (k + 1)) / n,
+          distance: (properties.distance * (k + 1)) / n,
+          edge_id: id++,
+          pred_edge_id: k ? id - 2 : properties.pred_edge_id,
+        },
+      }));
+    }),
+  };
+}
+
 /** That tree as Valhalla's protocol buffer (`format: "pbf"`), with fields we don't read. */
 export function expansionPbf({ features }: ExpansionGeoJson): Uint8Array<ArrayBuffer> {
   const varint = (v: number): number[] =>
@@ -115,7 +144,10 @@ export const star = (origin: LatLon, points: LatLon[], speed: number, reverse = 
 
 const SPEED: Record<Costing, number> = { pedestrian: 1.2, wheelchair: 1.2, bicycle: 4.2, auto: 10 };
 
-/** A Valhalla whose trees are stars to `points` (only those within the time limit). */
+/**
+ * A Valhalla whose trees are stars to `points`: only those within the time limit, or with `streetM`
+ * all pieces that begin within it, as Valhalla lists a street that ends beyond the limit whole.
+ */
 export class FakeValhalla extends Valhalla {
   readonly points: LatLon[];
   calls: string[] = [];
@@ -129,14 +161,28 @@ export class FakeValhalla extends Valhalla {
   override async placements() {
     return [false];
   }
+  /** Every point is on a street. */
+  override async streetDistances(points: LatLon[]): Promise<Array<number | undefined>> {
+    this.calls.push("streetDistances");
+    return points.map(() => 0);
+  }
   override async expansion(origin: LatLon, costing: Costing, maxSeconds: number, reverse = false) {
     this.calls.push(`expansion ${costing} ${reverse ? "rev" : "fwd"}`);
     const speed = SPEED[costing];
-    const pts = this.points.filter(
-      (p) => distanceM(origin, p) / speed <= maxSeconds && distanceM(origin, p) > 0,
+    const pts = this.points.filter((p) => {
+      const d = distanceM(origin, p);
+      return d > 0 && (this.streetM || d / speed <= maxSeconds);
+    });
+    const network = starGeoJson(origin, pts, speed);
+    return new ExpansionTree(
+      compactFromGeoJson(this.streetM ? inPieces(network, this.streetM, maxSeconds) : network),
+      origin,
+      reverse,
+      1.2,
     );
-    return star(origin, pts, speed, reverse);
   }
+  /** Cuts the streets into pieces of this length. */
+  streetM?: number;
   override async route(from: LatLon, to: LatLon, costing: Costing) {
     this.calls.push(`route ${costing}`);
     const d = distanceM(from, to);

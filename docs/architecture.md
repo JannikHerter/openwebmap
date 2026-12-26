@@ -517,7 +517,7 @@ are Nominatim's:
   apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
   names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
   the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
-  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  Greek, Cyrillic, Georgian or Armenian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
   has among a place's extra tags, not its names) are names to search by, name keys `short` and
@@ -637,7 +637,11 @@ An index of many countries needs four more rules, none of them about single plac
   letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
   a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
   with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
-  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. A village, a sight
+  or anything else `geographic` whose name only begins with the word loses it from 30 km on too when a shop, a doctor
+  or the like within 75 km is called so (not a street or a hamlet): with an "HNO" in the next towns, Hnojice in
+  Czechia comes after all of them. The price: with three to six letters typed on a map zoomed in, 2 % of the far
+  villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
@@ -936,14 +940,15 @@ might return the following JSON.
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
-**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
-instead of a request to the router.
+instead of a request to the router. Armenia's main road M2 runs on through one enclave, so routes lead through there, and
+while navigating the driver's own position may be inside: only the stops ahead are checked (`underway`).
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
-(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
-countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
+countries and territories in 71 kB of text (`borders.ts`, from OpenStreetMap by
 `scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
 agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
 one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when

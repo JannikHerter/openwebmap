@@ -327,13 +327,14 @@ no `region.json`, write it with the old countries on the server as in this seven
 
 ### Which countries
 
-`SERVED` in `scripts/data/regions.sh` has 49 of the 52 in `EUROPE_TABLE`. The three others and Russia:
+`SERVED` in `scripts/data/regions.sh` has 49 of the 53 in `EUROPE_TABLE`. The four others and Russia:
 
 | Left out | Why | What it would add |
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Georgia | The map's box is a rectangle: it would reach to 46.8° E, over the Caucasus. Abkhazia and South Ossetia need a decision first | extract 0.1 GB, terrain +1 more than Türkiye |
+| Georgia | Prepared, [below](#georgia-and-armenia-prepared) | about +1.2 GB in use e |
+| Armenia | Prepared, [below](#georgia-and-armenia-prepared): after Georgia | about +0.4 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -396,8 +397,13 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
    What the script reads and writes then stays within 2 GB, page cache included (0.31 GB at most m, on a GitHub runner with the 48's search, layers and graph). Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
-   `basemap` comes closest: `pmtiles extract` needs 1.7 GB m to work out the size of the 49's box, and only because the scripts tell Go to clean up earlier
-   (`pmtiles_extract` in `regions.sh`). Without that it was killed at 2 GB (2026-12-26, on a PC): before its download, nothing deleted.
+   `basemap` comes closest, and the whole step hasn't run at 2 GB yet: if it is killed there, use 3 GB. Two places were killed at 2 GB on 2026-12-26.
+   Each fits now when it runs alone (`lean_pmtiles` in `regions.sh`):
+   - `pmtiles extract` working out the size of the 49's box, before the download: 1.7 GB m, because the scripts tell Go to clean up earlier.
+   - `pmtiles convert` packing the 5.06 million shield tiles, after 33 minutes of building them: 1.0 GB m
+     (with as many made-up tiles of ~200 bytes). It wrote another 1 GB to /tmp, which is memory
+     on the server (tmpfs) and counts against the limit. Now that file goes to the disk. Killed there again, the next start packs the finished tiles and doesn't build them again.
+
    `quiet` is a function of this shell: in a new one, hours or days later, define it again before the next step.
 
    ```bash
@@ -521,6 +527,56 @@ GitHub keeps the newest three releases, one with only the search included. If a 
 - **Search:** [numbered streets](research/2026-12-european-addresses.md#türkiyes-numbered-streets) ("1974. Sokak No:22") are found.
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
   weather warnings (not in MeteoAlarm), rain radar (no data in OPERA's image, most of the country is outside it), and Turkish in the Android app.
+
+### Georgia and Armenia, prepared
+
+Switched off, and meant to follow Türkiye: Georgia first, then Armenia. **To switch one on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+`ge` or `am`, and look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again first.
+
+**What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
+
+| MB | Georgia | Armenia, after Georgia |
+|---|---|---|
+| Basemap, before slimming (`pmtiles extract --dry-run`) | 310 m | 53 m |
+| Terrain, before slimming (the same) | 480 m | 106 m |
+| Routing graph, lower bounds, `traffic.tar`, each alone | 230 m | 110 m |
+| Search index | 60 e | 30 e |
+| Layers, offline region, kept downloads | 140 e | 70 e |
+| **In use** | **~1,200 e** | **~400 e** |
+
+- **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
+  Armenia. Only Armenia's main road south (M2) stays open through one of them: the owner's decision of 2026-12-25.
+- **Time zones:** both keep UTC+4 all year. Abkhazia gets Moscow's clock (UTC+3): the source has both there. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
+
+What there is per country (read on 2026-12-25):
+
+| | Georgia | Armenia |
+|---|---|---|
+| Roads | right-hand traffic, no tolls for cars ([Roads Department, June 2026](https://georgiatoday.ge/roads-department-rules-out-plans-to-introduce-toll-roads-on-national-highways/)) | right-hand traffic, no road in OSM has a toll |
+| Speed limits | in OSM on 96 % of the motorway ways, 78 % of trunk, 60 % of primary; else Valhalla's defaults, which have the country | trunk 87 %, primary 83 %; else the same |
+| House numbers in OSM's dump | 163,000 | 126,000 |
+| Public holidays in opening hours | known | unknown, read as a normal day |
+| Terrain | Copernicus, 30 m: no finer source in Mapterhorn | the same |
+| Weather warnings | none: not in MeteoAlarm, no feed in the WMO's list of sources | the same |
+| Rain radar | not measured: do that before it is served, else [the coverage table](data-sources/coverage.md) says that all of it has radar (`RADAR_GAPS` in `scripts/data/coverage.ts`) | the same |
+| Aerial photos | none: the [national geoportal](https://nsdi.gov.ge) refuses automated reading, so its terms are unread. OSM's community uses the photos on its own reading of the law, not on a licence | none: the [national geoportal](https://geoportal.am) says "all rights reserved" |
+| Live traffic, closures | no feed found, only news | no feed found, only news |
+| Timetables | none with a licence for the data, [below](#timetables-for-georgia-and-armenia) | the same |
+
+#### Timetables for Georgia and Armenia
+
+None can be used (looked at on 2026-12-25): we import a feed only if its publisher, or whoever made the data, states a licence that lets us
+pass it on. A licence of the converter, or one that only Transitous' list names, isn't enough.
+
+| Feed | What it has | Licence |
+|---|---|---|
+| [georailway.com](https://georailway.com/gtfs/georgian-railway.zip) | all trains in Georgia until 2027-06-25, by volunteers, not by the [railway](https://www.railway.ge) | none stated |
+| [jbb.ghsq.de](https://jbb.ghsq.de/gtfs/), `ge-georgian-railway` | the same trains, older, by volunteers | none for the data |
+| [jbb.ghsq.de](https://jbb.ghsq.de/gtfs/), `ge-tbilisi` | Tbilisi's buses and metro: about 280 routes, 68,000 trips | MIT, for the converter only |
+| `am-railway` in [Transitous' list](https://github.com/public-transport/transitous/blob/main/feeds/am.json) | Armenia's trains, 9 routes | ODbL according to Transitous; neither its maker nor the railway says so |
+| Yerevan's buses and metro | no feed found | |
+
+What would change it: a stated licence or a written permission from Georgian Railway, the city of Tbilisi or Armenia's railway. Nobody has asked them yet.
 
 ### Timetables
 

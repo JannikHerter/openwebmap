@@ -4009,7 +4009,8 @@ open class AppFlowTest : AppTest() {
         val now = warning("a", "moderate", "2026-11-20T09:00:00Z", "2026-11-20T19:00:00Z")
         val tomorrow = warning("b", "extreme", "2026-11-21T06:00:00Z", "2026-11-21T19:00:00Z")
         val map = """{"shapes":[${box(6.0, 50.0, 8.0, 52.0)}],"warnings":[$now},$tomorrow}],
-            "gaps":[{"country":"be","why":"areas","shape":${box(3.0, 50.0, 6.0, 51.4)}}],"checked":{"meteoalarm":"2026-11-20T17:42:00Z"}}"""
+            "gaps":[{"country":"be","why":"areas","shape":${box(3.0, 50.0, 6.0, 51.4)}},
+            {"country":"nl","why":"coast","shape":${box(4.0, 52.1, 6.0, 53.0)}}],"checked":{"meteoalarm":"2026-11-20T17:42:00Z"}}"""
         // (zoomed out: closer in, a tap opens the place there)
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 6.0)) }
         launch()
@@ -4033,8 +4034,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
         waitForTag("warningsTime-0")
         compose.waitUntil(5_000) { levels() == listOf(0) }
+        // (only some for the coast are missing: named, not hatched)
         assertEquals(1, shapes("owm-warnings-gaps")!!.size)
         waitForText(app.getString(R.string.wxMapGaps, "Belgium"))
+        waitForText(app.getString(R.string.wxMapCoast, "Netherlands"))
         tap("warningsSources")
         waitForText(app.getString(R.string.wxMapChecked, app.getString(R.string.minutesAgo, "3")))
         saveScreen("warnings-legend")
@@ -4061,6 +4064,9 @@ open class AppFlowTest : AppTest() {
         waitForTag("warningsGap")
         waitForText(app.getString(R.string.wxGapAreas, "Belgium"))
         compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.isEmpty() }
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        tapMap(LngLat(5.0, 52.5))
+        waitForText(app.getString(R.string.wxGapCoast, "Netherlands"))
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
 
         toggle()

@@ -907,9 +907,11 @@ export interface WarningGap {
   country: string;
   /**
    * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
-   * not pass on). `old`: its service hasn't answered lately.
+   * not pass on). `old`: its service hasn't answered lately. `coast`: the only warnings without
+   * an area are for the sea or the coast, so on land the map is complete. Only for clients that
+   * ask for it (`&coast=1`), others get `areas`.
    */
-  why: "none" | "areas" | "old";
+  why: "none" | "areas" | "old" | "coast";
   shape: WarningShape;
 }
 
