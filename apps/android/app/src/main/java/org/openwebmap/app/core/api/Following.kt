@@ -2,6 +2,9 @@ package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import java.net.URLEncoder
 import java.time.Instant
 import kotlin.math.roundToLong
@@ -24,6 +27,9 @@ data class RideIds(
     val fromParentId: String? = null,
     val toParentId: String? = null,
 )
+
+/** (That the arrival is live says nothing about the platform.) */
+private val TransitLeg.isDepartureLive get() = departureLive ?: realTime
 
 /** Which departure of the timetable it is, whatever has changed since. */
 private fun departureOf(leg: TransitLeg) = leg.ride?.let { it.tripId to it.departure }
@@ -69,7 +75,22 @@ internal data class FollowQuestion(
     val start: String,
     val said: Said? = null,
     val told: Told = Told(),
+    val known: JsonElement? = null,
 )
+
+/** What a plan said of a ride, as the service keeps it (apps/transit/src/strategy/underway.ts, `LastKnown`). */
+@Serializable
+private data class Heard(val departure: Time? = null, val arrival: Time? = null) {
+    @Serializable
+    data class Time(val time: String, val at: String)
+}
+
+/** The delays of a trip as a plan of `at` had them. */
+private fun heardOf(trip: TransitItinerary, at: Long): JsonElement {
+    fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
+    fun late(time: Long, planned: String?) = if (planned == null || Instant.parse(planned).toEpochMilli() == time) null else Heard.Time(iso(time), iso(at))
+    return lenientJson.encodeToJsonElement(trip.legs.filter { it.kind == LegKind.TRANSIT }.map { Heard(late(it.start, it.ride?.departure), late(it.end, it.ride?.arrival)) })
+}
 
 /** How a followed trip does (`POST /v6/follow`). */
 data class FollowAnswer(
@@ -96,7 +117,15 @@ data class FollowAnswer(
     val broken: Boolean = false,
     /** Something else is wrong than before, and which way is best then is being worked out. */
     val pending: Boolean = false,
+    /** What the service said of each ride: it holds that while there is no live data, so it is sent back. */
+    val heard: JsonArray? = null,
+    /** Some of the times are what was known then, epoch ms. */
+    val since: Long? = null,
 ) {
+    /** With the times known before, when the service doesn't know them (the timetable is another one). */
+    internal fun withTimesOf(before: FollowAnswer?) =
+        if (rides != null || before?.rides == null) this else copy(rides = before.rides, heard = before.heard, since = before.since ?: before.at)
+
     /** The ways next to their trip, or instead of what is left of it. */
     private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0)
 
@@ -110,20 +139,34 @@ data class FollowAnswer(
     /** Tells whether an answer says something else than another one. */
     internal fun digest(): List<Any?> = listOf(
         rides?.map { listOf(it.start, it.end, it.cancelled, it.to.cancelled) },
-        plan?.itineraries?.map { it.id to it.end },
+        plan?.itineraries?.map { listOf(it.id, it.end, timesOf(it)) },
         own, aboard, warned,
     )
 
-    /** With what was known of the ways of the answer `before`, unless it was about something else. */
+    /**
+     * With what was known of the ways of the answer `before`, unless it was about something else. How sure an arrival is
+     * goes with its times. A suggestion stays until its way loses against their trip: it must not come and go with
+     * each minute.
+     */
     internal fun keeping(before: FollowAnswer?): FollowAnswer {
         if (before == null || before.said != said || (!before.aboard && aboard)) return this
         // (its ways began in a vehicle that they have left since)
         val gotOff = before.aboard && !aboard
         if (!gotOff && before.own != own) return this
-        val old = before.plan?.itineraries.orEmpty().mapNotNull { way -> before.known[way.id]?.let { vehiclesOf(way).drop(if (gotOff) 1 else 0) to it } }.toMap()
+        val from = if (gotOff) 1 else 0
+        val old = before.plan?.itineraries.orEmpty().filter { it.id in before.known }.associateBy { vehiclesOf(it).drop(from) }
         // (their trip works again: whether another way is better than it has to be worked out)
         val again = before.broken && !broken
-        val now = plan?.itineraries.orEmpty().mapNotNull { way -> old[vehiclesOf(way)]?.let { way.id to if (again) it.copy(recommended = false) else it } }.toMap()
+        val both = own && before.own
+        // how much later than with their trip one is there
+        fun behind(way: TransitItinerary, of: FollowAnswer) = way.end - if (both) of.plan!!.itineraries.first().end else 0
+        val now = plan?.itineraries.orEmpty().mapNotNull { way ->
+            val was = old[vehiclesOf(way)] ?: return@mapNotNull null
+            val its = before.known[was.id] ?: return@mapNotNull null
+            val holds = behind(way, this) - behind(was, before) <= STEADY_MS
+            val same = timesOf(was).drop(from) == timesOf(way)
+            way.id to TripChances(its.chances?.takeIf { same }, its.recommended && holds && !again)
+        }.toMap()
         return copy(known = now, knownAt = before.knownAt)
     }
 
@@ -136,7 +179,7 @@ data class FollowAnswer(
         val moved = (asked.answer?.plan?.itineraries.orEmpty().flatMap { it.legs } + shown)
             .filter { it.from.trackChanged }.associate { departureOf(it) to it.from.track }
         fun held(leg: TransitLeg, departure: Pair<String, String>? = departureOf(leg)): TransitLeg {
-            val track = if (departure == null || leg.realTime || leg.from.trackChanged) null else moved[departure]
+            val track = if (departure == null || leg.isDepartureLive || leg.from.trackChanged) null else moved[departure]
             return if (track == null) leg else leg.copy(from = leg.from.copy(track = track, trackChanged = true))
         }
         return copy(
@@ -170,6 +213,9 @@ data class FollowAnswer(
 
 /** A way without the times it is at now: its vehicles, and where one gets off them. */
 private fun vehiclesOf(way: TransitItinerary): List<String> = way.legs.mapNotNull { leg -> leg.ride?.let { "${it.tripId} ${it.toParentId ?: it.toStopId}" } }
+
+/** The times at which one changes on it. */
+private fun timesOf(way: TransitItinerary) = way.legs.filter { it.ride != null }.map { it.start to it.end }
 
 /** With ids that tell apart to get off a train and to stay in it for longer. */
 internal fun TransitPlan.apart(): TransitPlan {
@@ -254,6 +300,8 @@ fun withLive(trip: TransitItinerary, live: List<TransitLeg>): TransitItinerary {
             intermediateStops = now.intermediateStops,
             departureDelayMin = now.departureDelayMin,
             arrivalDelayMin = now.arrivalDelayMin,
+            departureLive = now.departureLive,
+            arrivalLive = now.arrivalLive,
         )
     }
     val end = legs.lastOrNull()?.end ?: trip.end
@@ -357,7 +405,7 @@ data class TripMoment(
         val next = (step as? TripStep.Board)?.ride?.takeIf { !stuck && (lost == null || way == null || ridesOf(way).firstOrNull()?.on?.ride?.tripId == it.on.ride?.tripId) }
         val from = next?.on?.from
         // (also back to the timetable's, for who was sent to another one; without live data that is only what was planned)
-        if (from?.track != null && (from.trackChanged || (next.on.realTime && said.any { it.what == News.PLATFORM && it.about.startsWith("${next.index} ") }))) {
+        if (from?.track != null && (from.trackChanged || (next.on.isDepartureLive && said.any { it.what == News.PLATFORM && it.about.startsWith("${next.index} ") }))) {
             add(TripNews(News.PLATFORM, "${next.index} ${from.track}"))
         }
     }
@@ -375,6 +423,10 @@ data class TripNews(val what: News, val about: String)
 private const val AHEAD_MS = 90 * 60_000L
 private const val SELDOM_MS = 30 * 60_000L
 
+/** So long after they should be there it still asks: also longer for who is on another way, up to so long. */
+private const val LATE_MS = 30 * 60_000L
+private const val LOST_MS = 3 * 60 * 60_000L
+
 /** A clock counts down the last hour. */
 const val COUNTDOWN_MS = 60 * 60_000L
 
@@ -391,6 +443,8 @@ data class FollowedTrip(
     val answer: FollowAnswer? = null,
     /** The last question had no answer: the times are older. */
     val failed: Boolean = false,
+    /** From when the times of `trip` are, epoch ms. */
+    val heardAt: Long = 0,
 ) {
     /** With the times known last. */
     val shown: TransitItinerary = answer?.rides?.let { withLive(trip, it) } ?: trip
@@ -437,11 +491,18 @@ data class FollowedTrip(
         val start = URLEncoder.encode("${from.lat},${from.lon}", "UTF-8")
         // (it starts in the vehicle they sit in, whatever is reported about that)
         val inIt = if (current?.aboard == true) Said(0, aboard = true) else null
-        return FollowedTrip(way, query.replace(FROM_PLACE, "fromPlace=$start"), server, inIt)
+        return FollowedTrip(way, query.replace(FROM_PLACE, "fromPlace=$start"), server, inIt, heardAt = answer?.let { it.since ?: it.at } ?: heardAt)
     }
 
-    /** Until when it is worth asking about, epoch ms: people arrive late. */
-    val over: Long get() = shown.end + 30 * 60_000
+    /**
+     * Until when it is worth asking about, epoch ms: people arrive late. The train that they sit in may be there after one
+     * that they miss was to be, and then they go on another way (which there always is: not for ever).
+     */
+    fun over(now: Long): Long {
+        val last = maxOf(shown.end, shown.legs.maxOf { it.end })
+        val way = at(now).takeIf { it.lost != null }?.way?.end ?: last
+        return way.coerceIn(last, last + LOST_MS) + LATE_MS
+    }
 
     /** Long before they leave: no sounds yet, and the phone may sleep. */
     fun isFar(now: Long) = shown.start - now > AHEAD_MS
@@ -450,7 +511,7 @@ data class FollowedTrip(
     fun nextChange(now: Long): Long {
         val steps = rides.flatMap { listOf(it.on.start, it.off.end) } + shown.end
         val off = (rides + listOfNotNull(at(now).offNext)).flatMap { listOf(it.off.end - GET_OFF_SOON_MS, it.off.end) }
-        return (steps + steps.map { it - COUNTDOWN_MS } + off + shown.start).filter { it > now }.minOrNull() ?: over
+        return (steps + steps.map { it - COUNTDOWN_MS } + off + shown.start).filter { it > now }.minOrNull() ?: over(now)
     }
 
     /** How long until the next question: often near a change, else it would only cost battery. */
@@ -471,6 +532,8 @@ internal data class MotisFollowing(
     val plan: MotisPlanResponse? = null,
     val own: Boolean = false,
     val at: MotisWhereabouts? = null,
+    val known: JsonArray? = null,
+    val since: String? = null,
 )
 
 /** None: there. */
@@ -479,5 +542,5 @@ internal data class MotisWhereabouts(val aboard: Boolean = false)
 
 internal fun followQuestion(followed: FollowedTrip): String? = followedRides(followed.trip)?.let { rides ->
     val told = Told(followed.answer?.warned, better = followed.answer?.let { it.suggests && !it.broken } == true)
-    lenientJson.encodeToString(FollowQuestion(followed.query, rides, Instant.ofEpochMilli(followed.trip.start).toString(), followed.said, told))
+    lenientJson.encodeToString(FollowQuestion(followed.query, rides, Instant.ofEpochMilli(followed.trip.start).toString(), followed.said, told, followed.answer?.heard ?: heardOf(followed.trip, followed.heardAt)))
 }

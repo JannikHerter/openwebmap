@@ -4,6 +4,7 @@ import android.content.Context
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.COUNTDOWN_MS
+import org.openwebmap.app.core.api.Chances
 import org.openwebmap.app.core.api.FollowedTrip
 import org.openwebmap.app.core.api.Lost
 import org.openwebmap.app.core.api.News
@@ -17,7 +18,7 @@ import org.openwebmap.app.core.api.ridesOf
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.clockSpan
-import org.openwebmap.app.ui.clockTime
+import org.openwebmap.app.ui.dayTime
 import org.openwebmap.app.ui.forDisplay
 import org.openwebmap.app.ui.platformName
 
@@ -35,14 +36,14 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
 /** The next step of their own trip. */
 private fun stepNotice(context: Context, trip: FollowedTrip, moment: TripMoment, now: Long): TripNotice {
     // (when it doesn't work any more, that is when they would have been there)
-    val there = if (moment.lost == null) there(context, trip.shown, trip.answer?.ownChances?.sure) else null
+    val there = if (moment.lost == null) there(context, trip.shown, trip.answer?.ownChances, now) else null
     return when (val step = moment.step) {
         TripStep.Walk -> TripNotice(context.getString(R.string.followWalk), there.orEmpty(), counted(trip.shown.end, now))
-        is TripStep.Board -> TripNotice(boardText(context, step.ride), lines(step.ride.on.from.name.forDisplay(60), there), counted(step.ride.on.start, now))
+        is TripStep.Board -> TripNotice(boardText(context, step.ride, now), lines(step.ride.on.from.name.forDisplay(60), there), counted(step.ride.on.start, now))
         is TripStep.Alight -> TripNotice(
-            offText(context, step.ride),
+            offText(context, step.ride, now),
             // (a train that they will miss isn't what comes then)
-            lines(step.next?.takeIf { it != moment.lost }?.let { "${context.getString(R.string.followThen)} ${rideText(context, it)}" }, there),
+            lines(step.next?.takeIf { it != moment.lost }?.let { "${context.getString(R.string.followThen)} ${rideText(context, it, now)}" }, there),
             counted(step.ride.off.end, now),
         )
     }
@@ -63,11 +64,11 @@ internal fun tripAlert(context: Context, trip: FollowedTrip, now: Long, what: Ne
             val step = stepNotice(context, trip, moment, now)
             val off = moment.offNext
             if (moment.lost == null || way == null || off == null) step
-            else TripNotice(offText(context, off), wayText(context, way, moment.aboard, now, off = false), counted(off.off.end, now))
+            else TripNotice(offText(context, off, now), wayText(context, way, moment.aboard, now, off = false), counted(off.off.end, now))
         }
         News.PLATFORM -> {
             val step = stepNotice(context, trip, moment, now)
-            (moment.step as? TripStep.Board)?.let { step.copy(title = rideText(context, it.ride)) } ?: step
+            (moment.step as? TripStep.Board)?.let { step.copy(title = rideText(context, it.ride, now)) } ?: step
         }
     }
 }
@@ -84,11 +85,11 @@ private fun lostText(context: Context, moment: TripMoment): String {
     }
 }
 
-private fun there(context: Context, trip: TransitItinerary, sure: Long?): String {
+private fun there(context: Context, trip: TransitItinerary, chances: Chances?, now: Long): String {
     val zone = zoneAt(trip.legs.last().to.lngLat)
     return listOfNotNull(
-        context.getString(R.string.followThere, clockTime(context, trip.end, zone)),
-        sure?.let { context.getString(R.string.chancesSure, clockSpan(context, it, zone, now = trip.end)) },
+        context.getString(R.string.followThere, dayTime(context, trip.end, zone, now)),
+        chances?.sure?.let { context.getString(if (chances.guessed) R.string.chancesGuess else R.string.chancesSure, clockSpan(context, it, zone, now = trip.end)) },
     ).joinToString(" · ")
 }
 
@@ -103,22 +104,23 @@ private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean, no
     val rides = ridesOf(way)
     val take = rides.getOrNull(if (aboard) 1 else 0)
     return lines(
-        rides.firstOrNull()?.takeIf { off && aboard && it.off.end > now - 60_000 }?.let { offText(context, it) },
-        take?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" } ?: context.getString(R.string.followWalk),
-        there(context, way, way.chances?.sure),
+        rides.firstOrNull()?.takeIf { off && aboard && it.off.end > now - 60_000 }?.let { offText(context, it, now) },
+        take?.let { "${rideText(context, it, now)} · ${it.on.from.name.forDisplay(40)}" } ?: context.getString(R.string.followWalk),
+        there(context, way, way.chances, now),
+        context.getString(R.string.walkStepsUnchecked).takeIf { way.legs.any { it.stepsUnchecked } },
     )
 }
 
-private fun time(context: Context, at: Long, stop: TransitStop) = clockTime(context, at, zoneAt(stop.lngLat))
+private fun time(context: Context, at: Long, stop: TransitStop, now: Long) = dayTime(context, at, zoneAt(stop.lngLat), now)
 
 private fun platform(context: Context, leg: TransitLeg, stop: TransitStop) = stop.track?.let { platformName(context, leg.vehicle, it, stop.trackChanged) }
 
 /** "ICE 104 10:31 · Platform 7" */
-private fun rideText(context: Context, ride: Ride): String =
-    listOfNotNull("${ride.name.forDisplay(24)} ${time(context, ride.on.start, ride.on.from)}", platform(context, ride.on, ride.on.from)).joinToString(" · ")
+private fun rideText(context: Context, ride: Ride, now: Long): String =
+    listOfNotNull("${ride.name.forDisplay(24)} ${time(context, ride.on.start, ride.on.from, now)}", platform(context, ride.on, ride.on.from)).joinToString(" · ")
 
-private fun boardText(context: Context, ride: Ride) = "${context.getString(R.string.followTake)} ${rideText(context, ride)}"
+private fun boardText(context: Context, ride: Ride, now: Long) = "${context.getString(R.string.followTake)} ${rideText(context, ride, now)}"
 
 /** "Get off at Hannover Hbf · 10:20" */
-private fun offText(context: Context, ride: Ride) =
-    "${context.getString(R.string.followGetOff)} ${ride.off.to.name.forDisplay(40)} · ${time(context, ride.off.end, ride.off.to)}"
+private fun offText(context: Context, ride: Ride, now: Long) =
+    "${context.getString(R.string.followGetOff)} ${ride.off.to.name.forDisplay(40)} · ${time(context, ride.off.end, ride.off.to, now)}"

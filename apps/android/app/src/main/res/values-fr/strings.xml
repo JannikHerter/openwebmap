@@ -414,6 +414,7 @@
     <string name="followNotOn">Je ne suis pas à bord</string>
     <string name="followOn">Je suis dans %1$s</string>
     <string name="followStale">Pas de connexion : horaires de %1$s.</string>
+    <string name="followHeld">Pas d’horaires en direct pour l’instant : les retards datent de %1$s.</string>
     <string name="followTimetable">Pas d’horaires en direct : voici les horaires prévus.</string>
     <string name="followInMinutes">dans %1$s min</string>
     <string name="followNow">maintenant</string>

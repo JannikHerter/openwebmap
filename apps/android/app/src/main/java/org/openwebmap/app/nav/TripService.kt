@@ -177,7 +177,7 @@ class TripService : LifecycleService() {
 
     private fun update(trip: FollowedTrip) {
         val now = container.clock()
-        if (now > trip.over) return following.stop()
+        if (now > trip.over(now)) return following.stop()
         val notice = tripNotice(this, trip, now)
         // (one that was posted while notifications were off isn't there)
         val before = shown.takeIf { seen }

@@ -48,7 +48,7 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
     /** When it asks next, epoch ms; null while it asks. */
     val nextAsk: StateFlow<Long?> = _nextAsk.asStateFlow()
 
-    fun start(trip: TransitItinerary, query: String, server: String) = follow(FollowedTrip(trip, query, server))
+    fun start(trip: TransitItinerary, query: String, server: String) = follow(FollowedTrip(trip, query, server, heardAt = clock()))
 
     /** Goes on another way than the trip's. */
     fun take(way: TransitItinerary) {
@@ -84,7 +84,7 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
                 ask()
                 val now = clock()
                 val current = _state.value ?: return@launch
-                if (now > current.over) break
+                if (now > current.over(now)) break
                 val wait = current.nextAskMs(now)
                 _nextAsk.value = now + wait
                 delay(wait)
@@ -118,7 +118,7 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
         val asked = _state.value ?: return
         try {
             val before = asked.answer
-            val found = questions.follow(asked)?.holding(asked) ?: return
+            val found = questions.follow(asked)?.withTimesOf(before)?.holding(asked) ?: return
             val live = found.rides?.let { withLive(asked.trip, it) } ?: asked.trip
             val broken = brokenAt(ridesOf(live), Known(asked.said, before?.warned))
             val warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index

@@ -25,7 +25,7 @@ class FollowingTest {
 
     /** The trip's rides as the service sends them, `late` minutes behind. */
     private fun live(vararg late: Long): List<TransitLeg> = trip.legs.filter { it.kind == LegKind.TRANSIT }.zip(late.toList()).map { (leg, min) ->
-        leg.copy(start = leg.start + min * 60_000, end = leg.end + min * 60_000, realTime = true, departureDelayMin = min.toInt(), arrivalDelayMin = min.toInt(), shape = emptyList())
+        leg.copy(start = leg.start + min * 60_000, end = leg.end + min * 60_000, realTime = true, departureLive = null, arrivalLive = null, departureDelayMin = min.toInt(), arrivalDelayMin = min.toInt(), shape = emptyList())
     }
 
     private fun step(time: String, vararg late: Long, said: Said? = null): String =
@@ -158,7 +158,7 @@ class FollowingTest {
     @Test
     fun `who was sent to another platform stays there while the live data is gone`() {
         fun at(track: String, changed: Boolean = false, realTime: Boolean = false): (TransitLeg) -> TransitLeg =
-            { leg -> if (leg.kind == LegKind.TRANSIT) leg.copy(from = leg.from.copy(track = track, trackChanged = changed), realTime = realTime) else leg }
+            { leg -> if (leg.kind == LegKind.TRANSIT) leg.copy(from = leg.from.copy(track = track, trackChanged = changed), realTime = realTime, departureLive = null) else leg }
         fun way(platform: (TransitLeg) -> TransitLeg) = trip.copy(legs = trip.legs.map(platform))
         fun answer(platform: (TransitLeg) -> TransitLeg) = FollowAnswer(live(0, 0).map(platform), TransitPlan(listOf(way(platform))), own = true, at = 0)
         fun tracks(answer: FollowAnswer) = (answer.rides!! + answer.plan!!.itineraries[0].legs).filter { it.kind == LegKind.TRANSIT }.map { it.from.track to it.from.trackChanged }.distinct()
@@ -213,6 +213,72 @@ class FollowingTest {
         // and on a way that starts in it, they sit in it
         assertEquals(Said(0, aboard = true), FollowedTrip(trip, "", "", null, before).taking(inIt).said)
         assertNull(FollowedTrip(trip, "", "", null, after).taking(out).said)
+    }
+
+    @Test
+    fun `how sure an arrival is goes with its times, and a suggestion when its way loses`() {
+        fun later(way: TransitItinerary, min: Long) = way.copy(end = way.end + min * 60_000, legs = way.legs.map { it.copy(end = it.end + min * 60_000) })
+        val other = trip.copy(id = "other", legs = trip.legs.drop(2))
+        val its = TripChances(Chances(1, 2), recommended = true)
+        val before = FollowAnswer(live(0, 0), TransitPlan(listOf(trip, other)), own = true, at = 0, known = mapOf(trip.id to its.copy(recommended = false), "other" to its))
+        fun after(own: Long, way: Long) = before.copy(plan = TransitPlan(listOf(later(trip, own), later(other, way))), known = emptyMap()).keeping(before)
+            .known.let { known -> listOf(trip.id, "other").map { (known[it]?.chances != null) to (known[it]?.recommended == true) } }
+        assertEquals(listOf(true to false, true to true), after(0, 0))
+        // their trip gets later: that way is only better
+        assertEquals(listOf(false to false, true to true), after(5, 0))
+        // (a minute or two says little)
+        assertEquals(listOf(true to false, false to true), after(0, 2))
+        assertEquals(listOf(true to false, false to false), after(0, 3))
+        // and it is worked out again for each time that changes, not only the last one
+        fun digest(way: TransitItinerary) = before.copy(plan = TransitPlan(listOf(way))).digest()
+        assertFalse(digest(trip) == digest(later(trip, 5).copy(end = trip.end)))
+    }
+
+    @Test
+    fun `it goes on until the train is there that they sit in, and on another way`() {
+        val min = 60_000L
+        // the first train is held for half an hour: the one that they miss would have been there before it
+        val held = FollowedTrip(trip, "", "", null, FollowAnswer(live(60, 0), null, own = false, at = 0))
+        // (and two minutes on foot)
+        assertEquals(at("18:56") + 30 * min, held.over(at("18:00")))
+        assertEquals(trip.end + 30 * min, FollowedTrip(trip, "", "").over(at("18:00")))
+        // on the way that they are shown instead, but not for ever
+        fun instead(hours: Int) = trip.copy(id = "way", start = trip.start + hours * 60 * min, end = trip.end + hours * 60 * min, legs = trip.legs.map { it.copy(start = it.start + hours * 60 * min, end = it.end + hours * 60 * min) })
+        fun over(hours: Int) = held.copy(answer = held.answer!!.copy(rides = live(6, 0), plan = TransitPlan(listOf(instead(hours))))).over(at("18:00"))
+        assertEquals(listOf(trip.end + 90 * min, trip.end + 210 * min), listOf(1, 9).map(::over))
+    }
+
+    @Test
+    fun `a platform is sure only when the departure is live`() {
+        val on99 = setOf(TripNews(News.PLATFORM, "0 99"))
+        fun news(departure: Boolean?) = FollowedTrip(withLive(trip, live(0, 0).map { it.copy(from = it.from.copy(track = "7"), departureLive = departure, arrivalLive = true) }), "", "")
+            .at(at("17:45")).news(at("17:45"), on99).map { it.about }
+        assertEquals(listOf(listOf("0 7"), emptyList(), listOf("0 7")), listOf(true, false, null).map(::news))
+        // (as MOTIS says it)
+        val leg = answer.itineraries[0].legs[1]
+        val parsed = parseLeg(leg.copy(realTime = true, from = leg.from.copy(departureTimestampReason = "NO_RT_DATA"), to = leg.to.copy(arrivalTimestampReason = "PROPAGATED")))
+        assertEquals(false to true, parsed.departureLive to parsed.arrivalLive)
+    }
+
+    @Test
+    fun `delays are sent back, for the time without live data`() = runTest {
+        val http = FakeHttp()
+        val heard = """[{"arrival":{"time":"2026-11-20T18:00:00Z","at":"2026-11-20T17:40:00Z"}},{}]"""
+        http.on("/api/transit/v6/follow") { ok("""{"own":true,"rides":[],"known":$heard,"since":"2026-11-20T17:40:00Z"}""") }
+        val api = TransitApi(http) { "en" }
+        fun sent() = lenientJson.parseToJsonElement(http.requests.last().body.orEmpty()).jsonObject["known"].toString()
+        // (what the plan knew, before the first answer)
+        val late = trip.copy(legs = withLive(trip, live(0, 5)).legs)
+        val followed = FollowedTrip(late, "", "", heardAt = at("17:40"))
+        val answer = api.follow(followed, now = at("17:45"))!!
+        assertEquals("""[{},{"departure":{"time":"2026-11-20T18:03:00Z","at":"2026-11-20T17:40:00Z"},"arrival":{"time":"2026-11-20T18:29:00Z","at":"2026-11-20T17:40:00Z"}}]""", sent())
+        assertEquals(at("17:40"), answer.since)
+        api.follow(followed.copy(answer = answer), now = at("17:46"))
+        assertEquals(heard, sent())
+        // the timetable is another one: the times are the last ones, and say from when
+        val before = FollowAnswer(live(6, 0), null, own = true, at = at("17:44"))
+        val without = FollowAnswer(null, null, own = false, at = at("17:45")).withTimesOf(before)
+        assertEquals(before.rides to before.at, without.rides to without.since)
     }
 
     @Test

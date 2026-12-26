@@ -414,6 +414,7 @@
     <string name="followNotOn">Ich sitze nicht drin</string>
     <string name="followOn">Ich sitze in %1$s</string>
     <string name="followStale">Keine Verbindung: Die Zeiten sind von %1$s.</string>
+    <string name="followHeld">Gerade keine Live-Zeiten: Die Verspätungen sind von %1$s.</string>
     <string name="followTimetable">Gerade keine Live-Zeiten: Das sind die des Fahrplans.</string>
     <string name="followInMinutes">in %1$s Min.</string>
     <string name="followNow">jetzt</string>
