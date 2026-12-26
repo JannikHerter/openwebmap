@@ -46,7 +46,8 @@ built with the time as nigiri reads it, and only then it is raised (`apply_given
   allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. (With everybody's time as the minimum, some
   9,000 connections a day that the file promises there were gone.) A shorter time for a station counts for its platforms too.
 - **Everybody's time for a station isn't passed on to its platforms**, as before the patch. Of our 434 files (2026-12-27) that concerns one:
-  8 changes at one stop of Saint-Nazaire's network (`fr-yceo`) stay 2 to 3 minutes under the station's time.
+  8 changes between the platforms of two neighbouring stations in Saint-Nazaire (`fr-yceo`) may be 2 to 3 minutes shorter than the
+  stations' time (computed from the file, not looked up in a timetable).
 - **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
   without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
 - Only the direction that the file gives. The way back has its own row or none.
