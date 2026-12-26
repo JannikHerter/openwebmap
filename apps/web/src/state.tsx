@@ -392,6 +392,7 @@ export type Action =
   /** The whole plan after the trips without shared vehicles. None: it failed. */
   | { type: "sharingLoaded"; plan?: TransitPlan }
   | { type: "showSharing" }
+  | { type: "leaveSharing" }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -1201,6 +1202,7 @@ export function reducer(state: AppState, action: Action): AppState {
         transitRequestedAt: action.requestedAt ?? 0,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
         sharing: action.sharing === "loading" ? { status: "loading" } : undefined,
+        atSharing: undefined,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
     }
@@ -1216,7 +1218,10 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "showSharing":
-      return { ...state, atSharing: true };
+      // (a page of its own, so the small card beside the directions closes)
+      return { ...state, view: "directions", atSharing: true };
+    case "leaveSharing":
+      return { ...state, atSharing: undefined };
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or
       // last trip in the list can be outside the requested time.
@@ -1378,9 +1383,10 @@ function byTransfers({ transitTime, transitRequestedAt }: AppState) {
 
 function selectTransitDefault(state: AppState): AppState {
   const all = transitOrder(state);
-  // (the list with shared vehicles comes after the one that is selected from)
+  // From the first list, unless only trips with shared vehicles use a preferred mode.
   const rows = state.sharing ? all.filter(([, it]) => !usesSharing(it)) : all;
-  const preferred = rows.filter(([, it]) => usesPreferredMode(it, state));
+  const prefers = ([, it]: (typeof all)[number]) => usesPreferredMode(it, state);
+  const preferred = rows.some(prefers) ? rows.filter(prefers) : all.filter(prefers);
   const choices = preferred.length ? preferred : rows;
   // The one the service suggests. Else (an older one) "arrive by" selects the last connection.
   // With "fewer transfers" on, the latest of the equally simple trips is already at the top.

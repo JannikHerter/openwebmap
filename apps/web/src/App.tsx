@@ -12,6 +12,7 @@ import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
+  SHARING_PAGE,
   snapshotOf,
   stateFromUrl,
   urlFromState,
@@ -192,7 +193,9 @@ function UrlSync() {
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
+    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
@@ -229,12 +232,14 @@ function UrlSync() {
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. Likewise the list with
+      // shared vehicles.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (!now.atSharing || before.atSharing)
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
@@ -613,9 +618,13 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() =>
-                rentals || atSharing ? window.history.back() : dispatch({ type: "home" })
-              }
+              onClick={() => {
+                const { under } = (window.history.state ?? {}) as { under?: string };
+                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                const trip = under === "directions" || under === TRIP_CARD;
+                if (rentals || (atSharing && trip)) window.history.back();
+                else dispatch({ type: atSharing ? "leaveSharing" : "home" });
+              }}
             >
               <Icon name="back" />
             </button>

@@ -1,6 +1,16 @@
 // @vitest-environment page
 import { expect, test, vi } from "vitest";
-import { button, click, goBack, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import {
+  type AppOptions,
+  act,
+  button,
+  click,
+  goBack,
+  openApp,
+  screen,
+  tick,
+  waitFor,
+} from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import type { MotisLeg } from "./motis.ts";
@@ -8,6 +18,8 @@ import type { MotisLeg } from "./motis.ts";
 const PLAN = "/api/transit/v6/plan";
 const TRIP = "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit";
 const SHARING = `${TRIP}&rent=1`;
+/** A few minutes before the recorded connections leave. */
+const NOW = "2026-11-20T17:45:00Z";
 
 type Plan = typeof connections;
 
@@ -41,10 +53,10 @@ const isList = (url: URL) => url.searchParams.get("numItineraries") !== "1";
 type Reply = object | Promise<object>;
 
 /** The app with answers for the plan without shared vehicles and, later, for the one with them. */
-async function openTrip(url: string, reply: (url: URL) => Reply, now?: string) {
+async function openTrip(url: string, reply: (url: URL) => Reply, options: AppOptions = {}) {
   const app = await openApp(url, {
-    ...(now ? { now } : {}),
-    routes: { ...driveRoutes, [PLAN]: (_request, at) => reply(at) },
+    ...options,
+    routes: { ...driveRoutes, ...options.routes, [PLAN]: (_request, at) => reply(at) },
   });
   const { $, $$ } = app;
   const lists = () =>
@@ -77,7 +89,7 @@ function later() {
 
 test("the trips without shared bikes come first, and those with them in a list of their own", async () => {
   const { reply, answer } = later();
-  const app = await openTrip(SHARING, reply, "2026-11-20T17:45:00Z");
+  const app = await openTrip(SHARING, reply, { now: NOW });
   const { $, $$, plans, counts, line, selected } = app;
   await waitFor(() => expect(counts()).toEqual([3]));
   expect(line()).toBe("Shared bikes and scootersLooking for trips…");
@@ -199,9 +211,12 @@ test("a slow first search doesn't hold up the one with shared bikes for long", a
   const app = await openTrip(
     SHARING,
     (url) => (!isList(url) ? connections : asksForBikes(url) ? withBikes() : first.promise),
-    "2026-11-20T17:45:00Z",
+    { now: NOW },
   );
-  await tick(700);
+  // it has the service to itself at first
+  await tick(400);
+  expect(app.plans().map(asksForBikes)).toEqual([false]);
+  await tick(300);
   await waitFor(() => expect(app.counts()).toEqual([3]));
   expect(app.plans().map(asksForBikes)).toEqual([false, true]);
   // too late: the whole plan is there
@@ -225,6 +240,155 @@ test("another question ends the search with shared bikes of the one before", asy
   expect(app.line()).toBeUndefined();
   // (the one still running was given up)
   expect(app.plans().map(asksForBikes)).toEqual([false]);
+});
+
+test("a question changed at once never asks for shared bikes", async () => {
+  const app = await openTrip(SHARING, (url) => (isList(url) ? later().promise : connections), {
+    now: NOW,
+  });
+  await tick(400);
+  await click(app.$(".options-toggle"));
+  await click(screen.getByLabelText("Shared bikes and scooters"));
+  await tick(1000);
+  const asked = app.requests.map((r) => new URL(r.url)).filter((at) => at.pathname === PLAN);
+  expect(asked.filter((at) => isList(at) && asksForBikes(at))).toEqual([]);
+});
+
+/** Both lists are there. `jump`: to the second one. */
+async function openBoth(options: AppOptions = {}) {
+  const reply = (url: URL) => (asksForBikes(url) ? withBikes() : connections);
+  const app = await openTrip(SHARING, reply, options);
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+  const atList = () => history.state.owm.atSharing === true;
+  const jump = async () => {
+    await click(button(/^Shared bikes and scooters/));
+    await waitFor(() => expect(atList()).toBe(true));
+  };
+  const tap = () =>
+    act(async () => {
+      app.map.pointer("click", [6.9, 51.1]);
+    });
+  return { ...app, atList, jump, tap };
+}
+
+test("on a phone the arrow leads from a place over the second list to the trip, not around", async () => {
+  const { $, atList, jump, tap } = await openBoth({ mobile: true });
+  await jump();
+  const pushed = vi.spyOn(history, "pushState");
+  await tap();
+  await waitFor(() => expect($(".place-card")).not.toBeNull());
+  expect(pushed).toHaveBeenCalledTimes(1);
+  await click(button("Back"));
+  await waitFor(() => expect($(".sharing-line")).not.toBeNull());
+  expect(atList()).toBe(true);
+  await click(button("Back"));
+  await waitFor(() => expect(atList()).toBe(false));
+  expect($(".place-card")).toBeNull();
+  expect($(".sharing-line")).not.toBeNull();
+  expect(pushed).toHaveBeenCalledTimes(1);
+});
+
+test("beside a small card the way to the second list is a page too", async () => {
+  const { $, atList, jump, tap, counts } = await openBoth();
+  await tap();
+  await waitFor(() => expect($(".trip-card")).not.toBeNull());
+  await jump();
+  expect($(".trip-card")).toBeNull();
+  await goBack();
+  await waitFor(() => expect($(".trip-card")).not.toBeNull());
+  expect(atList()).toBe(false);
+  await goBack();
+  await waitFor(() => expect($(".trip-card")).toBeNull());
+  expect(atList()).toBe(false);
+  expect(counts()).toEqual([3, 3]);
+});
+
+test("another question or a refresh at the second list adds no page", async () => {
+  const { $, atList, jump, counts } = await openBoth();
+  const pushed = vi.spyOn(history, "pushState");
+  await jump();
+  expect(pushed).toHaveBeenCalledTimes(1);
+  await click($("[data-mode=bicycle]"));
+  await waitFor(() => expect(atList()).toBe(false));
+  expect(pushed).toHaveBeenCalledTimes(1);
+  // Back (which counts from 0): the trip by public transport, looked for again
+  await goBack();
+  await waitFor(() => expect(counts()).toEqual([3, 3]));
+  expect(atList()).toBe(false);
+  expect(pushed).toHaveBeenCalledTimes(0);
+
+  await jump();
+  await click(button("Refresh route"));
+  await waitFor(() => expect(atList()).toBe(false));
+  await waitFor(() => expect(counts()).toEqual([3, 3]));
+  expect(pushed).toHaveBeenCalledTimes(1);
+});
+
+const moved = (iso: string, min: number) =>
+  new Date(Date.parse(iso) + min * 60_000).toISOString().replace(".000", "");
+
+test("the line goes by the delays known by now", async () => {
+  // one trip: the direct train, 20 minutes sooner
+  const bikes = withBikes((plan) => {
+    const trip = JSON.stringify(plan.itineraries[1]);
+    const sooner = trip.replace(/2026-11-20T\d\d:\d\d:00Z/g, (iso) => moved(iso, -20));
+    plan.itineraries = [JSON.parse(sooner)];
+  });
+  const train = bikes.itineraries[0]?.legs[1] as unknown as MotisLeg;
+  let late = 0;
+  const app = await openTrip(SHARING, (url) => (asksForBikes(url) ? bikes : connections), {
+    now: "2026-11-20T17:40:00Z",
+    routes: {
+      "/api/transit/v6/trip": () => {
+        const from = { ...train.from, departure: moved(train.startTime, late) };
+        const to = { ...train.to, arrival: moved(train.endTime, late) };
+        return { legs: [{ ...train, from, to, realTime: true }] };
+      },
+    },
+  });
+  await waitFor(() => expect(app.line()).toMatch(/1 trip, 25 min · there 12 min sooner$/));
+  await click(app.lists()[1]?.[0]);
+  late = 15;
+  await tick(60_000);
+  await waitFor(() => expect(app.line()).toMatch(/1 trip, 25 min$/));
+});
+
+test("trips with shared bikes only on a later page are found from the first list", async () => {
+  const app = await openTrip(SHARING, (url) => {
+    if (!url.searchParams.has("pageCursor")) return connections;
+    const page = JSON.stringify(asksForBikes(url) ? withBikes() : connections);
+    return JSON.parse(page.replaceAll("2026-11-20T", "2026-11-21T"));
+  });
+  await waitFor(() => expect(app.line()).toContain("No trips found"));
+  await click(screen.getByText("Later connections"));
+  await waitFor(() => expect(app.counts()).toEqual([6, 3]));
+  expect(app.line()).toContain("3 trips");
+  expect(app.plans().map(asksForBikes)).toEqual([false, true, false, true]);
+});
+
+test("the second list changes nothing in the first: neither its dates nor its note", async () => {
+  const { reply, answer } = later();
+  const app = await openTrip(SHARING, reply, {
+    now: NOW,
+    timeZone: "Europe/Berlin",
+    stored: { "preferred-transit-modes": ["subway"] },
+  });
+  await waitFor(() => expect(app.counts()).toEqual([3]));
+  const note = "No trips in these results use your preferred modes";
+  const shown = () => app.$(".transit-results")?.textContent;
+  expect(shown()).toContain(note);
+  const [first] = app.lists();
+  answer(
+    withBikes((plan) => {
+      Object.assign(plan.itineraries[0]?.legs[1] ?? {}, { mode: "SUBWAY" });
+      Object.assign(plan.itineraries[2] ?? {}, { startTime: "2026-11-21T18:15:00Z" });
+    }),
+  );
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+  expect(shown()).toContain(note);
+  const dates = app.$$(".route-list").map((list) => list.querySelectorAll(".route-date").length);
+  expect(dates).toEqual([0, 2]);
+  expect(app.lists()[0]).toEqual(first);
 });
 
 test("in a wheelchair or with a bike along there is one search", async () => {

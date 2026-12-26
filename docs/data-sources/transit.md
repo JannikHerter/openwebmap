@@ -1797,7 +1797,10 @@ question without them first, then the whole one. The service knows nothing of it
   came without sharing and 330 with it, only 112 of them in both: 198 on foot were gone, and of the 218 new ones
   217 had a shared vehicle. (The other one came where the first list was empty.) In Oslo, Berlin, Köln, Wien and
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
-- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles.
+- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
+  the second one is empty it has no buttons, so those of the first page both (one more request).
+- **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
+  with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
   as before.
 

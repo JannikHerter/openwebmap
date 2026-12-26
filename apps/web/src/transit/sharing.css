@@ -33,9 +33,25 @@
   color: var(--fg-muted);
   font-size: 0.9em;
 }
+/* the text and, unseen, one about as long as the result's, in the same place */
+.sharing-line .sharing-text {
+  display: grid;
+}
+.sharing-text > *,
+.sharing-text::after {
+  grid-area: 1 / 1;
+}
+.sharing-text::after {
+  content: attr(data-room);
+  visibility: hidden;
+}
 .sharing-line .icon {
   flex: none;
   color: var(--link);
+}
+/* (as narrow as beside the button's arrow) */
+.sharing-line > p {
+  padding-inline-end: calc(12px + 10px + 20px);
 }
 .sharing-line p .icon {
   color: var(--fg-muted);

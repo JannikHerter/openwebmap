@@ -502,6 +502,9 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   return snap;
 }
 
+/** The page of the trip at its list with shared vehicles (`pageKey`). */
+export const SHARING_PAGE = "directions:sharing";
+
 /**
  * Identifies a "page" for browser history: a new entry when this changes (open a place,
  * open directions, back to home), a replaced entry for edits within a page.
@@ -517,7 +520,7 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
-  if (state.view === "directions" && state.atSharing) return "directions:sharing";
+  if (state.view === "directions" && state.atSharing) return SHARING_PAGE;
   return state.view;
 }
 

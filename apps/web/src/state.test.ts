@@ -858,6 +858,15 @@ describe("preferred transit modes", () => {
     expect(order(both)).toEqual([3, 2, 0, 1]);
     expect(both.selectedRoute).toBe(3);
   });
+
+  it("selects a trip with a shared vehicle only when no other uses the modes", () => {
+    const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
+    const byBike = { ...metro, legs: [...metro.legs, rental] };
+    const chosen = (...trips: AppState["itineraries"]) =>
+      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
+    expect(chosen(direct, byBike)).toBe(1);
+    expect(chosen(direct, byBike, bus)).toBe(2);
+  });
 });
 
 describe("routeRequestKey", () => {

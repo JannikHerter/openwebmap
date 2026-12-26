@@ -112,9 +112,12 @@ test("long notes on a connection and its departures fit a narrow phone", {
 test("the trips with shared bikes move nothing, and the line leads to them and back", {
   tag: "@phone",
 }, async ({ page }) => {
+  // (so narrow that the line's result takes two lines)
+  await page.setViewportSize({ width: 360, height: 640 });
   const shared = structuredClone(connections);
-  for (const { legs } of shared.itineraries) {
-    Object.assign(legs.at(-1) ?? {}, {
+  for (const it of shared.itineraries) {
+    it.endTime = it.endTime.replace("T18:", "T17:");
+    Object.assign(it.legs.at(-1) ?? {}, {
       mode: "RENTAL",
       rental: { systemName: "nextbike", formFactor: "BICYCLE" },
     });
@@ -131,12 +134,15 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
     await route.fulfill({ json: sharing ? shared : connections });
   });
   await page.goto(
-    "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit&rent=1",
+    "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit&rent=1&at=2026-11-20T17:45:00Z",
   );
   const line = page.locator(".sharing-line");
   await expect(line).toContainText("Looking for trips…");
-  // to the line, as far as the sheet scrolls
-  await line.evaluate((el) => el.scrollIntoView());
+  // to the line, in the sheet (scrollIntoView would move the page too)
+  await page.locator(".panel-body").evaluate((body) => {
+    const line = body.querySelector(".sharing-line") as Element;
+    body.scrollTop = line.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  });
   const top = (el: Element) => Math.round(el.getBoundingClientRect().top);
   const places = async () => [
     await page.locator(".panel").evaluate(top),
@@ -146,7 +152,7 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
   const before = await places();
 
   answer();
-  await line.getByRole("button").waitFor();
+  await expect(line.getByRole("button")).toContainText("sooner");
   expect(await places()).toEqual(before);
 
   await line.getByRole("button").click();

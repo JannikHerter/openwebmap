@@ -1133,14 +1133,16 @@ export function TransitAttribution({
 function usePaging(theirs: boolean) {
   const state = useAppState();
   const { waypoints, transitTime, sharing, options } = state;
-  const cursors = theirs ? sharing?.cursors : state.transitCursors;
+  const cursorsOf = (shared: boolean) => (shared ? sharing?.cursors : state.transitCursors);
+  const cursors = cursorsOf(theirs);
   const dispatch = useDispatch();
   const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
   const from = waypoints[0];
   const to = waypoints[waypoints.length - 1];
   // the trip a page belongs to: an answer for another trip (swapped ends, new time, other
   // options such as "local and regional only") that arrives late must not be merged into it
-  const trip = routeRequestKey(state);
+  // or to the list from before a refresh
+  const trip = `${routeRequestKey(state)} ${state.transitRequestedAt}`;
   const current = useRef(trip);
   current.current = trip;
   const request = useRef<AbortController | undefined>(undefined);
@@ -1151,15 +1153,10 @@ function usePaging(theirs: boolean) {
       setBusy(undefined);
     };
   }, [trip]);
-  const load = (page: "earlier" | "later") => {
-    const cursor = cursors?.[page];
+  const ask = async (page: "earlier" | "later", shared: boolean, signal: AbortSignal) => {
+    const cursor = cursorsOf(shared)?.[page];
     if (!from || !to || !cursor) return;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    const asked = trip;
-    setBusy(page);
-    planTransit(
+    const plan = await planTransit(
       {
         from: from.lngLat,
         to: to.lngLat,
@@ -1169,24 +1166,34 @@ function usePaging(theirs: boolean) {
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
         ...optionsQuery(options),
         // (of two lists the first has none)
-        ...(sharing && !theirs ? { sharing: false } : {}),
+        ...(sharing && !shared ? { sharing: false } : {}),
       },
-      controller.signal,
-    )
-      .then((plan) => {
-        if (asked !== current.current || controller.signal.aborted) return;
-        dispatch({
-          type: "itinerariesLoaded",
-          itineraries: theirs ? plan.itineraries.filter(usesSharing) : plan.itineraries,
-          cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-          page,
-          sharing: theirs ? "page" : undefined,
-        });
-      })
+      signal,
+    );
+    if (trip !== current.current || signal.aborted) return;
+    dispatch({
+      type: "itinerariesLoaded",
+      itineraries: shared ? plan.itineraries.filter(usesSharing) : plan.itineraries,
+      cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+      page,
+      sharing: shared ? "page" : undefined,
+    });
+  };
+  const load = (page: "earlier" | "later") => {
+    if (!cursors?.[page]) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(page);
+    // While there are none with shared vehicles, their list has no buttons of its own.
+    const both = !theirs && !!sharing && !state.itineraries.some(usesSharing);
+    ask(page, theirs, controller.signal)
       .catch(() => {})
       .finally(() => {
         if (request.current === controller) setBusy(undefined);
-      });
+      })
+      .then(() => (both ? ask(page, true, controller.signal) : undefined))
+      .catch(() => {});
   };
   return { busy, load, cursors };
 }
@@ -1243,14 +1250,14 @@ function Connections({
   groups,
   current,
   every,
-  showDates,
+  isOtherDay,
   theirs = false,
 }: {
   groups: Connection[];
   current: Connection | undefined;
   every: ReturnType<typeof frequencies>;
-  /** Every day's connections get its date. */
-  showDates: boolean;
+  /** Whether a connection leaves on another day than the search's. */
+  isOtherDay: (group: Connection) => boolean;
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
@@ -1259,6 +1266,8 @@ function Connections({
   const zoneAt = useZoneAt();
   const { busy, load, cursors: pages } = usePaging(theirs);
   const cursors = rentals ? undefined : pages;
+  // Then every day's connections get its date. (Not for what the other list has: these stay put.)
+  const showDates = groups.some(isOtherDay);
   // A day is the one at the place where a connection leaves.
   const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
   const more = (page: "earlier" | "later") =>
@@ -1311,7 +1320,7 @@ function Connections({
 /**
  * Above the connections: what there is with shared vehicles, whose list comes later and below
  * them. As high while they are looked for as after it, and it stays when there are none: nothing
- * under it moves while someone reads or taps.
+ * under it moves while someone reads or taps. Both lists with the delays known by now.
  */
 function SharingLine({
   trips,
@@ -1326,23 +1335,39 @@ function SharingLine({
 }) {
   const { sharing, transitTime, transitRequestedAt } = useAppState();
   const minute = (ms: number) => Math.floor(ms / 60_000);
+  const usable = (list: TransitItinerary[]) => list.filter((it) => !failureOf(it));
   /** When one is there with these at the earliest ("Earlier" also has some that left before). */
   const soonest = (list: TransitItinerary[]) =>
     Math.min(
-      ...list
-        .filter(
-          (it) =>
-            !it.cancelled && it.start >= minute(transitTime.time ?? transitRequestedAt) * 60_000,
-        )
+      ...usable(list)
+        .filter((it) => it.start >= minute(transitTime.time ?? transitRequestedAt) * 60_000)
         .map((it) => minute(it.end)),
     );
   const sooner = transitTime.arriveBy ? 0 : soonest(others) - soonest(trips);
+  /** The shortest of a list (of those that can't be taken any more, if there are no others). */
+  const shortest = (list: TransitItinerary[]) => {
+    const works = usable(list);
+    return Math.min(...(works.length ? works : list).map((it) => it.durationS));
+  };
+  const result = (n: number, durationS: number, soonerMin: number) =>
+    [
+      tn("sharingTrips", n, { duration: formatDuration(durationS) }),
+      ...(Number.isFinite(soonerMin) && soonerMin > 0
+        ? [t("sharingSooner", { duration: formatDuration(soonerMin * 60) })]
+        : []),
+    ].join(" · ");
+  // On a narrow phone the result can take two lines. The room for it is there from the start,
+  // for one about as long as it gets: sharing is rarely slower than the shortest without.
+  const usual = shortest(others);
+  const room = result(20, usual, transitTime.arriveBy ? 0 : Math.ceil(usual / 60));
   const body = (text: string) => (
     <>
       <Icon name="bike" />
       <span>
         <strong>{t("useSharing")}</strong>
-        <span>{text}</span>
+        <span className="sharing-text" data-room={room}>
+          <span>{text}</span>
+        </span>
       </span>
     </>
   );
@@ -1350,16 +1375,7 @@ function SharingLine({
     <div className="sharing-line" role="status">
       {trips.length ? (
         <button type="button" ref={button} onClick={onOpen}>
-          {body(
-            [
-              tn("sharingTrips", trips.length, {
-                duration: formatDuration(Math.min(...trips.map((it) => it.durationS))),
-              }),
-              ...(Number.isFinite(sooner) && sooner > 0
-                ? [t("sharingSooner", { duration: formatDuration(sooner * 60) })]
-                : []),
-            ].join(" · "),
-          )}
+          {body(result(trips.length, shortest(trips), sooner))}
           <Icon name="arrow-down" />
         </button>
       ) : (
@@ -1425,10 +1441,11 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const countryAt = useCountryAt(true);
   const jump = useSharingJump();
   // (in the order of the search: a delay doesn't move them)
-  const rows = rentals ? [...itineraries.entries()] : transitOrder(state);
+  const order = rentals ? [...itineraries.entries()] : transitOrder(state);
+  const rows = order.map(([i, it]): (typeof order)[number] => [i, known.get(it)?.trip ?? it]);
   const groupsOf = (list: typeof rows) =>
     departureGroups(
-      list.map(([i, it]) => [i, known.get(it)?.trip ?? it]),
+      list,
       selectedRoute,
       transitTime.arriveBy ? transitTime.time : undefined,
       countryAt,
@@ -1446,20 +1463,17 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const place = useTimedPlace();
   const searched = transitTime.time ?? transitRequestedAt;
   const searchZone = place ? zoneAt(place.lngLat) : undefined;
-  const showDates =
-    !rentals &&
-    groups.some(({ trip }) => !sameDay(endsOf(trip, zoneAt)[0], [searched, searchZone]));
+  const isOtherDay = ({ trip }: Connection) =>
+    !rentals && !sameDay(endsOf(trip, zoneAt)[0], [searched, searchZone]);
+  // (of the first list: what comes later with shared vehicles doesn't take the note away)
   const modesMissing =
-    !rentals &&
-    preferredModes.length > 0 &&
-    !itineraries.some((it) => usesPreferredMode(it, state));
-  const list = { current, every: frequencies(itineraries), showDates };
+    !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
+  const list = { current, every: frequencies(itineraries), isOtherDay };
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
     <div className="transit-results">
       {itineraries.length ? (
         <>
-          {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
           {sharing ? (
             <SharingLine
               trips={shared.map(([, it]) => it)}
@@ -1468,6 +1482,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               button={jump.button}
             />
           ) : null}
+          {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
           <Connections {...list} groups={lists[0]} />
           {shared.length ? (
             <>
@@ -1486,7 +1501,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{formatDuration(selected.durationS)}</strong>
               <span className="muted">
                 {" · "}
-                {formatSpan(...endsOf(selected, zoneAt), undefined, showDates)}
+                {formatSpan(...endsOf(selected, zoneAt), undefined, groups.some(isOtherDay))}
               </span>
               <WalkWarnings itinerary={selected} />
             </div>
