@@ -16,7 +16,7 @@ default = ["engine", "core", "plan"]
 engine = ["dep:owm-store"]
 # pure functions: opening hours …
 core = ["dep:owm-core"]
-# pure functions for planning a trip: alternatives to a route
+# pure functions for planning a trip: alternatives to a route, what a connection costs
 plan = ["dep:owm-core"]
 
 [dependencies]

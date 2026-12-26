@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type App, button, click, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import intercity from "./fixtures/plan-amsterdam-utrecht.json" with { type: "json" };
@@ -156,10 +156,13 @@ test("only the regional connection shows the Deutschlandticket", async () => {
       ...{ mode: "REGIONAL_RAIL", displayName: "RE1", routeShortName: "RE1" },
     });
   });
-  const covered = $$(".itinerary-option").filter((el) =>
-    el.textContent?.includes("Deutschlandticket"),
-  );
-  expect(covered.map((el) => el.querySelector(".line-chip")?.textContent)).toEqual(["RE 1"]);
+  // (as soon as the shared code is there)
+  await waitFor(() => {
+    const covered = $$(".itinerary-option").filter((el) =>
+      el.textContent?.includes("Deutschlandticket"),
+    );
+    expect(covered.map((el) => el.querySelector(".line-chip")?.textContent)).toEqual(["RE 1"]);
+  });
 });
 
 test("the nearby station exit belongs to the selected connection’s last walk", async () => {
@@ -204,6 +207,9 @@ test("switch direct departures from the results and the journey details", async 
   const { $, $$ } = app;
   const cards = () => $$(".itinerary-option").map((el) => el.textContent);
   await waitFor(() => expect(cards()).toEqual([expect.stringContaining("Pl. 5")]));
+  // the borders and the shared code say what it costs
+  await waitFor(() => expect(text(app, ".fare-note")).toMatch(/^≈ €\d+\.\d0 · /));
+  expect(cards()[0]).toContain("≈ €");
   const headsign = () => text(app, ".legs .headsign");
   const picker = () => within(screen.getByRole("dialog", { name: "Departures" }));
   const results = $(".route-list .journey-departures");
@@ -470,15 +476,29 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
     Object.assign(leg(plan.itineraries[0]?.legs, -2), { mode, displayName: "RE1" });
   };
   const localOnly = `${KOELN_DUESSELDORF}&reg=1`;
+  // nothing about the ticket until the shared code has said what the trip costs
+  let compile = () => {};
+  const compiled = new Promise<void>((resolve) => {
+    compile = resolve;
+  });
+  const { instantiate } = WebAssembly;
+  const compiling = vi.spyOn(WebAssembly, "instantiate").mockImplementation(async (...module) => {
+    await compiled;
+    return instantiate(...module);
+  });
+  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
+  await waitFor(() => expect(compiling).toHaveBeenCalled());
+  expect(text(local, ".if-missed")).toContain(midnight);
+  expect(text(local, ".if-missed")).not.toContain("Deutschlandticket");
+  compile();
+  await waitFor(() => expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/));
   const any = await openPlan(missed("midnight", "REGIONAL_RAIL"));
+  await waitFor(() => expect(text(any, ".fare-note")).toContain("Deutschlandticket"));
   expect(text(any, ".if-missed")).toContain(midnight);
   expect(text(any, ".if-missed")).not.toContain("Deutschlandticket");
-  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
-  expect(text(local, ".if-missed")).toContain(midnight);
-  expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
   // planned for the night: an hour later, but midnight was over anyway
   const night = await openPlan(missed("night", "REGIONAL_RAIL"), localOnly);
-  expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  await waitFor(() => expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/));
   expect(text(night, ".if-missed")).not.toContain(midnight);
   // at two changes: what the ticket allows once
   const twice = await openPlan((plan) => {
@@ -486,12 +506,16 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
     const again = { ifMissed: { risky: false, stranded: "midnight" } };
     Object.assign(leg(plan.itineraries[0]?.legs, 1), again);
   }, localOnly);
-  expect(twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""))).toEqual([
-    true,
-    false,
-  ]);
+  const advice = () => twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""));
+  await waitFor(() => expect(advice()).toEqual([true, false]));
   // a train that ticket isn't valid on anyway
-  const ice = await openPlan(missed("midnight", "HIGHSPEED_RAIL"), localOnly);
+  const ice = await openPlan((plan) => {
+    missed("midnight", "HIGHSPEED_RAIL")(plan);
+    // (the direct one a regional train: its price tells that they are worked out)
+    for (const l of plan.itineraries[2]?.legs ?? [])
+      if (l.mode !== "WALK") Object.assign(l, { mode: "REGIONAL_RAIL", displayName: "RE1" });
+  }, localOnly);
+  await waitFor(() => expect(ice.row(2).textContent).toContain("Deutschlandticket"));
   expect(text(ice, ".if-missed")).not.toContain("Deutschlandticket");
 });
 

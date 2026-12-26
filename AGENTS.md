@@ -143,7 +143,7 @@ build, update-region) only there: through the links they change what the Docker 
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
 - Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
-  (opening hours, alternative routes): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+  (opening hours, alternative routes, public transport fares): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
 - The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder

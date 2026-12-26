@@ -5,6 +5,7 @@
  */
 
 const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
 
 export class Writer {
   private view = new DataView(new ArrayBuffer(1024));
@@ -79,6 +80,13 @@ export class Reader {
   f64(): number {
     this.at += 8;
     return this.view.getFloat64(this.at - 8, true);
+  }
+
+  text(): string {
+    const length = this.i32();
+    this.at += length;
+    const { buffer, byteOffset } = this.view;
+    return fromUtf8.decode(new Uint8Array(buffer, byteOffset + this.at - length, length));
   }
 
   list<T>(read: () => T): T[] {
