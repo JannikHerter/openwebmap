@@ -23,6 +23,8 @@ data class RoadBreakdown(
     val hardestSac: Int,
     /** Traffic lights on the way, in metres along the route. */
     val signals: List<Double>,
+    /** Height of the road on the way (cars; for the use of an electric one). */
+    val heights: List<Height>,
 )
 
 @Serializable
@@ -42,7 +44,21 @@ internal data class EdgeKinds(
     /** A traffic light at the end of the edge, in the direction of travel. */
     val traffic_signal: Boolean? = null,
     val end_node: VNode? = null,
+    /** Metres above the sea; in a tunnel those of the mountain over it. */
+    val mean_elevation: Double? = null,
+    val tunnel: Boolean? = null,
 )
+
+/** The height in the middle of each edge (from `offsetM`), but not in tunnels. */
+internal fun heightsOf(edges: List<EdgeKinds>, offsetM: Double): List<Height> {
+    var along = offsetM
+    return edges.mapNotNull { e ->
+        val length = (e.length ?: 0.0) * 1000
+        val middle = along + length / 2
+        along += length
+        e.mean_elevation?.takeIf { e.tunnel != true }?.let { Height(middle, it) }
+    }
+}
 
 @Serializable
 internal data class KindsTrace(val edges: List<EdgeKinds>? = null)
@@ -73,6 +89,14 @@ val ROAD_KEYS_CAR = listOf("motorway", "main", "local")
 
 /** A stop this far from where the route reaches it was moved by the router: the UI says so. */
 const val MISSED_STOP_M = 200.0
+
+/**
+ * A car's stop this far from its route may have been cut off by a live closure (Router.kt asks the
+ * router). Nearer it is a walk from where a car can get to: a park, a pedestrian zone, or a closed
+ * street with an open one beside it, where the way through the closure would be worse
+ * (docs/architecture.md, "Cut off by a closure", with the measurements).
+ */
+const val CUT_OFF_M = 500.0
 
 /** A stop the route misses: its position in the trip's points (0 = the start) and by how far. */
 data class MissedStop(val index: Int, val meters: Double)
@@ -156,5 +180,6 @@ internal fun roadBreakdownOf(pieces: List<Pair<Double, List<EdgeKinds>>>, costin
         difficulty = breakdownOf(edges, SAC_KEYS, ::sacPart),
         hardestSac = hardestSac(edges),
         signals = pieces.flatMap { (offset, e) -> signalPositions(e, offset) },
+        heights = pieces.flatMap { (offset, e) -> heightsOf(e, offset) },
     )
 }

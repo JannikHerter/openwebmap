@@ -92,6 +92,10 @@ private:
   std::string
   Open(const std::string& path, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
 
+  // Has the disk fetch a block without waiting for it. Does nothing if it is in memory.
+  void Fetch(size_t block) const;
+
+  int fd_ = -1;
   void* map_ = nullptr;
   size_t size_ = 0;
   std::unordered_map<uint64_t, const Tile*> tiles_;
@@ -140,11 +144,18 @@ public:
 private:
   static constexpr uint32_t kNone = LowerBoundsFile::kNone;
   static constexpr uint32_t kUnknown = kNone - 1;
+  static constexpr uint32_t kFetched = kNone - 2; // unknown too, but its arcs are on their way
   static constexpr uint32_t kPageBits = 10;
 
   const LowerBoundsFile::Tile* TileOf(const baldr::GraphId& id);
   uint32_t VertexOf(const baldr::GraphId& node);
   uint32_t Evaluate(uint32_t vertex);
+  // Everything in the file but the small table of tiles has to be fetched before it is read (see
+  // LowerBoundsFile::Open).
+  void Fetch(const void* from, size_t bytes);
+  // The arcs of these vertices and of all that `reach` adds while it looks at them, the whole way
+  // up. In rounds, so that the disk has many blocks to fetch at the same time.
+  template <typename Reach> void FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach);
   uint32_t& Slot(uint32_t vertex);
 
   std::shared_ptr<const LowerBoundsFile> file_;
@@ -153,6 +164,8 @@ private:
   const LowerBoundsFile::Tile* last_ = nullptr;
   std::unordered_map<uint32_t, uint32_t> from_ends_;
   std::vector<std::unique_ptr<uint32_t[]>> pages_;
+  std::vector<bool> fetched_;     // the file's blocks this request has fetched
+  std::vector<uint32_t> upwards_; // Get's, to keep its memory
 };
 
 // Finds the file for a request's costs, by the settings in thor.lower_bounds:

@@ -1,14 +1,14 @@
 /**
  * Query set for the countries beyond gen.ts's four: addresses, postcodes and names from the
  * Photon dumps, typed the way people of each country write them (`WRITTEN` below and the
- * address orders of src/countries.json). Written for run.ts, one JSON query per line.
+ * address orders of owm-search's countries.json). Written for run.ts, one JSON query per line.
  *
  *   node apps/geocoder/eval/gen-europe.ts --dumps <dir> --files czech-republic,denmark,greece \
  *     --out data/geocoder-eval/europe.jsonl [--n 40] [--seed 42] [--jobs 3]
  *
  * --n: queries per country and variant. Deterministic for a seed and the same dumps, one pass
  * over each dump. The Latin spellings of Greek and Cyrillic streets are ICU's (`uconv`, the BGN
- * systems), not the geocoder's own (src/translit.rs), so that the eval doesn't check it with
+ * systems), not the geocoder's own (owm-search's translit.rs), so that the eval doesn't check it with
  * itself; without `uconv` they are left out.
  */
 import { execFileSync } from "node:child_process";
@@ -37,7 +37,10 @@ interface Rules {
   two_numbers?: boolean;
 }
 const RULES = JSON.parse(
-  readFileSync(join(import.meta.dirname, "../src/countries.json"), "utf8"),
+  readFileSync(
+    join(import.meta.dirname, "../../../engine/crates/owm-search/src/countries.json"),
+    "utf8",
+  ),
 ) as Record<string, Rules>;
 
 /** What people there add to an address: the street word OSM leaves out, a flat, the script. */

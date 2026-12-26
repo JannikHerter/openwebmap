@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChargeConnectors, ChargePrice, PlugType } from "@openwebmap/shared";
+import { feedOf } from "../feeds.ts";
 import { PackedLocations } from "./packed.ts";
 import type { FeedLocation } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
@@ -277,6 +278,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * locations: ~5 MB instead of ~110 MB of pages), so a restart doesn't walk again.
  */
 export class EcoMovementFeed {
+  private readonly status = feedOf("ecomovement");
   private readonly store: ChargingStore;
   private readonly token: string;
   private readonly userAgent: string;
@@ -326,6 +328,7 @@ export class EcoMovementFeed {
     this.at = at;
     this.count = locations.added;
     this.store.set("ecomovement", locations, new Date(at));
+    this.status.ok(locations.added, { at });
   }
 
   /** One page; a 429 waits as long as the API says (or a minute) and asks again, twice. */
@@ -379,12 +382,17 @@ export class EcoMovementFeed {
     }
   }
 
+  feeds() {
+    return [this.status];
+  }
+
   start(): void {
     const log = (msg: string) =>
       console.log(`${new Date().toISOString()} charging ecomovement: ${msg}`);
     if (this.loadCached()) log(`${this.count} sites from cache`);
     const run = (): void => {
-      this.refresh()
+      this.status
+        .watch(() => this.refresh())
         .then(() => {
           log(`${this.count} sites`);
           setTimeout(run, EVERY_S * 1000).unref();

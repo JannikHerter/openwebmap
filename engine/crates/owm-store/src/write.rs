@@ -1,0 +1,167 @@
+//! Writing packs. The same sections and blocks always give the same bytes.
+
+use std::io::{self, Write};
+
+use crate::bytes::put_varint;
+use crate::crc::crc32;
+use crate::pack::{Codec, Kind, MAX_BLOCK, MAX_STORED, PAGE, Trailer};
+
+/// Directories up to this size are read together with the root.
+const INLINE_DIR: usize = 16 << 10;
+
+struct Open {
+    name: String,
+    version: u16,
+    codec: Codec,
+    kind: Kind,
+    meta: Vec<u8>,
+    count: usize,
+    /// the directory's pages, one after the other
+    dir: Vec<u8>,
+    first_keys: Vec<u64>,
+    last_key: Option<u64>,
+}
+
+/// Writes a pack front to back.
+pub struct PackWriter<W> {
+    out: W,
+    at: u64,
+    sections: Vec<Open>,
+    level: u8,
+}
+
+/// What a manifest says about a pack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Built {
+    pub len: u64,
+    /// where the root starts: a reader's first request is `root..len`
+    pub root: u64,
+    /// hash of the root, and through its CRCs of everything in the pack
+    pub id: u128,
+}
+
+impl<W: Write> PackWriter<W> {
+    pub fn new(out: W) -> Self {
+        PackWriter { out, at: 0, sections: Vec::new(), level: 9 }
+    }
+
+    /// Starts the next section; the blocks that follow belong to it.
+    pub fn section(&mut self, name: &str, version: u16, kind: Kind, codec: Codec) {
+        assert!(self.sections.iter().all(|s| s.name != name), "section {name} twice");
+        self.sections.push(Open {
+            name: name.into(),
+            version,
+            codec,
+            kind,
+            meta: Vec::new(),
+            count: 0,
+            dir: Vec::new(),
+            first_keys: Vec::new(),
+            last_key: None,
+        });
+    }
+
+    /// The current section's `meta`.
+    pub fn meta(&mut self, meta: Vec<u8>) {
+        self.sections.last_mut().expect("a section").meta = meta;
+    }
+
+    /// Adds a block to the current section. Dense sections take keys 0, 1, 2 …, keyed ones
+    /// ascending keys.
+    pub fn block(&mut self, key: u64, data: &[u8]) -> io::Result<()> {
+        if data.len() > MAX_BLOCK {
+            return Err(io::Error::other(format!("a block of {} bytes", data.len())));
+        }
+        let codec = self.sections.last().expect("a section").codec;
+        match codec {
+            // (a stored length of 0 is a removed block)
+            Codec::Raw if data.is_empty() => Err(io::Error::other("an empty block in a raw section")),
+            Codec::Raw => self.stored(key, data),
+            Codec::Deflate => {
+                let packed = miniz_oxide::deflate::compress_to_vec(data, self.level);
+                self.stored(key, &packed)
+            }
+        }
+    }
+
+    /// Says that a key has no block (any more): hides the one of the packs below.
+    pub fn removed(&mut self, key: u64) -> io::Result<()> {
+        self.stored(key, &[])
+    }
+
+    fn stored(&mut self, key: u64, bytes: &[u8]) -> io::Result<()> {
+        let s = self.sections.last_mut().expect("a section");
+        if bytes.len() > MAX_STORED {
+            return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
+        }
+        let in_order = match s.kind {
+            Kind::Dense => key == s.count as u64,
+            Kind::Keyed => s.last_key.is_none_or(|last| key > last),
+        };
+        if !in_order {
+            return Err(io::Error::other(format!("section {}: key {key} is out of order", s.name)));
+        }
+        if s.count.is_multiple_of(PAGE) {
+            s.dir.extend_from_slice(&self.at.to_le_bytes());
+            if s.kind == Kind::Keyed {
+                s.first_keys.push(key);
+            }
+        }
+        if s.kind == Kind::Keyed {
+            s.dir.extend_from_slice(&key.to_le_bytes());
+        }
+        s.dir.extend_from_slice(&(bytes.len() as u32).to_le_bytes()[..3]);
+        s.dir.extend_from_slice(&crc32(bytes).to_le_bytes());
+        s.count += 1;
+        s.last_key = Some(key);
+        self.out.write_all(bytes)?;
+        self.at += bytes.len() as u64;
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> io::Result<Built> {
+        // the large directories before the root, the small ones as its first part
+        let mut places = Vec::new();
+        let mut root_bytes = Vec::new();
+        for s in self.sections.iter().filter(|s| s.dir.len() > INLINE_DIR) {
+            places.push((s.name.clone(), self.at));
+            self.out.write_all(&s.dir)?;
+            self.at += s.dir.len() as u64;
+        }
+        for s in self.sections.iter().filter(|s| s.dir.len() <= INLINE_DIR) {
+            places.push((s.name.clone(), self.at + root_bytes.len() as u64));
+            root_bytes.extend_from_slice(&s.dir);
+        }
+        let table_at = root_bytes.len();
+        put_varint(&mut root_bytes, self.sections.len() as u64);
+        for s in &self.sections {
+            let place = places.iter().find(|p| p.0 == s.name).expect("every section has a place").1;
+            let table = &mut root_bytes;
+            put_varint(table, s.name.len() as u64);
+            table.extend_from_slice(s.name.as_bytes());
+            table.extend_from_slice(&s.version.to_le_bytes());
+            table.extend_from_slice(&[s.codec as u8, s.kind as u8]);
+            put_varint(table, s.count as u64);
+            put_varint(table, place);
+            put_varint(table, s.meta.len() as u64);
+            table.extend_from_slice(&s.meta);
+            for page in s.dir.chunks(8 + PAGE * s.kind.entry()) {
+                table.extend_from_slice(&crc32(page).to_le_bytes());
+            }
+            for key in &s.first_keys {
+                table.extend_from_slice(&key.to_le_bytes());
+            }
+        }
+        let id = fnv128(&root_bytes[table_at..]);
+        Trailer::append(&mut root_bytes, self.at, self.at + table_at as u64);
+        self.out.write_all(&root_bytes)?;
+        self.out.flush()?;
+        Ok(Built { len: self.at + root_bytes.len() as u64, root: self.at, id })
+    }
+}
+
+fn fnv128(data: &[u8]) -> u128 {
+    data.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| {
+        (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B)
+    })
+}

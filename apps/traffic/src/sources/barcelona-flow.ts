@@ -1,4 +1,5 @@
 import type { Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
@@ -257,7 +258,7 @@ export function createBarcelonaFlowSource(): TrafficSource {
     } catch (err) {
       if (!sections.size) throw err;
       loadedAt = ctx.now() - SECTIONS_MAX_AGE_MS + SECTIONS_RETRY_MS;
-      ctx.log(`barcelona-flow: keeping the old sections: ${(err as Error).message}`);
+      ctx.log(`barcelona-flow: keeping the old sections: ${describeError(err)}`);
     }
   }
 
