@@ -38,6 +38,8 @@ patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search 
   nigiri.departures osr motis motis.departures)
 disabled=()
 suffix=""
+# from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later
+patches+=(nigiri-starts)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;
