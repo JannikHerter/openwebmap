@@ -30,6 +30,7 @@ curl -LO https://download.geofabrik.de/europe/liechtenstein-261225.osm.pbf -LO h
 curl -LO https://download.geofabrik.de/europe/monaco-261225.osm.pbf -LO https://download.geofabrik.de/europe/monaco.poly
 # all of OSM's changes up to this time are in an extract. It has to be the same for all of them: 2026-12-25T21:21:35Z
 osmium fileinfo -g header.option.osmosis_replication_timestamp liechtenstein-261225.osm.pbf
+osmium fileinfo -g header.option.osmosis_replication_timestamp monaco-261225.osm.pbf
 osmium merge -o map.osm.pbf liechtenstein-261225.osm.pbf monaco-261225.osm.pbf
 cat liechtenstein.poly monaco.poly > map.poly
 # 2. the store. It is at sequence 0: the merged file doesn't say any more which changes are in it
@@ -39,12 +40,14 @@ owm-living tiles store base.pmtiles
 curl -L https://planet.openstreetmap.org/replication/minute/007/430/858.state.txt
 # 4. a fork that knows it has that minute, and the minutes after it, 60 at a time
 owm-living fork store live 7430858
-curl -Lo 7430859.osc.gz https://planet.openstreetmap.org/replication/minute/007/430/859.osc.gz   # and so on
+curl -Lo 7430859.osc.gz https://planet.openstreetmap.org/replication/minute/007/430/859.osc.gz
+curl -Lo 7430860.osc.gz https://planet.openstreetmap.org/replication/minute/007/430/860.osc.gz   # and so on
 owm-living minutes live map.poly 60 7430859.osc.gz 7430860.osc.gz
 ```
 
-Too early a minute in step 3 does no harm, if all after it are taken: a change that is there already is none. Too late a
-one leaves a gap that only the next build closes.
+The minute in step 3 has to be the right one. A later one leaves a gap: what was edited in between is missing. An earlier
+one can bring things that don't belong there: a point that came into the region and left it again before the extract
+was made isn't in the extract, but the store keeps it once it has seen it. Both last until the next build.
 
 ## Where is what
 
