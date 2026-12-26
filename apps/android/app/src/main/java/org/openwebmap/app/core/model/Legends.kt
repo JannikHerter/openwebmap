@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
  * assets/style/legend.json, in the colours of the exported styles.
  */
 
-/** One of: lines side by side, a dot with a ring, a number in a box. */
+/** One of: lines side by side, a sign, a dot with a ring, a number in a box. */
 @Serializable
 data class Swatch(
     val line: List<String> = emptyList(),
@@ -24,6 +24,11 @@ data class Swatch(
     val ticks: Boolean = false,
     /** Under the line: how difficult a piste is. */
     val dots: Int = 0,
+    /** Of the line. */
+    val opacity: Float = 1f,
+    /** A sign that stands along the line, in this `color`. */
+    val mark: String? = null,
+    val color: String? = null,
     val dot: String? = null,
     val ring: String? = null,
     val box: String? = null,

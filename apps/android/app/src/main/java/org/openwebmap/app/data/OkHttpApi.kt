@@ -29,6 +29,7 @@ import org.openwebmap.app.core.api.SlowSearch
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.core.offline.RangeRefused
+import org.openwebmap.app.core.offline.THEMES
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
 import java.io.OutputStream
@@ -115,7 +116,7 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
             throw IOException("the server did not supply a range of its road shield archive")
         }
-        if (archives != null && token != null && response.code == 404 && request.url.encodedPath.endsWith(ArchiveVersions.PISTES_PATH)) {
+        if (archives != null && token != null && response.code == 404 && THEMES.any { request.url.encodedPath.endsWith(ArchiveVersions.themePath(it)) }) {
             archives.onMissing(request.url)
         }
         response

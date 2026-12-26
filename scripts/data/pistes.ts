@@ -16,9 +16,17 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { countryAt } from "../../packages/shared/src/countries.ts";
 import { geoJsonSeq, lines } from "./lines.ts";
-import { chainCoords, parseOplTags, planChains } from "./transit-lines.ts";
-
-type Tags = Record<string, string>;
+import {
+  type Drawn,
+  joined,
+  lengthKm,
+  middleOf,
+  oplFields,
+  oplNodes,
+  type Tags,
+  Totals,
+} from "./osm-ways.ts";
+import { parseOplTags } from "./transit-lines.ts";
 
 /**
  * What the map draws apart. `offpiste`: a descent that is mapped, but not groomed
@@ -255,100 +263,6 @@ export const minZoomOf = (props: PisteProps | LiftProps): number =>
         ? 11
         : 9;
 
-/** One way with what is drawn of it. */
-export interface Drawn<P> {
-  props: P;
-  /** The OSM nodes at its ends. */
-  first: number;
-  last: number;
-  /** lon, lat, lon, lat, … */
-  coords: number[];
-}
-
-/** GeoJSON lines, one for all ways in a row that say the same. */
-export function* joined<P extends PisteProps | LiftProps>(ways: Drawn<P>[]) {
-  const groups = new Map<string, Drawn<P>[]>();
-  for (const way of ways) {
-    const key = JSON.stringify(way.props);
-    const group = groups.get(key);
-    if (group) group.push(way);
-    else groups.set(key, [way]);
-  }
-  for (const group of groups.values()) {
-    const { props } = group[0] as Drawn<P>;
-    const ends = group.map(({ first, last }, i) => ({ id: i + 1, first, last }));
-    for (const { path, seed } of planChains(ends)) {
-      const flat = chainCoords(path, seed, (id) => (group[id - 1] as Drawn<P>).coords);
-      const coordinates: [number, number][] = [];
-      for (let i = 0; i < flat.length; i += 2)
-        coordinates.push([flat[i] as number, flat[i + 1] as number]);
-      yield {
-        type: "Feature",
-        tippecanoe: { minzoom: minZoomOf(props) },
-        geometry: { type: "LineString", coordinates },
-        properties: props,
-      };
-    }
-  }
-}
-
-/** OPL fields after the id: `Tk=v Mw1@` → { T: "k=v", M: "w1@" }. */
-export function oplFields(line: string): { id: number; f: Record<string, string> } {
-  const [id = "", ...rest] = line.split(" ");
-  const f: Record<string, string> = {};
-  for (const part of rest) if (part) f[part[0] as string] = part.slice(1);
-  return { id: Number(id.slice(1)), f };
-}
-
-/** `n1x7.1y46.2,n2x7.2y46.3` → its ends and coordinates; nodes the extract lacks are left out. */
-export function oplNodes(text: string): Omit<Drawn<never>, "props"> | undefined {
-  const coords: number[] = [];
-  let first = 0;
-  let last = 0;
-  for (const m of text.matchAll(/n(\d+)x(-?[\d.]+)y(-?[\d.]+)/g)) {
-    last = Number(m[1]);
-    first ||= last;
-    coords.push(Number(m[2]), Number(m[3]));
-  }
-  return coords.length >= 4 ? { first, last, coords } : undefined;
-}
-
-function lengthKm(coords: number[]): number {
-  let km = 0;
-  for (let i = 2; i < coords.length; i += 2) {
-    const [x1, y1, x2, y2] = coords.slice(i - 2, i + 2) as [number, number, number, number];
-    const x = (x2 - x1) * Math.cos(((y1 + y2) * Math.PI) / 360);
-    km += Math.hypot(x, y2 - y1) * 111.2;
-  }
-  return km;
-}
-
-/** What each country has, for the build's log and the docs. */
-class Totals {
-  private rows = new Map<string, Record<string, number>>();
-  add(country: string | undefined, column: string, amount: number) {
-    for (const key of [country ?? "–", "all"]) {
-      const row = this.rows.get(key) ?? {};
-      row[column] = (row[column] ?? 0) + amount;
-      this.rows.set(key, row);
-    }
-  }
-  print() {
-    const columns = ["downhill km", "with difficulty", "nordic km", "sled km", "hike km"];
-    columns.push("offpiste km", "skitour km", "connection km", "lifts", "for walkers");
-    console.log(`| country | ${columns.join(" | ")} |`);
-    console.log(`|---|${columns.map(() => "---:|").join("")}`);
-    const size = (r: Record<string, number>) => (r["downhill km"] ?? 0) + (r["nordic km"] ?? 0);
-    for (const [country, row] of [...this.rows].sort(([, a], [, b]) => size(b) - size(a))) {
-      const share = (100 * (row["with difficulty"] ?? 0)) / (row["downhill km"] || 1);
-      const cells = columns.map((c) =>
-        c === "with difficulty" ? `${Math.round(share)} %` : Math.round(row[c] ?? 0),
-      );
-      console.log(`| ${country} | ${cells.join(" | ")} |`);
-    }
-  }
-}
-
 async function main([relationsOpl, waysOpl, areasGeojson, out]: string[]) {
   if (!relationsOpl || !waysOpl || !areasGeojson || !out) {
     console.error("usage: pistes.ts <relations.opl> <ways.opl> <areas.geojsonseq> <out dir>");
@@ -379,8 +293,7 @@ async function main([relationsOpl, waysOpl, areasGeojson, out]: string[]) {
     if (!relations.length && !tags["piste:type"] && !tags.aerialway && !tags.railway) continue;
     const nodes = oplNodes(f.N ?? "");
     if (!nodes) continue;
-    const middle = 2 * Math.floor(nodes.coords.length / 4);
-    const country = countryAt([nodes.coords[middle] as number, nodes.coords[middle + 1] as number]);
+    const country = countryAt(middleOf(nodes.coords));
     const lift = liftOf(tags);
     if (lift) {
       lifts.push({ props: lift, ...nodes });
@@ -421,10 +334,12 @@ async function main([relationsOpl, waysOpl, areasGeojson, out]: string[]) {
   function* texts(features: Iterable<object>) {
     for (const f of features) yield `${JSON.stringify(f)}\n`;
   }
-  await write("pistes", texts(joined(pistes)));
-  await write("lifts", texts(joined(lifts)));
+  await write("pistes", texts(joined(pistes, minZoomOf)));
+  await write("lifts", texts(joined(lifts, minZoomOf)));
   await write("areas", areas());
-  totals.print();
+  const columns = ["downhill km", "with difficulty", "nordic km", "sled km", "hike km"];
+  columns.push("offpiste km", "skitour km", "connection km", "lifts", "for walkers");
+  totals.print(columns, 3, { "with difficulty": "downhill km" });
 }
 
 if (import.meta.main) await main(process.argv.slice(2));

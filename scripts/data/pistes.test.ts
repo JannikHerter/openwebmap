@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { joined, liftOf, minutesOf, minZoomOf, oplNodes, pisteOf } from "./pistes.ts";
+import { joined, oplNodes } from "./osm-ways.ts";
+import { liftOf, minutesOf, minZoomOf, pisteOf } from "./pistes.ts";
 
 const downhill = (tags: Record<string, string> = {}) => ({ "piste:type": "downhill", ...tags });
 
@@ -115,7 +116,7 @@ it("joins the ways of a piste that say the same", () => {
     last,
     coords: [first, 46, last, 46],
   });
-  const features = [...joined([way(1, 2, "A"), way(3, 2, "A"), way(3, 4, "B")])];
+  const features = [...joined([way(1, 2, "A"), way(3, 2, "A"), way(3, 4, "B")], minZoomOf)];
   expect(features).toHaveLength(2);
   const [a] = features;
   expect(a?.geometry.coordinates.map(([x]) => x).sort()).toEqual([1, 2, 3]);

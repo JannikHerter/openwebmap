@@ -4,6 +4,7 @@
 # (build_<theme>), build-offline.sh cuts them for the Android app's regions and remote-build.sh
 # brings them to the serve host. A name is lowercase letters.
 #
-#   pistes   ski pistes and lifts (docs/data-sources/pistes.md)
+#   pistes      ski pistes and lifts (docs/data-sources/pistes.md)
+#   cycleways   cycle tracks and lanes (docs/data-sources/cycleways.md)
 # shellcheck disable=SC2034 # used by the scripts that source it
-THEMES=(pistes)
+THEMES=(pistes cycleways)

@@ -333,20 +333,22 @@ export interface WayEnds {
 /**
  * Join one set of ways in input order without their geometry. A negative id in the resulting
  * path means traverse that way backwards. Keep the position of the original way (seed) so
- * both joins keep its copy of the shared point, even when the coordinates disagree.
+ * both joins keep its copy of the shared point, even when the coordinates disagree. `directed`:
+ * a way is never traversed backwards, so a chain has one direction.
  */
-export function* planChains(ways: WayEnds[]) {
+export function* planChains(ways: WayEnds[], directed = false) {
   const used = new Uint8Array(ways.length);
   const ends = new Map<number, number[]>();
   for (const [i, w] of ways.entries()) {
     push(ends, w.first, i);
     push(ends, w.last, i); // a closed way twice
   }
-  const next = (node: number, from: number): number | undefined => {
+  const next = (node: number, from: number, end: "first" | "last"): number | undefined => {
     const at = ends.get(node);
     if (at?.length !== 2) return undefined;
     const other = at[0] === from ? at[1] : at[0];
-    return other === undefined || other === from || used[other] ? undefined : other;
+    if (other === undefined || other === from || used[other]) return undefined;
+    return directed && ways[other]?.[end] !== node ? undefined : other;
   };
   for (const [start, w0] of ways.entries()) {
     if (used[start]) continue;
@@ -354,7 +356,7 @@ export function* planChains(ways: WayEnds[]) {
     const after = [w0.id];
     let from = w0.first;
     let to = w0.last;
-    for (let cur = start, n = next(to, cur); n !== undefined; n = next(to, cur)) {
+    for (let cur = start, n = next(to, cur, "first"); n !== undefined; n = next(to, cur, "first")) {
       used[n] = 1;
       const w = ways[n] as WayEnds;
       const forward = w.first === to;
@@ -363,7 +365,11 @@ export function* planChains(ways: WayEnds[]) {
       cur = n;
     }
     const before: number[] = [];
-    for (let cur = start, n = next(from, cur); n !== undefined; n = next(from, cur)) {
+    for (
+      let cur = start, n = next(from, cur, "last");
+      n !== undefined;
+      n = next(from, cur, "last")
+    ) {
       used[n] = 1;
       const w = ways[n] as WayEnds;
       const forward = w.last === from;

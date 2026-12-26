@@ -10,6 +10,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.offline.CYCLEWAYS
+import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.core.shields.fillShieldTemplate
 import java.io.File
 
@@ -101,17 +103,34 @@ class StyleLayersTest {
     @Test
     fun `pistes with all lifts, the hiking map with those for walkers, neither without their tiles`() {
         for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
-            fun skiing(layers: MapLayers, pistes: Boolean = true) =
-                styleWithLayers(asset(name), layers, pistes = pistes).let { json -> ids(json).filter { it.startsWith("owm-pistes") || it.startsWith("owm-lifts") } to (SRC_PISTES in sources(json)) }
+            fun skiing(layers: MapLayers, vararg missing: String) =
+                styleWithLayers(asset(name), layers, missing = missing.toSet()).let { json -> ids(json).filter { it.startsWith("owm-pistes") || it.startsWith("owm-lifts") } to (themeSource(PISTES) in sources(json)) }
             val (all, source) = skiing(MapLayers(pistes = true))
             assertTrue(source && listOf("owm-pistes-downhill", "owm-pistes-tour", "owm-pistes-drag-lifts", "owm-lifts").all { it in all })
             assertEquals(listOf("owm-lifts", "owm-lifts-ticks", "owm-lifts-labels") to true, skiing(MapLayers(hiking = true)))
             assertEquals(emptyList<String>() to false, skiing(MapLayers(cycling = true)))
-            assertEquals(emptyList<String>() to false, skiing(MapLayers(pistes = true, hiking = true), pistes = false))
+            assertEquals(emptyList<String>() to false, skiing(MapLayers(pistes = true, hiking = true), PISTES))
         }
         val cache = StyleTemplates()
         val with = cache.get("light", MapLayers(pistes = true), null, asset = ::asset)
-        assertTrue(cache.get("light", MapLayers(pistes = true), null, pistes = false, asset = ::asset) != with)
+        assertTrue(cache.get("light", MapLayers(pistes = true), null, setOf(PISTES), asset = ::asset) != with)
+    }
+
+    @Test
+    fun `the cycling map has the tracks and lanes under its routes, and only the routes without their tiles`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            fun style(layers: MapLayers, vararg missing: String) = styleWithLayers(asset(name), layers, missing = missing.toSet())
+            fun ways(json: String) = ids(json).filter { it.startsWith("owm-cycleways") }
+            val all = style(MapLayers(cycling = true))
+            assertTrue(themeSource(CYCLEWAYS) in sources(all) && listOf("owm-cycleways-track", "owm-cycleways-lane-side", "owm-cycleways-none").all { it in ways(all) })
+            assertTrue(ids(all).indexOf("owm-cycleways-none") < ids(all).indexOf("owm-routes-cycling"))
+            // offline: the region has them, not the routes
+            assertEquals(ways(all), ways(style(MapLayers(cycling = true).offline())))
+            for (without in listOf(style(MapLayers(cycling = true), CYCLEWAYS), style(MapLayers(hiking = true)))) {
+                assertEquals(emptyList<String>() to false, ways(without) to (themeSource(CYCLEWAYS) in sources(without)))
+            }
+            assertTrue("owm-routes-cycling" in ids(style(MapLayers(cycling = true), CYCLEWAYS)))
+        }
     }
 
     @Test

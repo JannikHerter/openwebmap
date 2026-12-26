@@ -894,7 +894,8 @@ function withBuildings3d(
 /**
  * When the style is rebuilt (light/dark, map/satellite, terrain), keep our own overlay
  * sources and layers (traffic, routes, …). Overlay layers carry
- * `metadata["owm:below-labels"]` if they belong under the labels.
+ * `metadata["owm:below-labels"]` if they belong under the labels, and `metadata["owm:theme"]`
+ * if under the waymarked routes too (theme.ts).
  */
 export function carryOverOverlays(
   previous: StyleSpecification | undefined,
@@ -913,8 +914,9 @@ export function carryOverOverlays(
   const overlays = previous.layers.filter(
     (l) => "source" in l && typeof l.source === "string" && !STYLE_SOURCES.has(l.source),
   );
-  const below = overlays.filter((l) => isBelowLabels(l));
-  const above = overlays.filter((l) => !isBelowLabels(l));
+  const themes = overlays.filter((l) => isMarked(l, "owm:theme"));
+  const below = overlays.filter((l) => isMarked(l, "owm:below-labels"));
+  const above = overlays.filter((l) => !themes.includes(l) && !below.includes(l));
   // While driving, put road overlays on the ground. The translucent buildings
   // leave a faint route visible around a blind corner without a second route layer.
   const labelIndex = next.layers.findIndex(
@@ -923,6 +925,9 @@ export function carryOverOverlays(
   const base = [...next.layers];
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
+  // (while driving, the route is under the waymarked routes: the themes are under both)
+  const first = base.findIndex((l, i) => i === labelIndex || l.id.startsWith("owm-routes-"));
+  base.splice(first >= 0 ? first : base.length, 0, ...themes);
   // Pitch and globe settings are applied on the live map. Resetting them here and
   // immediately setting them back makes MapLibre lay out all the visible tiles twice.
   const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
@@ -940,7 +945,7 @@ export function carryOverOverlays(
   };
 }
 
-function isBelowLabels(layer: LayerSpecification): boolean {
+function isMarked(layer: LayerSpecification, mark: string): boolean {
   const meta = layer.metadata as Record<string, unknown> | undefined;
-  return meta?.["owm:below-labels"] === true;
+  return meta?.[mark] === true;
 }

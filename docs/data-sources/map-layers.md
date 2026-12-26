@@ -33,7 +33,8 @@ and indoor maps the app switches off offline). The monthly update pushes it with
 
 **Themes.** Ski pistes and lifts are not in `overlays.pmtiles` but an archive of their own,
 `data/tiles/pistes.pmtiles`, which nobody loads who hasn't switched them (or the hiking map) on:
-[pistes.md](pistes.md), with what [a second theme](pistes.md#a-second-theme) needs.
+[pistes.md](pistes.md), with what [another theme](pistes.md#a-second-theme) needs. Cycle tracks and lanes are the
+second, `data/tiles/cycleways.pmtiles`, loaded with the cycle routes: [cycleways.md](cycleways.md).
 
 **Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL
@@ -270,7 +271,7 @@ its own place on the screen (`.view-navigating .radar-bar` in `styles.css`).
 **The Android app has the same parts** (`ui/LayerLegend.kt`: `LegendCard`, `LegendKey`,
 `LegendSteps`, `LegendBand`) and the same states (`core/model/LayerState.kt`). `ui/MapLegends.kt`
 lists the cards: a new layer adds one `LegendCard` there. The keys of the style's layers come
-from the web app: `export-native-style` writes `LEGEND_LAYERS` (and the pistes' and lifts') to `assets/style/legend.json`
+from the web app: `export-native-style` writes `LEGEND_LAYERS` (and the themes') to `assets/style/legend.json`
 next to the styles, and a new text needs a line in `legendLabel`. What differs: `DrawnState`
 learns from MapLibre's tile events whether tiles failed (`MapController.onTileAction`), and
 "Try again" loads the style anew with other addresses for the layers' sources, because MapLibre

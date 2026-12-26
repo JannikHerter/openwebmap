@@ -1,7 +1,7 @@
 import { featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
-import { LIFT_LEGEND, liftLayers, PISTE_LEGEND, PISTE_SOURCE, pisteLayers } from "./style.ts";
-import { PISTE_CLICK_LAYERS } from "./tap.ts";
+import { THEME_CLICK_LAYERS } from "../map/themeTap.ts";
+import { LIFT_LEGEND, liftLayers, PISTE_LEGEND, PISTES, pisteLayers } from "./style.ts";
 
 const all = (dark: boolean) => [...pisteLayers(dark), ...liftLayers(dark)];
 
@@ -25,7 +25,7 @@ describe.each(["light", "dark"] as const)("pistes and lifts on the %s map", (loo
       version: 8 as const,
       glyphs: "https://localhost/{fontstack}/{range}.pbf",
       sources: {
-        [PISTE_SOURCE]: { type: "vector" as const, tiles: ["https://localhost/{z}/{x}/{y}"] },
+        [PISTES.source]: { type: "vector" as const, tiles: ["https://localhost/{z}/{x}/{y}"] },
       },
       layers,
     };
@@ -59,6 +59,10 @@ it("draws every lift once: those for walkers apart", () => {
 
 it("asks and taps layers there are", () => {
   const ids = all(false).map((l) => l.id);
-  for (const id of [...PISTE_CLICK_LAYERS, ...PISTE_LEGEND.layers, ...LIFT_LEGEND.layers])
+  for (const id of [
+    ...THEME_CLICK_LAYERS.filter((id) => !id.startsWith("owm-cycleways")),
+    ...PISTE_LEGEND.layers,
+    ...LIFT_LEGEND.layers,
+  ])
     expect(ids).toContain(id);
 });

@@ -9,7 +9,6 @@ import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
 import { SAVED_LAYER, SAVED_NAMES_LAYER, savedAt } from "../place/savedOnMap.ts";
 import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
-import { PISTE_CLICK_LAYERS } from "../ski/tap.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { usePanelView } from "../ui/tripCard.ts";
@@ -19,6 +18,7 @@ import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
 import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
+import { THEME_CLICK_LAYERS } from "./themeTap.ts";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 /** Town, region and country names of the basemap (Protomaps layers). */
@@ -56,7 +56,7 @@ export const OVERLAY_LAYERS = [
 ];
 
 /** Lines that say in a popup what they are (RoutePopups), unless they give way (`lineYields`). */
-const LINE_LAYERS = [...TRANSIT_CLICK_LAYERS, ...PISTE_CLICK_LAYERS];
+const LINE_LAYERS = [...TRANSIT_CLICK_LAYERS, ...THEME_CLICK_LAYERS];
 
 const POINTER_LAYERS = [
   ...POI_LAYERS,
@@ -68,7 +68,7 @@ const POINTER_LAYERS = [
 ];
 
 /**
- * Public transport lines and pistes (their popup: RoutePopups) give way to a place under the click,
+ * Public transport lines, pistes and cycle tracks (their popup: RoutePopups) give way to a place under the click,
  * the stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
@@ -369,7 +369,7 @@ export function MapInteractions() {
       // one of the user's own places: that one, not the map's label near it
       const mine = savedAt(map, e.point);
       const poi = mine ? savedLabel(mine) : poiAt(map, e.point);
-      // a public transport line or piste under the click: its popup, unless it gives way
+      // a public transport line, piste or cycle track under the click: its popup, unless it gives way
       const lines = LINE_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
       if (onLine && !lineYields(map, e.point, currentView)) return;

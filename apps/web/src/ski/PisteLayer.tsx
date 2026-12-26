@@ -1,41 +1,16 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 import { formatDuration } from "../lib/format.ts";
-import { fetchPatiently, withTimeout } from "../lib/http.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
 import { useDrawnState, useWholeZoom } from "../map/layerState.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
-import { LABELS_START_LAYER } from "../map/style.ts";
+import { useThemeLayers, useThemeState } from "../map/theme.ts";
+import { type Describe, describeTheme } from "../map/themeTap.ts";
 import { useAppState } from "../state.tsx";
 import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { LegendKey } from "../ui/LegendKey.tsx";
-import { liftLayers, PISTE_LEGEND, PISTE_SOURCE, PISTE_TILES, pisteLayers } from "./style.ts";
-import { type Describe, describePistes } from "./tap.ts";
-
-/** Whether this server has the tiles: one whose data is older than this layer has none. */
-let tiles: "asking" | "here" | "none" | "failed" | undefined;
-const listeners = new Set<() => void>();
-const set = (next: typeof tiles) => {
-  tiles = next;
-  for (const listener of listeners) listener();
-};
-function askForTiles() {
-  if (tiles && tiles !== "failed") return;
-  set("asking");
-  fetchPatiently(PISTE_TILES, { method: "HEAD", signal: withTimeout() }).then(
-    (res) => set(res.ok ? "here" : res.status === 404 ? "none" : "failed"),
-    () => set("failed"),
-  );
-}
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-
-const STATES = { asking: "loading", here: "loading", none: "notHere", failed: "failed" } as const;
+import { liftLayers, PISTE_LEGEND, PISTES, pisteLayers } from "./style.ts";
 
 const KINDS: Record<string, MessageKey> = {
   downhill: "pisteDownhill",
@@ -100,41 +75,15 @@ export function PisteLayer() {
   const satellite = base === "satellite";
   // over photos the light lines and texts read best
   const dark = theme || satellite;
-  const available = useSyncExternalStore(subscribe, () => tiles);
-  const here = available === "here";
-  useEffect(() => {
-    askForTiles();
-    describePistes(describe);
-  }, []);
+  const [missing, askAgain] = useThemeState(PISTES);
+  useEffect(() => describeTheme(PISTES.source, describe), []);
+  const layers = useMemo(
+    () => [...(pistes ? pisteLayers(dark) : []), ...liftLayers(dark)],
+    [pistes, dark],
+  );
+  useThemeLayers(PISTES, layers, !missing);
 
-  useEffect(() => {
-    if (!map || !here) return;
-    const layers = [...(pistes ? pisteLayers(dark) : []), ...liftLayers(dark)];
-    const draw = () => {
-      if (!map.getSource(PISTE_SOURCE))
-        map.addSource(PISTE_SOURCE, {
-          type: "vector",
-          url: `pmtiles://${window.location.origin}${PISTE_TILES}`,
-          attribution:
-            '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-        });
-      // under a route and the live traffic, whichever was there first, and under the labels
-      const before = map
-        .getLayersOrder()
-        .find((id) => id === LABELS_START_LAYER || /^owm-(route|flow|events)/.test(id));
-      for (const layer of layers) if (!map.getLayer(layer.id)) map.addLayer(layer, before);
-    };
-    draw();
-    // (again after a style swap, e.g. light ↔ dark)
-    map.on("style.load", draw);
-    return () => {
-      map.off("style.load", draw);
-      for (const { id } of layers) if (map.getLayer(id)) map.removeLayer(id);
-      if (map.getSource(PISTE_SOURCE)) map.removeSource(PISTE_SOURCE);
-    };
-  }, [map, here, pistes, dark]);
-
-  const [drawn, retry] = useDrawnState(map, PISTE_LEGEND, here && pistes);
+  const [drawn, retry] = useDrawnState(map, PISTE_LEGEND, !missing && pistes);
   const zoom = useWholeZoom(map);
   if (!pistes || view === "navigating") return null;
   return (
@@ -142,8 +91,8 @@ export function PisteLayer() {
       id="pistes"
       icon="ski"
       title={t("layerPistes")}
-      state={here ? drawn : STATES[available ?? "asking"]}
-      onRetry={here ? retry : askForTiles}
+      state={missing ?? drawn}
+      onRetry={missing ? askAgain : retry}
       className={satellite && !theme ? "on-photos" : ""}
       note={<p className="air-note">{t("pisteNote")}</p>}
     >

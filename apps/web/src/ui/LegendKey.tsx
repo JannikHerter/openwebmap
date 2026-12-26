@@ -18,7 +18,10 @@ export type Swatch =
       double?: boolean;
       ticks?: boolean;
       dots?: number;
+      opacity?: number;
     }
+  /** A sign along the line. */
+  | { mark: string; color: string }
   | { dot: string; ring: string }
   /** A number in a box, as on a signpost. */
   | { box: string };
@@ -63,6 +66,10 @@ function KeySwatch({ swatch }: { swatch: Swatch }) {
         <LineSwatch {...swatch} />
       ) : "dot" in swatch ? (
         <circle cx="13" cy="8" r="4.5" fill={swatch.dot} stroke={swatch.ring} strokeWidth="2" />
+      ) : "mark" in swatch ? (
+        <text x="13" y="13" textAnchor="middle" fontSize="15" fill={swatch.color}>
+          {swatch.mark}
+        </text>
       ) : (
         <>
           <rect x="3" y="1" width="20" height="14" rx="4" fill={swatch.box} />
@@ -76,7 +83,7 @@ function KeySwatch({ swatch }: { swatch: Swatch }) {
 }
 
 function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
-  const { line, width, casing, dash, double, ticks, dots } = swatch;
+  const { line, width, casing, dash, double, ticks, dots, opacity } = swatch;
   const all = line.length * width * (double ? 3 : 1);
   const middle = dots ? 4.5 : 8;
   const y = (i: number) => middle - all / 2 + (i + 0.5) * width;
@@ -96,6 +103,7 @@ function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
           d={`M1 ${y(i)}H25`}
           stroke={color}
           strokeWidth={width}
+          strokeOpacity={opacity}
           strokeDasharray={dash?.map((d) => d * width).join(" ")}
           // (the dots of a dotted line are round)
           strokeLinecap={(dash?.[0] ?? 1) < 1 ? "round" : undefined}

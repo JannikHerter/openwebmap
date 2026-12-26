@@ -150,8 +150,11 @@ fun themeOf(mapFile: String, theme: String): String = mapFile.removeSuffix(".pmt
 /** Ski pistes and lifts. */
 const val PISTES = "pistes"
 
+/** Cycle tracks and lanes. */
+const val CYCLEWAYS = "cycleways"
+
 /** The themes this app draws: a newer server's others are not downloaded. */
-private val THEMES = setOf(PISTES)
+val THEMES = setOf(PISTES, CYCLEWAYS)
 
 @Serializable
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())

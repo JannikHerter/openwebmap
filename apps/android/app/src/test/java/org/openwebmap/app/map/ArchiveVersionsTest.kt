@@ -11,6 +11,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.offline.CYCLEWAYS
+import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.data.mapHttpClient
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -180,7 +182,7 @@ class ArchiveVersionsTest {
             val request = Request.Builder().url("$url?v=${v.token(url)}").header("Range", "bytes=0-9").build()
             client.newCall(request).execute().use { assertEquals(code, it.code) }
         }
-        val path = ArchiveVersions.PISTES_PATH
+        val path = ArchiveVersions.themePath(PISTES)
         get(path)
         assertFalse(v.isMissing(origin, path))
         code = 404
@@ -189,6 +191,7 @@ class ArchiveVersionsTest {
         repeat(2) { get(path) }
         assertTrue(v.isMissing(origin, path))
         assertFalse(v.isMissing("$origin/other", path))
+        assertFalse(v.isMissing(origin, ArchiveVersions.themePath(CYCLEWAYS)))
         assertEquals(1, changes)
     }
 

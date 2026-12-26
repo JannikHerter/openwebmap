@@ -177,6 +177,7 @@ const OVERLAYS = [
   "carparks.json",
   "hiking-routes.json",
   "pistes.pmtiles",
+  "cycleways.pmtiles",
 ];
 
 describe("remote-build.sh, TILES_ON=serve", () => {
