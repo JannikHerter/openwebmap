@@ -13,7 +13,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TRANSIT_ONLY_FEEDS: pl-poznan, TRANSIT_RT: 0, TRANSIT_GBFS: 0, GH_TOKEN: "${{ github.token }}" }
+    env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TRANSIT_ONLY_FEEDS: pl-poznan, TRANSIT_RT: 0, TRANSIT_GBFS: 0, OWM_TODAY: "2026-12-28", GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
