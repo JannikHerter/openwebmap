@@ -58,6 +58,29 @@ describe("plannedAt", () => {
   });
 });
 
+describe("the news of a source of speeds", () => {
+  it("is as new as its measurements, and none when it has no current ones", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "ndw-speed", pollIntervalS: 60, provides: ["flow"] },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const at = Date.parse("2026-12-24T12:00:00Z");
+    const flow = [
+      { measuredAt: "2026-12-24T10:58:00Z", geometry: { coordinates: [] } },
+      { measuredAt: "2026-12-24T11:59:00+01:00", geometry: { coordinates: [] } },
+    ].map((f) => compactFlow(f as unknown as FlowSegment));
+    state.update("ndw-speed", { ...emptySnapshot(), flow }, at);
+    const known = {
+      lastSuccessAt: "2026-12-24T12:00:00.000Z",
+      dataAt: "2026-12-24T10:59:00.000Z",
+    };
+    expect(state.statuses()[0]).toMatchObject(known);
+    state.update("ndw-speed", emptySnapshot(), at + 60_000);
+    expect(state.statuses()[0]).toMatchObject({ ...known, lastError: "no current speeds" });
+  });
+});
+
 describe("flow shapes and speeds", () => {
   const state = new TrafficState();
   state.register({

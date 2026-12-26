@@ -1,0 +1,64 @@
+/* The review of imported places: loaded with it, after styles.css. */
+
+.import-dialog {
+  inline-size: min(480px, calc(100vw - 32px));
+  max-inline-size: none;
+  text-align: start;
+}
+
+.import-dialog h3 {
+  margin: 16px 0 4px;
+  font-size: 1em;
+}
+
+.import-dialog details {
+  margin-inline-start: 34px;
+}
+
+.import-dialog ul {
+  margin: 4px 0;
+  padding-inline-start: 18px;
+}
+
+.import-dialog li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 40px;
+  margin-block: 4px;
+}
+
+.import-dialog li .muted {
+  display: block;
+  font-size: 0.9em;
+}
+
+.import-dialog :is(li, .settings-option) {
+  overflow-wrap: anywhere;
+}
+
+.import-lookup {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-muted);
+}
+
+.import-lookup p {
+  margin: 0 0 10px;
+}
+
+.import-lookup progress {
+  inline-size: 100%;
+  margin-block-end: 10px;
+  accent-color: var(--accent);
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  position: sticky;
+  inset-block-end: -20px;
+  margin: 16px -20px -20px;
+  padding: 12px 20px;
+  background: var(--bg-elevated);
+  border-block-start: 1px solid var(--border);
+}

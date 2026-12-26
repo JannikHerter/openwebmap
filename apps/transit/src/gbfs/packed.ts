@@ -29,6 +29,16 @@ export type Part = (typeof PARTS)[number];
 /** When the files are from. */
 export type FeedTimes = Omit<ParsedFeed, Part>;
 
+/**
+ * Which vehicles stand where, and how many at a station, is kept this long at most, counted from the
+ * fetch or, if that is older, from the file's own last_updated. Also when its ttl is longer: Bolt's
+ * licence asks for it (docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs), and older numbers
+ * help nobody.
+ */
+export const MAX_STATUS_AGE_S = 900;
+/** How often what got too old is deleted (GbfsStore.dropOld): it isn't used for this long before. */
+export const DROP_EVERY_S = 10;
+
 /** Entries unpacked in one go: 1–2 ms, the event loop gets its turn in between. */
 const CHUNK = 1000;
 
@@ -68,9 +78,7 @@ export function packFeed(feed: ParsedFeed): FeedUpdate {
 function pack(part: Part, feed: ParsedFeed): PackedPart {
   // nothing asks for the vehicles' ids, and random ones are 40 % of what packed vehicles take
   const value =
-    part === "vehicleStatus"
-      ? feed.vehicleStatus?.map(({ id: _, homeStationId: __, ...v }) => v)
-      : feed[part];
+    part === "vehicleStatus" ? feed.vehicleStatus?.map(({ id: _, ...v }) => v) : feed[part];
   const list = Array.isArray(value);
   const chunks: PackedPart["chunks"] = [];
   let rawBytes = 0;

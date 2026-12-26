@@ -2,7 +2,6 @@ package org.openwebmap.app.map
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -83,16 +82,10 @@ class ContourCalls(private val client: Call.Factory, private val terrain: () -> 
         kept?.takeIf { it.first == server }?.second ?: ContourTiles(terrain()).also { kept = server to it }
 
     private suspend fun answer(request: Request): Response {
+        // (terrain that can't be read fails the call: a failed tile, not an empty one)
         val tile = inFlight.withPermit {
-            try {
-                val (z, x, y) = request.url.pathSegments.map(String::toInt)
-                contourVectorTile(tilesOf(request.url.queryParameter("server").orEmpty()).lines(z, x, y))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // a tile that fails stays empty
-                byteArrayOf()
-            }
+            val (z, x, y) = request.url.pathSegments.map(String::toInt)
+            contourVectorTile(tilesOf(request.url.queryParameter("server").orEmpty()).lines(z, x, y))
         }
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("")
             .code(if (tile.isEmpty()) 204 else 200)
