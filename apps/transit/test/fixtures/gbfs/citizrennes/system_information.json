@@ -1,0 +1,49 @@
+{
+  "last_updated": "2026-12-25T09:21:56.1841496+01:00",
+  "ttl": 300,
+  "version": "3.1",
+  "data": {
+    "system_id": "citiz_rennes_metropole",
+    "languages": ["fr"],
+    "name": [
+      {
+        "text": "Citiz Rennes Métropole",
+        "language": "fr"
+      }
+    ],
+    "short_name": [
+      {
+        "text": "Rennes Métropole",
+        "language": "fr"
+      }
+    ],
+    "operator": [
+      {
+        "text": "SPL Citédia Métropole",
+        "language": "fr"
+      }
+    ],
+    "opening_hours": "Mo-Su 00:00-24:00",
+    "url": "https://rennesmetropole.citiz.coop/",
+    "phone_number": "+33223210747",
+    "email": "rennesmetropole@citiz.fr",
+    "feed_contact_email": "rennesmetropole@citiz.fr",
+    "timezone": "Europe/Paris",
+    "license_id": "CC0-1.0",
+    "manifest_url": "https://backend.citiz.fr/public/gbfs/manifest.json",
+    "terms_url": [
+      {
+        "text": "https://backend.citiz.fr/public/cgl/cgl_citiz_rennes_particuliers_2027.pdf",
+        "language": "fr"
+      }
+    ],
+    "terms_last_updated": "2027-01-01",
+    "privacy_url": [
+      {
+        "text": "https://rennesmetropole.citiz.coop/mentions-legales-rennes",
+        "language": "fr"
+      }
+    ],
+    "privacy_last_updated": "2024-01-01"
+  }
+}

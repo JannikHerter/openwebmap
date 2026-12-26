@@ -5,8 +5,8 @@ import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
-import { BfeFeed } from "./charging/bfe.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
+import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
@@ -43,6 +43,7 @@ import { WarningStore } from "./weather/dwd.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { loadOsmAreas } from "./weather/osm-areas.ts";
 import { shapeOf } from "./weather/shapes.ts";
 
 // what reads the feeds that are on, for /v1/sources
@@ -62,9 +63,10 @@ if (process.env.PLACES_CHARGING !== "0") {
   // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
   if (process.env.PLACES_CHARGING_OCPDB !== "0")
     startFeed(new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir));
-  // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
-  if (process.env.PLACES_CHARGING_BFE !== "0")
-    startFeed(new BfeFeed(charging, config.userAgent, fetch, config.cacheDir));
+  // France's, Finland's, Lithuania's, Ireland's, Greece's and Switzerland's, each while we serve
+  // the country
+  for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
+    startFeed(feed);
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
   const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
   if (ecoMovementToken)
@@ -134,9 +136,10 @@ const coverage = JSON.parse(
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
 //
 // The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
-// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
-// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
-const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
+// Areas named only by a code get their outline from OSM where it has them (osm-areas.ts);
+// PLACES_METEOALARM_AREAS=1 also takes EUMETNET's: not without its permission
+// (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent, fetch, loadOsmAreas());
 onRegionChange(() => meteoalarm.serve(servedCountries()));
 const outlines = (own: boolean) =>
   Object.entries(coverage)

@@ -10,6 +10,9 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
+    transit-feeds.py new FILE           exit 1 when a feed that isn't in FILE (the "shell" output of
+                                        the branch before), or has another address there, has no
+                                        file: a pull request's import
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -53,6 +56,12 @@ The list is transit-feeds.jsonl, one feed per line:
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
+    rt_trips      false: its realtime feeds never name a trip, only lines and stops (notices). Then
+                  its trips can be merged (transit-prepare-feed.py, 9.). Every download looks whether
+                  that is still so. Once a message names a trip, they aren't merged any more, and the
+                  report asks somebody to look until this field is gone (also after UNREAD_DAYS on
+                  which no message could be read). Take it out when a feed with
+                  delays comes in: that finds a trip by its id
     off           why it isn't used (the licence, an overlap …)
     waits_for     the open question it waits for (QUESTIONS below): not used until that has a yes
                   A feed with neither is used
@@ -101,15 +110,21 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-3.0-IT": ("CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"),
+    "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
-    "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
+    "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    # the city's transport authority allows every use, changes and showing it to others included
+    "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
+    # "an open licence, for commercial use too, if the source is named", without a name of its own
+    "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
@@ -123,10 +138,6 @@ QUESTIONS = {
     # its conditions for the ODbL want published again? Waiting: the ODbL files with a
     # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
     "transfer-times": False,
-    # Cyprus' access point asks to show its logo, not only its name, in every app that uses its data
-    # (https://www.traffic4cyprus.org.cy/pages/terms-and-conditions, read 2026-12-24). Do we? With a
-    # yes "cy" also goes into TIMETABLES (regions.sh) and into both apps' coverage lists.
-    "cynap-logo": False,
 }
 
 # a zip must at least have these
@@ -139,6 +150,8 @@ COMPARE_DAYS = 14
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
 REPLACES_DAYS = 14
+# The report asks for a look when realtime we have to look into couldn't be read for this many days
+UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
 
@@ -189,6 +202,24 @@ def active():
 def realtime(f):
     """A feed's realtime addresses, if their licence was read."""
     return f.get("rt", []) if f.get("rt_licence") in LICENCES else []
+
+
+def noted(st):
+    """What stays noted of a feed whatever becomes of its file (look_for_trips)."""
+    return {k: st[k] for k in ("rt_names_trips", "rt_unread") if k in st}
+
+
+def names_trips(f, state):
+    """Whether a message of its realtime named a trip although the list says none does (rt_trips)."""
+    return f.get("rt_trips") is False and bool(state.get(f["id"], {}).get("rt_names_trips"))
+
+
+def unread(f, state):
+    """Whether nobody could read its realtime for days although its trips are merged as if it named none
+    (rt_trips): then nobody would notice if it did."""
+    since = state.get(f["id"], {}).get("rt_unread")
+    return (f.get("rt_trips") is False and not names_trips(f, state) and since is not None
+            and (today() - dt.date.fromisoformat(since)).days >= UNREAD_DAYS)
 
 
 def hosts():
@@ -245,7 +276,7 @@ def shell():
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if not f.get("rt"):
+        if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
             print("prepare", f"{f['id']}|--same-trips|merge")
     for f in feeds:
         if f.get("required"):
@@ -307,7 +338,7 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved):", "", url)).netloc
 
 
 def resolve(url):
@@ -318,6 +349,8 @@ def resolve(url):
     udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
+                                        alphabet, at its {}: for files with a date in the address
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -331,10 +364,18 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+            # (not the zip of all files that CKAN's extension "downloadall" adds, always the newest)
+            files = [r for r in files if r.get("url") and not r.get("downloadall_metadata_modified")]
         elif url.startswith("saved:"):
             dataset, rid = url[6:].split("#", 1)
             copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
             return max(copies, key=lambda p: p["download_datetime"])["permanent_url"]
+        elif url.startswith("page:"):
+            page, version, address = url[5:].split("#", 2)
+            versions = re.findall(version, get(page).decode(errors="replace"))
+            if not versions:
+                raise Bad(f"address: nothing like {version} in {page}")
+            return address.replace("{}", max(versions))
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
@@ -531,7 +572,7 @@ def fetch(feed, old, seconds, checks):
         # (a file without a state is one from before state.json)
         if os.path.exists(path) and (old.get("imported") or not old):
             os.replace(path, path + ".prev")
-            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken")}
+            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken", *noted(good))}
         elif "prev" in old:
             new["prev"] = old["prev"]
         os.replace(part, path)
@@ -574,7 +615,7 @@ def download(only):
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
             with lock:
-                state[feed["id"]] = new
+                state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
                 print(f"    {feed['id']}: {line or 'FAILED: ' + new['error']} ({time.monotonic() - started:.0f} s)", flush=True)
 
@@ -585,8 +626,87 @@ def download(only):
         t.start()
     for t in threads:
         t.join()
+    look_for_trips(feeds, state)
     failed = [f["id"] for f in feeds if state[f["id"]].get("error")]
     print(f"==> {len(feeds)} feeds: {len(feeds) - len(failed)} up to date, {len(failed)} failed")
+
+
+def message_fields(b):
+    """(number, value) of a protobuf message's fields: bytes, or a number."""
+    i = 0
+
+    def number():
+        nonlocal i
+        n = shift = 0
+        while True:
+            c = b[i]
+            i += 1
+            n |= (c & 127) << shift
+            shift += 7
+            if c < 128:
+                return n
+    while i < len(b):
+        key = number()
+        kind = key & 7
+        if kind == 0:
+            yield key >> 3, number()
+        elif kind == 2:
+            size = number()
+            if i + size > len(b):
+                raise ValueError("cut off")
+            yield key >> 3, b[i:i + size]
+            i += size
+        elif kind in (1, 5):
+            i += 8 if kind == 1 else 4
+        else:
+            raise ValueError("not a protobuf message")
+
+
+def first_trip(message):
+    """The first entity of a GTFS-RT message that is about a trip, or None: a trip's delays, a vehicle
+    on a trip, or a notice for one. Raises ValueError or IndexError if it isn't such a message."""
+    header = False
+    for n, entity in message_fields(message):
+        header |= n == 1
+        for kind, part in message_fields(entity) if n == 2 else ():
+            if (kind == 3 or kind == 4 and any(k == 1 for k, _ in message_fields(part))
+                    or kind == 5 and any(k == 5 and any(j == 4 for j, _ in message_fields(about))
+                                         for k, about in message_fields(part))):
+                # (the publisher's own text, for our log and report)
+                return re.sub(r"[^\w.:-]", "_", dict(message_fields(entity)).get(1, b"").decode(errors="replace"))[:80] or "?"
+    if not header:
+        raise ValueError("no GTFS-RT message")
+    return None
+
+
+def look_for_trips(feeds, state):
+    """Reads the realtime of the feeds that are merged although they have some (rt_trips), and notes it
+    if a message names a trip, until the list no longer says so. An answer that can't be read changes
+    nothing, but the first day of that is noted too: see unread."""
+    for f in feeds:
+        st = state.setdefault(f["id"], {})
+        if f.get("rt_trips") is not False and noted(st):
+            for k in noted(st):
+                del st[k]
+            save_state(state)
+        failed = False
+        for url in realtime(f) if f.get("rt_trips") is False and not names_trips(f, state) else ():
+            try:
+                entity = first_trip(get(url))
+            except (Bad, ValueError, IndexError, AttributeError, TypeError) as e:
+                print(f"    {f['id']}: couldn't look for trips in its realtime: {e}")
+                failed = True
+                continue
+            if entity:
+                st["rt_names_trips"] = f"{today()}: {entity} in {url}"
+                save_state(state)
+                print(f"    {f['id']}: ITS REALTIME NAMES A TRIP ({entity}), its trips aren't merged any more")
+                break
+        if failed and "rt_unread" not in st:
+            st["rt_unread"] = today().isoformat()
+            save_state(state)
+        elif not failed and st.pop("rt_unread", None):
+            save_state(state)
 
 
 # --- after the import ---------------------------------------------------------------------
@@ -599,7 +719,7 @@ def broken(fid, why):
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
     if "prev" in st and os.path.exists(path + ".prev"):
         os.replace(path + ".prev", path)
-        state[fid] = {**st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**noted(st), **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
     elif feed.get("required"):
         print(f"==> {fid} breaks the import ({mark['why']}), and there is no older file of it. It is required: import stopped",
@@ -607,7 +727,7 @@ def broken(fid, why):
         return 1
     else:
         os.remove(path)
-        state[fid] = {"broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**noted(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -633,16 +753,34 @@ def required():
     return 1 if missing else 0
 
 
+def new(before):
+    """A feed that main already has comes from its last good file when a publisher is away for a day.
+    A new one is left out, and the apps promise a timetable that isn't there: on 2026-12-26 GitHub's
+    runners couldn't load Warsaw's file at all, from anywhere else it came."""
+    with open(before, encoding="utf-8") as f:
+        old = {tuple(line[5:].split("|")[:2]) for line in f if line.startswith("feed ")}
+    if not old:
+        raise SystemExit(f"{before}: no feeds")
+    state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
+    missing = [fid for fid in added if not os.path.exists(zip_of(fid))]
+    for fid in missing:
+        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
+    print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
+    if missing:
+        print("Was a publisher only away for a moment? Then run the job again.")
+    return 1 if missing else 0
+
+
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
     max_age_days is missing, has ended or is about to, or its last confirmed copy is too old, or more
-    than 5 % of the feeds (at least 4) failed. With `out` also writes, next to the import's data:
+    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
     """
     day, state = today(), load_state()
-    feeds, look, failed, credits, live, table = active(), [], [], [], [], []
+    feeds, look, failed, credits, live, table, named, blind = active(), [], [], [], [], [], [], []
     for f in feeds:
         fid = f["id"]
         st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
@@ -654,6 +792,10 @@ def report(out):
         if watched and (not there or ended or fading
                         or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
             look.append(fid)
+        if names_trips(f, state):
+            named.append(fid)
+        if unread(f, state):
+            blind.append(fid)
         if st.get("error"):
             failed.append(fid)
         if st.get("error") or not there or ended or fading and watched:
@@ -676,9 +818,16 @@ def report(out):
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
+    look += [fid for fid in named + blind if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+    for fid in named:
+        text += (f"\n**{fid}: its realtime names a trip**, against `rt_trips` in transit-feeds.jsonl. Its trips aren't merged any more, "
+                 f"which takes more memory. Take that field out ({state[fid]['rt_names_trips']}).\n")
+    for fid in blind:
+        text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
+                 "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
@@ -713,6 +862,8 @@ def main(argv):
         imported()
     elif command == "required":
         return required()
+    elif command == "new" and len(args) == 1:
+        return new(args[0])
     elif command == "report" and len(args) <= 1:
         return report(args[0] if args else None)
     elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)

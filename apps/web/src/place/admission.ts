@@ -1,5 +1,5 @@
 import type { Place } from "../search/photon.ts";
-import { webUrl } from "./osmLabels.ts";
+import { webUrl } from "./attributes.ts";
 
 // Keep in sync with Android's core/place/Admission.kt. Elsewhere a fee can be for
 // parking, a bed, a toilet, etc.

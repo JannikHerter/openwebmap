@@ -34,7 +34,7 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   let cardRequested = false;
   let overviewRequested = false;
   page.on("request", (request) => {
-    if (/\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(request.url())) overviewRequested = true;
+    if (/\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(request.url())) overviewRequested = true;
     if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
     if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
   });
@@ -51,7 +51,8 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
   releaseApp();
   const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
-  await search.focus();
+  // Not `focus()`: on a desktop the box has the focus already, and waits for a click or a key.
+  await search.click();
   await expect.poll(() => cardRequested).toBe(true);
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
@@ -88,7 +89,7 @@ test("the first map still draws when the browser ends its startup worker", {
       page.evaluate(() =>
         performance
           .getEntriesByType("resource")
-          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(name)),
+          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(name)),
       ),
     )
     .toBe(true);

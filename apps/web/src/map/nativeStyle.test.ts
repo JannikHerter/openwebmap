@@ -4,7 +4,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { StyleSpecification } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
 import { countryAt } from "../../../../packages/shared/src/countries.ts";
-import { listsAsMatch, nativeAssets } from "../../scripts/export-native-style.ts";
+import { legendAsset, listsAsMatch, nativeAssets } from "../../scripts/export-native-style.ts";
 import {
   fillShieldTemplate,
   type ShieldTemplate,
@@ -25,7 +25,7 @@ vi.setConfig({ testTimeout: 60_000 });
  */
 describe("the Android app's map styles", () => {
   const assets = nativeAssets();
-  for (const [name, json] of Object.entries(assets)) {
+  for (const [name, json] of Object.entries({ ...assets, legend: legendAsset() })) {
     it(`${name}.json is what the style builder gives now`, () => {
       const file = new URL(
         `../../../android/app/src/main/assets/style/${name}.json`,
