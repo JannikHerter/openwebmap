@@ -48,6 +48,9 @@ pub struct World {
     pub calls: Vec<Call>,
     /// trip of a call
     pub trip_of: Vec<u32>,
+    /// per call: whether nobody reported how late it arrived and left (then it counts as late as at the stop before, or as at the first
+    /// one that was reported)
+    pub unseen: Vec<[bool; 2]>,
     pub names: Vec<String>,
     pub keys: Vec<String>,
     pub place: Vec<Option<(f32, f32)>>,
@@ -69,6 +72,8 @@ pub struct World {
     pub hops: Vec<Vec<u32>>,
     pub dropped: [usize; 2],
     pub notice: i32,
+    /// nobody knows in the morning what is closed all day ([`World::closures`]), `FORESEEN=0` in the environment
+    pub unforeseen: bool,
     /// hops that were cancelled, and those of them on which nothing ran all day
     pub cancelled: [usize; 2],
 }
@@ -171,6 +176,7 @@ struct RawCall {
     late_dep: Option<i32>,
     no_arr: bool,
     no_dep: bool,
+    unseen: [bool; 2],
 }
 
 pub struct Options {
@@ -187,7 +193,8 @@ impl World {
     /// The day of `path`, and the morning after it from `next`.
     pub fn load(path: &str, next: Option<&str>, places: &Places, o: &Options) -> World {
         let notice = std::env::var("NOTICE").ok().and_then(|m| m.parse::<i32>().ok()).map_or(CANCEL_NOTICE, |m| m * 60);
-        let mut w = World { notice, ..World::default() };
+        let unforeseen = std::env::var("FORESEEN").is_ok_and(|f| f == "0");
+        let mut w = World { notice, unforeseen, ..World::default() };
         let mut stops = HashMap::new();
         let mut lines = HashMap::new();
         w.read(&mut *open(path), 0, &mut stops, &mut lines);
@@ -247,6 +254,8 @@ impl World {
                         late_dep: late(f[5]),
                         no_arr: gone || flags.contains('A'),
                         no_dep: gone || flags.contains('D'),
+                        // (N: the German data fills in the planned time)
+                        unseen: [2, 5].map(|i| late(f[i]).is_none() || f[i + 1] == "N"),
                     });
                 }
             }
@@ -302,6 +311,7 @@ impl World {
                 real_dep: if no_dep { NEVER } else { real_dep },
             });
             self.trip_of.push(self.trips.len() as u32);
+            self.unseen.push(c.unseen);
         }
         let sure = start - self.notice;
         let told = if extra {
@@ -400,7 +410,7 @@ impl World {
             for day in [false, true] {
                 let runs = || hop.iter().filter(|c| (self.calls[**c as usize].dep >= DAY) == day);
                 let gone = runs().filter(|c| !self.went(**c)).count();
-                let closed = gone >= CLOSED && gone == runs().count();
+                let closed = !self.unforeseen && gone >= CLOSED && gone == runs().count();
                 if !closed {
                     runs().filter(|c| !self.went(**c)).for_each(|c| open[self.trip_of[*c as usize] as usize] = true);
                 }
@@ -419,8 +429,8 @@ impl World {
 
     /// For tests: a day in the format of the converters.
     #[cfg(test)]
-    pub fn from_text(day: &str) -> World {
-        let mut w = World { notice: CANCEL_NOTICE, ..World::default() };
+    pub fn from_text(day: &str, unforeseen: bool) -> World {
+        let mut w = World { notice: CANCEL_NOTICE, unforeseen, ..World::default() };
         w.read(&mut day.as_bytes(), 0, &mut HashMap::new(), &mut HashMap::new());
         w.change = vec![120; w.keys.len()];
         w.place = vec![None; w.keys.len()];
@@ -450,6 +460,11 @@ impl World {
     /// Whether the vehicle went from this call to the next.
     pub fn went(&self, c: u32) -> bool {
         self.calls[c as usize].real_dep < NEVER && self.calls[c as usize + 1].real_arr < NEVER
+    }
+
+    /// Whether a ride hangs on a time that nobody reported.
+    pub fn is_unseen(&self, (on, off): (u32, u32)) -> bool {
+        self.unseen.get(on as usize).is_some_and(|u| u[1]) || self.unseen.get(off as usize).is_some_and(|u| u[0])
     }
 
     /// Whether everybody knew in the morning that this trip is cut.

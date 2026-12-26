@@ -207,7 +207,9 @@ pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, sear
                 here.now += if here.now == known { LOOK } else { 0 };
                 continue 'asks;
             };
-            if here.now > known && take.leave - here.now > patience {
+            // (when the vehicle leaves as foreseen, not when one has to set out for it)
+            let foreseen = take.leave + if take.walk > 0 { take.walk } else { w.change[here.stop as usize] };
+            if here.now > known && foreseen - here.now > patience {
                 continue 'asks;
             }
             if take.walk > 0 {
@@ -227,7 +229,7 @@ pub fn paper(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, sear
                 continue;
             }
             // (it doesn't come: after a while anybody looks for something else)
-            let enough = take.leave.max(here.now).saturating_add(patience);
+            let enough = foreseen.max(here.now).saturating_add(patience);
             if leaves > enough {
                 here.now = enough;
                 continue 'asks;

@@ -201,7 +201,7 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 - One of them keeps **nine tenths or more** of what `strategy` wins against `today`: the service can build the strategy from MOTIS' answers.
 - Neither does: the service needs a search of its own.
 
-`NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules. A traveller who is left out
+`NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules but `guess`, `QUICK=2` also all that are narrowed. A traveller who is left out
 (with `EARLY=1` also `asks30`, `asks100` and `plain100`) has "never there" in its column: `score.py` says nothing sensible about it.
 
 **Result (239 Swiss and 498 German trips on the try-out days, program of commit 3e4b00801):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So
@@ -231,7 +231,7 @@ narrower ranges the days are those of the sealed test (read since; nothing is tu
 
 - `plain100` keeps nine tenths or more: the answer at the start is built from MOTIS' answers as they are.
 - Only `asks30` or `asks100` does: the same, with a patch for the changes that look too short.
-- None does: a search of its own is needed for the start too. (To follow a trip it is needed already, see above.)
+- None does: a search of its own is built for the start too. (To follow a trip that is the plan already, see above.)
 
 **Result (seed 10; 879 Swiss trips on 22 days, 1,392 German ones on 28 days, with a change; programs of commits f7775ac19 and 3b3819f03):**
 
@@ -282,6 +282,9 @@ a stop where it waits counted as early from there on, and so arrived before it h
 and 112 questions of the sealed test have the same rows as before, for every traveller. The review ran the first ten days of both countries again: all 500 German rows are the same, and in 400 Swiss ones 3 values
 differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no share (of the 80 Swiss questions of 12 and 13 December only `today` was compared). So the days already done stay, and so does the verdict.
 
+**What this doesn't show:** that a search of its own is *necessary*. The rules said what we would build, not what is impossible: both ranges reach over the limits (64 to 91 % around eight tenths,
+81 to 96 % around nine), and only searches asked in these ways were tried. Building it was a choice: it keeps all of what is won, and answers with one question instead of thirty.
+
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
 
 | | connections one can catch, median | of them those that arrive in time, median / 90 % / most | their trips, median | time to look at all of the first column, median / 90 % |
@@ -324,6 +327,7 @@ The counts of `learn` also say how often a change fails. The transit service use
 python3 change_risk.py ch=<model>[,<model of later days>…] de=<model>[,…] > ../src/change-risk.json   # then `pnpm fix`
 python3 delay_curves.py ch=<model> de=<model> > ../src/strategy/delay-curves.json   # the curves of the transit service
 python3 change_risk.py --compare ch=<model> ch=<model of later days>        # how well one month foretells the next
+python3 change_risk.py --pairs ch=<model> <later days…>                     # against vehicles that really met there
 ```
 
 `ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours
