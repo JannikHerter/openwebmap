@@ -884,8 +884,8 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   In Germany's file of 2026-12-25 it makes 31 % fewer trips and 33 % fewer stop times (2,308,599 → 1,584,617 and 50.1 → 33.3 million), with
   the numbers compared less than 1 %. All its 47.3 million rides from 19 December to 2 March are there with the same calls, and no other. Preparing the file takes
   4 instead of 2½ minutes on a GitHub runner and no more memory (3.4 GB).
-  In the whole import (434 feeds, 2026-12-25) `tt.bin` is 249 MB smaller (3.22 → 2.97 GB) and MOTIS' heap 0.5 GiB (4.4 → 3.9). At 144 boards on three days no departure is
-  missing and none is listed twice that wasn't before. With 2.5 GB of memory MOTIS read 2.5 instead of 3.5 GB from disk for 1,200 questions, in the same time; all trips it found before it finds now.
+  In the whole import (434 feeds, 2026-12-25) `tt.bin` is 249 MB smaller (3.22 → 2.97 GB) and the import's heap 0.5 GiB (4.4 → 3.9). On 144 boards with 233,000 departures none is
+  missing, and none stands there twice that didn't before. With 2.5 GB of memory MOTIS read 2.5 instead of 3.5 GB from disk for 1,200 questions, in the same time; all trips it found before it finds now.
 - Of a bus that two files have, MOTIS can keep the other copy than before: at Emmerich 18 departures in three days are Germany's "SB58" now, not the Dutch "58" with its delays.
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
   merged as a whole chain, or not at all.
