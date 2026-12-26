@@ -393,26 +393,29 @@ silent, silent_lock = collections.Counter(), threading.Lock()
 
 def connects(url, wait):
     """Whether one of the server's addresses takes a connection now, and speaks TLS if it should (a refusal
-    is an answer too). Takes `wait` seconds at most, for all of them."""
+    is an answer too). Each of them gets `wait` seconds for either step, all at the same time."""
     to = urllib.parse.urlparse(url)
     tls = to.scheme == "https"
+
+    def answers(found):
+        try:
+            with socket.socket(found[0], socket.SOCK_STREAM) as s:
+                s.settimeout(wait)
+                s.connect(found[4])
+                if tls:
+                    ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
+        except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
+            return True
+        except OSError:
+            return False
+        return True
+
     try:
         found = socket.getaddrinfo(to.hostname, to.port or (443 if tls else 80), type=socket.SOCK_STREAM)
     except OSError:
         return False
-    for family, _, _, _, address in found:
-        try:
-            with socket.socket(family, socket.SOCK_STREAM) as s:
-                s.settimeout(wait / len(found))
-                s.connect(address)
-                if tls:
-                    ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
-                return True
-        except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
-            return True
-        except OSError:
-            pass
-    return False
+    with concurrent.futures.ThreadPoolExecutor(len(found)) as pool:
+        return any(list(pool.map(answers, found)))
 
 
 def curl(url, *args):

@@ -659,11 +659,13 @@ print(s.getsockname()[1], flush=True); sys.stdin.read()`,
     const out = python(
       `import runpy, socket, sys
 connects = runpy.run_path(sys.argv[1])["connects"]
-good = socket.create_server(("127.0.0.1", 0)).getsockname()
+takes = socket.create_server(("127.0.0.1", 0))
+good = takes.getsockname()
 full = socket.create_server(("127.0.0.1", 0), backlog=0)
 silent = full.getsockname()
 first = socket.create_connection(silent)
 none = ("127.0.0.1", 1)
+socket.create_connection(good).close()  # (it does)
 for found in ([silent], [silent, good], [silent, none], [none, silent], [silent, silent]):
     socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, 0, 0, "", address) for address in found]
     print(connects("http://two.example/", 1))`,
