@@ -4,7 +4,8 @@
 //! **PROVISIONAL** like the other files (version 0). Pack `live.<vehicle>`, each section with one block:
 //! - `live`: when it was made ([`Frame::at`]), and for which hierarchy ([`Data::tree_crc`])
 //! - `roads`: by block of the graph the roads about which something is known
-//! - `cut`: the few open roads that closed ones cut off from all others: 1 = one can't get away, 2 = can't get there, 3 = both
+//! - `cut`: the open roads that closed ones cut off from the mainland: 1 = one can't get away, 2 = can't get there, 3 = both,
+//!   times 4 where they are many ([`LARGE`])
 //! - `up`, `down`: by search block its [`Changes`] by closed roads alone
 //! - `up-now`, `down-now`: and the [`Changes`] from there to closed roads and speeds
 //!
@@ -16,7 +17,7 @@
 //! speeds were as every day and the best one if they stayed as they are now, both around closed roads, and the last
 //! search decides between all roads of both.
 
-use crate::cost::Live;
+use crate::cost::{Live, PARTS};
 use crate::data::{Data, gather};
 use crate::files::{Input, Part, VERSION, get_keys, lists, put, put_keys, put_near};
 use crate::states::{BlockKey, Roads};
@@ -38,7 +39,7 @@ pub fn to_byte(live: Live, free: u32) -> Option<u8> {
         Live::Unknown => None,
         Live::Closed => Some(0),
         Live::Speed(s) => {
-            let share = |b: &u8| (u64::from(from_share(*b, free)).abs_diff(s.into()), *b);
+            let share = |b: &u8| (from_share(*b, free).saturating_mul(PARTS).abs_diff(s), *b);
             (1..=SHARES).map(|b| share(&b)).min().map(|x| x.1)
         }
     }
@@ -47,7 +48,7 @@ pub fn to_byte(live: Live, free: u32) -> Option<u8> {
 pub fn from_byte(b: u8, free: u32) -> Live {
     match b {
         0 => Live::Closed,
-        b => Live::Speed(from_share(b.min(SHARES), free)),
+        b => Live::kmh(from_share(b.min(SHARES), free)),
     }
 }
 
@@ -64,7 +65,7 @@ pub fn later(now: Live, free: u32, ms: u32) -> Live {
         Live::Speed(_) if ms >= FADED => Live::Unknown,
         Live::Speed(s) => {
             let (ms, all) = (u64::from(ms), u64::from(FADED));
-            Live::Speed(((u64::from(s) * (all - ms) + u64::from(free) * ms) / all) as u32)
+            Live::Speed(((u64::from(s) * (all - ms) + u64::from(free) * u64::from(PARTS) * ms) / all) as u32)
         }
         x => x,
     }
@@ -279,6 +280,8 @@ fn get_roads(bytes: &[u8]) -> Option<Vec<(u32, u8)>> {
 /// The sections with an entry for each block of the graph or of the hierarchy.
 pub const SECTIONS: [&str; 6] = ["roads", "up", "down", "up-now", "down-now", "cut"];
 pub const CUT: usize = 5;
+/// Times 1 or 2 in `cut`: many roads are cut off together, and people still drive around among them.
+pub const LARGE: u8 = 4;
 
 /// Which one has a search block's changes: by closed roads, or from there on by speeds too.
 pub fn section(up: bool, speeds: bool) -> usize {
@@ -369,10 +372,12 @@ impl Frame {
     }
 
     /// The roads of one block on which no route begins or ends now: closed, or one of a few that closed ones cut off.
-    pub fn barred(&self, key: BlockKey, leaving: bool) -> Result<Vec<u32>, Stop> {
+    /// With `islands` that is only so if they are few.
+    pub fn barred(&self, key: BlockKey, leaving: bool, islands: bool) -> Result<Vec<u32>, Stop> {
         let closed = self.roads(key)?.into_iter().filter(|x| x.1 == 0);
         let cut = self.entries[CUT].get(&key).map(|b| get_roads(b).ok_or(Stop::Damaged)).transpose()?;
         let bit = if leaving { 1 } else { 2 };
+        let bit = if islands { bit } else { bit * (1 | LARGE) };
         let cut = cut.unwrap_or_default().into_iter().filter(|x| x.1 & bit != 0);
         Ok(closed.chain(cut).map(|x| x.0).collect())
     }
@@ -427,9 +432,9 @@ mod tests {
     fn speeds_come_back() {
         for free in [5, 30, 50, 100, 130] {
             for s in [1, 7, 20, 49, 50, 99, 130].into_iter().filter(|&s| s <= 2 * free) {
-                let b = to_byte(Live::Speed(s), free).unwrap();
+                let b = to_byte(Live::kmh(s), free).unwrap();
                 let Live::Speed(back) = from_byte(b, free) else { panic!("{s} of {free} is closed") };
-                assert!(back.abs_diff(s) <= free / 100 + 1, "{s} of {free}: {back}");
+                assert!((back / PARTS).abs_diff(s) <= free / 100 + 1, "{s} of {free}: {back}");
             }
             assert_eq!(from_byte(to_byte(Live::Closed, free).unwrap(), free), Live::Closed);
         }
@@ -437,8 +442,8 @@ mod tests {
 
     #[test]
     fn a_speed_fades_within_the_hour_and_a_closure_does_not() {
-        let at = |minutes: u32| later(Live::Speed(20), 100, minutes * 60_000);
-        assert_eq!([0, 30, 60].map(at), [Live::Speed(20), Live::Speed(60), Live::Unknown]);
+        let at = |minutes: u32| later(Live::kmh(20), 100, minutes * 60_000);
+        assert_eq!([0, 30, 60].map(at), [Live::kmh(20), Live::kmh(60), Live::Unknown]);
         assert_eq!(later(Live::Closed, 100, FADED * 2), Live::Closed);
     }
 

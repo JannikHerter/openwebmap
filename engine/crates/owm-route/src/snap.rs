@@ -164,7 +164,7 @@ pub fn links(
     }
     if let Some(now) = now {
         for (list, leaving) in [(&mut l.no_exit, true), (&mut l.no_entry, false)] {
-            list.extend(now.barred(key, leaving)?);
+            list.extend(now.barred(key, leaving, islands)?);
             list.sort_unstable();
         }
     }
@@ -226,7 +226,7 @@ pub fn snap(
                     Ok(if usual { Why::Closed } else { Why::Island })
                 };
                 let missed = missed.map(|(away, road)| Ok((away, why(road)?))).transpose()?;
-                let island = islands && !usable(&links(false, None)?, (b.block, b.edge))?;
+                let island = islands && !usable(&links(false, now)?, (b.block, b.edge))?;
                 break Some(Snap { near: near.clone(), missed, island, ..b });
             }
             ends.extend(gather(missing.iter().map(|&k| Ok((k, data.shapes(s, k)?))))?);

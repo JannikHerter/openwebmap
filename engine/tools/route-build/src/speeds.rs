@@ -6,7 +6,7 @@
 use crate::packs::{self, Files};
 use crate::util::Rng;
 use graph_pack::{order, valhalla};
-use owm_route::cost::Live;
+use owm_route::cost::{Live, PARTS};
 use owm_route::states::BlockKey;
 use owm_route::vehicle::Mode;
 use owm_store::retry;
@@ -20,7 +20,7 @@ pub fn read(text: &str) -> Option<(u64, u32, Known)> {
     let line = |l: &str| {
         let mut words = l.split(' ');
         let (key, road, speed) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?);
-        Some((key, road, if speed == "closed" { Live::Closed } else { Live::Speed(speed.parse().ok()?) }))
+        Some((key, road, if speed == "closed" { Live::Closed } else { Live::kmh(speed.parse().ok()?) }))
     };
     let (head, roads) = text.split_once('\n')?;
     let (at, graph) = head.split_once(' ')?;
@@ -34,7 +34,7 @@ pub fn write(at: u64, files: &mut Files, known: &Known) -> String {
     for (key, road, live) in known {
         let _ = match live {
             Live::Closed => writeln!(out, "{key} {road} closed"),
-            Live::Speed(s) => writeln!(out, "{key} {road} {s}"),
+            Live::Speed(s) => writeln!(out, "{key} {road} {}", s / PARTS),
             Live::Unknown => Ok(()),
         };
     }
@@ -44,8 +44,11 @@ pub fn write(at: u64, files: &mut Files, known: &Known) -> String {
 /// A road of Valhalla's: its tile and its number there.
 pub type Place = (u32, u32);
 
-/// Valhalla's `traffic.tar`.
-pub fn traffic(path: &str) -> HashMap<Place, Live> {
+/// Valhalla's `traffic.tar`, which has to be made for these tiles.
+pub fn traffic(path: &str, tiles: &str) -> HashMap<Place, Live> {
+    let tiles = std::fs::File::open(tiles).unwrap();
+    let tiles = unsafe { memmap2::Mmap::map(&tiles).unwrap() };
+    let tiles = valhalla::Archive::new(&tiles);
     let file = std::fs::File::open(path).unwrap();
     // (the traffic service writes into it: what is read is as true as a moment later)
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
@@ -62,13 +65,15 @@ pub fn traffic(path: &str) -> HashMap<Place, Live> {
         if size > 32 {
             let d = &map[p + 512..p + 512 + size];
             let tile = valhalla::u64_at(d, 0) as u32 & 0x1ff_ffff;
+            let roads = valhalla::u64_at(d, 16) as u32 as usize;
+            assert!(tiles.tiles.get(&tile).is_some_and(|t| t.edges == roads), "traffic of other tiles");
             for (i, w) in d[32..].as_chunks::<8>().0.iter().enumerate() {
                 let w = u64::from_le_bytes(*w);
                 // the speed of the whole road, in steps of 2 km/h, and how far its first part goes
                 if w >> 28 & 0xff != 0 && w & 0x7f != 127 {
                     let live = match (w & 0x7f) as u32 * 2 {
                         0 => Live::Closed,
-                        s => Live::Speed(s),
+                        s => Live::kmh(s),
                     };
                     out.insert((tile, i as u32), live);
                 }
@@ -136,7 +141,7 @@ pub fn invent(files: &mut Files, share: f64) -> Known {
             if rng.f() < share / 50.0 {
                 out.push((key, road, Live::Closed));
             } else if let Some(slow) = slow.filter(|_| lane.class <= 3) {
-                out.push((key, road, Live::Speed((f64::from(lane.speed) * slow) as u32)));
+                out.push((key, road, Live::kmh((f64::from(lane.speed) * slow) as u32)));
             }
         }
     }

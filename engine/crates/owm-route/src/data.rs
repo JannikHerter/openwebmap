@@ -110,6 +110,9 @@ impl Data {
         if let Some(x) = &*self.dictionary.borrow() {
             return Ok(x.clone());
         }
+        let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
+        // one of another version could be read, but its bits say other things
+        root.section("shared").filter(|x| x.version == owm_graph::VERSION).ok_or(Stop::Damaged)?;
         let bytes = s.block(&self.graph, "shared", 0)?.ok_or(Stop::Damaged)?;
         let (d, t) = block::shared_from_bytes(&bytes).ok_or(Stop::Damaged)?;
         let x = (Rc::new(d), Rc::new(t));

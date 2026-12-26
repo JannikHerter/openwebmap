@@ -418,7 +418,7 @@ fn closed_roads_and_jams_count() {
                         known.insert((t.blocks[b as usize].key, k), Live::Closed);
                     }
                 } else if let Some(slow) = slow {
-                    known.entry((block.key, i)).or_insert(Live::Speed(slow));
+                    known.entry((block.key, i)).or_insert(Live::kmh(slow));
                 }
             }
         }

@@ -188,6 +188,16 @@ fn main() {
     let mut files = Files::of(&args[1], &vehicle);
     let live =
         option("--live").map(|p| Rc::new(Frame::new(&std::fs::read(p).unwrap()).expect("a live file")));
+    let (data, frame) = (files.data.clone(), live.clone());
+    let mut fits = retry(move |s| {
+        Ok((data.fits(s)?, frame.as_ref().map(|f| f.fits(s, &data)).transpose()?.unwrap_or(true)))
+    });
+    let fits = files.ask(&mut fits);
+    assert_eq!(
+        fits.map(|x| x.0),
+        Some((true, true)),
+        "a hierarchy of this graph, a live file of this hierarchy"
+    );
     let point = |s: &str| -> Point {
         let (a, b) = s.split_once(',').unwrap();
         let f = |v: &str| (v.trim().parse::<f64>().unwrap() * 1e6).round() as i32;
@@ -346,7 +356,7 @@ fn main() {
     let mut again = 0;
     let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
     let (mut slower, mut longer, mut dearer, mut same) = (vec![], vec![], vec![], vec![]);
-    let (mut hours, mut agreed, mut better) = (0, 0, 0);
+    let (mut hours, mut agreed, mut better, mut worse, mut unpriced) = (0, 0, 0, 0, 0);
     let (mut only_ours, mut only_theirs, mut neither, mut outside, mut elsewhere) = (0, 0, 0, 0, 0);
     for &(a, b) in &asked {
         if !has("--warm") {
@@ -432,7 +442,11 @@ fn main() {
         let price = if live.is_none() { priced(&host, &vehicle, &r.line) } else { None };
         let price = price.unwrap_or(f64::NAN);
         agreed += usize::from(percent(r.cost, price * 1000.0).abs() <= 1.0);
-        better += usize::from(price < cost * 0.99);
+        // (a route's own price can have more in it: how far its ends are from the road)
+        let theirs = if live.is_none() { priced(&host, &vehicle, &line) } else { None };
+        better += usize::from(theirs.is_some_and(|t| price < t * 0.99));
+        worse += usize::from(theirs.is_some_and(|t| price > t * 1.01));
+        unpriced += usize::from(live.is_none() && (price.is_nan() || theirs.is_none()));
         let ends = [(r.line[0], line[0]), (r.line[r.line.len() - 1], line[line.len() - 1])];
         let apart = ends.map(|(p, q)| metres(p, q));
         elsewhere += usize::from(apart.iter().any(|&m| m > 50));
@@ -488,7 +502,7 @@ fn main() {
         );
         if live.is_none() {
             println!(
-                "  the server gives our way the same cost (1 %) {agreed} times; by its own rules ours is more than 1 % better than its answer {better} times"
+                "  the server gives our way the same cost (1 %) {agreed} times; by its own rules ours is more than 1 % cheaper than its own way {better} times, dearer {worse} times; {unpriced} without a price"
             );
         }
         show("% longer time", &slower);

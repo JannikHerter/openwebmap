@@ -26,8 +26,12 @@ pub fn close(p: Pack, path: &str) -> Built {
 
 /// Writes a folder's manifest, after the packs it names.
 pub fn describe(folder: &str, manifest: &str) {
-    let path = format!("{folder}/manifest.json");
-    std::fs::write(format!("{path}.new"), manifest).unwrap();
+    replace(&format!("{folder}/manifest.json"), manifest);
+}
+
+/// Writes a file beside the old one and puts it in its place: whoever reads that has all of it.
+pub fn replace(path: &str, bytes: impl AsRef<[u8]>) {
+    std::fs::write(format!("{path}.new"), bytes).unwrap();
     std::fs::rename(format!("{path}.new"), path).unwrap();
 }
 

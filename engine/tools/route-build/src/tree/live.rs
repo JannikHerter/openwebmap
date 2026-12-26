@@ -97,8 +97,8 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
             out[section].insert(b as u64, bytes);
         }
     }
-    // Open roads from which only closed ones lead away, or to which only closed ones lead, if there are few of them.
-    // In a village whose only road out is closed people still drive around.
+    // Open roads from which only closed ones lead away, or to which only closed ones lead, and whether they are few: in
+    // a village whose only road out is closed people still drive around.
     let costs = states.all_costs(&turns, &o.vehicle, &closed);
     let passes = (0..states.states.len() as u32).flat_map(|s| {
         let from = turns.first[s as usize] as usize;
@@ -122,11 +122,14 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     for r in (0..roads.count() as u32).filter(|r| bytes.get(r) != Some(&0)) {
         let all: Vec<usize> = states.all(r).map(|s| h.rank[s as usize] as usize).collect();
         let lost = |was: &[bool], is: &[bool]| all.iter().any(|&v| was[v]) && !all.iter().any(|&v| is[v]);
-        let left = lost(&main.left, &main_now.left)
-            && few(&states, r, &away, &|r| roads.end(r).map(|e| e.0), &|_| false);
-        let entered = lost(&main.entered, &main_now.entered)
-            && few(&states, r, &there, &|r| Some(roads.start(r)), &|_| false);
-        let byte = u8::from(left) | u8::from(entered) << 1;
+        let size = |few: bool| if few { 1 } else { live::LARGE };
+        let mut byte = 0;
+        if lost(&main.left, &main_now.left) {
+            byte |= size(few(&states, r, &away, &|r| roads.end(r).map(|e| e.0), &|_| false));
+        }
+        if lost(&main.entered, &main_now.entered) {
+            byte |= size(few(&states, r, &there, &|r| Some(roads.start(r)), &|_| false)) << 1;
+        }
         if byte != 0 {
             cut.insert(r, byte);
         }

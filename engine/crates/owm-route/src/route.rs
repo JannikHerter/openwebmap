@@ -137,6 +137,7 @@ pub struct RouteJob {
     live: Option<Rc<Frame>>,
     /// Whether both ends may be on islands: if there is no way between them, or only one is, on the mainland.
     islands: bool,
+    places: [Option<Place>; 2],
     ends: Option<[Option<End>; 2]>,
     corridor: Option<Corridor>,
     work: Work,
@@ -168,7 +169,7 @@ fn no_news(_: u32) -> Live {
 impl RouteJob {
     pub fn new(data: Rc<Data>, ask: Request) -> Self {
         let work = Work { expected: u32::MAX, ..Work::default() };
-        RouteJob { data, ask, live: None, islands: true, ends: None, corridor: None, work }
+        RouteJob { data, ask, live: None, islands: true, places: [None; 2], ends: None, corridor: None, work }
     }
 
     /// With what is different now. For cars: nobody measures how fast others are, and a road closed to cars may be
@@ -208,12 +209,7 @@ impl RouteJob {
 
     /// Where the route begins and ends, once there is an answer. `None`: no road.
     pub fn places(&self) -> [Option<Place>; 2] {
-        let Some(ends) = &self.ends else { return [None; 2] };
-        ends.each_ref().map(|e| {
-            let snap = &e.as_ref()?.snap;
-            let missed = snap.missed.map(|(away, why)| (away / 100, why));
-            Some(Place { away: snap.away / 100, missed })
-        })
+        self.places
     }
 
     /// From now on both ends are on the mainland. `false`: they were already.
@@ -250,6 +246,13 @@ impl RouteJob {
             self.ask_above(s, [from, to], common(from, to, MORE[0]));
         }
         let snaps = <[_; 2]>::try_from(gather(snaps)?);
+        if let Ok(snaps) = &snaps {
+            self.places = snaps.each_ref().map(|s| {
+                let s = s.as_ref()?;
+                let missed = s.missed.map(|(away, why)| (away / 100, why));
+                Some(Place { away: s.away / 100, missed })
+            });
+        }
         let Ok([Some(mut from), Some(mut to)]) = snaps else {
             self.ends = Some([None, None]);
             return Ok(());

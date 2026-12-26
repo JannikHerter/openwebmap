@@ -10,7 +10,7 @@
 
 use owm_route::vehicle::Vehicle;
 use owm_store::retry;
-use route_build::packs::Files;
+use route_build::packs::{Files, replace};
 use route_build::speeds;
 use route_build::tree::{Options, live::live};
 
@@ -24,16 +24,16 @@ fn main() {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     if args[1] == "--valhalla" {
         let bbox: Vec<f64> = args[3].split(',').map(|v| v.parse().unwrap()).collect();
-        let now = speeds::traffic(&args[4]);
+        let now = speeds::traffic(&args[4], &args[2]);
         let known = speeds::of_valhalla(&args[2], bbox.try_into().unwrap(), &now, &args[5]);
         println!("{} of {} roads are here", known.len(), now.len());
-        std::fs::write(&args[6], speeds::write(at, &mut graph(&args[5]), &known)).unwrap();
+        replace(&args[6], speeds::write(at, &mut graph(&args[5]), &known));
         return;
     }
     if args[1] == "--invent" {
         let files = &mut graph(&args[3]);
         let known = speeds::invent(files, args[2].parse().unwrap());
-        std::fs::write(&args[4], speeds::write(at, files, &known)).unwrap();
+        replace(&args[4], speeds::write(at, files, &known));
         return;
     }
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
@@ -52,5 +52,5 @@ fn main() {
     let data = files.data.clone();
     let here = files.ask(&mut retry(move |s| data.graph_crc(s))).unwrap().0;
     assert_eq!(about, here, "a list of another graph's roads");
-    std::fs::write(&args[3], live(&args[1], &o, &known, number("--more", 50) as u32, at)).unwrap();
+    replace(&args[3], live(&args[1], &o, &known, number("--more", 50) as u32, at));
 }

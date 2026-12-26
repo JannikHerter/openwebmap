@@ -471,7 +471,8 @@ struct Out {
     near: BTreeMap<u64, Vec<Vec<u8>>>,
     fast: FastRoads,
     /// Of each arc by how many milliseconds its time is more than the files can say.
-    short: Vec<u32>,
+    short: Vec<f64>,
+    arcs: usize,
 }
 
 impl Out {
@@ -503,7 +504,10 @@ impl Out {
                 let times = ways.times(h, nodes, up);
                 let shares = costs.zip(times).map(|(cost, time)| {
                     let most = files::time(cost.max(1), u8::MAX, whole);
-                    self.short.push(time.saturating_sub(most));
+                    self.arcs += 1;
+                    if time > most {
+                        self.short.push(f64::from(time - most) / 1000.0);
+                    }
                     files::time_share(cost, time, whole)
                 });
                 self.times[k][b] = shares.collect();
@@ -917,12 +921,11 @@ pub fn write(folder: &str, o: &Options) {
         "roads one can't leave: {}, {} of them on large islands; can't get to: {}, {}",
         lost[0], large[0], lost[1], large[1]
     );
-    let short: Vec<f64> = out.short.iter().filter(|&&x| x > 0).map(|&x| f64::from(x) / 1000.0).collect();
     println!(
         "{} of {} arcs take longer than their time can say, by {:?} s (middle, 95 %, most)",
-        short.len(),
         out.short.len(),
-        crate::util::pct(&short)
+        out.arcs,
+        crate::util::pct(&out.short)
     );
     let near = out.near.into_iter().map(|(key, parts)| match &parts[..] {
         [one] => (key, one.clone()),
