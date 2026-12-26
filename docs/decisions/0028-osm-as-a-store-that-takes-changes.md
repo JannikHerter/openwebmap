@@ -46,7 +46,11 @@ Looked at:
   about 130 GB, more than the server has room for next to its other data. All three are estimates, not measured.
 - **An edit may take about two minutes to the map.** One is OSM's own: its file is there 62 s after an edit on average.
 - **Protomaps' rules for single places stay** (one university's zoom, the named seas, the zooms by Wikidata item in
-  `places.csv`), although we write none ourselves: with them our tiles are the same as theirs, and can be compared.
+  `places.csv`), although we write none ourselves: each one left out would be one more difference to today's map, and to
+  the original that ours is compared with.
+- **"The same" means two things here.** Two builds of *ours* from the same OSM data are equal, byte by byte: that is the
+  rule, and it is tested. Our tiles and *Protomaps'* aren't equal. They have the same schema, so our map style draws
+  both, but they differ in what is known to be left out (see Consequences) and in the bytes.
 - The ocean, the land and the landcover aren't single OSM objects. They come from Protomaps' archive.
 - It is a program for our own machines: files, `curl` and C code (zstd, libdeflate) are fine here, and so are temporary
   files: a new store is sorted in them. What has to fit into memory is mostly the nodes' positions (6 to 7 bytes each).
@@ -58,6 +62,8 @@ Looked at:
 - Search and routing data are the next views. Until then this makes only map tiles.
 - What an edit may do before somebody looks at it (vandalism) isn't decided here.
 - A new version of the schema, of zstd or of the static layers means a new store, not an update.
+- How often people read about a place (Protomaps' QRank) isn't loaded: it counts as 0 everywhere. So stations, airports,
+  parks, peaks, sights and universities that many read about come at a later zoom than on today's map.
 - Shields of roads in the US and the Netherlands need the country of a road. The original reads it from a file
   of borders whose licence isn't stated, so ours leaves it open for now.
 - Points for administrative areas (`pois`, kind `administrative`) are left out: no style of ours draws them,
