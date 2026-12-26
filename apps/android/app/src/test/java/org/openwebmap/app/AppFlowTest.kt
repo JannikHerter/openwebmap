@@ -3607,7 +3607,7 @@ open class AppFlowTest : AppTest() {
         assertFalse("BUS" in params.getValue("transitModes"))
         assertEquals("5", params["additionalTransferTime"])
         tap("itinerary-0")
-        waitForText(app.getString(R.string.changeTime, "2 " + app.getString(R.string.minAbbr)))
+        waitForText(app.getString(R.string.changeTime, "4 " + app.getString(R.string.minAbbr)))
     }
 
     @Test
