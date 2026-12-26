@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -41,16 +41,36 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/cache@v6
         with:
-          path: new/data/photon
+          path: data/photon
           key: photon-${{ matrix.name }}-2026-52
       - name: Dumps, registers and Photon
         run: |
-          mkdir -p out; cd new
+          mkdir -p out data/photon new/data; ln -s "$PWD/data/photon" new/data/photon; ls -l data/photon; cd new
           OWM_COUNTRIES="${{ matrix.countries }}" scripts/data/download.sh photon; ls -l data/photon; sha256sum data/photon/*.zst | tee ../out/dumps.txt
           scripts/data/download-addresses.sh ${{ matrix.registers }}; ls -l data/addresses/jsonl
           version=$(sed -n 's/^ARG PHOTON_VERSION=//p' infra/photon/Dockerfile)
           curl -fsSL --retry 3 -o ../photon.jar "https://github.com/komoot/photon/releases/download/$version/photon-$version.jar"
           "$JAVA_HOME_21_X64/bin/java" -version; ls -l ../photon.jar
+      - name: Places that the dump knows only by a category
+        run: |
+          # (place=yes in the dump, and what it is as "osm.place.village": do they have names in further languages?)
+          cat > by-category.py <<'P'
+          import collections, json, sys
+          n, examples = collections.Counter(), []
+          for line in sys.stdin.buffer:
+              if b'"osm_key":"place","osm_value":"yes"' not in line and b'"osm_key"' in line: continue
+              row = json.loads(line)
+              if row["type"] != "Place": continue
+              for p in row["content"]:
+                  if p.get("osm_key", "place") != "place" or p.get("osm_value", "yes") != "yes": continue
+                  first = next((c for c in p.get("categories", []) if c.startswith("osm.") and len(c) > 4), "none")
+                  more = [k for k in p.get("name", {}) if k.startswith("name:")]
+                  n[first, bool(p.get("name")), bool(more)] += 1
+                  if more and first.startswith("osm.place."): examples.append((p.get("object_type"), p.get("object_id"), first, more[:5]))
+          for (c, named, more), k in n.most_common(40): print(k, c, "named" if named else "no name", "with other languages" if more else "")
+          print("settlements with other languages:", len(examples), examples[:20])
+          P
+          for f in data/photon/*.zst; do echo "== $f"; zstd -dc "$f" | python3 -I by-category.py; done | tee out/by-category.txt
       - name: The two versions, and the branch with a counter
         run: |
           set -o pipefail
