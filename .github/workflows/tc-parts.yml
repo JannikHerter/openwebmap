@@ -30,7 +30,7 @@ jobs:
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/groupg:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
           mkdir -p node_modules/@openwebmap; ln -sfn ../../packages/shared node_modules/@openwebmap/shared
-          timeout 1500 node trial/parts.ts 8095 out/parts.json 2027-01-12 2027-01-16 2027-02-17 2>&1 | tee out/parts.txt | cut -c1-300 | head -60
+          timeout 1500 node trial/parts.ts 8095 out/parts.json 2027-01-12 2027-01-16 2027-02-17 2>&1 > out/parts.txt; cut -c1-300 out/parts.txt | sed -n 1,60p
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: "parts", path: out, retention-days: 1 }
