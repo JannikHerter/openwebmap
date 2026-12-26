@@ -9,18 +9,28 @@ jobs:
   rides:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { part: ["ch dk", "ie es-valencia"] } }
     # (a draft release can't be read with less)
     permissions: { contents: write }
-    env: { GH_TOKEN: "${{ github.token }}" }
+    env: { GH_TOKEN: "${{ github.token }}", PART: "${{ matrix.part }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: |
-          mkdir -p out w/a w/b; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          gh release download transit-feeds -p 'de.*.gtfs.zip' -O de.zip; ls -l de.zip
-          one() { x=(); [[ $1 == a ]] || x=(--same-trips merge); /usr/bin/time -f "$1 %e s, %M KB at most" python3 -I scripts/data/transit-prepare-feed.py de.zip w/$1/de --first-day 2026-12-26 --days 60 --filler-transfer 180 "${x[@]}"; }
-          one a >out/a.txt 2>&1 & one b >out/b.txt 2>&1; wait; tail -n 25 out/a.txt out/b.txt; du -sm w/a w/b; wc -l w/*/de/{trips,stop_times}.txt; free -m
-          /usr/bin/time -f "%e s, %M KB" python3 -I trial/rides-big.py w/a/de w/b/de 2>&1 | tee out/rides.txt
+          mkdir -p out w; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          mkdir f; gh api "repos/$GITHUB_REPOSITORY/tarball/t3/transit-germany-merge" | tar -xz --strip-components 1 -C f
+          rm -rf scripts/data; mv f/scripts/data scripts/data; rm -rf f
+          F=data/transit/feeds; TRANSIT_COUNTRIES=ch python3 -I scripts/data/transit-store.py restore >/dev/null
+          gh release download trial-transit-countries -p new-feeds.tar -O - | tar -x
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k
+          gh release download trial-transit-countries -p four-feeds.tar -O - | tar -x
+          for id in $PART; do
+            ls -l $F/$id.gtfs.zip; mkdir -p w/a w/b
+            one() { x=(); [[ $1 == a ]] || x=(--same-trips merge); /usr/bin/time -f "$1 %e s, %M KB at most" python3 -I scripts/data/transit-prepare-feed.py $F/$id.gtfs.zip w/$1/$id --first-day 2026-12-26 --days 60 "${x[@]}"; }
+            one a >out/$id-a.txt 2>&1 & one b >out/$id-b.txt 2>&1; wait; tail -n 8 out/$id-a.txt out/$id-b.txt; wc -l w/*/$id/{trips,stop_times}.txt
+            /usr/bin/time -f "%e s, %M KB" python3 -I trial/rides-big.py w/a/$id w/b/$id 2>&1 | tee out/$id-rides.txt
+            rm -r w/a w/b
+          done
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: de, path: out, retention-days: 1 }
+        with: { name: "rides-${{ strategy.job-index }}", path: out, retention-days: 1 }

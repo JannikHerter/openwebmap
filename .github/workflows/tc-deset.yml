@@ -36,6 +36,9 @@ jobs:
       - name: Feeds and room
         run: |
           mkdir -p out kept; docker load -qi motis.tar; rm motis.tar
+          # exactly what the pull request imports (main and Germany's merge): its scripts and its feed list, not this branch's
+          mkdir f; gh api "repos/$GITHUB_REPOSITORY/tarball/t3/transit-germany-merge" | tar -xz --strip-components 1 -C f
+          rm -rf scripts/data; mv f/scripts/data scripts/data; rm -rf f
           # this morning's files of today's countries (read only, never "save"), and the new ones
           python3 -I scripts/data/transit-store.py restore; cp data/transit/feeds/state.json store.json
           gh release download trial-transit-countries -p new-feeds.tar -O - | tar -x; mv new-state.json n1.json
