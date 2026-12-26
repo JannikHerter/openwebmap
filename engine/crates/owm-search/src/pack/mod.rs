@@ -1592,7 +1592,8 @@ impl Index for Searcher<'_> {
     }
 
     fn lists(&self, tag: &TagFilter) -> bool {
-        tag.key.as_deref().is_some_and(|k| area::LISTED.contains(&k))
+        let value = tag.value.as_deref().filter(|_| tag.kind == TagKind::Include);
+        tag.key.as_deref().is_some_and(|k| area::listed(k, value))
     }
 
     fn country_names(&self, code: &str) -> Option<&Names> {
