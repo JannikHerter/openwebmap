@@ -1,0 +1,29 @@
+name: Trial - three French lines in the Swiss file
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/ch.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 10 }
+  look:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          python3 -I scripts/data/transit-store.py restore
+          python3 -I trial/ch2.py data/transit/feeds/ch.gtfs.zip
+          python3 -I - <<'P'
+          import json, os
+          on = [f for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if not f.get("off")]
+          print(len(on), "feeds on, no file of their own here:", [f["id"] for f in on if not os.path.exists(f"data/transit/feeds/{f['id']}.gtfs.zip")])
+          P
