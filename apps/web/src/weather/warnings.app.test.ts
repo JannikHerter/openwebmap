@@ -93,7 +93,7 @@ test("a warning with an outline from OSM says so, with the area in the service's
   });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   expect(card.textContent).toContain(
-    "Area named by the service: powiat <b>poznański</b>. The outline comes from administrative boundaries in OpenStreetMap.",
+    "Area in the warning: powiat <b>poznański</b>. Outline from OpenStreetMap.",
   );
   expect(card.textContent).not.toContain("Not all areas");
 });
@@ -105,7 +105,7 @@ test("a warning of which only some areas have an outline says that it holds for 
   });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   expect(card.textContent).toContain(
-    "Cahul, Comrat. The outline comes from administrative boundaries in OpenStreetMap. Not all areas of this warning are drawn on the map, but it holds for all of them.",
+    "Cahul, Comrat. Outline from OpenStreetMap. The warning also holds for areas that are not on the map.",
   );
 });
 
@@ -117,9 +117,9 @@ test("the notes about a warning's areas stand alone", async () => {
   });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   const [first, second] = [...card.querySelectorAll("details")].map((d) => d.textContent);
-  expect(first).toContain("The outline comes from administrative boundaries in OpenStreetMap.");
-  expect(first).not.toMatch(/Area named by the service|Not all areas/);
-  expect(second).toContain("Not all areas of this warning are drawn on the map");
+  expect(first).toContain("Outline from OpenStreetMap.");
+  expect(first).not.toMatch(/Area in the warning|also holds for areas/);
+  expect(second).toContain("The warning also holds for areas that are not on the map");
   expect(second).not.toContain("OpenStreetMap");
 });
 

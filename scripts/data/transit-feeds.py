@@ -10,6 +10,9 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
+    transit-feeds.py new FILE           exit 1 when a feed that isn't in FILE (the "shell" output of
+                                        the branch before), or has another address there, has no
+                                        file: a pull request's import
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -101,15 +104,21 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-3.0-IT": ("CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"),
+    "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
-    "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
+    "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    # the city's transport authority allows every use, changes and showing it to others included
+    "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
+    # "an open licence, for commercial use too, if the source is named", without a name of its own
+    "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
@@ -303,7 +312,7 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved):", "", url)).netloc
 
 
 def resolve(url):
@@ -314,6 +323,8 @@ def resolve(url):
     udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
+                                        alphabet, at its {}: for files with a date in the address
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -327,10 +338,18 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+            # (not the zip of all files that CKAN's extension "downloadall" adds, always the newest)
+            files = [r for r in files if r.get("url") and not r.get("downloadall_metadata_modified")]
         elif url.startswith("saved:"):
             dataset, rid = url[6:].split("#", 1)
             copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
             return max(copies, key=lambda p: p["download_datetime"])["permanent_url"]
+        elif url.startswith("page:"):
+            page, version, address = url[5:].split("#", 2)
+            versions = re.findall(version, get(page).decode(errors="replace"))
+            if not versions:
+                raise Bad(f"address: nothing like {version} in {page}")
+            return address.replace("{}", max(versions))
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
@@ -629,6 +648,24 @@ def required():
     return 1 if missing else 0
 
 
+def new(before):
+    """A feed that main already has comes from its last good file when a publisher is away for a day.
+    A new one is left out, and the apps promise a timetable that isn't there: on 2026-12-26 GitHub's
+    runners couldn't load Warsaw's file at all, from anywhere else it came."""
+    with open(before, encoding="utf-8") as f:
+        old = {tuple(line[5:].split("|")[:2]) for line in f if line.startswith("feed ")}
+    if not old:
+        raise SystemExit(f"{before}: no feeds")
+    state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
+    missing = [fid for fid in added if not os.path.exists(zip_of(fid))]
+    for fid in missing:
+        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
+    print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
+    if missing:
+        print("Was a publisher only away for a moment? Then run the job again.")
+    return 1 if missing else 0
+
+
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
     max_age_days is missing, has ended or is about to, or its last confirmed copy is too old, or more
@@ -709,6 +746,8 @@ def main(argv):
         imported()
     elif command == "required":
         return required()
+    elif command == "new" and len(args) == 1:
+        return new(args[0])
     elif command == "report" and len(args) <= 1:
         return report(args[0] if args else None)
     elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)

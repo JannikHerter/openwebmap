@@ -22,11 +22,12 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole und Eurométropole de Strasbourg</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg und Département de la Charente-Maritime</item>
+        <item>Kroatien – Grad Zagreb</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
@@ -136,6 +137,16 @@
     <string name="tripArrival">An %1$s</string>
     <string name="tripDeparture">Ab %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
+    <string name="arrivals">Ankünfte</string>
+    <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
+    <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
+    <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
+    <string name="chooseTime">Zeit wählen</string>
+    <string name="allLines">Alle Linien</string>
+    <string name="showMore">Mehr anzeigen</string>
+    <string name="fromPlace">von %1$s</string>
+    <string name="arrivalStop">Ankunftshalt</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -223,6 +234,9 @@
     <string name="stopPronunciation">Stoppen</string>
     <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
+    <string name="generalNotices">Allgemeine Hinweise (%1$s)</string>
+    <string name="noticeSince">Seit %1$s</string>
+    <string name="noticeUntil">Bis %1$s</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
     <string name="noServerText">OpenWebMap wird selbst gehostet: Geben Sie in den Einstellungen die Adresse Ihres OpenWebMap-Servers ein.</string>
@@ -385,6 +399,20 @@
     <string name="ifMissedNone">Falls Sie %1$s verpassen: keine andere Verbindung innerhalb eines Tages</string>
     <string name="ifMissedMidnight">Keine spätere Verbindung kommt noch vor Mitternacht an.</string>
     <string name="ifMissedLongDistance">Ist eine Verspätung oder ein Ausfall der Grund, dürfen Sie dann auch mit einem reinen Nahverkehrsticket wie dem Deutschlandticket mit IC oder ICE weiterfahren: Fahrkarte kaufen und bis zu 120 € erstatten lassen.</string>
+    <string name="tripLive">Live-Zeiten, Stand %1$s</string>
+    <string name="tripPartlyLive">Live-Zeiten für einen Teil der Fahrt, Stand %1$s</string>
+    <string name="tripNotLive">Keine Live-Zeiten, nur der Fahrplan (Stand %1$s)</string>
+    <string name="tripStale">Die Zeiten konnten nicht aktualisiert werden. Sie sind von %1$s.</string>
+    <string name="tripDepartureChanged">%1$s fährt in %2$s jetzt um %3$s statt um %4$s ab.</string>
+    <string name="tripPlatform">%1$s fährt von %2$s ab.</string>
+    <string name="tripPlatformChanged">%1$s fährt jetzt von %2$s statt von %3$s ab.</string>
+    <string name="tripArrivalChanged">Sie kommen jetzt um %1$s statt um %2$s an.</string>
+    <string name="tripChangeFails">Der Umstieg in %1$s klappt nicht mehr: %2$s fährt um %3$s ab, Sie können aber erst um %4$s dort sein.</string>
+    <string name="tripRideCancelled">%1$s ab %2$s fällt aus.</string>
+    <string name="tripStopSkipped">%1$s hält nicht in %2$s.</string>
+    <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
+    <string name="tripSearchAgain">Andere Verbindungen suchen</string>
+    <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
@@ -556,8 +584,20 @@
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
     <string name="alongAt">nach %1$s</string>
     <string name="offRoute">%1$s abseits der Route</string>
+    <string name="alongName">Kette, Name oder Art des Ortes</string>
+    <string name="alongSome">%1$d von %2$d, über die ganze Route verteilt.</string>
+    <string name="alongPartial">Die Route konnte nicht vollständig durchsucht werden.</string>
     <string name="addAsStop">Als Stopp hinzufügen</string>
-    <string name="addListOrNote">Liste oder Notiz hinzufügen</string>
+    <string name="ownVehicle">Eigenes Fahrzeug</string>
+    <string name="addVehicle">Eigenes Fahrzeug anlegen</string>
+    <string name="changeVehicle">%1$s ändern</string>
+    <string name="deleteVehicle">Fahrzeug löschen</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Bleibt auf diesem Telefon. Ihre Links enthalten nur die Reichweite oder die Maße.</string>
+    <string name="evBattery">Nutzbarer Akku (kWh)</string>
+    <string name="evMaxKw">Höchste Ladeleistung (kW)</string>
+    <string name="evPlugs">Stecker</string>
+    <string name="chargerFits">Passt zu %1$s</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motorrad</string>
     <string name="vehicleScooter">Moped / Roller (45 km/h)</string>
@@ -626,12 +666,18 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
     <string name="evAddStops">Zur Route hinzufügen</string>
-    <string name="evAssumes">Angenommen sind %1$s Akku beim Start, mindestens %2$s Rest an jeder Ladestation und am Ziel und die eingegebene Reichweite. Tempo, Kälte und Steigungen ändern sie. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evAssumes">Beginnt mit %1$s Akku und plant mit dem höheren Verbrauch: Auch dann bleiben an jeder Ladestation und am Ziel mindestens %2$s. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evBasis">Der Verbrauch ergibt sich aus dem Tempo auf jeder Straße, %1$s und %2$s. Ihre Reichweite gilt als Herstellerangabe (WLTP). Auch Beladung, Wind und Fahrweise ändern ihn.</string>
+    <string name="evClimb">%1$s m bergauf</string>
+    <string name="evClimbUnknown">keinen Steigungen (Höhen nicht bekannt)</string>
+    <string name="evTemp">%1$s unterwegs</string>
+    <string name="evTempAssumed">%1$s (keine Vorhersage für diese Zeit)</string>
+    <string name="evForecast">Vorhersage: %1$s.</string>
     <string name="evStart">Akku beim Start</string>
     <string name="evReserve">Mindestens behalten</string>
     <string name="evFromTo">Akku %1$s → %2$s</string>
     <string name="evArrive">Ankunft mit ca. %1$s Akku.</string>
-    <string name="evBelowReserve">Der Akku fällt unter das, was Sie behalten wollen.</string>
+    <string name="evBelowReserve">Der Akku kann unter das fallen, was Sie behalten wollen.</string>
     <string name="evTimeUnknown">Ladezeit und Gesamtdauer unbekannt. Die Ladeleistung fehlt.</string>
     <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
@@ -773,6 +819,34 @@
     <string name="parkedCar">Geparktes Auto</string>
     <string name="parkedSince">Geparkt um %1$s</string>
     <string name="forgetParking">Parkplatz vergessen</string>
+    <string name="parkedHere">Hier geparkt</string>
+    <string name="parkedWalkBack">Zum Auto gehen</string>
+    <string name="parkedMove">Verschieben</string>
+    <string name="parkedMoveHint">Tippen Sie auf der Karte dahin, wo das Auto steht.</string>
+    <string name="parkedMoveToMe">Meinen Standort nehmen</string>
+    <string name="parkedNoteExample">Ebene 3, Reihe F</string>
+    <string name="parkedEnds">Parkzeit endet</string>
+    <string name="parkedIn">in %1$s</string>
+    <string name="parkedPickTime">Uhrzeit wählen</string>
+    <string name="parkedNoEnd">Endzeit entfernen</string>
+    <string name="parkedUntil">bis %1$s</string>
+    <string name="parkedEnded">Parkzeit endete um %1$s</string>
+    <string name="parkedEndsAt">Parkzeit endet um %1$s</string>
+    <string name="parkedLeft">noch %1$s</string>
+    <string name="parkedRemind">Erinnern</string>
+    <string name="parkedRemindBefore">%1$s vorher</string>
+    <string name="parkedRemindAt">Erinnerung um %1$s</string>
+    <string name="parkedRemindNow">Zeit, zum Auto zurückzugehen</string>
+    <string name="parkedWalkCounted">Darin sind etwa %1$s Min. für den Rückweg von dort, wo die App Sie zuletzt gesehen hat. Geschlossen folgt die App Ihnen nicht: Öffnen Sie sie noch einmal, wenn Sie angekommen sind.</string>
+    <string name="parkedWalkUnknown">Der Rückweg ist nicht eingerechnet: Die App kennt Ihren Standort nicht, oder Sie sind zu weit weg zum Gehen.</string>
+    <string name="parkedWalkAbout">Etwa %1$s Min. zu Fuß</string>
+    <string name="parkedNotAllowed">Benachrichtigungen sind aus, es kommt also keine Erinnerung.</string>
+    <string name="parkedInexact">Android kann die Erinnerung bis zu eine Stunde zu spät bringen, solange Sie dieser App keine genauen Wecker erlauben.</string>
+    <string name="parkedAllow">Erlauben</string>
+    <string name="parkedDroveOff">Weggefahren</string>
+    <string name="parkedPrivate">Parkplatz und Notiz bleiben auf diesem Gerät. Nur eine Route oder eine Suche in der Nähe schickt den Ort an den Server.</string>
+    <string name="parkedNone">Auf diesem Gerät ist kein geparktes Auto gemerkt.</string>
+    <string name="channelParking">Parkzeit</string>
     <string name="liveShare">Live-Standort teilen</string>
     <string name="liveShareHint">Alle mit dem Link sehen, wo Sie sind, bis er abläuft. Ende-zu-Ende verschlüsselt: Unser Server kann ihn nicht lesen.</string>
     <string name="liveEnded">Ihr letztes Teilen ist beendet.</string>
@@ -814,8 +888,44 @@
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
     <string name="transferSend">An anderes Gerät senden</string>
     <string name="transferTooLong">Zu viele Orte für einen Link. Nutzen Sie stattdessen den Datei-Export.</string>
-    <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s Orte importiert.</string>
+    <string name="importPlaces">Orte importieren</string>
+    <string name="importHint">Aus Google Maps: Wählen Sie auf takeout.google.com „Gespeichert“ und „Maps (Meine Orte)“ und öffnen Sie die ZIP-Datei hier. Auch Dateien anderer Apps gehen: KML, KMZ, GPX, GeoJSON oder CSV mit Koordinaten.</string>
+    <string name="importReading">Datei wird gelesen …</string>
+    <plurals name="importReady">
+        <item quantity="one">%d Ort bereit</item>
+        <item quantity="other">%d Orte bereit</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d Ort nur ungefähr bekannt</item>
+        <item quantity="other">%d Orte nur ungefähr bekannt</item>
+    </plurals>
+    <string name="importRoughHint">Die Datei nennt nur die Gegend. Diese Orte können einige Kilometer daneben liegen und werden nur importiert, wenn Sie sie ankreuzen.</string>
+    <string name="importRoughAddress">Ungefähre Position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d Ort ohne Position</item>
+        <item quantity="other">%d Orte ohne Position</item>
+    </plurals>
+    <string name="importMissingHint">Sie werden nicht importiert. Sie können selbst nach ihnen suchen und sie speichern.</string>
+    <string name="importAll">Alle auswählen</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Für %d Ort enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann ihn suchen. Dafür gehen Name, Adresse und ungefähre Gegend an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+        <item quantity="other">Für %d Orte enthält die Datei keine genaue Position. Die eigene Suche von OpenWebMap kann sie suchen. Dafür gehen Namen, Adressen und ungefähre Gegenden an unseren Server, aber nicht Ihre Notizen und Listen. Google wird nicht gefragt.</item>
+    </plurals>
+    <string name="importLookup">Positionen suchen</string>
+    <string name="importLookingUp">%1$s von %2$s gesucht …</string>
+    <string name="importLookupStop">Anhalten</string>
+    <string name="importLookupFailed">Die Suche ist gerade nicht erreichbar.</string>
+    <plurals name="importSave">
+        <item quantity="one">%d Ort importieren</item>
+        <item quantity="other">%d Orte importieren</item>
+    </plurals>
+    <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
+    <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
+    <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d Ort importiert.</item>
+        <item quantity="other">%d Orte importiert.</item>
+    </plurals>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
     <string name="importFull">Ihre gespeicherten Orte sind voll (höchstens %1$s): %2$s importiert, %3$s passten nicht mehr.</string>
     <string name="transferTitle">Orte von einem anderen Gerät</string>
@@ -839,8 +949,27 @@
     <string name="sharedListFull">Ihre gespeicherten Orte sind voll: %1$s hinzugefügt, %2$s passten nicht mehr.</string>
     <string name="sharedListInvalid">Diese geteilte Liste lässt sich nicht öffnen: Der Link ist unvollständig oder beschädigt. Lassen Sie ihn sich noch einmal schicken oder die Liste als Datei.</string>
     <string name="cancel">Abbrechen</string>
-    <string name="placeList">Liste</string>
-    <string name="placeListNone">Gespeicherte Orte</string>
+    <string name="savedHint">Die Listen eines Ortes und Ihre eigene Bezeichnung dafür („Mama“, „Fitnessstudio“) stehen auf seiner Karte.</string>
+    <string name="notOnList">Auf keiner Liste</string>
+    <string name="listEmpty">Keine Orte auf dieser Liste.</string>
+    <string name="renameList">Umbenennen</string>
+    <string name="listNoIcon">Kein Symbol</string>
+    <string name="listIconHint">Jedes andere Emoji geht auch: Schreiben Sie es an den Anfang des Namens.</string>
+    <string name="deleteList">Liste löschen</string>
+    <string name="deleteListKeep">Liste löschen, Orte behalten</string>
+    <string name="deleteListAll">Liste und ihre Orte löschen</string>
+    <string name="deleteListHint">Orte, die auf einer anderen Liste stehen oder eine Bezeichnung haben, bleiben auf jeden Fall gespeichert.</string>
+    <string name="listOnMap">Auf der Karte</string>
+    <string name="listOnMapNamed">„%1$s“ auf der Karte</string>
+    <string name="listZoom">Auf die Orte zoomen</string>
+    <string name="listDeleted">Liste „%1$s“ gelöscht</string>
+    <string name="listsMerged">„%1$s“ gehört jetzt zu „%2$s“</string>
+    <string name="placeOffList">%1$s ist nicht mehr auf „%2$s“</string>
+    <string name="placeLists">Listen</string>
+    <string name="newList">Neue Liste</string>
+    <string name="newListHint">z. B. 🏖️ Urlaub</string>
+    <string name="ownLabel">Eigene Bezeichnung</string>
+    <string name="ownLabelHint">z. B. Mama</string>
     <string name="placeNote">Notiz</string>
     <string name="placeNoteHint">Nur auf diesem Gerät</string>
     <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
@@ -860,6 +989,8 @@
     <string name="ptMonorail">Einschienenbahn</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Fähre</string>
+    <string name="ptCable">Seilbahn</string>
+    <string name="ptPlane">Flugzeug</string>
     <string name="layerHiking">Wanderwege</string>
     <string name="layerCycling">Radrouten</string>
     <string name="layerIndoor">Innenräume</string>
@@ -1117,6 +1248,8 @@
     <string name="transitPartlyIn">%1$s: Busse, Straßenbahnen und Züge im Land sind noch nicht enthalten. Hier stehen nur grenzüberschreitende Linien und einige Fernbusse.</string>
     <string name="transitIncomplete">%1$s: Bisher sind nur einige Fahrpläne enthalten, oft nur die einzelner Regionen und Städte oder nur die der Züge, manche nur für die nächsten zwei Wochen. Verbindungen können fehlen.</string>
     <string name="transitNoTrains">%1$s: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
+    <string name="transitNoTrainsOrMetros">%1$s: Hier fehlen die meisten Züge und die U-Bahnen einiger Städte, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine U-Bahn geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Hier fehlen die meisten Züge und die Metro in Warschau, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine Metro geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>

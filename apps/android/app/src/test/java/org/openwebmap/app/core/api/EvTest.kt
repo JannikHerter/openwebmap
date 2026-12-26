@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.nav.stopsAlong
+import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -94,38 +95,85 @@ class EvTest {
         assertEquals("full", pickCharger(listOf(chademo, full), shape, cum, 30_000.0, 70_000.0)?.location?.id)
     }
 
-    private fun battery(rangeKm: Int, startPct: Int = 100, reservePct: Int = 20) =
-        RouteOptions(evRangeKm = rangeKm, evStartPct = startPct, evReservePct = reservePct).battery
+    @Test
+    fun `takes only chargers with a plug of the car`() {
+        fun at(plug: String, kw: Double, km: Int) = charger(plug, 6.96 + km * 0.0142, kw)
+            .copy(connectors = listOf(ChargeConnectors(plug, kw, dc = plug != "type2", total = 2)))
+        val all = listOf(at("ccs", 300.0, 60), at("chademo", 50.0, 50), at("type2", 22.0, 40))
+        fun pick(vararg plugs: EvPlug) = pickCharger(all, shape, cum, 30_000.0, 70_000.0, plugs = plugs.toSet())?.location?.id
+        assertEquals("ccs", pick(EvPlug.CCS))
+        assertEquals("chademo", pick(EvPlug.CHADEMO, EvPlug.TYPE2))
+        // slow charging only for a car that can't do better
+        assertEquals("type2", pick(EvPlug.TYPE2))
+    }
 
-    /** Shares as percent, as the plan shows them: arrival, departure, minutes. */
-    private fun percent(plan: ChargePlan) = plan.stops.map { Triple((it.arrive * 100).roundToInt(), (it.leave * 100).roundToInt(), it.minutes) }
+    private fun battery(rangeKm: Int, startPct: Int = 100, reservePct: Int = 20, kwh: Double = 0.0) =
+        RouteOptions(evRangeKm = rangeKm, evStartPct = startPct, evReservePct = reservePct, evBatteryKwh = kwh).battery
+
+    /** A drive that uses exactly the range the driver typed. */
+    private fun steady(totalM: Double) = doubleArrayOf(0.0, totalM).let { Use(it, it, it) }
+    private fun flat(shape: List<LngLat>) = cumulative(shape).let { Use(it, it, it) }
+
+    @Test
+    fun `counts with an own vehicle's battery and charging`() {
+        val stop = ChargingStop(charger("a", 7.0, 150.0), 200_000.0, 150.0)
+        fun minutes(own: RouteOptions) = chargePlan(listOf(stop), steady(350_000.0), own.copy(evRangeKm = 250).battery).minutes.single()
+        // from 20 to 80 %: 23 kWh without knowing the car, at 127.5 kW
+        assertEquals(10, minutes(RouteOptions()))
+        // 0.6 of 77 kWh, at 0.7 of 100 kW and 85 % of that
+        assertEquals(45, minutes(RouteOptions(evBatteryKwh = 77.0, evMaxKw = 100.0)))
+        // a car faster than the charger: the charger decides
+        assertEquals(20, minutes(RouteOptions(evBatteryKwh = 77.0, evMaxKw = 250.0)))
+        // only alternating current: 11 kW unless the car's own is known
+        assertEquals(150, minutes(RouteOptions(evPlugs = setOf(EvPlug.TYPE2))))
+        assertEquals(75, minutes(RouteOptions(evPlugs = setOf(EvPlug.TYPE2), evMaxKw = 22.0)))
+    }
+
+    /** Shares as percent, as the plan shows them after a drive that used much: arrival, departure, minutes. */
+    private fun percent(charges: List<Charge>) = charges.map { Triple((it.arrive.low * 100).roundToInt(), (it.leave * 100).roundToInt(), it.minutes?.high) }
+    private fun percent(plan: ChargePlan) = percent(plan.stops)
 
     @Test
     fun `charges what the next leg needs`() {
         val loc = charger("a", 7.0, 150.0)
         // 400 km with 250: 50 left at 200 km, the next 100 km need 20 kWh at 127.5 kW
         // ≈ 9 min; 50 left again at 300 km, 100 km more at 50 kW (42.5 kW) ≈ 28 min
-        val plan = chargePlan(listOf(ChargingStop(loc, 200_000.0, 150.0), ChargingStop(loc, 300_000.0, 50.0)), 400_000.0, battery(250))
-        assertEquals(listOf(Triple(20, 60, 9), Triple(20, 60, 28)), percent(plan))
-        assertEquals(0.2, plan.arrive, 1e-9)
+        val plan = chargePlan(listOf(ChargingStop(loc, 200_000.0, 150.0), ChargingStop(loc, 300_000.0, 50.0)), steady(400_000.0), battery(250, kwh = 50.0))
+        assertEquals(listOf(Triple(20, 60, 10), Triple(20, 60, 30)), percent(plan))
+        assertEquals(0.2, plan.arrive.low, 1e-9)
         // the last stop 8 km short: a short top-up, not a full charge
-        assertEquals(listOf(5), chargePlan(listOf(ChargingStop(loc, 195_000.0, 150.0)), 208_000.0, battery(250)).minutes)
+        assertEquals(listOf(5), chargePlan(listOf(ChargingStop(loc, 195_000.0, 150.0)), steady(208_000.0), battery(250)).minutes)
         // enough left for the rest: nothing to charge
-        assertEquals(listOf(Triple(80, 80, 0)), percent(chargePlan(listOf(ChargingStop(loc, 50_000.0, 150.0)), 100_000.0, battery(250))))
+        assertEquals(listOf(Triple(80, 80, 0)), percent(chargePlan(listOf(ChargingStop(loc, 50_000.0, 150.0)), steady(100_000.0), battery(250))))
         // the last 10 km above 80 % are slow: 18 kWh at 127.5 kW and 2 at 42.5
-        assertEquals(listOf(Triple(20, 87, 11)), percent(chargePlan(listOf(ChargingStop(loc, 120_000.0, 150.0)), 220_000.0, battery(150))))
+        assertEquals(listOf(Triple(20, 87, 10)), percent(chargePlan(listOf(ChargingStop(loc, 120_000.0, 150.0)), steady(220_000.0), battery(150, kwh = 30.0))))
     }
 
     @Test
     fun `starts with the charge the car has, keeps the reserve and never goes below empty`() {
         val loc = charger("a", 7.0, 150.0)
-        val half = chargePlan(listOf(ChargingStop(loc, 100_000.0, 150.0)), 200_000.0, battery(250, 50, 10))
-        assertEquals(listOf(Triple(10, 50, 9)), percent(half))
-        assertEquals(0.1, half.arrive, 1e-9)
-        val empty = chargePlan(listOf(ChargingStop(loc, 300_000.0, 150.0)), 700_000.0, battery(250))
-        assertEquals(0.0, empty.stops[0].arrive, 0.0)
+        val half = chargePlan(listOf(ChargingStop(loc, 100_000.0, 150.0)), steady(200_000.0), battery(250, 50, 10))
+        assertEquals(listOf(Triple(10, 50, 5)), percent(half))
+        assertEquals(0.1, half.arrive.low, 1e-9)
+        val empty = chargePlan(listOf(ChargingStop(loc, 300_000.0, 150.0)), steady(700_000.0), battery(250))
+        assertEquals(Span(0.0, 0.0), empty.stops[0].arrive)
         assertEquals(1.0, empty.stops[0].leave, 0.0)
-        assertEquals(0.0, empty.arrive, 0.0)
+        assertEquals(Span(0.0, 0.0), empty.arrive)
+    }
+
+    @Test
+    fun `charges for a drive that uses much, and says what is left after one that doesn't`() {
+        val use = Use(doubleArrayOf(0.0, 300_000.0), doubleArrayOf(0.0, 270_000.0), doubleArrayOf(0.0, 330_000.0))
+        val plan = chargePlan(listOf(ChargingStop(charger("a", 7.0, 50.0), 150_000.0, 50.0)), use, battery(250))
+        val stop = plan.stops.single()
+        assertEquals(0.34, stop.arrive.low, 1e-9)
+        assertEquals(0.46, stop.arrive.high, 1e-9)
+        // 165 km and the reserve
+        assertEquals(0.86, stop.leave, 1e-9)
+        assertEquals(Span(20, 30), stop.minutes)
+        assertEquals(listOf(25), plan.minutes)
+        assertEquals(0.2, plan.arrive.low, 1e-9)
+        assertEquals(0.32, plan.arrive.high, 1e-9)
     }
 
     @Test
@@ -149,7 +197,7 @@ class EvTest {
 
     @Test
     fun `charges at stops already on the route instead of suggesting new ones`() = runTest {
-        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, battery(250), listOf(150_000.0)))
+        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, flat(long), battery(250), listOf(150_000.0)))
         assertTrue(http.requests.isEmpty())
     }
 
@@ -166,7 +214,7 @@ class EvTest {
             assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement,irve,fintraffic,vialietuva,tii,yme", r.param("sources"))
             ok("""{"locations":[{"id":"x","lngLat":[${6 + 0.0142 * 180},50.941],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}],"source":"ndw"}],"fetched":{}}""")
         }
-        val stops = planChargingStops(charging, long, battery(250), server = server)!!
+        val stops = planChargingStops(charging, long, flat(long), battery(250), server = server)!!
         assertEquals(listOf("x"), stops.map { it.location.id })
         assertEquals(150.0, stops[0].powerKw, 0.0)
         assertTrue(stops[0].alongM in 175_000.0..185_000.0)
@@ -188,7 +236,8 @@ class EvTest {
         return asked
     }
 
-    private suspend fun ids(shape: List<LngLat>, battery: Battery) = planChargingStops(charging, shape, battery)?.map { it.location.id }
+    private suspend fun ids(shape: List<LngLat>, battery: Battery, use: Use = flat(shape)) =
+        planChargingStops(charging, shape, use, battery)?.map { it.location.id }
 
     @Test
     fun `looks where the charge at the start runs out`() = runTest {
@@ -199,6 +248,18 @@ class EvTest {
         // half full: 75 km to the first one, where 80 % isn't enough for the other 240
         assertEquals(listOf("km60", "km180"), ids(long, battery(250, 50)))
         assertEquals(46 to 75, asked[0])
+    }
+
+    @Test
+    fun `stops earlier where the way there takes more`() = runTest {
+        // the first 100 km take twice as much: 200 km of range end at km 100
+        val asked = chargersAt(90, 180)
+        val cum = cumulative(long)
+        val uphill = Use(cum, cum, DoubleArray(cum.size) { cum[it] + minOf(cum[it], 100_000.0) })
+        assertEquals(listOf("km90", "km180"), ids(long, battery(250), uphill))
+        assertEquals(61 to 100, asked[0])
+        assertFalse(uphill.coveredBy(battery(250), listOf(180_000.0)))
+        assertTrue(uphill.coveredBy(battery(250), listOf(90_000.0, 180_000.0)))
     }
 
     @Test
@@ -233,22 +294,22 @@ class EvTest {
     @Test
     fun `a station that was a stop already counts as charging, its time only when it is known`() {
         val stop = ChargingStop(charger("a", 7.0, 150.0), 300_000.0, 150.0)
-        val plan = chargePlan(listOf(stop), 500_000.0, battery(250), listOf(ChargingPlace(150_000.0, null)))
+        val plan = chargePlan(listOf(stop), steady(500_000.0), battery(250, kwh = 50.0), listOf(ChargingPlace(150_000.0, null)))
         // 100 km left at 150 km, charged to 200 for the next 150; then the full 250 for the last 200
-        assertEquals(listOf(Triple(20, 100, 28)), percent(plan))
-        assertEquals(Triple(0.4, 0.8, null), plan.others.single().let { Triple(it.arrive, it.leave, it.minutes) })
+        assertEquals(listOf(Triple(20, 100, 30)), percent(plan))
+        assertEquals(listOf(Triple(40, 80, null)), percent(plan.others))
         assertFalse(plan.below(20))
         assertTrue(plan.below(25))
-        assertEquals(9, chargePlan(listOf(stop), 500_000.0, battery(250), listOf(ChargingPlace(150_000.0, 9))).others.single().minutes)
+        assertEquals(Span(9, 9), chargePlan(listOf(stop), steady(500_000.0), battery(250), listOf(ChargingPlace(150_000.0, 9))).others.single().minutes)
     }
 
     @Test
     fun `no charger is null, no answer from the service is an error of its own`() = runTest {
         http.on("/api/places/v1/charging/along") { ok("""{"locations":[],"fetched":{}}""") }
-        assertNull(planChargingStops(charging, long, battery(250)))
+        assertNull(planChargingStops(charging, long, flat(long), battery(250)))
         http.on("/api/places/v1/charging/along") { org.openwebmap.app.core.api.HttpResponse(502, "") }
         try {
-            planChargingStops(charging, long, battery(250))
+            planChargingStops(charging, long, flat(long), battery(250))
             fail("expected ChargersUnavailableException")
         } catch (_: ChargersUnavailableException) {
         }
@@ -256,7 +317,7 @@ class EvTest {
 
     @Test
     fun `a range that covers the trip asks for nothing`() = runTest {
-        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, battery(500)))
+        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, flat(long), battery(500)))
         assertTrue(http.requests.isEmpty())
     }
 
