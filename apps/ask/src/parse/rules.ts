@@ -2540,7 +2540,7 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
 
 /** What nobody misses: "gibt es keine Musik?", "is there no entry fee?" */
 const NOT_MISSED =
-  "(?!\\s*(?:(?:musik|music|muziek|musique)(?! live)|eintritt|geb[üu]hr|kosten|wartezeit|raucher|hunde|kinder|kette|entry|entrance|fee|cover|charge|smoking|queue|wait|dogs|kids|children|chain|entree|roken|ketens?|honden|frais|attente|chiens|enfants|cha[îi]ne)(?:$|\\P{L}|en|s))";
+  "(?!\\s*(?!(?:kids|children)\\P{L}{0,2}s?\\s+(?:menu|meal|corner|area|play))(?:(?:musik|music|muziek|musique)(?! live)|eintritt|geb[üu]hr|kosten|wartezeit|rauche[nr]|hunde|kinder|kette|l[äa]rm|krach|trubel|stufen?|treppen?|noise|stairs|steps|entry|entrance|fee|cover|charge|smok(?:ing|e)|queue|wait|dogs|kids|children|chain|entree|roken|ketens?|honden|frais|attente|chiens|enfants|cha[îi]ne)(?:$|\\P{L}|en|s))";
 /** Up to there no comma, and not much. */
 const [FRONT, GAP] = ["^(?<front>[^,;.:?!]{0,40}?", "(?<gap>[^,;.:?!]{0,60}?)"];
 /** "Gibt es hier kein veganes Restaurant?" asks for one: how it asks, what says no, and what to read. */
@@ -2581,12 +2581,119 @@ const MISSED: Array<[RegExp, (no: string) => string]> = [
     () => "un ",
   ],
 ];
+/** What is meant by "they" and "there": "haben die", "hat das Café", "do they", "is daar". */
+const THEY = {
+  de: "(?:(?:das|der|die|dieses?|dieser)(?:\\s+\\p{L}+)?|sie|er|es|wir|ihr|da|dort|hier)",
+  nl: "(?:(?:het|de|dit|deze)\\s+\\p{L}+|ze|zij|hij|het|we|wij|jullie|er|daar|hier)",
+  en: "(?:they|it|we|you|here|(?:the|this|that)\\s+\\p{L}+)",
+};
+const VERB_LEADS = "^(?<led>)(?<front>\\s*(?:(?:und|aber|and|but|en|maar|et|mais)\\s+)?";
+/** "Hebben ze geen terras?", "Do they have no wifi?", "Ist da kein Italiener dabei?": a question
+ * that begins with its verb misses what it denies. "Hat kein WLAN" without a question mark may
+ * say how it is, and "ist das keine Kette?", "ist es nicht laut?" ask for just that.
+ */
+const verbFirst = (asked: boolean): typeof MISSED => {
+  const one = asked ? "?" : "";
+  const no = (which: string) => `(?<no>${which})(?!\\p{L})${NOT_MISSED}`;
+  const gap = "(?!\\p{L})(?<gap>[^,;.:?!]{0,40}?)\\s)";
+  const kein = "kein(?:e[nrs]?|s)?|nichts";
+  const positive = (n: string) =>
+    /^nichts/i.test(n)
+      ? "etwas"
+      : /^k/i.test(n)
+        ? n.slice(1)
+        : /^noth/i.test(n)
+          ? "something"
+          : /^ni/i.test(n)
+            ? "iets"
+            : /^g/i.test(n)
+              ? "een"
+              : "any";
+  const all: Array<[string, (no: string) => string]> = [
+    // ("Hat keins eine Terrasse?")
+    [
+      `${VERB_LEADS}(?:hat|bietet|serviert|macht)\\s+)(?<gap>)(?<no>keine[rs](?=\\s+\\p{L})|keins(?=\\s+\\p{L})|keine(?=\\s+(?:(?:davon|von\\s+(?:denen|ihnen)|der\\s+\\p{L}+)\\s+)?(?:eine?n?|vegan\\p{L}*|vegetarisch\\p{L}*)(?!\\p{L})))`,
+      () => "eins",
+    ],
+    [
+      `${VERB_LEADS}(?:hat|haben|habt|bietet|bieten|serviert|servieren|macht|machen|f[üu]hr(?:t|en))(?:\\s+${THEY.de})${one}${gap}${no(kein)}`,
+      positive,
+    ],
+    [`${VERB_LEADS}(?:ist|sind)(?:\\s+(?:da|dort|hier))${one}${gap}${no(kein)}`, positive],
+    [
+      `${VERB_LEADS}(?:ist|sind)${gap}${no(kein)}(?=[^,;.:?!]*(?<!\\p{L})(?:dabei|inklusive|drin|enthalten)(?!\\p{L}))`,
+      positive,
+    ],
+    [
+      `${VERB_LEADS}(?:heeft|hebben|hebt|biedt|bieden|serveert|serveren)(?:\\s+${THEY.nl})${one}${gap}${no("geen|niets|niks")}`,
+      positive,
+    ],
+    [
+      `${VERB_LEADS}(?:is|zijn|zit|zitten)\\s+(?:er|daar|hier)${gap}${no("geen|niets|niks")}`,
+      positive,
+    ],
+    [
+      `${VERB_LEADS}(?:do|does|did)\\s+${THEY.en}\\s+(?:have|serve|offer|do|sell|provide)${gap}${no("no|not an?|not any|nothing")}`,
+      positive,
+    ],
+    [
+      `${VERB_LEADS}(?:have|has)\\s+${THEY.en}(?:\\s+got)?${gap}${no("no|not an?|not any|nothing")}`,
+      positive,
+    ],
+    // ("Kann man da nicht draußen sitzen?", "haben die nicht auch WLAN?")
+    [
+      `${VERB_LEADS}(?:kann|k[öo]nnen|k[öo]nnten?|darf|d[üu]rfen)\\s+(?:man|wir|ich)${gap}${no("nicht")}`,
+      () => "",
+    ],
+    [
+      `${VERB_LEADS}(?:hat|haben|bietet|bieten)\\s+${THEY.de}${gap}${no("nicht")}(?!\\s+(?:so|zu)(?!\\p{L}))`,
+      () => "",
+    ],
+    [
+      `${VERB_LEADS}(?:kun|kunt|kan|kunnen|mag|mogen)\\s+(?:je|jij|u|we|wij|ik|men)${gap}${no("niet")}`,
+      () => "",
+    ],
+    [
+      `${VERB_LEADS}(?:heeft|hebben)\\s+${THEY.nl}${gap}${no("niet")}(?!\\s+(?:zo|te)(?!\\p{L}))`,
+      () => "",
+    ],
+    [
+      `${VERB_LEADS}(?:(?:can|could|may)\\s+(?:you|we|i|one|they)|(?:do|does)\\s+${THEY.en})(?!\\p{L})(?<gap>)\\s)${no("not")}`,
+      () => "",
+    ],
+    [
+      `${VERB_LEADS}(?<gap>))(?<no>(?:don|doesn)['’]?t)(?=\\s+${THEY.en}\\s+(?:have|serve|offer|do|sell|provide)(?!\\p{L}))`,
+      () => "do",
+    ],
+  ];
+  // (in French only the question mark tells)
+  if (asked)
+    all.push(
+      [
+        `${VERB_LEADS}(?:(?:est-ce\\s+qu['’]\\s?)?(?:ils?|elles?|on)\\s+(?:n['’]\\s?)?(?:a|ont)|(?:n['’]\\s?)?(?:ont-(?:ils|elles)|a-t-(?:il|elle|on)))(?!\\p{L})(?<gap>)\\s+)${no("pas\\s+(?:de(?=\\s)|d['’]|une?(?=\\s)|des(?=\\s)|le(?=\\s)|la(?=\\s))")}`.replace(
+          `${"(?!\\p{L})"}${NOT_MISSED}`,
+          NOT_MISSED,
+        ),
+        () => "un ",
+      ],
+      [
+        `${VERB_LEADS}(?:(?:est-ce\\s+qu['’]\\s?)?on\\s+(?:ne\\s+)?peut|(?:ne\\s+)?peut-on)(?!\\p{L})(?<gap>)\\s+)${no("pas")}`,
+        () => "",
+      ],
+    );
+  return all.map(([re, to]) => [new RegExp(re, "iu"), to]);
+};
 /** Without a question mark "there is no live music" may be what somebody wants. */
 const LIVE_MUSIC = "(?!\\s*(?:(?:any|an?)\\s+)?(?:live[- ]?mu[sz]i|musique live))";
-const MISSED_SAID = MISSED.map(([wording, positive]): (typeof MISSED)[number] => [
-  new RegExp(wording.source + LIVE_MUSIC, "iu"),
-  positive,
-]);
+const MISSED_ASKED = [...MISSED, ...verbFirst(true)];
+const MISSED_SAID = [...MISSED, ...verbFirst(false)].map(
+  ([wording, positive]): (typeof MISSED)[number] => [
+    new RegExp(wording.source + LIVE_MUSIC, "iu"),
+    positive,
+  ],
+);
+/** "Hat das Café …": it was found before. */
+const THE_ONE = /^\s*(?:das|der|die|dieses?|dieser|the|this|that|het|de|dit|deze)\s+\p{L}+/iu;
 const NO_LIVE = /^\s*(?:il\s+)?n['’]\s?y\s+a\s+(pas de musique live)/iu;
 /** "Kein veganes Restaurant in der Nähe?" as a first question: nothing is there to take it from. */
 const NOTHING_YET = new RegExp(
@@ -2686,11 +2793,17 @@ const AT_OURS = `(?:${[
   "(?:here|at home|(?:at|in) (?:our|my)\\s+\\p{L}+|where (?:we are|i am)),?\\s+(?:is|there (?:is|are)|there['’]s|(?:we|i) have|(?:we|i)['’]ve got)",
   "(?:ici|chez (?:nous|moi)|[àa] (?:la maison|l['’]h[ôo]tel)|dans (?:notre|mon)\\s+\\p{L}+),?\\s+(?:il )?(?:n['’])?(?:y a|on (?:n['’])?a|nous (?:n['’])?avons|je n['’]ai|on n['’]a)",
 ].join("|")})`;
+/** "Im Hotel gibt es kein Frühstück.": one is there already, and looks for a breakfast. */
+const WHERE_I_AM =
+  /^\s*(?<where>(?:(?:hier\s+)?bei uns\s+)?(?:im|in unsere[rm]|in (?:het|ons|onze|de|the)|at the|bij ons in het|[àa] (?:la|l['’])|dans (?:notre|l['’]|le|la)|au)\s*(?:hotel|h[ôo]tel|hostel|pension|ferienwohnung|unterkunft|apart?e?ment|appartement|b[üu]ro|office|kantoor|bureau|caf[ée]|restaurant|campingplatz|camping)),?\s+(?=(?:gibt|is|there|il|on|haben|hebben|we)(?!\p{L}))(?=[^,;:.?!]*(?<!\p{L})(?:kein(?:e[nrs]?)?|no|geen|pas)(?:\s+[\p{L}-]+){1,3}\s*[.!]?\s*$)/iu;
 /** "Bei uns gibt es kein WLAN. Restaurant in Ulm": no question word says where it begins. */
 const STATED_FIRST = new RegExp(
   `^\\s*${AT_OURS}\\s+(?:(?:hier|leider|helaas|unfortunately|here)\\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\\p{L})[^,;.!?]*[,;.!?]\\s*(?=\\p{L})`,
   "iu",
 );
+/** "Hier gibt es kein Café, in dem Hunde erlaubt sind?" goes on, and misses one. */
+const GOES_ON =
+  /^(?:(?:in|bei|an|auf|mit)\s+)?(?:der|die|das|dem|denen|welche[rs]?|wo|waar|dat|die|which|that|where|o[uù]|qui)\s[^,;.!?]*(?<!\p{L})(?:ist|sind|hat|haben|gibt|kann|darf|können|dürfen|bietet|anbietet|serviert|verkauft|macht|liegt|is|zijn|heeft|hebben|kan|mag|mogen)(?:,?\s*(?:oder|nicht wahr|right|toch|of))?\s*\?\s*$/iu;
 /** "Wo gibt es ein Café? Wir haben kein WLAN": the same behind the question. */
 const STATED_LAST = new RegExp(
   `(?:[,;.!?]\\s*|\\s+(?=(?:da\\s+(?:wir|ich|es|hier|unser\\p{L}*|mein\\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\\s+|parce qu(?:e\\s+|['’]\\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\\p{L}*\\s*\\p{L}+)\\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|${AT_OURS}|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\\p{L})(?:hier|here|ici|hotel|hôtel|where\\s+(?:we|i))(?!\\p{L})))\\s+(?:(?:hier|leider|helaas|unfortunately|malheureusement|got|here)\\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\\p{L})[^,;.!?]*|(?:da|weil|omdat)\\s+[^,;.!?]*?(?<!\\p{L})(?:kein(?:e[nrms]?)?|geen)\\s[^,;.!?]*(?<!\\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\\s]*(?:vielen dank|danke\\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\\s]*$`,
@@ -2733,6 +2846,10 @@ const TOILET_NEAR = new RegExp(
 /** "welches ist am ruhigsten?": no place is called so. */
 const MOST =
   /(?<=(?<!\p{L})[Aa]m\s+)(?!(?:n[äa]ch|be|lieb|g[üu]nstig|billig)sten)[a-zäöüß]{3,}sten(?!\p{L})/u;
+function statedFirst(text: string): string | undefined {
+  const clause = STATED_FIRST.exec(text)?.[0];
+  return clause && !GOES_ON.test(text.slice(clause.length)) ? clause : undefined;
+}
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2796,9 +2913,15 @@ function reworded(asked: string, first: boolean) {
     text = text.replace(brought[0], () => (chair ? brought[0].replace(take, "") : ""));
     if (!chair) text = text.replace(/,\s*in (?:das|die|den) (?:ich|man|wir)(?!\p{L})/iu, "");
   }
+  const { where } = WHERE_I_AM.exec(text)?.groups ?? {};
+  if (where) {
+    left.push(where.trim());
+    put(where, "");
+    text = text.replace(/^[\s,]+/, "");
+  }
   const at = askedAt(text);
   const clause =
-    at === undefined ? (BACKGROUND.exec(text) ?? STATED_FIRST.exec(text))?.[0] : text.slice(0, at);
+    at === undefined ? (BACKGROUND.exec(text)?.[0] ?? statedFirst(text)) : text.slice(0, at);
   if (clause) {
     const wished = pieces(tokensOf(text.slice(clause.length))).some(isWished);
     // ("In Ulm gibt es keinen Zoo, wo ist der nächste?": what is asked for stands in the clause)
@@ -2822,15 +2945,18 @@ function reworded(asked: string, first: boolean) {
   if (us) put(us[0], "", us.index);
   // ("is there no live music?" misses it, "there is no live music" may be a wish)
   if (!/\?\s*$/.test(text)) text = text.replace(NO_LIVE, "$1");
-  const missed = /\?\s*$/.test(text) ? MISSED : MISSED_SAID;
+  const missed = /\?\s*$/.test(text) ? MISSED_ASKED : MISSED_SAID;
   for (const [wording, positive] of missed) {
-    const { front = "", gap = "", no } = wording.exec(text)?.groups ?? {};
+    const { front = "", gap = "", no, led } = wording.exec(text)?.groups ?? {};
     if (!no) continue;
     const start = front.slice(0, front.length - gap.length);
-    if (!onlyWhenAndWhere(start.replace(ASKS, " ")) || !onlyWhenAndWhere(gap)) break;
+    // ("Hat das Café kein WLAN?")
+    const meant = gap.replace(THE_ONE, " ");
+    const begins = led === undefined ? start.replace(ASKS, " ") : "";
+    if (!onlyWhenAndWhere(begins) || !onlyWhenAndWhere(meant)) continue;
     put(no, positive(no), front.length);
     // ("il n'y a un" is no French)
-    const ne = /(?<!\p{L})n['’]\s?(?=y)/iu.exec(front);
+    const ne = /(?<!\p{L})(?:n['’]\s?(?=y|ont|a)|ne\s+(?=peut))/iu.exec(front);
     // ("keine veganen und keine vegetarischen Restaurants")
     const end = front.length + positive(no).length;
     text =

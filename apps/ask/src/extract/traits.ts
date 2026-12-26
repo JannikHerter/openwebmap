@@ -14,7 +14,40 @@ interface Rule {
   no?: RegExp;
   /** The sentence is about something else ("Erklärung zur Barrierefreiheit": the website). */
   not?: RegExp;
+  /** What a sentence says without the words that mean something else. */
+  read?: (sentence: string) => string;
 }
+
+const blank = (words: string) => words.replace(/\S/g, "·");
+const TEAS =
+  /(?<!\p{L})(?:\p{L}*(?:tee|tees|thee)|teas?|th[ée]s?|darjeeling|earl gr[ea]y|assam|ceylon|rooibos|kamille|chamomile|pfefferminze?|peppermint|sencha|chai|glas|tasse|k[äa]nnchen|pot|cup|beutel)(?!\p{L})/iu;
+/** Something to eat, or when it is served. */
+const SERVED =
+  /(?<!\p{L})(?:eggs?|ei(?:er)?|r[üu]hrei\p{L}*|spiegelei\p{L}*|bacon|speck|sausages?|\p{L}*w[üu]rst\p{L}*|beans?|bohnen|toast|bread|brot|br[öo]tchen|schinken|ham|mushrooms?|serv\p{L}*|from|until|ab|bis|uhr|daily|t[äa]glich|every|morning)(?!\p{L})|\d ?[ap]\.?m(?!\p{L})/iu;
+/** "English Breakfast 3 Glas | 3,10" stands between Darjeeling and green tea. */
+function withoutTea(s: string): string {
+  const said = s.replace(
+    /(?:(?:english|irish|scottish)[\s-]+)?breakfast[\s-]+(?:black[\s-]+)?(?:teas?|tees?|thee|blend)(?!\p{L})/giu,
+    blank,
+  );
+  const named =
+    /(?<!(?:full|traditional|cooked|complete|classic|real|echtes|komplettes|gro(?:ß|ss)es)\s+)(?<!\p{L})(?:english|irish|scottish)[\s-]+breakfast(?!\p{L})/giu;
+  if (SERVED.test(said)) return said;
+  const rest = said.replace(named, " ");
+  // (alone in its line it is a dish only at the price of one)
+  const prices = [...rest.matchAll(/\d{1,3}(?:[.,]\d{1,2})?/g)].map(([n]) =>
+    Number(n.replace(",", ".")),
+  );
+  const alone = !/\p{L}/u.test(rest.replace(/(?<!\p{L})(?:eur|euro|cl|ml|l|g)(?!\p{L})/giu, ""));
+  return TEAS.test(rest) || (alone && !prices.some((n) => n >= 6))
+    ? said.replace(named, blank)
+    : said;
+}
+/** A trip from here: what is there is not in the house. */
+const OUTING =
+  /(?<!\p{L})(?:\p{L}*(?:baggersee|badesee|stausee|weiher|freizeitpark|tierpark|wildpark|erlebnispark|naturpark)|ausfl[üu]g\p{L}*|sehensw[üu]rdigkeit\p{L}*|freizeit(?:tipps?|aktivit[äa]ten|angebote?)|(?:in der|unsere|die) umgebung|excursions?|attractions?|sights|things to do|day trips?|uitstapjes?|bezienswaardigheden|à voir)(?!\p{L})/iu;
+const IN_THE_HOUSE =
+  /(?<!\p{L})(?:unser\p{L}*|haus-?eigen\p{L}*|eigene[rnms]?|our|ons|onze|notre|nos|im (?:haus|hof|garten|biergarten|hotel|restaurant)|am haus|on site|in (?:the|our) (?:garden|house))(?!\p{L})/iu;
 
 const WEBSITE =
   /website|webseite|videos?\b|formular|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
@@ -101,6 +134,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
       `gebet|im jahr|abstand|alltagsbegriffe|${onceAYear("fr[üu]hst|breakfast|ontbijt|petit[ -]d[ée]j")}`,
       "iu",
     ),
+    read: withoutTea,
   },
   brunch: {
     // ("Sonntagsbrunch", but a "Geburtstagsbrunch" is somebody's own)
@@ -115,7 +149,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   cake: {
     // (a page about eating that names cake has cake)
     yes: /(?<!\p{L})(kuchen|torten)(auswahl|vitrine|theke|buffet|st[üu]ck)?(?!\p{L})|home-?made cakes?|huisgemaakte? taart/iu,
-    not: /hochzeitstorte|catering|spende|verkauf|kein|bringt|mitbring|kerzen/i,
+    not: /angefangen|begonnen|hochzeitstorte|catering|spende|verkauf|kein|bringt|mitbring|kerzen/i,
   },
   outdoorSeating: {
     yes: /(unsere|gro(ß|ss)e|sch[öo]ne|sonnen|sonnige|auf der|dach|overdekt)[rnms]?\s?(\S+ )?terrasse|au(ß|ss)en(bereich|pl[äa]tze|gastronomie|sitz|terrasse)|im freien (sitzen|genie|essen)|drau(ß|ss)en sitzen|pl[äa]tze im freien|biergarten|outdoor (seating|terrace)|beer garden|\bons terras|notre terrasse/i,
@@ -171,6 +205,8 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   laptop: {
     yes: /laptops? (\S+ ){0,4}(willkommen|arbeiten|erlaubt)|arbeite\S* (\S+ ){0,3}laptop|working[- ]space|co-?working|homeoffice im caf|(arbeiten|arbeitstag) (\S+ ){0,4}(w-?lan|laptop)|laptop[- ]friendly/i,
     no: /laptop-?frei|keine laptops|no laptops|laptop[- ]free/i,
+    // (an advert for what is brought to offices)
+    not: /liefer|catering|deliver|zugeschnitten|versorg|(f[üu]r|an|to|for) (\S+ )?(b[üu]ros|unternehmen|firmen|offices|companies)/i,
   },
   cards: {
     yes: /(ec|giro|kredit)-?karten?(zahlung)? (\S+ ){0,4}(m[öo]glich|akzeptier|willkommen)|kartenzahlung (\S+ ){0,3}(m[öo]glich|ab|willkommen)|akzeptieren (\S+ ){0,5}(ec|karten|kreditkarten)|nur kartenzahlung|mit (\S+ ){0,4}(ec-?karte|kreditkarte)n? (\S+ ){0,8}(zahl|bezahl)|we accept (\S+ ){0,3}cards|pinnen mogelijk/i,
@@ -195,7 +231,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     not: /liste an|l[äa]nder|versand|lieferzeit(en)? betr|dhl|werktage/i,
   },
   groups: {
-    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum(?=.{0,40}(f[üu]r|bis|person|feier|gruppe|gesellschaft))|private (dining|events|parties)|groepen (tot|vanaf)/i,
+    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(?<!tochter|konzern|kapital|beteiligungs|mutter|personen)(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum(?=.{0,40}(f[üu]r|bis|person|feier|gruppe|gesellschaft))|private (dining|events|parties)|groepen (tot|vanaf)/i,
     not: /kinderbetreuung|gruppenkurs|schulleitung|wir hatten|traditionellen weihnachtsfeier/i,
   },
   liveMusic: {
@@ -386,9 +422,17 @@ export function extractTraits(doc: Doc): Fact[] {
       // a "no" outweighs a "yes": the exception is said once, the praise everywhere
       if (known && known.type === "trait" && !known.value) continue;
       if (rule.not?.test(s)) continue;
+      // ("Der Baggersee liegt im Wald. Es gibt einen Spielplatz und einen Kiosk.")
+      if (
+        id === "playArea" &&
+        !IN_THE_HOUSE.test(s) &&
+        all.slice(Math.max(0, i - 2), i + 1).some((l) => OUTING.test(l))
+      )
+        continue;
+      const read = rule.read?.(s) ?? s;
       let value: boolean | undefined;
       let words = s;
-      let m = rule.no?.exec(s);
+      let m = rule.no?.exec(read);
       if (m) value = aboutOthers(s, m.index) ? undefined : false;
       else {
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
@@ -401,7 +445,7 @@ export function extractTraits(doc: Doc): Fact[] {
           nextForm ||
           // a form: "Hunde erlaubt: ☐ ja ☒ nein"
           form;
-        m = no ? null : affirmed(rule.yes, s);
+        m = no ? null : affirmed(rule.yes, read);
         const apart = notNow(s, year) || FOR_SOME.test(s) || (!!m && aboutOthers(s, m.index));
         if (m) value = QUESTION.test(s) || apart ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"

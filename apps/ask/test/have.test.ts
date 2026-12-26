@@ -1941,3 +1941,75 @@ it('reads "schönen" as no shoes, and "open for breakfast" as no hour', () => {
     expect(stop?.time, question).toBeUndefined();
   }
 });
+
+it("misses what a question that begins with its verb denies", () => {
+  for (const [first, then, id] of [
+    ["Restaurant in Ulm", "Hebben ze geen terras?", "outdoorSeating"],
+    ["Restaurant in Ulm", "hebben ze geen terras", "outdoorSeating"],
+    ["Restaurant in Ulm", "Do they have no wifi?", "wifi"],
+    ["Restaurant in Ulm", "Do they not have any wifi?", "wifi"],
+    ["Restaurant in Ulm", "Ist da kein veganes dabei?", "vegan"],
+    ["Hotel in Ulm", "Ist kein Frühstück dabei?", "breakfast"],
+    ["Café in Ulm", "Ist da kein WLAN?", "wifi"],
+    ["Café in Ulm", "Hat das Café kein WLAN?", "wifi"],
+    ["Restaurant in Ulm", "Haben die Restaurants keine Terrasse?", "outdoorSeating"],
+    ["Hotel in Ulm", "Heeft het hotel geen ontbijt?", "breakfast"],
+    ["Hotel in Ulm", "Bieten die kein Frühstück an?", "breakfast"],
+    ["Restaurant in Ulm", "Haben die nicht auch WLAN?", "wifi"],
+    ["Restaurant in Ulm", "Hat keins eine Terrasse?", "outdoorSeating"],
+    ["Restaurant in Ulm", "Hat keiner davon WLAN?", "wifi"],
+    ["Restaurant in Ulm", "Kann man da nicht draußen sitzen?", "outdoorSeating"],
+    ["Restaurant in Ulm", "Kun je er niet buiten zitten?", "outdoorSeating"],
+    ["Restaurant in Ulm", "Can you not sit outside there?", "outdoorSeating"],
+    ["Restaurant in Ulm", "Ils n'ont pas de terrasse ?", "outdoorSeating"],
+    ["Restaurant in Ulm", "On ne peut pas manger dehors ?", "outdoorSeating"],
+  ] as const) {
+    const { query, left } = ask(then, ask(first).query);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toMatchObject({ text: "Ulm" });
+    expect(query?.stops[0]?.traits, then).toEqual([{ id }]);
+  }
+  for (const then of ["Ist da kein Italiener dabei?", "Zit er geen Italiaan bij?"]) {
+    const { query, left } = ask(then, ask("Restaurant in Ulm").query);
+    expect(left, then).toEqual([then]);
+    expect(query?.stops[0]?.cuisine ?? [], then).toEqual([]);
+  }
+  // (what one asks for that way)
+  for (const [then, trait] of [
+    ["Sind da keine Hunde erlaubt?", { id: "dogs", not: true }],
+    ["Ist das keine Kette?", { id: "independent" }],
+    ["Ist es da nicht zu laut?", { id: "quiet" }],
+    ["eins, das kein WLAN hat", { id: "wifi", not: true }],
+  ] as const)
+    expect(ask(then, ask("Restaurant in Ulm").query).query?.stops[0]?.traits, then).toEqual([
+      trait,
+    ]);
+});
+
+it("knows a question that misses something from how things are", () => {
+  for (const [question, id] of [
+    ["Hier gibt es kein Café, in dem Hunde erlaubt sind?", "dogs"],
+    ["Hier gibt es kein Restaurant, das eine Terrasse hat?", "outdoorSeating"],
+    ["Bei uns gibt es kein Café, das ruhig ist, oder?", "quiet"],
+  ] as const) {
+    const { query, left } = ask(question);
+    expect(left, question).toEqual([]);
+    expect(query?.stops[0]?.traits, question).toEqual([{ id }]);
+  }
+  // (and what is looked for may follow)
+  expect(ask("Im Hotel gibt es kein WLAN. Ein Café mit WLAN bitte").query?.stops[0]).toMatchObject({
+    find: ["amenity=cafe"],
+    traits: [{ id: "wifi" }],
+  });
+  // (one is in a hotel already)
+  for (const question of [
+    "Im Hotel gibt es kein Frühstück.",
+    "Bei uns im Hotel gibt es kein WLAN.",
+    "In het hotel is er geen ontbijt.",
+    "À l'hôtel il n'y a pas de petit-déjeuner.",
+  ]) {
+    const { query, left } = ask(question);
+    expect(left, question).not.toEqual([]);
+    expect(query?.stops[0]?.find ?? [], question).not.toContain("tourism=hotel");
+  }
+});

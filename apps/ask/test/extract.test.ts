@@ -1969,3 +1969,46 @@ describe("dishes a page names", () => {
     expect([...everyday(words, { eating: 268, others: 153 })]).toEqual(["nicht"]);
   });
 });
+
+describe("words that mean something else", () => {
+  const has = (text: string, id: string) =>
+    extractTraits(doc(text)).some((f) => f.type === "trait" && f.trait === id && f.value);
+  it("knows a tea from a breakfast", () => {
+    for (const text of [
+      "English Breakfast 3 Glas | 3,10",
+      "Schwarzer Tee (English Breakfast) 3,20 €",
+      "Tee: Earl Grey, English Breakfast, Darjeeling 2,90 €",
+      "Irish Breakfast 3,10",
+      "Breakfast Tea 3",
+    ])
+      expect(has(text, "breakfast"), text).toBe(false);
+    for (const text of [
+      "Full English breakfast 9,50",
+      "English Breakfast 11,50 €",
+      "English Breakfast with eggs, bacon, toast and tea 8,50",
+      "We serve English breakfast from 8 am",
+      "Breakfast with coffee or tea",
+      "Wir bieten Frühstück und English Breakfast Tea",
+    ])
+      expect(has(text, "breakfast"), text).toBe(true);
+  });
+  it("knows a trip's playground from the house's", () => {
+    for (const text of [
+      "Der Baggersee liegt an der Donau. Es gibt einen großen Spielplatz und ein Kiosk.",
+      "Ausflugsziele\nBlautopf: mit Spielplatz und Kiosk",
+    ])
+      expect(has(text, "playArea"), text).toBe(false);
+    for (const text of [
+      "Ausflug mit Kindern? Unser Biergarten hat einen Spielplatz.",
+      "Für Kinder gibt es eine Spielecke.",
+    ])
+      expect(has(text, "playArea"), text).toBe(true);
+  });
+  it("takes no delivery to offices for a place to work, and no firm for a group", () => {
+    expect(has("Wir beliefern Büros und Coworking-Spaces in Ulm", "laptop")).toBe(false);
+    expect(has("Versorge Dein Büro oder Co-Working-Space mit Salaten", "laptop")).toBe(false);
+    expect(has("Coworking mit WLAN bei uns im Café", "laptop")).toBe(true);
+    expect(has("Tochtergesellschaften von CASPER BIDCO", "groups")).toBe(false);
+    expect(has("Gesellschaften bis 50 Personen", "groups")).toBe(true);
+  });
+});
