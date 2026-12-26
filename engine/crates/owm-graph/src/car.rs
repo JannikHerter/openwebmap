@@ -93,7 +93,8 @@ impl Lane {
             _ => 10,
         };
         // length / speed in ms is length * 3600 / speed
-        (u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed)) as u32
+        let ms = u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed);
+        ms.min(u32::MAX.into()) as u32
     }
 }
 

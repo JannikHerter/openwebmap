@@ -1,6 +1,7 @@
 //! The fastest way for a car, found by searching from both ends at once (Dijkstra). It reads only the blocks
 //! it comes to and has no hierarchy: the yardstick for faster searches, and the test that the blocks hold all
-//! a search needs. It follows Valhalla's `bidirectional_astar.cc` in what is allowed.
+//! a search needs. It follows Valhalla's `bidirectional_astar.cc` in what is allowed, but for turning round
+//! ([`Search::allowed`]). Costs are in milliseconds; there is no way that costs 49 days or more.
 
 use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm, side as side_of};
 use crate::car::{Lane, across, begins_u_turn, in_a_junction, passable};
@@ -181,10 +182,10 @@ impl<'a, B: Blocks> Search<'a, B> {
             let b = self.get(road.0)?;
             let e = b.edges[road.1 as usize];
             let onto = Lane::new(self.d, &b, road.1);
-            sum += onto.along(&e);
+            sum = onto.along(&e).saturating_add(sum);
             let at = b.nodes.partition_point(|n| n.first <= road.1) as u32 - 1;
             let slot = (road.1 - b.nodes[at as usize].first) as usize;
-            let mut fine = onto.open;
+            let mut fine = onto.open && (onto.fits || k == 0 || k + 1 == roads.len());
             match self.remember(0, memory, &b, road, slot) {
                 Some(m) => memory = m,
                 None => (memory, fine) = (0, false),
@@ -195,9 +196,14 @@ impl<'a, B: Blocks> Search<'a, B> {
                 let p = self.get(before.0)?;
                 let f = p.edges[before.1 as usize];
                 let lane = Lane::new(self.d, &p, before.1);
-                let came = self.end(before.0, &f, &p)?.map_or(0, |x| x.1);
+                let Some((_, came)) = self.end(before.0, &f, &p)?.filter(|x| x.0 == j.id) else {
+                    // they don't meet
+                    (state, forbidden) = (State::default(), forbidden.or(Some(k)));
+                    continue;
+                };
                 let t = j.turn(came, slot);
-                sum += across(&j.node, &lane, &onto, &e, came, t, state.u_turn_begun);
+                let turn = across(&j.node, &lane, &onto, &e, came, t, state.u_turn_begun);
+                sum = turn.saturating_add(sum);
                 state.u_turn_begun = begins_u_turn(&j.node, &onto, &e, t);
                 match self.allowed(&j, came, &lane, &f, state.arriving, slot)? {
                     Some(arriving) => state.arriving = arriving,
@@ -251,6 +257,9 @@ impl<'a, B: Blocks> Search<'a, B> {
 
     /// From junction to junction.
     pub fn run(&mut self, from: Id, to: Id) -> Result<Option<Found>, B::Miss> {
+        if from == to {
+            return Ok(Some(Found::default()));
+        }
         let j = self.junction(from)?;
         for s in 0..j.count {
             let k = j.node.first + s as u32;
@@ -327,7 +336,8 @@ impl<'a, B: Blocks> Search<'a, B> {
             return Ok(None);
         }
         // Turning round only where no other road leads on, whether the car is arriving or not. (A restriction over
-        // several roads doesn't count: the search from the end can't know whether one has begun.)
+        // several roads doesn't count, though it does for Valhalla: the search from the end can't know whether one has
+        // begun. So where such a one forbids the only road on, there is no way back either.)
         if s == came && passable(&j.node) {
             for other in (0..j.count).filter(|&x| x != came) {
                 if self.after(j, came, lane, e, false, other)? == Some(false) {
@@ -364,7 +374,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         }
         // a road leaves a street that leads nowhere if its other direction leads into one
         let out_of = lane.destination_only && !onto.destination_only
-            || j.block.edges[j.node.first as usize + came].not_thru
+            || j.block.edges.get(j.node.first as usize + came).is_some_and(|x| x.not_thru)
                 && !self.other_direction_nowhere(j, &next)?;
         Ok((lane.fits && (self.relaxed || !out_of)).then_some(true))
     }
@@ -372,7 +382,7 @@ impl<'a, B: Blocks> Search<'a, B> {
     fn other_direction_nowhere(&mut self, j: &Junction, next: &Edge) -> Result<bool, B::Miss> {
         let Some((id, slot)) = self.end(j.id.0, next, &j.block)? else { return Ok(false) };
         let b = self.get(id.0)?;
-        Ok(b.edges[b.nodes[id.1 as usize].first as usize + slot].not_thru)
+        Ok(b.edges.get(b.nodes[id.1 as usize].first as usize + slot).is_some_and(|x| x.not_thru))
     }
 
     fn forwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
@@ -390,9 +400,8 @@ impl<'a, B: Blocks> Search<'a, B> {
             let onto = Lane::new(self.d, &j.block, road.1);
             let Some(memory) = self.remember(0, label.memory, &j.block, road, s) else { continue };
             let t = j.turn(came, s);
-            let cost = label.cost
-                + across(&j.node, &lane, &onto, &next, came, t, label.state.u_turn_begun)
-                + onto.along(&next);
+            let turn = across(&j.node, &lane, &onto, &next, came, t, label.state.u_turn_begun);
+            let cost = label.cost.saturating_add(turn).saturating_add(onto.along(&next));
             let state = State { u_turn_begun: begins_u_turn(&j.node, &onto, &next, t), arriving };
             self.reach(0, cost, road, s, l, memory, state)?;
         }
@@ -431,9 +440,8 @@ impl<'a, B: Blocks> Search<'a, B> {
             let Some(memory) = self.remember(1, label.memory, &other, road, s) else { continue };
             for state in states(&lane, &before) {
                 if self.allowed(&j, s, &lane, &before, state.arriving, slot)? == Some(label.state.arriving) {
-                    let cost = label.cost
-                        + across(&j.node, &lane, &onto, &e, s, t, state.u_turn_begun)
-                        + onto.along(&e);
+                    let turn = across(&j.node, &lane, &onto, &e, s, t, state.u_turn_begun);
+                    let cost = label.cost.saturating_add(turn).saturating_add(onto.along(&e));
                     self.reach(1, cost, road, there, l, memory, state)?;
                 }
             }
@@ -452,6 +460,9 @@ impl<'a, B: Blocks> Search<'a, B> {
         memory: u32,
         state: State,
     ) -> Result<(), B::Miss> {
+        if cost == u32::MAX {
+            return Ok(());
+        }
         let area = self.area(road.0)?;
         let known = if memory == 0 {
             self.areas[area].labels[side][road.1 as usize][state.number()]
@@ -495,7 +506,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         for o in others.into_iter().filter(|&o| o != NONE) {
             let other = self.labels[1 - side][o as usize];
             let cost = label.cost.saturating_add(other.cost);
-            if self.best.is_some_and(|b| b.0 <= cost) {
+            if cost == u32::MAX || self.best.is_some_and(|b| b.0 <= cost) {
                 continue;
             }
             let (f, r) = if side == 0 { (l, o) } else { (o, l) };
@@ -784,6 +795,19 @@ mod tests {
                 let price = Search::new(&d, &blocks, relaxed).price(&f.roads).unwrap();
                 assert_eq!(price, (f.cost, None), "town {town_number}");
                 compared += 1;
+                // with a road in the middle that is too narrow it is named as the one that forbids the way
+                if let [first, middle, .., last] = f.roads[..]
+                    && middle != first
+                    && middle != last
+                {
+                    let mut b = (*blocks.0).clone();
+                    b.limits.retain(|l| l.edge != middle.1);
+                    let at = b.limits.partition_point(|l| l.edge < middle.1);
+                    b.limits.insert(at, crate::block::Limit { edge: middle.1, kind: 1 << 6 | 2, value: 120 });
+                    let b = One(Rc::new(b));
+                    let price = Search::new(&d, &b, relaxed).price(&f.roads).unwrap();
+                    assert_eq!(price.1, Some(1), "town {town_number}");
+                }
                 round += usize::from(f.roads.windows(2).any(|w| {
                     let e = blocks.0.edges[w[0].1 as usize];
                     w[1].1 == blocks.0.nodes[e.to as usize].first + u32::from(e.back)
