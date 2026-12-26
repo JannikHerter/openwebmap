@@ -48,17 +48,17 @@ pub struct Converter<'a> {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Moved {
     pub ends: usize,
-    /// In millionths of a degree.
+    /// In millionths of a degree, of latitude or longitude.
     pub furthest: u32,
 }
 
 impl Moved {
     pub fn report(&self) -> String {
         let Moved { ends, furthest } = self;
-        // (a degree of latitude, the longest one is)
-        let metres = f64::from(*furthest) * 0.1113;
+        // (both at once, and a degree of longitude as long as one of latitude: further it can't be)
+        let metres = f64::from(*furthest) * 0.1113 * 2f64.sqrt();
         format!(
-            "positions: junctions to a millionth of a degree (at most 6 cm away); {ends} ends of shapes moved onto their junction, by {furthest} millionths at most ({metres:.2} m)"
+            "positions: junctions to a millionth of a degree (at most 8 cm away); {ends} ends of shapes moved onto their junction, by {furthest} millionths of latitude and longitude at most (under {metres:.2} m)"
         )
     }
 }
