@@ -80,3 +80,9 @@ Options looked at:
   makes the kernel drop these pages before all others when memory is short, however often they are read: with 48
   countries the cars' bounds were hardly ever in memory. The blocks cost memory too: the first drive from Vienna to
   Hamburg reads 50 MB of the bounds instead of 23 (the figures above are from before).
+- **Packed files** (`lower_bounds_format.h`): the same numbers in fewer bits, 64 junctions at a time, about 15 GB instead of 21.2 for
+  the 48 countries _(estimate from samples)_. `valhalla_pack_lower_bounds` makes one of a plain file and compares every number. The router reads
+  both. Graph builds still write plain ones: a server whose router is older refuses packed ones, and long routes with them. So the
+  router goes out first, then `LOWER_BOUNDS_PACKED=1` in the build. Not taken: a length per number instead of per 64 (1 GB less, but
+  a junction's numbers can then only be read one after the other) and packed turns (0.6 GB). In an EROFS image
+  ([ADR 0022](0022-packed-data-files.md)) they save little.

@@ -397,7 +397,14 @@ are staged, swapped and rolled back with the graph's folder.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
   Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
   hour for the seven countries on two busy ones, 1 h 43 min for the 48 on 4, 4 GB of memory.
-- Disk and memory: 5.8 GB for the seven countries (3.4 packed), 21.2 GB for the 48. A drive
+- They can be a third smaller: `LOWER_BOUNDS_PACKED=1 scripts/data/build-routing.sh` (or `… bounds`) packs them. Only once the serving
+  router reads such files: an older one, also after going back to it, says `is no file of this version` and refuses
+  long routes. Back to plain ones, a few minutes _(estimate)_ instead of a new build: `valhalla_pack_lower_bounds --plain <file> <new file>` in
+  the newer image.
+- That is another thing than the [EROFS image](#packed-data-files) (`PACK_GRAPH`), which leaves the files' content as it is. In an image the packed
+  ones save less: Luxembourg's five take 29.6 MB plain and 15.7 packed, in an image 16.5 and 13.0. For the 48 countries it is
+  probably almost nothing there _(estimate)_. So they are for servers with a plain graph (`PACK_GRAPH=0`), like openwebmap.org.
+- Disk and memory: 5.8 GB for the seven countries (3.4 in an [EROFS image](#packed-data-files)), 21.2 GB for the 48. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
