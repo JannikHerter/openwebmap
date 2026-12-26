@@ -62,7 +62,7 @@ c["thor"]["lower_bounds"] = {
 }
 # How often a search from both ends may change from small roads (level 2) to larger ones before it
 # leaves the small ones. With Valhalla's 100 it missed the best way on 71 of 398 car trips of
-# 300-1,100 km, with 400 on 25, for 19 % more CPU time per route (ADR 0023). The second value is the most
+# 300-1,100 km, with 400 on 25, for 8 to 19 % more CPU time per route (ADR 0023). The second value is the most
 # Valhalla accepts.
 c["thor"]["bidirectional_astar"]["hierarchy_limits"]["max_up_transitions"]["2"] = 400
 sl["hierarchy_limits"]["bidirectional_astar"]["max_allowed_up_transitions"]["2"] = 400

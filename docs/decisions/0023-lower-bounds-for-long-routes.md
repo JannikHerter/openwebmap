@@ -51,7 +51,8 @@ Options looked at:
   the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
   route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
   It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If one of them finds no way,
-  the other one stops too, and both are asked again one after the other with Valhalla's second pass.
+  the other one stops too, and both are asked again one after the other with Valhalla's second pass
+  (only the alternatives if the best route was found just before).
   Only two such threads run at once in the whole router (`thor.second_searches` in `valhalla.json`, 2 if it isn't set; 0 switches them off).
   Further requests search one after the other. Without that limit, on a machine with 4 cores and 4 times the usual load, car routes under 30 km
   took 685 ms instead of 476 (slowest 5 %).
@@ -71,6 +72,10 @@ Options looked at:
   | 4,000 / 1,000 | 1 | 0 | 0.05 % | 173 ms |
 
   The last column is for 200–1,400 km; over 1,500 km it is 204, 238 and 461 ms. The highest limits cost too much on a server that searches and trips share.
+
+  As the apps ask (771 car and truck trips on the graph of 49 countries, most with two alternatives), 400 made 80 first routes cheaper, 16 of them by over 1 % (at most 2 %), and 5 dearer
+  (at most 2.2 %): a search that stays longer on small roads can also stop on another route. Computing time: 8 % more for cars of 500–1,000 km, nothing under 500 km when leaving now, 14 % more
+  without alternatives. The number of alternatives stays about the same (705 and 706 in all).
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
