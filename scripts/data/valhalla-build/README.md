@@ -136,7 +136,8 @@ on the stretches of at least 100 m that are mostly ramp and have five good measu
   the limit there, and we don't plan faster than the limit.
 - Motorway ramps with a limit of 130 (105 stretches, 12 % too fast) and with traffic lights (89, 31 % too fast) keep the average, because the
   rule made them 21 % and 34 % too fast. The wait at lights isn't in the graph. For ramps with a light on primary and secondary roads the rule helps, on trunk roads it hardly matters.
-- These two exceptions were computed edge by edge from two graphs from the same map data, with and without the rule, not measured on a graph built with them.
+- "After" was computed edge by edge from two graphs from the same map data, with and without the rule. A graph built with the final patch
+  (26 December) gives the same time, within 0.4 %, on all 4,655 ramps.
 - German ramps weren't measured.
 
 **Whole trips** got better with both rules, for roads and ramps (graphs with and without them, before the two exceptions). 1,094 random car trips,
