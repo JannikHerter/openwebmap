@@ -254,7 +254,10 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
   let coast = 0;
   let coded = false;
   let osmUsed = false;
-  for (const area of childrenOf(info, "area")) {
+  const areas = childrenOf(info, "area");
+  // (a file gone wrong: it warns, but doesn't say where)
+  if (!areas.length) unplaced++;
+  for (const area of areas) {
     const texts = [...new Set(childrenOf(area, "polygon").map((p) => p.text.trim()))];
     const ids = codesOf(area);
     if (texts.length && (usePolygon || !ids.length)) {
@@ -666,7 +669,7 @@ export class MeteoAlarm {
     );
   }
 
-  /** "69 warnings from 2 feeds, without an outline: belgium 4, for the sea or coast: spain 8" */
+  /** "69 warnings from 2 feeds, without an outline: belgium 4, for the sea or coast: poland 8" */
   summary(now = Date.now()): string {
     const list = (title: string, of: "unplaced" | "coast") => {
       const some = this.countries

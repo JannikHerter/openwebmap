@@ -338,6 +338,8 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     };
     expect(await seen(both)).toMatchObject({ missing: false, coast: true });
     expect(await seen(other)).toMatchObject({ missing: true, coast: false });
+    // (a file that warns without saying where)
+    expect(await seen(capFor())).toMatchObject({ missing: true, coast: false });
   });
 
   it("isn't sure of the coast while a file can't be read, which may be for the land", async () => {

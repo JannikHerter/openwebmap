@@ -143,6 +143,17 @@ interface KnmiAnswer {
 const isObject = (value: unknown) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isRing = (ring: unknown) =>
+  Array.isArray(ring) &&
+  ring.length >= 4 &&
+  ring.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+
+/** Whether GeoJSON's coordinates are at least one polygon, each with an outer ring. */
+const arePolygons = (polygons: unknown) =>
+  Array.isArray(polygons) &&
+  polygons.length > 0 &&
+  polygons.every((rings) => Array.isArray(rings) && rings.length > 0 && rings.every(isRing));
+
 /** Anything else than a list of warnings is a mistake, not a day without warnings. */
 function knmiAnswer(json: unknown): KnmiAnswer {
   const answer = json as KnmiAnswer | null;
@@ -245,8 +256,10 @@ export function parseKnmi(json: KnmiAnswer): Area[] {
       }
       if (w.onset) warning.onset = w.onset;
       if (w.expires) warning.expires = w.expires;
-      const area = areaOf(warning, polygons);
-      if (area) out.push(area);
+      const area = arePolygons(polygons) ? areaOf(warning, polygons) : undefined;
+      // (passed over, it would look like a day without this warning)
+      if (!area) throw new Error("KNMI warnings: one without its area");
+      out.push(area);
     }
   }
   return out;

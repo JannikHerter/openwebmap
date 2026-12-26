@@ -232,6 +232,13 @@ describe("the warnings' status", () => {
         { warnings: [warning, { ...rest, parts }] },
         { warnings: [{ ...rest, warning_type }] },
         { warnings: [{ ...warning, parts: ["a"] }] },
+        // where it is for isn't said
+        { warnings: [warning, { ...warning, parts: [{ severity: "Severe" }] }] },
+        ...[
+          { type: "Polygon" },
+          { type: "Polygon", coordinates: [[]] },
+          { type: "MultiPolygon", coordinates: [[ring], [[[4, 52], [5]]]] },
+        ].map((area) => ({ warnings: [{ ...warning, parts: [{ severity: "Severe", area }] }] })),
       ];
       const now = Date.now();
       const kept = (answer: unknown) => {
@@ -253,6 +260,7 @@ describe("the warnings' status", () => {
       // a live answer like that leaves the last warnings and their time
       up = true;
       name = "b.json";
+      vi.setSystemTime(now + 60_000);
       for (const answer of wrong) {
         live = answer;
         await expect(good.refreshKnmi()).rejects.toThrow("KNMI warnings");
