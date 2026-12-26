@@ -65,6 +65,12 @@ const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 };
+/** Every extract, the dry runs too: with Go's own settings they don't fit into the update's 2 GB. */
+const expectLittleMemory = () => {
+  const extracts = pmtilesCalls().match(/^pmtiles extract .*/gm) ?? [];
+  expect(extracts.some((call) => call.includes("--dry-run"))).toBe(true);
+  expect(extracts.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
+};
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/bash\n${body}`);
   chmodSync(path, 0o755);
@@ -296,10 +302,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     ).toEqual([]);
     // the region of this checkout, sent along
     expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
-    // the dry runs too: with Go's own settings they don't fit into the update's 2 GB
-    const extracts = pmtilesCalls().match(/^pmtiles extract .*/gm) ?? [];
-    expect(extracts.some((call) => call.includes("--dry-run"))).toBe(true);
-    expect(extracts.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
+    expectLittleMemory();
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
   });
@@ -458,6 +461,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     const whole = await remoteBuild({ STEPS: "tiles", SLIM_BASEMAP: "0" }, ["tiles", "swap"]);
     expect(whole.code, whole.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("slim ", ""));
+    expectLittleMemory();
   });
 
   it("keeps a served terrain younger than 90 days and reuses only its own stage", async () => {
