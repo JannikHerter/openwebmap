@@ -20,22 +20,22 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Austria</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Belgium</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td>
+<td>Belgium</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Bosnia &amp; Herzegovina</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Bulgaria</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+<td>Bulgaria</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">◐</td>
 </tr>
 <tr>
-<td>Croatia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Croatia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Cyprus</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>Czechia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Czechia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Denmark</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -47,10 +47,10 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Faroe Islands</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>Finland</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Finland</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
+<td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Germany</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td>
@@ -65,19 +65,19 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Guernsey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Hungary</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Hungary</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Iceland</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Ireland</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Ireland</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Isle of Man</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Italy</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
+<td>Italy</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">◐</td>
 </tr>
 <tr>
 <td>Jersey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -92,7 +92,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Liechtenstein</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Lithuania</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Lithuania</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Luxembourg</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
@@ -101,7 +101,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Malta</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Moldova</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Moldova</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Monaco</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -119,13 +119,13 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Norway</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Portugal</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Portugal</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Romania</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Romania</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>San Marino</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -134,7 +134,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Serbia</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Slovakia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Slovakia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Slovenia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
@@ -185,7 +185,8 @@ What the columns mean, and what ◐ stands for:
 - **Fuel prices**: ✅ of every station, ◐ the state's maximum price ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air**: measuring stations, **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
-  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them say where they hold.
+  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them
+  can be placed on the map (not those for the sea, say), or no real one was seen yet.
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place
 photos and reviews are Europe-wide too, as far as people have added them.

@@ -42,13 +42,16 @@ export class Limiter {
     this.max = max;
   }
   async run<T>(f: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) await new Promise<void>((resolve) => this.queue.push(resolve));
-    this.active++;
+    if (this.active < this.max) this.active++;
+    else await new Promise<void>((resolve) => this.queue.push(resolve));
     try {
       return await f();
     } finally {
-      this.active--;
-      this.queue.shift()?.();
+      // The next one waiting takes over this place. Were it free until that one goes on, a call
+      // that comes in between would take it too, and one too many would run.
+      const next = this.queue.shift();
+      if (next) next();
+      else this.active--;
     }
   }
 }
