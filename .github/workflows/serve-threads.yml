@@ -14,7 +14,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 55 || 140 }}" }
+    with: { jobs: 2, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 55 || 95 }}" }
   image:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -107,7 +107,7 @@ jobs:
             echo "::endgroup::"
           done
           for variant in $(tr ', ' '\n\n' <<<"$ORDERS" | sort -u | grep -vx -e main -e ''); do
-            echo "## $variant"; python3 -I .github/trial/threads-report.py out "$variant"
+            for set in ${SETS//;/ }; do echo "## $variant, $set"; python3 -I .github/trial/threads-report.py out "$variant" "$set"; done
           done | tee out/threads.md
           cat out/threads.md >>"$GITHUB_STEP_SUMMARY"
           exit $failed

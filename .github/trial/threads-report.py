@@ -1,4 +1,4 @@
-"""threads-report.py <out folder> [<variant>]: main's Valhalla against #997's from the turns' raw answers (out/<n>-<variant>). Markdown."""
+"""threads-report.py <out folder> [<variant> [<set>]]: main's Valhalla against #997's from the turns' raw answers (out/<n>-<variant>). Markdown."""
 import glob, json, math, os, re, sys
 
 GROUPS = [
@@ -21,12 +21,13 @@ def num(x):
 
 
 NEW = sys.argv[2] if len(sys.argv) > 2 else "new"
+SET = sys.argv[3] if len(sys.argv) > 3 else "threads"
 turns = {}
 for folder in sorted(glob.glob(f"{sys.argv[1]}/[0-9]*-*")):
     n, variant = os.path.basename(folder).split("-")
-    if variant in ("main", NEW) and os.path.exists(f"{folder}/threads.raw"):
+    if variant in ("main", NEW) and os.path.exists(f"{folder}/{SET}.raw"):
         turns.setdefault(variant, {})[int(n)] = folder
-raw = {f: [json.loads(x) for x in open(f"{f}/threads.raw") if x.strip()] for v in turns.values() for f in v.values()}
+raw = {f: [json.loads(x) for x in open(f"{f}/{SET}.raw") if x.strip()] for v in turns.values() for f in v.values()}
 phases = list(dict.fromkeys(a["phase"] for f in raw.values() for a in f))
 print(f"`*` starts the second thread. Milliseconds, main → #997 ({NEW}), pooled; in brackets the 95 % of each turn. `each`: the same request in both, the middle of #997 ÷ main.")
 for phase in phases:
@@ -45,7 +46,7 @@ for phase in phases:
     print()
     for variant, folders in turns.items():
         for n, f in folders.items():
-            d = next(json.loads(x) for x in open(f"{f}/threads.jsonl") if json.loads(x)["label"] == phase)
+            d = next(json.loads(x) for x in open(f"{f}/{SET}.jsonl") if json.loads(x)["label"] == phase)
             from datetime import datetime
 
             t0 = datetime.fromisoformat(d["startedAt"]).timestamp()

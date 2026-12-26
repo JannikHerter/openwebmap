@@ -3,6 +3,7 @@
 That thread runs for a car route with alternatives that is searched from both ends and shorter than 1,000 km as
 the crow flies. With a departure time ("now", as the apps ask) that is from 500 km on, without one always. So:
   threads.json   the mix, every second car route under 500 km without its departure time, and 300 more long routes
+  usual.json     the mix as it is: about 4 in 100 route requests are for such long routes
   always.json    200 routes of 500 to 1,000 km, for those that run at all times
 """
 import json, math, random, sys
@@ -34,6 +35,15 @@ def far(low, high):
             return new
 
 
+usual = json.loads(json.dumps(mix))
+for stream in usual:
+    for i, a in enumerate(usual[stream]):
+        a["name"] = f"{stream} {i}"
+        if a["kind"].startswith("car"):
+            d = length(a)
+            a["kind"] = "car over 1000 km" if d >= 1000 else "car 500-1000 km" if d >= 500 else a["kind"].replace("150-600", "150-500")
+json.dump(usual, open(f"{out}/usual.json", "w"))
+print(f"usual: {len(usual['route'])} route requests, {sum(a['kind'] == 'car 500-1000 km' for a in usual['route'])} start the second thread")
 n = 0
 for a in cars:
     if length(a) < 500:

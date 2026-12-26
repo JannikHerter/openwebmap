@@ -5,8 +5,10 @@ GENERATION=data-europe49-20261225
 TIMETABLE=trial-transit-countries/set-four.tar.zst
 MOTIS=51778831022/motis-image
 REQUESTS=51816349577/serve-timetables
-# a runner each: main, the pull request with 2 second searches at once and with 1
-ORDERS='main,two,one,one,two,main one,main,two,two,main,one'
+# a runner each: main, the pull request without second searches and with 2 at once
+ORDERS='main,zero,two,two,zero,main two,main,zero,zero,main,two'
+# request sets of threads.py
+SETS='usual;threads'
 # <label>|<times the usual load>|<times as many trips on top>|<seconds>|<long car routes at all times>
 # (10 times the usual load is more than 4 cores can do: Valhalla's queue grew to 10 seconds with both, run 51865592038)
-PHASES='normal|1|20|240|0;very busy|4|5|240|0;normal, 1 long car route at all times|1|20|180|1;normal, 3 long car routes at all times|1|20|240|3'
+PHASES='very busy|4|5|270|0'
