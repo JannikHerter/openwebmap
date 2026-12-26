@@ -130,7 +130,7 @@ OWM_PLATFORM_SITE=api.maps.example.org OWM_PLATFORM_OFFERS=search,route OWM_PLAT
 - `OWM_PLATFORM_OFFERS`: `search`, `route`. Empty: only the map, which is the best way to begin. `OWM_PLATFORM_COMPAT=1`: the layer too.
 - `OWM_PLATFORM_SITE_POINTS`, `_ALL_POINTS`, `_SITE_GB`, `_ALL_GB`: the limits above. For sites of your own alone, raise the site's to that of all.
 - `OWM_PLATFORM_VISITOR_BURST`, `_VISITOR_PER_SECOND`, `_VISITOR_PER_DAY`: a visitor's points.
-- `OWM_PLATFORM_DOWNLOADS`: pieces of the map on their way at the same time, 128.
+- `OWM_PLATFORM_DOWNLOADS`: pieces of the map and files of the script on their way at the same time, 128.
 - `OWM_PLATFORM_BLOCKED`: host names that get nothing, with their subdomains: `"spam.example bad.example"`.
 - `/legal-notice.html` there is your server's: put your address and your data's sources into it (`apps/web/public`). The answers' `attribution` names it.
 - `docker compose exec platform node -e 'fetch("http://localhost:8098/health").then(r=>r.text()).then(console.log)'` shows what the sites used today.

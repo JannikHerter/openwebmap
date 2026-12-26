@@ -150,12 +150,12 @@ export function createApp(deps: AppDeps): Hono {
     fail(503, "busy", "The server is busy. Try again in a moment.", { "retry-after": "5" });
 
   /** Counts megabytes for the map's files; why there are none left. */
-  function traffic(c: Context, megabytes: number): Parameters<typeof refuse> | undefined {
+  function traffic(c: Context, megabytes: number, script = false) {
     const site = siteOf(c.req.header("origin"));
-    if (blocked(site)) return ["blocked", 86_400];
+    if (blocked(site)) return refuse("blocked", 86_400);
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-    const { refused, retryAfter } = deps.traffic.take(site, client, megabytes);
-    return refused && [refused === "site" ? "traffic" : refused, retryAfter];
+    const { refused, retryAfter } = deps.traffic.take(script ? undefined : site, client, megabytes);
+    return refused && refuse(refused === "site" ? "traffic" : refused, retryAfter);
   }
 
   /**
@@ -288,8 +288,7 @@ export function createApp(deps: AppDeps): Hono {
         return fail(400, "too_large", `Ask for at most ${MAX_PIECE} bytes at a time.`);
       megabytes = bytes / 1e6;
     }
-    const refused = traffic(c, megabytes);
-    return refused ? refuse(...refused) : c.body(null, 204);
+    return traffic(c, megabytes) ?? c.body(null, 204);
   });
   // The layer for sites that come from the Google Maps JavaScript API. Its files' names carry a
   // hash, but for the script a site names: an hour, so that a correction reaches every site
@@ -298,11 +297,11 @@ export function createApp(deps: AppDeps): Hono {
     const name = c.req.param("file");
     const file = layer?.(name);
     if (!file) return fail(404, "not_found", "There is nothing here.");
-    const refused = traffic(c, (file.br ?? file.raw).length / 1e6);
-    // The script itself also goes to a site that has used its amount: without it the page's own code
-    // stops, with it only the map stays away. Not to an address that asks without end
-    if (refused && (name !== "maps.js" || refused[0] === "visitor")) return refuse(...refused);
     const brotli = /\bbr\b/.test(c.req.header("accept-encoding") ?? "") ? file.br : undefined;
+    // The script itself also goes to a site that has used its amount: without it the page's own code
+    // stops, with it only the map stays away
+    const refused = traffic(c, (brotli ?? file.raw).length / 1e6, name === "maps.js");
+    if (refused) return refused;
     return new Response(brotli ?? file.raw, {
       headers: {
         ...CORS,
@@ -339,11 +338,12 @@ export function createApp(deps: AppDeps): Hono {
 }
 
 type Bytes = Uint8Array<ArrayBuffer>;
-const KEEP_MS = 30 * 86_400_000;
+const DAY_MS = 86_400_000;
+const KEEP_MS = 30 * DAY_MS;
 /**
  * The scripts of the build, read once: a megabyte or two. A browser may still have the script of the
  * version before, which names files this build doesn't have. So `kept` collects them all, and one stays
- * for 30 days after the last start that had it.
+ * for 30 days after the last day its version was served.
  */
 function layerFiles(dir: string, kept?: string) {
   const read = (from: string, name: string): { raw: Bytes; br?: Bytes } => {
@@ -357,21 +357,32 @@ function layerFiles(dir: string, kept?: string) {
   const now = new Map(
     names.filter((name) => name.endsWith(".js")).map((name) => [name, read(dir, name)]),
   );
+  const own = names.filter((name) => HASHED.test(name.replace(/\.br$/, "")));
+  let served = 0;
+  /** Writes on them, once a day, that they are still in use. */
+  const inUse = () => {
+    if (!kept || Date.now() - served < DAY_MS) return;
+    served = Date.now();
+    for (const name of own) utimesSync(join(kept, name), new Date(served), new Date(served));
+  };
   if (kept) {
-    for (const name of names.filter((n) => HASHED.test(n.replace(/\.br$/, "")))) {
+    for (const name of own) {
       const copy = join(kept, name);
-      if (existsSync(copy)) utimesSync(copy, new Date(), new Date());
-      else {
-        writeFileSync(`${copy}.new`, readFileSync(join(dir, name)));
-        renameSync(`${copy}.new`, copy);
-      }
+      if (existsSync(copy)) continue;
+      writeFileSync(`${copy}.new`, readFileSync(join(dir, name)));
+      renameSync(`${copy}.new`, copy);
     }
+    inUse();
     for (const name of readdirSync(kept))
       if (Date.now() - statSync(join(kept, name)).mtimeMs > KEEP_MS) rmSync(join(kept, name));
   }
-  return (name: string) =>
-    now.get(name) ??
-    (kept && HASHED.test(name) && existsSync(join(kept, name)) ? read(kept, name) : undefined);
+  return (name: string) => {
+    inUse();
+    return (
+      now.get(name) ??
+      (kept && HASHED.test(name) && existsSync(join(kept, name)) ? read(kept, name) : undefined)
+    );
+  };
 }
 
 /** Puts the credits into the answer's object, without reading all of it. */
