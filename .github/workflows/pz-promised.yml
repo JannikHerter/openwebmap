@@ -10,7 +10,7 @@ concurrency: { group: pz-promised, cancel-in-progress: true }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 50 }
+    with: { jobs: 2, minutes: 70 }
   promised:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -27,7 +27,7 @@ jobs:
           (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
            gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
           for x in now2:now given3:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
-          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-changes -D c; zstd -dq c/changes.tsv.zst c/pairs.tsv.zst; ls -l w/*/tt.bin c
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-changes -D c; zstd -dq c/changes.tsv.zst c/pairs.tsv.zst; sed -i '/^X\t/d' c/changes.tsv; ls -l w/*/tt.bin c   # (X: Estonia's places are in another order; the changes used here are found by id)
           python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json | tee out/inputs.txt; F=data/transit/feeds
           mapfile -t o < <(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^prepare de|//p' | tr '|' '\n')
           mkdir -p data/transit/build/feeds; python3 -I scripts/data/transit-prepare-feed.py $F/de.gtfs.zip data/transit/build/feeds/de --first-day 2026-12-26 --days 60 "${o[@]}" | tail -2
@@ -42,3 +42,43 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: pz-promised, path: out, retention-days: 1 }
+  changes:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The test program, data and images
+        run: |
+          mkdir -p w out tests; from=$(cat trial/promised.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          bash trial/nigiri.sh; cp data/transit/motis-src/motis/build/deps/nigiri/nigiri-test tests/; rm -rf data/transit/motis-src
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
+          for x in now2:now given3:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-changes -D c; zstd -dcq c/pairs.tsv.zst >out/pairs.tsv; cp c/questions.txt out/; ls -l w/*/tt.bin
+      - name: Every change in the timetables
+        run: |
+          img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          dump() { docker run --rm -u 0 -v "$PWD:/r" --entrypoint sh -e OWM_NOW=/r/w/$1/tt.bin -e OWM_GIVEN=/r/w/$2/tt.bin -e OWM_PAIRS=/r/$3 -e OWM_OUT=/r/out/$4 "$img" -c 'mkdir -p /w/motis/deps/nigiri; /r/tests/nigiri-test --gtest_filter=owm.dump' | tail -5; }
+          dump now given out/pairs.tsv changes.tsv
+          sudo chown -R "$(id -u)" out
+          python3 -I trial/sum.py out/changes.tsv w/given/config.yml >out/changes.txt; head -100 out/changes.txt; python3 -I trial/why.py out/changes.tsv w/given/config.yml | tee out/why.txt | cut -c1-2000
+      - name: Trips before and after
+        run: |
+          for x in now:2.11.4-mmap:18201 given:given:18202; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+          for k in foot:true wheel:false; do python3 -I trial/given.py out/questions.txt 18201 18202 out/pairs.tsv x out/given-${k%:*}.json ${k#*:} | tee out/given-${k%:*}.txt | head -70; done
+      - name: Is a trip only pushed off the first list, or gone?
+        run: |
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
+          python3 -I trial/lost.py w/q.txt 18201 18202 | tee out/lost.txt | head -60
+      - if: ${{ !cancelled() }}
+        run: zstd -q --rm out/changes.tsv out/pairs.tsv || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-changes, path: out, retention-days: 1 }
