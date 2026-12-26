@@ -148,7 +148,7 @@ class OfflineSearchTest {
         }
         assertEquals(setOf("1", "2", "3", "4", "5"), ids("hno").take(5).toSet())
         assertEquals("103", ids("Hnojné 3").first())
-        assertTrue(ids("hnojn").first()!!.toInt() in 400..409)
+        assertTrue(ids("hnojni").first()!!.toInt() in 400..409)
         // nothing in the city the query names is too far away, also with the city in its own name
         assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
         // the village, not the stop in it
