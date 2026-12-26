@@ -6,6 +6,7 @@ import {
   believed,
   brokenAt,
   type FollowedRide,
+  isKnownGone,
   type Known,
   type LastKnown,
   type Riding,
@@ -48,6 +49,9 @@ export interface Followed {
 
 const MAX_RIDES = 12;
 
+/** No delay that an app sends back is longer. */
+const MAX_LATE_MS = 2 * 86_400_000;
+
 /** Who is stranded is told of a walk to their destination up to this long. */
 const WALK_S = 1800;
 
@@ -64,6 +68,8 @@ export function parseFollowed(text: string): Followed | undefined {
   const query = new URLSearchParams(body.query);
   const [from, to] = [parsePlace(query.get("fromPlace")), parsePlace(query.get("toPlace"))];
   const isTime = (x: unknown) => typeof x === "string" && !Number.isNaN(ms(x));
+  const isNear = (x: unknown, planned: string) =>
+    isTime(x) && Math.abs(ms(x as string) - ms(planned)) < MAX_LATE_MS;
   const isId = (x: unknown) => typeof x === "string" && x !== "";
   const mayBeId = (x: unknown) => x === undefined || typeof x === "string";
   const rides = body.rides.filter(
@@ -88,10 +94,11 @@ export function parseFollowed(text: string): Followed | undefined {
     said && Number.isInteger(said.ride) && !!rides[said.ride] && typeof said.aboard === "boolean";
   const told = body.told as Followed["told"] | undefined;
   const heard = Array.isArray(body.known) && body.known.length === rides.length ? body.known : [];
-  const last = heard.map((it: Partial<LastKnown> | null): LastKnown => {
+  const last = heard.map((it: Partial<LastKnown> | null, i): LastKnown => {
     const ends = (["departure", "arrival"] as const).flatMap((end) => {
       const { time, at } = it?.[end] ?? {};
-      return isTime(time) && isTime(at) ? [[end, { time, at }]] : [];
+      const planned = (rides[i] as FollowedRide)[end];
+      return isNear(time, planned) && isTime(at) ? [[end, { time, at }]] : [];
     });
     const off = (["cancelled", "skipped"] as const).flatMap((what) =>
       isTime(it?.[what]) ? [[what, it?.[what]]] : [],
@@ -172,9 +179,10 @@ export async function follow(
     return as ? remember(as.leg, last?.[i] ?? {}, now) : { known: {}, since: [] };
   });
   const stale = heard.flatMap((h) => h.since).sort()[0];
+  const lastKnown = heard.map((h) => h.known);
   const answer = {
     rides: live,
-    known: heard.map((h) => h.known),
+    known: lastKnown,
     ...(stale ? { since: stale } : {}),
   };
   if (!clock) return answer;
@@ -217,6 +225,7 @@ export async function follow(
   // (a bike or a car is where it was left)
   else if (place) params.set("preTransitModes", "WALK");
   const following = {
+    isGone: (leg: MotisLeg) => isKnownGone(leg, asked, lastKnown),
     ...(own ? { rest: restOf(rides, walks, at.ride, end) } : {}),
     ...(broken ? { broken: true } : {}),
     ...(told?.better ? { suggested: true } : {}),

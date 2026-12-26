@@ -4,12 +4,13 @@ import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useDispatch } from "../state.tsx";
 import { useTripCard } from "../ui/tripCard.ts";
-import { OVER_MS, rememberOpen, useFollowedTrip } from "./followed.ts";
+import { OVER_MS, readFollowed, rememberOpen, useFollowedTrip } from "./followed.ts";
 import {
   brokenAt,
   type FollowedTrip,
   followedRides,
   isOpen,
+  type KnownWay,
   knownStill,
   type LiveRides,
   liveOf,
@@ -28,7 +29,6 @@ import {
   fetchFollowed,
   type TransitItinerary,
   type TransitLeg,
-  type TripChances,
 } from "./motis.ts";
 import {
   endsOf,
@@ -57,7 +57,7 @@ interface Answer extends Omit<Awaited<ReturnType<typeof fetchFollowed>>, "rides"
   problem: string;
   /** Their trip doesn't work: what was suggested was a way out, not a better one. */
   broken: boolean;
-  known?: Map<string, TripChances> | undefined;
+  known?: Map<string, KnownWay> | undefined;
   knownAt?: number | undefined;
 }
 
@@ -107,7 +107,9 @@ function stillKnown(before: Answer, next: Answer): Pick<Answer, "known" | "known
   // (their trip works again: whether another way is better than it has to be worked out)
   if (before.broken && !next.broken)
     for (const [id, its] of known) known.set(id, { ...its, recommended: false });
-  return { known, knownAt: before.knownAt };
+  // (how sure an arrival is when nobody says how late the trains are, nobody knows)
+  if (next.live?.since) for (const [id, { chances: _, ...its }] of known) known.set(id, its);
+  return { known, knownAt: next.live?.since ? 0 : before.knownAt };
 }
 
 /** How the trip does, asked for every minute until it is long over. */
@@ -325,7 +327,6 @@ function NextStep({
 
 /** Another way: where to get off, for who sits in its first vehicle, and what to take then. */
 function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean; now: number }) {
-  const zoneAt = useZoneAt();
   const ride = aboard ? ridesOf(trip)[0] : undefined;
   const legs = ride ? trip.legs.slice(trip.legs.indexOf(ride.off) + 1) : trip.legs;
   const walk = legs.reduce((sum, l) => sum + l.durationS, 0);
@@ -336,7 +337,7 @@ function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean;
       ) : null}
       {legs.some((l) => l.kind === "transit") ? (
         <div className="leg-stops">
-          <TripRides trip={{ ...trip, legs }} day={[now, endsOf(trip, zoneAt)[1][1]]} />
+          <TripRides trip={{ ...trip, legs }} day={now} />
         </div>
       ) : walk ? (
         <p className="follow-then">{t("walkFor", { duration: formatDuration(walk) })}</p>
@@ -362,6 +363,8 @@ export function Following(followed: FollowedTrip) {
   const zoneAt = useZoneAt();
   const [kept, keep] = useFollowedTrip();
   const ended = useRef(false);
+  /** The trip that this page has kept. */
+  const mine = useRef<string>(undefined);
   // the next step first, however far down the button to get here was
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -381,8 +384,10 @@ export function Following(followed: FollowedTrip) {
   const shown = live ? withLive(trip, live.rides) : trip;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only for what is kept
   useEffect(() => {
-    // (an answer may still come while the page closes)
-    if (!ended.current) keep({ trip, query, said, live, end: overAt(shown) });
+    // (an answer may still come while the page closes, or when they have ended it in another tab)
+    if (ended.current || (mine.current === trip.id && readFollowed()?.trip.id !== trip.id)) return;
+    mine.current = trip.id;
+    keep({ trip, query, said, live, end: overAt(shown) });
   }, [trip, query, said, live]);
   const rides = ridesOf(shown);
   const known = { said, warned: answer?.warned };
