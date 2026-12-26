@@ -1,8 +1,16 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..a39da4b 100644
+index 3880488..e0732ea 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
-@@ -106,6 +106,15 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
+@@ -1,5 +1,7 @@
+ #include "nigiri/rt/gtfsrt_update.h"
+ 
++#include <algorithm>
++#include <array>
+ #include <string_view>
+ #include <vector>
+ 
+@@ -106,6 +108,15 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
  // limit as in loader/merge_duplicates.cc.
  constexpr auto const kSameStopDist = 600.0;  // [m]
  
@@ -18,96 +26,186 @@ index 3880488..a39da4b 100644
  struct delay_propagation {
    unixtime_t pred_time_;
    duration_t pred_delay_;
-@@ -626,6 +635,105 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +637,195 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
-+struct time_range {
-+  unixtime_t first_, last_;
-+};
++std::optional<unixtime_t> get_time(gtfsrt::TripUpdate_StopTimeEvent const& ev) {
++  // (some feeds write 0 for "none")
++  return ev.time() > 0
++             ? std::optional{unixtime_t{
++                   std::chrono::duration_cast<unixtime_t::duration>(
++                       std::chrono::seconds{ev.time()})}}
++             : std::nullopt;
++}
 +
-+// Without the arrival at the first stop, where a bus can wait for an hour, and
-+// without the departure from the last one.
-+std::optional<time_range> get_times(gtfsrt::TripUpdate const& upd) {
-+  auto times = std::optional<time_range>{};
-+  auto const has_time = [](gtfsrt::TripUpdate_StopTimeEvent const& ev) {
-+    return ev.time() > 0;  // (some feeds write 0 for "none")
-+  };
++// All of them, also those that update_run doesn't use.
++std::vector<unixtime_t> get_times(gtfsrt::TripUpdate const& upd) {
++  auto times = std::vector<unixtime_t>{};
 +  for (auto const& stu : upd.stop_time_update()) {
-+    auto const has_arr = has_time(stu.arrival());
-+    auto const has_dep = has_time(stu.departure());
-+    if (!has_arr && !has_dep) {
-+      continue;
++    for (auto const* ev : {&stu.arrival(), &stu.departure()}) {
++      if (auto const t = get_time(*ev); t.has_value()) {
++        times.push_back(*t);
++      }
 +    }
-+    auto const to_unixtime = [](std::int64_t const t) {
-+      return unixtime_t{std::chrono::duration_cast<unixtime_t::duration>(
-+          std::chrono::seconds{t})};
-+    };
-+    auto const first =
-+        to_unixtime(has_dep ? stu.departure().time() : stu.arrival().time());
-+    auto const last =
-+        to_unixtime(has_arr ? stu.arrival().time() : stu.departure().time());
-+    times = times.has_value() ? time_range{std::min(times->first_, first),
-+                                           std::max(times->last_, last)}
-+                              : time_range{first, last};
 +  }
 +  return times;
 +}
 +
-+// Is there a time that counts? With a delay, that one does: some feeds have the
-+// scheduled time next to it, or one that is hours off.
-+bool goes_by_times(gtfsrt::TripUpdate const& upd) {
-+  auto const counts = [](gtfsrt::TripUpdate_StopTimeEvent const& ev) {
-+    return ev.time() > 0 && !ev.has_delay();
-+  };
-+  return utl::any_of(upd.stop_time_update(),
-+                     [&](gtfsrt::TripUpdate_StopTimeUpdate const& stu) {
-+                       return counts(stu.arrival()) || counts(stu.departure());
-+                     });
-+}
++struct prediction {
++  bool is_plausible(i32_minutes const max_late) const {
++    return time_ >= scheduled_ - kMaxEarly && time_ <= scheduled_ + max_late;
++  }
 +
-+time_range get_scheduled(timetable const& tt, run const& r) {
++  unixtime_t scheduled_, time_;
++  // Then the delay counts, not the time: some feeds have the scheduled time
++  // next to it, or one that is hours off.
++  bool has_delay_;
++};
++
++interval<unixtime_t> get_scheduled(timetable const& tt, run const& r) {
 +  return {tt.event_time(r.t_, r.stop_range_.from_, event_type::kDep),
 +          tt.event_time(r.t_, static_cast<stop_idx_t>(r.stop_range_.to_ - 1U),
 +                        event_type::kArr)};
 +}
 +
-+bool is_plausible(timetable const& tt, run const& r, time_range const& times) {
-+  auto const scheduled = get_scheduled(tt, r);
-+  return times.first_ >= scheduled.first_ - kMaxEarly &&
-+         times.last_ <= scheduled.last_ + kMaxLate;
++// The times that update_run takes for this run, each with its event's planned
++// one. So not the arrival at the first stop, where a bus can wait for an hour,
++// and not the departure from the last one.
++std::vector<prediction> get_predictions(source_idx_t const src,
++                                        timetable const& tt,
++                                        trip_idx_t const trip,
++                                        run const& r,
++                                        gtfsrt::TripUpdate const& upd) {
++  using std::begin;
++  using std::end;
++
++  auto predictions = std::vector<prediction>{};
++  auto const location_seq =
++      tt.route_location_seq_[tt.transport_route_[r.t_.t_idx_]];
++  auto const get_location = [&](stop_idx_t const i) {
++    return stop{location_seq[i]}.location_idx();
++  };
++
++  auto matches_any = false;
++  if (!is_by_place(tt.locations_.src_[get_location(r.stop_range_.from_)], src,
++                   upd)) {
++    auto const seq_numbers = loader::gtfs::stop_seq_number_range{
++        {tt.trip_stop_seq_numbers_[trip]},
++        static_cast<stop_idx_t>(r.stop_range_.size())};
++    auto seq_it = begin(seq_numbers);
++    auto stop_idx = r.stop_range_.from_;
++    for (auto const& stu : upd.stop_time_update()) {
++      auto next_seq_it = seq_it;
++      auto i = stop_idx;
++      for (; next_seq_it != end(seq_numbers); ++next_seq_it, ++i) {
++        if ((stu.has_stop_sequence() && stu.stop_sequence() == *next_seq_it) ||
++            (stu.has_stop_id() &&
++             stu.stop_id() == tt.locations_.ids_[get_location(i)].view())) {
++          break;
++        }
++      }
++      if (next_seq_it == end(seq_numbers)) {
++        continue;
++      }
++      seq_it = ++next_seq_it;
++      stop_idx = static_cast<stop_idx_t>(i + 1U);
++      matches_any = true;
++
++      if (stu.schedule_relationship() ==
++          gtfsrt::TripUpdate_StopTimeUpdate_ScheduleRelationship_NO_DATA) {
++        continue;
++      }
++      auto const add = [&](gtfsrt::TripUpdate_StopTimeEvent const& ev,
++                           event_type const ev_type) {
++        if (auto const t = get_time(ev); t.has_value()) {
++          predictions.push_back(
++              {tt.event_time(r.t_, i, ev_type), *t, ev.has_delay()});
++        }
++      };
++      if (i != r.stop_range_.from_) {
++        add(stu.arrival(), event_type::kArr);
++      } else if (i == 0U && !stu.has_departure()) {
++        add(stu.arrival(), event_type::kDep);
++      }
++      if (i != r.stop_range_.to_ - 1U) {
++        add(stu.departure(), event_type::kDep);
++      }
++    }
++  }
++
++  if (!matches_any) {
++    // Another feed's stops: any time of the trip will do.
++    auto const scheduled = get_scheduled(tt, r);
++    for (auto const& stu : upd.stop_time_update()) {
++      for (auto const* ev : {&stu.arrival(), &stu.departure()}) {
++        if (auto const t = get_time(*ev); t.has_value()) {
++          predictions.push_back(
++              {std::clamp(*t, scheduled.from_, scheduled.to_), *t,
++               ev->has_delay()});
++        }
++      }
++    }
++  }
++
++  return predictions;
 +}
 +
 +// Live times are stored as 16 bit minutes from the base day: beyond 22 days,
 +// they would all be the same minute.
-+bool is_storable(timetable const& tt, rt_timetable const& rtt, run const& r) {
-+  return get_scheduled(tt, r).last_ + kMaxLate <
-+         rtt.base_day_ + i32_minutes{std::numeric_limits<delta_t>::max()};
++bool is_storable(rt_timetable const& rtt, unixtime_t const t) {
++  return t < rtt.base_day_ + i32_minutes{std::numeric_limits<delta_t>::max()};
 +}
 +
-+// The day (as in start_date) on or next to `day` whose run of the trip is
-+// closest to `t`, if one is less than `max` away and fits all the `times`. On a
-+// tie it's `day`.
-+std::optional<date::sys_days> get_closest_day(
-+    timetable const& tt,
-+    source_idx_t const src,
-+    gtfsrt::TripDescriptor td,
-+    date::sys_days const day,
-+    unixtime_t const t,
-+    i32_minutes const max,
-+    std::optional<time_range> const& times = std::nullopt) {
++// Around the day of an event, the days on which its trip can have started. Two
++// days before, it's "49:30". On a tie, it's the first one here.
++constexpr auto const kDayOffsets = std::array{0, -1, 1, -2, -3};
++
++// The day (as in start_date) around `day` whose run of the trip fits all the
++// times. There is only one: they can be 13 hours off, not a day.
++std::optional<date::sys_days> get_day_by_times(timetable const& tt,
++                                               source_idx_t const src,
++                                               gtfsrt::TripDescriptor td,
++                                               gtfsrt::TripUpdate const& upd,
++                                               date::sys_days const day,
++                                               i32_minutes const max_late) {
++  td.clear_start_date();
++  for (auto const offset : kDayOffsets) {
++    auto const d = day + date::days{offset};
++    auto fits = false;
++    resolve_static(d, tt, src, td, [&](run const& r, trip_idx_t const trip) {
++      auto const predictions = get_predictions(src, tt, trip, r, upd);
++      fits = !predictions.empty() &&
++             utl::all_of(predictions, [&](prediction const& p) {
++               return p.is_plausible(max_late);
++             });
++      return fits ? utl::continue_t::kBreak : utl::continue_t::kContinue;
++    });
++    if (fits) {
++      return d;
++    }
++  }
++  return std::nullopt;
++}
++
++// The day (as in start_date) around `day` whose run of the trip is closest to
++// `t`, if one is near.
++std::optional<date::sys_days> get_closest_day(timetable const& tt,
++                                              source_idx_t const src,
++                                              gtfsrt::TripDescriptor td,
++                                              date::sys_days const day,
++                                              unixtime_t const t) {
 +  td.clear_start_date();
 +  auto best = std::optional<date::sys_days>{};
-+  auto best_distance = max;
-+  for (auto const offset : {0, -1, 1}) {
++  auto best_distance = kNear;
++  for (auto const offset : kDayOffsets) {
 +    auto const d = day + date::days{offset};
 +    resolve_static(d, tt, src, td, [&](run const& r, trip_idx_t) {
 +      auto const [first_dep, last_arr] = get_scheduled(tt, r);
 +      auto const distance = t < first_dep  ? first_dep - t
 +                            : t > last_arr ? t - last_arr
 +                                           : i32_minutes{0};
-+      if (distance < best_distance &&
-+          (!times.has_value() || is_plausible(tt, r, *times))) {
++      if (distance < best_distance) {
 +        best = d;
 +        best_distance = distance;
 +      }
@@ -124,7 +222,7 @@ index 3880488..a39da4b 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +746,16 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +838,15 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -135,14 +233,13 @@ index 3880488..a39da4b 100644
 +          td,
 +          get_closest_day(
 +              tt, src, td, today,
-+              std::chrono::time_point_cast<unixtime_t::duration>(message_time),
-+              kNear)
++              std::chrono::time_point_cast<unixtime_t::duration>(message_time))
 +              .value_or(today));
 +    }
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +999,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +1090,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -151,29 +248,27 @@ index 3880488..a39da4b 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,13 +1008,46 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,31 +1099,100 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
++      auto const& upd = entity.trip_update();
++      auto const times = get_times(upd);
 +      auto const find_day = !added && td.has_trip_id();
-+      auto const times =
-+          find_day ? get_times(entity.trip_update()) : std::nullopt;
 +      auto const has_start_date = !td.start_date().empty();
 +      if (find_day && !has_start_date) {
 +        // Not always `today`: a bus at 1:30 can be yesterday's, "25:30".
 +        auto day = std::optional<date::sys_days>{};
-+        if (times.has_value()) {
-+          day = get_closest_day(
-+              tt, src, td,
-+              std::chrono::time_point_cast<date::sys_days::duration>(
-+                  times->first_),
-+              times->first_, kMaxLate, times);
++        if (!times.empty()) {
++          day = get_day_by_times(
++              tt, src, td, upd,
++              std::chrono::floor<date::sys_days::duration>(times.front()),
++              kMaxLate);
 +        }
 +        if (!day.has_value()) {
 +          day = get_closest_day(
 +              tt, src, td, today,
-+              std::chrono::time_point_cast<unixtime_t::duration>(message_time),
-+              kNear);
++              std::chrono::time_point_cast<unixtime_t::duration>(message_time));
 +        }
 +        set_start_date(td, day.value_or(today));
 +      }
@@ -183,14 +278,25 @@ index 3880488..a39da4b 100644
        auto is_resolved_static = false;
 -      resolve_static(today, tt, src, td, [&](run r, trip_idx_t const trip) {
 +      auto is_implausible = false;
-+      auto check_times = times.has_value();
++      auto const is_right = [](prediction const& p) {
++        return p.is_plausible(kMaxLate);
++      };
++      auto const is_right_or_unused = [&](prediction const& p) {
++        return is_cancelled || p.has_delay_ || is_right(p);
++      };
++      auto is_retry = false;
 +      auto const update = [&](run r, trip_idx_t const trip) {
          is_resolved_static = true;
  
-+        if ((check_times && !is_plausible(tt, r, *times)) ||
-+            (!is_cancelled && !is_storable(tt, rtt, r))) {
-+          is_implausible = true;
-+          return utl::continue_t::kContinue;
++        if (!added) {
++          auto const predictions = get_predictions(src, tt, trip, r, upd);
++          if (!(is_retry ? utl::all_of(predictions, is_right_or_unused)
++                         : utl::all_of(predictions, is_right)) ||
++              (!is_cancelled &&
++               !is_storable(rtt, get_scheduled(tt, r).to_ + kMaxLate))) {
++            is_implausible = true;
++            return utl::continue_t::kContinue;
++          }
 +        }
 +
          resolve_rt(rtt, r, trip_id, src);
@@ -200,7 +306,10 @@ index 3880488..a39da4b 100644
            rtt.cancel_run(r);
            ++stats.total_entities_success_;
          } else if (!added) {
-@@ -907,7 +1057,31 @@ statistics gtfsrt_update_msg(timetable const& tt,
+-          if (update_run(src, tt, rtt, trip, r, entity.trip_update())) {
++          if (update_run(src, tt, rtt, trip, r, upd)) {
+             ++stats.total_entities_success_;
+           }
          }
  
          return utl::continue_t::kContinue;
@@ -208,17 +317,16 @@ index 3880488..a39da4b 100644
 +      };
 +      resolve_static(today, tt, src, td, update);
 +
-+      if (times.has_value() &&
++      if (!added && !times.empty() &&
 +          (is_implausible || (has_start_date && !is_resolved_static))) {
-+        if (has_start_date) {
++        if (find_day && has_start_date) {
 +          // Some feeds give the date on which that bus at 1:30 leaves.
 +          auto const date =
 +              loader::gtfs::parse_date(utl::parse<unsigned>(td.start_date()));
-+          set_start_date(td, get_closest_day(tt, src, td, date, times->first_,
-+                                             kNear, times)
++          set_start_date(td, get_day_by_times(tt, src, td, upd, date, kNear)
 +                                 .value_or(date));
 +        }
-+        check_times = !is_cancelled && goes_by_times(entity.trip_update());
++        is_retry = true;
 +        is_implausible = false;
 +        resolve_static(today, tt, src, td, update);
 +      }
@@ -233,6 +341,20 @@ index 3880488..a39da4b 100644
  
        if (added) {
          utl::verify(!is_resolved_static,
+                     "NEW/ADDED trip is required to have a new trip_id");
++        utl::verify(utl::all_of(times,
++                                [&](unixtime_t const t) {
++                                  return is_storable(rtt, t);
++                                }),
++                    "NEW/ADDED trip is too far ahead");
+         auto r = rt::run{};
+         resolve_rt(rtt, r, trip_id.empty() ? td.trip_id() : trip_id, src);
+-        if (update_run(src, tt, rtt, trip_idx_t::invalid(), r,
+-                       entity.trip_update())) {
++        if (update_run(src, tt, rtt, trip_idx_t::invalid(), r, upd)) {
+           ++stats.total_entities_success_;
+         }
+         continue;
 diff --git a/test/routing/join_split_test.cc b/test/routing/join_split_test.cc
 index 3f73da6..c4d3801 100644
 --- a/test/routing/join_split_test.cc
@@ -248,10 +370,10 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..bc0069e
+index 0000000..029768a
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,435 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
@@ -284,6 +406,7 @@ index 0000000..bc0069e
 +stop_id,stop_name,stop_lat,stop_lon
 +A,A,50.00,20.00
 +B,B,50.01,20.01
++C,C,50.02,20.02
 +
 +# routes.txt
 +agency_id,route_id,route_short_name,route_long_name,route_type
@@ -296,6 +419,8 @@ index 0000000..bc0069e
 +N,DAILY,EVENING
 +N,FRIDAY,FRIDAY_NIGHT
 +N,JANUARY,FAR_AHEAD
++N,DAILY,TWO_DAYS_LATER
++N,DAILY,LONG
 +
 +# stop_times.txt
 +trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -309,6 +434,11 @@ index 0000000..bc0069e
 +FRIDAY_NIGHT,26:10:00,26:10:00,B,2
 +FAR_AHEAD,20:00:00,20:00:00,A,1
 +FAR_AHEAD,20:30:00,20:30:00,B,2
++TWO_DAYS_LATER,49:30:00,49:30:00,A,1
++TWO_DAYS_LATER,50:00:00,50:00:00,B,2
++LONG,08:00:00,08:00:00,A,1
++LONG,32:00:00,32:00:00,B,2
++LONG,56:00:00,56:00:00,C,3
 +
 +# calendar.txt
 +service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
@@ -337,6 +467,10 @@ index 0000000..bc0069e
 +  bool cancelled_{false};
 +  std::optional<date::sys_seconds> arrival_{};  // at A
 +  std::optional<date::sys_seconds> arrival_at_b_{};
++  std::optional<int> delay_at_b_{};
++  std::optional<date::sys_seconds> arrival_at_c_{};
++  // instead of the trip's ID, with its route
++  std::string start_time_{};
 +};
 +
 +// Midnight between 25 (a Friday) and 26 December.
@@ -358,14 +492,23 @@ index 0000000..bc0069e
 +  auto* const entity = msg.add_entity();
 +  entity->set_id("1");
 +  auto* const tu = entity->mutable_trip_update();
-+  tu->mutable_trip()->set_trip_id(u.trip_id_);
++  if (u.start_time_.empty()) {
++    tu->mutable_trip()->set_trip_id(u.trip_id_);
++  } else {
++    tu->mutable_trip()->set_route_id("N");
++    tu->mutable_trip()->set_direction_id(0U);
++    tu->mutable_trip()->set_start_time(u.start_time_);
++    tu->mutable_trip()->set_schedule_relationship(
++        transit_realtime::TripDescriptor_ScheduleRelationship_SCHEDULED);
++  }
 +  if (!u.date_.empty()) {
 +    tu->mutable_trip()->set_start_date(u.date_);
 +  }
 +  if (u.cancelled_) {
 +    tu->mutable_trip()->set_schedule_relationship(
 +        transit_realtime::TripDescriptor_ScheduleRelationship_CANCELED);
-+  } else {
++  } else if (u.time_.has_value() || u.arrival_.has_value() ||
++             u.delay_.has_value()) {
 +    auto* const stu = tu->add_stop_time_update();
 +    stu->set_stop_sequence(1U);
 +    if (u.time_.has_value()) {
@@ -385,9 +528,15 @@ index 0000000..bc0069e
 +    stu->set_stop_sequence(2U);
 +    stu->mutable_arrival()->set_time(
 +        static_cast<std::int64_t>(to_unix(*u.arrival_at_b_)));
-+    if (u.delay_.has_value()) {
-+      stu->mutable_arrival()->set_delay(*u.delay_);
++    if (u.delay_at_b_.has_value()) {
++      stu->mutable_arrival()->set_delay(*u.delay_at_b_);
 +    }
++  }
++  if (u.arrival_at_c_.has_value()) {
++    auto* const stu = tu->add_stop_time_update();
++    stu->set_stop_id("C");
++    stu->mutable_arrival()->set_time(
++        static_cast<std::int64_t>(to_unix(*u.arrival_at_c_)));
 +  }
 +  rt::gtfsrt_update_msg(tt, rtt, source_idx_t{0}, "tag", msg);
 +
@@ -557,8 +706,107 @@ index 0000000..bc0069e
 +                            .date_ = date,
 +                            .time_ = departure + 7min,
 +                            .delay_ = 7 * 60,
-+                            .arrival_at_b_ = departure + 37min - 24h},
++                            .arrival_at_b_ = departure + 37min - 24h,
++                            .delay_at_b_ = 7 * 60},
 +                           departure));
++  }
++}
++
++// Each time is compared with its own event: a departure a day late isn't right
++// because the arrival after it is.
++TEST(rt, gtfsrt_day_departure_a_day_late) {
++  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
++  for (auto const* const date : {"20261225", ""}) {
++    EXPECT_EQ("", changed_days({.trip_id_ = "EVENING",
++                                .date_ = date,
++                                .time_ = departure + 24h,
++                                .arrival_at_b_ = departure + 32min},
++                               departure));
++  }
++}
++
++// A time next to a delay isn't used, so it can't make the others wrong.
++TEST(rt, gtfsrt_day_unused_wrong_time) {
++  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
++  EXPECT_EQ("20261225:7 ", changed_days({.trip_id_ = "EVENING",
++                                         .date_ = "20261225",
++                                         .time_ = departure - 24h,
++                                         .delay_ = 7 * 60,
++                                         .arrival_at_b_ = departure + 37min},
++                                        departure));
++  EXPECT_EQ("", changed_days({.trip_id_ = "EVENING",
++                              .date_ = "20261225",
++                              .time_ = departure + 7min,
++                              .delay_ = 7 * 60,
++                              .arrival_at_b_ = departure - 24h},
++                             departure));
++}
++
++// Three runs of the trip are under way at that time. Only one is at C.
++TEST(rt, gtfsrt_day_one_time_of_a_long_trip) {
++  auto const at_c = kUtcMidnight + 31h;  // LONG of the 25th
++  EXPECT_EQ("20261225:0 ",
++            changed_days({.trip_id_ = "LONG", .arrival_at_c_ = at_c + 10min},
++                         at_c - 1h));
++  EXPECT_EQ("20261225:0 ", changed_days({.trip_id_ = "LONG",
++                                         .date_ = "20261227",
++                                         .arrival_at_c_ = at_c + 10min},
++                                        at_c - 1h));
++}
++
++// "49:30"
++TEST(rt, gtfsrt_day_two_days_before) {
++  auto const departure = kUtcMidnight + 24h + 30min;  // of the 25th's
++  EXPECT_EQ("20261225:4 ", changed_days({.trip_id_ = "TWO_DAYS_LATER",
++                                         .time_ = departure + 4min},
++                                        departure));
++  EXPECT_EQ("20261225:4 ", changed_days({.trip_id_ = "TWO_DAYS_LATER",
++                                         .date_ = "20261227",
++                                         .time_ = departure + 4min},
++                                        departure));
++}
++
++// The update names the route and the start instead of the trip. Its date stays.
++TEST(rt, gtfsrt_day_without_a_trip_id) {
++  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
++  for (auto const& [off, changed] :
++       {std::pair{date::sys_seconds::duration{4min}, "20261225:4 "},
++        std::pair{date::sys_seconds::duration{13h}, ""},
++        std::pair{date::sys_seconds::duration{24h}, ""}}) {
++    EXPECT_EQ(changed, changed_days({.trip_id_ = "EVENING",
++                                     .date_ = "20261225",
++                                     .time_ = departure + off,
++                                     .start_time_ = "20:00:00"},
++                                    departure));
++  }
++}
++
++// There's no room for its times either.
++TEST(rt, gtfsrt_day_added_far_ahead) {
++  auto const tt = load(test_files("Europe/Warsaw"),
++                       {2026_y / December / 20, 2027_y / February / 1});
++  auto rtt = rt::create_rt_timetable(tt, sys_days{2026_y / December / 25});
++  for (auto const& [ahead, n_added] :
++       {std::pair{2, 1}, std::pair{21, 1}, std::pair{26, 0}}) {
++    auto msg = transit_realtime::FeedMessage{};
++    msg.mutable_header()->set_gtfs_realtime_version("2.0");
++    msg.mutable_header()->set_timestamp(to_unix(kUtcMidnight));
++    auto* const entity = msg.add_entity();
++    entity->set_id("1");
++    auto* const tu = entity->mutable_trip_update();
++    tu->mutable_trip()->set_trip_id(fmt::format("ADDED_{}", ahead));
++    tu->mutable_trip()->set_schedule_relationship(
++        transit_realtime::TripDescriptor_ScheduleRelationship_ADDED);
++    auto const departure = kUtcMidnight + date::days{ahead};
++    for (auto const& [stop, t] :
++         {std::pair{"A", departure}, std::pair{"B", departure + 30min}}) {
++      auto* const stu = tu->add_stop_time_update();
++      stu->set_stop_id(stop);
++      stu->mutable_departure()->set_time(static_cast<std::int64_t>(to_unix(t)));
++    }
++    auto const stats =
++        rt::gtfsrt_update_msg(tt, rtt, source_idx_t{0}, "tag", msg);
++    EXPECT_EQ(n_added, stats.total_entities_success_) << ahead;
 +  }
 +}
 diff --git a/test/rt/gtfsrt_start_date_test.cc b/test/rt/gtfsrt_start_date_test.cc
