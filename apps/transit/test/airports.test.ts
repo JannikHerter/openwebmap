@@ -283,7 +283,7 @@ describe("a plan with an airport", () => {
     expect(near.itineraries).toEqual([]);
     expect(near.direct[0]?.legs[0]?.to.name).toBe("Terminal 1");
     // in a wheelchair a walk with steps is none
-    deps.valhalla.stepsEverywhere = true;
+    deps.valhalla.steps.add(near.direct[0]?.legs[0]?.legGeometry?.points ?? "");
     const wheelchair = { maxDirectTime: "3600", pedestrianProfile: "WHEELCHAIR" };
     expect(ends(await ask(offset(T1, 1200, 0), MIDDLE, wheelchair))[1]).toBe("Terminal 2");
     // 54 min on foot

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The outlines of venues (malls, stations, airports and terminals, museums, zoos, hospitals,
 # universities, exhibition centres, stadiums) for "At this place" on the place card: the
-# geocoder lists the places inside them (apps/geocoder/src/venues.rs, its /inside). The transit
-# service plans trips to an airport to its terminals (apps/transit/src/airports.ts).
+# geocoder lists the places inside them (apps/geocoder/src/venues.rs, its /inside).
 #
 # From the region's OSM extract rather than the Photon dumps: those leave out unnamed objects,
 # and the main buildings of Frankfurt, München and Köln Hbf are unnamed building=train_station
