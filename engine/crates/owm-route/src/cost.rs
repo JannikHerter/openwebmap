@@ -38,9 +38,12 @@ pub struct Car {
     pub top_speed: u32,
 }
 
+/// The top speed of a car that has none.
+const FASTEST: u32 = 140;
+
 impl Default for Car {
     fn default() -> Self {
-        Car { avoid_motorways: false, avoid_tolls: false, avoid_ferries: false, top_speed: 140 }
+        Car { avoid_motorways: false, avoid_tolls: false, avoid_ferries: false, top_speed: FASTEST }
     }
 }
 
@@ -133,9 +136,15 @@ fn drives_right(n: &Node) -> bool {
 }
 
 impl Car {
-    /// Whether the weights that a hierarchy is made with are this car's, but for its top speed.
+    /// Whether the weights that a hierarchy is made with are this car's.
     pub fn usual(&self) -> bool {
         !(self.avoid_ferries || self.avoid_motorways || self.avoid_tolls)
+    }
+
+    /// Slower to use less, as the apps offer it. (Valhalla can also make roads for more than the top speed cost more,
+    /// but only if a question names `speed_penalty_factor`, and the apps' don't.)
+    pub fn eco(&self) -> bool {
+        self.top_speed < FASTEST
     }
 
     /// What the length of a road costs.

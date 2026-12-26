@@ -118,24 +118,14 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
         }
     }
     there.sort_unstable();
-    let few = |r: u32, next: &[(u32, u32)], junction: &dyn Fn(u32) -> Option<(u32, u32)>| {
-        let mut todo: Vec<u32> = states.all(r).collect();
-        let mut seen: BTreeSet<u32> = todo.iter().copied().collect();
-        let mut junctions = BTreeSet::new();
-        while let Some(s) = todo.pop().filter(|_| junctions.len() < FEW) {
-            junctions.extend(junction(road(s)));
-            let from = next.partition_point(|x| x.0 < s);
-            let on = next[from..].iter().take_while(|x| x.0 == s).map(|x| x.1);
-            todo.extend(on.filter(|&t| seen.insert(t)));
-        }
-        junctions.len() < FEW
-    };
     let mut cut: BTreeMap<u32, u8> = BTreeMap::new();
     for r in (0..roads.count() as u32).filter(|r| bytes.get(r) != Some(&0)) {
         let all: Vec<usize> = states.all(r).map(|s| h.rank[s as usize] as usize).collect();
         let lost = |was: &[bool], is: &[bool]| all.iter().any(|&v| was[v]) && !all.iter().any(|&v| is[v]);
-        let left = lost(&main.left, &main_now.left) && few(r, &away, &|r| roads.end(r).map(|e| e.0));
-        let entered = lost(&main.entered, &main_now.entered) && few(r, &there, &|r| Some(roads.start(r)));
+        let left = lost(&main.left, &main_now.left)
+            && few(&states, r, &away, &|r| roads.end(r).map(|e| e.0), &|_| false);
+        let entered = lost(&main.entered, &main_now.entered)
+            && few(&states, r, &there, &|r| Some(roads.start(r)), &|_| false);
         let byte = u8::from(left) | u8::from(entered) << 1;
         if byte != 0 {
             cut.insert(r, byte);
@@ -182,9 +172,6 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     ));
     file
 }
-
-/// Fewer junctions than these around a road are too few to begin or end there: Valhalla's `minimum_reachability`.
-const FEW: usize = 50;
 
 /// From some weights to others.
 struct Layer<'a> {

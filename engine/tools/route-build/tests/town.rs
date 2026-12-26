@@ -449,7 +449,8 @@ fn closed_roads_and_jams_count() {
             worse += usize::from(got.cost > truth.cost + slack);
             // Closed roads are closed whenever one gets there. The hierarchy doesn't know which jams are over by then,
             // and a search with costs that change on the way (this one, and Valhalla's) can miss the best by a little.
-            let faded = if jams { truth.cost / 20 } else { 0 };
+            // Nor does it know that one may turn round before a closed road.
+            let faded = truth.cost / if jams { 20 } else { 100 };
             let near = truth.cost - faded..=truth.cost + slack + faded;
             assert!(near.contains(&got.cost), "{ask:?}: {} {}", got.cost, truth.cost);
             found += 1;

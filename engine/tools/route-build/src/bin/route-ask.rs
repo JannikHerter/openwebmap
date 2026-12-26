@@ -97,6 +97,13 @@ fn options(vehicle: &Vehicle, live: bool) -> String {
             "\"costing\":\"bicycle\",\"costing_options\":{{\"bicycle\":{{\"use_ferry\":0.5,\"bicycle_type\":{x}}}}}"
         )
     };
+    let car = |x: &str| {
+        // with a time it searches by other rules: `Mode::keeps_out`
+        let now = if live { ",\"predicted\",\"current\"" } else { "" };
+        format!(
+            "\"date_time\":{{\"type\":0}},\"costing\":\"auto\",\"costing_options\":{{\"auto\":{{\"speed_types\":[\"freeflow\",\"constrained\"{now}]{x}}}}}"
+        )
+    };
     match vehicle.name() {
         "bike-city" => bike("\"Hybrid\""),
         "bike-road" => bike("\"Road\",\"use_roads\":0.6"),
@@ -104,10 +111,8 @@ fn options(vehicle: &Vehicle, live: bool) -> String {
         "bike-electric" => bike("\"Hybrid\",\"cycling_speed\":22,\"use_hills\":0.8"),
         "foot" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"walkway_factor\":0.75,\"sidewalk_factor\":0.85,\"use_tracks\":0.8}}".into(),
         "foot-wheelchair" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"type\":\"wheelchair\"}}".into(),
-        _ if live => "\"date_time\":{\"type\":0},\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\",\"predicted\",\"current\"]}}".into(),
-        // (with a time it searches by other rules: `Mode::keeps_out`)
-        _ => "\"date_time\":{\"type\":0},\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}"
-            .into(),
+        "car-eco" => car(",\"top_speed\":100"),
+        _ => car(""),
     }
 }
 

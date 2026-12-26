@@ -107,15 +107,23 @@ impl Default for Vehicle {
 }
 
 impl Vehicle {
-    pub const NAMES: [&str; 7] =
-        ["car", "bike-city", "bike-road", "bike-mountain", "bike-electric", "foot", "foot-wheelchair"];
+    pub const NAMES: [&str; 8] = [
+        "car",
+        "car-eco",
+        "bike-city",
+        "bike-road",
+        "bike-mountain",
+        "bike-electric",
+        "foot",
+        "foot-wheelchair",
+    ];
 
     /// Its name: also that of its files, `hierarchy.<name>`.
     pub fn name(&self) -> &'static str {
         match self {
-            Vehicle::Car(_) => Self::NAMES[0],
-            Vehicle::Bike(b) => Self::NAMES[1 + b.kind as usize],
-            Vehicle::Foot(f) => Self::NAMES[5 + usize::from(f.wheelchair)],
+            Vehicle::Car(c) => Self::NAMES[usize::from(c.eco())],
+            Vehicle::Bike(b) => Self::NAMES[2 + b.kind as usize],
+            Vehicle::Foot(f) => Self::NAMES[6 + usize::from(f.wheelchair)],
         }
     }
 
@@ -124,7 +132,9 @@ impl Vehicle {
         let bike = |kind| Vehicle::Bike(Bike { kind });
         let foot = |wheelchair| Vehicle::Foot(Foot { wheelchair });
         let bikes = [Kind::City, Kind::Road, Kind::Mountain, Kind::Electric].map(bike);
-        let all = [Vehicle::default(), foot(false), foot(true)].into_iter().chain(bikes);
+        // (the apps' "eco" is a top speed of 100)
+        let eco = Vehicle::Car(Car { top_speed: 100, ..Car::default() });
+        let all = [Vehicle::default(), eco, foot(false), foot(true)].into_iter().chain(bikes);
         all.into_iter().find(|v| v.name() == name)
     }
 
@@ -137,7 +147,7 @@ impl Vehicle {
         }
     }
 
-    /// Whether the weights that a hierarchy is made with are this one's, but for its top speed.
+    /// Whether the weights that a hierarchy is made with are this one's.
     pub fn usual(&self) -> bool {
         match self {
             Vehicle::Car(c) => c.usual(),

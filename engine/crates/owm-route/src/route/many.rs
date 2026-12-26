@@ -46,7 +46,8 @@ impl ManyJob {
         let n = ask.to.len();
         let one = Request { from: ask.from, to: ask.from, vehicle: ask.vehicle };
         ManyJob {
-            one: RouteJob::new(data, one),
+            // (the search around a destination is kept, for starts anywhere)
+            one: RouteJob { islands: false, ..RouteJob::new(data, one) },
             to: ask.to,
             from: None,
             ends: vec![None; n],
@@ -157,7 +158,7 @@ impl ManyJob {
         near: &mut Option<Around>,
     ) -> Result<Option<End>, Stop> {
         let known = RefCell::new(None);
-        let snap = snap(&self.one.data, s, at, leaving, None, &|n| {
+        let snap = snap(&self.one.data, s, at, leaving, self.one.islands, None, &|n| {
             *known.borrow_mut() = Some(n.clone());
             self.one.ask_for(s, n)
         });

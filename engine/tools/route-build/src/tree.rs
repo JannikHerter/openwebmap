@@ -422,6 +422,33 @@ impl Tree<'_> {
     }
 }
 
+/// Fewer junctions than these around a road are too few to begin or end there: Valhalla's `minimum_reachability`.
+const FEW: usize = 50;
+
+/// Whether one comes to only a few junctions from a road over some pairs of states, sorted. `junction`: the one a road
+/// brings one to. `beyond`: states from which it goes on, nobody knows how far.
+fn few(
+    states: &Graph,
+    road: u32,
+    next: &[(u32, u32)],
+    junction: &dyn Fn(u32) -> Option<(u32, u32)>,
+    beyond: &dyn Fn(u32) -> bool,
+) -> bool {
+    let mut todo: Vec<u32> = states.all(road).collect();
+    let mut seen: BTreeSet<u32> = todo.iter().copied().collect();
+    let mut junctions = BTreeSet::new();
+    while let Some(s) = todo.pop() {
+        junctions.extend(junction(states.states[s as usize].road));
+        if junctions.len() >= FEW || beyond(s) {
+            return false;
+        }
+        let from = next.partition_point(|x| x.0 < s);
+        let on = next[from..].iter().take_while(|x| x.0 == s).map(|x| x.1);
+        todo.extend(on.filter(|&t| seen.insert(t)));
+    }
+    true
+}
+
 fn all_turns(t: &Turns) -> impl Iterator<Item = (u32, u32)> {
     (0..t.first.len() as u32 - 1).flat_map(|s| t.out(s).iter().map(move |&to| (s, to)))
 }
@@ -443,6 +470,8 @@ struct Out {
     /// By map cell, one for each part.
     near: BTreeMap<u64, Vec<Vec<u8>>>,
     fast: FastRoads,
+    /// Of each arc by how many milliseconds its time is more than the files can say.
+    short: Vec<u32>,
 }
 
 impl Out {
@@ -472,8 +501,12 @@ impl Out {
                 let b = l.blocks.base as usize + i;
                 let costs = Part::from_bytes(&self.parts[k][b]).unwrap().arcs.into_iter().map(|a| a.1);
                 let times = ways.times(h, nodes, up);
-                self.times[k][b] =
-                    costs.zip(times).map(|(cost, time)| files::time_share(cost, time, whole)).collect();
+                let shares = costs.zip(times).map(|(cost, time)| {
+                    let most = files::time(cost.max(1), u8::MAX, whole);
+                    self.short.push(time.saturating_sub(most));
+                    files::time_share(cost, time, whole)
+                });
+                self.times[k][b] = shares.collect();
                 let lists = ways.of_block(h, nodes, up, plan.o.fast);
                 let pieces = lists.chunks(files::LISTS as usize).enumerate();
                 self.ways[k][b] = pieces
@@ -679,8 +712,21 @@ fn finish(plan: &Plan, files: &mut Files, part: usize, piece: Piece, top: &mut O
     // what connects them with the graph, whose states get the same numbers again
     let a = plan.area(files, part);
     let roads = &a.roads;
-    let (states, _) = a.states(&plan.names);
+    let (states, turns) = a.states(&plan.names);
     assert_eq!(states.states.len(), count);
+    // Islands, from which no road leads to the others or back. On a large one people still drive around.
+    let (away, there) = {
+        let of = |s: u32| h.rank[s as usize] as usize;
+        let mut away: Vec<_> = all_turns(&turns).filter(|t| !main.left[of(t.0)]).collect();
+        let mut there: Vec<_> =
+            all_turns(&turns).filter(|t| !main.entered[of(t.1)]).map(|(s, t)| (t, s)).collect();
+        away.sort_unstable();
+        there.sort_unstable();
+        (away, there)
+    };
+    drop(turns);
+    // (where an island goes on in another part nobody counts on)
+    let beyond = |s: u32| h.outer[h.rank[s as usize] as usize] != NONE;
     let ways = Ways::new(&h, &w, &l, &|s, t, to| {
         let [r, t] = [s, t].map(|s| states.states[s as usize].road);
         to(a.own[roads.place(t).0 as usize]);
@@ -743,9 +789,15 @@ fn finish(plan: &Plan, files: &mut Files, part: usize, piece: Piece, top: &mut O
             }
             if !all.iter().any(|&v| main.left[v as usize]) {
                 x.no_exit.push(k);
+                if !few(&states, road, &away, &|r| roads.end(r).map(|e| e.0), &beyond) {
+                    x.large_exit.push(k);
+                }
             }
             if !all.iter().any(|&v| main.entered[v as usize]) {
                 x.no_entry.push(k);
+                if !few(&states, road, &there, &|r| Some(roads.start(r)), &beyond) {
+                    x.large_entry.push(k);
+                }
             }
             for v in all {
                 if l.cells.of[v as usize] != NONE {
@@ -859,7 +911,18 @@ pub fn write(folder: &str, o: &Options) {
     }
     let sum = |of: &dyn Fn(&Links) -> usize| out.links.iter().map(of).sum::<usize>();
     let lost = [sum(&|x| x.no_exit.len()), sum(&|x| x.no_entry.len())];
-    println!("roads one can't leave: {}, can't get to: {}", lost[0], lost[1]);
+    let large = [sum(&|x| x.large_exit.len()), sum(&|x| x.large_entry.len())];
+    println!(
+        "roads one can't leave: {}, {} of them on large islands; can't get to: {}, {}",
+        lost[0], large[0], lost[1], large[1]
+    );
+    let short: Vec<f64> = out.short.iter().filter(|&&x| x > 0).map(|&x| f64::from(x) / 1000.0).collect();
+    println!(
+        "{} of {} arcs take longer than their time can say, by {:?} s (middle, 95 %, most)",
+        short.len(),
+        out.short.len(),
+        crate::util::pct(&short)
+    );
     let near = out.near.into_iter().map(|(key, parts)| match &parts[..] {
         [one] => (key, one.clone()),
         _ => {
@@ -897,6 +960,8 @@ pub fn write(folder: &str, o: &Options) {
         x.links.sort_by_key(|l| l.road);
         x.no_exit.sort_unstable();
         x.no_entry.sort_unstable();
+        x.large_exit.sort_unstable();
+        x.large_entry.sort_unstable();
         x.to_bytes()
     });
     let data = files.data.clone();

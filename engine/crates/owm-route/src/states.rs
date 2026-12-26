@@ -413,7 +413,7 @@ impl<'a> Graph<'a> {
     /// `bidirectional_astar.cc` for the others). Nothing if the
     /// block of the junction isn't here.
     pub fn turns(&mut self, s: u32, out: &mut Vec<u32>) {
-        self.leave(s, |t, _| out.push(t));
+        self.leave(s, &|_| false, |t, _| out.push(t));
     }
 
     /// [`Graph::turns`] and [`Graph::costs`] at once.
@@ -427,7 +427,7 @@ impl<'a> Graph<'a> {
         let state = self.states[s as usize];
         let from = self.r.lane(state.road);
         let before = live(state.road);
-        self.leave(s, |t, x| {
+        self.leave(s, &|r| live(r) == Live::Closed, |t, x| {
             let across = vehicle.across(x.node, &from, before, &x.onto, x.edge, x.came, x.turn, state.begun);
             let last = if state.phase == Phase::In && x.phase == Phase::Out { LAST_RESORT } else { 0 };
             out.push((
@@ -437,7 +437,8 @@ impl<'a> Graph<'a> {
         });
     }
 
-    fn leave(&mut self, s: u32, mut each: impl FnMut(u32, &Leaving)) {
+    /// `closed`: roads that don't count as another way than back.
+    fn leave(&mut self, s: u32, closed: &dyn Fn(u32) -> bool, mut each: impl FnMut(u32, &Leaving)) {
         let r = self.r;
         let s = self.states[s as usize];
         let (_, e) = r.edge(s.road);
@@ -480,7 +481,7 @@ impl<'a> Graph<'a> {
                 Phase::In if into => Phase::In,
                 _ => Phase::Out,
             };
-            onward |= if s.phase == Phase::Out { out } else { into };
+            onward |= if s.phase == Phase::Out { out } else { into } && !closed(road);
             let turn = j.turn(came, slot);
             let begun = r.mode.begins_u_turn(j.node, &onto, next, turn);
             let t = self.state(road, phase, begun, carry);
