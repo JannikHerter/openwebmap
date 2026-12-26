@@ -307,10 +307,10 @@ index fc211bf..47b18ad 100644
      }
    }
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..307e26b 100644
+index b52bc51..6e6c6a7 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
-@@ -1,10 +1,15 @@
+@@ -1,10 +1,16 @@
  #include "baldr/attributes_controller.h"
  #include "midgard/logging.h"
  #include "proto/common.pb.h"
@@ -319,6 +319,7 @@ index b52bc51..307e26b 100644
  #include "thor/worker.h"
  
 +#include <atomic>
++#include <chrono>
  #include <cstdint>
 +#include <functional>
 +#include <future>
@@ -326,7 +327,7 @@ index b52bc51..307e26b 100644
  
  using namespace valhalla;
  using namespace valhalla::midgard;
-@@ -239,6 +244,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -239,6 +245,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
      alg->set_interrupt(interrupt);
    }
  
@@ -336,7 +337,7 @@ index b52bc51..307e26b 100644
    // Have to use multimodal for transit based routing
    if (routetype == "multimodal" || routetype == "transit") {
      return &multi_modal_transit;
-@@ -257,10 +265,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -257,10 +266,11 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    // If the origin has date_time set use timedep_forward method if the distance
    // between location is below some maximum distance (TBD).
    if (!origin.date_time().empty() && options.date_time_type() != Options::invariant &&
@@ -349,7 +350,7 @@ index b52bc51..307e26b 100644
        return &timedep_forward;
      } else {
        add_warning(request, 402);
-@@ -269,10 +278,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -269,10 +279,12 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
  
    // If the destination has date_time set use timedep_reverse method if the distance
    // between location is below some maximum distance (TBD).
@@ -363,7 +364,7 @@ index b52bc51..307e26b 100644
        return &timedep_reverse;
      } else {
        add_warning(request, 214);
-@@ -298,12 +309,160 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
+@@ -298,12 +310,169 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
    return &bidir_astar;
  }
  
@@ -480,6 +481,8 @@ index b52bc51..307e26b 100644
 +    try {
 +      found = best_astar_.GetBestPath(best_origin, best_destination, *best_reader_, best_costing,
 +                                      best_mode, single);
++    } catch (const stopped_t&) {
++      return found;
 +    } catch (...) {
 +      stop = true;
 +      throw;
@@ -492,6 +495,13 @@ index b52bc51..307e26b 100644
 +  std::exception_ptr failed;
 +  try {
 +    ways = bidir_astar.GetBestPath(origin, destination, *reader, mode_costing, mode, options);
++    if (ways.empty()) {
++      stop = true;
++    }
++    // (the request may be given up while only the other one is still searching)
++    while (best.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
++      stop_ways();
++    }
 +  } catch (const stopped_t&) {
 +    // the other one found nothing or failed: best.get() tells
 +  } catch (...) {
@@ -524,7 +534,7 @@ index b52bc51..307e26b 100644
    // Find the path.
    valhalla::sif::cost_ptr_t cost = mode_costing[static_cast<uint32_t>(mode)];
  
-@@ -329,6 +488,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -329,6 +498,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      }
    }
  
@@ -547,7 +557,7 @@ index b52bc51..307e26b 100644
    // If path is not found try again with relaxed limits (if allowed). Use less aggressive
    // hierarchy transition limits, and retry with more candidate edges (add those filtered
    // by heading on first pass).
-@@ -351,6 +526,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -351,6 +536,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      if (!relaxed_paths.empty()) {
        return relaxed_paths;
      }
@@ -557,7 +567,7 @@ index b52bc51..307e26b 100644
    }
  
    return paths;
-@@ -538,7 +716,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
+@@ -538,7 +726,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
    auto origin = ++correlated.rbegin();
    while (origin != correlated.rend()) {
      auto destination = std::prev(origin);
@@ -568,7 +578,7 @@ index b52bc51..307e26b 100644
        // if routing failed because an intermediate waypoint was snapped to the low reachability road
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
-@@ -735,7 +915,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
+@@ -735,7 +925,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
    auto destination = ++correlated.begin();
    while (destination != correlated.end()) {
      auto origin = std::prev(destination);
