@@ -80,6 +80,7 @@ export function reverse(params: URLSearchParams, upstream: Upstreams): Question 
   return { offer: "search", url: `${upstream.geocoder}/reverse?${kept}`, price: "/search" };
 }
 
+const UNMOTORISED = new Set(["bicycle", "pedestrian"]);
 const COSTINGS = new Set([
   "auto",
   "bicycle",
@@ -222,17 +223,14 @@ export function route(
     if (action === "optimized_route") near(stops, stops);
   }
   const options = (json.costing_options ?? {}) as Record<string, Record<string, unknown>>;
-  if (!live)
-    json = {
-      ...json,
-      costing_options: {
-        ...options,
-        [costing]: {
-          ...options[costing],
-          speed_types: ["freeflow", "constrained", "predicted"],
-        },
-      },
-    };
+  if (!live) {
+    const { speed_types: _, ...own } = options[costing] ?? {};
+    // (not for a ride: it has no use for them, and one more option is a longer search and a higher price)
+    const speeds = UNMOTORISED.has(costing)
+      ? {}
+      : { speed_types: ["freeflow", "constrained", "predicted"] };
+    json = { ...json, costing_options: { ...options, [costing]: { ...own, ...speeds } } };
+  }
   return {
     offer: "route",
     url: `${upstream.valhalla}/${action}`,

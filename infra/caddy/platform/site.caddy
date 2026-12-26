@@ -15,9 +15,12 @@ http://:8005 {
 }
 
 # The map's files, as an address of their own, because Caddy can count what it hands on: so many
-# downloads at once for all other sites together, and the next ones are told to come back.
+# downloads at once for all other sites together, and the next ones are told to come back. The layer's files too.
 http://:8006 {
 	bind 127.0.0.1
+	handle /compat/v0/* {
+		reverse_proxy {$PLATFORM_UPSTREAM:platform:8098}
+	}
 	handle_path /tiles/* {
 		root * /srv/tiles
 		header Cache-Control "public, max-age=86400"
@@ -72,11 +75,16 @@ http://:8006 {
 
 	encode zstd gzip
 
-	# search and routes, with their limits; and the layer's files (apps/platform)
-	@service path /v0/* /compat/v0/*
-	handle @service {
+	# search and routes, with their limits (apps/platform); and the layer's files
+	handle /v0/* {
 		reverse_proxy {$PLATFORM_UPSTREAM:platform:8098} {
 			import platform
+		}
+	}
+	handle /compat/v0/* {
+		reverse_proxy 127.0.0.1:8006 {
+			import platform
+			unhealthy_request_count {$OWM_PLATFORM_DOWNLOADS:128}
 		}
 	}
 

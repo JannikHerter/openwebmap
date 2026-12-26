@@ -35,6 +35,7 @@ const DAY_MS = 86_400_000;
 const MAX_SITES = 20_000;
 /** Every name that no longer fits shares one budget. */
 const OTHERS = "(others)";
+const SCRIPT = "(script)";
 
 /**
  * A home's or a rented server's network: a provider often gives out a whole /56, 256 of the /64
@@ -68,7 +69,11 @@ export class Budget {
     this.visitorDays = new RateLimiter(options.visitorPerDay, options.visitorPerDay / 86_400);
   }
 
-  take(site: string, visitor: string, points: number): Verdict {
+  /**
+   * Without a site: what no site can be charged for (the layer's script, which browsers ask for without
+   * saying where). It may go on a little when all is used up, by a tenth: without it pages break.
+   */
+  take(site: string | undefined, visitor: string, points: number): Verdict {
     const now = this.now();
     const today = Math.floor(now / DAY_MS);
     if (today !== this.day) {
@@ -77,13 +82,15 @@ export class Budget {
       this.total = 0;
     }
     const limit = this.options.sitePerDay;
-    const key = this.used.has(site) || this.used.size < MAX_SITES ? site : OTHERS;
+    const all = this.options.allPerDay * (site === undefined ? 1.1 : 1);
+    const name = site ?? SCRIPT;
+    const key = this.used.has(name) || this.used.size < MAX_SITES ? name : OTHERS;
     const used = this.used.get(key) ?? 0;
     const tomorrow = Math.ceil(((today + 1) * DAY_MS - now) / 1000);
     const left = Math.max(0, limit - used);
-    if (used + points > limit) return { refused: "site", left, limit, retryAfter: tomorrow };
-    if (this.total + points > this.options.allPerDay)
-      return { refused: "all", left, limit, retryAfter: tomorrow };
+    if (site !== undefined && used + points > limit)
+      return { refused: "site", left, limit, retryAfter: tomorrow };
+    if (this.total + points > all) return { refused: "all", left, limit, retryAfter: tomorrow };
     // the visitor last: a refusal above must not cost them anything
     const { visitorBurst, visitorPerSecond, visitorPerDay } = this.options;
     const refused = (perSecond: number): Verdict => ({

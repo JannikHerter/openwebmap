@@ -46,7 +46,7 @@ const limits = createServer((req, res) => {
 
 /** A router with six threads that answers what our own visitors wait for, and holds all others. */
 const THREADS = 6;
-const held: ServerResponse[] = [];
+const held: Array<{ res: ServerResponse; body: string }> = [];
 let busy = 0;
 let most = 0;
 const router = createServer(async (req, res) => {
@@ -55,7 +55,7 @@ const router = createServer(async (req, res) => {
   most = Math.max(most, ++busy);
   res.on("close", () => busy--);
   if (body.includes("somebody waits")) res.end("{}");
-  else held.push(res);
+  else held.push({ res, body });
 });
 
 for (const server of [limits, router]) {
@@ -192,6 +192,9 @@ try {
         signal: gone.signal,
       }),
     );
+  }
+  await until("two routes of other sites are at the router", () => held.length === 2);
+  for (let i = 0; i < 40; i++)
     quietly(
       fetch(`${app}/api/route/route`, {
         method: "POST",
@@ -200,7 +203,6 @@ try {
         signal: gone.signal,
       }),
     );
-  }
   await until("the places for searches nobody waits for are full", () => held.length === 4);
   // (more would come at once)
   for (let i = 0; i < 20; i++) {
@@ -213,11 +215,13 @@ try {
   }
   check(
     `our own visitors get their routes next to 80 others: ${most} of the router's ${THREADS} threads were busy`,
-    held.length === 4 && most < THREADS,
-    { held: held.length, most },
+    held.filter(({ body }) => body === question("de")).length === 2 &&
+      held.length === 4 &&
+      most < THREADS,
+    { held: held.map(({ body }) => body), most },
   );
   gone.abort();
-  for (const response of held) response.end("{}");
+  for (const { res } of held) res.end("{}");
 
   // and for downloads that don't end
   const stuck = new AbortController();
@@ -237,6 +241,7 @@ try {
   });
   const own = await fetch(`${app}/tiles/basemap.pmtiles`, { headers: PIECE });
   check("our own map goes on", own.status === 206, own.status);
+  check("the layer's files wait with them", (await status("/compat/v0/engine-x.js")) === 429);
   stuck.abort();
 
   service.kill();

@@ -86,6 +86,16 @@ describe("other sites' questions", () => {
     }
   });
 
+  it("asks for a ride as our own app does, or it would be a longer search and a higher price", async () => {
+    const { get, json, asked } = setup();
+    const body = { costing: "bicycle", locations: [at(52, 4), at(52.1, 4)] };
+    const costing_options = { bicycle: { bicycle_type: "Road", speed_types: ["current"] } };
+    await get(`/v0/route?${json({ ...body, costing_options })}`);
+    expect(JSON.parse(String(asked[0]?.init.body)).costing_options).toEqual({
+      bicycle: { bicycle_type: "Road" },
+    });
+  });
+
   it("passes on only what is documented of a route's question", async () => {
     const { get, json, asked } = setup();
     const locations = [{ ...at(52, 4), radius: 90_000, type: "break" }, at(52.1, 4)];
@@ -265,6 +275,11 @@ describe("limits", () => {
     const old = new Date(Date.now() - 31 * 86_400_000);
     utimesSync(join(kept, "engine-one.js"), old, old);
     expect(await deploy("two")("engine-one.js")).toBe(404);
+    // the 30 days begin when a version goes, however long it ran
+    vi.useFakeTimers({ now: Date.now() + 40 * 86_400_000, toFake: ["Date"] });
+    await get("maps.js");
+    expect(await deploy("three")("engine-two.js")).toBe("two");
+    vi.useRealTimers();
     for (const folder of [dir, kept]) rmSync(folder, { recursive: true });
   });
 
@@ -284,6 +299,24 @@ describe("limits", () => {
     expect((await ask("maps.js")).status).toBe(200);
     expect((await ask("engine-a_b-1.js", "https://club.example")).status).toBe(200);
     expect((await ask("engine-a_b-1.js", "https://www.spam.example")).status).toBe(403);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("gives the script, too, only within what all sites and one visitor have", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-compat-"));
+    writeFileSync(join(dir, "maps.js"), Buffer.alloc(400_000));
+    const load = async (options: object, times: number) => {
+      const traffic = new Budget({ ...amounts, sitePerDay: 0, ...options });
+      const { get } = setup({}, { compatDir: dir, traffic, blocked: ["spam.example"] });
+      expect((await get("/compat/v0/maps.js", "https://spam.example")).status).toBe(403);
+      const statuses = [];
+      for (let i = 0; i < times; i++) statuses.push((await get("/compat/v0/maps.js")).status);
+      return statuses;
+    };
+    // (a tenth more than the map has: 1.1 MB)
+    expect(await load({ allPerDay: 1 }, 3)).toEqual([200, 200, 429]);
+    expect(await load({ visitorBurst: 1, visitorPerSecond: 0 }, 3)).toEqual([200, 200, 429]);
+    expect(await load({ allPerDay: 0 }, 1)).toEqual([429]);
     rmSync(dir, { recursive: true });
   });
 

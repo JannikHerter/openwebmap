@@ -64,7 +64,7 @@ source anyway. We count instead, in memory. Two kinds of limits:
 
 | | One address | All other sites together, a day (UTC) |
 |---|---|---|
-| the map's files and the layer | our apps' limits ([0030](0030-limits-per-client.md)); 200 MB at once, 1 MB a second, 3 GB a day; only pieces up to 4 MB | 500 GB, and 128 downloads at a time |
+| the map's files and the layer | our apps' limits ([0030](0030-limits-per-client.md)); 200 MB at once, 1 MB a second, 3 GB a day; only pieces up to 4 MB | 500 GB (the small script a tenth more, because pages break without it), and 128 downloads at a time |
 | questions | our apps' limits and prices; 100 points at once, 2 a second, 2,000 a day | 500,000 points, and 2 searches and 2 routes at a time |
 
 - One address has one amount for our apps and for other sites, counted by the same service. Without that service other sites
