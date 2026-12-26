@@ -65,12 +65,22 @@ const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 };
-/** Every extract, the dry runs too: with Go's own settings they don't fit into the update's 2 GB. */
+/**
+ * Every extract, the dry runs too, and the shields' packing: with Go's own settings, or convert's
+ * temporary file in a /tmp that is memory, they don't fit into the update's 2 GB.
+ */
 const expectLittleMemory = () => {
-  const extracts = pmtilesCalls().match(/^pmtiles extract .*/gm) ?? [];
-  expect(extracts.some((call) => call.includes("--dry-run"))).toBe(true);
-  expect(extracts.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
+  const calls = pmtilesCalls().match(/^pmtiles (extract|convert|verify) .*/gm) ?? [];
+  expect(calls.some((call) => call.includes("--dry-run"))).toBe(true);
+  expect(calls.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
+  const converts = calls.filter((call) => call.startsWith("pmtiles convert "));
+  expect(converts).not.toEqual([]);
+  expect(converts.filter((call) => !/ (\S+)\/shields\.mbtiles .* --tmpdir=\1 /.test(call))).toEqual(
+    [],
+  );
 };
+/** `docker run` of the shields' builder leaves an MBTiles file. */
+const SHIELDS_BUILDER = `if [[ "$*" =~ \\ -v\\ ([^\\ ]+):/out\\ .*\\ /out/shields\\.mbtiles ]]; then echo tiles >"\${BASH_REMATCH[1]}/shields.mbtiles"; exit; fi`;
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/bash\n${body}`);
   chmodSync(path, 0o755);
@@ -102,17 +112,18 @@ case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
   *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
   extract*) echo "new from $2" >"$3" ;;
-  convert*) echo "converted $(basename "$2")" >"$3" ;;
+  convert*) echo "converted $(basename "$2")" >"$3"
+    if [[ -e "${root}/convert.fails" ]]; then : >"\${4#--tmpdir=}/pmtiles123"; exit "$(cat "${root}/convert.fails")"; fi ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
-  // The containers: the shields' builder leaves nothing (pmtiles convert makes the file), the
-  // converter's output says what it was made from. It fails while <command>.fails is there.
+  // The containers: the shields' builder leaves an MBTiles file, the converter's output says what it was made from. It fails while <command>.fails is there.
   stub(
     join(bin, "docker"),
     `echo "docker $*" >>"${join(root, "docker.log")}"
+${SHIELDS_BUILDER}
 [[ $1 == run && "$*" =~ \\ (slim|terrain)\\ (/in/|https:) ]] || exit 0
 [[ ! -e "${root}/\${BASH_REMATCH[1]}.fails" ]] || exit 137
 while [[ $# -gt 0 ]]; do case $1 in -v) case $2 in
@@ -451,8 +462,43 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("20261208", "20261210"));
   });
 
+  it("packs the shields' tiles again after a run was killed there, without building them again", async () => {
+    const built = () => {
+      const log = readFileSync(join(root, "docker.log"), "utf8");
+      return log.match(/^docker run .*\/out\/shields\.mbtiles/gm)?.length ?? 0;
+    };
+    const keptFiles = () => {
+      const dir = join(serveData(), "tiles/.next/.shields-built");
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    };
+    const update = () => remoteBuild({ STEPS: "tiles" }, ["tiles"]);
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(1);
+    // killed again: what the first one left is gone, the tiles are still there
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(1);
+    expect(keptFiles()).toEqual(["from", "pmtiles123", "shields.mbtiles"]);
+    // kept tiles that can't be packed for another reason aren't tried for ever
+    writeFileSync(join(root, "convert.fails"), "1");
+    expect((await update()).code).not.toBe(0);
+    expect(keptFiles()).toEqual([]);
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(2);
+    // another basemap file: built from that one
+    const slim = join(serveData(), "tiles/.next/basemap.slim.pmtiles");
+    daysAgo(slim, 1);
+    rmSync(join(root, "convert.fails"));
+    const r = await update();
+    expect(r.code, r.out).toBe(0);
+    expect(built()).toBe(3);
+    expect(keptFiles()).toEqual([]);
+    expect(tile(".next/shields.pmtiles")).toBe("converted shields.mbtiles");
+  });
+
   it("says before the download that the served version has no tool to make it smaller", async () => {
-    stub(join(root, "bin/docker"), '[[ "$*" != *tiles:abc* ]]');
+    stub(join(root, "bin/docker"), `${SHIELDS_BUILDER}\n[[ "$*" != *tiles:abc* ]]`);
     const r = await remoteBuild({ STEPS: "tiles" }, ["tiles"]);
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("deploy a version that has it first");
