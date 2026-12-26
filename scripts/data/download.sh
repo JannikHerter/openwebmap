@@ -539,7 +539,7 @@ download_tiles() {
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" --maxzoom=8
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
+  pmtiles_extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
     --maxzoom=8 --download-threads=4
   mv "$TILES_OUT/world-low.pmtiles.tmp" "$TILES_OUT/world-low.pmtiles"
   # last: the apps open the map this far once it says so
@@ -584,7 +584,7 @@ slim_basemap() {
 extract_basemap() {
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$tmp" \
+  pmtiles_extract "https://build.protomaps.com/$build" "$tmp" \
     "$area" --download-threads=8
   check_schema "$tmp"
 }
