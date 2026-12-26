@@ -201,7 +201,7 @@ earlier on the same trip. On the try-out days, new questions (seed 7):
 - One of them keeps **nine tenths or more** of what `strategy` wins against `today`: the service can build the strategy from MOTIS' answers.
 - Neither does: the service needs a search of its own.
 
-`NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules. A traveller who is left out
+`NET=10,30` switches the two on: they take several times as long as all others together. `QUICK=1` leaves out the simple rules but `guess`, `QUICK=2` also all that are narrowed. A traveller who is left out
 (with `EARLY=1` also `asks30`, `asks100` and `plain100`) has "never there" in its column: `score.py` says nothing sensible about it.
 
 **Result (239 Swiss and 498 German trips on the try-out days, program of commit 3e4b00801):** `net10` keeps 78 % of what `strategy` wins in Switzerland and 95 % in Germany, `net30` 78 and 93 %. So

@@ -161,8 +161,10 @@ fn main() {
                         let paper = ride::paper(&mut scan, q.from, q.start, q.to, &learned, 0, i32::MAX);
                         // (EARLY: `early100` and `net_early` instead of the others among few trips)
                         let early = std::env::var_os("EARLY").is_some();
+                        // (QUICK=2: none of those)
+                        let bare = std::env::var("QUICK").is_ok_and(|q| q == "2");
                         let asks = [(0, true, false), (30, true, false), (100, true, false), (100, false, false), (100, false, true)].map(|(n, late, soon)| {
-                            if n > 0 && soon != early {
+                            if n > 0 && (soon != early || bare) {
                                 return skipped();
                             }
                             (scan.late_too, scan.early) = (late, soon);
