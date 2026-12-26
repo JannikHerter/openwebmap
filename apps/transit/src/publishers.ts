@@ -488,6 +488,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/fichier-des-donnees-theoriques-du-reseau-idelis-au-format-gtfs",
   },
   {
+    name: "Réseau urbain et interurbain d'Île-de-France Mobilités",
+    licence: "Licence Mobilités",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites",
+  },
+  {
     name: "Métropole Européenne de Lille",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",

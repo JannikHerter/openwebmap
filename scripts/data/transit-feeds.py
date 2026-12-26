@@ -139,6 +139,9 @@ LICENCES = {
     # "an open licence, for commercial use too, if the source is named", without a name of its own
     "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+    # the French transport authorities' own (Paris), share-alike too, and it says itself what that covers
+    # (docs/data-sources/transit-timetable.md#what-the-licence-mobilités-asks)
+    "Licence-Mobilites-2021": ("Licence Mobilités", "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
     "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),

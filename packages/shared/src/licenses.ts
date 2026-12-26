@@ -145,6 +145,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/" }),
   },
   {
+    // the French transport authorities' (Paris' timetables)
+    re: /\bLicence Mobilités(?!\w)/g,
+    url: (m) => ({ text: m[0], url: "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx" }),
+  },
+  {
     re: /\bStrætó open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.straeto.is/en/open-data" }),
   },
