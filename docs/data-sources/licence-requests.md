@@ -33,7 +33,7 @@ are not kept here.
 | A live interface and licence for Austria's air quality measurements | Umweltbundesamt (AT), `umweltbundesamt.at` | Not started: current values are on its map, no documented API or licence found (2026-12-11) | Air quality in Austria |
 | A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | Not started: query page and "current situation" tables only; the station list is on opendata.swiss | Air quality in Switzerland |
 | Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not needed now: its warnings come through MeteoAlarm since 2026-12-23 ([weather.md](weather.md#meteoalarm)) | Swiss warnings from the source |
-| Using the area outlines (geocodes file) of the Redistribution Hub | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | **To send**, text [below](#meteoalarms-area-outlines). The warnings' own terms are clear and met | Weather warnings in Belgium, and in about 25 other countries whose warnings name their area by a code |
+| Using the area outlines (geocodes file) of the Redistribution Hub | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | **To send**, text [below](#meteoalarms-area-outlines). The warnings' own terms are clear and met | Weather warnings for areas OSM doesn't have: sea and coast, and the zones of Spain, Greece, Serbia, Montenegro and Bosnia (administrative areas come [from OSM](weather.md#outlines-from-openstreetmap)) |
 | Licence of the traffic reports as DATEX II v3.7 (`incidencias-dgt-datex2-v3-7`): read the dataset page, ask only if it names none | DGT, `nap.dgt.es` | Not read yet: the portal answered 503 and 504 on 2026-12-23. Search results name CC BY for the DGT's older version of the feed and for its safety messages on datos.gob.es | Spain's traffic reports by default (`dgt`, traffic.md) |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started. Licence checked 2026-12-22: [CC BY 4.0](https://du-portal-ui.dataudveksler.app.vd.dk/data/416/overview) (state roads, every 60 s) | Danish traffic |
 | Nothing any more: the timetable | Rejseplanen Labs, `labs.rejseplan.dk` | Not needed since 2026-12-25: its [guidelines](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) say CC BY 4.0, and the file is a free download without a request | Danish transit, [on](transit.md#denmark-lithuania-sofia-and-cyprus) |
@@ -95,7 +95,8 @@ owned by EUMETNET" with a licence for the MeteoAlarm Participants only. The Redi
 offers the file "for redistributors interested in redistributing warnings", but neither it nor
 the Redistribution Guide v1.0 says what one may do with it. Until there is an answer the code is
 there and off (`PLACES_METEOALARM_AREAS`, weather.md#meteoalarm), and nothing derived from the file is in the
-repository. To send to `meteoalarm@geosphere.at`:
+repository. (Outlines of administrative areas come from OSM instead, and were
+made without it: weather.md#outlines-from-openstreetmap.) To send to `meteoalarm@geosphere.at`:
 
 > **Subject: Use of the MeteoAlarm geocodes file by a redistributor (OpenWebMap)**
 >
@@ -122,8 +123,9 @@ repository. To send to `meteoalarm@geosphere.at`:
 > 5. May we show the disclaimer about time delays in the reader's language? Today it is in English
 >    for everyone, word for word as in §5.
 >
-> Until you answer, we show only the warnings that carry polygons, and mark the other countries
-> on the map as "not available".
+> Until you answer, we show the warnings that carry polygons, and those that name an ordinary
+> administrative area, with its boundary from OpenStreetMap and a note that says so. We mark the
+> other countries on the map as "not available".
 >
 > Kind regards
 
