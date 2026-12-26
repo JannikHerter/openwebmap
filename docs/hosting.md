@@ -3,6 +3,10 @@
 Goal: cheap enough to run as a hobby/community project, and able to grow without
 re-architecting.
 
+For the full European region, see the [disk and memory estimates](rollout-europe.md#3-what-fits-on-the-server)
+and [region updates from GitHub Actions](#region-data-from-github-actions). The smaller
+configurations below are useful for hosting a subset of countries.
+
 ## What needs to run
 
 | Part | Kind | Resources (DE + NL) | Scales by |
@@ -113,7 +117,8 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   serves the web app, the PMTiles archives (range requests from local NVMe) and the APIs from
   one origin, as in development. The images come from CI ([Deploying](#deploying)).
 - **Why not tiles in R2 behind the Cloudflare cache:** the cache only holds files up to 512 MB
-  on the free/Pro/Business plans, and `basemap.pmtiles` is 9.4 GB. Every tile would then be an
+  on the free/Pro/Business plans, and the [European basemap](rollout-europe.md#disk) is tens of GB.
+  Every tile would then be an
   R2 read (free up to 10 M/month, then $0.36 per million, with 500 ms+ latency). The working
   Cloudflare variant is a Worker serving `/z/x/y` tiles ($5/month from 10 M requests), which
   needs the app to switch from `pmtiles://` to z/x/y URLs. A session loads ~1–3 MB of tiles,
@@ -1037,15 +1042,20 @@ After a change: `docker compose … up -d limits`. All clients then start with f
 
 ### The monthly update
 
-(There is also a way without your own machine, not in use yet:
-[region data from GitHub Actions](#region-data-from-github-actions).)
+For openwebmap.org's European region, use [region data from GitHub Actions](#region-data-from-github-actions).
+The server runs `scripts/data/region-update.sh` to fetch and swap one part at a time.
+The older `monthly-update.sh` process needs [more disk space than the server has](rollout-europe.md#disk).
 
-On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
-own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
-the search index itself and cuts the offline regions. One command, from your checkout:
+#### Building a smaller region on your own machine
+
+With this setup your machine builds the routing graph and map overlays and pushes them
+to the server. The server downloads the basemap and terrain, builds the search index and
+cuts the offline regions. Use this method only with a checkout whose `SERVED` list in
+`scripts/data/regions.sh` matches the smaller region on both machines. A local
+`OWM_COUNTRIES` setting alone won't reach the remote build steps.
 
 ```bash
-scripts/data/monthly-update.sh owm@62.83.174.116
+scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
@@ -1072,13 +1082,12 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
-   build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+   build is listed. Repeat just this step with `scripts/data/monthly-update.sh owm@maps.example.org offline`.
 
 #### Region data from GitHub Actions
 
-The same update without your own machine: GitHub's free runners build the map layers, the
-routing graph and the search index, and the box fetches the finished files, checks them and
-swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
+GitHub's runners build the map layers, routing graph and search index. The server fetches
+the finished files, checks them and swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
 the box starts the run and downloads the result like anybody could.
 
 ```
@@ -1218,8 +1227,8 @@ GitHub account". For release files, the
 allow it to "throttle your file hosting, or otherwise limit your activity" when usage is
 "significantly excessive in relation to other users of similar features".
 
-So keep it small: monthly, not daily, one server fetching, never phones or other servers. The
-way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask GitHub's
+Limit downloads to one server once a month. For a smaller region with enough disk space,
+`monthly-update.sh` works without GitHub Actions. To be sure, ask GitHub's
 support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
@@ -1689,13 +1698,12 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
-only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
-shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
-[map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
-`TILES_ON=serve` (the default) the serve host does that itself instead of receiving them
-from the build host: on its 1 Gbit/s line that is faster than any upload, and the upload
-from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
+The server extracts the basemap and world overview from Protomaps and the terrain
+from Mapterhorn with `pmtiles extract`. It [slims the tiles](map-style.md#slim-tiles)
+and builds the [road shields](map-style.md#road-shields) from the new basemap.
+With `TILES_ON=serve` (the default), these steps run on the serving host. This saves
+uploading the archives from the build host. The [archive sizes](rollout-europe.md#disk)
+depend on the region.
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
   `regions.sh`, `convert-tiles.sh`, `build-shields.sh` and `terrain-sources.json` are sent to `data/jobs/tile-scripts`
