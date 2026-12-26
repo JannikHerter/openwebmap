@@ -551,7 +551,11 @@ are Nominatim's:
   difference to the one before: ~11 bytes a house; their streets in `hnstreets.bin`),
   `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
   reverse geocoding; the cells in `revcells.bin`), interned address parts and the
-  rescoring terms of an address (`terms.*`, shared by every place with that address).
+  rescoring terms of an address (`terms.*`, shared by every place with that address): its parts, and
+  the municipality of a village, which a dump names only in `other` (`other` has regions' codes, other
+  streets' names and larger areas too: only the name of a boundary with the `admin_level` of the country's
+  municipalities, `countries.json`, and only if the address's city isn't a municipality of its county
+  itself). One called like its county or state (Antwerpen) is there twice, else it is only the county.
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
@@ -711,10 +715,12 @@ areas of one feature (same name and class — street, waterway, railway, place/b
 use, water …) within 1 km of each other or of the other's extent are shown once; further
 candidates in selection order fill the freed places. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
-district (not just its county or state) gives it a bonus, and results of the same name in
-the named city share their importance, so the nearest wins (likewise, from zoom 13 on, the
-streets named exactly what was typed that are near the map); a place whose name is the
-typed address comes before the bare house. Address results carry the house's own locality and
+district, or the municipality of its village (not just its county or state), gives it a bonus
+(for the municipality a smaller one: the house in the town itself comes first), and results of the
+same name in the named city share their importance, so the nearest wins (likewise, from zoom 13 on,
+the streets named exactly what was typed that are near the map); a place whose name is the typed
+address comes before the bare house. (The Android app's offline files don't have the municipality:
+there it finds nothing and counts for nothing.) Address results carry the house's own locality and
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 

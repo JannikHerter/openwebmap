@@ -12,6 +12,7 @@
     "same": ["rruga rr", "bulevardi blv blvd"]
   },
   "at": {
+    "municipality": 8,
     "postcodes": ["9999"],
     "same": ["sankt st"],
     "glued": ["strasse", "gasse", "weg", "platz", "allee"]
@@ -23,6 +24,7 @@
     "same": ["ulica ul", "улица ул", "bulevar blvd"]
   },
   "be": {
+    "municipality": 8,
     "postcodes": ["9999"],
     "same": [
       "boulevard bd bld blvd",
@@ -55,6 +57,7 @@
     ]
   },
   "ch": {
+    "municipality": 8,
     "postcodes": ["9999"],
     "languages": ["it", "rm"],
     "same": ["sankt st", "saint st", "sainte ste", "boulevard bd"],
@@ -67,6 +70,7 @@
     "same": ["οδος οδ", "λεωφορος λεωφ", "avenue ave", "sokak sk sok", "caddesi cd cad"]
   },
   "cz": {
+    "municipality": 8,
     "postcodes": ["999 99"],
     "omit": ["ulice"],
     "kinds": ["ulice ulica ul", "namesti namestie nam", "trida trieda tr"],
@@ -75,6 +79,7 @@
     "blocks": ["ev"]
   },
   "de": {
+    "municipality": 8,
     "postcodes": ["99999"],
     "same": ["sankt st"],
     "glued": ["strasse", "weg", "platz", "allee", "gasse", "ring"]
@@ -121,6 +126,7 @@
     "glued": ["vegur", "gota"]
   },
   "fr": {
+    "municipality": 8,
     "postcodes": ["99999"],
     "languages": ["br", "co", "oc"],
     "address": "n s, z c",
@@ -228,6 +234,7 @@
     "same": ["road rd", "lane ln", "saint st"]
   },
   "li": {
+    "municipality": 8,
     "postcodes": ["9999"]
   },
   "lt": {
@@ -236,6 +243,7 @@
     "same": ["gatve g", "prospektas pr"]
   },
   "lu": {
+    "municipality": 8,
     "postcodes": ["9999"],
     "languages": ["lb"],
     "address": "n s, z c",
@@ -283,6 +291,7 @@
     "same": ["triq tr", "street st"]
   },
   "nl": {
+    "municipality": 8,
     "postcodes": ["9999 aa"],
     "languages": ["fy"],
     "same": ["sint st"],
@@ -345,6 +354,7 @@
     "glued": ["gatan", "vagen", "grand", "torg", "stigen", "allen"]
   },
   "si": {
+    "municipality": 8,
     "postcodes": ["9999"],
     "languages": ["it", "hu"],
     "omit": ["ulica"],

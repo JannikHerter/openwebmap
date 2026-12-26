@@ -713,6 +713,224 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// The border of a municipality, or of an area of another `admin_level`, as a line of the dump.
+fn municipality(cc: &str, id: u32, name: &str, level: u8) -> String {
+    format!(
+        r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},"osm_key":"place","osm_value":"town","address_type":"city","importance":0.4,"name":{{"name":"{name}"}},"country_code":"{cc}","centroid":[4.5,50.5],"extra":{{"admin_level":"{level}"}}}}]}}"#
+    )
+}
+
+/// An arrondissement of France is called like its main town and is in the addresses of the other
+/// municipalities, where it is no town of theirs. In a part of a municipality both may be there.
+#[test]
+fn an_arrondissement_is_no_municipality() {
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
+        municipality("fr", 1, "Versailles", 8),
+        municipality("fr", 2, "Versailles", 7),
+        municipality("fr", 3, "Viroflay", 8),
+        municipality("fr", 4, "Annecy", 8),
+        municipality("fr", 5, "Seynod", 9),
+    ];
+    for (id, address) in [
+        (6, r#""city":"Viroflay","other":["Versailles"]"#),
+        (7, r#""city":"Seynod","other":["Annecy","Versailles"]"#),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"35","address":{{"street":"Rue Pasteur",{address}}},"country_code":"fr","centroid":[2.1{id},48.8]}}]}}"#
+        ));
+    }
+    let dir = TempDir::new("arrondissement");
+    let opts = options(&dir);
+    build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let table = crate::store::Table::open(&opts.out, "terms").unwrap();
+    let terms: Vec<&str> = (0..).map_while(|i| table.get_str(i)).collect();
+    assert!(terms.contains(&r#"["fr","france","viroflay"]"#), "{terms:?}");
+    assert!(terms.contains(&r#"["fr","france","seynod","annecy"]"#), "{terms:?}");
+}
+
+/// The house in the town typed is found among the same address in many villages of its municipality.
+#[test]
+fn a_town_before_the_many_villages_of_its_municipality() {
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België / Belgique"}}]}"#.to_string(),
+        municipality("be", 100, "Dinant", 8),
+    ];
+    // (fewer than the 30 streets the search reads per question, more than the 9 it ranks)
+    for id in 1..=25 {
+        // (the town's is the last, by its city's name)
+        let address = match id {
+            20 => r#""city":"Dinant""#.to_string(),
+            _ => format!(r#""city":"Anseremme {id}","other":["Dinant"]"#),
+        };
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"5","address":{{"street":"Grande Rue",{address}}},"country_code":"be","centroid":[4.{id:02},50.2]}}]}}"#
+        ));
+    }
+    let dir = TempDir::new("villages");
+    let opts = options(&dir);
+    build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let p = first(&e, "q=Grande+Rue+5+Dinant&limit=1", false);
+    assert_eq!(p["osm_id"].as_u64(), Some(20), "{p}");
+}
+
+/// A house in a village of Seraing whose address has the village for its city: found first with the
+/// municipality typed, as official registers write it, before a house in the town of Seraing whose
+/// address has the word of the street's name.
+#[test]
+fn the_municipality_of_a_village_is_typed() {
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België / Belgique"}}]}"#.to_string(),
+    ];
+    for (id, street, hn, importance, address, lon) in [
+        (1, "Rue de Boncelles", "84", 0.00001, r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#, 5.53),
+        (2, "Rue de Fraigneux", "84", 0.00001, r#""city":"Seraing","suburb":"Boncelles","other":["BE-WAL"]"#, 5.52),
+        (3, "Rue Abel", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","other":["BE-WAL","Morlanwelz"]"#, 4.24),
+        (4, "Rue Abel Hélin", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","suburb":"Morlanwelz""#, 4.25),
+        // a street of the same name in the town and in the rest of its province
+        (5, "Rue du Pont", "3", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
+        (6, "Rue du Pont", "3", 0.2, r#""city":"Dinant","county":"Namur""#, 4.91),
+        // the house is on another street than the one Nominatim put it under ("other")
+        (7, "Rue Vieille", "7", 0.2, r#""city":"Dinant","other":["Rue Basse"]"#, 4.92),
+        (8, "Rue Basse", "7", 0.00001, r#""city":"Dinant""#, 4.93),
+        // a road between two towns, and a town with two names
+        (9, "Rue Neuve", "2", 0.00001, r#""city":"Dinant","other":["Seraing - Morlanwelz"]"#, 4.94),
+        (10, "Rue Neuve", "2", 0.00001, r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#, 3.36),
+        // the same street in the town and in a village of its municipality (more important)
+        (11, "Rue Haute", "1", 0.2, r#""city":"Ougrée","other":["Seraing"]"#, 5.53),
+        (12, "Rue Haute", "1", 0.00001, r#""city":"Seraing""#, 5.5),
+        // the town has the street, but not the number that its municipality's village has
+        (13, "Rue Longue", "9", 0.00001, r#""city":"Ougrée","other":["Seraing"]"#, 5.53),
+        (14, "Rue Longue", "2", 0.00001, r#""city":"Seraing""#, 5.5),
+        // the same, and a house in another town of the province that is called like the town
+        (47, "Rue Grande", "9", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (48, "Rue Grande", "2", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
+        (49, "Rue Grande", "9", 0.00001, r#""city":"Dinant","county":"Namur""#, 4.91),
+        // Antwerpen is also an arrondissement, and Halle here the name of a street
+        (52, "Rue Large", "9", 0.00001, r#""city":"Borgerhout","county":"Antwerpen","other":["Antwerpen","Halle"]"#, 4.4),
+        // town and province typed: the house in the village has the name twice, the one in the town once
+        (53, "Rue Basse", "5", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (54, "Rue Basse", "5", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
+        // a municipality called like its province: a house there, and one elsewhere in the province
+        (15, "Rue de Dave", "4", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant","Rue Basse"]"#, 4.91),
+        // a village called like a town of another province, and a name that is a town's only in France
+        (18, "Rue Large", "8", 0.00001, r#""city":"Recogne","suburb":"Morlanwelz","other":["Seraing"]"#, 4.6),
+        // a street called like its village, and another street there
+        (55, "Kremsbrücke", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 5.6),
+        (56, "Innerkrems", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 5.7),
+        (17, "Rue Large", "6", 0.00001, r#""city":"Halle","county":"Antwerpen","other":["Zoersel","Givet"]"#, 4.6),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","importance":{importance},"housenumber":"{hn}","address":{{"street":"{street}",{address},"state":"Wallonie"}},"country_code":"be","centroid":[{lon},50.6]}}]}}"#
+        ));
+    }
+    let towns = ["Seraing", "Morlanwelz", "Namur", "Dinant", "Spiere-Helkijn - Espierres-Helchin"];
+    for (id, name) in (20..).zip(towns) {
+        dump.push(municipality("be", id, name, 8));
+    }
+    // the arrondissement Dinant, which the village's address names besides its municipality
+    dump.extend([municipality("be", 26, "Dinant", 7), municipality("be", 27, "Ciney", 8)]);
+    let of = |line: String, county: &str| {
+        line.replace(r#""country_code""#, &format!(r#""address":{{"county":"{county}"}},"country_code""#))
+    };
+    dump.push(of(municipality("be", 40, "Halle", 8), "Vlaams-Brabant"));
+    dump.extend([municipality("be", 50, "Antwerpen", 7), of(municipality("be", 51, "Antwerpen", 8), "Antwerpen")]);
+    dump.push(of(municipality("be", 41, "Zoersel", 8), "Antwerpen"));
+    dump.push(of(municipality("be", 57, "Krems in Kärnten", 8), "Spittal"));
+    dump.push(municipality("fr", 42, "Givet", 8));
+    // (no border: a park with the level of the town that owns it)
+    dump.push(municipality("be", 45, "Rue Basse", 8).replace(r#""place","osm_value":"town""#, r#""leisure","osm_value":"park""#));
+    // two streets without houses, the more important one only in the province
+    for (id, importance, address) in [
+        (43, 0.05, r#""city":"Jambes","county":"Namur","other":["Namur"]"#),
+        (44, 0.08, r#""city":"Dinant","county":"Namur""#),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"highway","osm_value":"residential","address_type":"street","importance":{importance},"name":{{"name":"Rue Courte"}},"address":{{{address}}},"country_code":"be","centroid":[5.{id},50.6]}}]}}"#
+        ));
+    }
+    dump.push(
+        r#"{"type":"Place","content":[{"place_id":28,"object_type":"W","object_id":28,"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"1","address":{"street":"Rue Verte","city":"Chevetogne","other":["Ciney","Dinant"]},"country_code":"be","centroid":[5.12,50.2]}]}"#.to_string(),
+    );
+    dump.push(
+        r#"{"type":"Place","content":[{"place_id":29,"object_type":"W","object_id":29,"osm_key":"highway","osm_value":"residential","address_type":"street","importance":0.05,"name":{"name":"Rue Longue"},"address":{"city":"Seraing","state":"Wallonie"},"country_code":"be","centroid":[5.5,50.6]}]}"#.to_string(),
+    );
+    dump.push(
+        r#"{"type":"Place","content":[{"place_id":46,"object_type":"W","object_id":46,"osm_key":"highway","osm_value":"residential","address_type":"street","importance":0.05,"name":{"name":"Rue Grande"},"address":{"city":"Namur","county":"Namur","state":"Wallonie"},"country_code":"be","centroid":[4.86,50.6]}]}"#.to_string(),
+    );
+    // a town of two languages, and the station named after it in a village of its municipality
+    for (id, tags, importance, address) in [
+        (30, r#""osm_key":"place","osm_value":"town","address_type":"city""#, 0.3, r#""extra":{"admin_level":"8"},"#),
+        (
+            31,
+            r#""osm_key":"railway","osm_value":"station","address_type":"house""#,
+            0.29,
+            r#""address":{"city":"Pasbrug","other":["Sint-Katelijne-Waver"],"other:fr":["Wavre-Sainte-Catherine"]},"#,
+        ),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},{tags},"importance":{importance},"name":{{"name":"Sint-Katelijne-Waver","name:fr":"Wavre-Sainte-Catherine"}},{address}"country_code":"be","centroid":[4.5,51.0]}}]}}"#
+        ));
+    }
+    let dump = dump.join("\n") + "\n";
+    let dir = TempDir::new("municipality");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("q=Rue+de+Boncelles+84+Seraing", 1),
+        ("q=Rue+de+Fraigneux+84+Seraing", 2),
+        ("q=Rue+Abel+11+Morlanwelz", 3),
+        ("q=Rue+Abel+11+Morlanwelz-Mariemont", 3),
+        ("q=Rue+Abel+H%C3%A9lin+11+Morlanwelz", 4),
+        // the province isn't the town
+        ("q=Rue+du+Pont+3+Namur", 5),
+        ("q=Rue+Basse+7+Dinant", 8),
+        ("q=Rue+Neuve+2+Espierres-Helchin", 10),
+        ("q=Rue+Haute+1+Seraing", 12),
+        ("q=Rue+Haute+1+Ougr%C3%A9e", 11),
+        ("q=Rue+Longue+9+Seraing", 13),
+        ("q=Rue+Longue+9+Ougr%C3%A9e+Seraing", 13),
+        ("q=Rue+de+Dave+4+Namur", 15),
+        ("q=Rue+Basse+5+Namur", 54),
+        ("q=Rue+Basse+5+Namur+Namur", 54),
+        ("q=Rue+Basse+5,+Namur,+Namur,+Belgique", 54),
+        ("q=Rue+Courte+Namur", 43),
+        ("q=Kremsbr%C3%BCcke+8+Krems+in+K%C3%A4rnten", 55),
+        // a town's name alone is the town
+        ("q=Wavre-Sainte-Catherine", 30),
+        ("q=Sint-Katelijne-Waver", 30),
+    ] {
+        let p = first(&e, q, false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    let ids: Vec<u64> = features(&e, "q=Rue+Grande+9+Namur", false)
+        .iter()
+        .filter_map(|f| f["properties"]["osm_id"].as_u64())
+        .collect();
+    assert_eq!(ids[..3], [47, 46, 49], "the village's house, the town's street, another town's house");
+    // of the names in "other" only the towns' are there, after the address's own parts
+    let table = crate::store::Table::open(&opts.out, "terms").unwrap();
+    let terms: Vec<&str> = (0..).map_while(|i| table.get_str(i)).collect();
+    let has = |end: &str| terms.iter().any(|t| t.ends_with(end));
+    assert!(has(r#""morlanwelz mariemont","wallonie","morlanwelz"]"#), "{terms:?}");
+    assert!(has(r#""ougree","wallonie","seraing"]"#), "{terms:?}");
+    assert!(has(r#""chevetogne","ciney"]"#), "{terms:?}");
+    assert!(has(r#""jambes","namur","wallonie","namur"]"#), "{terms:?}");
+    // (the municipality is the suburb)
+    assert!(has(r#""recogne","wallonie"]"#), "{terms:?}");
+    assert!(has(r#""borgerhout","wallonie","antwerpen"]"#), "{terms:?}");
+    assert!(has(r#""halle","wallonie","zorsel"]"#), "{terms:?}");
+    assert!(has(r#""spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#), "{terms:?}");
+    assert!(!has(r#""seraing","morlanwelz"]"#) && !has(r#""morlanwelz","seraing"]"#), "{terms:?}");
+    assert!(!terms.iter().any(|t| t.contains("basse") || t.contains("be wal")), "{terms:?}");
+}
+
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]
@@ -1192,12 +1410,15 @@ fn one_index_for_any_threads_and_memory() {
             ),
         };
         format!(
-            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land"}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
+            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land","other":["Stadt {}","Straße 1"]}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
             [0.1, 0.00001, 0.3][i as usize % 3],
+            i % 5,
             10000 + city
         )
     };
-    let dump: String = (1..9000).map(|i| place(i) + "\n").collect();
+    // the municipalities that some addresses name besides their town
+    let towns = (0..5).map(|i| municipality("de", 9000 + i, &format!("Stadt {i}"), 8));
+    let dump: String = (1..9000).map(place).chain(towns).map(|p| p + "\n").collect();
     let index = |threads: usize, mem_mb: usize| {
         let dir = TempDir::new(&format!("same-{threads}-{mem_mb}"));
         let opts = build::Options { threads, mem_mb, ..options(&dir) };

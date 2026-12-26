@@ -8,6 +8,7 @@
 //! importance, location bias).
 
 use std::cell::Cell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
@@ -1364,6 +1365,14 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         }
     }
     let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
+    // each once: a municipality called like its county is there twice (`towns_around`), but explains one
+    // "Utrecht" of "Dorpsstraat 5, Utrecht, Utrecht", as in the town itself
+    let mut terms: Vec<String> = Vec::with_capacity(info.r.len());
+    for t in &info.r {
+        if !terms.contains(t) {
+            terms.push(t.clone());
+        }
+    }
     View {
         name,
         secondary,
@@ -1373,7 +1382,7 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         others,
         housenumber: info.hn.as_deref().map(text::norm_phrase),
         street: info.s.as_ref().and_then(|s| localized(s, lang, false)).map(|s| text::norm_phrase(s)),
-        terms: info.r.clone(),
+        terms,
         country_code: cc.to_string(),
         country_names,
         importance: e.importance(d),
@@ -1469,7 +1478,7 @@ fn score(
         /// name + feature class of ways/areas: segments of one feature share its importance
         group: Option<(String, &'static str)>,
         /// the query names the result's city (locality, district): not just its county/state
-        city: bool,
+        city: Option<Named>,
         /// normalized name (documents) or "street number" (houses)
         key: String,
         /// km from the map's centre, and whether it is in another country
@@ -1762,15 +1771,27 @@ fn score(
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
                         let hparts = <[_; 2]>::from(missing.now(e.house_parts(i))?.unwrap_or_default());
-                        let hcity = city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
+                        let around = towns_around(e, &missing, &info, q, &street_name, &mut part_cache)?;
+                        let hcity = if city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
                             || hparts
                                 .iter()
                                 .flatten()
-                                .any(|n| names_in_query(n.values(), q, &street_name));
+                                .any(|n| names_in_query(n.values(), q, &street_name))
+                        {
+                            Some(Named::Town)
+                        } else if around.is_empty() {
+                            None
+                        } else if whole_street && city_named(e, &missing, &info, q, "", &mut part_cache)? {
+                            // a street called like its village, and the municipality: the whole address
+                            // ("Kremsbrücke 2 Krems in Kärnten")
+                            Some(Named::Town)
+                        } else {
+                            Some(Named::Around)
+                        };
                         if let Some(town) = &mut in_town {
                             let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());
                             let street = (id, &info, &name_words, whole_street);
-                            town.house(e, &missing, house, reading, street, &hparts)?;
+                            town.house(e, &missing, house, reading, street, (&hparts, &around))?;
                         }
                         // houses have (almost) no importance of their own, as in Photon: of
                         // many "Schulstraße 29" the nearest wins
@@ -1788,7 +1809,7 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
+                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity.is_some(), rr, himp),
                             all: true,
                             other: false,
                             group: None,
@@ -1852,11 +1873,18 @@ fn score(
                 .any(|n| n.starts_with(&q.norm));
         let away = place(&d, lon, lat);
         // also when it has the city in its own name ("IHK Ulm")
-        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
+        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?
+            || !towns_around(e, &missing, &info, q, "", &mut part_cache)?.is_empty();
         // then a village or a sight whose name only begins so is as far away as a shop would be
         let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
         let far = far_typed(away.0, geo, there, rr, imp);
+        let city = if city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)? {
+            Some(Named::Town)
+        } else {
+            let around = towns_around(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
+            (!around.is_empty()).then_some(Named::Around)
+        };
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1874,7 +1902,7 @@ fn score(
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
             place: away,
         });
@@ -1883,9 +1911,11 @@ fn score(
     // the query names the result's city: Photon's collector weighs city terms three times
     // county or state terms
     for c in &mut cands {
-        if c.city {
-            c.sel += w.sel_city;
-        }
+        c.sel += match c.city {
+            Some(Named::Town) => w.sel_city,
+            Some(Named::Around) => w.sel_city_around,
+            None => 0.0,
+        };
     }
     // houses of other towns, whose district has the name of the town typed, after the street there
     let best_house = cands
@@ -1977,11 +2007,11 @@ fn score(
     // same name in the named city: proximity decides, not importance or class
     if w.city_group > 0.0 {
         let mut best: HashMap<String, f64> = HashMap::new();
-        for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
+        for c in cands.iter().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
             let e = best.entry(c.key.clone()).or_insert(0.0);
             *e = e.max(c.imp);
         }
-        for c in cands.iter_mut().filter(|c| c.city && matches!(c.target, Target::Doc(_))) {
+        for c in cands.iter_mut().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_))) {
             if let Some(&m) = best.get(&c.key) {
                 c.imp = m;
             }
@@ -2022,7 +2052,11 @@ fn score(
             } else {
                 w.addr
             };
-            let city = if c.city { w.city } else { 0.0 };
+            let city = match c.city {
+                Some(Named::Town) => w.city,
+                Some(Named::Around) => w.city_around,
+                None => 0.0,
+            };
             // … unless the name is exactly what was typed ("Kall" the town)
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
@@ -2240,6 +2274,15 @@ pub(crate) fn whole_name(names: &Names, query: &str) -> bool {
         .any(|n| !n.is_empty() && query.contains(&format!(" {n} ")))
 }
 
+/// What the query names of a result's address.
+#[derive(Clone, Copy, PartialEq)]
+enum Named {
+    /// its locality, district or city
+    Town,
+    /// the municipality its village belongs to
+    Around,
+}
+
 /// The query names the result's locality, district or city (county and state don't count).
 fn city_named(
     e: &dyn Index,
@@ -2253,15 +2296,68 @@ fn city_named(
         return Ok(false);
     }
     for id in info.a[..3].iter().filter(|id| **id != 0) {
-        if !cache.contains_key(id) {
-            let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
-            cache.insert(*id, names.into_values().collect());
-        }
-        if names_in_query(cache[id].iter(), q, own) {
+        if names_in_query(part_names(e, missing, cache, *id)?.iter(), q, own) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// The names typed that an address has only among its terms (folded), such as the municipality of
+/// its village: no name of its county, state or country, nor its postcode. (Antwerpen, a municipality
+/// called like its county, is there twice.) None when all that is typed is a name of the address: then
+/// the town itself is meant.
+fn towns_around(
+    e: &dyn Index,
+    missing: &Missing,
+    info: &Info,
+    q: &rerank::Query,
+    own: &str,
+    cache: &mut HashMap<u32, Vec<String>>,
+) -> Answer<Vec<String>> {
+    if !q.norm.contains(' ') || info.r.contains(&q.norm) {
+        return Ok(Vec::new());
+    }
+    let (qq, own) = (format!(" {} ", q.norm), format!(" {own} "));
+    let cc = info.cc.to_lowercase();
+    let pc = info.pc.as_ref().map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]);
+    let mut named: Vec<String> = Vec::new();
+    for t in &info.r {
+        let pat = format!(" {t} ");
+        let typed = !t.is_empty() && qq.contains(&pat) && !own.contains(&pat);
+        if typed && *t != cc && !pc.iter().flatten().any(|pc| pc == t) && !named.contains(t) {
+            named.push(t.clone());
+        }
+    }
+    let twice = |t: &String| info.r.iter().filter(|x| *x == t).count() > 1;
+    if !named.is_empty()
+        && let Some(names) = e.country_names(&cc)
+    {
+        named.retain(|t| twice(t) || !names.values().any(|n| text::norm_phrase(n) == *t));
+    }
+    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
+        if named.is_empty() {
+            break;
+        }
+        let county = i >= 3;
+        let names = part_names(e, missing, cache, *id)?;
+        named.retain(|t| county && twice(t) || !names.iter().any(|n| text::norm_phrase(n) == *t));
+    }
+    Ok(named)
+}
+
+/// The names of an address part, read once.
+fn part_names<'a>(
+    e: &dyn Index,
+    missing: &Missing,
+    cache: &'a mut HashMap<u32, Vec<String>>,
+    id: u32,
+) -> Answer<&'a [String]> {
+    if let Entry::Vacant(new) = cache.entry(id) {
+        let names = missing.now(e.part(id))?.flatten().unwrap_or_default();
+        new.insert(names.into_values().collect());
+    }
+    Ok(&cache[&id])
 }
 
 /// Feature class for "same feature" rules: ways/areas of linear or area features; place and

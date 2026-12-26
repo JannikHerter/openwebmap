@@ -83,7 +83,8 @@ pub struct Info {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub h: Option<(u64, u32)>,
     /// folded address terms for rescoring: names of city, district, locality, county, state in
-    /// all languages, postcode (with and without space), country; not stored, but made from `t`
+    /// all languages, postcode (with and without space), country, and the towns the address names
+    /// besides them (a village's municipality, longer names first); not stored, but made from `t`
     /// and the postcode when read ([`rescoring_terms`]; version 2 indexes stored it)
     #[serde(default, skip_serializing)]
     pub r: Vec<String>,
@@ -100,17 +101,22 @@ fn is_zero(v: &u32) -> bool {
     *v == 0
 }
 
-/// Info.r: the address's rescoring terms (`terms.bin`) and the postcode's, sorted, without
-/// duplicates and empty ones.
-pub fn rescoring_terms(mut terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
-    if let Some(pc) = postcode {
-        terms.push(crate::text::norm_phrase(pc));
-        terms.push(crate::text::norm_postcode(pc));
+/// Info.r: the postcode's terms and the address's (`terms.bin`, in their order: the rescoring takes
+/// them out of the query one after another), without empty ones and duplicates, but for a municipality
+/// called like its county: `terms.bin` has it twice.
+pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(terms.len() + 2);
+    let pc = postcode.map(|pc| [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)]);
+    out.extend(pc.into_iter().flatten().filter(|t| !t.is_empty()));
+    out.dedup();
+    let n = out.len();
+    for t in terms {
+        // (one of them may be there twice, as in the file)
+        if !t.is_empty() && !out[..n].contains(&t) {
+            out.push(t);
+        }
     }
-    terms.retain(|s| !s.is_empty());
-    terms.sort();
-    terms.dedup();
-    terms
+    out
 }
 
 /// A house number of a street.
@@ -238,11 +244,13 @@ mod tests {
 
     #[test]
     fn rescoring_terms_add_the_postcode() {
-        let t = rescoring_terms(vec!["koln".into(), "de".into()], Some("50667"));
-        assert_eq!(t, ["50667", "de", "koln"]);
+        let t = rescoring_terms(vec!["ougree seraing".into(), "ougree".into()], Some("4102"));
+        assert_eq!(t, ["4102", "ougree seraing", "ougree"], "in the order of terms.bin");
         let t = rescoring_terms(vec!["amsterdam".into()], Some("1012 AB"));
         assert_eq!(t, ["1012 ab", "1012ab", "amsterdam"]);
         assert_eq!(rescoring_terms(vec![String::new()], None), Vec::<String>::new());
+        let twice = ["antwerpen", "borgerhout", "antwerpen"].map(String::from);
+        assert_eq!(rescoring_terms(twice.to_vec(), None), twice, "a municipality called like its county");
     }
 
     #[test]
