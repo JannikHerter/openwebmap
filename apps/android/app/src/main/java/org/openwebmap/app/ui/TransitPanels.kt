@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -220,11 +221,11 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         if (sharing != null) {
             val raise = LocalRaiseSheet.current
             val scope = rememberCoroutineScope()
-            SharingLine(vm, search, sharing.load) {
+            SharingLine(vm, search, sharing.load, scroll?.line ?: Modifier) {
                 raise()
                 // (scrolled up by hand meanwhile: there once more, and one Back)
                 if (sharing.from != null) scope.launch { scroll?.toShared(animate = true) }
-                else scroll?.let { vm.showShared(it.state.value) }
+                else scroll?.let { vm.showShared(it.fromLine()) }
             }
         }
         // also next to a walk that is all there is: a bus may run later
@@ -284,7 +285,7 @@ private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: S
  * under it moves while someone reads or taps (web: TransitPanel.tsx `SharingLine`).
  */
 @Composable
-private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, open: () -> Unit) {
+private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, modifier: Modifier, open: () -> Unit) {
     val summary = remember(search) { search.sharingSummary() }
     @Composable
     fun found(trips: Int, shortestS: Double, soonerMin: Long) = listOfNotNull(
@@ -299,12 +300,13 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
         else -> stringResource(R.string.sharingNone)
     }
     // On a narrow phone the result can take two lines. The room for it is there from the start,
-    // for one about as long as it gets: sharing is rarely slower than the shortest without.
+    // for one about as long as it gets (sharing is rarely slower than the shortest without) and
+    // for the longest of the other texts.
     val usual = search.plan.itineraries.minOfOrNull { it.durationS } ?: 0.0
-    val room = found(20, usual, if (search.arriveBy) 0 else (usual / 60).toLong() + 1)
+    val rooms = listOf(stringResource(R.string.sharingUnknown), found(20, usual, if (search.arriveBy) 0 else (usual / 60).toLong() + 1))
     val scheme = MaterialTheme.colorScheme
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.medium,
         color = if (summary != null) scheme.secondaryContainer else scheme.surface,
         border = BorderStroke(1.dp, if (summary != null) scheme.primary else scheme.outlineVariant),
@@ -320,7 +322,7 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
                 Box {
-                    Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                    for (room in rooms) Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -332,21 +334,33 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     }
 }
 
-/** The scrolling of the panel with the connections, and where in it the list with shared vehicles starts. */
+/** The scrolling of the panel with the connections, and where in it the line above them and the list with shared vehicles are. */
 internal class PanelScroll(val state: ScrollState) {
     private var topPx = 0f
+    private val linePx = mutableFloatStateOf(Float.NaN)
     private val headingPx = mutableFloatStateOf(Float.NaN)
     private val focus = FocusRequester()
 
     /** For the panel itself, before it scrolls. */
     val panel = Modifier.onGloballyPositioned { topPx = it.positionInRoot().y }
 
+    /** Where something is in what scrolls. */
+    private fun Modifier.at(px: MutableFloatState) = onGloballyPositioned { px.floatValue = it.positionInRoot().y - topPx + state.value }
+
+    private suspend fun MutableFloatState.known() = snapshotFlow { floatValue }.first { !it.isNaN() }
+
+    val line = Modifier.at(linePx)
+
     /** For the list's heading: a screen reader goes on from here. */
-    val heading = Modifier.onGloballyPositioned { headingPx.floatValue = it.positionInRoot().y - topPx + state.value }
-        .focusRequester(focus).focusable()
+    val heading = Modifier.at(headingPx).focusRequester(focus).focusable()
+
+    /** How far the panel is scrolled past the line: what is above that can have another height with Back (an open card). */
+    fun fromLine() = state.value - linePx.floatValue.roundToInt()
+
+    suspend fun toLine(from: Int) = state.animateScrollTo((linePx.known().roundToInt() + from).coerceAtLeast(0))
 
     suspend fun toShared(animate: Boolean) {
-        val at = snapshotFlow { headingPx.floatValue }.first { !it.isNaN() }.roundToInt()
+        val at = headingPx.known().roundToInt()
         if (animate) state.animateScrollTo(at) else state.scrollTo(at)
         focus.requestFocus()
     }
@@ -369,7 +383,7 @@ internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
         entered = true
         if (from != null) scroll.toShared(animate)
         // (not in the list of another search)
-        else if (back != null && listed) state.animateScrollTo(back)
+        else if (back != null && listed) scroll.toLine(back)
     }
     return scroll
 }

@@ -56,7 +56,7 @@ data class SharedTrips(
     val plan: TransitPlan = TransitPlan(emptyList()),
     /** Earlier or later ones are being fetched. */
     val paging: Boolean = false,
-    /** Went to this list from the line above the first one, with the panel scrolled so far: Back returns there. */
+    /** Went to this list from the line above the first one, with the panel scrolled so far (px) past that line: Back returns there. */
     val from: Int? = null,
 )
 

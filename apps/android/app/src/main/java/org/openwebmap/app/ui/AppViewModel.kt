@@ -4689,7 +4689,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(transitSearch = search.copy(sharing = change(sharing)))
     }
 
-    /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled now. */
+    /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled past the line above the first one. */
     fun showShared(from: Int) = updateSharing { it.copy(from = from) }
 
     /** One page of a list, if it can be had. */

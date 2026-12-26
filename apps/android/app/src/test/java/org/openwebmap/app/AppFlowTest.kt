@@ -3630,8 +3630,11 @@ open class AppFlowTest : AppTest() {
         assertEquals("nothing in the first list moves", before, listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1")))
         saveScreen("transit-sharing-found")
         assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
-        // to the second list, to one of its trips, back to that list, and back to where it began
-        line.performClick()
+        // to the second list, to one of its trips, back to that list, and back to where it began,
+        // also when what is above the line got shorter meanwhile: a card open then is closed after a trip
+        tap("optionsChip")
+        waitForTag("regionalOnly")
+        scrollToInSheet("sharingLine").performClick()
         compose.waitUntil(5_000) { compose.onNodeWithTag("sharingTitle").isDisplayed() && vm().ui.value.transitSearch?.sharing?.from != null }
         saveScreen("transit-sharing-list")
         tap("shared-0")
@@ -3639,6 +3642,7 @@ open class AppFlowTest : AppTest() {
         pressBack()
         compose.waitUntil(5_000) { shown("sharingTitle") > 0 && compose.onNodeWithTag("sharingTitle").isDisplayed() }
         assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+        assertEquals(0, shown("regionalOnly"))
         pressBack()
         compose.waitUntil(5_000) { line.isDisplayed() }
         assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
