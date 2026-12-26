@@ -48,6 +48,8 @@ interface Answer extends Awaited<ReturnType<typeof fetchFollowed>> {
   warned: number | undefined;
   /** What is wrong: the same as before, or something else. */
   problem: string;
+  /** Their trip doesn't work: what was suggested was a way out, not a better one. */
+  broken: boolean;
   known?: Map<string, TripChances> | undefined;
   knownAt?: number | undefined;
 }
@@ -90,6 +92,9 @@ function stillKnown(before: Answer, next: Answer): Pick<Answer, "known" | "known
   if (!before.aboard && next.aboard) return {};
   const [old, ways] = [before.plan?.itineraries ?? [], next.plan?.itineraries ?? []];
   const known = knownStill(old, before.known ?? new Map(), ways, gotOff);
+  // (their trip works again: whether another way is better than it has to be worked out)
+  if (before.broken && !next.broken)
+    for (const [id, its] of known) known.set(id, { ...its, recommended: false });
   return { known, knownAt: before.knownAt };
 }
 
@@ -133,7 +138,10 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
         const broken = brokenAt(live, { said, warned: before?.warned });
         const warned = broken?.why === "missed" ? broken.ride.index : undefined;
         const problem = JSON.stringify([broken?.why, broken?.ride.index, found.own, found.aboard]);
-        const next: Answer = { ...found, at: Date.now(), said, warned, problem };
+        const next: Answer = {
+          ...{ ...found, at: Date.now(), said, warned, problem },
+          broken: !!broken,
+        };
         const asked = found.plan?.chances;
         // (what was known of a way holds until it is worked out again, also when that fails)
         const old = before ? stillKnown(before, next) : {};

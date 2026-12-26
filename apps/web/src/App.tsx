@@ -228,13 +228,14 @@ function UrlSync() {
       const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. So does a followed trip
+      // that has ended.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
         (!now.rentals || entry?.under === "directions:rentals") &&
-        (!now.following || entry?.under === "directions:following")
+        (!now.following || (following && entry?.under === "directions:following"))
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });

@@ -281,6 +281,8 @@ export function restOf(
 export interface Aboard {
   /** Where it stops next, or where it ends. */
   next: MotisPlace;
+  /** Where it ends: the last stop that it isn't said to leave out. */
+  last: MotisPlace;
   /** The trip ids under which the vehicle runs, one after the other. */
   numbers: string[];
   /** The stops it still gets to instead of ways to the stops. */
@@ -298,6 +300,7 @@ export function aboard({ vehicle, on }: Riding, now: number): Aboard {
   const legTo = (i: number) => part(vehicle, stops, on, i);
   return {
     next: (coming[0]?.stop ?? stops.at(-1)) as MotisPlace,
+    last: stops.findLast((stop, i) => i >= on && !stop.cancelled) ?? (stops[on] as MotisPlace),
     numbers: vehicle.numbers,
     side: {
       // (MOTIS starts at a platform, and at all of them with their station's id)

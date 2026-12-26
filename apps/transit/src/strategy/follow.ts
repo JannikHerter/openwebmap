@@ -133,14 +133,20 @@ export async function follow(
     ...it,
     ride: (seats[it.ride] as Seat).first,
   });
-  const at = whereabouts(rides, walks, now, known);
-  if (!at) return { rides: live };
+  const clock = whereabouts(rides, walks, now, known);
+  if (!clock) return { rides: live };
+  const sits = clock.aboard ? aboard(riding[clock.ride] as Riding, now) : undefined;
+  // (a train that has ended before their stop: they are where it left them)
+  const ended = sits && !(ms(sits.last.arrival ?? "") > now);
+  const [here, left] = ended ? [undefined, sits.last] : [sits, undefined];
+  const at: Whereabouts = left
+    ? { ride: clock.ride, aboard: false, since: ms(left.arrival ?? "") || now }
+    : clock;
   const ride = rides[at.ride] as MotisLeg;
   const missed = said?.aboard === false && ms(ride.startTime) <= now;
   const broken = missed ? { ride: at.ride, why: "missed" as const } : brokenAt(rides, walks, known);
   const own = broken?.ride !== at.ride;
   const end = { name: "END", lat: to.lat, lon: to.lon };
-  const here = at.aboard ? aboard(riding[at.ride] as Riding, now) : undefined;
   // where they are: where the vehicle is next, at the stop once they have had the time to get there,
   // where the last vehicle left them until then, or still at the start
   const before = rides[at.ride - 1];
@@ -150,7 +156,7 @@ export async function follow(
       ? at.since + (walks[at.ride - 1] ?? 0) * 1000
       : ms(ride.scheduledStartTime);
   const waiting = said?.aboard === false || there <= now;
-  const place = here ? here.next : waiting ? ride.from : before?.to;
+  const place = here ? here.next : (left ?? (waiting ? ride.from : before?.to));
   const { lat, lon } = place ?? from;
   const params = new URLSearchParams(query);
   params.set("fromPlace", `${lat},${lon}`);
