@@ -1,4 +1,4 @@
-# #1040 + #1110 + #1111 together (new) against #1040 + #1110 (base), without and with Belgium
+# #1040 + #1110 + #1111 together (new) against #1040 + #1110 (base), without and with Belgium (final)
 name: Trial - search from both ends
 on:
   push:
