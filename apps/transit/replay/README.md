@@ -310,6 +310,29 @@ between 6:00 and 21:00. Two thirds leave at a time, one third has to be there by
 - **"There by … in half of the cases"** is true for 40 to 65 %.
 - If one of these fails, the option stays a trial, and the cause is looked for on half of the days (even ones) and checked on the other half.
 
+**First result: no.** Germany, even days (14 days, 420 questions, seed 21): "95 % sure by" was true for 88.5 % of the recommended connections (83.8 to 92.8), and connections said to be 95 % sure or more were
+in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right (53.6 %). Why, all on even days or on the days the delays were learned on:
+
+- **The 94.3 % further up belong to somebody who hears the news every three minutes.** With the same promise `paper`, who doesn't, was there in 88.6 to 92.3 % of the cases, `foresight`, who knows everything, in 95.6 to 97.5 %
+  (the German runs of seeds 8 to 11). A traveller who asks the service again after each miss, instead of taking what gets there first, does no better than the one in the rules (91.0 and 91.3 %, with the change below).
+- **Trouble comes together**, and the search took every vehicle for itself. On seven days in October 14 % of the trains (same kind, same next stop) didn't run where the one before hadn't, 34 % after two, 86 % after six; otherwise 3 %. Of the
+  regional trains 11 % are 10 minutes late 45 to 90 minutes after their start, but 30 % where another train had been 10 minutes late.
+- Learning good and bad days apart explains little: on the worst eight of 24 days in October 25 % of the long-distance trains were 10 minutes late, on the best eight 19 %.
+- Naming a later time without anything else doesn't do: what the search called 99.5 % was true for 93.1 %.
+
+**What changed:**
+
+1. `learn` also counts what vehicles do after another one at the same stop came 10 minutes late or more, or didn't run, and after 1, 2, 3, 4 in a row to the same next stop that didn't (`Learner::trouble`). MOTIS uses that from the moment
+   somebody has been let down. Four levels of lateness instead of two were no better.
+2. What is left has one size: over all chances from 70 % on, what happened was the chance × 0.97 (840 questions, even days: 80, 90, 95, 98, 99 % were 78, 87, 92, 95, 96 %). So the service counts 3 of 100 trips as going wrong in a way nobody
+   foresees, and never says more than 97 % (`UNFORESEEN`).
+
+On the same even days (840 questions, 4308 connections) all rules hold then: 93.5 % (90.8 to 95.9), named for 99.1 %; in time 95.1 % (recommended) and 96.6 % (all); said and happened 2 points apart (recommended) and 1 (all); half of the
+cases 54.8 %. But that is what it was fitted to. The price: "95 % sure by" is 127 minutes after the planned arrival in the middle, not 85.
+
+**The check (written down on 26 December, 1:15, before the run):** the odd days, once, with the rules above. Germany 1 to 29 November without the 11th, 60 questions a day, seed 22. Switzerland, whose days had no part in any of this, 1 to 21 December, 30 a day,
+seed 22. Whatever comes out stands here. If Germany or Switzerland fails, the option stays a trial.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss

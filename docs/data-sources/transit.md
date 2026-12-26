@@ -1801,7 +1801,11 @@ timetables. MOTIS' ordinary searches don't do: made of 60 of them, the chances k
 real days in Germany, and we had asked for 80. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
-What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+Delays and cancellations come together. Where a train hadn't run, 18 to 24 % of the regional ones that followed in the next hour at that station didn't either (2 to 3 % otherwise), and where the last
+four to the same place hadn't, 83 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before the first trouble two
+vehicles still count as independent.
+
+What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
 
 ## Bikes

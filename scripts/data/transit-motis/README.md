@@ -401,6 +401,7 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
 - **Request:** `strategy: {now, until, trips, delays}` next to `fromOffsets` and `toOffsets`, with `timetableView=false`, `directModes=` empty, and no `arriveBy`.
   A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
   (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess.
+  With `trouble` and `again` they also say how that changes for somebody who has already been let down (step 4).
   A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
@@ -422,6 +423,9 @@ How it works (`src/routing/strategy.cc`):
    counts as two.
 4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
    less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
+   Trouble comes together, so from the moment somebody's vehicle comes 10 minutes late or more, or doesn't run, the next ones have the delays that vehicles had on past days after
+   such a one at the same stop; and each one in a row that didn't run makes it less likely that the next one there does. The search back from the destination (step 3) doesn't know what happened before,
+   so what is best there is still chosen as if nothing had.
 
 The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
 questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.

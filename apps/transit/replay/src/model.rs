@@ -1,6 +1,6 @@
 //! How late a vehicle will be, given what is known of it now: learned as plain counts from past days, or one fixed guess.
 
-use crate::world::{CLASSES, World};
+use crate::world::{CLASSES, NEVER, World};
 use std::io::Write;
 
 /// How late it is now: not started yet, then from "a minute early" to "over half an hour late".
@@ -97,11 +97,26 @@ pub struct Learner {
     again: [[u32; 2]; CLASSES * AFTERS],
     /// from one stop to the next: how many went, and how many were cancelled
     hops: [[u32; 2]; CLASSES],
+    /// [`Learner::counts`] of what hasn't started, and [`Learner::hops`], by how another vehicle at the same stop did within
+    /// the hour before (`TROUBLE`)
+    after: Vec<u32>,
+    after_hops: [[u32; 2]; TROUBLES * CLASSES],
+    /// the same where the last 1, 2, … `ROW` or more of its class to the same next stop didn't run
+    after_same: [[u32; 2]; ROW * CLASSES],
 }
+
+/// Another vehicle here came up to so many seconds late, later than that, or didn't run.
+const TROUBLE: [i32; 1] = [599];
+const TROUBLES: usize = TROUBLE.len() + 2;
+/// How many other vehicles are looked at for each one.
+const OTHERS: usize = 3;
+/// The last one counts for so many seconds.
+const SAME: i32 = 7200;
+const ROW: usize = 4;
 
 impl Default for Learner {
     fn default() -> Self {
-        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES] }
+        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES], after: vec![0; TROUBLES * CLASSES * AHEADS * 2 * BINS], after_hops: [[0; 2]; TROUBLES * CLASSES], after_same: [[0; 2]; ROW * CLASSES] }
     }
 }
 
@@ -135,6 +150,7 @@ impl Learner {
                 }
             }
         }
+        self.trouble(w);
         let mut dice = 1u32;
         for (id, trip) in w.trips.iter().enumerate() {
             let calls = w.calls_of(id as u32);
@@ -179,9 +195,76 @@ impl Learner {
         }
     }
 
+    /// Delays and cancellations come together: what a vehicle does, by how another one here did.
+    fn trouble(&mut self, w: &World) {
+        let mut at: Vec<Vec<u32>> = vec![Vec::new(); w.names.len()];
+        for (c, call) in w.calls.iter().enumerate() {
+            at[call.stop as usize].push(c as u32);
+        }
+        let mut dice = 1u32;
+        for here in &mut at {
+            here.sort_unstable_by_key(|c| w.calls[*c as usize].arr);
+            let mut same = std::collections::HashMap::new();
+            for c in here.iter() {
+                let call = &w.calls[*c as usize];
+                let trip = &w.trips[w.trip_of[*c as usize] as usize];
+                if *c + 1 >= trip.first + trip.calls || trip.extra || w.known(*c) || w.calls[trip.first as usize].dep >= crate::world::DAY {
+                    continue;
+                }
+                let way = |c: u32| (w.trips[w.trip_of[c as usize] as usize].class, w.calls[c as usize + 1].stop);
+                // (how many in a row didn't run, and when the last one should have left)
+                let last: &mut (usize, i32) = same.entry(way(*c)).or_default();
+                if call.dep - last.1 > SAME {
+                    last.0 = 0;
+                }
+                if last.0 > 0 {
+                    self.after_same[(last.0.min(ROW) - 1) * CLASSES + trip.class as usize][usize::from(!w.went(*c))] += 1;
+                }
+                *last = (if w.went(*c) { 0 } else { last.0 + 1 }, call.dep);
+                let before = |m: i32| here.partition_point(|o| w.calls[*o as usize].arr < call.dep - m * 60);
+                let (from, to) = (before(60), before(5));
+                for _ in 0..OTHERS.min(to - from) {
+                    dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let o = here[from + (dice >> 8) as usize % (to - from)];
+                    let other = &w.trips[w.trip_of[o as usize] as usize];
+                    if w.trip_of[o as usize] == w.trip_of[*c as usize] || other.extra || w.known(o) {
+                        continue;
+                    }
+                    let seen = &w.calls[o as usize];
+                    let gone = if o + 1 < other.first + other.calls { !w.went(o) } else { seen.real_arr >= NEVER };
+                    let state = if gone {
+                        TROUBLES - 1
+                    } else if seen.real_arr < NEVER {
+                        bucket(&TROUBLE, seen.real_arr - seen.arr)
+                    } else {
+                        continue;
+                    };
+                    self.after_hops[state * CLASSES + trip.class as usize][usize::from(!w.went(*c))] += 1;
+                    if trip.cut {
+                        continue;
+                    }
+                    let start = w.calls[trip.first as usize].dep;
+                    for (i, x) in (*c..trip.first + trip.calls).enumerate() {
+                        let x_call = &w.calls[x as usize];
+                        let mut count = |ahead: i32, arrival: bool, diff: i32| {
+                            let cell = ((state * CLASSES + trip.class as usize) * AHEADS + bucket(&AHEAD, ahead)) * 2 + usize::from(arrival);
+                            self.after[cell * BINS + bin(diff)] += 1;
+                        };
+                        if i == 0 {
+                            count(call.dep - start, false, call.real_dep - call.dep);
+                        } else {
+                            count(x_call.arr - start, true, x_call.real_arr - x_call.arr);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn merge(&mut self, other: &Learner) {
         self.counts.iter_mut().zip(&other.counts).for_each(|(a, b)| *a += b);
-        for (a, b) in self.hops.iter_mut().chain(&mut self.again).zip(other.hops.iter().chain(&other.again)) {
+        self.after.iter_mut().zip(&other.after).for_each(|(a, b)| *a += b);
+        for (a, b) in self.hops.iter_mut().chain(&mut self.again).chain(&mut self.after_hops).chain(&mut self.after_same).zip(other.hops.iter().chain(&other.again).chain(&other.after_hops).chain(&other.after_same)) {
             a[0] += b[0];
             a[1] += b[1];
         }
@@ -193,6 +276,14 @@ impl Learner {
             writeln!(f, "{} {}", t[0], t[1]).expect("write");
         }
         for (i, c) in self.counts.iter().enumerate().filter(|(_, c)| **c > 0) {
+            writeln!(f, "{i} {c}").expect("write");
+        }
+        // (a file of its own: the travellers here don't use it, delay_curves.py does)
+        let mut f = std::io::BufWriter::new(std::fs::File::create(format!("{path}.trouble")).expect("trouble file"));
+        for t in self.after_hops.iter().chain(&self.after_same) {
+            writeln!(f, "{} {}", t[0], t[1]).expect("write");
+        }
+        for (i, c) in self.after.iter().enumerate().filter(|(_, c)| **c > 0) {
             writeln!(f, "{i} {c}").expect("write");
         }
     }

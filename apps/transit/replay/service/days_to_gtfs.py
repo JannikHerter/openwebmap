@@ -156,7 +156,7 @@ minutes = lambda s: math.ceil(s / 60) * 60  # noqa: E731
 order = sorted(stops)
 for i, stop in enumerate(order):
     # (the German data has no places: anywhere in Germany, 3 km from the next one, does)
-    lat, lon = at.get(stop) or ((50 + i // 100 * 0.026, 8.2 + i % 100 * 0.041) if country == "de" else (0.0, 0.0))
+    lat, lon = at.get(stop) or ((50 + i // 100 * 0.026, 8.2 + i % 100 * 0.036) if country == "de" else (0.0, 0.0))
     write["stops"].writerow([stop, names.get(stop, stop), f"{lat:.6f}", f"{lon:.6f}"])
     usual = sorted(change[stop])[len(change[stop]) // 2] if change.get(stop) else (120 if country == "ch" else 240)
     write["transfers"].writerow([stop, stop, 2, minutes(min(900, max(60, usual)))])

@@ -51,11 +51,12 @@ let forMotis: unknown;
 
 /** The measured delays as MOTIS wants them (`Delays` in motis.strategy.patch). */
 export function delaysForMotis(): unknown {
-  const { minutes, late, ahead } = data;
+  const { minutes, late, ahead, trouble } = data;
   forMotis ??= {
     minutes,
     late,
     ahead,
+    trouble,
     regions: Object.entries(COUNTRIES).map(([country, kinds]) => regionOf(country, kinds)),
   };
   return forMotis;
