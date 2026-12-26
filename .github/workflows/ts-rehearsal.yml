@@ -7,7 +7,7 @@ on:
 permissions: { contents: read, actions: read }
 concurrency: { group: ts-rehearsal, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
-env: { OWM_COUNTRIES: lu, SERVER: 6b6c688e4ad9912e5967bcd3ecfc3e85fd3cddd6, IMAGES: ghcr.io/jannikherter/openwebmap, IMAGE_RUN: RUNID }
+env: { OWM_COUNTRIES: lu, SERVER: 6b6c688e4ad9912e5967bcd3ecfc3e85fd3cddd6, IMAGES: ghcr.io/jannikherter/openwebmap, IMAGE_RUN: 51933830408 }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
