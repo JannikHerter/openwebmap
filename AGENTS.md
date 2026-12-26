@@ -49,8 +49,8 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
-apps/platform            Front door for other websites (Node + Hono, off by default; ADR 0027): `/v1` search,
-                         routing and transit with limits per site and credits in each answer.
+apps/platform            Front door for other websites (Node + Hono, off by default; ADR 0027): `/v0` search
+                         and routing with limits and credits in each answer.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
