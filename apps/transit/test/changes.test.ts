@@ -336,11 +336,9 @@ describe("how often a change fails", () => {
     const { out } = await run([it0], { 99: [trip(["RE 5 later", "X", 218, "B", 270])] });
     return missed(out[0], "RE 5")?.risky;
   };
-  const [frankfurt, zurich, basel]: Array<[number, number]> = [
-    [50.107, 8.663],
-    [47.378, 8.54],
-    [47.547, 7.589],
-  ];
+  const frankfurt: [number, number] = [50.107, 8.663];
+  const zurich: [number, number] = [47.378, 8.54];
+  const basel: [number, number] = [47.547, 7.589];
 
   it("goes by where the stop is, not its time zone, and tells a regional express by its name", async () => {
     expect(await warned(frankfurt, frankfurt)).toBe(true);
