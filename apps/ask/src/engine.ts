@@ -577,7 +577,11 @@ const isOnTheSide = (name: string) => {
     .replace(/\p{L}+-\s+(?:und|oder|and|or|en|of|et|ou)\s+/giu, "")
     .split(/,|\+|&|\s(?:und|oder|and|or|en|of|et|ou)\s/iu)
     .filter((part) => /\p{L}/u.test(part));
-  return DRINKS.test(parts[0] ?? "") || parts.every((part) => DRINKS.test(part) || isSpread(part));
+  // ("… mit Tofu vegan" has nothing in front)
+  const [first] = parts;
+  return (
+    !!first && (DRINKS.test(first) || parts.every((part) => DRINKS.test(part) || isSpread(part)))
+  );
 };
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
 /** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */

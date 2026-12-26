@@ -563,6 +563,7 @@ describe("answers come from stored facts only", () => {
       ["Hafermilch, Kaffee vegan", false],
       ["Hafer- oder Sojamilch, Kaffee vegan", false],
       ["Butter & Kaffee vegan", false],
+      [" mit Tofu vegan", true],
       ["Smoothie Mango, Banane, Spinat vegan", false],
       ["Heiße Schokolade vegan", false],
       ["Orangensaft frisch gepresst vegan", false],
