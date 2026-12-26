@@ -163,9 +163,9 @@ PASSED_ON = {
 QUESTIONS = {
     # Asked at France's access point, transport.data.gouv.fr: MOTIS computes all transfer times anew,
     # also those a file gives itself. Is that the "ajustement des temps de correspondance" which
-    # its conditions for the ODbL want published again? Waiting: the ODbL files with a
-    # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
-    "transfer-times": False,
+    # its conditions for the ODbL want published again? For the ODbL files with a transfers.txt of
+    # their own (docs/data-sources/transit-timetable.md#files-with-times-to-change-of-their-own)
+    "transfer-times": True,
 }
 
 # a zip must at least have these

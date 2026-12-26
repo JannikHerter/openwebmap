@@ -543,7 +543,7 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
 
 - **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
-  biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
+  biggest) [have times to change of their own](data-sources/transit-timetable.md#files-with-times-to-change-of-their-own) and came later.
   See the [trial import with the original four feeds](data-sources/transit.md#feeds).
 - **Missing networks** include Austrian local transport and most Belgian operators, which
   [require registration](data-sources/transit.md#not-included-owner-must-register--sign).
