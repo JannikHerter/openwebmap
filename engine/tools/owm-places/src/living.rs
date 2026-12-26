@@ -44,7 +44,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -1679,6 +1679,56 @@ mod tests {
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "{address}: {:?}", difference.different);
             assert_eq!(town(&store), address);
+        }
+        let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
+    /// The houses write "Nykøbing F", and keep that. The names of the place they mean come from the map.
+    #[test]
+    fn a_house_has_the_new_names_of_the_place_that_its_written_town_means() {
+        let node = |id, x: i32, tags: &[(&str, &str)]| {
+            let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            Osm::Node(Node { id, version: 1, pos: Pos { lon: 118_700_000 + x, lat: 547_600_000 }, tags })
+        };
+        let town = |names: &[(&str, &str)]| node(1, 0, &[&[("place", "town")], names].concat());
+        let old = [("name", "Nykøbing Falster"), ("alt_name", "Nykøbing F"), ("name:ru", "Нюкёбинг")];
+        let house = |id, x| {
+            let address = [("addr:housenumber", "1"), ("addr:street", "Gaden"), ("addr:city", "Nykøbing F")];
+            node(id, x, &address)
+        };
+        // the second house is in a village of its own, 3 km away
+        let village = node(4, 460_000, &[("place", "village"), ("name", "Landsby")]);
+        let all = [town(&old), house(2, 3000), house(3, 461_000), village];
+        let mut state: BTreeMap<_, _> = all.map(|o| (o.id(), o)).into();
+        let settings = Settings { home: "dk" };
+        let (at, clean) = (folder("written".into()), folder("written-clean".into()));
+        let mut store = built(&state, &at, &settings);
+        let addresses = |store: &Store| {
+            let mut out = vec![];
+            export(store, "", &mut out).unwrap();
+            let lines = String::from_utf8(out).unwrap();
+            let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+            let lines: BTreeMap<_, _> = lines.map(|l| (dump::id(&l["content"][0]), l)).collect();
+            ["N2", "N3"].map(|id| lines[id]["content"][0]["address"].clone())
+        };
+        let written = |name: &str, ru: &str| {
+            let near = json!({"street": "Gaden", "city": "Nykøbing F", "suburb": name, "suburb:ru": ru});
+            let mut far = json!({"street": "Gaden", "city": "Nykøbing F", "other": name, "other:ru": ru});
+            far["suburb"] = "Landsby".into();
+            [near, far]
+        };
+        assert_eq!(addresses(&store), written("Nykøbing Falster", "Нюкёбинг"));
+        let changes = [
+            [old[0], old[1], ("name:ru", "Нюкёбинг-Фальстер")],
+            [("name", "Nykøbing på Falster"), old[1], ("name:ru", "Нюкёбинг-Фальстер")],
+        ];
+        for names in changes {
+            let one = town(&names);
+            state.insert(one.id(), one.clone());
+            change(&mut store, vec![vec![Change::Set(one)]], &settings);
+            let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
+            assert!(difference.different.is_empty(), "{names:?}: {:?}", difference.different);
+            assert_eq!(addresses(&store), written(names[0].1, names[2].1));
         }
         let _ = [at, clean].map(std::fs::remove_dir_all);
     }
