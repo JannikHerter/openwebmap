@@ -477,13 +477,15 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     def there(stop, minutes):
         """The other file's trips at this stop in one of these minutes: {trip: (boarding, leaving)}. Not boarding
         where it leaves earlier than ours, nor leaving where it arrives later: somebody would miss a connection.
-        By a minute it may: of 602 of Renfe's trains one file has 6:30 and 6:31, the other only 6:31."""
+        By a minute it may where it has a single time: for some 600 of Renfe's trains one file has 6:30 and
+        6:31, the other only 6:31."""
         first, last = (minute(pick(minutes)) for pick in (min, max)) if minutes else (0, 0)
         found = {}
         for s in [stop] if near is None else near.get(stop, ()):
             for t in minutes:
                 for u, (board, leave, its) in at.get((s, t), {}).items():
-                    can = board and minute(max(its)) >= last - 1, leave and minute(min(its)) <= first + 1
+                    off = 1 if len(its) == 1 else 0
+                    can = board and minute(max(its)) >= last - off, leave and minute(min(its)) <= first + off
                     # (two platforms near this one: whatever one of them allows)
                     found[u] = tuple(map(any, zip(can, found.get(u, can)))) if near is not None else found.get(u, can)
         return found
