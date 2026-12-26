@@ -81,7 +81,6 @@ jobs:
       - name: Did all checks pass?
         run: "! ls failed-*"
   levels: # (the tests of every pull request of the stack by itself)
-    if: false # (now)
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
