@@ -16,6 +16,7 @@ import org.openwebmap.app.core.api.ChancesToAsk
 import org.openwebmap.app.core.api.FollowAnswer
 import org.openwebmap.app.core.api.FollowedTrip
 import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.RideIds
 import org.openwebmap.app.core.api.Said
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
@@ -31,7 +32,7 @@ class TripFollowerTest {
 
     private fun trip(id: String, from: Long, to: Long): TransitItinerary {
         val stop = TransitStop("A", LngLat(7.0, 51.0))
-        val ride = TransitLeg(LegKind.TRANSIT, stop, stop, from * min, to * min, realTime = false, durationS = 0.0, shape = emptyList(), line = id)
+        val ride = TransitLeg(LegKind.TRANSIT, stop, stop, from * min, to * min, realTime = false, durationS = 0.0, shape = emptyList(), line = id, ride = RideIds(id, "A", "", "A", ""))
         return TransitItinerary(id, from * min, to * min, 0.0, 0, listOf(ride), realTime = false, cancelled = false)
     }
 
