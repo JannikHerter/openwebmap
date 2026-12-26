@@ -1216,7 +1216,6 @@ it("writes the times to change of the feeds marked for it, for our server", asyn
   expect(others).toEqual([]);
   expect(entry).toMatchObject({
     id: "a-transfers",
-    ext: "txt",
     publisher: "a & Co",
     source: `${host}/a.zip`,
     licenceReadAt: "https://x.example/licence",

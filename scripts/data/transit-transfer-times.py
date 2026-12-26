@@ -10,6 +10,9 @@ Reads the publisher's file and applies the rule that MOTIS' import has with our 
 the file gives everybody, or the shorter one that it gives certain trips or lines there, rounded up to
 whole minutes. Longer where one of the two stops needs more, or the straight line takes longer to walk.
 Every other row and column stays as it is: rows without a time, "not possible", stay-seated ones.
+
+Where the file gives certain trips or lines less, MOTIS' own way over other stops can take longer than that
+minimum, and longer than here. None of the four French files has such rows (2026-12-26).
 """
 
 import csv

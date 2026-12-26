@@ -13,8 +13,6 @@ import { Readable } from "node:stream";
 
 export interface ServedFile {
   id: string;
-  /** "txt": made by the import and part of its timetable. Else a publisher's zip. */
-  ext?: "txt";
   sha256: string;
   bytes: number;
   publisher: string;
@@ -37,8 +35,8 @@ export interface ServedFile {
  */
 const MAX_AGE_MS = 3 * 86_400_000;
 
-/** The file on the folder's list with this id. A publisher's only if it was confirmed lately. */
-async function find(dir: string, id: string, now: number): Promise<ServedFile | undefined> {
+/** The file on the folder's list with this id. */
+async function find(dir: string, id: string): Promise<ServedFile | undefined> {
   let list: ServedFile[];
   try {
     list = JSON.parse(await readFile(join(dir, "files.json"), "utf8")) as ServedFile[];
@@ -47,24 +45,27 @@ async function find(dir: string, id: string, now: number): Promise<ServedFile | 
     return undefined; // (no file yet)
   }
   // (the hash becomes part of a path, and the import's list was uploaded: a plain word only)
-  const file = list.find((f) => f.id === id && /^[\w-]+$/.test(f.sha256));
-  // (one of the import's goes with the timetable in use, however old that is)
-  return file && (file.ext || now - Date.parse(file.confirmed) < MAX_AGE_MS) ? file : undefined;
+  return list.find((f) => f.id === id && /^[\w-]+$/.test(f.sha256));
 }
 
-/** The answer to a request for `name` ("<id>.zip", "<id>.txt" or "<id>.json") in these folders. */
+/**
+ * The answer to a request for `name`: "<id>.zip" from the folder of the publishers' files,
+ * "<id>-transfers.txt" from that of the import, or the "….json" of either. The import's folder can be an
+ * upload, so nothing in it passes for a publisher's file: the next import would believe it.
+ */
 export async function servedTimetable(
-  dirs: readonly string[],
+  dirs: { publishers?: string | undefined; transferTimes?: string | undefined },
   name: string,
   request: Request,
   now = Date.now(),
 ): Promise<Response> {
   const [, id = "", kind] = /^([a-z0-9-]+)\.(zip|txt|json)$/.exec(name) ?? [];
-  const lists = id ? await Promise.all(dirs.map((dir) => find(dir, id, now))) : [];
-  const at = lists.findIndex(Boolean);
-  const file = lists[at];
-  const dir = dirs[at];
-  if (!file || !dir || (kind !== "json" && kind !== (file.ext ?? "zip")))
+  const ours = id.endsWith("-transfers");
+  const dir = ours ? dirs.transferTimes : dirs.publishers;
+  const known = kind === "json" || kind === (ours ? "txt" : "zip");
+  const file = dir && known ? await find(dir, id) : undefined;
+  // (ours goes with the timetable in use, however old that is)
+  if (!dir || !file || !(ours || now - Date.parse(file.confirmed) < MAX_AGE_MS))
     return Response.json({ error: "no such file" }, { status: 404 });
   const cache = { "cache-control": "public, max-age=600" };
   if (kind === "json") {
@@ -99,7 +100,7 @@ export async function servedTimetable(
   return new Response(body, {
     headers: {
       ...headers,
-      "content-type": file.ext ? "text/plain; charset=utf-8" : "application/zip",
+      "content-type": ours ? "text/plain; charset=utf-8" : "application/zip",
       "content-length": String(size),
     },
   });

@@ -832,7 +832,7 @@ def share_transfers(out):
             subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-transfer-times.py"), zip_of(f["id"]), part], check=True)
             name, text = LICENCES[f["licence"]]
             entry = {
-                "id": fid, "ext": "txt", "sha256": sha256(part), "bytes": os.path.getsize(part),
+                "id": fid, "sha256": sha256(part), "bytes": os.path.getsize(part),
                 "changes": "OpenWebMap: times to change (min_transfer_time) rounded up to whole minutes, longer where a stop or the walk "
                            "needs more (scripts/data/transit-transfer-times.py)",
                 "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
