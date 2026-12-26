@@ -330,6 +330,11 @@ describe("station departures", () => {
     // DELFI's says no more than the last stop, or no place
     for (const headsign of ["Breclav", "Břeclav", "via Brno", "250"])
       expect(await board(...others, oebb, { ...german, headsign })).toEqual([...others, oebb]);
+    const via = { ...german, headsign: "Berlin (via Praha)" };
+    expect(await board(...others, oebb, via)).toEqual([
+      ...others,
+      { ...oebb, headsign: via.headsign },
+    ]);
     // it ends elsewhere, as far from here
     const west = { ...german, headsign: "Dresden", tripTo: { ...german.tripTo, lon: 15.86 } };
     expect(await board(...others, oebb, west)).toEqual([...others, oebb]);

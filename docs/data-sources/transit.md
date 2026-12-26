@@ -264,7 +264,7 @@ it). The legal notices link to the page too.
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
   the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none.
   Both files may end a train at the border where people stay seated: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's "to Berlin" both end at Břeclav, and no row says which is
-  further. Then the other country's file names the destination, not the one of the station's country (its IFOPT id says which): it has the train there only because it goes on into its country. If two other files disagree, or no id says the country, nothing changes. With
+  further. Then the other country's file names the destination, not the one of the station's country (its IFOPT id says which): it has the train there only because it goes on into its country. If two other files disagree, nothing changes, nor if no id says the country and both name a place beyond the border. With
   two live reports all listings stay. With the number twice in one file (two portions, or DELFI's copies below if one has a report) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
   **DELFI has many long-distance trains twice in its own file**: by name with the whole way ("RJ" 174 Štúrovo – Děčín, where people stay

@@ -489,7 +489,7 @@ const COMMON = /^(hbf|(haupt)?bahnhof|tief|bad|centraal|central|flughafen|gare)$
 function words(name = ""): string[] {
   const plain = name
     .toLowerCase()
-    .replace(/(^|\s)(via|über)\s.*$/, "")
+    .replace(/(^|[\s(])(via|über)\s.*$/, "")
     .replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
   // ("Břeclav" is "Breclav" in DELFI's file)
   const letters = plain.normalize("NFD").replace(/\p{M}/gu, "");
