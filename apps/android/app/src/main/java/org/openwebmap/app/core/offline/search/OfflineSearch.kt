@@ -238,6 +238,12 @@ internal fun nearExtent(e: DoubleArray?, lon: Double, lat: Double): Boolean {
     return lon >= e[0] - gx && lon <= e[2] + gx && lat >= e[3] - g && lat <= e[1] + g
 }
 
+/** A word that can be added to a house number with a dash: "zw", "h58", "gb35". (search.rs `is_addition`) */
+internal fun isAddition(w: String): Boolean {
+    val letters = w.takeWhile { it in 'a'..'z' }.length
+    return letters > 0 && w.length in 2..5 && w.drop(letters).all { it in '0'..'9' }
+}
+
 /** A normalized house number as its number and letters ("8a": 8 to "a"), if it is one. (search.rs `hn_number`) */
 internal fun hnNumber(s: String): Pair<Int, String>? {
     val digits = s.takeWhile { it in '0'..'9' }.length
@@ -353,6 +359,8 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
                 // ranges with letters: "8A-8C", "12-14a", "5a-c"
                 if (hnRangeEnd(w, next)) variants += "$w-$next" to i..i + 1
             }
+            // the Netherlands' additions: "13-ZW", "5a-H58", "580-GB35"
+            if (sep == '-' && isAddition(next)) variants += "$w-$next" to i..i + 1
             // "12/3": number 12, flat 3, where no house has the number "12/3"
             if (sep == '/' && isHnWord(next)) {
                 var last = i + 1

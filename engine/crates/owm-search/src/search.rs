@@ -323,6 +323,13 @@ fn hn_range_end(w: &str, next: &str) -> bool {
     number || letter
 }
 
+/// A word that can be added to a house number with a dash: letters, then maybe digits ("zw", "h58",
+/// "gb35"). One letter alone is read above ("117-A", "5a-c").
+fn is_addition(w: &str) -> bool {
+    let letters = w.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+    letters > 0 && (2..=5).contains(&w.len()) && w[letters..].bytes().all(|b| b.is_ascii_digit())
+}
+
 /// A normalized house number as its number and letters ("8a": (8, "a")), if it is one.
 fn hn_number(s: &str) -> Option<(u32, &str)> {
     let digits = s.chars().take_while(char::is_ascii_digit).count();
@@ -446,6 +453,10 @@ fn hn_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
                 if hn_range_end(w, next) {
                     variants.push((format!("{w}-{next}"), vec![i, i + 1]));
                 }
+            }
+            // the Netherlands' additions: "13-ZW", "5a-H58", "580-GB35"
+            if q.seps[i + 1] == '-' && is_addition(next) {
+                variants.push((format!("{w}-{next}"), vec![i, i + 1]));
             }
             // "12/3": number 12, flat 3, where no house has the number "12/3"
             if q.seps[i + 1] == '/' && is_hn_word(next) {
@@ -2852,6 +2863,13 @@ mod tests {
         assert_eq!((r[0].1.as_str(), &r[0].2), ("8a-8c", &vec!["letzeburgerstrooss".to_string(), "frisange".to_string()]));
         assert_eq!(hn_readings(&w("Hauptstraße 12-14a Köln"))[0].1, "12-14a");
         assert_eq!(hn_readings(&w("Hauptstraße 5a-c Köln"))[0].1, "5a-c");
+        // … and additions: the whole number, and still the number alone ("Hauptstraße 5-Köln")
+        for (typed, hn) in [("13-ZW", "13-zw"), ("5a-H58", "5a-h58"), ("580-GB35", "580-gb35"), ("14-BIS", "14-bis")] {
+            let r = hn_readings(&w(&format!("Hoofdstraat {typed}, Haarlem")));
+            assert!(r.iter().any(|x| x.1 == hn && x.2 == ["hoofdstraat", "haarlem"]), "{typed}: {r:?}");
+        }
+        assert!(hn_readings(&w("Hauptstraße 5-Köln")).iter().any(|x| x.1 == "5" && x.2 == ["hauptstrasse", "koln"]));
+        assert!(!hn_readings(&w("Hauptstraße 5 - Köln")).iter().any(|x| x.1.contains('-')));
         // … but not a letter after a number without one ("12 a" above), nor a postcode
         assert!(!hn_readings(&w("Hauptstraße 12a 50667 Köln")).iter().any(|x| x.1.contains('-')));
         // the house of a flat's number, after the numbers written with a slash

@@ -22,6 +22,17 @@ class HouseNumberRangeTest {
     }
 
     @Test
+    fun `an addition with letters belongs to the number`() {
+        for ((typed, hn) in listOf("13-ZW" to "13-zw", "5a-H58" to "5a-h58", "580-GB35" to "580-gb35", "14-BIS" to "14-bis")) {
+            val r = hnReadings("Hoofdstraat $typed, Haarlem")
+            assertTrue("$typed: $r", r.any { it.second == hn && it.third == listOf("hoofdstraat", "haarlem") })
+        }
+        // … or it is the town
+        assertTrue(hnReadings("Hauptstraße 5-Köln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+        assertFalse(hnReadings("Hauptstraße 5 - Köln").any { '-' in it.second })
+    }
+
+    @Test
     fun `a French bis belongs to the number`() {
         val r = hnReadings("12 bis Place Carnot, Paris")
         assertEquals("12bis", r[0].second)
