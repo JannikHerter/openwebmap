@@ -190,6 +190,7 @@ pub fn apply_within(store: &mut Store, changes: Vec<Change>, memory: usize) -> i
     apply_ways_and_nodes(&mut edit, nodes, ways)?;
     apply_relations(&mut edit, relations)?;
 
+    crate::mem::phase(&format!("edit cells {} indexes {} size {} most {}", edit.cells.len(), edit.indexes.len(), edit.size >> 20, edit.most >> 20));
     let Edit { cells, indexes, relations, delta, .. } = edit;
     for (cell, open) in cells.into_iter().filter(|(_, open)| open.dirty) {
         store.kv.put((Section::Objects, cell.0), open.objects.encode()?)?;
