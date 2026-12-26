@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Airports, pointInside } from "../src/airports.ts";
+import { GbfsStore } from "../src/gbfs/store.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import type { MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
-import { plan } from "../src/plan.ts";
+import { plan, streetLeg } from "../src/plan.ts";
+import { RentalPlanner } from "../src/rental.ts";
 import { type AppDeps, createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
@@ -289,6 +291,37 @@ describe("a plan with an airport", () => {
     // 54 min on foot
     const far = await ask(village, MIDDLE, { maxDirectTime: "3600" });
     expect(ends(far)[1]).toBe("Terminal 2");
+  });
+
+  // 54 min on foot to the first terminal, 12 by shared bike, 30 or more by bus
+  it.each([
+    { bus: "another terminal", stop: "t2", goal: "Terminal 2", farther: 0 },
+    // (too far to walk to a terminal)
+    { bus: "the airport's own point", stop: "middle", goal: "END", farther: 4000 },
+  ])("takes the bus to $bus where only a shared bike is quicker", async (c) => {
+    const village = offset(T1, 3900 + c.farther, 0);
+    const stops = [
+      stopAt("village", offset(village, 100, 0)),
+      stopAt("middle", offset(MIDDLE, 0, 200)),
+    ];
+    const { ask, deps } = await setup((_, to) => to === c.stop, { stops });
+    const rental = new RentalPlanner(new GbfsStore(), deps.motis, deps.valhalla);
+    const [from, to] = [
+      { name: "START", ...village },
+      { name: "END", ...T1 },
+    ];
+    const leg = streetLeg("RENTAL", from, to, Date.parse("2026-12-02T07:30:00Z"), 720, 3900, []);
+    const { startTime, endTime, duration } = leg;
+    const ride = { startTime, endTime, duration, transfers: 0, legs: [leg] };
+    vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
+    const modes = "WALK,RENTAL";
+    const sharing = { preTransitModes: modes, postTransitModes: modes, directModes: modes };
+    // without public transport anywhere the ride stays
+    const none = await setup(() => false, { stops });
+    none.deps.rental = rental;
+    expect((await none.ask(village, MIDDLE, sharing)).direct[0]?.legs[0]?.mode).toBe("RENTAL");
+    deps.rental = rental;
+    expect(ends(await ask(village, MIDDLE, sharing))[1]).toBe(c.goal);
   });
 
   it("tries every pair of terminals between two airports", async () => {
