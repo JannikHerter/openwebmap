@@ -114,6 +114,7 @@ files came to Germany at once. A pull request's import fails when a feed that is
 load. It doesn't look into the file: one that has no trips in the imported days counts as loaded. It also fails when
 any feed's file loaded but couldn't be read or unpacked, or broke the import: the import itself goes on with a warning (from the
 zip as it is, or without the feed), and a change of our scripts can do that to feeds that worked before.
+It loads only the new feeds, the others are the daily import's stored files ([hosting.md](../hosting.md#updating-data)).
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
