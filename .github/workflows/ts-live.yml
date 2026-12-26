@@ -1,0 +1,86 @@
+# #1040 + #1110 + #1111 + #1114 together (new) against the same without #1111 (base), without and with Belgium. The live part reads recorded messages in a fixed order (canned_rt) (#1040 36f8663af, #1110 cc7ce98b3, #1111 02467350d, #1114 fc65e4d72)
+name: Trial - live data in a fixed order
+on:
+  push:
+    branches: [t3/transit-speed-trial]
+    paths: [.github/workflows/ts-live.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: ts-live, cancel-in-progress: true }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 40 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write, actions: read } # (write: drafts are only visible with it)
+    strategy: { fail-fast: false, matrix: { include: [{ part: live, slot: 0 }] } }
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # The only step with the token; it runs nothing but gh, tar and docker load.
+      - name: Data and images
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          gh run download 51933830408 -R "$GITHUB_REPOSITORY" -n image-base -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
+          gh run download 51933830408 -R "$GITHUB_REPOSITORY" -n image-new -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
+          for i in prod new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done | tee "$W/logs/binaries.txt"
+          sets="set-ef40 set-be40"; [[ $PART != hard ]] || sets=set-be40; if [[ $PART == live ]]; then gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p rt-day25.tar.zst -D "$W/dl"; mkdir "$W/rt"; tar -C "$W/rt" --zstd -xf "$W/dl/rt-day25.tar.zst"; (cd "$W/rt"; for f in *.pb; do n=${f%.pb}; mv "$f" "${n%.*}"; done; ls | head -5; ls | wc -l); fi
+          for x in $sets; do mkdir "$W/$x"; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p "$x.tar.zst*" -D "$W/dl/$x"; cat "$W/dl/$x"/* | tar -C "$W/$x" --zstd -x; rm -r "$W/dl/$x"; done; echo "SETS='$sets'" | sed "s/'//g" >>"$GITHUB_ENV"; rm -r "$W/dl"; find "$W" -maxdepth 3 | head -40; df -h / | tail -1; lscpu | grep Model
+      - name: Ask
+        run: |
+          sudo apt-get install -y -q python3-yaml >/dev/null 2>&1 || true
+          for x in $SETS; do t=$(dirname "$(find "$W/$x" -name tt.bin | head -1)"); [[ $t == "$W/$x" ]] || { mv "$t" "$W/$x.d"; rm -rf "${W:?}/$x"; mv "$W/$x.d" "$W/$x"; }; done
+          python3 - "$W" "$PART" $SETS <<'P'
+          import os, re, sys, yaml
+          w, part, *sets = sys.argv[1:]; n = 0
+          for t in sets:
+              c = yaml.safe_load(open(f"{w}/{t}/config.yml")); c.pop("gbfs", None); c.setdefault("limits", {});
+              for name, d in c["timetable"]["datasets"].items():
+                  d.pop("rt", None); rt = [f"{name}-{i}" for i in range(1, 9) if os.path.exists(f"{w}/rt/{name}-{i}")]
+                  if part in ("live", "reask") and rt: d["rt"] = [{"url": f"http://172.17.0.1:18300/{f}"} for f in rt]; n += len(rt)
+                  if d.get("rt"):
+                      c["timetable"]["canned_rt"] = True
+                      for x in d["rt"]:
+                          os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+                          to = f"{w}/{t}/dump_rt/{name}-" + re.sub(r"[^0-9a-zA-Z]", "_", x["url"])
+                          open(to, "wb").write(open(f"{w}/rt/" + x["url"].rsplit("/", 1)[1], "rb").read())
+              yaml.safe_dump(c, open(f"{w}/{t}/config.yml", "w"), sort_keys=False)
+          print(n, "live feeds")
+          P
+          echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
+          args=()
+          # MOTIS takes the machine's day for the live data
+          if [[ $PART == live ]]; then sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s '2026-12-25 09:25:00'; fi
+          serve() { docker run -d --name "$1" --cpus 3 --memory "$5" --memory-swap "$5" -v "$W/$3:/data" -w /data -p "127.0.0.1:$4:8080" "$2" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$4/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$1"
+            args+=("$1=$4=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
+          serve be-prod localhost/motis:prod set-be40 18203 2500m; serve be-new localhost/motis:new set-be40 18204 2500m
+          [[ $PART == hard ]] || { serve ef-prod localhost/motis:prod set-ef40 18201 2500m; serve ef-new localhost/motis:new set-ef40 18202 2500m; }
+          case $PART in
+            all) q=q600.txt ;;
+            usual) cat trial/q60.txt trial/q40slow.txt trial/q-dear.txt >trial/q.txt; q=q.txt ;;
+            city) q=q-city.txt ;;
+            pages) export PAGES=1; q=q40slow.txt ;;
+            hard) q=q-hard.txt; export WARM=0 LOAD=0 ;;
+            live|reask) export BASE=1798189200; cat trial/q40slow.txt trial/q-dear.txt >trial/q.txt; q=q.txt; [[ $PART != reask ]] || export REASK=mid-23/2,mid-23/1,long-05/1
+              for x in be-prod be-new ef-prod ef-new; do timeout 600 bash -c "until (( \$(docker logs $x 2>&1 | grep -c 'rt update. finished') > 0 )); do sleep 2; done"; docker logs $x 2>&1 | grep -iE "rt update|update stats" | cut -c1-300 | tail -4; echo "$x: $(docker logs $x 2>&1 | grep "update stats" | grep -vc "total_entities=[1-9]") of $(docker logs $x 2>&1 | grep -c "update stats") messages empty"; done ;;
+          esac
+          python3 -I trial/europe.py "$W/logs" "trial/$q" 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          for x in $(docker ps --format '{{.Names}}'); do echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope/memory.stat)"; done | tee -a "$W/logs/$PART.txt"
+      - if: always()
+        run: |
+          [[ ! -f $W/clock ]] || { read -r t u <"$W/clock"; sudo date -u -s "@$((t + $(cut -d. -f1 /proc/uptime) - u))"; }
+          lscpu | grep Model | tee "$W/logs/cpu.txt"; tar -C "$W" --zstd -cf "$W/logs.tar.zst" logs
+      # Answers only, no timetable.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "ask-${{ matrix.part }}${{ matrix.again }}", path: "${{ env.W }}/logs.tar.zst", retention-days: 1, compression-level: 0 }
