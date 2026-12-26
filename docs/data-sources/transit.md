@@ -1525,7 +1525,7 @@ The Swiss Federal Office of Energy publishes 46 systems (an operator can have se
 No operator's file of the first feed was opened so far. **After setting the address:**
 
 - `/health` has the number of vehicles and stations of each system, and its errors. A system that lists its zones
-  on another server shows one, and nothing of it is offered: the address goes only to `https://sharedmobility.ch`. (The zones of
+  on another server shows one, and nothing of it is offered until its zones could be read once: the address goes only to `https://sharedmobility.ch`. (The zones of
   the 2.0 feed are at `uvek-gis.admin.ch`.)
 - In the files themselves, asked for with the address: whether each system has `vehicle_types`, whether its
   `system_information` names a licence of its own, and whether Bolt's `last_updated` says how old Bolt's data is. A
