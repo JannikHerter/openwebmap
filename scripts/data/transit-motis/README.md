@@ -41,12 +41,15 @@ A row from a stop to itself is the time for a change at that stop, for example 3
 Winterthur in the Swiss file. It is the least there too, but nigiri also takes it for every walk to or from the stop. So the walks are
 built with the time as nigiri reads it, and only then it is raised (`apply_given_times()`, at the end of `finalize`).
 
-- Only rows for everybody count, with a time above 0. Those that name a trip or a line are read as before, but are no
-  minimum: MOTIS doesn't know for whom they are.
+- Only a row for everybody, with a time above 0, makes a minimum. But where the file gives certain trips or lines less for the
+  same change, or lets them wait for each other (type 1), the minimum is that shorter time, rounded up: a change that the publisher
+  allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. A row for a station counts for its platforms too.
+- **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
+  without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
 - Only the direction that the file gives. The way back has its own row or none.
 - Between stops of two files there is no given time.
-- A change of more than 15 minutes (`max_footpath_length`) isn't there at all, as before. "Not possible"
-  (type 3) isn't read, as before.
+- Ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
+  publisher's time, even when that is longer than 15 minutes. "Not possible" (type 3) isn't read, as before.
 
 The timetable's format stays as it is, so the server needs no new image for it. MOTIS doesn't notice that the
 importer has changed: an import into a folder with an older `tt.bin` keeps that when no file, setting or walk has changed.

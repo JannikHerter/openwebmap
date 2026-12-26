@@ -1,13 +1,14 @@
 diff --git a/include/nigiri/loader/build_footpaths.h b/include/nigiri/loader/build_footpaths.h
-index fb296c8..05368c6 100644
+index fb296c8..a30e920 100644
 --- a/include/nigiri/loader/build_footpaths.h
 +++ b/include/nigiri/loader/build_footpaths.h
-@@ -17,4 +17,15 @@ struct finalize_options {
+@@ -17,4 +17,16 @@ struct finalize_options {
  
  void build_footpaths(timetable& tt, finalize_options);
  
 +// OpenWebMap: the time a file gives everybody for the change from one stop to
-+// another (transfers.txt), 0 if it gives none. No change gets shorter than that,
++// another (transfers.txt), or the shorter one it gives certain trips or lines
++// there. 0 if it gives everybody none. No change gets shorter than that,
 +// whichever other stops the way can lead over. Only that direction: the way back
 +// may have a time of its own, or none. `from` can be `to`: the change at that
 +// stop. Known until apply_given_times().
@@ -128,20 +129,31 @@ index 6d20038..341e622 100644
  }
  
 diff --git a/src/loader/gtfs/stop.cc b/src/loader/gtfs/stop.cc
-index dd68505..a7d1047 100644
+index dd68505..7532244 100644
 --- a/src/loader/gtfs/stop.cc
 +++ b/src/loader/gtfs/stop.cc
-@@ -104,6 +104,9 @@ struct stop {
+@@ -1,8 +1,10 @@
+ #include "nigiri/loader/gtfs/stop.h"
+ 
+ #include <algorithm>
++#include <map>
+ #include <string>
+ #include <tuple>
++#include <utility>
+ 
+ #include "geo/latlng.h"
+ #include "geo/point_rtree.h"
+@@ -104,6 +106,9 @@ struct stop {
    std::vector<unsigned> close_;
    location_idx_t location_{location_idx_t::invalid()};
    std::vector<footpath> footpaths_;
 +  // OpenWebMap: the times transfers.txt gives from here for everybody, also for
-+  // a change at this stop itself
++  // a change at this stop itself; shorter where some trips or lines need less
 +  std::vector<footpath> given_;
    std::optional<duration_t> transfer_time_;
    bool wheelchair_boarding_;
  };
-@@ -132,6 +135,8 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+@@ -132,6 +137,8 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
      utl::csv_col<int, UTL_NAME("min_transfer_time")> min_transfer_time_;
      utl::csv_col<utl::cstr, UTL_NAME("from_trip_id")> from_trip_id_;
      utl::csv_col<utl::cstr, UTL_NAME("to_trip_id")> to_trip_id_;
@@ -150,27 +162,68 @@ index dd68505..a7d1047 100644
    };
  
    if (file_content.empty()) {
-@@ -180,6 +185,19 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+@@ -144,6 +151,8 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+       .in_high(file_content.size());
+ 
+   auto seated_transfers = seated_transfers_map_t{};
++  // OpenWebMap: the shortest time for certain trips or lines
++  auto allowed = std::map<std::pair<stop const*, stop const*>, duration_t>{};
+   utl::line_range{
+       utl::make_buf_reader(file_content, progress_tracker->update_fn())}  //
+       | utl::csv<csv_transfer>()  //
+@@ -180,6 +189,24 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
              return;
            }
  
 +          // OpenWebMap: no change between the two stops, or at the one, gets
 +          // shorter than this (given_time). Rounded up: 468 s are 8 min, not 7.
 +          // (As a part of longer ways it stays rounded down: a chain would gain
-+          // a minute per stop.) Not the time between two trips or lines: that
-+          // isn't everybody's.
-+          if (*t.min_transfer_time_ > 0 && t.from_trip_id_->empty() &&
-+              t.to_trip_id_->empty() && t.from_route_id_->empty() &&
-+              t.to_route_id_->empty()) {
-+            from_stop_it->second->given_.emplace_back(
-+                to_stop_it->second.get(),
-+                duration_t{(*t.min_transfer_time_ + 59) / 60});
++          // a minute per stop.)
++          auto* const from = from_stop_it->second.get();
++          stop const* const to = to_stop_it->second.get();
++          auto const time = duration_t{(*t.min_transfer_time_ + 59) / 60};
++          auto const for_everybody =
++              t.from_trip_id_->empty() && t.to_trip_id_->empty() &&
++              t.from_route_id_->empty() && t.to_route_id_->empty();
++          if (for_everybody && *t.min_transfer_time_ > 0) {
++            from->given_.emplace_back(to, time);
++          } else if (!for_everybody || type == transfer_type::kTimed) {
++            auto& min =
++                allowed.try_emplace(std::pair{from, to}, time).first->second;
++            min = std::min(min, time);
 +          }
 +
            auto const transfer_time = duration_t{*t.min_transfer_time_ / 60};
            if (from_stop_it == to_stop_it) {
              if (from_stop_it->second->transfer_time_.has_value()) {
-@@ -360,6 +378,11 @@ read_stops(source_idx_t const src,
+@@ -201,6 +228,26 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+                                    duration_t{*t.min_transfer_time_ / 60});
+           }
+         });
++
++  // OpenWebMap: some trips or lines may change faster than everybody, or wait
++  // for each other. The search can't tell for whom a time is, so the shortest
++  // one counts: a change that the file allows must not disappear. What it says
++  // for a station is for its platforms, too.
++  if (!allowed.empty()) {
++    for (auto const& [id, s] : stops) {
++      for (auto& g : s->given_) {
++        for (stop const* from : {s.get(), s->parent_}) {
++          for (stop const* to :
++               {g.to_, static_cast<stop const*>(g.to_->parent_)}) {
++            auto const it = allowed.find(std::pair{from, to});
++            if (it != end(allowed)) {
++              g.duration_ = std::min(g.duration_, it->second);
++            }
++          }
++        }
++      }
++    }
++  }
+   return seated_transfers;
+ }
+ 
+@@ -360,6 +407,11 @@ read_stops(source_idx_t const src,
        for (auto const& fp : s->footpaths_) {
          tt.locations_.preprocessing_footpaths_out_[s->location_].emplace_back(
              fp.to_->location_, fp.duration_);
@@ -182,7 +235,7 @@ index dd68505..a7d1047 100644
          tt.locations_.preprocessing_footpaths_in_[fp.to_->location_]
              .emplace_back(s->location_, fp.duration_);
        }
-@@ -371,9 +394,6 @@ read_stops(source_idx_t const src,
+@@ -371,9 +423,6 @@ read_stops(source_idx_t const src,
          add_if_not_exists(
              tt.locations_.preprocessing_footpaths_out_[fp.to_->location_],
              {s->location_, fp.duration_});
@@ -192,7 +245,7 @@ index dd68505..a7d1047 100644
        }
      }
  
-@@ -395,15 +415,9 @@ read_stops(source_idx_t const src,
+@@ -395,15 +444,9 @@ read_stops(source_idx_t const src,
          add_if_not_exists(
              tt.locations_.preprocessing_footpaths_out_[s->location_],
              {eq->location_, duration});
@@ -209,10 +262,10 @@ index dd68505..a7d1047 100644
        progress_tracker->increment();
      }
 diff --git a/test/loader/build_footpaths_test.cc b/test/loader/build_footpaths_test.cc
-index c923ed6..9b0aaa3 100644
+index c923ed6..d3fcd21 100644
 --- a/test/loader/build_footpaths_test.cc
 +++ b/test/loader/build_footpaths_test.cc
-@@ -82,8 +82,104 @@ P,Q,2,300
+@@ -82,8 +82,117 @@ P,Q,2,300
  Q,P,2,300
  )"sv;
  
@@ -226,8 +279,9 @@ index c923ed6..9b0aaa3 100644
 +N,N,,48.8600,2.3470,,
 +A,A,,48.8602,2.3470,,
 +B,B,,48.8598,2.3470,,
-+C,C,,48.8600,2.3474,,
++C,C,,48.8600,2.3474,,P
 +D,D,,48.8600,2.3466,,
++P,P,,48.8600,2.3474,,
 +
 +# routes.txt
 +route_id,agency_id,route_short_name,route_long_name,route_desc,route_type
@@ -252,6 +306,14 @@ index c923ed6..9b0aaa3 100644
 +A,D,2,600,T1,T2,
 +B,D,2,600,,,R
 +C,D,2,,,,
++C,A,2,600,,,
++C,A,2,250,,,R
++D,A,2,600,,,
++D,A,1,,T1,T2,
++C,B,2,600,,,
++P,B,2,250,T1,T2,
++B,C,2,600,,,
++B,C,2,900,T1,T2,
 +N,N,2,150,,,
 +A,A,2,30,,,
 +D,D,2,120,,,
@@ -296,6 +358,10 @@ index c923ed6..9b0aaa3 100644
 +  EXPECT_EQ(4, minutes("B", "A"));  // the file says nothing about the way back
 +  EXPECT_EQ(25, minutes("A", "C"));  // also when longer than any walk we build
 +  EXPECT_EQ(4, minutes("A", "D"));  // between two trips: not everybody's time
++  EXPECT_EQ(5, minutes("C", "A"));  // one line's 250 s, not everybody's 600
++  EXPECT_EQ(4, minutes("D", "A"));  // two trips wait for each other
++  EXPECT_EQ(5, minutes("C", "B"));  // 250 s from C's station P
++  EXPECT_EQ(10, minutes("B", "C"));  // two trips need more: no minimum
 +  EXPECT_EQ(4, minutes("B", "D"));  // likewise from one line
 +  EXPECT_EQ(3, minutes("B", "N"));  // rounded up, but not in B - N - A
 +  EXPECT_EQ(2, minutes("C", "N"));  // N's own time isn't rounded up here
@@ -310,14 +376,14 @@ index c923ed6..9b0aaa3 100644
 +  EXPECT_EQ(3, own("N"));
 +  EXPECT_EQ(1, own("A"));  // 30 s are no change in no time
 +  EXPECT_EQ(2, own("B"));  // the default
-+  EXPECT_EQ(2, own("D"));  // one line's second isn't everybody's
++  EXPECT_EQ(1, own("D"));  // one line's second, rounded up
 +  EXPECT_TRUE(tt.locations_.preprocessing_footpaths_in_.empty());
 +}
 +
  TEST(loader, build_footpaths) {
    auto tt = timetable{};
  
-@@ -110,7 +206,7 @@ TEST(loader, build_footpaths) {
+@@ -110,7 +219,7 @@ TEST(loader, build_footpaths) {
    00:06.0->(C, C)
  (B, B)
    00:03.0->(A, A)

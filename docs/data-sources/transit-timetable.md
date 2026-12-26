@@ -77,8 +77,9 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
      the time a file gives for that change
      ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)): 10 min from A to B stay 10,
      even when A–C–B takes 4. So a time can only get longer than the publisher's: by rounding up to whole minutes, by the 2 min, or by the
-     walk below. A row for one trip or one line only doesn't count as that minimum.
-   - A change of more than 15 min isn't offered, however it is given.
+     walk below. Where the file allows certain trips or lines a shorter change there, that time is the minimum for
+     everybody, because MOTIS can't tell them apart. A time for them alone makes none.
+   - Ways of more than 15 min aren't built. Where a shorter one exists, it gets the time that the file gives, even one over 15 min.
    - A transfer given in one direction links both, but its time is the minimum only in that direction. If the file
      doesn't give the way back, that one can be shorter over other stops. "Transfer not possible" (type 3)
      isn't read, so a walk can link such stops.
