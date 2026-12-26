@@ -330,7 +330,7 @@ const GLUED = new RegExp(
     .filter((w) => /((tag|day|dag|abend)|^weekend|^wochenende)$/.test(w))
     .join(
       "|",
-    )})(morgen|fruh|vormittag|mittag|nachmittag|abend|nacht|ochtend|middag|avond|s?brunch|sfruhstuck|sontbijt)$`,
+    )}|wochenend)(morgen|fruh|vormittag|mittag|nachmittag|abend|nacht|ochtend|middag|avond|s?brunch|s?fruhstuck|s?ontbijt)$`,
 );
 /** "Sonntagmorgen", "Sonntagsbrunch" is two words, and its morning isn't "tomorrow". */
 function unglue(t: Token): Token[] {
@@ -338,7 +338,7 @@ function unglue(t: Token): Token[] {
   if (!m) return [t];
   // ("Sonntagsbrunch")
   const part = m[2] === "morgen" ? "morgens" : m[2]?.replace(/^s(?=[bfo])/, "");
-  return [m[1], part].map((w, i) => ({
+  return [m[1] === "wochenend" ? "wochenende" : m[1], part].map((w, i) => ({
     raw: w as string,
     text: w as string,
     capital: false,
@@ -683,15 +683,37 @@ const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
 /** Something to eat, and not only to drink. */
 const DRINK =
   /^(kaffee|coffee|koffie|((einen )?kaffee|koffie) (trinken|drinken)|drink (a )?coffee|boire un cafe)$/;
-const COFFEE_WITH =
-  /(^| )(kaffee|coffee|koffie|tee|tea|thee|un cafe) (und|and|en|et|mit|with|met|avec|plus) | (und|and|en|et|mit|with|met|avec|plus) ((einen|einem|einer|a|an|een|un) )?(kaffee|coffee|koffie|tee|tea|thee|cafe)( |$)/;
+const COFFEE =
+  "(kaffee|milchkaffee|coffee|koffie|tee|tea|thee|the|cappuccino|espresso|latte|latte macchiato|americano|un cafe)";
+/** Coffee and cake together, not one after the other. ("Café mit Kuchen" is a café.) */
+const COFFEE_WITH = (() => {
+  const cake = "\\S*(kuchen|torten?|cakes?|gebak|taart|gateaux?|patisseries?)";
+  const few = "((?!(danach|dann|then|afterwards|later|daarna|dan|puis|ensuite|apres) )\\S+ ){0,3}?";
+  const and = "(und|and|en|et|plus)";
+  const either = "(und|and|en|et|plus|mit|with|met|avec)";
+  return new RegExp(
+    `(^| )(${COFFEE} ${either} ${few}${cake}|cafe ${and} ${few}${cake}|${cake} ${either} ${few}(${COFFEE}|cafe))( |$)`,
+  );
+})();
 const POURED =
   /^(cocktails?|longdrinks?|drinks?|bier|biere|beers?|biertje|pints?|wein|weine|wines?|vin|vins|wijn|wijntje|aperol|spritz)$/;
 /** What "outside" stands in front of: "outside of Ulm", "outside the centre", "dehors d'Ulm". */
-const isPlaceBehind = (next: Piece) =>
-  !next.words[0]?.comma &&
-  (/^(of|the|het|de|d|du|la|le|l)$/.test(next.words.map((w) => w.text).join(" ")) ||
-    (!speaks(next) && !next.meanings.length));
+function isPlaceBehind(next?: Piece, behind?: Piece): boolean {
+  if (!next || next.words[0]?.comma) return false;
+  const word = next.words.map((w) => w.text).join(" ");
+  if (/^(of|de|d|du)$/.test(word)) return true;
+  // (but "dehors le dimanche")
+  if (/^(the|het|la|le|l)$/.test(word))
+    return (
+      !!behind &&
+      (!speaks(behind) || !!has(behind, "kind")) &&
+      !/^(whole|toute?)$/.test(behind.words[0]?.text ?? "")
+    );
+  // ("waar je buiten kunt zitten")
+  return (
+    !speaks(next) && !next.meanings.length && !/^(kunt|kan|kunnen|mag|mogen|wil|willen)$/.test(word)
+  );
+}
 const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
 /** What one does at a table. */
 const AT_TABLES =
@@ -1251,7 +1273,7 @@ function readStop(
     if (
       /^(outside|buiten|dehors)$/.test(p.words.at(-1)?.text ?? "") &&
       next &&
-      isPlaceBehind(next)
+      isPlaceBehind(next, parts[i + 2])
     ) {
       left.push(rawOf([p]));
       continue;
@@ -2543,9 +2565,19 @@ function onlyWhenAndWhere(text: string): boolean {
 const DINER = /(?<!\p{L})(diner|dineren|souper)(?!\p{L})/iu;
 const DUTCH_OR_FRENCH_TIME =
   /(?<!\p{L})(?:om|rond|na|vanaf|tegen|tot|uur|vanavond|vers|à|après|dès|avant|ce soir|heures?|\d{1,2} ?h(?:\d\d)?)(?!\p{L})/iu;
-/** "Im Hotel gibt es kein Frühstück, wo …": what is asked for comes behind it. */
-const BACKGROUND =
-  /^[^,;.!?]*(?<!\p{L})(?:gibt|hat|haben|is|are|there['’]s|has|have|zijn|heeft|hebben|a)(?!\p{L})[^,;.!?]*(?<!\p{L})(?:kein(?:e[nrms]?|s)?|no|not|geen|pas)(?!\p{L})[^,;.!?]*[,;.!]\s*(?=(?:(?:und|and|en|et|also|so|dus|donc|alors)\s+)?(?:wo|where|waar|où)(?!\p{L}))/iu;
+/** "Im Hotel gibt es kein Frühstück, wo …": what is asked for comes behind it. (But not behind "a
+ * restaurant that is not a chain, where …") */
+const BACKGROUND = new RegExp(
+  `^\\s*(?!\\S+\\s[^,;.!?]*(?<!\\p{L})(?:that|which|who|qui|dat|die)(?!\\p{L}))(?:${[
+    "(?:hier |here |ici )?(?:es )?gibt(?: es)?|there (?:is|are)|there['’]s|er (?:is|zijn)|(?:il )?n['’]y a",
+    "(?:im|in|am|bei|beim|at|dans|à|au|unser|mein|das|der|die|our|my|the|notre|mon|le|la|l['’]|ons|mijn|het|de)(?!\\p{L})[^,;.!?]*?(?<!\\p{L})(?:gibt|hat|haben|is|are|has|have|does|heeft|hebben|a)",
+    "(?:our|my|the)(?!\\p{L})[^,;.!?]*?(?=\\s(?:does|do|has|have|is|are)n['’]t)",
+    "(?:it|es|das|c|ce|het|dat|this|that)(?:['’]s|['’]est| is| ist| n['’]est)",
+  ].join(
+    "|",
+  )})(?!\\p{L})[^,;.!?]*(?<!\\p{L})(?:kein(?:e[nrms]?|s)?|nicht|no|not|geen|niet|pas|(?:does|do|has|have|is|are)n['’]t)(?!\\p{L})[^,;.!?]*[,;.!]\\s*(?=(?:(?:und|and|en|et|also|so|dus|donc|alors)\\s+)?(?:wo|where|waar|où)(?!\\p{L}))`,
+  "iu",
+);
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -3055,7 +3087,9 @@ function readSpoken(
     price.max !== undefined &&
     (all.some((p) => p.words.length === 1 && POURED.test(p.words[0]?.text ?? "")) ||
       // ("Kaffee und Kuchen unter 5 €": the two together)
-      (COFFEE_WITH.test(talk) && stops[priced]?.traits.some((t) => t.id === "cake")))
+      (COFFEE_WITH.test(talk) &&
+        (stops[priced]?.traits.some((t) => t.id === "cake") ||
+          stops[priced]?.dish?.some((d) => /kuchen|cake|torte|taart/i.test(d)))))
   )
     left.push(`${price.max}`);
   else if (price.max !== undefined) {

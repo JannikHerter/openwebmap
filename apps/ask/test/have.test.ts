@@ -920,3 +920,45 @@ it("asks for music that is missed, and against music somebody states", () => {
   expect(live("there is no live music")).toEqual([{ id: "liveMusic", not: true }]);
   expect(after("Restaurant in Ulm", "es gibt keins mit Terrasse").left).toEqual(["keins"]);
 });
+
+it("still sits outside on a Sunday", () => {
+  for (const [first, then] of [
+    ["", "manger dehors le dimanche à Ulm"],
+    ["Restaurant à Ulm", "dehors le dimanche ?"],
+    ["", "eat outside in Ulm on Sunday"],
+  ] as Array<[string, string]>) {
+    const { query, left } = first ? after(first, then) : ask(then);
+    expect(left, then).toEqual([]);
+    expect(query?.stops[0], then).toMatchObject({
+      traits: [{ id: "outdoorSeating" }],
+      time: { day: "su" },
+    });
+  }
+});
+
+it("keeps what was asked for in front of a where", () => {
+  expect(ask("an Italian restaurant that is not a chain, where we can sit outside")).toMatchObject({
+    left: [],
+    query: {
+      stops: [
+        {
+          find: ["amenity=restaurant"],
+          cuisine: expect.arrayContaining(["italian"]),
+          traits: [{ id: "independent" }, { id: "outdoorSeating" }],
+        },
+      ],
+    },
+  });
+  expect(
+    ask("a hotel that has no breakfast, where dogs are allowed").query?.stops[0]?.find,
+  ).toEqual(["tourism=hotel"]);
+  expect(ask("The hotel doesn't have breakfast, where can I have breakfast in Ulm?").left).toEqual([
+    "The hotel doesn't have breakfast",
+  ]);
+});
+
+it("holds no cappuccino's price against the cake", () => {
+  for (const both of ["Kuchen und Kaffee unter 6 €", "café et gâteau à moins de 6 €"])
+    expect(ask(both).left, both).toEqual(["6"]);
+  expect(ask("Wochenendbrunch in Ulm").query).toEqual(ask("Brunch am Wochenende in Ulm").query);
+});

@@ -1530,6 +1530,9 @@ it("asks for the cake's price in a café with cake, and for the coffee's otherwi
   // (the two together: neither's price says that)
   for (const both of ["Kaffee und Kuchen unter 5 €", "koffie met gebak onder de 5 euro"])
     expect(parseRules(both).left, both).toEqual(["5"]);
+  expect(ask("Cappuccino und Kuchen unter 6 €")?.stops[0]?.price).toBeUndefined();
+  expect(ask("Kaffee und ein Stück Kuchen unter 6 €")?.stops[0]?.price).toBeUndefined();
+  expect(ask("Café und danach Kuchen unter 15 €")?.stops[1]?.price?.max).toBe(15);
 });
 
 it("reads the English article in a follow-up, and a Dutch menu's 'Indisch'", () => {
