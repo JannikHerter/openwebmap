@@ -147,6 +147,60 @@ describe("mergeResults (search bias)", () => {
     ).toBe("N1");
   });
 
+  it("puts the house here first when its street was typed by the name on the sign", () => {
+    // app in German, map on Tallinn: Viru is shown as Lehmstraße, another town has a Viru too
+    const house = (id: number, street: string, city: string, at: LngLat, names?: string[]) =>
+      placeFromPhoton({
+        geometry: { coordinates: at },
+        properties: {
+          ...{ osm_type: "N", osm_id: id, osm_key: "place", osm_value: "house", type: "house" },
+          ...{ street, housenumber: "5", city, countrycode: "EE" },
+          ...(names ? { street_names: names } : {}),
+        },
+      });
+    const here = house(1, "Lehmstraße", "Tallinn", [24.748, 59.437], ["Viru", "Viru Street"]);
+    const there = house(2, "Viru", "Rakvere", [26.14, 59.34]);
+    const other = house(3, "Vana-Viru", "Tallinn", [24.75, 59.438]);
+    const view = { center: [24.75, 59.437] as LngLat, radiusKm: 10 };
+    const first = (q: string, ...found: Place[]) => mergeResults(found, found, q, 8, view)[0];
+    expect(first("Viru 5", other, there, here)?.name).toBe("Lehmstraße 5");
+    expect(first("5 Viru", other, there, here)?.id).toBe("N1");
+    expect(first("Viru 5, Tallinn", other, there, here)?.id).toBe("N1");
+    expect(first("Viru 5, Rakvere", other, there, here)?.id).toBe("N2");
+    expect(first("Viru 7", other, there, here)?.id).toBe("N3");
+  });
+
+  it("puts a place searched by its abbreviation before what is called after it", () => {
+    const found = (id: number, key: string, value: string, name: string, at: LngLat, more = {}) =>
+      placeFromPhoton({
+        geometry: { coordinates: at },
+        properties: {
+          ...{ osm_type: "N", osm_id: id, osm_key: key, osm_value: value, type: "house" },
+          ...{ name, countrycode: "DE", ...more },
+        },
+      });
+    const taxi = found(1, "amenity", "taxi", "KaDeWe", [13.342, 52.502]);
+    const store = found(2, "shop", "department_store", "Kaufhaus des Westens", [13.341, 52.5016], {
+      ...{ other_names: ["KaDeWe"], extra: { wikidata: "Q1" } },
+    });
+    const berlin = { center: [13.4, 52.52] as LngLat, radiusKm: 10 };
+    // (the geocoder's best guess worldwide is something else here)
+    const ids = (q: string, biased: Place[], view = berlin) =>
+      mergeResults(biased, [], q, 8, view).map((p) => p.id);
+    for (const q of ["KaDeWe", "kadewe "]) expect(ids(q, [taxi, store])).toEqual(["N2", "N1"]);
+    expect(mergeResults([taxi, store], [], "KaDeWe", 8, berlin)[0]?.name).toBe(
+      "Kaufhaus des Westens",
+    );
+    // a few small letters are as likely the start of a name: the geocoder's order stays
+    const munich = { center: [11.57, 48.14] as LngLat, radiusKm: 10 };
+    const street = found(3, "highway", "residential", "Tumblingerstraße", [11.556, 48.126]);
+    const uni = found(4, "amenity", "university", "Technische Universität", [11.567, 48.149], {
+      other_names: ["TUM"],
+    });
+    expect(ids("TUM", [street, uni], munich)).toEqual(["N4", "N3"]);
+    expect(ids("tum", [street, uni], munich)).toEqual(["N3", "N4"]);
+  });
+
   it("puts a well-known place of that name before local namesakes", () => {
     const famous: Place = {
       ...place("W518071791", "Brandenburger Tor", "house"),
@@ -249,6 +303,77 @@ describe("mergeResults (search bias)", () => {
       }),
     ];
     expect(mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0]?.id).toBe("ams");
+  });
+
+  // real answers (trimmed) for the map near Riedlingen, zoomed in
+  it("in the country, what is called so comes before what only begins so or is far away", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const first = (q: string, biased: Place[], global: Place[]) =>
+      mergeResults(biased, global, q, 8, view).map((p) => p.id)[0];
+    const village = { kind: "city", category: "place=village" };
+    const doctor = at("ehingen", "HNO-Arzt Ehingen", [9.725, 48.283]);
+    const hnojne = at("hnojne", "Hnojné", [22.07, 48.78], { tags: { wikidata: "Q670013" } });
+    expect(first("hno", [doctor, hnojne], [hnojne])).toBe("ehingen");
+    // nothing around is called so: the landmark being typed
+    expect(first("hnoj", [doctor, hnojne], [hnojne])).toBe("hnojne");
+
+    const office = at("office", "AOK Biberach KundenCenter Riedlingen", [9.475, 48.156]);
+    const far = at("far", "AOK", [8.1, 49.55], { tags: { wikidata: "Q2632331" } });
+    expect(first("aok", [office, far], [far])).toBe("office");
+    // … unless the geocoder knows it to be what is meant
+    expect(first("aok", [far, office], [far])).toBe("far");
+
+    const inspection = at("inspection", "TÜV Süd", [9.48, 48.15]);
+    const tuv = at("tuv", "Tuv", [9.9, 60.9], village);
+    expect(first("tüv", [inspection, tuv], [far, tuv])).toBe("inspection");
+    expect(first("tuv", [inspection, tuv], [far, tuv])).toBe("tuv");
+  });
+
+  it("in the country, a word every town has is the next one, a word of a sight's name the sight", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const first = (q: string, biased: Place[], global: Place[], native: Place[] = []) =>
+      mergeResults(biased, global, q, 8, view, native).map((p) => p.id)[0];
+    const near = at("saulgau", "Kino Saulgau", [9.5, 48.01], { category: "amenity=cinema" });
+    const berlin = at("berlin", "Kino International", [13.42, 52.52], {
+      category: "amenity=cinema",
+      tags: { wikidata: "Q315578" },
+    });
+    expect(first("kino", [near], [berlin])).toBe("saulgau");
+    expect(first("kino", [near, berlin], [berlin])).toBe("saulgau");
+    // … unless the geocoder knows it to be what is meant, or it is called just that in its language
+    expect(first("kino", [berlin, near], [berlin])).toBe("berlin");
+    expect(first("kino", [near], [berlin], [{ ...berlin, name: "Kino" }])).toBe("berlin");
+
+    // no reason to put another far one first
+    const company = at("company", "SAP SE", [8.64, 49.29], {
+      category: "office=company",
+      tags: { wikidata: "Q552581" },
+    });
+    const farm = at("farm", "Sap", [12.6, 49.6], { category: "place=farm" });
+    const dealer = at("dealer", "SAP Partner", [9.9, 48.4], { category: "office=it" });
+    expect(first("sap", [farm, dealer], [company])).toBe("company");
+    // … nor a street, or what isn't called so at all
+    const street = at("street", "SAP-Allee", [9.48, 48.15], { category: "highway=residential" });
+    expect(first("sap", [street, dealer], [company])).toBe("company");
+    const mill = at("mill", "Sappi", [9.75, 48.28], { category: "man_made=works" });
+    const parking = at("parking", "SAP Parkplatz", [9.9, 48.4], { category: "amenity=parking" });
+    expect(first("sap", [mill, parking], [company])).toBe("company");
+    const centre = at("centre", "Congress Center", [10.0, 48.4], {
+      category: "amenity=conference_centre",
+      tags: { wikidata: "Q1" },
+    });
+    const arts = at("arts", "Congress", [16.3, 48.2], {
+      category: "amenity=arts_centre",
+      tags: { wikidata: "Q2" },
+    });
+    expect(first("congress", [centre], [centre, arts])).toBe("centre");
+
+    const optician = at("optician", "Eiffel Optic", [9.9, 48.4], { category: "shop=optician" });
+    const tower = at("tower", "Eiffel Tower", [2.294, 48.858], {
+      category: "man_made=tower",
+      tags: { wikidata: "Q243" },
+    });
+    expect(first("eiffel", [optician], [tower])).toBe("tower");
   });
 
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
@@ -431,7 +556,7 @@ describe("station names", () => {
       category: "craft=brewery",
       tags: { wikidata: "Q2" },
     });
-    const names = mergeResults([pub, brewery], [], "3 Fonteinen", 8, lyon).map((p) => p.id);
+    const names = mergeResults([brewery, pub], [], "3 Fonteinen", 8, lyon).map((p) => p.id);
     expect(names).toEqual(["N4", "N3"]);
   });
 

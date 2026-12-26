@@ -129,7 +129,7 @@ extra_input worship build-worship-names.sh
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
-# conversion. Without one the step stops here and the live index stays: the import would
+# conversion. Without one (and without Overture's copy, which German states have) the step stops here and the live index stays: the import would
 # build an index without that register's house numbers and swap it in
 # (ADDRESSES_ALLOW_MISSING=1 goes on without it)
 # shellcheck disable=SC2329 # called by step

@@ -83,14 +83,23 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
   cars were measured.
 - Ramps have a rule of their own: `speed = √(limit · average)`, with at most 100 km/h as the limit. The average is
   further off there than on roads (primary roads' ramps: 39 km/h where cars drive 62), and a limit above 100 makes nobody drive a bend faster.
-  Turn lanes at junctions keep the average.
+  Turn lanes at junctions keep the average. So do motorway ramps with a limit above 100 (Germany's `none` too) or a traffic light: the average is too fast there already.
 - Roundabouts, driveways and rough surfaces keep their own values.
+- A direction without a limit of its own has the road's general one. Valhalla gave it the other direction's (`maxspeed=60` with
+  `maxspeed:backward=80`: 80 both ways; 13 such ways in the Netherlands).
 - Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
   only one of them is tagged.
 
 **The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
-eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph. The same goes for the
-Android app and new offline regions: its release has to send `speed_penalty_factor` (`RoutingHttp.kt`) first.
+eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
+
+**The offline regions of the Android app wait.** The phone routes with a Valhalla of its own. Apps from 0.10.0 on tell it not to avoid fast roads
+(`speed_penalty_factor`, `RoutingHttp.kt`), older ones can't, and all of them read the same list of regions. So `build-offline.sh` refuses
+a graph with these speeds (`owm_limit_speeds` in its `valhalla.json`), and the phones keep the regions of the graph before. Allow it
+with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days: apps from 0.6.0 on look for a new version every day.
+Who still has an older app after that gets detours on eco trips without a connection, until they update. Until then the disk of the server also
+holds the basemap and the packed graph the old regions are cut from.
+
 Don't run Valhalla's `valhalla_assign_speeds` on such a graph, it would put the averages back.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
@@ -110,25 +119,37 @@ lights: against cameras they are 9 % too short in town. This table is from befor
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
-It changes routes, not only times. Between the same two graphs 35 of 291 car trips take another way (less than 80 %
-shared). Over all trips the planned time is 3 to 7 % shorter in the median, by distance. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
-kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
+It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
+shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
+speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
+Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
 
-The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked with two more graphs from the same map data, with
-and without it, against NDW's times of the same day, 13:19; both on quiet roads:
+The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
+on the stretches of at least 100 m that are mostly ramp and have five good measurements or more. "Typical miss" is the median of how far we are off, whichever way:
 
-| Dutch ramps | Stretches | Time off, before | After | More than 25 % off |
+| Dutch ramps | Stretches | Time off, before | After | Typical miss |
 |---|---:|---:|---:|---:|
-| Measured by cars' positions, all | 793 | +24 % | +5 % | 52 % → 22 % |
-| of these in Zeeland, Groningen, Gelderland (not in the fit) | 95 | +32 % | +6 % | 56 % → 26 % |
-| of these with traffic lights | 126 | +22 % | −13 % | 57 % → 37 % |
-| Loops in the road | 129 | +13 % | +7 % | 29 % → 15 % |
+| Measured by cars' positions, all | 3,344 / 3,314 | +25 % / +29 % | +5 % / +7 % | 28 → 13 % / 31 → 14 % |
+| of these in three areas not in the fit (rectangles around Zeeland, Groningen, Gelderland) | 420 / 405 | +31 % / +32 % | +6 % / +7 % | 34 → 13 % / 33 → 13 % |
+| Loops in the road | 202 / 201 | +17 % / +18 % | +10 % / +10 % | 18 → 11 % / 18 → 10 % |
 
-Two kinds got worse, both on motorways, where we were already too fast: ramps with a limit of 130 (25 stretches, 14 % too fast → 22 %)
-and ramps with traffic lights (21 stretches, 20 % → 26 %). The wait at lights isn't in the graph. German ramps tagged
-`maxspeed=none` may do the same: not measured. Of the tool's 28 groups (by source, class and limit, ramps and roads together) none got
-worse, but the camera stretches (17) are too few to tell. 13 of 387 car trips take another way, and the
-planned time is 1 to 3 % shorter in the median, by distance. No bike (110) or truck (105) trip does.
+- Worse than before: motorway ramps with a limit of 70 (37 stretches, 5 % too long → 17 %) and 80 (81, 1 % → 5 %). The average is above
+  the limit there, and we don't plan faster than the limit.
+- Motorway ramps with a limit of 130 (105 stretches, 12 % too fast) and with traffic lights (89, 31 % too fast) keep the average, because the
+  rule made them 21 % and 34 % too fast. The wait at lights isn't in the graph. For ramps with a light on primary and secondary roads the rule helps, on trunk roads it hardly matters.
+- These two exceptions were computed edge by edge from two graphs from the same map data, with and without the rule, not measured on a graph built with them.
+- German ramps weren't measured.
+
+**Whole trips** got better with both rules, for roads and ramps (graphs with and without them, before the two exceptions). 1,094 random car trips,
+each with at least 60 % of its way (70 % of what differs) measured by cars' positions on 24 and 25 December, 18 s added per traffic light:
+
+| Dutch car trips | Typical miss of the planned time | Estimated real time of the way we choose, mean of all trips |
+|---|---:|---:|
+| All | 9 → 4 % / 11 → 5 % | −6 s (−9 to −2) / −5 s (−9 to −3) |
+| Under 10 km | 7 → 7 % / 8 → 6 % | −2 s (−5 to +2) / −2 s (−6 to +2) |
+
+So the new ways are a little faster. On short trips the difference is too small to tell. They are now planned 4 to 7 % too short, before 4 to 6 % too
+long: the router hardly counts the wait at lights. Rush hours weren't measured.
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
