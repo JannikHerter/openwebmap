@@ -387,18 +387,20 @@ made smaller on purpose the comparison fails, so it does look.
 
 Registers imported into OSM make a comparison too easy. So we hid addresses in Luxembourg's OSM data (`hide.ts`: every tenth address, and all
 addresses of every twentieth street), let Nominatim import the rest, and asked both for what was hidden. Six times, each with another choice of what
-is hidden (26 December 2026, map of 21 December, `315792d57`). Right, Nominatim → ours, bold where Nominatim is better:
+is hidden (26 December 2026, map of 21 December, `b96299523`). Right, Nominatim → ours, bold where Nominatim is better:
 
 | | houses | Street | Postcode |
 |---|---|---|---|
-| a single house | 70,922 | 91.6 → 96.0 % | 69.7 → 96.7 % |
-| a single house (held back) | 27,169 | 92.1 → 95.9 % | 71.9 → 97.1 % |
-| a whole street | 37,099 | **91.9 → 91.5 %** | **31.8 → 29.9 %** |
-| a whole street (held back) | 13,466 | **91.8 → 91.7 %** | **41.2 → 39.9 %** |
+| a single house | 70,922 | 91.6 → 96.7 % | 69.7 → 97.1 % |
+| a single house (held back) | 27,169 | 92.0 → 96.8 % | 71.9 → 97.5 % |
+| a whole street | 37,099 | 91.9 → 94.1 % | **31.8 → 29.9 %** |
+| a whole street (held back) | 13,466 | 91.8 → 94.5 % | **41.2 → 39.8 %** |
+
+For the street of a whole hidden street ours is better in each of the six, by 1.3 to 2.7 points. For the postcode Nominatim is.
 
 ### A street without any address
 
-Where no house of a street has an address, Nominatim was a little better. Our rules then sometimes believed a neighbour on the next street more than the
+Where no house of a street has an address, Nominatim was a little better at first: 91.9 against 91.5 % for the street, held back 91.8 against 91.7 %. Our rules then sometimes believed a neighbour on the next street more than the
 nearest road. Two rules came of it: a street has [each number once](#street), and to a house with a number its road counts more. Ours before → after, with
 two of the six choices, and the same test in two open regions of Brandenburg (there without Nominatim):
 
@@ -411,7 +413,7 @@ two of the six choices, and the same test in two open regions of Brandenburg (th
 The postcode of a street without any stays a guess in Luxembourg, where most postcodes are of one street only. Around Cottbus it is right for 98.8 %, in the
 Mark for 99.9 %.
 
-An earlier version of this page said the opposite (89.5 → 91.6 %): then a street was the same spelling in the same town, so some
+An older test had missed that (89.5 → 91.6 %): there a street was the same spelling in the same town, so some
 neighbours with another spelling or town still knew the hidden name.
 
 ## Results
