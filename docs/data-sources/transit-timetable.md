@@ -169,7 +169,7 @@ on 31 December, Thiers on 2 January. Once their publisher has a new file, take t
 |---|---|---|
 | E18 Montélimar – Privas | Montélimar's file: the same trips, and it has delays | Ardèche's |
 | 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's, which has the whole way to Valence and Dieulefit | Montélimar's, which has only the part near the city. One trip on school days is only there (8:57 from Montboucher) |
-| 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips | Cantal's |
+| 283 Mende – Clermont-Ferrand (SNCF: K150) | Lio's (Occitanie), which has more trips and stops | Cantal's and SNCF's |
 | LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
 | X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |
 | X33 Bellegarde – Divonne | The Cars Région Express', which has it all year | The Swiss file's, which has the same trips now and none in March and June |
