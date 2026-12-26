@@ -89,6 +89,30 @@ If a feed reports on the train again after that, in the same round, the last mes
 for a train), and a train without a copy gets a new one with all its stops. Tests:
 `cancel_after_delay.*`.
 
+## The day of a live trip
+
+`nigiri-days.patch` (`src/rt/gtfsrt_update.cc`, for the server only) puts live data on the day it is about. Many feeds name a
+trip without its date (`start_date`), and nigiri then took the UTC date of the feed's timestamp. A bus at 1:30 belongs to the
+timetable of the day before ("25:30"), so from midnight UTC on its delay went to the next night's bus. If the feed has times, that bus
+moved by a day, and the search didn't have it anymore. Other feeds (Zagreb) do give a date, but the one on which the bus leaves.
+
+- **No date, but times:** the day whose run is closest to the times.
+- **Neither** (delays only, cancellations, vehicles): the run closest to the feed's timestamp, if it's running or starts or ended less than
+  3 hours from it. Otherwise today, as before: in the evening a feed can still have this morning's cancelled trains, and tomorrow's do run.
+- **A date whose run is hours off the times**, or without a run: the day before or after, if its run is less than 3 hours from them.
+- **Times that still are over an hour before the trip or 12 hours after it** are wrong or another day's: the update is left out, and the
+  trip runs as planned. Not if it gives delays or cancels the trip, as those say enough without the times.
+- **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
+  late January days too early.
+
+Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
+
+If a feed has both, the delay counts, as in MOTIS before. nigiri's `master` takes the time
+([#491](https://github.com/motis-project/nigiri/pull/491)), as the specification says, but Trenitalia's feed in France has the *scheduled*
+time next to the delay, and Renfe's a time that is hours off. For feeds without a date, `master` has
+[#485](https://github.com/motis-project/nigiri/pull/485). It goes by the feed's timestamp alone and looks 12 hours far, which would take a
+cancellation of tonight's train for yesterday's in the morning. Tests: `rt.gtfsrt_day_*`, and #485's own.
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
