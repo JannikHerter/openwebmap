@@ -2661,12 +2661,16 @@ function askedAt(text: string): number | undefined {
 }
 /** "Wo gibt es ein Café? Wir haben kein WLAN": the same behind the question. */
 const STATED_LAST =
-  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce qu)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
+  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
+/** "Und wo kann man danach was trinken?": "danach" in the middle. */
+const LATER_ON =
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L})(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
   const left: string[] = [];
   let text = asked;
+  let turned = "";
   const put = (from: string, to: string, at = text.indexOf(from)) => {
     text = text.slice(0, at) + to + text.slice(at + from.length);
     if (to.trim()) back.push([to.trim(), from.trim()]);
@@ -2675,6 +2679,22 @@ function reworded(asked: string, first: boolean) {
   while (phrase && text.includes(phrase)) put(phrase, "and");
   const meal = DINER.exec(text);
   if (meal?.[1] && DUTCH_OR_FRENCH_TIME.test(text)) put(meal[1], "dîner", meal.index);
+  // ("und wo kann man danach was trinken?")
+  const later = first ? null : LATER_ON.exec(text);
+  if (later?.groups?.then) {
+    const { then } = later.groups;
+    text = `${then} ${text.replace(/^\s*(?:und|and|en|et)\s+/iu, "").replace(new RegExp(`\\s*(?<!\\p{L})${then}(?!\\p{L})`, "iu"), "")}`;
+    turned = text;
+  }
+  // ("vegan or at least vegetarian": no place called "least")
+  const least =
+    /(?<!\p{L})at least(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons)))/iu.exec(
+      text,
+    )?.[0];
+  if (least) {
+    left.push(least);
+    text = text.replace(least, "").replace(/\s{2,}/g, " ");
+  }
   const brought = BROUGHT.exec(text);
   if (brought?.groups?.take) {
     const { chair, take } = brought.groups;
@@ -2732,11 +2752,13 @@ function reworded(asked: string, first: boolean) {
     put(none, "");
   }
   const own = (said: string) =>
-    back.reduce(
-      (t, [now, was]) =>
-        saidIn(asked, t) ? t : t.replace(new RegExp(`(?<!\\p{L})${now}(?!\\p{L})`, "iu"), was),
-      said,
-    );
+    said === turned
+      ? asked
+      : back.reduce(
+          (t, [now, was]) =>
+            saidIn(asked, t) ? t : t.replace(new RegExp(`(?<!\\p{L})${now}(?!\\p{L})`, "iu"), was),
+          said,
+        );
   return { text, left, own };
 }
 /** ("eins" isn't what was said in "keins") */

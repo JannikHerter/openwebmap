@@ -1093,3 +1093,33 @@ it("knows where 'near there' is when the question says it", () => {
   const kids = ask("Wo kann ich Pizza für die Kinder mitnehmen?").query?.stops[0]?.traits;
   expect(kids).toEqual([{ id: "takeaway" }]);
 });
+
+it("hears 'danach' in the middle of a question, too", () => {
+  for (const then of ["und wo kann man danach was trinken?", "und danach was trinken?"])
+    expect(after("Pizza heute Abend um 20 Uhr", then).query?.stops, then).toMatchObject([
+      { dish: ["Pizza"], time: { at: "20:00" } },
+      { find: ["amenity=bar", "amenity=pub"], time: { day: "today" } },
+    ]);
+  // (the breakfast isn't the zoo's)
+  for (const then of ["und wo kann ich danach frühstücken?", "und danach frühstücken?"])
+    expect(after("Zoo in Ulm", then), then).toMatchObject({
+      left: [],
+      query: {
+        stops: [
+          { find: ["tourism=zoo"], traits: [] },
+          { find: expect.arrayContaining(["amenity=restaurant"]), traits: [{ id: "breakfast" }] },
+        ],
+      },
+    });
+  const unread = "wo kann man danach spazieren und xyz machen?";
+  expect(after("Restaurant in Ulm", unread).left).toEqual([unread]);
+});
+
+it("looks for no place called 'least'", () => {
+  for (const said of [
+    "vegan or at least vegetarian restaurant",
+    "restaurant open until at least 10pm",
+  ])
+    expect(ask(said), said).toMatchObject({ query: { where: { kind: "map" } } });
+  expect(ask("restaurant for at least 10 €").left).toEqual(["at least 10 €"]);
+});

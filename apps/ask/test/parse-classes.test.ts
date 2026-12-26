@@ -1477,7 +1477,6 @@ it("looks for breakfast elsewhere if somebody asks where to have it", () => {
     ["und wo kann ich frühstücken?", "Museum"],
     ["and where can I have breakfast?", "Park"],
     ["en waar kan ik ontbijten?", "museum"],
-    ["und wo kann ich danach frühstücken?", "Zoo"],
     ["et où prendre le petit-déjeuner ?", "musée"],
   ]) {
     const stop = sure(question as string, before);

@@ -1,6 +1,7 @@
 import type { TraitId } from "@openwebmap/shared/ask";
 import type { Doc } from "../crawl/site.ts";
 import { type Fact, quote } from "../facts.ts";
+import { aboutOthers, namesOthers } from "./others.ts";
 
 /**
  * What a place says about itself, sentence by sentence. Careful rather than complete: a rule
@@ -52,9 +53,9 @@ const GERMAN =
 /** "Coffee to go", "Frühstück to go", "eat in or to go", but not "a great place to go with friends". */
 const TO_GO = [
   "(?<!(places?|way|time|ready|good)-)to-go(?!\\p{L})",
-  "(?<!\\p{L})(\\S*(kaffee|coffee|café|koffie|tee|tea|cappuccino|espresso|latte|frühstück|breakfast|lunch|dinner|brunch|mittagstisch|mittagessen|food|essen|speisen?|gerichte?|dish(es)?|meals?|snacks?|drinks?|getränke?|cocktails?|pizz[ae]n?|pasta|burger|sandwich(es)?|salate?|salads?|sushi|döner|bowls?|suppen?|soups?|kuchen|cakes?|waffeln?|crêpes?|menüs?|menus?|wraps?|curry|nudeln|noodles|smoothies?|eis|ice cream|maaltijden|eten|fries|pommes|bestellung(en)?|takeaway|schnitzel|brötchen|semmeln?|croissants?|tacos?|burritos?|steaks?|kebabs?|falafel|fingerfood|snack)(s|es|n)?) to ?go(?! (to|out|with|for a walk)(?!\\p{L}))(?!\\p{L})",
+  "(?<!\\p{L})(\\S*(kaffee|coffee|café|koffie|tee|tea|cappuccino|espresso|latte|frühstück|breakfast|lunch|dinner|brunch|mittagstisch|mittagessen|food|essen|speisen?|gerichte?|dish(es)?|meals?|snacks?|drinks?|getränke?|cocktails?|pizz[ae]n?|pasta|burger|sandwich(es)?|salate?|salads?|sushi|döner|bowls?|suppen?|soups?|kuchen|cakes?|waffeln?|crêpes?|menüs?|menus?|wraps?|curry|nudeln|noodles|smoothies?|eis|ice cream|maaltijden|eten|fries|pommes|bestellung(en)?|takeaway|schnitzel|brötchen|semmeln?|croissants?|tacos?|burritos?|steaks?|kebabs?|falafel|fingerfood|snack)(s|es|n)?) to ?go(?! (to|out|with|alongside|together|along|for a walk)(?!\\p{L}))(?!\\p{L})",
   "^\\P{L}*to go\\P{L}*$",
-  "(?<!\\p{L})(dine|eat)[- ]in(?!\\p{L}).*(?<!\\p{L})to go(?! \\p{L})",
+  "(?<!\\p{L})(dine|eat)[- ]in ?([,/|&+]|or|and|oder|und)+ ?(or |and )?to go(?!\\p{L})",
   "(?<!\\p{L})to go (orders?|menus?|menü|service|cups?|box(es)?|containers?|window)(?!\\p{L})",
   "(or|oder|und|and|&|/|auch|also|available|orders?|ou|of) to go(?!\\p{L})(?!\\s+\\p{L})",
   `(?<=^(.*[^\\p{L}])?${GERMAN}(?!\\p{L}).*)(?<!(ready|good|places?|want|way|time|where|how|have|need|love|like|spots?|reasons?|nice|fun|easy|things?|made|born|free) )(?<!\\p{L})to go(?!\\p{L})(?! (to|for|with|out|and|on|in|there|the|a|by|after)(?!\\p{L}))`,
@@ -334,46 +335,6 @@ export const sentences = (text: string): string[] =>
   // (not after "Mo.", "ca.", "z. B.": a sentence starts with a capital after two letters)
   text.split("\n").flatMap((line) => line.split(/(?<=\p{L}{3}[.!?])\s+(?=[\p{Lu}„"])/u));
 
-const BRANCHES =
-  "(standorten?|filialen|restaurants?|h[äa]usern?|hotels|betrieben?|m[äa]rkten?|caf[ée]s|backshops|b[äa]ckereien|l[äa]den|gesch[äa]ften?|lokalen?|gastst[äa]tten|bierg[äa]rten|studios|pubs|bars|locations|branches|stores|shops|outlets|venues|vestigingen|locaties|winkels|zaken|[ée]tablissements|magasins)";
-/** Words that can only mean the places of one firm. */
-const CHAINED = "(standorten?|filialen|backshops|locations|branches|outlets|vestigingen|locaties)";
-const HOW_MANY =
-  "(einigen?|manchen?|vielen?|mehreren?|meisten|nicht (in )?allen?|zahlreichen?|verschiedenen?|einzelnen?|bestimmten|ausgew[äa]hlten?|teilnehmenden?|(einem )?teil(en)?|some|many|most|several|certain|selected|participating|various|a few|not all|part|sommige|veel|meeste|enkele|verschillende|bepaalde|geselecteerde|deelnemende|niet (in )?alle|certains|plusieurs|plupart|beaucoup|quelques|quelques-uns|pas (dans )?tous)";
-/** "Einige unserer Filialen bieten …", "Je nach Standort …": nobody knows about this one. */
-const NEARBY =
-  "(nähe|\\p{L}*nähe|umgebung|umgeben|zu fuß|fußläufig|gehminuten|entfernt|nearby|near|close|walk(ing)?|around|surrounded|minutes|steps|buurt|loopafstand|omgeving|proximité|à pied|autour|anders als|im gegensatz|unlike|than|contrairement|anders dan)";
-const SOME_OF_THEM = new RegExp(
-  `(?<!\\p{L})(${[
-    `${HOW_MANY} (\\S+-)?${CHAINED}`,
-    // ("viele Restaurants in Laufnähe" says nothing about them)
-    `(?<!(?<!\\p{L})${NEARBY}(?!\\p{L}).*)(einigen?|manchen?|vielen?|(die|den|der) meisten|fast allen?|ausgew[äa]hlten?|teilnehmenden?|nicht (in |an )?allen?|some|many|most|selected|participating|not all|sommige|veel|(de )?meeste|enkele|geselecteerde|deelnemende|niet (in )?alle|certains|(la )?plupart des|quelques|plusieurs|pas (dans )?tous les) (\\S+-)?${BRANCHES}(?!.*(?<!\\p{L})${NEARBY}(?!\\p{L}))`,
-    `${HOW_MANY} ((von|of|van|de) )?(unser(er|en|e)|our|onze|nos) (\\S+ )?(\\S+-)?${BRANCHES}`,
-    `je nach (standort|filiale|restaurant|haus|betrieb|markt)|standortabh[äa]ngig`,
-    `(depending on|varies by|vary by) (the |your )?(location|restaurant|branch|store)`,
-    `afhankelijk van (de |het )?(locatie|vestiging|restaurant)`,
-    `(selon|suivant) (les? |l.)?(restaurant|[ée]tablissement|lieu|magasin)s?`,
-  ].join("|")})(?!\\p{L})`,
-  "iu",
-);
-/** Another business. (But "nebenan im Hof", "im Wintergarten nebenan" is the same house's.) */
-const BUSINESS =
-  "\\p{L}*(caf[ée]|restaurant|b[äa]ckerei|konditorei|gasthaus|gasthof|gastst[äa]tte|hotel|museum|kino|bistro|bar|kneipe|supermarkt|studio|schwimmbad|hallenbad|freibad|kirche|theater|bakery|cinema|pub|church|gym|pool|supermarket|bakkerij|bioscoop|zwembad|kerk|boulangerie|église|piscine)";
-/** "Unser Schwesterhotel bietet …", "Nebenan im Café Müller gibt es …": in the same breath. */
-const NEXT_DOOR = new RegExp(
-  `(?<!\\p{L})(${[
-    "(unser|im|in unserem|das|our|the|in our|ons|notre) (schwester-?(hotel|haus|restaurant|betrieb)|partner-?(hotel|haus|restaurant|betrieb)|(sister|partner) (hotel|restaurant|property|house)|zuster-?(hotel|restaurant)|h[ôo]tel (partenaire|voisin))",
-    `nebenan (im|in der|beim) ${BUSINESS}`,
-    `(im|in der|beim) ${BUSINESS} (gegenüber|nebenan)(?! (dem|der|des|vom)(?!\\p{L}))`,
-    `(das|die|der) ${BUSINESS} (gegenüber|nebenan) (ist|hat|bietet)`,
-    `(in|at) the ${BUSINESS} (across the (street|road)|next door)`,
-    `the ${BUSINESS} (across the (street|road)|next door) (is|has|offers|serves)`,
-  ].join("|")})(?!\\p{L})`,
-  "iu",
-);
-/** What is said in the same breath as the words at `at`. */
-const breath = (s: string, at: number) =>
-  `${/[^,;:–]*$/u.exec(s.slice(0, at))?.[0] ?? ""}${/^[^,;:–]*/u.exec(s.slice(at))?.[0] ?? ""}`;
 /** Reviews quoted on a page, job offers, news of one evening. */
 const NOT_THE_PLACE =
   /heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
@@ -401,7 +362,7 @@ export function extractTraits(doc: Doc): Fact[] {
   for (const [i, s] of all.entries()) {
     // (an FAQ's question)
     const before = (all[i - 1] ?? "").slice(0, 600);
-    if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s) || SOME_OF_THEM.test(s)) continue;
+    if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s)) continue;
     const form = isForm(s);
     const following = (all[i + 1] ?? "").slice(0, 600);
     // both answers in lines of their own: nobody has ticked one yet, or we can't see which
@@ -427,7 +388,7 @@ export function extractTraits(doc: Doc): Fact[] {
       let value: boolean | undefined;
       let words = s;
       let m = rule.no?.exec(s);
-      if (m) value = false;
+      if (m) value = aboutOthers(s, m.index) ? undefined : false;
       else {
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
         const no =
@@ -440,13 +401,12 @@ export function extractTraits(doc: Doc): Fact[] {
           // a form: "Hunde erlaubt: ☐ ja ☒ nein"
           form;
         m = no ? null : affirmed(rule.yes, s);
-        const apart =
-          notNow(s, year) || FOR_SOME.test(s) || (!!m && NEXT_DOOR.test(breath(s, m.index)));
+        const apart = notNow(s, year) || FOR_SOME.test(s) || (!!m && aboutOthers(s, m.index));
         if (m) value = QUESTION.test(s) || apart ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {
           m = rule.yes.exec(before);
-          if (m && !rule.not?.test(before)) {
+          if (m && !rule.not?.test(before) && !namesOthers(s)) {
             const yes = YES.test(s);
             // ("Kostet das WLAN etwas? Nein": a no to that isn't a no to the thing itself)
             if (yes ? !NEGATED.test(s) && !apart : IS_THERE.test(before)) value = yes;
