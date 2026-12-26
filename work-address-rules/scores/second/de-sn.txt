@@ -1,0 +1,366 @@
+seen                          n     dump %     ours %
+  House  street           709907      99.89      99.89
+  House  postcode         709907      99.87      99.92
+  House  municipality     709907      99.19      99.05  <<
+  House  place            672103      95.16      94.85  <<
+  House  town shown       672103      99.08      99.00  <<
+  House  no false place   672103      79.89      89.72
+  Poi    street            24054      88.33      97.20
+  Poi    postcode          25562      97.79      99.69
+  Poi    municipality      25584      98.50      99.01
+  Poi    place             24306      92.68      94.10
+  Poi    town shown        24306      98.02      99.02
+  Poi    no false place    24306      79.84      87.99
+  Poi    number             5257      38.23      61.04
+  Street postcode         134483      96.46      98.97
+  Street municipality     135198      97.15      98.64
+  Street place            123514      92.70      93.60
+  Street town shown       123514      96.42      98.70
+  Street no false place   123514      78.23      88.75
+held back                     n     dump %     ours %
+  House  street           290089      99.75      99.75
+  House  postcode         290089      99.76      99.91
+  House  municipality     290089      98.96      98.37  <<
+  House  place            277755      96.21      96.72
+  House  town shown       277755      97.15      96.74  <<
+  House  no false place   277755      70.84      92.32
+  Poi    street             8519      88.74      97.53
+  Poi    postcode           9001      96.97      99.67
+  Poi    municipality       9005      97.76      98.41
+  Poi    place              8685      94.53      96.55
+  Poi    town shown         8685      95.88      96.44
+  Poi    no false place     8685      65.00      93.28
+  Poi    number             1802      42.45      64.10
+  Street postcode          52414      95.27      99.43
+  Street municipality      52563      96.21      98.11
+  Street place             49199      93.28      95.82
+  Street town shown        49199      94.75      96.34
+  Street no false place    49199      70.15      91.41
+which rule is how often right
+  House  street    house                      7  100.00 %
+  House  street    house and road           118   95.76 %
+  House  street    own                   996476   99.85 %
+  House  street    own place               3384   99.88 %
+  House  street    road                      11   27.27 %
+  House  postcode  own                   903543   99.93 %
+  House  postcode  postcode area          96453   99.83 %
+  House  place     lost: dump's city, < 2 km point place=village        21    0.00 %
+  House  place     lost: dump's city, < 5 km point place=village        11    0.00 %
+  House  place     lost: dump's city, < 500 m point place=village        85    0.00 %
+  House  place     lost: dump's city, around area boundary=administrative admin_level=8 (other name)      1553    0.00 %
+  House  place     lost: dump's neighbourhood, < 2 km area boundary=administrative admin_level=11         2    0.00 %
+  House  place     lost: dump's neighbourhood, < 2 km point place=hamlet         3    0.00 %
+  House  place     lost: dump's neighbourhood, < 2 km point place=quarter      1229    0.00 %
+  House  place     lost: dump's neighbourhood, < 2 km point place=village (other name)       340    0.00 %
+  House  place     lost: dump's neighbourhood, < 5 km point place=village (other name)        85    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m area boundary=administrative admin_level=11         1    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=hamlet        21    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=neighbourhood        33    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=quarter       469    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=suburb        25    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=village         3    0.00 %
+  House  place     lost: dump's neighbourhood, < 500 m point place=village (other name)       294    0.00 %
+  House  place     lost: dump's neighbourhood, not on the map        23    0.00 %
+  House  place     lost: dump's other, < 2 km area boundary=administrative admin_level=10         1    0.00 %
+  House  place     lost: dump's other, < 2 km area boundary=administrative admin_level=11         2    0.00 %
+  House  place     lost: dump's other, < 2 km area boundary=administrative admin_level=9         1    0.00 %
+  House  place     lost: dump's other, < 2 km point place=hamlet        39    0.00 %
+  House  place     lost: dump's other, < 2 km point place=quarter         1    0.00 %
+  House  place     lost: dump's other, < 2 km point place=suburb       489    0.00 %
+  House  place     lost: dump's other, < 2 km point place=village      1598    0.00 %
+  House  place     lost: dump's other, < 5 km point place=town         1    0.00 %
+  House  place     lost: dump's other, < 5 km point place=village        46    0.00 %
+  House  place     lost: dump's other, < 500 m area boundary=administrative admin_level=10         6    0.00 %
+  House  place     lost: dump's other, < 500 m point place=hamlet       239    0.00 %
+  House  place     lost: dump's other, < 500 m point place=suburb       378    0.00 %
+  House  place     lost: dump's other, < 500 m point place=village      1790    0.00 %
+  House  place     lost: dump's other, around area boundary=administrative admin_level=7       655    0.00 %
+  House  place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=10        17    0.00 %
+  House  place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=11         6    0.00 %
+  House  place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=9         8    0.00 %
+  House  place     lost: dump's suburb, < 2 km point place=hamlet       154    0.00 %
+  House  place     lost: dump's suburb, < 2 km point place=suburb      7074    0.00 %
+  House  place     lost: dump's suburb, < 2 km point place=town         3    0.00 %
+  House  place     lost: dump's suburb, < 2 km point place=village      1279    0.00 %
+  House  place     lost: dump's suburb, < 2 km point place=village (other name)        23    0.00 %
+  House  place     lost: dump's suburb, < 5 km area boundary=administrative admin_level=10         1    0.00 %
+  House  place     lost: dump's suburb, < 5 km point place=suburb       332    0.00 %
+  House  place     lost: dump's suburb, < 5 km point place=village        70    0.00 %
+  House  place     lost: dump's suburb, < 500 m area boundary=administrative admin_level=10         4    0.00 %
+  House  place     lost: dump's suburb, < 500 m point place=hamlet       127    0.00 %
+  House  place     lost: dump's suburb, < 500 m point place=suburb      1633    0.00 %
+  House  place     lost: dump's suburb, < 500 m point place=village       261    0.00 %
+  House  place     lost: dump's suburb, < 500 m point place=village (other name)         5    0.00 %
+  House  place     lost: dump's suburb, around area boundary=administrative admin_level=10         1    0.00 %
+  House  place     municipality           77797   94.29 %
+  House  place     own                   872061   95.50 %
+  House  town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 2 km point place=suburb         2    0.00 %
+  House  town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=suburb         1    0.00 %
+  House  town shown lost: silent, ours admin_level=8 that has the name too by municipality, around area boundary=administrative admin_level=8 (other name)         6    0.00 %
+  House  town shown lost: silent, ours place=town by municipality, < 2 km point place=village         1    0.00 %
+  House  town shown lost: silent, ours place=town by municipality, < 500 m point place=village         1    0.00 %
+  House  town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=8 (other name)        72    0.00 %
+  House  town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=9        57    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 by own, around area boundary=administrative admin_level=10       135    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 2 km point place=hamlet         6    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 2 km point place=suburb        48    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 2 km point place=village        24    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 5 km point place=suburb         2    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 500 m point place=hamlet        10    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 500 m point place=suburb       149    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, < 500 m point place=village        80    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, around area boundary=administrative admin_level=10       217    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, around area boundary=administrative admin_level=8 (other name)       965    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, around area boundary=administrative admin_level=9       126    0.00 %
+  House  town shown lost: writes it right, ours admin_level=8 that has the name too by own, not on the map       685    0.00 %
+  House  town shown lost: writes it right, ours place=town by municipality, around area boundary=administrative admin_level=9         4    0.00 %
+  House  town shown lost: writes it right, ours place=town that has the name too by own, not on the map         1    0.00 %
+  House  town shown lost: writes it wrong, ours admin_level=8 by own, < 2 km point place=village         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=city by own, around area boundary=administrative admin_level=8         7    0.00 %
+  House  town shown lost: writes it wrong, ours place=hamlet by own, around area boundary=administrative admin_level=10         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=suburb by own, < 2 km point place=village         4    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, < 2 km point place=village        68    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, < 5 km point place=village         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, < 500 m point place=village       135    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, around area boundary=administrative admin_level=10         6    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, around area boundary=administrative admin_level=11        11    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, around area boundary=administrative admin_level=8         3    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, around area boundary=administrative admin_level=8 (other name)       792    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, around area boundary=administrative admin_level=9       263    0.00 %
+  House  town shown lost: writes it wrong, ours place=town by own, far area boundary=administrative admin_level=8 (other name)         2    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, < 2 km point place=hamlet         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, < 2 km point place=village         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, < 500 m point place=suburb         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, around area boundary=administrative admin_level=10       210    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, around area boundary=administrative admin_level=8         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, around area place=suburb boundary=administrative admin_level=10         1    0.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, not on the map         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, < 2 km point place=village        18    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, < 500 m point place=suburb         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, < 500 m point place=village         2    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=10         7    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=8         2    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=9         4    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area place=suburb boundary=administrative admin_level=10         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, not on the map         1    0.00 %
+  House  no false place city: municipality       273    0.00 %
+  House  no false place city: municipality + other       194    0.00 %
+  House  no false place city: own               1037    0.00 %
+  House  no false place city: own + other          8    0.00 %
+  House  no false place city: own + other + other + suburb + suburb         1    0.00 %
+  House  no false place city: own + other + suburb         4    0.00 %
+  House  no false place city: own + other + suburb + neighbourhood         1    0.00 %
+  House  no false place city: own + other + suburb + suburb         1    0.00 %
+  House  no false place city: own + suburb         6    0.00 %
+  House  no false place neighbourhood           2004    0.00 %
+  House  no false place neighbourhood + neighbourhood        89    0.00 %
+  House  no false place other                    279    0.00 %
+  House  no false place other + neighbourhood         3    0.00 %
+  House  no false place other + other + suburb         1    0.00 %
+  House  no false place other + other + suburb + suburb + neighbourhood         1    0.00 %
+  House  no false place other + suburb         37880    0.00 %
+  House  no false place other + suburb + neighbourhood        33    0.00 %
+  House  no false place other + suburb + suburb       439    0.00 %
+  House  no false place other + suburb + suburb + neighbourhood         1    0.00 %
+  House  no false place other + suburb + suburb + suburb        11    0.00 %
+  House  no false place suburb                 24857    0.00 %
+  House  no false place suburb + neighbourhood      1352    0.00 %
+  House  no false place suburb + neighbourhood + neighbourhood        12    0.00 %
+  House  no false place suburb + suburb          137    0.00 %
+  House  no false place suburb + suburb + neighbourhood         5    0.00 %
+  House  no false place suburb + suburb + neighbourhood + neighbourhood       452    0.00 %
+  Poi    street    denied road               32   56.25 %
+  Poi    street    house                   1242   94.93 %
+  Poi    street    house and road         30415   98.22 %
+  Poi    street    none                     138    0.00 %
+  Poi    street    own                      565   94.16 %
+  Poi    street    own place                  4   75.00 %
+  Poi    street    road                     177   46.33 %
+  Poi    postcode  own                      872   99.77 %
+  Poi    postcode  postcode area          33690   99.69 %
+  Poi    postcode  same street                1  100.00 %
+  Poi    place     lost: dump's city, < 2 km point place=village         2    0.00 %
+  Poi    place     lost: dump's city, < 500 m point place=village        23    0.00 %
+  Poi    place     lost: dump's city, around area boundary=administrative admin_level=8 (other name)        66    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 2 km area boundary=administrative admin_level=11         4    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 2 km point place=quarter        52    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 2 km point place=village (other name)        13    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 500 m area boundary=administrative admin_level=11         2    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 500 m point place=hamlet         1    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 500 m point place=quarter        65    0.00 %
+  Poi    place     lost: dump's neighbourhood, < 500 m point place=village (other name)        14    0.00 %
+  Poi    place     lost: dump's other, < 2 km area boundary=administrative admin_level=11         1    0.00 %
+  Poi    place     lost: dump's other, < 2 km point place=suburb         2    0.00 %
+  Poi    place     lost: dump's other, < 2 km point place=village        18    0.00 %
+  Poi    place     lost: dump's other, < 5 km point place=village         2    0.00 %
+  Poi    place     lost: dump's other, < 500 m point place=hamlet         2    0.00 %
+  Poi    place     lost: dump's other, < 500 m point place=village        24    0.00 %
+  Poi    place     lost: dump's other, around area boundary=administrative admin_level=7        44    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=10         6    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=11         2    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km area place=suburb boundary=administrative admin_level=10         2    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=hamlet        10    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=suburb       311    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=town         1    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=village        30    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=village (other name)         1    0.00 %
+  Poi    place     lost: dump's suburb, < 5 km point place=suburb         7    0.00 %
+  Poi    place     lost: dump's suburb, < 5 km point place=village         2    0.00 %
+  Poi    place     lost: dump's suburb, < 500 m area boundary=administrative admin_level=10         2    0.00 %
+  Poi    place     lost: dump's suburb, < 500 m point place=hamlet         6    0.00 %
+  Poi    place     lost: dump's suburb, < 500 m point place=suburb        67    0.00 %
+  Poi    place     lost: dump's suburb, < 500 m point place=village        23    0.00 %
+  Poi    place     lost: dump's suburb, around area boundary=administrative admin_level=10         1    0.00 %
+  Poi    place     lost: dump's suburb, far area boundary=administrative admin_level=9         1    0.00 %
+  Poi    place     municipality           32245   94.75 %
+  Poi    place     own                      745   94.36 %
+  Poi    place     same street                1  100.00 %
+  Poi    town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 2 km point place=suburb         1    0.00 %
+  Poi    town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=suburb         5    0.00 %
+  Poi    town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=village         7    0.00 %
+  Poi    town shown lost: silent, ours admin_level=8 that has the name too by municipality, around area boundary=administrative admin_level=8 (other name)        28    0.00 %
+  Poi    town shown lost: silent, ours admin_level=9 by municipality, not on the map         2    0.00 %
+  Poi    town shown lost: silent, ours place=city by municipality, < 2 km point place=suburb         1    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, < 2 km point place=town         1    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, < 2 km point place=village         5    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, < 5 km point place=village         1    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, < 500 m point place=hamlet         1    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, < 500 m point place=village         4    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=8 (other name)        63    0.00 %
+  Poi    town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=9         7    0.00 %
+  Poi    town shown lost: silent, ours place=village that has the name too by municipality, around area boundary=administrative admin_level=10         1    0.00 %
+  Poi    town shown lost: writes it right, ours admin_level=8 that has the name too by own, around area boundary=administrative admin_level=10         1    0.00 %
+  Poi    town shown lost: writes it right, ours admin_level=8 that has the name too by own, around area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  Poi    town shown lost: writes it right, ours admin_level=8 that has the name too by own, not on the map         1    0.00 %
+  Poi    town shown lost: writes it wrong, ours place=village by own, around area boundary=administrative admin_level=10         1    0.00 %
+  Poi    no false place city: municipality        23    0.00 %
+  Poi    no false place city: municipality + other         8    0.00 %
+  Poi    no false place city: municipality + other + other + suburb + suburb + neighbourhood         1    0.00 %
+  Poi    no false place city: municipality + other + suburb         1    0.00 %
+  Poi    no false place city: municipality + other + suburb + neighbourhood         2    0.00 %
+  Poi    no false place city: own                  1    0.00 %
+  Poi    no false place neighbourhood            125    0.00 %
+  Poi    no false place neighbourhood + neighbourhood         1    0.00 %
+  Poi    no false place other                      3    0.00 %
+  Poi    no false place other + neighbourhood         1    0.00 %
+  Poi    no false place other + suburb          1681    0.00 %
+  Poi    no false place other + suburb + neighbourhood        36    0.00 %
+  Poi    no false place other + suburb + suburb        13    0.00 %
+  Poi    no false place other + suburb + suburb + neighbourhood         1    0.00 %
+  Poi    no false place suburb                   948    0.00 %
+  Poi    no false place suburb + neighbourhood        73    0.00 %
+  Poi    no false place suburb + suburb + neighbourhood + neighbourhood         2    0.00 %
+  Street postcode  neighbours                 1    0.00 %
+  Street postcode  own                     3893   98.51 %
+  Street postcode  postcode area         182988   99.11 %
+  Street postcode  same street               15   73.33 %
+  Street place     lost: dump's city, < 2 km point place=town         4    0.00 %
+  Street place     lost: dump's city, < 2 km point place=village        36    0.00 %
+  Street place     lost: dump's city, < 5 km area boundary=administrative admin_level=8         1    0.00 %
+  Street place     lost: dump's city, < 5 km point place=village         1    0.00 %
+  Street place     lost: dump's city, < 500 m point place=village       238    0.00 %
+  Street place     lost: dump's city, around area boundary=administrative admin_level=8 (other name)       280    0.00 %
+  Street place     lost: dump's neighbourhood, < 2 km point place=hamlet         6    0.00 %
+  Street place     lost: dump's neighbourhood, < 2 km point place=quarter       191    0.00 %
+  Street place     lost: dump's neighbourhood, < 2 km point place=village (other name)        53    0.00 %
+  Street place     lost: dump's neighbourhood, < 5 km point place=village (other name)        15    0.00 %
+  Street place     lost: dump's neighbourhood, < 500 m point place=hamlet        10    0.00 %
+  Street place     lost: dump's neighbourhood, < 500 m point place=neighbourhood         4    0.00 %
+  Street place     lost: dump's neighbourhood, < 500 m point place=quarter        87    0.00 %
+  Street place     lost: dump's neighbourhood, < 500 m point place=suburb         4    0.00 %
+  Street place     lost: dump's neighbourhood, < 500 m point place=village (other name)        39    0.00 %
+  Street place     lost: dump's neighbourhood, around area boundary=administrative admin_level=11         1    0.00 %
+  Street place     lost: dump's neighbourhood, not on the map         4    0.00 %
+  Street place     lost: dump's other, < 2 km area boundary=administrative admin_level=10         3    0.00 %
+  Street place     lost: dump's other, < 2 km area boundary=administrative admin_level=9         1    0.00 %
+  Street place     lost: dump's other, < 2 km point place=quarter         2    0.00 %
+  Street place     lost: dump's other, < 2 km point place=suburb         1    0.00 %
+  Street place     lost: dump's other, < 2 km point place=village       188    0.00 %
+  Street place     lost: dump's other, < 5 km point place=village         9    0.00 %
+  Street place     lost: dump's other, < 500 m area boundary=administrative admin_level=10         2    0.00 %
+  Street place     lost: dump's other, < 500 m point place=village       109    0.00 %
+  Street place     lost: dump's other, around area boundary=administrative admin_level=7       172    0.00 %
+  Street place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=10        11    0.00 %
+  Street place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=11        12    0.00 %
+  Street place     lost: dump's suburb, < 2 km area boundary=administrative admin_level=9         6    0.00 %
+  Street place     lost: dump's suburb, < 2 km area place=suburb boundary=administrative admin_level=10         1    0.00 %
+  Street place     lost: dump's suburb, < 2 km point place=hamlet        70    0.00 %
+  Street place     lost: dump's suburb, < 2 km point place=suburb      1380    0.00 %
+  Street place     lost: dump's suburb, < 2 km point place=town         1    0.00 %
+  Street place     lost: dump's suburb, < 2 km point place=village       248    0.00 %
+  Street place     lost: dump's suburb, < 5 km area boundary=administrative admin_level=10         2    0.00 %
+  Street place     lost: dump's suburb, < 5 km area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  Street place     lost: dump's suburb, < 5 km point place=suburb        39    0.00 %
+  Street place     lost: dump's suburb, < 5 km point place=village        18    0.00 %
+  Street place     lost: dump's suburb, < 500 m area boundary=administrative admin_level=10         3    0.00 %
+  Street place     lost: dump's suburb, < 500 m area boundary=administrative admin_level=11         1    0.00 %
+  Street place     lost: dump's suburb, < 500 m point place=hamlet        98    0.00 %
+  Street place     lost: dump's suburb, < 500 m point place=suburb       341    0.00 %
+  Street place     lost: dump's suburb, < 500 m point place=village       107    0.00 %
+  Street place     lost: dump's suburb, around area boundary=administrative admin_level=10        15    0.00 %
+  Street place     lost: dump's suburb, around area boundary=administrative admin_level=11         1    0.00 %
+  Street place     lost: dump's suburb, around area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  Street place     lost: dump's suburb, around area boundary=administrative admin_level=9         2    0.00 %
+  Street place     lost: dump's suburb, around area place=suburb boundary=administrative admin_level=10         2    0.00 %
+  Street place     municipality          172692   94.24 %
+  Street place     nearest settlement         1  100.00 %
+  Street place     neighbours                 1  100.00 %
+  Street place     none                       1    0.00 %
+  Street place     own                        1  100.00 %
+  Street place     same street               17   94.12 %
+  Street town shown lost: silent, ours admin_level=8 by municipality, around area boundary=administrative admin_level=10         1    0.00 %
+  Street town shown lost: silent, ours admin_level=8 by municipality, not on the map         1    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 2 km point place=hamlet         3    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 2 km point place=suburb         7    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 2 km point place=village         4    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=hamlet         1    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=suburb        27    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, < 500 m point place=village        15    0.00 %
+  Street town shown lost: silent, ours admin_level=8 that has the name too by municipality, around area boundary=administrative admin_level=8 (other name)        79    0.00 %
+  Street town shown lost: silent, ours none by none, < 2 km point place=village         1    0.00 %
+  Street town shown lost: silent, ours place=city by municipality, < 2 km area boundary=administrative admin_level=10         2    0.00 %
+  Street town shown lost: silent, ours place=city by municipality, < 2 km point place=suburb         1    0.00 %
+  Street town shown lost: silent, ours place=city by municipality, < 2 km point place=town         2    0.00 %
+  Street town shown lost: silent, ours place=city by municipality, < 2 km point place=village         2    0.00 %
+  Street town shown lost: silent, ours place=city by municipality, around area boundary=administrative admin_level=10         1    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 2 km area boundary=administrative admin_level=10         3    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 2 km point place=suburb         2    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 2 km point place=town         1    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 2 km point place=village        20    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 5 km area boundary=administrative admin_level=10         1    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 5 km area boundary=administrative admin_level=8         1    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 500 m point place=hamlet         3    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, < 500 m point place=village        24    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=8 (other name)       272    0.00 %
+  Street town shown lost: silent, ours place=town by municipality, around area boundary=administrative admin_level=9        59    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, < 2 km area boundary=administrative admin_level=9         2    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, < 2 km point place=town         2    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, < 2 km point place=village         4    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, < 5 km area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, < 5 km point place=village         3    0.00 %
+  Street town shown lost: silent, ours place=village by municipality, around area boundary=administrative admin_level=8 (other name)         1    0.00 %
+  Street no false place city: municipality       158    0.00 %
+  Street no false place city: municipality + other       100    0.00 %
+  Street no false place city: municipality + other + neighbourhood        52    0.00 %
+  Street no false place city: municipality + other + other        15    0.00 %
+  Street no false place city: municipality + other + other + suburb        23    0.00 %
+  Street no false place city: municipality + other + other + suburb + suburb         2    0.00 %
+  Street no false place city: municipality + other + other + suburb + suburb + neighbourhood         4    0.00 %
+  Street no false place city: municipality + other + suburb        41    0.00 %
+  Street no false place city: municipality + other + suburb + neighbourhood        29    0.00 %
+  Street no false place neighbourhood            841    0.00 %
+  Street no false place neighbourhood + neighbourhood        18    0.00 %
+  Street no false place other                     24    0.00 %
+  Street no false place other + neighbourhood         3    0.00 %
+  Street no false place other + suburb          6876    0.00 %
+  Street no false place other + suburb + neighbourhood       179    0.00 %
+  Street no false place other + suburb + suburb       106    0.00 %
+  Street no false place other + suburb + suburb + neighbourhood        21    0.00 %
+  Street no false place other + suburb + suburb + suburb         1    0.00 %
+  Street no false place suburb                  4674    0.00 %
+  Street no false place suburb + neighbourhood       629    0.00 %
+  Street no false place suburb + neighbourhood + neighbourhood         4    0.00 %
+  Street no false place suburb + suburb           22    0.00 %
+  Street no false place suburb + suburb + neighbourhood         8    0.00 %
+  Street no false place suburb + suburb + neighbourhood + neighbourhood        66    0.00 %

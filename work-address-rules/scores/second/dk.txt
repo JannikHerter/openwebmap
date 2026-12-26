@@ -1,0 +1,129 @@
+seen                          n     dump %     ours %
+  House  street          1725746      99.81      99.82
+  House  postcode        1725746     100.00     100.00
+  House  place           1725746     100.00     100.00  <<
+  House  town shown      1725746     100.00     100.00  <<
+  House  no false place  1725746      65.24      92.49
+  Poi    street            51684      81.09      98.73
+  Poi    postcode          58387      80.45      99.94
+  Poi    place             59384      71.46      99.98
+  Poi    town shown        59384      65.70      99.95
+  Poi    no false place    59384      91.87      92.90
+  Poi    number            17208       0.00       0.00
+  Street postcode         233795      75.19      99.86
+  Street place            234006      52.05      99.87
+  Street town shown       234006      48.36      99.85
+  Street no false place   234006      91.73      92.50
+held back                     n     dump %     ours %
+  House  street           880009      99.58      99.58
+  House  postcode         880009     100.00     100.00
+  House  place            880009     100.00     100.00
+  House  town shown       880009     100.00     100.00  <<
+  House  no false place   880009      68.16      92.91
+  Poi    street            26189      80.15      98.59
+  Poi    postcode          29139      76.30      99.91
+  Poi    place             29943      68.25      99.99
+  Poi    town shown        29943      63.14      99.96
+  Poi    no false place    29943      92.97      93.29
+  Poi    number             8043       0.00       0.00
+  Street postcode         119777      74.94      99.86
+  Street place            119907      50.49      99.87
+  Street town shown       119907      46.82      99.85
+  Street no false place   119907      93.04      92.75  <<
+which rule is how often right
+  House  street    own                  2605755   99.74 %
+  House  postcode  own                  2605755  100.00 %
+  House  place     lost: dump's suburb, < 2 km point place=suburb         1    0.00 %
+  House  place     own                  2605755  100.00 %
+  House  town shown lost: writes it wrong, ours text by own, < 2 km point place=city         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, < 500 m point place=town         2    0.00 %
+  House  no false place city: own                  3    0.00 %
+  House  no false place neighbourhood           2455    0.00 %
+  House  no false place other                  37094    0.00 %
+  House  no false place other + neighbourhood         1    0.00 %
+  House  no false place other + suburb           508    0.00 %
+  House  no false place suburb                 89073    0.00 %
+  House  no false place suburb + suburb          451    0.00 %
+  Poi    street    denied road               19    0.00 %
+  Poi    street    house                   9645   99.69 %
+  Poi    street    house and road         68077   98.74 %
+  Poi    street    none                      80    0.00 %
+  Poi    street    road                      52   26.92 %
+  Poi    postcode  neighbours                70   98.57 %
+  Poi    postcode  same street            87456   99.93 %
+  Poi    place     lost: dump's city, < 2 km point place=city         2    0.00 %
+  Poi    place     lost: dump's city, < 2 km point place=city admin_level=2         3    0.00 %
+  Poi    place     lost: dump's city, < 2 km point place=town         1    0.00 %
+  Poi    place     lost: dump's city, < 5 km point place=city admin_level=2         1    0.00 %
+  Poi    place     lost: dump's suburb, < 2 km point place=suburb         1    0.00 %
+  Poi    place     neighbours                70   98.57 %
+  Poi    place     same street            89257   99.98 %
+  Poi    town shown lost: silent, ours place=suburb by same street, < 2 km point place=town         1    0.00 %
+  Poi    town shown lost: silent, ours place=suburb by same street, < 5 km point place=city admin_level=2         1    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 2 km point place=city         3    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 2 km point place=city admin_level=2         9    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 2 km point place=suburb         2    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 2 km point place=town         2    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 5 km point place=city         5    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 5 km point place=city admin_level=2         5    0.00 %
+  Poi    town shown lost: silent, ours text by same street, < 500 m point place=city admin_level=2         1    0.00 %
+  Poi    no false place city: neighbours           1    0.00 %
+  Poi    no false place city: same street         15    0.00 %
+  Poi    no false place city: same street + suburb         3    0.00 %
+  Poi    no false place neighbourhood             39    0.00 %
+  Poi    no false place other                    864    0.00 %
+  Poi    no false place other + suburb            19    0.00 %
+  Poi    no false place suburb                  3261    0.00 %
+  Poi    no false place suburb + suburb           15    0.00 %
+  Street postcode  neighbours               337   73.29 %
+  Street postcode  none                      19    0.00 %
+  Street postcode  same street           353216   99.89 %
+  Street place     lost: dump's city, < 2 km point place=city         6    0.00 %
+  Street place     lost: dump's city, < 2 km point place=town         2    0.00 %
+  Street place     lost: dump's city, < 2 km point place=village        12    0.00 %
+  Street place     lost: dump's city, < 5 km point place=city         2    0.00 %
+  Street place     lost: dump's city, < 5 km point place=town         3    0.00 %
+  Street place     lost: dump's city, < 5 km point place=village        24    0.00 %
+  Street place     lost: dump's city, far point place=city         1    0.00 %
+  Street place     lost: dump's city, far point place=suburb         1    0.00 %
+  Street place     lost: dump's city, far point place=town         3    0.00 %
+  Street place     lost: dump's suburb, < 2 km point place=suburb         2    0.00 %
+  Street place     nearest settlement        19   10.53 %
+  Street place     neighbours               337   74.78 %
+  Street place     same street           353557   99.90 %
+  Street town shown lost: silent, ours place=city by nearest settlement, < 2 km point place=village         1    0.00 %
+  Street town shown lost: silent, ours place=city by same street, < 2 km point place=village         1    0.00 %
+  Street town shown lost: silent, ours place=hamlet by same street, far point place=town         1    0.00 %
+  Street town shown lost: silent, ours place=suburb by neighbours, < 2 km point place=town         2    0.00 %
+  Street town shown lost: silent, ours place=town by same street, < 2 km point place=town         2    0.00 %
+  Street town shown lost: silent, ours place=town by same street, < 2 km point place=village         4    0.00 %
+  Street town shown lost: silent, ours place=town by same street, < 5 km point place=town         2    0.00 %
+  Street town shown lost: silent, ours place=town by same street, < 5 km point place=village         6    0.00 %
+  Street town shown lost: silent, ours place=village by same street, < 2 km point place=village         3    0.00 %
+  Street town shown lost: silent, ours place=village by same street, < 5 km point place=town         1    0.00 %
+  Street town shown lost: silent, ours place=village by same street, < 5 km point place=village        15    0.00 %
+  Street town shown lost: silent, ours place=village by same street, around area boundary=administrative admin_level=7         1    0.00 %
+  Street town shown lost: silent, ours place=village by same street, far point place=city         1    0.00 %
+  Street town shown lost: silent, ours place=village by same street, far point place=suburb         1    0.00 %
+  Street town shown lost: silent, ours place=village by same street, far point place=town         2    0.00 %
+  Street town shown lost: silent, ours text by neighbours, < 2 km point place=city admin_level=2         4    0.00 %
+  Street town shown lost: silent, ours text by same street, < 2 km point place=city        10    0.00 %
+  Street town shown lost: silent, ours text by same street, < 2 km point place=city admin_level=2         8    0.00 %
+  Street town shown lost: silent, ours text by same street, < 2 km point place=suburb         1    0.00 %
+  Street town shown lost: silent, ours text by same street, < 2 km point place=village         3    0.00 %
+  Street town shown lost: silent, ours text by same street, < 5 km point place=city        30    0.00 %
+  Street town shown lost: silent, ours text by same street, < 5 km point place=city admin_level=2         8    0.00 %
+  Street town shown lost: silent, ours text by same street, < 5 km point place=village         4    0.00 %
+  Street town shown lost: silent, ours text by same street, far point place=city         1    0.00 %
+  Street no false place city: nearest settlement         2    0.00 %
+  Street no false place city: neighbours          51    0.00 %
+  Street no false place city: neighbours + other         1    0.00 %
+  Street no false place city: neighbours + suburb        15    0.00 %
+  Street no false place city: same street        213    0.00 %
+  Street no false place city: same street + other         5    0.00 %
+  Street no false place city: same street + suburb        20    0.00 %
+  Street no false place neighbourhood            223    0.00 %
+  Street no false place other                   5795    0.00 %
+  Street no false place other + suburb           102    0.00 %
+  Street no false place suburb                 11090    0.00 %
+  Street no false place suburb + suburb           35    0.00 %

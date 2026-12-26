@@ -41,7 +41,7 @@ Importance in the search (run 51683788053): landmarks 86.3 → 88.4 %; other que
 
 ## Pull requests, in merge order (none merged)
 #877 rules (base main since 25 Dec: #814 is in main with #876), #900 town names and one row per place, #909 moved borders, #924 postcode areas,
-#926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town, #1062 hamlets. All reviewed and green.
+#926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town, #1062 hamlets: all reviewed and green. #1112 written names, level 11, second measurement: in review.
 They are no GitHub stack on purpose: GitHub refuses to change a base in one, and the merge train needs main as base.
 
 ## Sealed countries, first and blind (run 51702600135, night to 25 Dec, rules of 874f6d6be)
@@ -50,13 +50,16 @@ The dump is better in 33 of 183 numbers. Table: docs/address-rules.md, sums: `sc
 - Sachsen: a section with several villages doesn't say which. Looked for in Sachsen-Anhalt and Brandenburg. Fixed there.
 - `name:suffix` ("(Harz)"), titles ("Hansestadt Kyritz"). Fixed.
 
-## Running
-- (Brandenburg is done, 51774207990: the dump better in 3 of 18 numbers of the held-back third, by 0.02 at most. In the docs; its map is of 21 Dec, add that.)
-- 25 Dec 23:05: the sealed countries again (no longer blind; the docs have to say so). Workflow: `~/.cache/owm-address-rules/sealed-2.yml`. Sums only.
-  Tree: the tip of `t3/address-rules-hamlets` (8bd811951), which has all fixes.
+## Sealed countries, second time, NOT blind (night to 26 Dec, rules of 31b389e58)
+The dump is better in 15 of 183 numbers, by 0.9 points at most. Sums: `scores/second/`; before the night's own fixes: 24 of 177. Table: docs of #1112.
+- Runs: 51854888191 (all), 51882265775 (si, ch), 51887050666 (li, de-sn), 51900006747 (nl, dk, be-vlg, de-be, de-bw).
+- Causes found by counting kinds of losses, never a single miss: DK, NL: the town was shown under the map's other name; Sachsen: borders of level 11;
+  Slovenia: the judge didn't know the post's towns.
+- Left: Berlin's roads (no false place 62.7 → 61.9), town shown in Flanders, Slovenia, Switzerland (0.1 to 0.3), Sachsen's houses (0.1 to 0.3).
+- Some GitHub runners can't reach download.geofabrik.de: the job fails at once, start it again.
 
 ## Next
-1. Read tonight's sums. Rules aren't changed because of single misses there.
+1. #1112: review, checks.
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
    the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):

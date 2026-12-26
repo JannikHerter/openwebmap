@@ -1,0 +1,75 @@
+seen                          n     dump %     ours %
+  House  street             6401      99.20      99.22
+  House  postcode           6401      99.88      99.97
+  House  municipality       6401      99.84     100.00
+  House  place              6401      99.98     100.00
+  House  town shown         6401      99.98      99.94  <<
+  House  no false place     6401      99.45      99.97
+  Poi    street              244      85.66      96.72
+  Poi    postcode            269      94.42      99.63
+  Poi    municipality        269      98.14      99.63
+  Poi    place               269      98.14      99.63
+  Poi    town shown          269      98.51      98.88
+  Poi    no false place      269      98.51      99.63
+  Poi    number               63      52.38      71.43
+  Street postcode           1204      93.19      99.92
+  Street municipality       1203      99.75      99.83
+  Street place              1204      99.34      99.92
+  Street town shown         1204      99.75      99.92
+  Street no false place     1204      99.83      99.92
+held back                     n     dump %     ours %
+  House  street             6088      99.64      99.64
+  House  postcode           6088      99.85      99.93
+  House  municipality       6088      99.46      99.97
+  House  place              6088      99.90      99.97
+  House  town shown         6088      99.98      99.90  <<
+  House  no false place     6088      78.10      99.82
+  Poi    street              217      80.65      93.55
+  Poi    postcode            224      83.48     100.00
+  Poi    municipality        224      98.21     100.00
+  Poi    place               224      93.75     100.00
+  Poi    town shown          224      98.21     100.00
+  Poi    no false place      224      83.48     100.00
+  Poi    number               31      29.03      67.74
+  Street postcode           1050      75.81      99.05
+  Street municipality       1038      99.23      99.33
+  Street place              1050      89.14      99.33
+  Street town shown         1050      98.95      99.14
+  Street no false place     1050      79.33      99.05
+which rule is how often right
+  House  street    house                      1  100.00 %
+  House  street    house and road             3  100.00 %
+  House  street    own                    12485   99.42 %
+  House  postcode  neighbours                 1  100.00 %
+  House  postcode  own                    12379   99.95 %
+  House  postcode  same street              109  100.00 %
+  House  place     neighbours                 1  100.00 %
+  House  place     own                    12379   99.98 %
+  House  place     same street              109  100.00 %
+  House  town shown lost: writes it wrong, ours place=village by own, around area boundary=administrative admin_level=8         4    0.00 %
+  House  town shown lost: writes it wrong, ours place=village that has the name too by own, < 2 km point place=village (other name)         1    0.00 %
+  House  town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=8         3    0.00 %
+  House  no false place city: own                  1    0.00 %
+  House  no false place other + suburb             1    0.00 %
+  Poi    street    house                     13   92.31 %
+  Poi    street    house and road           443   95.49 %
+  Poi    street    own                        4   75.00 %
+  Poi    street    road                       1  100.00 %
+  Poi    postcode  neighbours                 1  100.00 %
+  Poi    postcode  own                       10  100.00 %
+  Poi    postcode  same street              482   99.79 %
+  Poi    place     neighbours                 1  100.00 %
+  Poi    place     own                        6  100.00 %
+  Poi    place     same street              486   99.79 %
+  Poi    town shown lost: writes it wrong, ours place=village by own, around area boundary=administrative admin_level=8         1    0.00 %
+  Poi    town shown lost: writes it wrong, ours text by own, around area boundary=administrative admin_level=8         1    0.00 %
+  Poi    no false place city: same street + other         1    0.00 %
+  Street postcode  neighbours                13   69.23 %
+  Street postcode  none                       1    0.00 %
+  Street postcode  same street             2240   99.73 %
+  Street place     lost: dump's suburb, < 2 km area landuse=residential         1    0.00 %
+  Street place     nearest settlement         1    0.00 %
+  Street place     neighbours                13   69.23 %
+  Street place     same street             2240   99.87 %
+  Street town shown lost: silent, ours place=village by same street, around area boundary=administrative admin_level=8         3    0.00 %
+  Street no false place city: neighbours + other         1    0.00 %
