@@ -454,9 +454,11 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     log(&format!("{} areas", plans.len()));
 
     let mut sections = Vec::new();
-    // (under its name only when it is finished: a reader may have an older file of that name open)
-    let partial = out.with_added_extension("partial");
-    let mut w = PackWriter::new(io::BufWriter::new(std::fs::File::create(&partial)?));
+    // Under its name only when it is finished: a reader may have an older file of that name open. And
+    // in a file of its own: another build may be writing the same one.
+    let partial = out.with_added_extension(format!("{}.partial", std::process::id()));
+    let file = std::fs::File::create_new(&partial)?;
+    let mut w = PackWriter::new(io::BufWriter::new(file));
 
     // the houses
     w.section("houses", VERSION, Kind::Sheets, Codec::Deflate);
@@ -1410,7 +1412,8 @@ mod tests {
             let q = format!("/reverse?lon=6.91&lat=50.905&radius=10&osm_tag={tags}");
             assert_eq!(host.round(&[q]).unwrap().0[0].0, 400, "{tags}");
         }
-        assert!(!dir.join("pack.partial").exists());
+        let mut files = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path());
+        assert!(!files.any(|f| f.extension().is_some_and(|e| e == "partial")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
