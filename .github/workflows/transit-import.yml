@@ -16,7 +16,8 @@ name: Transit import
 # A pull request that changes the import runs it too, without the upload, once it has the
 # `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either). Such a
 # trial takes the files of the last daily import and loads only the feeds that main's list doesn't have
-# or that have no file yet: the publishers aren't asked about the others (transit-feeds.py trial).
+# or that have no file yet: the publishers aren't asked about the others (transit-feeds.py trial). So merge main
+# into a branch before you start it there: a feed that main has changed since would count as the branch's.
 
 on:
   schedule:
@@ -193,11 +194,17 @@ jobs:
             [[ -z $TRANSIT_TRIAL ]] || exit 1
             echo "::warning::the store of the feeds could not be read"
           }
+      # (a few publishers' servers don't answer the runners: our own server passes those files on,
+      # docs/data-sources/transit.md#feeds)
       - name: Download the feeds
         if: ${{ !env.TRANSIT_TRIAL }}
+        env:
+          TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
         run: scripts/data/download-transit.sh
       - name: Download the feeds that main doesn't have
         if: env.TRANSIT_TRIAL
+        env:
+          TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
         run: |
           main=HEAD^1
           if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
