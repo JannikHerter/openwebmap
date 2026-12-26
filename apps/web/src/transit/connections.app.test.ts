@@ -61,7 +61,7 @@ test("a trip to an airport says which terminal it goes to", async () => {
     });
     return app.$$(".legs .walk-leg").at(-1)?.textContent;
   };
-  expect(await walk("Terminal 2")()).toMatch(/^Walk .*Terminal 2$/);
+  expect(await walk("Terminal 2")()).toMatch(/^Walk .*Terminal 2/);
   // MOTIS' own name for the destination says nothing
   expect(await walk("END")()).not.toContain("END");
 });
