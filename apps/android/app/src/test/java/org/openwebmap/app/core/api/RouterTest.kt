@@ -217,7 +217,9 @@ class RouterTest {
             ok("""{"trip":{"summary":{"length":40,"time":3000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":40,"time":3000}]}]}}""")
         }
         suspend fun refused(from: LngLat, to: LngLat, underway: Boolean = false, reroute: Boolean = false) = try {
-            router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", reroute = reroute, underway = underway || reroute)
+            // (a reroute without `underway`, as the navigation asks for it)
+            if (reroute) router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", reroute = true)
+            else router.liveRoute(listOf(from, to), TravelMode.CAR, RouteOptions(), "live-1", underway = underway)
             false
         } catch (e: RoutingException) {
             e.noRoute
@@ -227,6 +229,14 @@ class RouterTest {
             assertTrue(refused(karki, yeghegnadzor))
             assertTrue(refused(yeghegnadzor, karki, reroute = true))
             assertEquals(0, http.to("/api/route/route").size)
+            // an imported track that ends there
+            try {
+                router.trackRoute(listOf(yeghegnadzor, karki), TravelMode.CAR, RouteOptions())
+                fail("a route into the enclave")
+            } catch (e: RoutingException) {
+                assertTrue(e.noRoute)
+            }
+            assertEquals(0, http.requests.size)
             assertFalse(refused(karki, yeghegnadzor, reroute = true))
             assertFalse(refused(karki, yeghegnadzor, underway = true))
             // a destination no car gets to: also asked for with a road nearby

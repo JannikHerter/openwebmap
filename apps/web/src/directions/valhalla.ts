@@ -94,6 +94,13 @@ export interface RouteOptions {
   evStartPct: number;
   /** Percent that must be left at every charger and at the destination. */
   evReservePct: number;
+  /** Of the chosen own vehicle (`vehicles.ts`), never part of shared links: 0 = not known. */
+  evBatteryKwh: number;
+  /** Its fastest charging. */
+  evMaxKw: number;
+  evPlugs: EvPlug[];
+  /** The id of the own vehicle these options came from ("": any). */
+  ownVehicle: string;
   /** For local estimates only. An electric range takes precedence. */
   carFuel: CarFuel;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -124,6 +131,8 @@ export function routeSpeed(mode: StreetMode, o: RouteOptions): number | undefine
 /** The ranges shared by the web and Android trip links. */
 export const TRUCK_HEIGHT = { min: 1.5, max: 5 };
 export const TRUCK_WEIGHT = { min: 2, max: 60 };
+
+export type EvPlug = "type2" | "ccs" | "chademo";
 
 /** Steps of five: nobody knows their battery better. The links take the same ones. */
 const fives = (from: number, to: number) =>
@@ -163,6 +172,11 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   evRangeKm: 0,
   evStartPct: 100,
   evReservePct: 20,
+  evBatteryKwh: 0,
+  evMaxKw: 0,
+  // the plug every electric car sold in Europe takes
+  evPlugs: ["ccs"],
+  ownVehicle: "",
   carFuel: "petrol",
   eco: false,
   speeds: {},
@@ -360,6 +374,15 @@ export class RoutingError extends Error {
     // "Path distance exceeds the max distance limit: 1500000 meters without lower bounds …"
     this.limitM = (tooFar && Number(/limit: (\d+) meters/.exec(message)?.[1])) || undefined;
   }
+}
+
+/** Throws when a stop is in a closed area; false (no wait) where there is nothing to look up. */
+function refuseClosed(stops: LngLat[]): false | Promise<void> {
+  const closed = inClosedArea(stops);
+  if (!closed) return false;
+  return closed.then((is) => {
+    if (is) throw new RoutingError("a stop is in a closed area", true);
+  });
 }
 
 function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
@@ -794,9 +817,8 @@ async function request(
     underway?: boolean | undefined;
   } = {},
 ): Promise<ValhallaResponse> {
-  // (no wait where there is nothing to look up)
-  const closed = inClosedArea(extra.underway ? waypoints.slice(1) : waypoints);
-  if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
+  const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
+  if (refused) await refused;
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)
@@ -1149,6 +1171,9 @@ export async function fetchTrackRoute(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<Route> {
+  // (in between it may lead through one)
+  const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
+  if (refused) await refused;
   const step = Math.max(1, Math.ceil(track.length / MAX_TRACK_POINTS));
   const shape = track.filter((_, i) => i % step === 0 || i === track.length - 1);
   const res = await fetch("/api/route/trace_route", {

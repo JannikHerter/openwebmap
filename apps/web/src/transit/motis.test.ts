@@ -355,6 +355,8 @@ describe("helpers", () => {
     };
     const plain = new URL(planUrl({ ...trip, arriveBy: false, sharing: true }), "http://x");
     expect(plain.searchParams.get("requireBikeTransport")).toBeNull();
+    // (the service sends only the publishers of old apps to one that doesn't say it names all)
+    expect(plain.searchParams.get("credits")).toBe("1");
     const bike = new URL(
       planUrl({ ...trip, arriveBy: false, sharing: true, bike: true }),
       "http://x",

@@ -14,7 +14,9 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.chosen
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.DistanceUnits
@@ -58,6 +60,8 @@ data class Prefs(
     val routeOptions: RouteOptions = RouteOptions(),
     /** For local estimates only. An electric range takes precedence. */
     val carFuel: CarFuel = CarFuel.PETROL,
+    /** The user's own cars and other vehicles. */
+    val vehicles: List<OwnVehicle> = emptyList(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
     /** Follow the position from above with north at the top during guidance. */
@@ -70,7 +74,7 @@ data class Prefs(
     val autoUpdateRegions: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
-    /** Where the car was parked (the last car trip that arrived), until forgotten. */
+    /** Where the car was parked (by hand, or the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
     val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
@@ -80,6 +84,9 @@ data class Prefs(
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
     val updateCheck: Boolean = true,
 ) {
+    /** The chosen one of [vehicles]; null: any of a kind. */
+    val vehicle: OwnVehicle? get() = vehicles.chosen(routeOptions, carFuel)
+
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
 
@@ -155,9 +162,17 @@ class Settings(context: Context) {
 
         /** The timeline is switched on, read without the rest of the app (the boot receiver). */
         fun timelineOn(context: Context): Boolean = local(context).getBoolean("timeline", false)
+
+        private fun store(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        private fun parkedIn(store: SharedPreferences): ParkedCar? =
+            store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() }
+
+        /** The parked car, read without the rest of the app (the reminder's receiver). */
+        fun parkedOn(context: Context): ParkedCar? = parkedIn(store(context))
     }
 
-    private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val store: SharedPreferences = store(context)
 
     /**
      * What belongs to this phone alone: not in the device-to-device transfer that takes
@@ -202,12 +217,14 @@ class Settings(context: Context) {
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
+            vehicles = store.getString("vehicles", null)
+                ?.let { runCatching { Json.decodeFromString<List<OwnVehicle>>(it) }.getOrNull() }.orEmpty(),
             simulate = store.getBoolean("simulate", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
-            parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            parked = parkedIn(store),
             rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             guidanceVoice = local.getString("guidanceVoice", null),
@@ -253,6 +270,7 @@ class Settings(context: Context) {
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
+            putString("vehicles", Json.encodeToString(p.vehicles))
             putBoolean("simulate", p.simulate)
             putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)

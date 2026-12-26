@@ -65,9 +65,10 @@ import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
-import { batteryOf, rangeCovers } from "./ev.ts";
+import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
@@ -76,6 +77,7 @@ import { missedStop } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
+import { useTripUse } from "./useTripUse.ts";
 import {
   type BikeType,
   costingOptions,
@@ -98,6 +100,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
+import { chosenVehicle, useVehicles } from "./vehicles.ts";
 import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 
@@ -194,7 +197,6 @@ function CarEngineField({ options }: { options: RouteOptions }) {
           />
         </label>
       ) : null}
-      {options.evRangeKm > 0 ? <ChargeFields options={options} /> : null}
     </>
   );
 }
@@ -291,24 +293,17 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
   const avoid = avoidKeys(mode, options);
+  const own = chosenVehicle(useVehicles()[0], options);
   return (
     <div className="route-options">
-      {mode === "auto" ? (
-        <label className="select-row">
-          {t("vehicle")}
-          <select
-            value={options.vehicle}
-            onChange={(e) => set({ vehicle: e.target.value as Vehicle })}
-          >
-            {VEHICLES.map((v) => (
-              <option key={v.id} value={v.id}>
-                {t(v.label)}
-              </option>
-            ))}
-          </select>
-        </label>
+      {mode === "auto" ? <VehicleField options={options} own={own} kinds={VEHICLES} /> : null}
+      {/* an own vehicle knows its engine, range and size */}
+      {mode === "auto" && options.vehicle === "car" && !own ? (
+        <CarEngineField options={options} />
       ) : null}
-      {mode === "auto" && options.vehicle === "car" ? <CarEngineField options={options} /> : null}
+      {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
+        <ChargeFields options={options} />
+      ) : null}
       {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
@@ -319,7 +314,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t("ecoRoute")}
         </label>
       ) : null}
-      {mode === "auto" && options.vehicle === "truck" ? (
+      {mode === "auto" && options.vehicle === "truck" && !own ? (
         <div className="truck-dimensions">
           <TruckField
             label={t("truckHeight")}
@@ -728,6 +723,8 @@ const MODES: Array<{
 /** What to say about a country's missing timetables. */
 const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
   noTrains: "transitNoTrains",
+  noTrainsOrMetros: "transitNoTrainsOrMetros",
+  noTrainsOrWarsawMetro: "transitNoTrainsOrWarsawMetro",
   noCities: "transitNoCities",
   some: "transitIncomplete",
 };
@@ -1099,12 +1096,13 @@ export function DirectionsPanel() {
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
+  const { trip, onHeights } = useTripUse(electric ? route : undefined);
   const energy = useMemo(
     () =>
       mode === "auto" && routeStatus === "ready"
-        ? routeEnergy(routes, selectedRoute, options)
+        ? routeEnergy(routes, selectedRoute, options, trip?.use)
         : undefined,
-    [mode, routeStatus, routes, selectedRoute, options],
+    [mode, routeStatus, routes, selectedRoute, options, trip],
   );
   const saving = energy?.saving;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
@@ -1352,7 +1350,7 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && !rangeCovers(route.lengthM, batteryOf(options)) ? (
+              {trip && needsCharging(trip.use, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
@@ -1434,13 +1432,9 @@ export function DirectionsPanel() {
                 />
               ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine
-                  route={route}
-                  electric={electric}
-                  fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
-                />
+                <EnergyLine route={route} options={options} trip={trip} />
               ) : null}
-              {electric ? <EvStops route={route} options={options} /> : null}
+              {trip ? <EvStops route={route} options={options} trip={trip} /> : null}
               {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
               {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
@@ -1529,6 +1523,7 @@ export function DirectionsPanel() {
             <ElevationChart route={route} />
             <RoadBreakdownChart
               route={route}
+              onHeights={onHeights}
               hikeDifficulty={
                 mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
                   ? options.hikeDifficulty

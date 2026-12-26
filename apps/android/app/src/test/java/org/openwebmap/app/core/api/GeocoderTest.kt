@@ -194,6 +194,62 @@ class GeocoderTest {
     }
 
     @Test
+    fun `in the country, what is called so comes before what only begins so or is far away`() {
+        // real answers (trimmed) for the map near Riedlingen, zoomed in
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>) = mergeResults(biased, global, q, 8, view)[0].id
+        val doctor = at("ehingen", "HNO-Arzt Ehingen", 9.725, 48.283, "amenity=doctors")
+        val hnojne = at("hnojne", "Hnojné", 22.07, 48.78, "place=cadastral_community", "Q670013")
+        assertEquals("ehingen", first("hno", listOf(doctor, hnojne), listOf(hnojne)))
+        // nothing around is called so: the landmark being typed
+        assertEquals("hnojne", first("hnoj", listOf(doctor, hnojne), listOf(hnojne)))
+
+        val office = at("office", "AOK Biberach KundenCenter Riedlingen", 9.475, 48.156, "office=insurance")
+        val far = at("far", "AOK", 8.1, 49.55, "building=yes", "Q2632331")
+        assertEquals("office", first("aok", listOf(office, far), listOf(far)))
+        // … unless the geocoder knows it to be what is meant
+        assertEquals("far", first("aok", listOf(far, office), listOf(far)))
+
+        val inspection = at("inspection", "TÜV Süd", 9.48, 48.15, "amenity=vehicle_inspection")
+        val tuv = at("tuv", "Tuv", 9.9, 60.9, "place=village", kind = "city")
+        assertEquals("inspection", first("tüv", listOf(inspection, tuv), listOf(far, tuv)))
+        assertEquals("tuv", first("tuv", listOf(inspection, tuv), listOf(far, tuv)))
+    }
+
+    @Test
+    fun `in the country, a word every town has is the next one, a word of a sight's name the sight`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>, native: List<Place> = emptyList()) =
+            mergeResults(biased, global, q, 8, view, native)[0].id
+        val near = at("saulgau", "Kino Saulgau", 9.5, 48.01, "amenity=cinema")
+        val berlin = at("berlin", "Kino International", 13.42, 52.52, "amenity=cinema", "Q315578")
+        assertEquals("saulgau", first("kino", listOf(near), listOf(berlin)))
+        assertEquals("saulgau", first("kino", listOf(near, berlin), listOf(berlin)))
+        // … unless the geocoder knows it to be what is meant, or it is called just that in its language
+        assertEquals("berlin", first("kino", listOf(berlin, near), listOf(berlin)))
+        assertEquals("berlin", first("kino", listOf(near), listOf(berlin), listOf(berlin.copy(name = "Kino"))))
+
+        // no reason to put another far one first
+        val company = at("company", "SAP SE", 8.64, 49.29, "office=company", "Q552581")
+        val farm = at("farm", "Sap", 12.6, 49.6, "place=farm")
+        val dealer = at("dealer", "SAP Partner", 9.9, 48.4, "office=it")
+        assertEquals("company", first("sap", listOf(farm, dealer), listOf(company)))
+        // … nor a street, or what isn't called so at all
+        val street = at("street", "SAP-Allee", 9.48, 48.15, "highway=residential")
+        assertEquals("company", first("sap", listOf(street, dealer), listOf(company)))
+        val mill = at("mill", "Sappi", 9.75, 48.28, "man_made=works")
+        val parking = at("parking", "SAP Parkplatz", 9.9, 48.4, "amenity=parking")
+        assertEquals("company", first("sap", listOf(mill, parking), listOf(company)))
+        val centre = at("centre", "Congress Center", 10.0, 48.4, "amenity=conference_centre", "Q1")
+        val arts = at("arts", "Congress", 16.3, 48.2, "amenity=arts_centre", "Q2")
+        assertEquals("centre", first("congress", listOf(centre), listOf(centre, arts)))
+
+        val optician = at("optician", "Eiffel Optic", 9.9, 48.4, "shop=optician")
+        val tower = at("tower", "Eiffel Tower", 2.294, 48.858, "man_made=tower", "Q243")
+        assertEquals("tower", first("eiffel", listOf(optician), listOf(tower)))
+    }
+
+    @Test
     fun `finds a landmark by its own-language name when the UI language names it otherwise`() {
         val cathedral = at("W4532022", "Cologne Cathedral", 6.958, 50.941, "amenity=place_of_worship", "Q4176")
         val ticket = at("N1", "Kölner Dom - Zentralkasse", 6.958, 50.942, "shop=ticket")
@@ -342,7 +398,7 @@ class GeocoderTest {
         // a name that starts with a number is none: the well-known place stays before the near one
         val pub = at("N3", "3 Fonteinen", 4.831, 45.761, "amenity=pub", address = "Lyon")
         val brewery = at("N4", "3 Fonteinen", 4.3, 50.76, "craft=brewery", "Q2", address = "Beersel")
-        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(pub, brewery), emptyList(), "3 Fonteinen", 8, lyon)))
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(brewery, pub), emptyList(), "3 Fonteinen", 8, lyon)))
     }
 
     @Test
