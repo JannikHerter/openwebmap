@@ -20,6 +20,8 @@ const BLOCKS: usize = 4;
 const TOWN: usize = SIDE * BLOCKS;
 /// The town that is a countryside: the next junction is often far away, and in another block.
 const WIDE: u64 = 3;
+/// The town in which every other junction is two metres from the one before it.
+const CLOSE: u64 = 6;
 
 struct Street {
     to: usize,
@@ -77,12 +79,15 @@ fn town(seed: u64) -> Town {
         admins: vec![vec![]],
     };
     let wide = if seed == WIDE { 9 } else { 1 };
-    let at: Vec<Point> = (0..TOWN * TOWN)
+    let mut at: Vec<Point> = (0..TOWN * TOWN)
         .map(|j| {
             let mut near = |v: usize| ((v * 1500 + rng.below(700)) * wide) as i32;
             (6_000_000 + near(j % TOWN), 49_500_000 + near(j / TOWN))
         })
         .collect();
+    if seed == CLOSE {
+        (0..at.len()).filter(|j| j % 2 == 1).for_each(|j| at[j] = (at[j - 1].0 + 30, at[j - 1].1));
+    }
     let mut streets: Vec<Vec<Street>> = (0..at.len()).map(|_| Vec::new()).collect();
     let mut join = |a: usize, b: usize, class: usize, rng: &mut Rng| {
         let kind = [0, 0, 0, 0, 0, 0, 1, 1, 2, 3][rng.below(10)];
@@ -324,6 +329,49 @@ fn routes_are_the_best_and_break_no_rule() {
         }
         assert!(found > 240, "only {found} routes");
         assert!(far > 100, "only {far} by the hierarchy");
+    }
+}
+
+/// At a junction every road is there to begin or end on: that is never worse than a place a few metres along one of
+/// them, however good that road is.
+#[test]
+fn at_a_junction_all_its_roads_count() {
+    let route = |files: &mut Files, from: Point, to: Point| {
+        let ask = Request { from, to, car: Car::default() };
+        let r = files.ask(&mut RouteJob::new(files.data.clone(), ask)).unwrap().0?;
+        Some((r.cost, [r.line[0], r.line[r.line.len() - 1]]))
+    };
+    let inside = |k: usize| (k % (TOWN - 2) + 1) + (k / 7 % (TOWN - 2) + 1) * TOWN;
+    for seed in [5, CLOSE] {
+        let (t, folder) = build(seed);
+        let mut files = Files::open(&folder);
+        let (mut compared, mut other_one) = (0, 0);
+        for i in 0..60 {
+            let asked = [inside(i * 389 + 7), inside(i * 601 + 90)];
+            let Some((whole, ends)) = route(&mut files, t.at[asked[0]], t.at[asked[1]]) else { continue };
+            for (k, at) in asked.into_iter().enumerate() {
+                if seed == CLOSE {
+                    other_one += usize::from(ends[k] == t.at[at ^ 1]);
+                    compared += 1;
+                    continue;
+                }
+                // no car may use any road there
+                if ends[k] != t.at[at] {
+                    continue;
+                }
+                for next in [at - 1, at + 1, at - TOWN, at + TOWN] {
+                    let part = |a: i32, b: i32| a + (b - a) / 10;
+                    let mut p = asked.map(|j| t.at[j]);
+                    p[k] = (part(p[k].0, t.at[next].0), part(p[k].1, t.at[next].1));
+                    // the few metres themselves
+                    let Some(other) = route(&mut files, p[0], p[1]).map(|r| r.0 + 4000) else { continue };
+                    assert!(whole <= other, "{asked:?}: {whole}, by a road of {at} {other}");
+                    compared += 1;
+                }
+            }
+        }
+        println!("town {seed}: {compared} compared, {other_one} at the junction beside the one asked for");
+        assert!(compared > 100 && other_one * 20 < compared);
     }
 }
 
