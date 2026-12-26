@@ -68,7 +68,7 @@ const style = document.createElement("style");
 style.textContent = `
   html, body, #root { overflow: auto; height: auto; }
   .sheet { padding: 20px 28px; background: var(--bg); color: var(--fg); }
-  .sheet.dark { --bg:#111418; --fg:#e5e7eb; --bg-elevated:#1b1f24; --border:#2f363e; --accent:#22c55e; --accent-soft:#14361f; --bg-hover:#2b323a; }
+  .sheet.dark { --bg:#101923; --bg-muted:#263747; --fg-muted:#afc0cf; --fg:#eff5fa; --bg-elevated:#1c2936; --border:#394c5d; --accent:#53dfae; --accent-soft:#163e38; --bg-hover:#304455; }
   .sheet h2 { font-size: 14px; margin: 18px 0 10px; color: var(--fg-muted, #888); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
   figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px;

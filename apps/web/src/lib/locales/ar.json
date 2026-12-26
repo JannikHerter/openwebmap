@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "ابحث عن أماكن وعناوين",
+  "searchShort": "ابحث عن أماكن",
   "directions": "الاتجاهات",
   "chooseSharedStop": "رحلة مشتركة · اختر المكان {n} من {total}",
   "unsupportedLink": "تعذّر على OpenWebMap فتح هذا الرابط. جرّب مشاركة أسماء الأماكن أو الإحداثيات.",
@@ -800,6 +801,7 @@
   "openSourceLicenses": "تراخيص المصادر المفتوحة",
   "settings": "الإعدادات",
   "language": "اللغة",
+  "saveAndReload": "حفظ وإعادة تحميل الصفحة",
   "languageAuto": "تلقائي (لغة المتصفح)",
   "distanceUnits": "وحدات المسافة",
   "kilometres": "كيلومترات",
@@ -1372,6 +1374,7 @@
   "labelWork": "العمل",
   "yourPlace": "ملاحظاتك عن هذا المكان",
   "savedHint": "قوائم المكان والتسمية التي تعطيه إياها («أمي»، «النادي») موجودة في بطاقته.",
+  "savePlaceHint": "افتح مكانًا واختر «حفظ» لتجده هنا.",
   "notOnList": "ليست في قائمة",
   "listOnMap": "على الخريطة",
   "listOnMapNamed": "«{name}» على الخريطة",

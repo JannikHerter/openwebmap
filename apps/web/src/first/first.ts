@@ -89,6 +89,7 @@ function limit(camera: Camera): void {
 
 export interface Texts {
   searchPlaceholder: string;
+  searchShort?: string;
   settings: string;
   savedPlaces: string;
   directions: string;

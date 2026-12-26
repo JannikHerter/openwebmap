@@ -31,74 +31,72 @@ import org.openwebmap.app.data.ThemeChoice
  */
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF15803D),
+    primary = Color(0xFF087451),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCFCE7),
-    onPrimaryContainer = Color(0xFF14532D),
+    primaryContainer = Color(0xFFDEF5EB),
+    onPrimaryContainer = Color(0xFF07543F),
     secondary = Color(0xFF1E40AF),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCFCE7),
-    onSecondaryContainer = Color(0xFF14532D),
+    secondaryContainer = Color(0xFFDEF5EB),
+    onSecondaryContainer = Color(0xFF07543F),
     // the stars of ratings (web: --star)
     tertiary = Color(0xFFA16207),
     background = Color.White,
-    onBackground = Color(0xFF111827),
+    onBackground = Color(0xFF152733),
     surface = Color.White,
-    onSurface = Color(0xFF111827),
-    surfaceVariant = Color(0xFFF3F4F6),
+    onSurface = Color(0xFF152733),
+    surfaceVariant = Color(0xFFF1F5F6),
     onSurfaceVariant = Color(0xFF4B5563),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainer = Color(0xFFF3F4F6),
-    surfaceContainerHigh = Color(0xFFEEF2F7),
-    surfaceContainerHighest = Color(0xFFE5E7EB),
-    outline = Color(0xFF9CA3AF),
-    outlineVariant = Color(0xFFE5E7EB),
-    // red-700, darker than the web's #dc2626: readable (≥ 4.5:1) also on every accent's soft
+    surfaceContainer = Color(0xFFF1F5F6),
+    surfaceContainerHigh = Color(0xFFE8EFF2),
+    surfaceContainerHighest = Color(0xFFDCE4E8),
+    outline = Color(0xFF7F909E),
+    outlineVariant = Color(0xFFDCE4E8),
+    // Keep the red readable (≥ 4.5:1) on every accent’s soft
     // tint, as a delay on the chosen route's card (ThemeTest)
     error = Color(0xFFB91C1C),
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D),
     // a snackbar's action ("Undo") on its dark surface
-    inversePrimary = Color(0xFF86EFAC),
+    inversePrimary = Color(0xFF8AF0CB),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF22C55E),
-    onPrimary = Color(0xFF052E14),
-    primaryContainer = Color(0xFF14361F),
-    onPrimaryContainer = Color(0xFFBBF7D0),
+    primary = Color(0xFF53DFAE),
+    onPrimary = Color(0xFF062E24),
+    primaryContainer = Color(0xFF163E38),
+    onPrimaryContainer = Color(0xFFB0F5DA),
     secondary = Color(0xFF93C5FD),
     onSecondary = Color(0xFF0B1E4A),
-    secondaryContainer = Color(0xFF14361F),
-    onSecondaryContainer = Color(0xFFBBF7D0),
+    secondaryContainer = Color(0xFF163E38),
+    onSecondaryContainer = Color(0xFFB0F5DA),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF111418),
-    onBackground = Color(0xFFE5E7EB),
-    surface = Color(0xFF1B1F24),
-    onSurface = Color(0xFFE5E7EB),
-    surfaceVariant = Color(0xFF242A31),
+    background = Color(0xFF101923),
+    onBackground = Color(0xFFEFF5FA),
+    surface = Color(0xFF1C2936),
+    onSurface = Color(0xFFEFF5FA),
+    surfaceVariant = Color(0xFF263747),
     onSurfaceVariant = Color(0xFFB6BEC9),
-    surfaceContainerLowest = Color(0xFF111418),
-    surfaceContainerLow = Color(0xFF171B20),
-    surfaceContainer = Color(0xFF1B1F24),
-    surfaceContainerHigh = Color(0xFF242A31),
-    surfaceContainerHighest = Color(0xFF2B323A),
-    outline = Color(0xFF6B7280),
-    outlineVariant = Color(0xFF374151),
-    error = Color(0xFFF87171),
+    surfaceContainerLowest = Color(0xFF101923),
+    surfaceContainerLow = Color(0xFF162330),
+    surfaceContainer = Color(0xFF1C2936),
+    surfaceContainerHigh = Color(0xFF263747),
+    surfaceContainerHighest = Color(0xFF304455),
+    outline = Color(0xFF879BAB),
+    outlineVariant = Color(0xFF394C5D),
+    error = Color(0xFFFF9398),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
-    inversePrimary = Color(0xFF15803D),
+    inversePrimary = Color(0xFF087451),
 )
 
 /**
- * One accent in both schemes: Tailwind's shades, as the web's green (700 on white, 100 as the
- * soft tint with 900 on it, 300 on the light scheme's dark snackbar; 400/500 on the dark
- * surfaces with 950 on it, a 19 % tint of 500 on the dark background with 200 on it, 800 on the
- * dark scheme's light snackbar). Each pair has a contrast of at least 4.5:1 (ThemeTest).
+ * Green follows the web palette. The other accents use Tailwind shades.
+ * Each foreground and background pair has at least 4.5:1 contrast (ThemeTest).
  */
 private class AccentColors(
     val light: Color,
@@ -114,9 +112,9 @@ private class AccentColors(
 
 private fun colors(accent: Accent): AccentColors = when (accent) {
     Accent.GREEN -> AccentColors(
-        Color(0xFF15803D), Color(0xFFDCFCE7), Color(0xFF14532D), Color(0xFF86EFAC),
-        Color(0xFF22C55E), Color(0xFF052E14), Color(0xFF14361F), Color(0xFFBBF7D0),
-        Color(0xFF166534),
+        Color(0xFF087451), Color(0xFFDEF5EB), Color(0xFF07543F), Color(0xFF8AF0CB),
+        Color(0xFF53DFAE), Color(0xFF062E24), Color(0xFF163E38), Color(0xFFB0F5DA),
+        Color(0xFF07543F),
     )
     Accent.TEAL -> AccentColors(
         Color(0xFF0F766E), Color(0xFFCCFBF1), Color(0xFF134E4A), Color(0xFF5EEAD4),

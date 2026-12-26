@@ -191,7 +191,8 @@ export function LayersPanel({
             onClick={() => setLayers({ base })}
           >
             <span className="layer-thumb">
-              <Icon name={base} size={22} />
+              <LayerSample aerial={base === "satellite"} />
+              <Icon name={base} size={18} />
             </span>
             {base === "map" ? t("layerMap") : t("layerSatellite")}
           </button>
@@ -232,6 +233,44 @@ export function LayersPanel({
         ))}
       </div>
     </div>
+  );
+}
+
+/** A schematic preview, even offline or outside the imagery coverage. */
+function LayerSample({ aerial }: { aerial: boolean }) {
+  return (
+    <svg
+      className="layer-sample"
+      viewBox="0 0 160 60"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <path fill={aerial ? "#767856" : "#e4e6df"} d="M0 0h160v60H0z" />
+      <path fill={aerial ? "#53643d" : "#c2e6bf"} d="M0 0h55L34 34 0 25zM112 60l16-40 32-8v48z" />
+      <path fill={aerial ? "#9a865e" : "#f4e9d8"} d="M72 2l12 29 44-12-7-19zM0 31l33 9-7 20H0z" />
+      <g fill="none">
+        <path
+          stroke={aerial ? "#344f54" : "#84cce9"}
+          strokeWidth="13"
+          d="M-5 52Q33 74 62 28T115 8T165 19"
+        />
+        <path
+          stroke={aerial ? "#c0b79a" : "#fff"}
+          strokeWidth="3"
+          d="M15 66 40-5M55-4 30 65M-4 26l50 13M-4 8l55 15M96 62l37-66M82 34l80 20M120 45l12-22 32 6"
+        />
+        <path
+          stroke={aerial ? "#e5d7b8" : "#e4b85e"}
+          strokeWidth="6"
+          d="M-5 15Q30 46 79 30T165 40"
+        />
+        <path
+          stroke={aerial ? "#a99f89" : "#ffeaac"}
+          strokeWidth="4"
+          d="M-5 15Q30 46 79 30T165 40"
+        />
+      </g>
+    </svg>
   );
 }
 

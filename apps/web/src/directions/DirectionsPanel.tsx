@@ -22,7 +22,7 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -1157,7 +1157,8 @@ export function DirectionsPanel() {
           const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!step) return;
           const index = MODES.findIndex((m) => m.mode === mode);
-          const next = MODES[(index + step + MODES.length) % MODES.length];
+          const next =
+            MODES[(index + (direction === "rtl" ? -step : step) + MODES.length) % MODES.length];
           if (!next) return;
           e.preventDefault();
           dispatch({ type: "setMode", mode: next.mode });

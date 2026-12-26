@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Yer ve adres ara",
+  "searchShort": "Yer ve adres ara",
   "directions": "Yol tarifi",
   "chooseSharedStop": "Paylaşılan rota · {total} yerden {n}. yeri seçin",
   "unsupportedLink": "OpenWebMap bu bağlantıyı açamıyor. Yer adlarını veya koordinatları paylaşmayı deneyin.",
@@ -732,6 +733,7 @@
   "openSourceLicenses": "Açık kaynak lisansları",
   "settings": "Ayarlar",
   "language": "Dil",
+  "saveAndReload": "Kaydet ve yeniden yükle",
   "languageAuto": "Otomatik (tarayıcı dili)",
   "distanceUnits": "Mesafe birimleri",
   "kilometres": "Kilometre",
@@ -1260,6 +1262,7 @@
   "labelWork": "İş",
   "yourPlace": "Bu yerle ilgili notlarınız",
   "savedHint": "Bir yerin listeleri ve ona verdiğiniz ad (“Annem”, “Spor salonu”) yerin kartındadır.",
+  "savePlaceHint": "Bir yeri açıp Kaydet’i seçin. Kaydettiğiniz yerler burada görünür.",
   "notOnList": "Listede değil",
   "listOnMap": "Haritada",
   "listOnMapNamed": "“{name}” haritada",

@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test, vi } from "vitest";
-import { button, click, openApp, screen } from "../test/app.tsx";
+import { button, change, click, openApp, screen } from "../test/app.tsx";
 
 const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
 
@@ -10,18 +10,22 @@ test("language setting switches the UI and is remembered", async () => {
   const again = () => openApp("/", { keepStorage: true });
   await openApp("/");
   await click(button("Settings"));
-  expect(radio("Automatic (browser language)").checked).toBe(true);
+  const picker = (name: string) => screen.getByRole<HTMLSelectElement>("combobox", { name });
+  expect(picker("Language").value).toBe("auto");
   // the page reloads in the chosen language
   const toGerman = spyOnReload();
-  await click(radio("Deutsch"));
+  await change(picker("Language"), "Deutsch");
+  expect(toGerman).not.toHaveBeenCalled();
+  await click(button("Save and reload"));
   expect(toGerman).toHaveBeenCalledTimes(1);
   await again();
   expect(screen.getByRole("combobox", { name: "Orte und Adressen suchen" })).toBeTruthy();
   await click(button("Einstellungen"));
-  expect(radio("Deutsch").checked).toBe(true);
+  expect(picker("Sprache").value).toBe("de");
   // back to the browser language
   const toAutomatic = spyOnReload();
-  await click(radio("Automatisch (Browsersprache)"));
+  await change(picker("Sprache"), "Automatisch (Browsersprache)");
+  await click(button("Speichern und neu laden"));
   expect(toAutomatic).toHaveBeenCalledTimes(1);
   await again();
   expect(screen.getByRole("combobox", { name: "Search places and addresses" })).toBeTruthy();

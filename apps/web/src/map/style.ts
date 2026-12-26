@@ -244,7 +244,7 @@ function indoorLayers(dark: boolean): LayerSpecification[] {
       minzoom: 17,
       layout: { visibility: "none" },
       paint: {
-        "background-color": dark ? "#1d2025" : "#f3eee4",
+        "background-color": (dark ? DARK : WARM_LIGHT).earth,
         "background-opacity": dark ? 0.6 : 0.7,
       },
     },

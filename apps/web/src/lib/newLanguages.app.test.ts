@@ -36,7 +36,7 @@ describe.each(FOLLOWING_LANGUAGES)("$name", ({ id, name, locale }) => {
       [text("privacyPolicy"), "/privacy"],
     ]);
     const language = within(screen.getByRole("group", { name: text("language") }));
-    expect(language.getByRole<HTMLInputElement>("radio", { name }).checked).toBe(true);
+    expect(language.getByRole<HTMLOptionElement>("option", { name }).selected).toBe(true);
   });
 
   test("a place: its kind and features, searched in the language", async () => {

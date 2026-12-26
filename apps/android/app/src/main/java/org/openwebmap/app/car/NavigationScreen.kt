@@ -33,7 +33,7 @@ import org.openwebmap.app.ui.voiceIcon
 import kotlin.math.roundToInt
 
 /** The phone's dark green banner: readable in daylight and at night. */
-private val BANNER = CarColor.createCustom(0xFF14532D.toInt(), 0xFF14532D.toInt())
+private val BANNER = CarColor.createCustom(0xFF07543F.toInt(), 0xFF07543F.toInt())
 
 /** Trip texts and alerts (a line on the arrival card, a notice over the map) came with car API 5. */
 private const val API_NOTICES = 5

@@ -5,8 +5,9 @@ import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { takeOverSearch } from "./first/handover.ts";
 import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
-import { t } from "./lib/i18n.ts";
+import { language, t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
+import { REQUIRED_LANGUAGES } from "./lib/languages.ts";
 import { lazyNamed } from "./lib/lazy.ts";
 import { readStored, useStored } from "./lib/storage.ts";
 import {
@@ -58,7 +59,7 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
-import { isMobile, SheetExpanded } from "./ui/layout.ts";
+import { isMobile, SheetExpanded, useIsMobile } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
@@ -287,6 +288,7 @@ function SearchBar({ opening }: { opening: boolean }) {
   });
 
   const closePlace = useClosePlace();
+  const shortPrompt = useIsMobile() && REQUIRED_LANGUAGES.some((l) => l.id === language);
 
   function goBack() {
     if (view === "place") return closePlace();
@@ -332,7 +334,8 @@ function SearchBar({ opening }: { opening: boolean }) {
           void PlaceCard.preload();
           void CategoryPanel.preload();
         }}
-        placeholder={t("searchPlaceholder")}
+        ariaLabel={t("searchPlaceholder")}
+        placeholder={shortPrompt ? t("searchShort") : t("searchPlaceholder")}
         suggestions={suggestions}
         leading={
           view === "home" ? (

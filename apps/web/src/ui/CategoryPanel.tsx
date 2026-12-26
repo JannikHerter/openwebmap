@@ -64,12 +64,12 @@ import {
   type FilterId,
   matchesIntent,
 } from "../search/intent.ts";
-import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
+import { categoryName, FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
 import { type ListedId, type NearbyList, useAppState, useDispatch } from "../state.tsx";
-import { CategoryChips } from "./CategoryChips.tsx";
+import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
 import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -1274,7 +1274,12 @@ export function CategoryPanel() {
 
   return (
     <section ref={section} className="category">
-      <h2>{title}</h2>
+      <div className="category-title">
+        <h2>{title}</h2>
+        {!brand && categories.length ? (
+          <span className="nearby-selection">{categories.map(categoryName).join(" · ")}</span>
+        ) : null}
+      </div>
       {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
       <CategoryChips
         selected={categories}
@@ -1379,34 +1384,36 @@ export function CategoryPanel() {
       {ranked || options.length ? (
         <fieldset className="nearby-filters">
           <legend className="visually-hidden">{t("nearbyFilters")}</legend>
-          {ranked ? (
-            <button
-              type="button"
-              className={`chip-button${nearestFirst ? " active" : ""}`}
-              aria-pressed={nearestFirst}
-              title={nearestFirst ? undefined : t("nearbyRankedHint")}
-              onClick={() => setNearestFirst((v) => !v)}
-            >
-              {t("sortNearest")}
-            </button>
-          ) : null}
-          {options.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              className={`chip-button${filters.has(o.key) ? " active" : ""}`}
-              aria-pressed={filters.has(o.key)}
-              onClick={() =>
-                setFilters((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(o.key)) next.add(o.key);
-                  return next;
-                })
-              }
-            >
-              {filterLabel(o.group, o.value)}
-            </button>
-          ))}
+          <ScrollRow className="filter-chips">
+            {ranked ? (
+              <button
+                type="button"
+                className={`chip-button${nearestFirst ? " active" : ""}`}
+                aria-pressed={nearestFirst}
+                title={nearestFirst ? undefined : t("nearbyRankedHint")}
+                onClick={() => setNearestFirst((v) => !v)}
+              >
+                {t("sortNearest")}
+              </button>
+            ) : null}
+            {options.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={`chip-button${filters.has(o.key) ? " active" : ""}`}
+                aria-pressed={filters.has(o.key)}
+                onClick={() =>
+                  setFilters((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(o.key)) next.add(o.key);
+                    return next;
+                  })
+                }
+              >
+                {filterLabel(o.group, o.value)}
+              </button>
+            ))}
+          </ScrollRow>
         </fieldset>
       ) : null}
       {categories.includes("fuel") && kind ? (

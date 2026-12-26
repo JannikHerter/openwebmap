@@ -1,3 +1,4 @@
+import "./trafficPanel.css";
 import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
@@ -181,7 +182,7 @@ function AreaReports() {
                         e.kind === "accident"
                           ? "warning"
                           : e.blocking || e.kind === "closure"
-                            ? "close"
+                            ? "closure"
                             : "traffic"
                       }
                     />

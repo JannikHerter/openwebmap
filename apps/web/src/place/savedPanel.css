@@ -47,3 +47,22 @@
   justify-content: center;
   white-space: normal;
 }
+
+.saved-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px;
+  background: var(--bg-muted);
+  border-radius: 14px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.saved-empty .icon {
+  color: var(--accent);
+}
+
+.saved-empty p {
+  font-size: 0.92em;
+}

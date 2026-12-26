@@ -35,7 +35,7 @@ export function startSearch(
   const input = form.querySelector("input") as HTMLInputElement;
   const list = document.getElementById("first-list") as HTMLElement;
   const buttons = [...form.querySelectorAll("button")];
-  input.placeholder = texts.searchPlaceholder;
+  input.placeholder = texts.searchShort ?? texts.searchPlaceholder;
   input.ariaLabel = texts.searchPlaceholder;
   for (const [i, name] of [texts.settings, texts.savedPlaces, texts.directions].entries())
     (buttons[i] as HTMLElement).ariaLabel = name;

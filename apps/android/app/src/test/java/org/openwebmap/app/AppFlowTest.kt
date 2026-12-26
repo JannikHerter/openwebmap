@@ -65,6 +65,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.ui.accentColor
 import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
@@ -321,15 +322,17 @@ open class AppFlowTest : AppTest() {
         waitForTag("settingsPanel")
         // (not clicked: on the JVM a click's ripple stays and tints the colours)
         val radio = "theme:LIGHT"
-        scrollToInSheet(radio).assertShows(Color(0xFF15803D))
+        val green = accentColor(Accent.GREEN, dark = false)
+        val blue = accentColor(Accent.BLUE, dark = false)
+        scrollToInSheet(radio).assertShows(green)
 
         // blue: chosen, kept, and the app's controls in blue at once
         scrollToInSheet("accent:BLUE").performClick()
         compose.waitUntil(5_000) { app.container.settings.prefs.value.accent == Accent.BLUE }
         compose.onNodeWithTag("accent:BLUE").assertIsSelected()
         compose.onNodeWithTag("accent:GREEN").assertIsNotSelected()
-        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
-        compose.onNodeWithTag(radio).assertShows(Color(0xFF15803D), not = true)
+        scrollToInSheet(radio).assertShows(blue)
+        compose.onNodeWithTag(radio).assertShows(green, not = true)
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             // no Material You before Android 12: no switch for it
@@ -345,7 +348,7 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("deviceColors").performClick()
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.deviceColors }
         compose.onNodeWithTag("accent:BLUE").assertIsSelected()
-        scrollToInSheet(radio).assertShows(Color(0xFF1D4ED8))
+        scrollToInSheet(radio).assertShows(blue)
     }
 
     /** The colours a node draws, most used first (a radio button's dot: the scheme's primary). */

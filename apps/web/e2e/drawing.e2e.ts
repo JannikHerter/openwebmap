@@ -261,9 +261,19 @@ async function pixelsOf(page: Page, layers: RegExp): Promise<number> {
 function openWater(page: Page) {
   return page.evaluate(() => {
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    // Shadows darken the map but don't take pointer events. Leave room for them
+    // around the sampled pixel, especially below the area card on phones.
+    const clear = (x: number, y: number) => document.elementFromPoint(x, y) === map.getCanvas();
     for (let y = 10; y < innerHeight; y += 10)
       for (let x = 10; x < innerWidth; x += 10) {
-        if (document.elementFromPoint(x, y) !== map.getCanvas()) continue;
+        if (
+          !clear(x, y) ||
+          !clear(x, y - 24) ||
+          !clear(x, y + 24) ||
+          !clear(x - 24, y) ||
+          !clear(x + 24, y)
+        )
+          continue;
         const near = map.queryRenderedFeatures([
           [x - 5, y - 5],
           [x + 5, y + 5],

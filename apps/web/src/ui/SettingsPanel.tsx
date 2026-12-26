@@ -1,3 +1,4 @@
+import "./settingsPanel.css";
 import { useEffect, useState } from "react";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
 import { download, toGPX } from "../lib/exchange.ts";
@@ -238,6 +239,7 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
 
 export function SettingsPanel() {
   const current = languagePreference();
+  const [language, setLanguage] = useState(current);
   const [detail, setDetail] = useMapDetail();
   const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
   const [theme, setTheme] = useTheme();
@@ -254,22 +256,31 @@ export function SettingsPanel() {
       <h2>{t("settings")}</h2>
       <fieldset className="settings-group">
         <legend>{t("language")}</legend>
-        {options.map((o) => (
-          <label key={o.id} className="settings-option">
-            <input
-              type="radio"
-              name="language"
-              value={o.id}
-              checked={current === o.id}
-              onChange={() => setLanguagePreference(o.id)}
-            />
-            <span lang={o.id === "auto" ? undefined : o.id} dir="auto">
-              {o.name}
-            </span>
-          </label>
-        ))}
+        <div className="settings-language">
+          <select
+            aria-label={t("language")}
+            value={language}
+            onChange={(event) => setLanguage(event.target.value as LanguageId | "auto")}
+          >
+            {options.map((o) => (
+              <option key={o.id} value={o.id} lang={o.id === "auto" ? undefined : o.id} dir="auto">
+                {o.name}
+              </option>
+            ))}
+          </select>
+          {/* Changing language reloads the page. Let people use the arrow keys to choose first. */}
+          {language !== current ? (
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => setLanguagePreference(language)}
+            >
+              <Icon name="refresh" size={16} /> {t("saveAndReload")}
+            </button>
+          ) : null}
+        </div>
       </fieldset>
-      <fieldset className="settings-group">
+      <fieldset className="settings-group settings-choices">
         <legend>{t("distanceUnits")}</legend>
         {(["kilometres", "miles"] as const).map((choice) => (
           <label key={choice} className="settings-option">
@@ -284,7 +295,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
-      <fieldset className="settings-group">
+      <fieldset className="settings-group settings-choices">
         <legend>{t("theme")}</legend>
         {themes.map((o) => (
           <label key={o.id} className="settings-option">
@@ -299,7 +310,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
-      <fieldset className="settings-group">
+      <fieldset className="settings-group settings-choices">
         <legend>{t("mapDetail")}</legend>
         {details.map((o) => (
           <label key={o.id} className="settings-option">
@@ -317,7 +328,7 @@ export function SettingsPanel() {
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
       </fieldset>
-      <fieldset className="settings-group">
+      <fieldset className="settings-group settings-choices">
         <legend>{t("mapScale")}</legend>
         {[true, false].map((always) => (
           <label key={String(always)} className="settings-option">
@@ -331,7 +342,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
-      <fieldset className="settings-group">
+      <fieldset className="settings-group settings-choices">
         <legend>{t("voiceGuidance")}</legend>
         {voiceModes.map(({ id, label }) => (
           <label key={id} className="settings-option">

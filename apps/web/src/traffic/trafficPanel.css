@@ -1,0 +1,49 @@
+.traffic-panel h3 {
+  font-size: 1em;
+  margin-top: 18px;
+}
+
+.toggle {
+  margin: 4px 0;
+}
+
+/* the colours of the traffic layer, from free-flowing to closed */
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 2px 0;
+  margin-inline: 28px 0;
+  font-size: 0.8em;
+  color: var(--fg-muted);
+}
+
+.legend {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  width: 160px;
+}
+
+.legend span {
+  flex: 1;
+}
+
+.sources {
+  overflow-wrap: anywhere;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.sources li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.source-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}

@@ -67,9 +67,13 @@ function Lists() {
           ))}
         </ul>
       ) : (
-        <p className="status">{t("noSavedPlaces")}</p>
+        <div className="saved-empty">
+          <Icon name="star" size={28} />
+          <strong>{t("noSavedPlaces")}</strong>
+          <p className="muted">{t("savePlaceHint")}</p>
+        </div>
       )}
-      <p className="hint">{t("savedHint")}</p>
+      {groups.length ? <p className="hint">{t("savedHint")}</p> : null}
     </section>
   );
 }

@@ -4,17 +4,17 @@
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
-  --fg: #111827;
-  --fg-muted: #6b7280;
-  --border: #e5e7eb;
-  --link: #1d4ed8;
+  --fg: #152733;
+  --fg-muted: #536675;
+  --border: #dce4e8;
+  --link: #175bb8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111418;
-    --fg: #e5e7eb;
-    --fg-muted: #9ca3af;
-    --border: #2b323a;
+    --bg: #101923;
+    --fg: #eff5fa;
+    --fg-muted: #afc0cf;
+    --border: #304455;
     --link: #93c5fd;
   }
 }
