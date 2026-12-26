@@ -1795,8 +1795,14 @@ fn score(
                                 .any(|n| names_in_query(n.values(), q, &street_name))
                         {
                             Some(Named::Town)
+                        } else if around.is_empty() {
+                            None
+                        } else if whole_street && city_named(e, &missing, &info, q, "", &mut part_cache)? {
+                            // a street called like its village, and the municipality: the whole address
+                            // ("Kremsbrücke 2 Krems in Kärnten")
+                            Some(Named::Town)
                         } else {
-                            (!around.is_empty()).then_some(Named::Around)
+                            Some(Named::Around)
                         };
                         if let Some(town) = &mut in_town {
                             let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());

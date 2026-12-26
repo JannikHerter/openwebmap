@@ -277,6 +277,7 @@ class OfflineSearchTest {
             "Rue Basse 5 Namur Namur" to "54",
             "Rue Basse 5, Namur, Namur, Belgique" to "54",
             "Rue Courte Namur" to "43",
+            "Kremsbrücke 8 Krems in Kärnten" to "55",
             // a town's name alone is the town
             "Wavre-Sainte-Catherine" to "30",
             "Sint-Katelijne-Waver" to "30",
