@@ -295,15 +295,47 @@ describe("station departures", () => {
       tripTo: { stopId: "sk-zsr_9", name: "Kiel Hbf", lat: 54.315, lon: 10.132 },
       place: { stopId: "sk-zsr_5", ...at },
     };
-    const { headsign, tripTo, tripFrom } = slovak;
-    // (DELFI's row stays: its trip goes on to Kiel with every stop)
-    expect(await board(rj, slovak, part)).toEqual([{ ...rj, headsign, tripTo, tripFrom }]);
+    const { tripFrom } = slovak;
+    // (if that one ends before Kiel, DELFI's row stays: its trip goes on with every stop)
+    const berlin = { stopId: "sk-zsr_8", name: "Berlin Hbf", lat: 52.525, lon: 13.369 };
+    const toBerlin = { ...slovak, headsign: "Berlin Hbf", tripTo: berlin };
+    expect(await board(rj, toBerlin, part)).toEqual([{ ...rj, tripFrom }]);
+    // both to Kiel: the one that also has the way from Budapest
+    expect(await board(rj, slovak, part)).toEqual([slovak]);
+    const { tripTo } = slovak;
+    const start = { ...slovak, tripFrom: rj.tripFrom };
+    expect(await board(rj, start, part)).toEqual([{ ...rj, tripTo }]);
     // unless the train ends in DELFI's file, and goes on in the other
     const ends = { ...rj, headsign: "Decin hl.n." };
     expect(await board(ends, slovak, part)).toEqual([slovak]);
     // or the other one has a report
     const late = { ...slovak, realTime: true };
     expect(await board(rj, late, part)).toEqual([late]);
+    // or it goes as far and comes from further away: ŽSR's rj 175 starts in Hamburg, DELFI's in Děčín
+    const budapest = { headsign: "Budapest-Nyugati pu", tripTo: slovak.tripFrom };
+    const back = { ...rj, ...budapest, tripFrom: decin };
+    const backPart = { ...part, headsign: "Kuty(Gr)", tripFrom: decin, tripTo: part.tripFrom };
+    const hamburg = { stopId: "sk-zsr_2", name: "Hamburg-Altona", lat: 53.552, lon: 9.935 };
+    const fromHamburg = { ...slovak, ...budapest, tripFrom: hamburg };
+    expect(await board(back, fromHamburg, backPart)).toEqual([fromHamburg]);
+    // the listings that go still count for which file has most of the board's trains
+    const munich = {
+      ...rj,
+      routeShortName: "RJX",
+      tripShortName: "62",
+      headsign: "München Hbf",
+      tripTo: { stopId: "de_m", name: "München Hbf", lat: 48.14, lon: 11.558 },
+      place: { stopId: "de_5", ...at, scheduledDeparture: "2027-01-13T11:00:00Z" },
+    };
+    const itsTwin = {
+      ...munich,
+      tripId: "20270113_08:00_sk-zsr_2",
+      place: { ...munich.place, stopId: "sk-zsr_5" },
+    };
+    const another = { ...slovak, tripShortName: "80", tripId: "20270113_08:00_sk-zsr_3" };
+    const rows = await board(itsTwin, munich, another, rj, part);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({ tripId: munich.tripId });
     // the same way twice: the one with a name stays
     const whole = { ...part, routeShortName: "RJ" };
     expect(await board(part, whole)).toEqual([whole]);
