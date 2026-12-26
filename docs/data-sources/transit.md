@@ -135,10 +135,11 @@ feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
-monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
+monitor alerts) only when a watched feed is missing, has ended or does within three days, loses most of its trips within days
 or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed.
+those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed. A file that is the only one of
+a country or of a city with over 300,000 people gets it. Otherwise nobody notices when such a city has no departures any more, and the apps go on saying that they are there.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB

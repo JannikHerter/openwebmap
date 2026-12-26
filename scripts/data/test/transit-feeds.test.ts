@@ -708,10 +708,17 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
     await run(["download"]);
     Object.assign(st, state());
-    const ending = await report("2027-01-04");
+    const ending = await report("2027-01-02");
     expect(ending.code).toBe(0);
     expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
+    // but with only today and two more days left
+    const last = await report("2027-01-03");
+    expect(last.code).toBe(1);
+    expect(last.out).toMatch(/\*\*Look at:\*\* a .*\| a \| .* \| ends on 2027-01-05 \|/s);
     expect((await report("2027-01-06")).code).toBe(1);
+    // nobody has to look at one that isn't watched
+    list({ id: "a" });
+    expect((await report("2027-01-03")).code).toBe(0);
   });
 
   it("fails a pull request's import when a feed that is new in it didn't load", async () => {

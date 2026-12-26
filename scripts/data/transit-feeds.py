@@ -154,6 +154,9 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
+# and asks for a look at a watched one this many days before nothing departs any more: time to find
+# out why there is no new file. Many publishers renew theirs late, so not earlier.
+ENDS_NOW_DAYS = 3
 
 
 class Bad(Exception):
@@ -786,10 +789,12 @@ def report(out):
         st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
         confirmed = (st.get("checked") or "")[:10] or (
             dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
-        ended = there and st.get("last_day", "9999") < day.isoformat()
+        last = st.get("last_day", "9999") if there else "9999"
+        ended = last < day.isoformat()
+        ending = not ended and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         fading = there and not ended and runs_out(st, day)
         watched = f.get("required") or "max_age_days" in f
-        if watched and (not there or ended or fading
+        if watched and (not there or ended or ending or fading
                         or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if names_trips(f, state):
@@ -798,10 +803,10 @@ def report(out):
             blind.append(fid)
         if st.get("error"):
             failed.append(fid)
-        if st.get("error") or not there or ended or fading and watched:
+        if st.get("error") or not there or ended or (ending or fading) and watched:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
             table.append(f"| {fid} | {uses}{', ended ' + st['last_day'] if ended else ''} | "
-                         f"{(st.get('error') or ('most trips end within days' if fading else 'not downloaded')).replace('|', '/')} |")
+                         f"{(st.get('error') or (f'ends on {last}' if ending else 'most trips end within days' if fading else 'not downloaded')).replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
