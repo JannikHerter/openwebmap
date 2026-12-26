@@ -400,13 +400,14 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
 
 - **Request:** `strategy: {now, until, trips, delays}` next to `fromOffsets` and `toOffsets`, with `timetableView=false`, `directModes=` empty, and no `arriveBy`.
   A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
-  (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess.
+  (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess. Coaches, planes and ride sharing, and ships, cable cars and the rest, are two kinds
+  that are measured nowhere: they don't borrow the curves of trains or buses.
   With `trouble` and `again` they also say how that changes for somebody who has already been let down (step 4).
   A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
-  and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
-- **Limits:** it gives up after `timeout` seconds (the service asks for 8) and when there are more than 3 million rides from stop to stop to look at, which takes some 350 MB. Paris to Berlin
+  and `guessed` (no delays measured where one gets on or off, on the trip or for 1 in 100 or more behind it). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
+- **Limits:** it gives up after `timeout` seconds (the service asks for 8), which it looks at in each step, and when there are more than 3 million rides from stop to stop to look at, or ways to go on worth keeping: some 350 MB. Paris to Berlin
   has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
