@@ -4,6 +4,8 @@
 use crate::order::Order;
 use crate::pack::Reader;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward};
+use owm_graph::block::Limit;
+use owm_graph::car::too_large;
 use owm_graph::search::{Blocks, Id, Search};
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -93,6 +95,46 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     (n == to).then_some(out)
 }
 
+/// Routes that would go through a road with a limit of less than twice a car (height, width, length, weight), from the
+/// junction before it to the one after it: random routes hardly meet the few in ten thousand. First those through roads
+/// that are too small for a car, and how many that are. Who may pass is Valhalla's to say.
+fn tight(a: &Archive, g: &Graph) -> (Vec<(usize, usize)>, usize) {
+    let (mut closed, mut others) = (HashSet::new(), HashSet::new());
+    let tiles: HashSet<u32> = g.edges.iter().map(|e| e.tile).collect();
+    for t in tiles.iter().map(|k| &a.tiles[k]) {
+        for (index, kind, value) in t.limits() {
+            let limit = |value| Limit { edge: index, kind, value };
+            if too_large(&limit(value)) {
+                closed.insert((t.key, index));
+            } else if too_large(&limit(value / 2)) {
+                others.insert((t.key, index));
+            }
+        }
+    }
+    let is = |set: &HashSet<(u32, u32)>, e: &crate::valhalla::Edge| set.contains(&(e.tile, e.index));
+    let drives =
+        |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1 && !is(&closed, e);
+    let through = |set: &HashSet<(u32, u32)>| {
+        let mut out = Vec::new();
+        for n in 0..g.own {
+            for e in g.out(n).iter().filter(|e| e.to != NONE && e.w[3] & 1 == 1 && is(set, e)) {
+                let before = g.out(n).iter().filter(|x| x.to != e.to && x.to != NONE && x.opposite != NONE);
+                let before = before.filter(|x| drives(&g.edges[x.opposite as usize])).map(|x| x.to as usize);
+                let after = g.out(e.to as usize).iter().filter(|x| drives(x) && x.to as usize != n);
+                let ends = before.zip(after.map(|x| x.to as usize)).next();
+                out.extend(ends.filter(|x| x.0 != x.1));
+            }
+        }
+        out
+    };
+    let mut out = through(&closed);
+    let small = out.len();
+    out.extend(through(&others));
+    (out, small)
+}
+
+/// `only_tight`: the routes of [`tight`] instead of random ones.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     a: &Archive,
     g: &Graph,
@@ -100,8 +142,16 @@ pub fn run(
     store: &Reader,
     bbox: [f64; 4],
     which: std::ops::Range<usize>,
+    only_tight: bool,
     host: &str,
 ) {
+    let (tight, small) = if only_tight { tight(a, g) } else { Default::default() };
+    if only_tight {
+        println!(
+            "{} routes at roads with limits, the first {small} at roads too small for a car",
+            tight.len()
+        );
+    }
     let id = |n: usize| -> Id {
         let p = o.position[n];
         let b = o.block_of[p as usize] as usize;
@@ -142,8 +192,10 @@ pub fn run(
     let b = bbox.map(|d| (d * 1e6) as i32);
     let (mut spent, mut settled, mut blocks, mut pages) = (0.0, 0, 0, 0);
     let mut worst = 0.0f64;
-    for q in 0..which.end {
-        let (from, to) = (good[random(good.len())], good[random(good.len())]);
+    let end = if only_tight { which.end.min(tight.len()) } else { which.end };
+    for q in 0..end {
+        let mut any = || good[random(good.len())];
+        let (from, to) = tight.get(q).copied().unwrap_or_else(|| (any(), any()));
         if from == to || q < which.start {
             continue;
         }

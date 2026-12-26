@@ -43,6 +43,11 @@ else
 fi
 [[ -x $DATA/bin/pmtiles ]] || { echo "no $DATA/bin/pmtiles (scripts/data/download.sh tiles installs it)" >&2; exit 1; }
 if [[ ${1:-} == --check ]]; then
+  # (a release from before them: its builder would stop at the first one, after the download)
+  if [[ $runner == docker && -n ${COARSE_OUTSIDE:-} ]] && ! grep -q owm:coarser "$bundle"; then
+    echo "build-shields: $bundle is too old for a basemap with tiles left out: take one from a newer release, or make the whole map (COARSE_AROUND=\"\")" >&2
+    exit 1
+  fi
   [[ $runner == native ]] || docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
   exit 0
 fi

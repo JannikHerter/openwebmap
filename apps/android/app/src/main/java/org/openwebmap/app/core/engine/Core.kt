@@ -8,9 +8,30 @@ import java.nio.ByteOrder
  * Asks the shared logic (web: `engine/core.ts`): pure functions that take a request and give an
  * answer at once, from any thread. [kind] is the function, as `call` in
  * engine/crates/owm-ffi/src/call.rs names it. Null if it can't answer: a mistake in it that is
- * caught there costs this answer, not the app.
+ * caught there costs this answer, not the app, and so does a device that can't load the library.
  */
-fun askCore(kind: String, request: Writer): Reader? = Native.call(kind.encodeToByteArray(), request.bytes())?.let(::Reader)
+fun askCore(kind: String, request: Writer): Reader? =
+    library.use { Native.call(kind.encodeToByteArray(), request.bytes()) }?.let(::Reader)
+
+internal val library = Library()
+
+/** The native library, which an installation may lack (an APK for another processor) or fail to load. */
+internal class Library {
+    @Volatile
+    private var missing = false
+
+    /** Null, now and from then on, when it isn't there. */
+    fun <T> use(call: () -> T?): T? {
+        if (missing) return null
+        return try {
+            call()
+        } catch (_: LinkageError) {
+            // (Java tries to load it once: later calls fail with another error of this kind)
+            missing = true
+            null
+        }
+    }
+}
 
 /*
  * How requests and answers are written: values one after the other, little-endian, texts and lists

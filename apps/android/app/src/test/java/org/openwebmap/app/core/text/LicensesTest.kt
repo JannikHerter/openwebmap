@@ -22,7 +22,17 @@ class LicensesTest {
     fun `knows the fuel prices' licences`() {
         val etalab = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to etalab), urls("prix-carburants.gouv.fr (Licence Ouverte 2.0)"))
+        // (an older text)
+        val v1 = "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf"
+        assertEquals(listOf("Licence Ouverte 1.0" to v1), urls("JCDecaux (Licence Ouverte 1.0)"))
         assertEquals(listOf("IODL 2.0" to "https://www.dati.gov.it/iodl/2.0/"), urls("Ministero delle Imprese (IODL 2.0)"))
+    }
+
+    @Test
+    fun `knows Romania's open licence, and doesn't take it for the UK's`() {
+        val url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"
+        assertEquals(listOf("OGL-ROU-1.0" to url), urls("Informatică Feroviară (OGL-ROU-1.0)"))
+        assertEquals(emptyList<Pair<String, String>>(), urls("OGL-ROU-1.0.1"))
     }
 
     @Test
@@ -45,6 +55,7 @@ class LicensesTest {
     fun `knows the spellings the feeds and Commons use`() {
         assertEquals(listOf("CC BY-SA 3.0 de" to "https://creativecommons.org/licenses/by-sa/3.0/de/"), urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons"))
         assertEquals(listOf("CC BY-SA 3.0 igo" to "https://creativecommons.org/licenses/by-sa/3.0/igo/"), urls("CC BY-SA 3.0 igo"))
+        assertEquals(listOf("CC BY 3.0 IT" to "https://creativecommons.org/licenses/by/3.0/it/"), urls("Tper (CC BY 3.0 IT)"))
         assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
         assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
         assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))
@@ -70,6 +81,18 @@ class LicensesTest {
             ),
             urls("Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)"),
         )
+        assertEquals(
+            listOf(
+                "Locations and availability of shared mobility services in real time" to "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
+                "Opendata BY" to "https://opendata.swiss/en/terms-of-use#terms_by",
+            ),
+            urls("Velospot / Swiss Federal Office of Energy, “Locations and availability of shared mobility services in real time” (Opendata BY)"),
+        )
+        assertEquals(
+            listOf("digitraffic.fi" to "https://www.digitraffic.fi/en/", "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/"),
+            urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified"),
+        )
+        assertEquals("https://ev.vialietuva.lt/en/data-provision", urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified").first().second)
     }
 
     @Test
@@ -94,6 +117,17 @@ class LicensesTest {
             listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
             urls("Estonian open data licence"),
         )
+        assertEquals(
+            listOf("Føroyakort terms" to "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"),
+            urls("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)"),
+        )
+    }
+
+    @Test
+    fun `knows the Catalan government's licence`() {
+        val url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"
+        for (name in listOf("Llicència oberta d'ús d'informació - Catalunya", "Llicència oberta d’ús d’informació – Catalunya"))
+            assertEquals(listOf(name to url), urls("Servei Català de Trànsit ($name)"))
     }
 
     @Test
@@ -102,6 +136,14 @@ class LicensesTest {
         assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))
         assertEquals(listOf("Licence Ouverte / Open Licence version 2.0" to ouverte), urls("Licence Ouverte / Open Licence version 2.0"))
         assertEquals(listOf("Otvorena dozvola" to "https://data.gov.hr/otvorena-dozvola"), urls("Adrese INSPIRE (Otvorena dozvola)"))
+    }
+
+    @Test
+    fun `knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables`() {
+        assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
+        assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
+        assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
     }
 
     @Test

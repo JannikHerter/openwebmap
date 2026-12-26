@@ -92,6 +92,14 @@ export class PackedStations {
     );
   }
 
+  /** When the newest price was reported (ms); not those a station dates in the future. */
+  newest(now = Date.now()): number {
+    // (no zone is more than a few hours ahead of UTC)
+    const latest = now / MINUTE + 3 * 60;
+    const newest = this.times.reduce((max, t) => (t > max && t <= latest ? t : max), 0);
+    return Date.parse(this.iso(newest));
+  }
+
   inBbox(w: number, s: number, e: number, n: number, now = Date.now()): FuelStation[] {
     const [W, S, E, N] = [w * 1e6, s * 1e6, e * 1e6, n * 1e6];
     const oldest = now / MINUTE - MAX_AGE_MIN;

@@ -95,6 +95,18 @@ pub struct Longer {
     pub rule: u16,
 }
 
+/// A limit for vehicles on one direction of a road: what a search has to know before it takes the road.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Limit {
+    /// Its number in [`Block::edges`].
+    pub edge: u32,
+    /// Valhalla's bits: what is limited (6: height, width, length, weight, hours …), for which vehicles (12), and
+    /// whether whoever has their destination there may go on.
+    pub kind: u32,
+    /// Centimetres, hundredths of a tonne, or Valhalla's bits for hours.
+    pub value: u64,
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Block {
     /// Its cell.
@@ -110,6 +122,8 @@ pub struct Block {
     pub longer: Vec<Longer>,
     /// Rules that the table doesn't have; [`Longer::rule`] counts on from the table's length.
     pub extra_rules: Vec<Rule>,
+    /// By road.
+    pub limits: Vec<Limit>,
 }
 
 impl Block {
@@ -121,6 +135,13 @@ impl Block {
             + size_of_val(&self.extra_ways[..])
             + self.odd_turns.iter().map(|x| 32 + 8 * x.1.len()).sum::<usize>()
             + self.longer.iter().map(|x| size_of_val(x) + x.slots.len()).sum::<usize>()
+            + size_of_val(&self.limits[..])
+    }
+
+    pub fn limits_of(&self, edge: u32) -> &[Limit] {
+        let from = self.limits.partition_point(|x| x.edge < edge);
+        let count = self.limits[from..].iter().take_while(|x| x.edge == edge).count();
+        &self.limits[from..from + count]
     }
 
     /// The other direction of a road that comes from the block `from`, where it is number `rank` of the roads
@@ -279,6 +300,7 @@ contexts! {
     LONGER 5;
     NEXT_CELL 6;
     CELL_PLACE 3;
+    LIMITS 5;
 }
 
 /// Names of the contexts, for reports.
@@ -308,6 +330,7 @@ pub const CONTEXT_NAMES: &[(&str, usize)] = &[
     ("ways spelled out", SPELLED),
     ("turn restrictions, longer", LONGER),
     ("roads into other blocks", NEXT_CELL),
+    ("limits for vehicles", LIMITS),
 ];
 
 /// The parts of one direction's words: (word, first bit, bits). Bits that no graph has set yet have fields
@@ -479,6 +502,7 @@ struct Model<'a> {
 /// is nearly certain takes no bytes. The most in Europe are far below.
 const MOST_EDGES: usize = 1 << 18;
 const MOST_LONGER: u32 = 1 << 16;
+const MOST_LIMITS: u32 = 1 << 18;
 pub const MOST_WAYS: usize = 1 << 16;
 
 const DAMAGED: &str = "damaged block";
@@ -504,7 +528,39 @@ impl Model<'_> {
             return Err(DAMAGED);
         }
         self.longer(b, c)?;
-        self.borders(b, c)
+        self.borders(b, c)?;
+        self.limits(b, c)
+    }
+
+    fn limits<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
+        let mut count = b.limits.len() as u32;
+        number(c, LIMITS, &mut count);
+        if count > MOST_LIMITS {
+            return Err(DAMAGED);
+        }
+        let mut last = Limit::default();
+        for k in 0..count as usize {
+            let mut x = b.limits.get(k).copied().unwrap_or_default();
+            let mut step = x.edge.wrapping_sub(last.edge);
+            number(c, LIMITS + 1, &mut step);
+            x.edge = last.edge.checked_add(step).filter(|&e| (e as usize) < b.edges.len()).ok_or(DAMAGED)?;
+            // both directions of a road and the next pieces of a street mostly have the same
+            let mut same = (x.kind, x.value) == (last.kind, last.value);
+            flag(c, LIMITS + 2, &mut same);
+            if same {
+                (x.kind, x.value) = (last.kind, last.value);
+            } else {
+                number(c, LIMITS + 3, &mut x.kind);
+                let mut small = x.value.min(u64::from(u32::MAX)) as u32;
+                number(c, LIMITS + 4, &mut small);
+                if small == u32::MAX { raw64(c, &mut x.value) } else { x.value = small.into() }
+            }
+            if C::DECODES {
+                b.limits.push(x);
+            }
+            last = x;
+        }
+        Ok(())
     }
 
     /// Where the roads into other blocks lead.
@@ -1185,6 +1241,10 @@ mod tests {
                 .map(|(rule, edge)| Longer { backwards: false, edge, slots: vec![1, 0], rule })
                 .collect(),
             extra_rules: vec![[1 << 46, 5 << 60, 4], [u64::MAX, 0, 9]],
+            // both a street's pieces have the first two, the last ones are by the hour and as large as it goes
+            limits: [(0, 66, 190), (1, 66, 190), (1, 65, 350), (7, 71, 1 << 40 | 5), (7, 3, u32::MAX.into())]
+                .map(|(edge, kind, value)| Limit { edge, kind, value })
+                .to_vec(),
             ..Block::default()
         };
         let d = table();

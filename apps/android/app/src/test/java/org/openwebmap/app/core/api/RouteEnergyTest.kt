@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Route
@@ -13,7 +14,7 @@ import org.openwebmap.app.core.model.Vehicle
 class RouteEnergyTest {
     private fun drive(km: Double, minutes: Int): Route {
         val step = Maneuver(1, "", lengthM = km * 1000, timeS = minutes * 60.0, beginShapeIndex = 0, endShapeIndex = 1)
-        return Route("r", TravelMode.CAR, shape = emptyList(), maneuvers = listOf(step), lengthM = step.lengthM, timeS = step.timeS)
+        return Route("r", TravelMode.CAR, shape = listOf(LngLat(0.0, 0.0), LngLat(km / 111.195, 0.0)), maneuvers = listOf(step), lengthM = step.lengthM, timeS = step.timeS)
     }
 
     private val options = RouteOptions(eco = true, avoidTolls = true, avoidFerries = true, avoidHighways = true)
@@ -51,6 +52,17 @@ class RouteEnergyTest {
     fun `does not suggest a drive on an unsupported vehicle or without charging times`() {
         val routes = listOf(selected, lower)
         assertNull(routeEnergy(routes, 0, options.copy(vehicle = Vehicle.MOTORCYCLE)))
-        assertNull(routeEnergy(routes, 0, options.copy(evRangeKm = 100))?.saving)
+    }
+
+    @Test
+    fun `compares kWh and extra minutes only within the range`() {
+        // 100 km at 75 km/h (14.5 kWh of a mid-size car) and 90 at 60, at 10 degrees
+        val routes = listOf(drive(100.0, 80), lower)
+        fun at(own: RouteOptions) = routeEnergy(routes, 0, own, use = tripUse(routes[0]))
+        assertEquals(EnergyChoice(listOf(170, 140), EnergySaving(1, 30, 10)), at(options.copy(evRangeKm = 200)))
+        // a car that needs a third less than a mid-size one
+        assertEquals(listOf(110, 93), at(options.copy(evRangeKm = 200, evBatteryKwh = 20.7))?.tenths)
+        // with 80 % of 130 km the drive has to charge on the way
+        assertNull(at(options.copy(evRangeKm = 130))?.saving)
     }
 }

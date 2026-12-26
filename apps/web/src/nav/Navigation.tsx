@@ -18,12 +18,15 @@ import {
   isMotorised,
   type Maneuver,
   type ManeuverSign,
+  mphAt,
   type Route,
 } from "../directions/valhalla.ts";
+import { timesAhead, waits } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
+import { toMph } from "../lib/roadRules.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -44,6 +47,7 @@ import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
+  firstSnap,
   remainingTime,
   snapAhead,
   stopPositions,
@@ -114,8 +118,10 @@ type Guidance = Pick<
   | "shape"
   | "maneuvers"
   | "timeS"
+  | "legTimesS"
   | "lengthM"
   | "costing"
+  | "mph"
   | "departAt"
   | "timeRestricted"
   | "passesClosure"
@@ -130,8 +136,10 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.shape,
       selected?.maneuvers,
       selected?.timeS,
+      selected?.legTimesS,
       selected?.lengthM,
       selected?.costing,
+      selected?.mph,
       selected?.departAt,
       selected?.timeRestricted,
       selected?.passesClosure,
@@ -329,13 +337,13 @@ function useWakeLock() {
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
 function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
   // A late route label or comparison time doesn't change the roads the router must match.
-  const { shape, costing, maneuvers } = route ?? {};
+  const { shape, costing, maneuvers, mph } = route ?? {};
   const trace = useMemo(
     () =>
       shape && maneuvers && costing && isMotorised(costing)
-        ? { shape, costing, maneuvers }
+        ? { shape, costing, maneuvers, ...(mph && { mph }) }
         : undefined,
-    [shape, costing, maneuvers],
+    [shape, costing, maneuvers, mph],
   );
   const [result, setResult] = useState<{ trace: typeof trace; details: RouteDetails }>();
   useEffect(() => {
@@ -425,7 +433,7 @@ function NavigationSteps({
                 const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
                 return (
                   <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                    <Icon name={maneuverIcon(m.type)} />
+                    <Icon name={maneuverIcon(m)} />
                     <div>
                       <strong>
                         {previous
@@ -447,29 +455,37 @@ function NavigationSteps({
   );
 }
 
-/** Round speed-limit sign + current speed (red when clearly above the limit). */
-function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?: number }) {
-  const kmh = speedMps !== undefined && speedMps >= 0 ? Math.round(speedMps * 3.6) : undefined;
-  const over = typeof limit === "number" && kmh !== undefined && kmh > limit * 1.05 + 2;
+/**
+ * Round speed-limit sign + current speed (red when clearly above the limit), both in the unit of
+ * the signs at the road, whatever unit distances are shown in.
+ */
+function SpeedDisplay({
+  limit,
+  speedMps,
+  mph,
+}: {
+  limit?: number | "none";
+  speedMps?: number;
+  mph: boolean;
+}) {
+  const kmh = speedMps !== undefined && speedMps >= 0 ? speedMps * 3.6 : undefined;
+  const over = typeof limit === "number" && kmh !== undefined && Math.round(kmh) > limit * 1.05 + 2;
   if (limit === undefined && kmh === undefined) return null;
+  const posted = typeof limit === "number" && mph ? toMph(limit) : limit;
+  const label = posted !== undefined && t(mph ? "speedLimitMph" : "speedLimit", { speed: posted });
   return (
     <div className="nav-speed">
       {limit === "none" ? (
         <span className="speed-sign none" role="img" aria-label={t("noSpeedLimit")} />
-      ) : limit !== undefined ? (
-        <span
-          className="speed-sign"
-          role="img"
-          aria-label={t("speedLimit", { speed: limit })}
-          title={t("speedLimit", { speed: limit })}
-        >
-          {limit}
+      ) : label ? (
+        <span className="speed-sign" role="img" aria-label={label} title={label}>
+          {posted}
         </span>
       ) : null}
       {kmh !== undefined ? (
         <span className={`speedometer${over ? " over" : ""}`} title={t("currentSpeed")}>
-          <strong>{kmh}</strong>
-          <small>km/h</small>
+          <strong>{mph ? toMph(kmh) : Math.round(kmh)}</strong>
+          <small>{mph ? "mph" : "km/h"}</small>
         </span>
       ) : null}
     </div>
@@ -521,7 +537,7 @@ function JunctionSign({
     <>
       {name ? (
         <div className="junction-name">
-          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <Icon name={maneuverIcon(turn)} size={20} />
           <bdi>{name}</bdi>
         </div>
       ) : null}
@@ -752,7 +768,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     // position's error: drift while standing)
     // a new route: nothing of the one before (its first render already counts stops)
     if (lastAlong.current.shape !== route.shape) {
-      lastAlong.current = { shape: route.shape };
+      // One asked from where the car is begins there: not at the nearest spot, which may be on
+      // the way back beyond a stop when the car drove on away from it meanwhile.
+      lastAlong.current = { shape: route.shape, m: rerouted.current ? 0 : undefined };
       moved.current = {};
     }
     // A fix as vague as the route is wide moves neither the last spot along it nor where the
@@ -765,18 +783,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       const step = from && (movedM ?? 0) <= JUMP_M;
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
-    const snap = snapAhead(
-      route.shape,
-      fix.lngLat,
-      lastAlong.current.m,
-      OFF_ROUTE_M,
-      moved.current.deg,
-      // (the direction decides only near a stop, where the route may turn back)
-      stops,
-      cum,
-    );
+    const last = lastAlong.current.m;
+    const deg = moved.current.deg;
+    const done = reached.current.shape === route.shape ? reached.current.n : 0;
+    const first =
+      last === undefined
+        ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
+        : undefined;
+    // (the direction decides only near a stop, where the route may turn back)
+    const snap =
+      last === undefined
+        ? first?.snap
+        : snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, stops, cum, done);
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure)
+      lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
@@ -1140,15 +1161,28 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
+      // … and with the stays ahead: a jam behind a long one is gone by then, on both
+      const visits = trip.waypoints.map((w) => w?.visit);
+      const waitsS = waits(
+        timesAhead(p.remainingS, route.legTimesS ?? [], visits, reachedAsked, Date.now()),
+      );
       asking = true;
-      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal);
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, {
+        arriveBy: false,
+        waitsS,
+      });
+      const stops = stopShapeIndices(route.maneuvers, p.snap.index);
       // without it a closure can still be gone round
       const left = fetchLiveTimeS(
         remainingShape,
         route.costing,
         trip.options,
-        stopShapeIndices(route.maneuvers, p.snap.index),
+        stops,
         controller.signal,
+        undefined,
+        true,
+        // (from the end: a stop counts as reached a little before its point on the route)
+        waitsS.slice(-stops.length - 1, -1),
       ).catch(() => undefined);
       // the next check may ask when both of this one's requests are over
       void Promise.allSettled([fresh, left]).then(() => {
@@ -1298,7 +1332,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const destination = waypoints[waypoints.length - 1];
   const zoneAt = useZoneAt();
   // on the clock of the destination: a drive to Finland arrives on Finnish time
-  const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
+  // with the stays at the stops ahead
+  const behind = reached.current.shape === route?.shape ? reached.current.n : 0;
+  const visits = waypoints.map((w) => w?.visit);
+  const etaMs = progress
+    ? (timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, Date.now()).at(-1)
+        ?.arrive ?? 0)
+    : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
   const etaTime = progress ? formatTime(etaMs, etaZone) : "";
   const eta =
@@ -1370,6 +1410,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     scene ? progress.snap.alongM : undefined,
     arrow && cum[arrow.beginShapeIndex],
     turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+    next?.driveOnLeft,
   );
   useTurnArrow(
     map,
@@ -1457,7 +1498,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           </div>
         ) : !live ? null : next ? (
           <div className="nav-instruction">
-            <Icon name={maneuverIcon(next.type)} size={40} />
+            <Icon name={maneuverIcon(next)} size={40} />
             <div>
               {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
                 <NavigationSteps
@@ -1489,6 +1530,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />
         ) : null}
+        {/* as on Android, for as long as it is the way: there may be no report of the closure */}
+        {route && !arrived && (route.timeRestricted || route.passesClosure) ? (
+          <div className="nav-traffic" role="status">
+            <Icon name="warning" size={18} />
+            <span>{t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}</span>
+          </div>
+        ) : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}
@@ -1518,7 +1566,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">
-            {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
+            {t("thenLabel")} <Icon name={maneuverIcon(progress.after)} size={18} />
           </div>
         ) : null}
         {!voice && mode !== "muted" ? (
@@ -1526,7 +1574,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ) : null}
       </div>
 
-      {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
+      {!arrived ? (
+        <SpeedDisplay
+          limit={limit}
+          speedMps={fix?.speedMps}
+          mph={!!progress && mphAt(route?.mph, progress.snap.index)}
+        />
+      ) : null}
 
       <div className="nav-footer">
         {progress ? (

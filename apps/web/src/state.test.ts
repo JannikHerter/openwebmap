@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
@@ -43,7 +44,7 @@ describe("reducer", () => {
       waypoints: [place(6), place(8)],
       categories: ["cafe" as const],
     };
-    const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
+    const card = reducer(trip, { type: "showPlace", place: place(7) });
     const list = { ...trip, view: "category" as const };
     const inVenue = reducer(trip, { type: "showPlace", place: place(7), fromDirectory: true });
     const directory = { ...card, directory: { query: "garden", kind: null } };
@@ -179,6 +180,18 @@ describe("reducer", () => {
     expect(
       reducer(changed, { type: "restore", snapshot: snapshotOf(driving) }).options.speeds,
     ).toEqual(speeds);
+    // an own vehicle edited or deleted there is so on the device, another one is for that trip
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const owner = reducer(reopened, { type: "home" });
+    const ours = reducer(owner, { type: "setOptions", options: leaf });
+    const there = reducer(ours, { type: "restore", snapshot: snapshotOf(tour) });
+    const after = (options: Partial<RouteOptions>, edited?: string) =>
+      reducer(reducer(there, { type: "setOptions", options, edited }), { type: "home" }).options;
+    expect(after({ ...leaf, evRangeKm: 220 }, "leaf")).toMatchObject({ ...leaf, evRangeKm: 220 });
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    expect(after(none, "leaf")).toMatchObject(none);
+    expect(after(none)).toMatchObject(leaf);
     // and back from it to before: no Tour any more
     expect(
       reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
@@ -341,6 +354,44 @@ describe("reducer", () => {
     expect(arrived.plannedWaypoints).toEqual([place(6), named]);
   });
 
+  it("a stop keeps its stay when its address comes, when it moves and when it is dragged", () => {
+    const pin = { ...place(7), isPin: true };
+    const visit = { stayMin: 45 };
+    const trip = reducer(
+      { ...initialState, view: "directions", mode: "pedestrian", waypoints: [place(6), pin, null] },
+      { type: "setVisit", index: 1, visit },
+    );
+    const named = reducer(trip, { type: "nameWaypoint", pin, place: { ...pin, name: "Bonn" } });
+    expect(named.waypoints[1]).toEqual({ ...pin, name: "Bonn", visit });
+    const dragged = { type: "setWaypoint", index: 1, place: place(8) } as const;
+    expect(reducer(named, { ...dragged, moved: true }).waypoints[1]).toEqual({
+      ...place(8),
+      visit,
+    });
+    // another place there: the stay was for the first
+    expect(reducer(named, dragged).waypoints[1]).toEqual(place(8));
+    const moved = reducer(named, {
+      type: "reorderWaypoints",
+      order: [1, 0, 2],
+      basedOn: tripKey(named),
+    });
+    expect(moved.waypoints[0]?.visit).toEqual(visit);
+    expect(reducer(moved, { type: "setVisit", index: 0 }).waypoints[0]).not.toHaveProperty("visit");
+  });
+
+  it("only a drive is planned again for a stay: a walk takes as long at any time", () => {
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(7), place(8)],
+      routes: [{} as never],
+      routeStatus: "ready" as const,
+    };
+    const set = { type: "setVisit", index: 1, visit: { stayMin: 45 } } as const;
+    expect(reducer({ ...trip, mode: "pedestrian" }, set).routes).toBe(trip.routes);
+    expect(reducer({ ...trip, mode: "auto" }, set).routes).toEqual([]);
+  });
+
   it("removing the stop being chosen on the map cancels the pick, even at the end", () => {
     const waypoints = [place(6), place(7), place(8)];
     for (const index of [1, 2]) {
@@ -473,6 +524,18 @@ describe("reducer", () => {
     const changed = reducer(electric, { type: "setOptions", options: { avoidTolls: true } });
     const ready = reducer(changed, { type: "routesLoaded", routes: [{} as never] });
     expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
+    // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const own = reducer(electric, { type: "setOptions", options: leaf });
+    expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
+      leaf,
+    );
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    const deleted = reducer(own, { type: "setOptions", options: none });
+    expect(reducer(deleted, { type: "restore", snapshot: snapshotOf(own) }).options).toMatchObject(
+      none,
+    );
   });
 
   it("keeps a pin address that arrived while its stops were being reordered", () => {

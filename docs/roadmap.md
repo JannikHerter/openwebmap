@@ -1,6 +1,9 @@
 # Roadmap
 
-## Now (MVP — done)
+See [coverage by country](data-sources/coverage.md) for what is available where. The dates
+below mark milestones, so earlier entries describe a smaller region.
+
+## Milestones
 - Vector map, search with autocomplete, place details with opening hours
 - Directions (car/bike/foot), alternatives, stops, avoid options, shareable URLs
 - Live traffic from Autobahn GmbH (DE) and NDW (NL: speeds, travel times, closures), used in routing
@@ -9,7 +12,7 @@
 - Route profiles: motorcycle, moped, truck with dimensions, bike types, wheelchair (2026-11)
 - Optimise stop order, "reachable within" (isochrones), 3D buildings (2026-11)
 - Public transport routing + station departures with realtime (self-hosted MOTIS; DE, NL, LU
-  — Belgium needs feed registrations, see data-sources/transit.md) (2026-11)
+  at launch) (2026-11)
 - Map layers: aerial photos, terrain and contours, rain radar (2026-11)
 - Trips planned ahead (depart at / arrive by, scheduled roadworks, optionally avoided), round
   trips, meeting point, following GPX tracks (2026-11)
@@ -39,15 +42,15 @@
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
-  France, Italy and Portugal, once these countries are in the region (2026-12-23)
+  France, Italy and Portugal (2026-12-23), and in Spain (2026-12-25)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
 - Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
   photos (basemap.at, swisstopo), forecasts; no live traffic there yet, Austrian timetables
-  need an account
+  for ÖBB's trains only, the others need an account
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
-  (2026-12-10, live after the next data rebuild)
+  (2026-12-10)
 - Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
   GeoSphere Austria's nowcast drawn into DWD's frames
   ([data-sources/weather.md](data-sources/weather.md#switzerland-liechtenstein-and-austria))
@@ -62,26 +65,37 @@
 - Live charging in Switzerland (BFE), weather warnings in Austria (GeoSphere) and Luxembourg
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
-- Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
-  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+- Weather warnings in Switzerland and Liechtenstein, and other covered countries,
+  from EUMETNET's MeteoAlarm; those for the sea and for zones of a service's own (Spain, Greece …) wait
+  for its answer about the area outlines
   ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
-  (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
-  rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
+  (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT, [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for all of Denmark, for Slovenia's trains and regional buses
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
-  (2026-12-23, live after the next data rebuild)
+  (2026-12-23)
+- Expansion to 48 European countries with map, search, routing and offline regions, live traffic in
+  Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
+  ([which countries, and why not the others](rollout-europe.md#which-countries))
+  (2026-12-23, live since 2026-12-24)
+- Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
+  No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
+  (2026-12-25, live after its own data build)
+- The [Android app](android.md) now supports [offline search and routing](android.md#offline),
+  background downloads, reviews and importing and exporting saved places.
+  [Signed APKs](android.md#publishing-a-release) are available on GitHub.
 
-Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
+Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
 ## Next
 
 - **Top blocker for Germany: Mobilithek registration** (account created 2026-12-05, the
   organisation is in review; then subscriptions and a client certificate, see
-  data-sources/licence-requests.md). Outside Hamburg, Germany currently gets closures and a
-  handful of motorway jam warnings, but no measured flow, and no transit delays.
+  data-sources/licence-requests.md). Germany has motorway closures nationwide and
+  [regional traffic reports](data-sources/traffic.md). Hamburg supplies traffic levels,
+  and the national public transport feed carries service alerts without live delays.
   **Once the organisation is approved**, in this order (offer ids in licence-requests.md):
   1. Autobahn GmbH "Verkehrsmeldungen mit Verlustzeiten": jams with delay times on all
      German motorways (replaces the unofficial Autobahn JSON, ADR 0010)
@@ -89,30 +103,28 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   3. Potsdam: traffic state (DATEX II v3.6)
   4. Autobahn GmbH NL Nord: detector speeds on the motorways of Lower Saxony, Bremen,
      Schleswig-Holstein and Hamburg (point detectors, like Meten-in-Vlaanderen)
-- **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites).
-  Options and order for more flow:
+- **Traffic**: options and order for more flow:
   [research/2026-12-traffic-flow-gap.md](research/2026-12-traffic-flow-gap.md).
 - Predicted speeds for trips planned ahead (depart at / arrive by and scheduled roadworks are
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
-- **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Belgium** — register for SNCB, De Lijn and STIB (owner), and
+  add [TEC in Wallonia](data-sources/transit.md#feeds)
+- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have
   no Swiss trips: from mid-October in the 60-day window; data-sources/transit.md#opentransportdataswiss-ch)
-- Offline routing and search for saved areas
-- E2E tests (Playwright) in CI against a tiny test region
+- Web app — offline routing and search for saved areas
+- E2E tests (Playwright) in CI against a tiny test region (`quickstart.yml` sets one up every week, no e2e tests run on it yet)
 
 ## Later
-- Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
-  to get city-wide live traffic
+- Opt-in anonymous probe data from navigating users (k-anonymous edge speeds)
 - Incident reports by users (with moderation / confirmation by others)
-- Android app: offline search and trips across two offline regions, downloads that go on in
-  the background, reviews, the other map layers, export and import of saved places; a
-  release (signing, F-Droid, Google's review for Android Auto)
+- Android app — offline trips across region boundaries, F-Droid distribution and
+  Google's review for Android Auto
 - iOS app with CarPlay
-- More regions; distributing live speeds to multiple Valhalla replicas
+- More regions and distribution of live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
 - Dutch air quality (Luchtmeetnet) once its publishers state a licence
