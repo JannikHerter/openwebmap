@@ -64,7 +64,11 @@ interface Answer {
 /** Follows the first recorded connection, from 17:45 on. `answer`: the service's; none: it is down. */
 async function follow(
   answer: () => Answer | undefined,
-  { mobile = false, now = "2026-11-20T17:45:00Z", plan = (_url: string): object => connections } = {},
+  {
+    mobile = false,
+    now = "2026-11-20T17:45:00Z",
+    plan = (_url: string): object => connections,
+  } = {},
 ) {
   const app = await openApp(KOELN_DUESSELDORF, {
     now,
