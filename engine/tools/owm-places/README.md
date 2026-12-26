@@ -44,8 +44,8 @@ day. Each line has the id of an object, a postcode (`lu 1234`) or a country (`co
 has), `added`, `changed` or `removed`, and all the records it has now. A store whose records aren't finished is refused.
 
 The reader removes the file once what it has made of it is safe on the disk. Until then `since` refuses to write another one there:
-the mark has gone on, so these changes are nowhere else. If a run was stopped just before the mark was set, the next file has the same
-changes again, which does no harm.
+the mark has gone on, so these changes are nowhere else. If a run was stopped after it had set the mark, the next one hands out its
+changes, says so, and a further one has what came after them.
 
 A store with records takes changes only through this program: `owm-living` alone would leave them as they were, and refuses.
 After a new version of the rules or the format (`VERSION`) `records` makes them all again.

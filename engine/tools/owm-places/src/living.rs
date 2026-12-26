@@ -1799,6 +1799,12 @@ mod tests {
         all.into_iter().map(|o| (o.id(), o)).collect()
     }
 
+    /// Of the store a mark's `last` leads to.
+    fn last_number(mark: &std::path::Path) -> u64 {
+        let to = std::fs::read_link(mark.join("last")).unwrap();
+        to.to_str().unwrap().strip_prefix("marked-").unwrap().parse().unwrap()
+    }
+
     #[test]
     fn a_mark_remembers_the_store_until_the_next_one_is_there() {
         let settings = Settings { home: "lu" };
@@ -1853,18 +1859,39 @@ mod tests {
             assert_eq!(mark.since(&at, &out).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(read(&out), taken);
         }
-        // stopped after the file was there and before the mark was set: the next one has the same again
-        let before = std::fs::read_link(dir.join("last")).unwrap();
-        for file in ["first", "again"] {
-            mark.now(&mut Store::open(&at).unwrap()).unwrap();
-            assert_eq!(std::fs::read_link(dir.join("last")).unwrap(), before, "{file}");
-        }
         std::fs::rename(&out, dir.join("taken")).unwrap();
         mark.since(&at, &out).unwrap();
-        assert!(read(&out).contains("Maa") && std::fs::read_link(dir.join("last")).unwrap() != before);
+        assert!(read(&out).contains("Maa"));
         std::fs::rename(&out, dir.join("taken")).unwrap();
         mark.since(&at, &out).unwrap();
         assert_eq!(read(&out), "");
+        std::fs::rename(&out, dir.join("taken")).unwrap();
+
+        // stopped before the mark went on: nobody has seen the changes, and they are made again
+        set(named("Stato"));
+        mark.now(&mut Store::open(&at).unwrap()).unwrap();
+        std::fs::write(dir.join(format!("changes-{}", 1 + last_number(&dir))), "half").unwrap();
+        assert!(!mark.since(&at, &out).unwrap());
+        assert!(read(&out).contains("Stato"));
+        // stopped after it, before or after the reader's file was there, and then the name goes back to what it was
+        for seen in [false, true] {
+            std::fs::rename(&out, dir.join("taken")).unwrap();
+            let (was, new) = if seen { ("Maa", "Riik") } else { ("Stato", "Maa") };
+            set(named(new));
+            mark.since(&at, &out).unwrap();
+            let decided = read(&out);
+            assert!(decided.contains(new));
+            std::fs::rename(&out, dir.join(format!("changes-{}", last_number(&dir)))).unwrap();
+            set(named(was));
+            assert!(mark.since(&at, &out).unwrap(), "those of the run before");
+            assert_eq!(read(&out), decided);
+            std::fs::rename(&out, dir.join("taken")).unwrap();
+            assert!(!mark.since(&at, &out).unwrap());
+            assert!(read(&out).contains(was), "the reader hears that it went back");
+            std::fs::rename(&out, dir.join("taken")).unwrap();
+            set(named("Maa"));
+            mark.since(&at, &out).unwrap();
+        }
 
         // two borders with one code, far apart in the store: the file has both, whichever changed
         let second = |name: &str| match named(name) {

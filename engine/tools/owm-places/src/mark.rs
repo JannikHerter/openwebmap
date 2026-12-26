@@ -4,20 +4,27 @@
 //! <mark>/owm-places-mark    says that the folder is ours: only then something in it is ever removed. Held while it is used
 //! <mark>/last ─► marked-1   the store of the last time
 //! <mark>/marked-2           that of this time, until `last` leads to it
+//! <mark>/changes-2          what changed up to it, until its reader's file is there
 //! ```
+//!
+//! `last` going on is the moment that counts. Stopped before, nothing has happened: nobody has seen the changes. Stopped after,
+//! they are kept here and handed out first: the store can have gone on, or back to how it was, so nobody could make them again.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use owm_living::follow::remove;
 use owm_living::store::Store;
+use serde_json::Value;
 
 use crate::{dump, living};
 
 const NAME: &str = "owm-places-mark";
 const TEXT: &str = "a mark of owm-places: this program removes the folders marked-* in here\n";
 const STORE: &str = "marked-";
+const CHANGES: &str = "changes-";
 
 pub struct Mark {
     dir: PathBuf,
@@ -61,8 +68,7 @@ impl Mark {
         }
         // (left from a run that was stopped)
         self.tidy()?;
-        let last = self.kept()?;
-        let last = last.and_then(|to| to.to_str()?.strip_prefix(STORE)?.parse::<u64>().ok()).unwrap_or(0);
+        let last = self.kept()?.unwrap_or(0);
         let sequence = store.kv.sequence;
         Ok(Store { kv: store.kv.fork(&self.dir.join(format!("{STORE}{}", last + 1)), sequence)? })
     }
@@ -78,42 +84,65 @@ impl Mark {
     }
 
     /// Writes what changed in the store of `dir` since the last time to `out`, and is then this time's mark. A file that is
-    /// still there wasn't taken by its reader yet. If this was stopped before the mark was set, the next one has the same
-    /// changes again: they say how something is now, so taking them twice does no harm.
-    pub fn since(&self, dir: &Path, out: &Path) -> io::Result<()> {
+    /// still there wasn't taken by its reader yet. Changes that a run before had decided on and not handed out come first, and
+    /// alone: whether they are such.
+    pub fn since(&self, dir: &Path, out: &Path) -> io::Result<bool> {
         if fs::symlink_metadata(out).is_ok() {
             let why = format!("{} is still there: take these changes and remove it first", out.display());
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
+        }
+        if let Some(n) = self.kept()?.filter(|n| self.dir.join(format!("{CHANGES}{n}")).exists()) {
+            self.hand_out(n, out)?;
+            return Ok(true);
         }
         let last = self.last()?;
         // the store can go on meanwhile: what is compared is what the next mark has
         let now = self.now(&mut Store::open(dir)?)?;
         let changes = living::since(&last, &now)?;
-        dump::whole(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
-        self.keep(now)
+        let n = number(now.kv.dir().file_name(), STORE).unwrap_or(0);
+        let lines = |each: &mut dyn FnMut(Value) -> io::Result<()>| {
+            changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?))
+        };
+        dump::whole(&self.dir.join(format!("{CHANGES}{n}")), lines)?;
+        self.keep(now)?;
+        self.hand_out(n, out)?;
+        Ok(false)
     }
 
-    /// Where `last` leads to, if there is one.
-    fn kept(&self) -> io::Result<Option<PathBuf>> {
+    /// The changes of `last` for their reader. Stopped in between, it gets the same ones again: nothing newer was handed out.
+    fn hand_out(&self, n: u64, out: &Path) -> io::Result<()> {
+        let kept = self.dir.join(format!("{CHANGES}{n}"));
+        dump::whole_from(out, |file| io::copy(&mut File::open(&kept)?, file).map(|_| ()))?;
+        fs::remove_file(kept)?;
+        File::open(&self.dir)?.sync_all()
+    }
+
+    /// The number of the store that `last` leads to, if there is one.
+    fn kept(&self) -> io::Result<Option<u64>> {
         match fs::read_link(self.dir.join("last")) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            last => Ok(last.ok()),
+            last => Ok(last.ok().and_then(|to| number(to.file_name(), STORE))),
         }
     }
 
-    /// Removes the stores of ours that `last` doesn't lead to.
+    /// Removes the stores of ours that `last` doesn't lead to, and changes up to them.
     fn tidy(&self) -> io::Result<()> {
         let last = self.kept()?;
         for entry in fs::read_dir(&self.dir)? {
-            let name = PathBuf::from(entry?.file_name());
-            let is_store =
-                name.to_str().and_then(|n| n.strip_prefix(STORE)).is_some_and(|n| n.parse::<u64>().is_ok());
-            if is_store && last.as_ref() != Some(&name) {
+            let name = entry?.file_name();
+            if number(Some(&name), STORE).is_some_and(|n| last != Some(n)) {
                 remove(&self.dir.join(name))?;
+            } else if number(Some(&name), CHANGES).is_some_and(|n| last != Some(n)) {
+                remove_file(&self.dir.join(name))?;
             }
         }
         Ok(())
     }
+}
+
+/// The number in a name of ours ("marked-2").
+fn number(name: Option<&OsStr>, prefix: &str) -> Option<u64> {
+    name?.to_str()?.strip_prefix(prefix)?.parse().ok()
 }
 
 fn remove_file(file: &Path) -> io::Result<()> {

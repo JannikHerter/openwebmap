@@ -19,10 +19,18 @@ pub fn whole(
     file: &Path,
     fill: impl FnOnce(&mut dyn FnMut(Value) -> io::Result<()>) -> io::Result<()>,
 ) -> io::Result<()> {
+    whole_from(file, |out| fill(&mut |v| write(&v, &mut *out)))
+}
+
+/// The same with any content.
+pub fn whole_from(
+    file: &Path,
+    fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> io::Result<()> {
     let mut part = file.as_os_str().to_owned();
     part.push(".part");
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&part)?);
-    fill(&mut |v| write(&v, &mut out))?;
+    fill(&mut out)?;
     out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     fs::rename(part, file)?;
     let dir = file.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));

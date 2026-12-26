@@ -118,7 +118,11 @@ fn main() -> ExitCode {
             mark.keep(now)
         })(),
         ["since", mark, dir, out] => {
-            Mark::open(Path::new(mark)).and_then(|mark| mark.since(Path::new(dir), Path::new(out)))
+            Mark::open(Path::new(mark)).and_then(|mark| mark.since(Path::new(dir), Path::new(out))).map(|before| {
+                if before {
+                    println!("the changes of a run that was stopped: ask again for those after them");
+                }
+            })
         }
         ["check", dir, new] => (|| {
             let mut store = Store::open(Path::new(dir))?;
