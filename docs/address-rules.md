@@ -317,7 +317,13 @@ so could a road's neighbours if the dump had the road 0.7 km from where the map 
 regions 7 km (Tirol), 40 km (Cottbus) and 0.3 km. That finds what is in some piece, not a road that no piece has. The proof is
 to cut the same region into other sizes:
 
-(Luxembourg and Brandenburg in three sizes: being measured)
+| region | pieces | scores | misses |
+| --- | --- | --- | --- |
+| Luxembourg | 1, 4 and 16 | the same | the same 6,147 |
+| Brandenburg | 1, 8 and 32 | the same | the same 145,689 |
+
+(26 December 2026, commit `315792d57`. The one difference is a number beside the scores: in Brandenburg 905,341 or 905,342 objects of the dump, which is that of
+all of Germany, count as not in the extract. Probably an object with two rows that lie in different pieces. It isn't judged.)
 
 It was not so until 26 December 2026: a piece knew only the places in it, and a wrong village from the next piece didn't count as wrong. All numbers
 below were measured after that. The extract has only what has a name or an address:
