@@ -530,10 +530,19 @@ GitHub keeps the newest three releases, one with only the search included. If a 
 
 Served from their data update on, both in one.
 
-**The update from 49 to 51 countries** goes like [the one to 49](#türkiye), steps 1 to 9, with the release `data-europe51-…`. What is different:
+**The update from 49 to 51 countries** goes like [the one to 49](#türkiye), with the release `data-europe51-…`. In this order:
 
-- **Before the build,** look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again and write down the date. Above all the bridge at Margara.
-- **Before the update:** the step `offline` of the 49 is done, and `data/keep` is deleted. Together that frees about 38 GB e.
+1. Look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again and write down the date, above all the bridge at Margara. Then build the data on GitHub.
+2. Deploy the version that serves the two.
+3. `quiet wait search layers terrain`, then right before the graph `region-update.sh disk`, then `quiet graph`. Not between 05:40 and 07:05 German time: the timetables arrive then and need room too.
+4. Look at routes and load for some hours, then `quiet basemap`.
+5. `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, once for all 51. The 49 never got theirs: the regions people download until then are still the 48's. They keep working through all steps, because they read
+   the archives they were made from.
+6. Delete `data/keep`.
+
+What is different from the update to 49:
+
+- **No new `data/keep`** (its step 3): the folder still has the 48's map. A copy of the 49's would hold 41 GB from the step `basemap` on. So the way back to the 49's map is to cut it again.
 - **Only through `region-update.sh`,** which takes the countries from the release. Between this version's deploy and the new data, scripts run by hand take 51 countries:
   `build-offline.sh` would look for Georgia in a map without it, and `build-routing.sh swap` refuses the 49's graph.
   `update-stack.sh` suggests a new basemap and terrain then: don't, the update brings them.
@@ -553,7 +562,9 @@ Served from their data update on, both in one.
   | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
   | `offline` | 27 e | as for the 49 |
 
-  On 2026-12-26 87 GB were free on openwebmap.org, before the 49's offline regions: about 125 e after them and without `data/keep`.
+  On 2026-12-26 87 GB were free on openwebmap.org. That leaves 10 to 14 GB e to spare before `graph`, the tightest place, ~28 e after it, and ~82 e after `basemap`, which deletes the
+  previous graph and replaces the 49's map. `offline` then frees the 48's map and packed graph (52 GB m) and writes a new packed graph (~14 e).
+  `disk` prints the sizes without the 10 GB that stay free: add them.
 - **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
   never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
 - **The Wikipedia texts:** with `OFFLINE_WIKI=cached` the two new offline regions only get the texts that happen to be in the server's cache already.
