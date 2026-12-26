@@ -500,7 +500,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
     suspend fun warningsMap(): WarningsMapAnswer? =
-        get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(",")))
+        get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(","), "coast" to "1"))
 
     /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
     suspend fun warningAreas(ids: List<String>): WarningAreas? =

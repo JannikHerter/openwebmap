@@ -142,6 +142,26 @@ describe("countries the map can't show", () => {
     expect(found[0]?.[0]).toBe("fr");
   });
 
+  it("tells a client that asks where only the coast is missing; a country's land comes first", () => {
+    const input = {
+      warnings: [],
+      feeds: [
+        feed("pl", { coast: true }),
+        feed("es", { coast: true, missing: true }),
+        feed("lv", { coast: true, checked: NOW - 11 * MINUTE }),
+      ],
+      countries: ["pl", "es", "lv"],
+    };
+    const why = (coast?: boolean) => {
+      const { gaps } = new WarningsMap().build({ ...input, ...(coast ? { coast } : {}) }, NOW);
+      return Object.fromEntries(
+        gaps.filter((g) => input.countries.includes(g.country)).map((g) => [g.country, g.why]),
+      );
+    };
+    expect(why(true)).toEqual({ pl: "coast", es: "areas", lv: "old" });
+    expect(why()).toEqual({ pl: "areas", es: "areas", lv: "old" });
+  });
+
   it("has an outline for each, and names the neighbours we don't serve too", () => {
     const map = new WarningsMap().build(
       { warnings: [], feeds: [feed("de"), feed("ua")], countries: ["de", "va"] },
@@ -193,7 +213,7 @@ describe("GET /v1/warnings/map and /areas", async () => {
   const store = new MeteoAlarm(["ch", "li", "be", "fr"], "test", impl);
   await store.poll(NOW);
   const warnings = new WarningStore("test", impl, [], { store, own: [], asked: [] });
-  const map = warnings.onMap(["ch", "li", "be", "fr"], WARNING_SOURCES, NOW);
+  const map = warnings.onMap(["ch", "li", "be", "fr"], WARNING_SOURCES, { now: NOW });
   const gap = (code: string) => map.gaps.find((g) => g.country === code)?.why;
 
   it("shows a country whose warnings have areas, and marks the others", () => {
@@ -209,7 +229,7 @@ describe("GET /v1/warnings/map and /areas", async () => {
   });
 
   it("gives a client that can't credit a publisher neither its warnings nor an empty map", () => {
-    const without = warnings.onMap(["ch"], ["dwd"], NOW);
+    const without = warnings.onMap(["ch"], ["dwd"], { now: NOW });
     expect(without.warnings).toEqual([]);
     expect(without.gaps.find((g) => g.country === "ch")?.why).toBe("none");
   });
@@ -264,7 +284,7 @@ describe("GET /v1/warnings/map and /areas", async () => {
     await store.poll(NOW);
     const all = new WarningStore("test", answer, [], { store, own: [], asked: [] });
     const ids = ["a", "b", "c"].map((id) => `meteoalarm:${id}:0`);
-    expect(all.onMap(["bg"], ["meteoalarm"], NOW).warnings).toHaveLength(3);
+    expect(all.onMap(["bg"], ["meteoalarm"], { now: NOW }).warnings).toHaveLength(3);
     expect(all.areasOf(ids, NOW).areas).toHaveLength(1);
   });
 

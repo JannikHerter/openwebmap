@@ -113,7 +113,7 @@ index 6d20038..5643f32 100644
  }
  
 diff --git a/src/loader/gtfs/stop.cc b/src/loader/gtfs/stop.cc
-index dd68505..b37ed7c 100644
+index dd68505..7a61ce5 100644
 --- a/src/loader/gtfs/stop.cc
 +++ b/src/loader/gtfs/stop.cc
 @@ -104,6 +104,8 @@ struct stop {
@@ -134,25 +134,22 @@ index dd68505..b37ed7c 100644
    };
  
    if (file_content.empty()) {
-@@ -180,7 +184,9 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+@@ -180,7 +184,10 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
              return;
            }
  
 -          auto const transfer_time = duration_t{*t.min_transfer_time_ / 60};
-+          // OpenWebMap: rounded up. 468 s are 8 min, not 7
++          // OpenWebMap: rounded up. 468 s are 8 min, not 7. (As a part of longer
++          // ways it stays rounded down: a chain would gain a minute per stop)
 +          auto const transfer_time =
 +              duration_t{(std::max(0, *t.min_transfer_time_) + 59) / 60};
            if (from_stop_it == to_stop_it) {
              if (from_stop_it->second->transfer_time_.has_value()) {
                from_stop_it->second->transfer_time_ = std::min(
-@@ -197,8 +203,17 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
-                 return fp.to_ == to_stop_it->second.get();
-               });
-           if (it == end(footpaths)) {
--            footpaths.emplace_back(to_stop_it->second.get(),
--                                   duration_t{*t.min_transfer_time_ / 60});
-+            footpaths.emplace_back(to_stop_it->second.get(), transfer_time);
-+          }
+@@ -200,6 +207,16 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+             footpaths.emplace_back(to_stop_it->second.get(),
+                                    duration_t{*t.min_transfer_time_ / 60});
+           }
 +
 +          // OpenWebMap: no change between the two stops gets shorter than this
 +          // (given_time). Not the time between two trips or lines: that isn't
@@ -162,10 +159,11 @@ index dd68505..b37ed7c 100644
 +              t.to_route_id_->empty()) {
 +            from_stop_it->second->given_.emplace_back(to_stop_it->second.get(),
 +                                                      transfer_time);
-           }
++          }
          });
    return seated_transfers;
-@@ -360,6 +375,11 @@ read_stops(source_idx_t const src,
+ }
+@@ -360,6 +377,11 @@ read_stops(source_idx_t const src,
        for (auto const& fp : s->footpaths_) {
          tt.locations_.preprocessing_footpaths_out_[s->location_].emplace_back(
              fp.to_->location_, fp.duration_);
@@ -177,7 +175,7 @@ index dd68505..b37ed7c 100644
          tt.locations_.preprocessing_footpaths_in_[fp.to_->location_]
              .emplace_back(s->location_, fp.duration_);
        }
-@@ -371,9 +391,6 @@ read_stops(source_idx_t const src,
+@@ -371,9 +393,6 @@ read_stops(source_idx_t const src,
          add_if_not_exists(
              tt.locations_.preprocessing_footpaths_out_[fp.to_->location_],
              {s->location_, fp.duration_});
@@ -187,7 +185,7 @@ index dd68505..b37ed7c 100644
        }
      }
  
-@@ -395,15 +412,9 @@ read_stops(source_idx_t const src,
+@@ -395,15 +414,9 @@ read_stops(source_idx_t const src,
          add_if_not_exists(
              tt.locations_.preprocessing_footpaths_out_[s->location_],
              {eq->location_, duration});
@@ -204,10 +202,10 @@ index dd68505..b37ed7c 100644
        progress_tracker->increment();
      }
 diff --git a/test/loader/build_footpaths_test.cc b/test/loader/build_footpaths_test.cc
-index c923ed6..5bf6fd6 100644
+index c923ed6..41ef3b5 100644
 --- a/test/loader/build_footpaths_test.cc
 +++ b/test/loader/build_footpaths_test.cc
-@@ -82,8 +82,87 @@ P,Q,2,300
+@@ -82,8 +82,88 @@ P,Q,2,300
  Q,P,2,300
  )"sv;
  
@@ -239,7 +237,7 @@ index c923ed6..5bf6fd6 100644
 +# transfers.txt
 +from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_trip_id,to_trip_id,from_route_id
 +A,N,2,60,,,
-+B,N,2,60,,,
++B,N,2,150,,,
 +C,N,2,60,,,
 +D,N,2,60,,,
 +A,B,2,468,,,
@@ -288,6 +286,7 @@ index c923ed6..5bf6fd6 100644
 +  EXPECT_EQ(25, minutes("A", "C"));  // also when longer than any walk we build
 +  EXPECT_EQ(4, minutes("A", "D"));  // between two trips: not everybody's time
 +  EXPECT_EQ(4, minutes("B", "D"));  // likewise from one line
++  EXPECT_EQ(3, minutes("B", "N"));  // rounded up, but not in B - N - A
 +  EXPECT_EQ(2, minutes("C", "N"));
 +  EXPECT_TRUE(tt.locations_.preprocessing_footpaths_in_.empty());
 +}
@@ -295,7 +294,7 @@ index c923ed6..5bf6fd6 100644
  TEST(loader, build_footpaths) {
    auto tt = timetable{};
  
-@@ -110,7 +189,7 @@ TEST(loader, build_footpaths) {
+@@ -110,7 +190,7 @@ TEST(loader, build_footpaths) {
    00:06.0->(C, C)
  (B, B)
    00:03.0->(A, A)
