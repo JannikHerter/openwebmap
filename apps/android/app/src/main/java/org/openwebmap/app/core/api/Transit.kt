@@ -12,6 +12,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Place
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -271,6 +272,8 @@ data class TransitLeg(
     val nearbyExit: String? = null,
     val secondClassDepartureForecast: SeatForecast? = null,
     val ifMissed: IfMissed? = null,
+    /** The ride by the timetable, to ask how it does now (Following.kt). */
+    val ride: RideIds? = null,
 )
 
 /** When one gets there, whatever happens to the changes (web: motis.ts `Chances`). Epoch ms. */
@@ -607,6 +610,10 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                     else -> null
                 }
                 IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded)
+            },
+            ride = leg.tripId?.let { trip ->
+                val (on, off) = (leg.from.stopId ?: return@let null) to (leg.to.stopId ?: return@let null)
+                RideIds(trip, on, leg.scheduledStartTime.ifEmpty { leg.startTime }, off, leg.scheduledEndTime.ifEmpty { leg.endTime })
             },
         )
     }
@@ -966,9 +973,13 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T {
+        return read { http.get(path, query) }
+    }
+
+    private suspend inline fun <reified T> read(ask: () -> HttpResponse): T {
         val res = try {
             // (429: the service's "too many plans, try later")
-            http.get(path, query).also { it.checkShare() }
+            ask().also { it.checkShare() }
         } catch (e: ApiException) {
             throw TransitException(e.message ?: "transit failed", cause = e)
         }
@@ -1015,6 +1026,21 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 trip.recommended,
             )
         }
+
+    /** The parameters of a plan, for [follow] on the way. */
+    fun paramsOf(q: TransitQuery): String =
+        planQuery(q.copy(chances = true, missedChanges = false, cursor = null), language()).joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, "UTF-8")}" }
+
+    /**
+     * How a trip does that somebody is on, and what else they can do from where they are. `query`:
+     * [paramsOf] its plan. None: the trip can't be followed. With the chances in a second answer.
+     */
+    suspend fun follow(trip: TransitItinerary, query: String, said: Said?, now: Long): FollowAnswer? {
+        val question = followQuestion(query, trip, said) ?: return null
+        val res = read<MotisFollowing> { http.postJson("/api/transit/v6/follow", question) }
+        res.plan?.credits?.let(::keep)
+        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan), res.own, now)
+    }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =
