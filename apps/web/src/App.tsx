@@ -49,6 +49,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { readFollowed } from "./transit/followed.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -226,15 +227,18 @@ function UrlSync() {
       onCopy.current = false;
       const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
-      const before = { ...initialState, ...restored } as AppState;
+      const following = restored.following ? readFollowed() : undefined;
+      const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. So does a followed trip
+      // that has ended.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (!now.following || (following && entry?.under === "directions:following"))
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
@@ -254,7 +258,7 @@ function UrlSync() {
       if (overTrip && sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({ type: "restore", snapshot: restored, following });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -576,7 +580,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, following } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -613,12 +617,14 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() =>
+                rentals || following ? window.history.back() : dispatch({ type: "home" })
+              }
             >
               <Icon name="back" />
             </button>
-            <h1>{t(rentals ? "directRentals" : "directions")}</h1>
-            <RefreshRoute />
+            <h1>{t(following ? "followTitle" : rentals ? "directRentals" : "directions")}</h1>
+            {following ? null : <RefreshRoute />}
             <button
               type="button"
               className="sheet-toggle"

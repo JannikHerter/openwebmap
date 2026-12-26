@@ -17,6 +17,7 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
+import type { FollowedTrip } from "./transit/following.ts";
 import type { Chances, TransitItinerary, TripChances, VehicleKind } from "./transit/motis.ts";
 import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
@@ -176,6 +177,11 @@ export interface AppState {
     itineraries: TransitItinerary[];
     selectedRoute: number;
   };
+  /**
+   * The trip somebody is on (transit/Following.tsx), over the plan it is from, as `rentals` is. `query`:
+   * the plan's, for what else one can do on the way.
+   */
+  following?: FollowedTrip;
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -338,6 +344,9 @@ export type Action =
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "openRentals" }
+  /** Sets out on a trip, or goes on another way. */
+  | ({ type: "followTrip" } & FollowedTrip)
+  | { type: "endTrip" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
   | {
@@ -393,7 +402,13 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot }
+  | {
+      type: "restore";
+      snapshot: import("./lib/url.ts").HistorySnapshot;
+      /** The trip somebody is on, when that page showed it. */
+      following?: FollowedTrip | undefined;
+    };
 
 const OPTIONS_KEY = "route-options";
 
@@ -498,7 +513,13 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const {
+    transitCursors: _cursors,
+    destinationQuery: _query,
+    rentals: _rentals,
+    following: _following,
+    ...rest
+  } = state;
   return {
     ...rest,
     routes: [],
@@ -1076,6 +1097,14 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "directions",
         rentals: { status: "loading", itineraries: [], selectedRoute: 0 },
       };
+    case "followTrip": {
+      const { type: _type, ...following } = action;
+      return { ...state, view: "directions", following };
+    }
+    case "endTrip": {
+      const { following: _following, ...rest } = state;
+      return rest;
+    }
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {
@@ -1276,6 +1305,7 @@ export function reducer(state: AppState, action: Action): AppState {
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
         rentals: _rentals,
+        following: _following,
         tripImport: _pending,
         place: _place,
         pendingLabel: _label,
@@ -1342,7 +1372,8 @@ export function reducer(state: AppState, action: Action): AppState {
       else if (next.view === "addPlace") next.view = "home";
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
-      return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      const page = routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      return action.following ? { ...page, following: action.following } : page;
     }
   }
 }

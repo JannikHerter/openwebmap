@@ -2238,12 +2238,62 @@ timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the c
 real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
-The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 99). The opened trip says it in
+Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
+four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. With that, "95 % sure by" was true for 95.1 % of the recommended trips in Germany and 94.6 % in Switzerland (there with a range of 91.4 to 97.1 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays), and as often for somebody who has only the app to go by. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 97). The opened trip says it in
 a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
 away and the connections stay.
 
-What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
+
+### Following a trip
+
+"Follow this trip" (web, part of the same trial) shows somebody on their way the next step: where to get off or what to take, when, from which platform, and when they are there. Another way appears only
+when a train is cancelled or will be missed, or when another way has become clearly better.
+
+`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. The server doesn't know who follows what: the app sends the trip each time, in a body, so that it is in no log. As for any plan
+with chances, what those are worked out from (trip ids, times, the stops near both ends) stays in the server's memory for five minutes, under a random id.
+
+```json
+{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "start": "2026-12-28T07:50:00Z", "said": { "ride": 0, "aboard": false }, "told": { "missed": 1, "better": false } }
+```
+
+`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each; `fromParentId` and `toParentId`, the stations, help to find a stop that is at another platform now. `start`: when they were to leave. Before that no
+way starts, else any earlier train would look better. `told`: what the app shows already, a ride that they will miss or a better way. That holds until it is wrong by two minutes, so that it doesn't come and go with each minute of a
+delay. The answer:
+
+- `rides`: the same rides with the times of now. None: the timetable has been replaced since.
+- `known`: what is known of each ride's delay, and when that was live. The app keeps it with the trip and sends it with the next question. Live data can be gone for a while (a publisher is down, and MOTIS answers with the timetable's times), but
+  a train that was 20 minutes late isn't in time because of that. So where nothing is live the service goes on with the last known delay, also for the ways from the train's next stops. `since`: how old that is. The apps say so, and
+  there are no [chances](#chances) then: MOTIS would work them out for a train in time. A train that was cancelled stays cancelled until something live is said about it, and
+  is none of the other ways either. When only its arrival is known to be late, it still leaves by the timetable.
+- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
+- `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops,
+  and from its last one once it has ended there.
+  Whoever is stranded a walk away from their destination also sees the walk (`plan.direct`, up to 30 minutes), below the vehicle to take.
+  Who says that they sit in a train that is reported as cancelled is believed: it runs.
+- In a wheelchair, `plan` has no way with a walk that has steps. One that couldn't be checked is marked, and the apps say so.
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. At a stop they start there. `own`: the first
+  one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
+  When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
+
+A train that goes on under another number is one ride: the app sends its parts (`stay`: one stays in the vehicle of the ride before), and `at` and `broken` name the first of them. Its live times come for each part, and the
+way is planned with the whole of it, so nobody is told to change where only the number does. (That is common: 257 of 2,486 vehicles sampled at 28 stations in seven countries on 28 December 2026.)
+
+The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
+Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works, also not the way out from when it didn't. New times and what is wrong are shown at once, a new way out only when its chances are there: the best one
+must not change under somebody's eyes a second later.
+
+How sure an arrival is belongs to its times: the app drops that when they change, until the new chances are there. A way that it suggests stays, unless it now loses against their trip.
+
+The web app asks once a minute while somebody looks, but only every half hour until 90 minutes before they leave and from 30 minutes after they should be there. It goes on by the clock with the last times when there is no connection, as in a tunnel.
+The trip and those times are kept in `localStorage`, because phones forget pages that aren't looked at. They are deleted when the trip is ended, or three hours after it should have been over.
+
+Not known yet: how often its suggestions are right on real days. The [check](../../apps/transit/replay/README.md) is about plans made before the trip.
 
 ## Bikes
 

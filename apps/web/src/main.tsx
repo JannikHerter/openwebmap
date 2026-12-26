@@ -10,6 +10,7 @@ import { stateFromUrl } from "./lib/url.ts";
 import { loadGl } from "./map/gl.ts";
 import { prepareInitialView } from "./map/MapView.tsx";
 import { type AppState, AppStateProvider, reducer, restoredTrack } from "./state.tsx";
+import { withFollowed } from "./transit/followed.ts";
 
 /** A GPX track this tab followed before a reload (used only if the trip still matches it). */
 function withTrack(state: AppState): AppState {
@@ -50,7 +51,7 @@ if (!share?.own) {
   prepareInitialView();
   // Wait for the dictionary before the first render. Until then `t` answers in English.
   void languageReady.then(() => {
-    const state = withTrack(stateFromUrl(window.location.search));
+    const state = withFollowed(withTrack(stateFromUrl(window.location.search)));
     const initial = share?.navigation
       ? reducer(state, { type: "openNavigation", link: share.navigation })
       : share?.trip

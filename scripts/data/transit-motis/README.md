@@ -402,6 +402,7 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
   (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess. Coaches, planes and ride sharing, and ships, cable cars and the rest, are two kinds
   that are measured nowhere: they don't borrow the curves of trains or buses.
+  With `trouble` and `again` they also say how that changes for somebody who has already been let down (step 4).
   A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
@@ -412,6 +413,8 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   neighbour): 0.9 s in the middle, one in ten 1.7 s, 2.3 s at most; the same connections' plans took 0.3, 1.0 and 3.3 s. With a plan at the same time, 40 trips: 0.8, 2.7 and 3.3 s. Anonymous memory
   went from 0.40 GB to 0.71 GB at the peak, with a plan beside it to 0.96 GB (plans alone: 0.46 GB). It gave up on 15 of the 60, all of them where it had to look 18 hours ahead or more. These servers had no memory
   limit; on the server look at it as [hosting.md](../../../docs/hosting.md#a-new-motis) says.
+- **On the way:** `aboard` with a trip says that one already sits in the vehicle of its first ride. Its chances then start in that vehicle, and `fromOffsets` are the stops it still gets to, for what
+  else one can do ([following a trip](../../../docs/data-sources/transit.md#following-a-trip)).
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 
@@ -426,7 +429,10 @@ How it works (`src/routing/strategy.cc`):
    counts once: who has missed it has no second chance with its copy. That holds while both have the same times: when only one country's file gets live delays, a late train
    counts as two.
 4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
-   less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
+   less likely than one in ten thousand isn't followed any further but arrives when it can be expected to.
+   Trouble comes together, so from somebody's first ride on, the next vehicles have the delays that vehicles had on past days after such a one at the same stop: one that came in time, 10 minutes late or more
+   (by the timetable), or didn't run, and whether there had been trouble before that. Each one in a row to the same next stop that didn't run makes it less likely that the next one there does (for two hours). Nobody is let down by a vehicle
+   that left before they got there. The search back from the destination (step 3) doesn't know what happened before, so what is best there is still chosen as if nothing had.
 
 The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
 questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.
@@ -442,7 +448,7 @@ big stops, without live delays, one core of a busy laptop, so read it as a compa
 
 So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
 nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
-test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split, and somebody who is in the train already.
 
 ## Optional build: compact import
 

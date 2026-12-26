@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { apart } from "./following.ts";
 import { keepTransitCredits } from "./sources.ts";
 
 /**
@@ -161,6 +162,22 @@ export interface MotisPlanResponse {
   chancesId?: string;
 }
 
+/** Ours: a trip that somebody is on (`POST /v6/follow`, apps/transit/src/strategy/follow.ts). */
+interface MotisFollowing {
+  /** With the times of now; none: the timetable is another one by now. */
+  rides?: MotisLeg[];
+  /** The ways from here. None: there. */
+  plan?: MotisPlanResponse;
+  /** The first of them is what is left of the trip. */
+  own?: boolean;
+  /** What is known of each ride: for the next question. */
+  known?: unknown[];
+  /** There is no live data for some of it: that is what was known then. */
+  since?: string;
+  /** Whether they sit in a vehicle now: then all of the ways start in it. None: there. */
+  at?: { aboard: boolean };
+}
+
 /** Ours: how sure the arrivals of a plan's `itineraries` are, in their order. */
 interface MotisChancesResponse {
   trips: Array<{
@@ -256,6 +273,9 @@ export interface TransitLeg {
   departureDelayMin?: number;
   arrivalDelayMin?: number;
   realTime: boolean;
+  /** Whether that end's time is live, where MOTIS says so: `realTime` is about either of them. */
+  departureLive?: boolean;
+  arrivalLive?: boolean;
   durationS: number;
   distanceM?: number;
   /** Line label, e.g. "RE 1", "S 6", "ICE 23", "Bus 132". */
@@ -285,6 +305,17 @@ export interface TransitLeg {
     /** The way on to the destination, by any line. None: there is no other within a day. */
     trip?: TransitItinerary;
   };
+  /** The ride by the timetable, to ask how it does now. */
+  ride?: {
+    tripId: string;
+    fromStopId: string;
+    departure: string;
+    toStopId: string;
+    arrival: string;
+    /** Their stations: live, it may stop at another platform. */
+    fromParentId?: string;
+    toParentId?: string;
+  };
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -303,6 +334,8 @@ export interface TransitItinerary {
   cancelled: boolean;
   /** The service suggests this one: soon there, few changes, little lost if one fails. */
   recommended?: boolean;
+  /** Found with walks of up to 45 min to and from the stops. */
+  longWalk?: boolean;
   /** How sure the arrival is: `asked` for with this id, or there. */
   chances?: { asked: string } | Chances;
 }
@@ -602,6 +635,17 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.tripId && leg.from.stopId && leg.to.stopId) {
+      out.ride = {
+        tripId: leg.tripId,
+        fromStopId: leg.from.stopId,
+        departure: leg.scheduledStartTime ?? leg.startTime,
+        toStopId: leg.to.stopId,
+        arrival: leg.scheduledEndTime ?? leg.endTime,
+        ...(leg.from.parentId?.trim() ? { fromParentId: leg.from.parentId } : {}),
+        ...(leg.to.parentId?.trim() ? { toParentId: leg.to.parentId } : {}),
+      };
+    }
     if (leg.tripId) {
       const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
       out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
@@ -631,12 +675,20 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
     out.textColor = lineTextColor(color, cssColor(leg.routeTextColor));
-    if (leg.realTime) {
-      const dep = delayMin(leg.startTime, leg.scheduledStartTime);
-      const arr = delayMin(leg.endTime, leg.scheduledEndTime);
-      if (dep !== undefined) out.departureDelayMin = dep;
-      if (arr !== undefined) out.arrivalDelayMin = arr;
-    }
+    const isLive = (why: string) => why !== "NO_RT_DATA";
+    const { departureTimestampReason: dep } = leg.from;
+    const { arrivalTimestampReason: arr } = leg.to;
+    if (dep) out.departureLive = isLive(dep);
+    if (arr) out.arrivalLive = isLive(arr);
+    // (without live data only one that was known before is late: /v6/follow)
+    const late = {
+      departure: delayMin(leg.startTime, leg.scheduledStartTime),
+      arrival: delayMin(leg.endTime, leg.scheduledEndTime),
+    };
+    if (late.departure !== undefined && (leg.realTime || late.departure))
+      out.departureDelayMin = late.departure;
+    if (late.arrival !== undefined && (leg.realTime || late.arrival))
+      out.arrivalDelayMin = late.arrival;
   }
   return out;
 }
@@ -943,8 +995,14 @@ export function planUrl(query: TransitQuery): string {
   return `${BASE}/v6/plan?${params}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
-  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
+async function getJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+  body?: string,
+): Promise<T> {
+  const post = body ? { method: "POST", body } : {};
+  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs), ...post });
   // (the service's "too many plans, try later")
   checkShare(res);
   if (!res.ok) {
@@ -1029,12 +1087,13 @@ export async function planTransit(
   const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
+  const far = (its: TransitItinerary[]) => its.map((it) => ({ ...it, longWalk: true }));
   if (q.cursor?.startsWith(LONG_WALK)) {
     // a page of a plan with long walks: the pages after it need the same limits
     const { earlierCursor: e, laterCursor: l, ...rest } = plan;
     const [earlier, later] = [mark(e), mark(l)];
     return {
-      ...rest,
+      ...{ ...rest, itineraries: far(rest.itineraries) },
       ...(earlier ? { earlierCursor: earlier } : {}),
       ...(later ? { laterCursor: later } : {}),
     };
@@ -1044,21 +1103,21 @@ export async function planTransit(
     await beforeLongWalk();
     signal?.throwIfAborted();
   }
-  let far: TransitPlan;
+  let long: TransitPlan;
   try {
-    far = await ask({ ...q, longWalk: true });
+    long = await ask({ ...q, longWalk: true });
   } catch (err) {
     // the second question failing: the walk the first one found is still a way there
     if (plan.walk && !(err instanceof DOMException && err.name === "AbortError")) return plan;
     throw err;
   }
-  if (!far.itineraries.length) return plan;
-  const earlierCursor = mark(far.earlierCursor);
-  const laterCursor = mark(far.laterCursor);
-  const walk = far.walk ?? plan.walk;
+  if (!long.itineraries.length) return plan;
+  const earlierCursor = mark(long.earlierCursor);
+  const laterCursor = mark(long.laterCursor);
+  const walk = long.walk ?? plan.walk;
   return {
-    itineraries: far.itineraries,
-    ...(far.chances ? { chances: far.chances } : {}),
+    itineraries: far(long.itineraries),
+    ...(long.chances ? { chances: long.chances } : {}),
     ...(walk ? { walk } : {}),
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
@@ -1089,6 +1148,36 @@ export async function fetchChances(
       ];
     }),
   );
+}
+
+/**
+ * How a trip does that somebody is on, and what else they can do from where they are. `question`: the
+ * plan's parameters, the rides and what they say themselves (following.ts), as JSON.
+ */
+export async function fetchFollowed(question: string, signal: AbortSignal) {
+  const { rides, own, plan, at, known, since } = await getJson<MotisFollowing>(
+    `${BASE}/v6/follow`,
+    signal,
+    undefined,
+    question,
+  );
+  const found = plan && parsePlan(plan);
+  const itineraries = apart(found?.itineraries ?? []);
+  const trips = itineraries.map((it) => it.id);
+  return {
+    /** None: the timetable is another one by now. */
+    rides: rides?.map(parseLeg),
+    /** The first of `plan` is what is left of their trip. */
+    own: own === true,
+    aboard: at?.aboard === true,
+    heard: known,
+    /** Epoch ms. */
+    since: since ? Date.parse(since) : undefined,
+    plan: found && {
+      ...{ ...found, itineraries },
+      ...(found.chances ? { chances: { ...found.chances, trips } } : {}),
+    },
+  };
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */

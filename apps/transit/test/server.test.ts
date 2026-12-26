@@ -34,6 +34,25 @@ describe("server", () => {
     expect(parseTransitCredits(credits)).toEqual(credits);
   });
 
+  it("follows a trip that comes in a body, and only that way", async () => {
+    const server = app();
+    const headers = { "x-client-ip": "3.3.3.3" };
+    const post = (body: string) =>
+      server.request("/api/v6/follow", { method: "POST", headers, body });
+    expect((await post("{}")).status).toBe(400);
+    expect((await post(" ".repeat(30_000))).status).toBe(400);
+    expect((await server.request("/api/v6/follow?query=x", { headers })).status).toBe(404);
+    // (with shared vehicles: one, as for any plan)
+    const query = "fromPlace=48.1,11.1&toPlace=48.2,11.2&postTransitModes=WALK,RENTAL";
+    const time = "2026-12-28T08:00:00Z";
+    const ride = { tripId: "1", fromStopId: "a", departure: time, toStopId: "b", arrival: time };
+    const body = JSON.stringify({ query, rides: [{ ...ride, walk: 0 }], start: time });
+    const other = { method: "POST", headers: { "x-client-ip": "4.4.4.4" }, body };
+    const statuses = [];
+    for (const _ of [1, 2]) statuses.push((await server.request("/api/v6/follow", other)).status);
+    expect([statuses[0] === 429, statuses[1]]).toEqual([false, 429]);
+  });
+
   it("says a plan's chances after it, by its id", async () => {
     const stop = (stopId: string, lat: number, lon: number) => ({
       stopId,

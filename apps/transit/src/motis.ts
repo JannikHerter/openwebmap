@@ -44,6 +44,49 @@ export interface MotisLeg {
   [k: string]: unknown;
 }
 
+/** A vehicle's whole way ({@link Motis.vehicle}). */
+export interface MotisVehicle extends MotisLeg {
+  /** The trip ids under which it runs, one after the other. */
+  numbers: string[];
+}
+
+/** One way of the parts of a vehicle's, with the name of the one that is `tripId`. */
+export function joined(legs: MotisLeg[], tripId: string): MotisVehicle | undefined {
+  // (when one number of it is cancelled the rest still runs)
+  const gone = (leg: MotisLeg, stop: MotisPlace) =>
+    leg.cancelled === true ? { ...stop, cancelled: true } : stop;
+  const parts = legs.map((leg) => ({
+    ...{ from: gone(leg, leg.from), to: gone(leg, leg.to), tripId: leg.tripId },
+    ...{ startTime: leg.startTime, endTime: leg.endTime },
+    between: (leg.intermediateStops ?? []).map((stop) => gone(leg, stop)),
+  }));
+  const [first, last] = [parts[0], parts.at(-1)];
+  const named = legs.find((l) => l.tripId === tripId) ?? legs[0];
+  if (!first || !last || !named) return undefined;
+  const between = parts.flatMap((leg, i): MotisPlace[] => {
+    const next = parts[i + 1];
+    // (it is at the same stop when its number changes: there with one, gone with the other)
+    const change = next && {
+      ...next.from,
+      arrival: leg.to.arrival,
+      scheduledArrival: leg.to.scheduledArrival,
+      arrivalTimestampReason: leg.to.arrivalTimestampReason,
+      dropoffType: leg.to.dropoffType,
+      cancelled: leg.to.cancelled === true && next.from.cancelled === true,
+    };
+    return [...leg.between, ...(change ? [change] : [])];
+  });
+  return {
+    ...named,
+    from: first.from,
+    to: last.to,
+    intermediateStops: between,
+    startTime: first.startTime,
+    endTime: last.endTime,
+    numbers: parts.flatMap((l) => (typeof l.tripId === "string" ? [l.tripId] : [])),
+  };
+}
+
 export interface MotisItinerary {
   duration: number;
   startTime: string;
@@ -171,6 +214,8 @@ export interface StrategyQuestion {
     }>;
     /** Seconds from the last stop to the destination. */
     egress: number;
+    /** One already sits in the first of them. */
+    aboard?: true;
   }>;
 }
 
@@ -290,6 +335,21 @@ export class Motis {
 
   async stopTimes(query: string, signal?: AbortSignal): Promise<{ stopTimes: StopTime[] }> {
     return (await this.get(`/api/v6/stoptimes${query}`, signal)) as { stopTimes: StopTime[] };
+  }
+
+  /** A vehicle's whole way with its live times; undefined: MOTIS doesn't have it (any more). */
+  async vehicle(tripId: string, signal?: AbortSignal): Promise<MotisVehicle | undefined> {
+    // (one that goes on under another number comes in parts, as in a plan)
+    const query = new URLSearchParams({
+      ...{ tripId, detailedLegs: "false", joinInterlinedLegs: "false" },
+    });
+    try {
+      const { legs } = (await this.get(`/api/v6/trip?${query}`, signal)) as MotisItinerary;
+      return joined(legs, tripId);
+    } catch (e) {
+      if (e instanceof MotisError && e.status < 500) return undefined;
+      throw e;
+    }
   }
 
   /**
