@@ -331,6 +331,17 @@ class OfflineSearchTest {
             val streets = ask("/api", "q" to q, "layer" to "street")
             assertTrue("$q: $streets", streets.all { it.s("housenumber") == null })
         }
+        // more streets of the name in the villages of the district than the first questions let in:
+        // the town's own is looked up by its place
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/only-houses.search.sqlite"))) }
+        fun ids(q: String, layers: List<String>) =
+            Json.parseToJsonElement(local.answer("/api", listOf("q" to q) + layers.map { "layer" to it }).body).jsonObject["features"]!!
+                .jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+            assertEquals("$layers", "5001", ids("Lindenweg 5 Tübingen", layers).first())
+        }
+        // a street with the number in its name isn't shown, so it doesn't end the search for what is on it
+        assertEquals(listOf("5012"), ids("Landstraße 1 Tübingen", listOf("house")))
     }
 
     @Test

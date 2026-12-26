@@ -1852,6 +1852,9 @@ fn score(
         let all = m
             .iter()
             .all(|k| matches!(k, Match::NameWord | Match::NamePrefix | Match::CtxWord | Match::CtxPrefix));
+        // (a street here only for its houses, `street_filter`, isn't shown: it ends no search)
+        let kind = model::kind_name(d.kind);
+        let for_houses = fl.hn && !p.layers.is_empty() && !p.layers.iter().any(|l| l == kind);
         let rr = if pc_hit { rr + w.postcode } else { rr };
         // Photon's name.prefix field: the name starts with what was typed ("Hauptstraße" for
         // "Haupt", before "Landpension Haupt"); in the selection only
@@ -1882,7 +1885,7 @@ fn score(
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
-            all,
+            all: all && !for_houses,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),

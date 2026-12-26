@@ -1730,7 +1730,7 @@ fn address_with_a_typo_or_not() {
 fn only_houses_asked_for() {
     // a street of the town, and one of the same name with the same number in each of the villages of
     // its district, all better known: more than the first questions let in
-    let place = |id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
+    let on = |street: &str, id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
         let mut c = serde_json::json!({
             "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
             "categories": ["osm.highway.residential"], "address_type": "street", "country_code": "de",
@@ -1742,19 +1742,30 @@ fn only_houses_asked_for() {
                 c["osm_key"] = "building".into();
                 c["address_type"] = "house".into();
                 c["housenumber"] = n.into();
-                c["address"]["street"] = "Lindenweg".into();
+                c["address"]["street"] = street.into();
             }
-            None => c["name"] = serde_json::json!({ "name": "Lindenweg" }),
+            None => c["name"] = serde_json::json!({ "name": street }),
         }
-        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+        c
+    };
+    let line = |c: Value| format!(r#"{{"type":"Place","content":[{c}]}}"#);
+    let place = |id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
+        line(on("Lindenweg", id, city, at, number))
     };
     let town = (9.05, 48.52);
     let mut places = vec![
         dumped("de", 4999, "place=town", 0.5, "Tübingen", town),
         place(5000, "Tübingen", town, None),
         place(5001, "Tübingen", town, Some("5")),
+        line(on("Landstraße 1", 5010, "Tübingen", town, None)),
+        line(on("Landstraße 1", 5011, "Tübingen", town, Some("7"))),
     ];
-    for i in 0..80 {
+    // a shop on that street, without a number
+    let mut shop = on("Kiosk", 5012, "Tübingen", town, None);
+    (shop["osm_key"], shop["osm_value"], shop["address_type"]) = ("shop".into(), "kiosk".into(), "house".into());
+    shop["address"]["street"] = "Landstraße 1".into();
+    places.push(line(shop));
+    for i in 0..40 {
         let at = (8.0 + i as f64 * 0.01, 48.1);
         places.push(place(6000 + i, &format!("Dorf{i}"), at, None));
         places.push(place(7000 + i, &format!("Dorf{i}"), at, Some("5")));
@@ -1779,6 +1790,8 @@ fn only_houses_asked_for() {
         let streets = features(&e, &format!("q={q}&layer=street"), false);
         assert!(streets.iter().all(|f| f["properties"]["housenumber"].is_null()), "{q}: {streets:?}");
     }
+    // a street with the number in its name isn't shown, so it doesn't end the search for what is on it
+    assert_eq!(ids(&e, "q=Landstra%C3%9Fe+1+T%C3%BCbingen&layer=house"), [5012]);
 }
 
 /// The typo search compares a short last word with the names the other words found, and goes back
