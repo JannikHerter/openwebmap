@@ -435,7 +435,12 @@ function isOptional(wish: AskCheck["wish"]): boolean {
 export function shortfall(place: AskPlace, distance: FormatDistance, currency?: AskCurrency) {
   const wishes = (verdict: Verdict) =>
     place.checks
-      .filter((c) => verdictOf(c) === verdict && !isOptional(c.wish))
+      // (a closed door is said, asked or not)
+      .filter(
+        (c) =>
+          verdictOf(c) === verdict &&
+          (!isOptional(c.wish) || (verdict === "no" && c.wish.type === "open")),
+      )
       .map((c) => wishLabel(c.wish, distance, currency));
   return { missed: wishes("no"), unsure: wishes("unsure"), unknown: wishes("unknown") };
 }

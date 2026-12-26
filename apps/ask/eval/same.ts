@@ -20,7 +20,7 @@ function sameWhere(a: AskQuery["where"], b: AskQuery["where"]): boolean {
   if (a.kind === "place" && b.kind === "place") return samePlace(a.text, b.text);
   if (a.kind === "route" && b.kind === "route")
     return (
-      alike(a.to, b.to) &&
+      samePlace(a.to, b.to) &&
       sameFrom(a, b) &&
       // (how to get there is only a question of the way)
       (!b.mode || a.mode === b.mode)
@@ -30,7 +30,7 @@ function sameWhere(a: AskQuery["where"], b: AskQuery["where"]): boolean {
   return true;
 }
 const sameFrom = (a: { from?: string }, b: { from?: string }) =>
-  alike(a.from ?? "", b.from ?? "") && !a.from === !b.from;
+  samePlace(a.from ?? "", b.from ?? "");
 /** "Neu-Ulm" isn't Ulm, and "Ulm Hauptbahnhof" isn't either; "the Minster" is the Minster. */
 const samePlace = (a: string, b: string) => {
   const names = (s: string) =>
@@ -75,6 +75,8 @@ const sameTime = (a?: AskTime, b?: AskTime) =>
   !!a?.kitchen === !!b?.kitchen &&
   !!a?.optional === !!b?.optional;
 
+/** "Kässpätzle", "Käsespätzle": one spelling of it is enough, but pizza isn't a burger. */
+const isSpelled = (a: string, b: string) => fold(a).slice(0, 3) === fold(b).slice(0, 3);
 const DIETS = new Set(["vegan", "vegetarian", "glutenFree", "halal"]);
 const food = (s: AskStop) => [...(s.cuisine ?? []), ...(s.dish ?? [])];
 
@@ -87,6 +89,7 @@ function sameStop(a: AskStop, b: AskStop): boolean {
     // (nothing else either: "pizza or burger" isn't pizza. A diet has to be true of a dish, and of a
     // cuisine only somewhere on the menu)
     food(a).every((x) => food(b).some((d) => alike(x, d))) &&
+    food(b).every((d) => food(a).some((x) => alike(x, d) || isSpelled(x, d))) &&
     (!a.traits.some((t) => DIETS.has(t.id)) || !a.dish?.length === !b.dish?.length) &&
     (a.name ? fold(a.name) : "") === (b.name ? fold(b.name) : "") &&
     a.price?.max === b.price?.max &&

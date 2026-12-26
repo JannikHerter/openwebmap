@@ -497,10 +497,32 @@ const DIET = {
 };
 type Diet = keyof typeof DIET;
 /** The diets that have to be true of the same dish; where a place cooks nothing else, all are. */
-const dietsOf = ({ traits }: AskStop, place: Place): Diet[] =>
-  traits.flatMap(({ id, not, optional }) =>
+const dietsOf = ({ traits }: AskStop, place: Place): Diet[] => {
+  const diets = traits.flatMap(({ id, not, optional }) =>
     id in DIET && !not && !optional && !isAllOf(place, id as Diet) ? [id as Diet] : [],
   );
+  // (what is vegan is vegetarian)
+  return diets.includes("vegan") ? diets.filter((id) => id !== "vegetarian") : diets;
+};
+/** Kinds of cooking that are a dish as well: a halal burger place without a halal burger is none. */
+const FOODS: Record<string, string[]> = {
+  burger: ["burger"],
+  pizza: ["pizza"],
+  kebab: ["döner", "kebab", "kebap"],
+  sushi: ["sushi"],
+  ramen: ["ramen"],
+  falafel: ["falafel"],
+  pasta: ["pasta"],
+  curry: ["curry"],
+  sandwich: ["sandwich"],
+};
+/** With a diet, such a cuisine is asked for as a dish. ("A vegan Italian" isn't only about pizza.) */
+function eaten(stop: AskStop, place: Place): AskStop {
+  const { cuisine = [], dish } = stop;
+  const foods = cuisine.flatMap((c) => (Object.hasOwn(FOODS, c) ? [FOODS[c] as string[]] : []));
+  if (dish?.length || !foods.length || foods.length < cuisine.length) return stop;
+  return dietsOf(stop, place).length ? { ...stop, dish: foods.flat() } : stop;
+}
 const isAllOf = ({ tags }: Place, id: Diet) =>
   tags[`diet:${id === "glutenFree" ? "gluten_free" : id}`] === "only";
 /** (no menu line says of itself that it is halal in a way we could read) */
@@ -551,23 +573,22 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     tagSays(place, traitFromTags(wish.id, place.tags))?.verdict !== "no" &&
     // ("keine veganen Gerichte")
     !place.facts.some((f) => f.type === "trait" && f.trait === wish.id && !f.value);
-  if (
-    (check.verdict !== "yes" && !open) ||
-    !(dish?.length || cake || meals.length) ||
-    isAllOf(place, wish.id as Diet)
-  )
+  const named = !!dish?.length || cake || !!meals.length;
+  // ("something vegan and gluten-free": the vegan falafel beside a gluten-free pizza is not that)
+  const joint = !named && dietsOf(stop, place).length > 1;
+  if ((check.verdict !== "yes" && !open) || !(named || joint) || isAllOf(place, wish.id as Diet))
     return check;
   const isIt = (text: string) =>
     dish?.length
       ? dish.some((w) => serves(text, w))
       : cake
         ? isCake(text)
-        : meals.some(([, , called]) => called.test(text));
+        : joint || meals.some(([, , called]) => called.test(text));
   // ("vegan and gluten-free pizza" is one pizza)
   const diets = [...new Set([wish.id as Diet, ...dietsOf(stop, place)])];
   const other = elsewhen(place, stop, clock);
   // (it has to be called that: a soup with a salad on the side is no vegan salad)
-  const called = place.dishes.filter(
+  const called = (joint ? mains(place.dishes) : place.dishes).filter(
     (d) =>
       fresh(d.seen, clock.now) &&
       !other(d) &&
@@ -587,7 +608,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       if (f.type === "trait" && ids.includes(f.trait) && f.value && fresh(f.seen, clock.now))
         quotes.push(fromSite(f));
   const found = quotes.find((e) => {
-    const quote = e?.quote;
+    const quote = joint ? undefined : e?.quote;
     return (
       !!quote &&
       diets.every(
@@ -595,7 +616,11 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       )
     );
   });
-  return found ? { ...check, verdict: "yes", evidence: found } : { wish, verdict: "unknown" };
+  if (found) return { ...check, verdict: "yes", evidence: found };
+  // (that the place has halal food is worth knowing: ask there whether the döner is)
+  const { evidence } = check;
+  const worth = ONLY_ASK.has(wish.id) && evidence && !check.detail;
+  return { wish, verdict: "unknown", ...(worth ? { evidence } : {}) };
 }
 /** "Beilagensalat vegan", "Portion veganer Aufstrich": no meal of its own. */
 const ON_THE_SIDE =
@@ -1260,7 +1285,7 @@ export class Engine {
         ...checkDish(place, stop.dish, stop, clock),
       });
     for (const trait of this.traits(place, stop.traits, clock, look, stop.time)) {
-      const check = inOne(trait, place, stop, clock);
+      const check = inOne(trait, place, eaten(stop, place), clock);
       out.push(check);
       // (and the döner's proof is that line, too)
       const food = out.find((c) => c.wish.type === "dish");
@@ -1270,7 +1295,7 @@ export class Engine {
     if (stop.price)
       out.push({
         wish: { type: "price", price: stop.price },
-        ...checkPrice(place, stop.price, stop, clock),
+        ...checkPrice(place, stop.price, eaten(stop, place), clock),
       });
     if (stop.time) {
       out.push({
@@ -1442,7 +1467,7 @@ export class Engine {
         cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0) + (isNameless(p.tags) ? 0.03 : 0),
         order:
           sort === "price"
-            ? (price ?? 1000) * 1000 + distance / 100
+            ? (price ?? 1e4) * 1e8 + distance
             : trip
               ? distance - renown(p.tags) * 1e6
               : distance,
@@ -1454,9 +1479,16 @@ export class Engine {
     // what we didn't understand nobody checked: then no place is sure to fit
     // (and "cheapest first" is no answer where no price is asked about: none is known then)
     const vain = sort === "price" && !request.query.stops.some((s) => s.price);
+    const outing = !!where.stops || !!request.query.back;
     const all = !request.query.notUnderstood.length && !request.unsure && !vain;
     const fits = (f: (typeof found)[number]) =>
-      all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
+      all &&
+      f.checks.every(
+        (c) =>
+          c.verdict === "yes" ||
+          // (nobody takes a train to a door that is closed, asked or not)
+          (isOptional(c) && !(outing && c.wish.type === "open" && c.verdict === "no")),
+      );
     const byPrice = new Set(sort === "price" ? found.filter(fits) : []);
     // (what a source is worth, or how far it is, comes after what was asked for)
     found.sort(

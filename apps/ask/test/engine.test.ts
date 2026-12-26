@@ -1496,6 +1496,26 @@ describe("answers come from stored facts only", () => {
       price: { max: 20, of: "main", currency: "EUR" },
     });
     expect([halal.trait?.verdict, halal.price?.verdict]).toEqual(["unknown", "unknown"]);
+    // (what is known is said)
+    expect(halal.trait?.evidence?.quote).toBe("diet:halal=yes");
+    // no dish named: still one that is both, not a falafel and a pizza
+    const any = (list: Dish[]) =>
+      check(tags, list, { traits: [{ id: "vegan" }, { id: "glutenFree" }] }).trait?.verdict;
+    expect(any([...menu, dish("Falafel", 9, { vegan: true, vegetarian: true })])).toBe("unknown");
+    expect(any([both])).toBe("yes");
+    // a language model may call the burger a cuisine
+    const place = { amenity: "restaurant", cuisine: "burger", "diet:halal": "yes" };
+    const burger = (diet: string) =>
+      check({ ...place, "diet:halal": diet }, [dish("Bacon Burger", 9)], {
+        ...{ cuisine: ["burger"], traits: [{ id: "halal" }] },
+      }).trait?.verdict;
+    expect([burger("yes"), burger("only")]).toEqual(["unknown", "yes"]);
+    // ("vegan Italian" isn't only about pizza)
+    const italian = { amenity: "restaurant", cuisine: "italian", "diet:vegan": "yes" };
+    expect(
+      check(italian, [], { cuisine: ["italian", "pizza"], traits: [{ id: "vegan" }] }).trait
+        ?.verdict,
+    ).toBe("yes");
   });
 
   it("is open until the next morning, when it is late already", () => {
@@ -1545,6 +1565,9 @@ describe("answers come from stored facts only", () => {
       return one?.fits.map((p) => p.id);
     };
     expect(fits({ back: "19:00" })).toEqual(["n1"]);
+    // (the app asks for the day by itself, as a wish)
+    const wished = { ...stop, time: { day: "sa" as const, optional: true } };
+    expect(fits({ back: "19:00", stops: [wished] })).toEqual(["n1"]);
     expect(fits({})).toEqual(["n1", "n2"]);
     db.close();
   });
@@ -1561,9 +1584,10 @@ describe("answers come from stored facts only", () => {
     at("n1", 100, 8.5);
     at("n2", 200, 9);
     at("o3", 300, 6.5);
+    at("n4", 1900, 8.99);
     const query = parseRules("Cheapest pizza under €10").query as AskQuery;
     const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
-    expect(one?.fits.map((p) => p.id)).toEqual(["o3", "n1", "n2"]);
+    expect(one?.fits.map((p) => p.id)).toEqual(["o3", "n1", "n4", "n2"]);
     db.close();
   });
 

@@ -17,6 +17,8 @@ const STREET = `(?:(?:${cased("straße|strasse|weg|platz|gasse|allee|ring|damm|u
 const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-zA-Z]?)?";
 const AT_THE =
   "(?<!\\p{L})(?:[Aa]m|[Aa]n (?:der|den)|[Aa]uf (?:der|dem)|[Ii]m|[Ii]n (?:der|den)|[Zz]u[mr]|[Uu]nter den|[Hh]inter (?:der|dem)|[Bb]eim) (?!\\p{L}*(?:[Tt]ag|[Aa]bend|[Mm]ittag|[Mm]orgen|woch|Januar|Februar|März|April|Mai|Juni|Juli|August|ember|Oktober|Sommer|Winter|Herbst|Frühling|Jahr|Umkreis|Radius|Nähe|Umgebung|Alter|Schnitt)(?!\\p{L}))";
+const CALLED_AFTER =
+  "(?:markt|platz|bahnhof|hafen|rathaus|dom|münster|kirche|wall|graben|ufer|berg|tor|brücke|mühle|hof|garten|feld|wald|bach|hang|anger|see|park)";
 const HOUSE =
   "(?!20\\d\\d)\\d{1,4}[a-z]?(?![\\p{L}\\d]|[.:,]\\d|\\s?(?:[Uu]hr|€|[Ee]uro|%|°|k?m(?!\\p{L})|Meter|Kilometer|Min|Std|Stunden|Personen|Leute|Kinder|Jahre|Sterne))";
 const PATTERNS: Array<[what: string, re: RegExp]> = [
@@ -46,10 +48,12 @@ const PATTERNS: Array<[what: string, re: RegExp]> = [
   // "12 High St", "123 Main Rd."
   [
     "address",
-    /(?<!\d)\d{1,4}[a-zA-Z]?,?\s(?:\p{Lu}[\p{L}'’-]*\s){1,3}(?:St|Rd|Ave|Blvd|Ln|Sq)(?!\p{L})\.?/gu,
+    /(?<!\d)\d{1,4}[a-zA-Z]?,?\s(?:(?!(?:in|near|at|by|to|from|on|or|and|the|am|pm)\s)\p{L}[\p{L}'’-]*\s){1,3}(?:st|rd|ave|blvd|ln|sq)(?!\p{L}|\.?\s\p{Lu})\.?/giu,
   ],
   // "Am Markt 7", "An der Donau 12a", but not "am Samstag 7 Uhr"
   ["address", new RegExp(`${AT_THE}(?:\\p{Lu}[\\p{L}-]+\\s){1,2}${HOUSE}`, "gu")],
+  // ("am markt 7": without a capital only what streets are called after)
+  ["address", new RegExp(`${AT_THE}\\p{L}*${CALLED_AFTER}\\s${HOUSE}`, "gu")],
   ["number", /(?<![\d.,:€])\+?\d(?:[\s/().-]?\d){6,}(?![\d.,:€])/gu],
 ];
 

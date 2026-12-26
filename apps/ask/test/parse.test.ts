@@ -939,5 +939,7 @@ it("hands back that there must be nothing else on the menu", () => {
   expect(left("ein veganes Restaurant")).toEqual([]);
   expect(left("ich suche nur ein veganes Restaurant")).toEqual([]);
   // ("only the vegan ones of these")
-  expect(left("nur vegan", parseRules("Restaurant in Ulm").query)).toEqual([]);
+  const before = parseRules("Restaurant in Ulm").query;
+  expect(left("nur vegan", before)).toEqual([]);
+  expect(left("rein vegane Restaurants", before)).toEqual(["rein vegane"]);
 });

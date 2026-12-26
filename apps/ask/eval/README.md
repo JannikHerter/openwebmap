@@ -42,7 +42,10 @@ lies within the 3 km counts: what the app shows apart as further away doesn't.
 |---|---|---|---|---|
 | Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
 | Word lists alone (54 stops) | 31 | 37 | 58 % | 3 |
-| The gold queries: the engine and the facts alone (54 stops) | 46 | 49 | 78 % | 4 |
+| The gold queries: the engine and the facts alone (54 stops) | 45 | 48 | 76 % | 4 |
+
+The gold queries lose one stop since a diet and a dish need one proof: OSM says of four kebab shops that they have halal
+food, but nothing says it of the döner. They come under "closest", with that tag.
 
 Read alone (`parse.ts`), the word lists have 31 of the 55 right and hand back 20. The other 4 differ from the gold query in the hour
 of a vague word ("this evening", "a café after lunch") or take a playground beside the beer garden for one of its own.

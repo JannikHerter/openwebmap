@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { AskParseRequest, AskParseResponse, AskQuery } from "@openwebmap/shared/ask";
 import type { RateLimiter } from "@openwebmap/shared/limits";
 import type { Lexicon } from "../parse/rules.ts";
-import { moneyIn, parseRules, withMeal } from "../parse/rules.ts";
+import { moneyIn, nothingBut, parseRules, withMeal } from "../parse/rules.ts";
 import { readQuery, shorten } from "../query.ts";
 import type { Budget } from "./budget.ts";
 import { outline, redact, restore } from "./redact.ts";
@@ -89,7 +89,10 @@ export class Reader {
       );
       // (what wasn't understood of the question before never went out: it is still said)
       const old = goesOn(back, previous) ? previous.notUnderstood : [];
-      const notUnderstood = shorten([...new Set([...old, ...back.notUnderstood])]);
+      // (no field says "nothing but vegan", and a model may drop it)
+      const only = nothingBut(question, !!previous) ?? [];
+      const words = new Set([...old, ...back.notUnderstood, ...[only].flat()]);
+      const notUnderstood = shorten([...words]);
       // (a long link in the place of a name makes it no query any more)
       const query = readQuery({ ...back, stops, notUnderstood });
       return query

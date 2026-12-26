@@ -106,11 +106,13 @@ describe("what the model doesn't get to see", () => {
       "kosher Pizzeria 12 high street",
       "kosher Pizzeria 12 High St",
       "kosher Pizzeria 123 Main Rd.",
+      "kosher Pizzeria 12 high st",
     ])
       expect(redact(q).text, q).toBe("kosher Pizzeria [address 1]");
     expect(redact("Café Lange Straße 3").text).toBe("[address 1]");
     expect(redact("Bar am Markt 7").text).toBe("Bar am [address 1]");
     expect(redact("Bar an der Donau 12a").text).toBe("Bar an der [address 1]");
+    expect(redact("bar am markt 7").text).toBe("bar am [address 1]");
   });
 
   it("leaves prices, times and names of places", () => {
@@ -123,6 +125,9 @@ describe("what the model doesn't get to see", () => {
       "am Sonntag 10 Leute im Biergarten",
       "im Umkreis 500",
       "im Zoo 2 Stunden",
+      "bar open till 10 in St Gallen",
+      "restaurant am markt 7 uhr",
+      "am besten 3 gänge",
     ])
       expect(redact(q).text).toBe(q);
   });
@@ -408,6 +413,15 @@ describe("rules first, then the model", () => {
     expect(query?.stops).toEqual(previous.stops);
     // (and it is still said that nobody understood them)
     expect(query?.notUnderstood).toEqual([...previous.notUnderstood, "jukebox"]);
+  });
+
+  it("says that nobody knows of nothing but vegan, whatever the model made of it", async () => {
+    const { r } = reader(() =>
+      reply({ ...QUERY, stops: [{ ...(QUERY.stops[0] as AskStop), traits: [{ id: "vegan" }] }] }),
+    );
+    const question = "a kosher place with a jukebox and only vegan food";
+    const { query } = await r.read({ question, model: true }, "a");
+    expect(query?.notUnderstood).toContain("only vegan");
   });
 
   it("gives back no query that the service itself would refuse", async () => {

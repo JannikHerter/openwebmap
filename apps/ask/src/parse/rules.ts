@@ -3089,11 +3089,16 @@ export function withMeal(asked: string, query: AskQuery): AskQuery {
 }
 /** "Rein vegan", "only vegan food": nothing else on the menu, which no source of ours says. */
 const ONLY_SUCH = new RegExp(`(?<!\\p{L})(?:rein|nur|only|alleen)\\s+${DIET_WORDS}`, "iu");
-function onlySuch(asked: string, read: RulesResult, goesOn: boolean): RulesResult {
+export function nothingBut(asked: string, goesOn: boolean): string | undefined {
   const said = ONLY_SUCH.exec(asked);
-  // ("only vegan ones" after a question for restaurants takes the others away)
-  if (!said || !read.query || (goesOn && !asked.slice(0, said.index).trim())) return read;
-  const left = [...read.left, said[0]];
+  // ("only vegan ones" after a question for restaurants takes the others away, "rein vegan" doesn't)
+  const takesAway = goesOn && !asked.slice(0, said?.index).trim() && !/^rein/i.test(asked.trim());
+  return takesAway ? undefined : said?.[0];
+}
+function onlySuch(asked: string, read: RulesResult, goesOn: boolean): RulesResult {
+  const said = nothingBut(asked, goesOn);
+  if (!said || !read.query) return read;
+  const left = [...read.left, said];
   return { left, query: { ...read.query, notUnderstood: left } };
 }
 /** "dinner for two" says little, until a price follows. */
