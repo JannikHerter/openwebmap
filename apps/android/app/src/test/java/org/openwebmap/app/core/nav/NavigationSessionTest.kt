@@ -1489,14 +1489,13 @@ open class NavigationSessionTest {
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
         assertEquals(NavNotice.Faster(savingS = 500.0), state.notice)
-        session.onFix(fix(onRoute(100.0)))
+        session.onFix(fix(onRoute(250.0)))
         assertTrue(session.backToOldRoute())
 
         // what is left of it, from where the car is
-        // (the other way's line cuts a corner here, a few metres beside the road)
-        assertEquals(0.0, distanceM(onRoute(100.0), state.route.shape.first()), 5.0)
+        assertEquals(0.0, distanceM(onRoute(250.0), state.route.shape.first()), 3.0)
         assertEquals(route.shape.takeLast(state.route.shape.size - 1), state.route.shape.drop(1))
-        assertEquals(totalM - 100, state.progress!!.remainingM, 5.0)
+        assertEquals(totalM - 250, state.progress!!.remainingM, 5.0)
         assertTrue(state.waypoints.first().isMyLocation)
         assertEquals(listOf(goal), state.waypoints.drop(1))
         assertNull(state.notice)

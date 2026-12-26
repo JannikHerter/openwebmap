@@ -23,8 +23,8 @@ class OldRoute(
 private const val LEAD_M = 150.0
 private const val LEAD_S = 10.0
 
-/** Both go over the same road while they are this close. */
-private const val SAME_ROAD_M = 10.0
+/** Both go over the same road while they are this close: a ramp runs a few metres beside the motorway. */
+private const val SAME_ROAD_M = 3.0
 private const val SAME_ROAD_STEP_M = 25.0
 
 /** The router draws a road it begins on a little shorter or longer than the route before did. */
@@ -39,10 +39,12 @@ private fun placeOnOld(old: List<LngLat>, expectedM: Double, now: List<LngLat>, 
     val from = pointAlong(old, cumOld, fromM)
     val to = pointAlong(old, cumOld, expectedM + leadM + SLACK_M)
     val part = listOf(from.point) + old.subList(from.index + 1, max(from.index, to.index) + 1) + to.point
-    val together = generateSequence(0.0) { it + SAME_ROAD_STEP_M }.takeWhile { it <= leadM }.all { d ->
-        snapToLine(part, pointAlong(now, cumNow, alongM + d).point)?.let { it.distanceM <= SAME_ROAD_M } == true
+    val places = generateSequence(0.0) { it + SAME_ROAD_STEP_M }.takeWhile { it <= leadM }.toList().map { d ->
+        snapToLine(part, pointAlong(now, cumNow, alongM + d).point)?.takeIf { it.distanceM <= SAME_ROAD_M }?.alongM ?: return null
     }
-    return if (together) snapToLine(part, pointAlong(now, cumNow, alongM).point)?.let { fromM + it.alongM } else null
+    // (and onwards: the faster way may turn round and come back on this road)
+    if (places.zipWithNext().any { (a, b) -> b < a }) return null
+    return fromM + places.first()
 }
 
 /**
@@ -55,15 +57,17 @@ fun restOfRoute(route: Route, alongM: Double, reached: Int, timeS: Double): Rout
     val totalM = cum.lastOrNull() ?: return null
     if (alongM >= totalM) return null
     val (point, index) = pointAlong(route.shape, cum, alongM)
-    val ahead = route.maneuvers.filter { it.endShapeIndex > index }
-    // a stop counts as reached a little before it: from here the route still goes to it
-    if (ahead.any { m -> m.stop?.let { it <= reached } == true }) return null
+    // a stop counts as reached a little before it: the route still goes by, but doesn't stop there
+    val ahead = route.maneuvers.filter { m -> m.endShapeIndex > index && m.stop.let { it == null || it > reached } }
     val maneuvers = ahead.map { m ->
-        val from = cum[m.beginShapeIndex]
-        val to = cum[m.endShapeIndex]
+        val from = cum.getOrNull(m.beginShapeIndex) ?: return null
+        val to = cum.getOrNull(m.endShapeIndex) ?: return null
+        val stop = m.stop?.minus(reached)
         val share = if (to > from) (to - max(alongM, from)) / (to - from) else 1.0
         m.copy(
-            stop = m.stop?.minus(reached),
+            stop = stop,
+            // counted anew, also in its text ("Arrive at stop 1")
+            instruction = (if (stop == null) null else route.maneuvers.find { it.stop == stop }?.instruction) ?: m.instruction,
             lengthM = m.lengthM * share,
             timeS = m.timeS * share,
             beginShapeIndex = max(0, m.beginShapeIndex - index),

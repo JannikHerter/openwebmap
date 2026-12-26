@@ -787,25 +787,23 @@ function Drive({
   guideRef.current = guide;
   const { progress, stops, ahead, arrived, toTrip, faster } = guide;
   // the route driven before the faster one, for as long as the car can simply stay on it
-  const back = useMemo(
-    () =>
-      faster?.old && selected && progress && progress.snap.distanceM <= OFF_ROUTE_M
-        ? wayBack(faster.old, faster.savingS, {
-            route: selected,
-            alongM: progress.snap.alongM,
-            remainingS: progress.remainingS,
-            reached: guideRef.current?.reached() ?? 0,
-            here: {
-              id: "my-location",
-              name: t("myLocation"),
-              lngLat: progress.snap.point,
-              isMyLocation: true,
-            },
-            speedMps: fix?.speedMps,
-          })
-        : undefined,
-    [faster, selected, progress, fix?.speedMps],
-  );
+  // (asked again at the tap: a stop may have been reached since this was drawn)
+  const findBack = () =>
+    faster?.old && selected && progress && progress.snap.distanceM <= OFF_ROUTE_M
+      ? wayBack(faster.old, faster.savingS, {
+          route: selected,
+          alongM: progress.snap.alongM,
+          remainingS: progress.remainingS,
+          reached: guide.reached(),
+          here: {
+            id: "my-location",
+            name: t("myLocation"),
+            lngLat: progress.snap.point,
+            isMyLocation: true,
+          },
+          speedMps: fix?.speedMps,
+        })
+      : undefined;
   const progressRef = useRef(progress);
   progressRef.current = progress;
 
@@ -1246,11 +1244,13 @@ function Drive({
             {Number.isFinite(faster.savingS)
               ? t("fasterRoute", { min: Math.round(faster.savingS / 60) })
               : t("closedAhead")}
-            {back && live && routeStatus === "ready" ? (
+            {live && routeStatus === "ready" && findBack() ? (
               <button
                 type="button"
                 className="nav-back"
                 onClick={() => {
+                  const back = findBack();
+                  if (!back) return;
                   guide.take(back.waypoints, back.route, back.among);
                   // (also cuts "taking a faster route" short)
                   speak(tSpeech("backToOldRoute"), { mode, voice }, { alert: true });

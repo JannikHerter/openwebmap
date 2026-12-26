@@ -17,8 +17,8 @@ export interface OldRoute {
 /** Its turn-off must be further ahead than this, or this long: time to see that it holds again. */
 const LEAD_M = 150;
 const LEAD_S = 10;
-/** Both go over the same road while they are this close. */
-const SAME_ROAD_M = 10;
+/** Both go over the same road while they are this close: a ramp runs a few metres beside the motorway. */
+const SAME_ROAD_M = 3;
 const SAME_ROAD_STEP_M = 25;
 /** The router draws a road it begins on a little shorter or longer than the route before did. */
 const SLACK_M = 50;
@@ -38,12 +38,14 @@ function placeOnOld(
   const from = pointAlong(old, cumOld, fromM);
   const to = pointAlong(old, cumOld, expectedM + leadM + SLACK_M);
   const part = [from.point, ...old.slice(from.index + 1, to.index + 1), to.point];
-  const here = snapToLine(part, pointAlong(now, cumNow, alongM).point);
+  const places: number[] = [];
   for (let d = 0; d <= leadM; d += SAME_ROAD_STEP_M) {
     const at = snapToLine(part, pointAlong(now, cumNow, alongM + d).point);
-    if (!at || at.distanceM > SAME_ROAD_M) return undefined;
+    // (and onwards: the faster way may turn round and come back on this road)
+    if (!at || at.distanceM > SAME_ROAD_M || at.alongM < (places.at(-1) ?? 0)) return undefined;
+    places.push(at.alongM);
   }
-  return here && fromM + here.alongM;
+  return fromM + (places[0] ?? 0);
 }
 
 /**
@@ -65,13 +67,18 @@ export function restOfRoute(
   const maneuvers: Maneuver[] = [];
   for (const m of route.maneuvers) {
     if (m.endShapeIndex <= index) continue;
-    // a stop counts as reached a little before it: from here the route still goes to it
-    if (m.stop !== undefined && m.stop <= reached) return undefined;
+    // a stop counts as reached a little before it: the route still goes by, but doesn't stop there
+    if (m.stop !== undefined && m.stop <= reached) continue;
+    const stop = m.stop === undefined ? undefined : m.stop - reached;
     const wholeM = (cum[m.endShapeIndex] ?? totalM) - (cum[m.beginShapeIndex] ?? 0);
     const share = wholeM > 0 ? (metres(m.endShapeIndex) - metres(m.beginShapeIndex)) / wholeM : 1;
     maneuvers.push({
       ...m,
-      ...(m.stop !== undefined && { stop: m.stop - reached }),
+      // counted anew, also in its text ("Arrive at stop 1")
+      ...(stop !== undefined && {
+        stop,
+        instruction: route.maneuvers.find((o) => o.stop === stop)?.instruction ?? m.instruction,
+      }),
       lengthM: m.lengthM * share,
       timeS: m.timeS * share,
       beginShapeIndex: Math.max(0, m.beginShapeIndex - index),

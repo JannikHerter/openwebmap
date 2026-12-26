@@ -19,7 +19,7 @@ const maneuver = (from: number, to: number, more: Partial<Maneuver> = {}): Maneu
   ...more,
 });
 
-/** East for 5 km, a vertex per kilometre, with a stop at 2 km. */
+/** East for 5 km, a vertex per kilometre, with stops at 2 and 4 km. */
 const old: Route = {
   id: "old",
   costing: "auto",
@@ -27,14 +27,15 @@ const old: Route = {
   maneuvers: [
     maneuver(0, 1, { type: 1 }),
     maneuver(1, 2),
-    maneuver(2, 2, { type: 4, stop: 1 }),
+    maneuver(2, 2, { type: 4, stop: 1, instruction: "Stop 1" }),
     maneuver(2, 4, { type: 1 }),
-    maneuver(4, 5),
+    maneuver(4, 4, { type: 4, stop: 2, instruction: "Stop 2" }),
+    maneuver(4, 5, { type: 1 }),
     maneuver(5, 5, { type: 4 }),
   ],
   lengthM: 5000,
   timeS: 500,
-  legTimesS: [200, 300],
+  legTimesS: [200, 200, 100],
   mph: [
     [0, 1],
     [2, 4],
@@ -65,18 +66,22 @@ test("the rest of a route begins where the car is", () => {
     [0, 1, undefined, 500, 100],
     [1, 1, 1, 0, 0],
     [1, 3, undefined, 2000, 400],
+    [3, 3, 2, 0, 0],
     [3, 4, undefined, 1000, 200],
     [4, 4, undefined, 0, 0],
   ]);
-  expect(rest.legTimesS?.map((s) => Math.round(s ?? 0))).toEqual([100, 600]);
+  expect(rest.legTimesS?.map((s) => Math.round(s ?? 0))).toEqual([100, 400, 200]);
   expect(rest.mph).toEqual([[1, 3]]);
 });
 
-test("a stop that is behind is gone from the rest, one just told as reached is waited for", () => {
+test("a stop that is behind is gone from the rest, and the others are counted anew", () => {
   const rest = restOfRoute(old, 2500, 1, 250) as Route;
-  expect(rest.maneuvers.map((m) => m.stop)).toEqual([undefined, undefined, undefined]);
-  expect(rest.legTimesS).toEqual([250]);
-  expect(restOfRoute(old, 1980, 1, 300)).toBeUndefined();
+  expect(rest.maneuvers.map((m) => m.stop)).toEqual([undefined, 1, undefined, undefined]);
+  expect(rest.maneuvers[1]?.instruction).toBe("Stop 1");
+  expect(rest.legTimesS?.map((s) => Math.round(s ?? 0))).toEqual([150, 100]);
+  // told as reached a little before it
+  const near = restOfRoute(old, 1980, 1, 302) as Route;
+  expect(near.maneuvers.flatMap((m) => m.stop ?? [])).toEqual([1]);
   expect(restOfRoute(old, 5001, 1, 0)).toBeUndefined();
 });
 
@@ -90,13 +95,15 @@ test("the way back is there until the two routes part", () => {
       maneuver(0, 1),
       maneuver(1, 1, { type: 4, stop: 1 }),
       maneuver(1, 2),
-      maneuver(2, 4),
+      maneuver(2, 3),
+      maneuver(3, 3, { type: 4, stop: 2 }),
+      maneuver(3, 4),
       maneuver(4, 4, { type: 4 }),
     ],
-    legTimesS: [50, 350],
+    legTimesS: [50, 200, 100],
     mph: [],
   };
-  const waypoints = [place("start", at(0)), place("stop", at(2000)), place("goal", at(5000))];
+  const waypoints = ["start", "stop", "stop 2", "goal"].map((name, i) => place(name, at(i * 2000)));
   const before = { route: old, waypoints, reached: 0, alongM: 1500, instead: faster.shape };
   const back = (alongM: number, reached = 0, speedMps = 20, route = faster) =>
     wayBack(before, 120, {
@@ -109,15 +116,20 @@ test("the way back is there until the two routes part", () => {
     });
 
   const way = back(100);
-  expect(way?.waypoints.map((w) => w?.name)).toEqual(["here", "stop", "goal"]);
+  expect(way?.waypoints.map((w) => w?.name)).toEqual(["here", "stop", "stop 2", "goal"]);
   // as much slower as the switch had saved, so the same way isn't taken again at once
   expect(way?.among.map((r) => r.timeS)).toEqual([420, 300]);
   expect(way?.route).toBe(way?.among[0]);
   // with the stop reached on the way
-  expect(back(700, 1)?.waypoints.map((w) => w?.name)).toEqual(["here", "goal"]);
+  expect(back(700, 1)?.waypoints.map((w) => w?.name)).toEqual(["here", "stop 2", "goal"]);
   // the turn-off is 10 s away
   expect(back(1290, 1)).toBeDefined();
   expect(back(1320, 1)).toBeUndefined();
+  // the car is on a ramp beside the old road
+  const ramp = { ...faster, shape: faster.shape.map(([e, n]): LngLat => [e, n + 8 * M]) };
+  const now = { route: ramp, alongM: 100, remainingS: 300, reached: 0, speedMps: 20 };
+  const here = place("here", at(1600, 8));
+  expect(wayBack({ ...before, instead: ramp.shape }, 120, { ...now, here })).toBeUndefined();
   // rerouted since
   expect(back(100, 0, 20, { ...faster, shape: [...faster.shape] })).toBeUndefined();
 });
