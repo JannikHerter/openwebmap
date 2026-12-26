@@ -98,6 +98,8 @@ scripts/data/refresh-transit.sh # public transport timetables: download + import
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
 node scripts/data/terrain-credits.ts   # the terrain's publishers on the legal pages, after a Mapterhorn release (download-terrain.sh warns)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
+node scripts/data/warning-areas.ts      # the outlines of districts and regions that weather warnings name, when a country's districts change (docs/data-sources/weather.md#outlines-from-openstreetmap)
+node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change

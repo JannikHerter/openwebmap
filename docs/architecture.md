@@ -73,6 +73,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (docs/data-sources/charging.md) are added, since many stations have no name in OSM and are missing
   from the search index.
+- **Kinds of place** ("Spielplatz", "apteka", "dentist"): `parseQuery` (`search/intent.ts`) has the
+  words of the categories with an icon and a label of their own. The ~245 other kinds come from one
+  generated table for web and Android, `packages/shared/src/place-kinds.json` (a chunk of its own
+  here, loaded when the search field is focused; [development.md](development.md#the-kinds-of-place-the-search-knows)).
+  Such a kind is known by its OSM tag, which is also its filter in the lookup. "Köln Apotheke"
+  can be a pharmacy's name or a question: the client asks the geocoder for "Köln" as well, and
+  offers the pharmacies there if it is a town and nothing found has exactly the name typed.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic". The
   selected car route is coloured by traffic: one `trace_attributes` request per 150 km asks
@@ -459,8 +466,8 @@ feeds, which MOTIS reads every minute
 from the transit service: it fetches them from the publishers one at a time, keeps the last
 good copy and so avoids OpenOV's rate limit (`src/realtime.ts`). MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
 serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
-shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it polls
-the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
+shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it asks
+their GBFS feeds while somebody plans near them, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
 /api/v6/plan`). See [ADR 0007](decisions/0007-motis-for-public-transport.md),
 [ADR 0012](decisions/0012-transit-street-legs-via-valhalla.md) and
 [data-sources/transit.md](data-sources/transit.md#streets).
@@ -598,7 +605,7 @@ candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first re
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
 anything), which keeps full addresses fast. A name too common for the global cut
-("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
+("Bahnhofstraße": thousands) with fewer than eight different matches in those cells is looked up in
 wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
 The country at the map's centre (that of the nearest place or house) has a pool of its own: however
 many countries the index has, their better-known places can't crowd out this one's.
@@ -625,8 +632,14 @@ An index of many countries needs four more rules, none of them about single plac
   the index is opened, so the index format is the same.
 - **A place abroad loses up to 0.3 of its location score**, in full from 100 km on. Zoomed out, a
   "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
-- **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
-  while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
+- **What is far away loses up to 0.5 while the word may go on**, in part from 600 km, in full from 900 km
+  on: a village of just the typed name ("Ton" in Italy, from Cologne: rather "Tongasse"), or, for up to four
+  letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
+  a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
+  with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
+  anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -634,6 +647,12 @@ An index of many countries needs four more rules, none of them about single plac
 At zoom 4 and below a position gives no location score. It says the country (places abroad lose
 0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
 "anywhere" request that way, with the map's centre to 0.1°.
+
+The apps put its best-known answer first only when nothing near the map is called what was typed
+(`mergeResults`). When its name only begins so ("hno" → Hnojné in Slovakia), anything called so within
+100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
+when the word is one of several in its name and it is something every town has ("kino" → Kino International
+in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
@@ -808,7 +827,7 @@ index's own documents whose point lies in the outline, most important first
 ([data-sources/venues.md](data-sources/venues.md)).
 
 **Offline regions** (ADR 0014): `geocoder offline` cuts the index to a box into one SQLite file
-(`offline.rs`) for the Android app, which searches it with a port of `search.rs`
+(`offline.rs`) for the Android app, which searches it with a port of `search.rs` and `town.rs`
 (`apps/android/…/core/offline/search`). A change to the ranking here is ported there, and the
 two are compared on a region with `OfflineEvalServer` and `eval/run.ts`.
 
@@ -886,9 +905,14 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### The region
 
-Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
-every European country's inputs and box; the downloads, the map's box
-and the offline regions follow from it. The apps learn it from the server:
+`SERVED` in [regions.sh](../scripts/data/regions.sh) sets the default countries for a build.
+`OWM_COUNTRIES` can select a different set. The build looks up their inputs and bounding
+boxes in `EUROPE_TABLE` to determine the downloads, map bounds and offline regions.
+[Timetables and local feeds](data-sources/coverage.md) have their own coverage.
+
+The apps read the region actually deployed on the server from
+[`/tiles/region.json`](https://openwebmap.org/tiles/region.json). A seven-country build
+might return the following JSON.
 
 ```json
 {"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
@@ -928,9 +952,9 @@ router's `admins`, a stop's id.
 
 ### Basemap: Protomaps PMTiles
 
-A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
-LU). One static file,
-cacheable by any CDN; no tile server process.
+The build extracts the [region](#the-region) from Protomaps' daily planet archive and
+[slims the tiles](map-style.md#slim-tiles). The result is one static file that a CDN can
+cache. [Storage requirements](rollout-europe.md#disk) depend on the region.
 
 #### Tile cache
 

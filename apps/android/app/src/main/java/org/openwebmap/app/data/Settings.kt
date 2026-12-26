@@ -76,7 +76,7 @@ data class Prefs(
     val autoUpdateRegions: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
-    /** Where the car was parked (the last car trip that arrived), until forgotten. */
+    /** Where the car was parked (by hand, or the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
     val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
@@ -164,9 +164,17 @@ class Settings(context: Context) {
 
         /** The timeline is switched on, read without the rest of the app (the boot receiver). */
         fun timelineOn(context: Context): Boolean = local(context).getBoolean("timeline", false)
+
+        private fun store(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        private fun parkedIn(store: SharedPreferences): ParkedCar? =
+            store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() }
+
+        /** The parked car, read without the rest of the app (the reminder's receiver). */
+        fun parkedOn(context: Context): ParkedCar? = parkedIn(store(context))
     }
 
-    private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val store: SharedPreferences = store(context)
 
     /**
      * What belongs to this phone alone: not in the device-to-device transfer that takes
@@ -219,7 +227,7 @@ class Settings(context: Context) {
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
-            parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            parked = parkedIn(store),
             rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             guidanceVoice = local.getString("guidanceVoice", null),

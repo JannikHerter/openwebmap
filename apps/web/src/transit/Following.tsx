@@ -31,6 +31,7 @@ import {
   type TransitItinerary,
   type TransitLeg,
 } from "./motis.ts";
+import { sharingCredits } from "./sources.ts";
 import {
   endsOf,
   ItineraryDetails,
@@ -540,8 +541,8 @@ export function Following(followed: FollowedTrip) {
         </button>
       </div>
       {hint ? <p className="hint">{hint}</p> : null}
-      <ItineraryDetails itinerary={shown} />
-      <TransitAttribution timetable sharing={false} />
+      <ItineraryDetails itinerary={shown} found={shown} />
+      <TransitAttribution timetable sharing={sharingCredits([shown])} />
     </section>
   );
 }

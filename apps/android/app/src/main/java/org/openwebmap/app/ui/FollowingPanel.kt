@@ -113,7 +113,7 @@ internal fun FollowingPanel(vm: AppViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TripLegs(vm, shown)
+        TripLegs(vm, shown, found = shown, failure = failureOf(shown))
         TransitAttribution()
     }
 }
