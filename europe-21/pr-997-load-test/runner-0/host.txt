@@ -1,0 +1,39 @@
+# What serve-threads.yml measures; a push with a change here starts it
+OWM_VERSION=863524e40a8919ffb89360f6a81bd938acbce76f
+NEW=846ee5d6f523934b8fabe547238cd1d09ff5d94c
+GENERATION=data-europe49-20261225
+TIMETABLE=trial-transit-countries/set-four.tar.zst
+MOTIS=51778831022/motis-image
+REQUESTS=51816349577/serve-timetables
+# a runner each
+ORDERS='main,new,new,main new,main,main,new'
+# <label>|<times the usual load>|<times as many trips on top>|<seconds>|<long car routes at all times>
+# (10 times the usual load is more than 4 cores can do: Valhalla's queue grew to 10 seconds with both, run 51865592038)
+PHASES='normal|1|20|240|0;very busy|4|5|240|0;normal, 1 long car route at all times|1|20|180|1;normal, 3 long car routes at all times|1|20|240|3'
+Model name:                              AMD EPYC 9V74 80-Core Processor
+7.0.0-1024-azure
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   25G  120G  18% /
+[trial-valhalla:main ghcr.io/jannikherter/openwebmap/valhalla:863524e40a8919ffb89360f6a81bd938acbce76f] sha256:af80ab94ae8fc35eb4f23fe88537adfadad377448fe7904c057443a15d6ac365 2026-12-25T09:52:58.658049744Z
+[trial-valhalla:new] sha256:b33599807a797f81c5fa32357356a6e0511e77800956cde1ae4e9d3ebf58f81f 2026-12-25T23:45:37.600425066Z
+2190 route requests, 627 start the second thread: {'bike': 251, 'car 150-500 km': 57, 'car 150-500 km, no time': 55, 'car 30-150 km': 76, 'car 30-150 km, no time': 70, 'car 500-1000 km': 310, 'car < 30 km': 183, 'car < 30 km, no time': 192, 'car over 1000 km': 94, 'isochrone': 21, 'lanes': 335, 'matrix': 17, 'speed limits': 324, 'walk': 205}
+data/valhalla:
+total 35039456
+-rw-r--r-- 1 runner runner   150220800 Dec 25 11:53 admins.sqlite
+drwxr-xr-x 2 runner runner        4096 Dec 26 00:33 lower-bounds
+-rw-r--r-- 1 runner runner   123133952 Dec 25 11:53 timezones.sqlite
+-rw-r--r-- 1 runner runner  2886625280 Dec 25 14:31 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 26 00:37 valhalla.json
+-rw-r--r-- 1 runner runner 32720373760 Dec 25 14:31 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 21565936
+-rw-r--r-- 1 runner runner 4539543340 Dec 25 15:23 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4531626928 Dec 25 15:44 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4626479668 Dec 25 16:30 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4510616512 Dec 25 16:04 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3875224084 Dec 25 15:03 road.bounds
+5.6G	data/transit/live
+16G	data/geocoder/index
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G  102G   43G  71% /
