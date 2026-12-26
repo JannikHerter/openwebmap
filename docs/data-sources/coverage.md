@@ -20,7 +20,7 @@ service per country. ✅ the whole country, ◐ a part of it, – nothing.
 <td>Austria</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Belgium</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td>
+<td>Belgium</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Bosnia &amp; Herzegovina</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>

@@ -38,6 +38,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.belgianmobility.io/en/data.html",
   },
   {
+    name: "NMBS-SNCB – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
     name: "STIB-MIVB – Open Data",
     licence: "CC BY 4.0",
     url: "https://data.belgianmobility.io/en/data.html",

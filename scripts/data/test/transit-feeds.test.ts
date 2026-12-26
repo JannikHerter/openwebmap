@@ -131,8 +131,8 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb be-delijn be-stib be-tec bg-sofia cy-famagusta".split(" "),
-      ..."cy-intercity cy-larnaca".split(" "),
+      ..."de nl lu ch al-tirana at-oebb be-delijn be-sncb be-stib be-tec bg-sofia".split(" "),
+      ..."cy-famagusta cy-intercity cy-larnaca".split(" "),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
       ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
@@ -160,8 +160,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 329",
-      "prepare 392",
+      "merged 330",
+      "prepare 394",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

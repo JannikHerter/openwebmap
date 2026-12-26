@@ -16,12 +16,6 @@ describe("outsideTransitCoverage", () => {
       [5.5797, 50.6326], // Liège
       [2.9186, 51.2154], // Ostend
       [5.8167, 49.6833], // Arlon
-    ] as const)
-      expect(partialTransitCoverage([[p[0], p[1]]])).toEqual({
-        country: "be",
-        gap: "noTrainsButLocal",
-      });
-    for (const p of [
       [6.0839, 50.7753], // Aachen
       [5.6913, 50.8514], // Maastricht
       [6.1296, 49.6116], // Luxembourg

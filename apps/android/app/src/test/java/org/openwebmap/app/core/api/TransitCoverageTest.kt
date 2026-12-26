@@ -9,17 +9,15 @@ class TransitCoverageTest {
     @Test
     fun `knows Belgian cities and their neighbours`() {
         val belgian = listOf(LngLat(4.3517, 50.8503), LngLat(4.4025, 51.2194), LngLat(5.5797, 50.6326), LngLat(2.9186, 51.2154), LngLat(5.8167, 49.6833))
-        for (p in belgian) assertEquals("$p", "be" to TransitGap.NO_TRAINS_BUT_LOCAL, partialTransitCoverage(listOf(p)))
+        for (p in belgian) assertEquals("$p", null, partialTransitCoverage(listOf(p)))
         // Aachen, Maastricht, Luxembourg, Breda, Zürich, Vaduz, Lindau, Freilassing
         val others = listOf(
             LngLat(6.0839, 50.7753), LngLat(5.6913, 50.8514), LngLat(6.1296, 49.6116), LngLat(4.7762, 51.5719),
             LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.6842, 47.5459), LngLat(12.9, 47.72),
         )
-        for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
+        for (p in belgian + others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
         assertEquals("tr", outsideTransitCoverage(listOf(LngLat(32.8597, 39.9334)))) // Ankara: no feed with a usable licence
         assertEquals(null, outsideTransitCoverage(listOf(LngLat(4.0, 56.0)))) // the North Sea
-        // a trip from Aachen to Brussels starts outside, ends inside
-        assertEquals("be", partialTransitCoverage(listOf(others[0], belgian[0]))?.first)
     }
 
     @Test

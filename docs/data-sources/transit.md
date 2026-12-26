@@ -182,7 +182,7 @@ import would never run.
 | `de` | [DELFI e.V.](https://www.opendata-oepnv.de) — "Deutschlandweite Sollfahrplandaten (GTFS)" | All of Germany: DB long-distance + regional, all transport associations, buses, trams, ferries | CC BY 4.0 | weekly | **service alerts only** (community mirror, see below), CC BY-SA 4.0 — no delays |
 | `nl` | [OpenOV](https://gtfs.openov.nl) (formerly OVapi) | All Dutch public transport incl. NS, Arriva, Keolis, GVB, RET, HTM, ferries; international trains | CC0 1.0 | daily | GTFS-RT `tripUpdates`, `trainUpdates`, `alerts` (CC0), every 60 s |
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
-| `be-delijn`, `be-stib`, `be-tec` | [De Lijn, STIB-MIVB and LETEC (TEC)](https://data.belgianmobility.io/en/data.html), through the Belgian Mobility Company's portal | [Belgium](#belgium-be): buses, trams and metros everywhere, **not its trains** | CC BY 4.0 | daily | exists, not used: polling it needs an account |
+| `be-delijn`, `be-sncb`, `be-stib`, `be-tec` | [De Lijn, NMBS-SNCB, STIB-MIVB and LETEC (TEC)](https://data.belgianmobility.io/en/data.html), through the Belgian Mobility Company's portal | [Belgium](#belgium-be): trains, buses, trams and metros everywhere | CC BY 4.0 | daily | exists, not used: polling it needs an account |
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
@@ -363,42 +363,50 @@ it). The legal notices link to the page too.
 
 ### Belgium (BE)
 
-The three operators of local transport come from one portal, [data.belgianmobility.io](https://data.belgianmobility.io/en/data.html). Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
+All four operators come from one portal, [data.belgianmobility.io](https://data.belgianmobility.io/en/data.html). Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027), SNCB on 2026-12-26:
 
 | | Trips a day | There | Valid until |
 |---|---|---|---|
 | `be-delijn` (Flanders) | 32,300 | buses, the trams of Antwerp and Ghent, the coast tram | 28 February 2027 |
+| `be-sncb` | 3,800 | all of NMBS-SNCB's trains, with the buses that replace them, and the international ones it runs with others (EuroCity, Nightjet, Ouigo Paris–Brussels). Not Eurostar and ICE: they come from the neighbours' files | 30 September 2027 |
 | `be-stib` (Brussels) | 18,400 | metro, trams, buses, night buses | 17 January 2027: always about four weeks ahead |
 | `be-tec` (Wallonia) | 20,800 | buses, Charleroi's metro, Liège's tram | 22 March 2027 |
 
 - **Licence:** the portal's [terms](https://data.belgianmobility.io/en/terms.html) ("Last updated: December 2025", "Effective date: January 1, 2026", read on 2026-12-25): "Unless otherwise stated, all datasets on this Platform are
   made available under … Creative Commons Attribution 4.0 International (CC BY 4.0)". No account is needed. "By accessing the data, the User acknowledges having read, understood, and accepted these Terms of Use": the owner did
-  on 2026-12-25. The terms can change at any time, and the courts of Brussels are responsible. None of the three datasets states anything else.
+  on 2026-12-25. The terms can change at any time, and the courts of Brussels are responsible. None of the four datasets states anything else.
+- **SNCB's licence** (read in a browser on 2026-12-26): the terms name "STIB-MIVB, De Lijn, LETEC and NMBS-SNCB" as the operators whose datasets they cover, and each "remains the sole Licensor of the datasets it publishes on the
+  Platform". SNCB's own [page](https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data) names no licence and sends people there: "Are you working on a project for which you would like to use our
+  timetable? Both the scheduled timetable and the real-time data are available to you for free on data.belgianmobility.io". One entry says something else: Belgium's
+  [national access point](https://www.transportdata.be/en/dataset/sncb-gfts-scheduled-timetable-and-real-time-data) lists the same address with "Conditions for usage: Contract" and no licence (entry of 2026-12-07). We follow the
+  two pages of the publisher and its platform. iRail's copy (`be-sncb-irail`) names no licence and stays off.
 - **Credit:** "Source: [PTO Name] – Open Data – [Date of dataset update]". So the names are "De Lijn – Open Data" and so on, and the credits page has the file's date and says that we change the data.
 - **100 requests a day and 10 a minute**, for everybody without an account. A run asks once per file, and a file that hasn't changed costs one request without a download (ETag, tried). A failed one is tried once more, not three
-  times (`retries` in `transit-hosts.json`). So the daily import makes 3 requests, 6 when the portal is down. A pull request's trial run has no stored files and makes 3 to 6 too: don't start more than ten of them a day.
-  On a day when every import fails there are up to six runs (three by the schedule, three by the server), so 36 requests at most.
+  times (`retries` in `transit-hosts.json`). So the daily import makes 4 requests, 8 when the portal is down. A pull request's trial run has no stored files and makes 4 to 8 too: don't start more than five of them a day.
+  On a day when every import fails there are up to six runs (three by the schedule, three by the server), so 48 requests at most.
   If the portal doesn't answer, the last good file stays.
 - **Names:** STIB's file has its stops in capitals ("GARE DU MIDI") and their proper spelling in French and Dutch as translations. MOTIS shows the one in the app's language, French in the others. Its
-  destinations have both languages too, but only in capitals ("GARE DU MIDI", "ZUIDSTATION"). De Lijn's are Dutch, TEC's French.
-- **Checked** on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
+  destinations have both languages too, but only in capitals ("GARE DU MIDI", "ZUIDSTATION"). De Lijn's are Dutch, TEC's French. SNCB's
+  stations have translations into Dutch, French, German and English.
+- **Checked** (the three local operators) on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
   Charleroi and others) on 29 December and 12 January, 71,271, are on MOTIS' boards once, at their time and with the right vehicle.
 - **Two lines are in a neighbour's file too:** the 14 Eupen–Aachen (Germany's) and the MWR Mouscron–Roubaix (Ilévia's, Lille). All stops within 200 m of each other were compared on 12 January, whatever the lines are called; the few other
   matches are different buses at the same minute. TEC's copies are left out (`replaces_lines` in the neighbours' lines), and come back if the neighbour's file is
   missing. Day by day until 22 January the MWR is the same in both, and Ilévia has a live feed. Neither file has all of the 14, which has 32 to 74 trips a day: Germany's has two short ones in Aachen on 18 of the 28 days that TEC's lacks,
   TEC's has up to four that Germany's lacks, on most days none or one. The 14 has no live delays, whichever is used: Germany's feed only has alerts.
+- **SNCB's trains are in the neighbours' files too:** DELFI has the S41, the R trains to Aachen, the RE18 and the Nightjet, Luxembourg's file the IC and RB, OpenOV the EuroCity and the RE18, SNCF's the TER to Lille (P81, K80), ÖBB's the Nightjet.
+  Compared on 29 December, 12 and 16 January: they have SNCB's train numbers, so the [boards](#delfi-de) show such a train once. No line is left out. Two kinds may stand on a board twice: regional trains whose times differ by more
+  than a minute (the RE18, some RBs of Luxembourg, a few TERs), and three buses a day and direction between Lille and Mouscron, which have other numbers in SNCF's file.
+- **70 trains a day have two numbers** in SNCB's own file, with the same stops and times (19906 and 927, Namur–Lille).
 - **STIB's file is short:** the one of 21 December ends on 17 January, De Lijn's on 28 February, TEC's on 22 March. A new one comes in by itself with the next import. Without one, Brussels has no STIB departures from the day after,
-  though the apps still count its trams, buses and metro as there. The daily report names the file from 7 days before its end. All three files are watched (`max_age_days`), as each is the only one for its big cities: the monitor alerts from the day after a file's end.
+  though the apps still count its trams, buses and metro as there. The daily report names the file from 7 days before its end. All four files are watched (`max_age_days`), as each is the only one for its cities or trains: the monitor alerts from the day after a file's end.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
-- **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
+- **Size and speed** (without SNCB; trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
   and the import takes about as long as before (708 and 727 s). 600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the
   list, and the earlier ones are a page further on. Within Belgium trips take about 0.05 s in a city and 0.3 s between cities.
 - **Searches outside Belgium** cost 11 to 13 % more CPU, and the slowest twentieth of four at a time takes 1.8 to 2.2 s instead of 1.5 to 1.9 s. It isn't the disk: with 7 GB of memory it is 9 %. 408 of the 600 searches look at exactly as
   many lines as before. Nearly all of the extra is in those whose first arrival is more than six hours away: while such a search waits, it spreads over Belgium's buses too.
-- **SNCB's trains are not in it.** The portal has their file as well, and by its terms it is CC BY 4.0. But Belgium's [national access point](https://www.transportdata.be/en/dataset/sncb-gfts-scheduled-timetable-and-real-time-data)
-  lists the same address with "Conditions for usage: Contract" and no licence (entry of 2026-12-07, read on 2026-12-25), and SNCB's own page about its data refuses our requests. So it waits for SNCB's word
-  ([the mail](licence-requests.md#sncbs-timetable)). iRail's copy names no licence. Until then only the international trains in the neighbours' files run in Belgium (ICE, Eurostar, Amsterdam–Brussels, Aachen–Liège …).
-- **The note** in the apps (`noTrainsButLocal`): most trains are missing, buses, trams and metros are there.
+- **No live delays yet:** the portal has them, but polling them needs an account.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
 ### opentransportdata.swiss (CH)
@@ -933,8 +941,7 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 
 | Source | What | Why not | What to do |
 |---|---|---|---|
-| **SNCB/NMBS** (Belgium's trains) | GTFS + GTFS-RT | Unclear licence, two sources disagree: [Belgium](#belgium-be) | The mail in [licence-requests.md](licence-requests.md#sncbs-timetable). After a yes: `licence`, `credit` and no `off` for `be-sncb` in the feed list, then the notes in the apps |
-| **De Lijn, TEC** (Belgium's delays) | GTFS-RT | The portal wants an account and a key from everyone who polls it (100 requests a day without) | Register at the [developer portal](https://data.belgianmobility.io/en/terms.html), then the fetch needs a `bmc-partner-key` header. Its key may not be shared |
+| **SNCB, De Lijn, STIB, TEC** (Belgium's delays) | GTFS-RT | The portal wants an account and a key from everyone who polls it (100 requests a day without) | Register at the [developer portal](https://data.belgianmobility.io/en/terms.html), then the fetch needs a `bmc-partner-key` header. Its key may not be shared |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
@@ -2506,7 +2513,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** most trains are missing ([above](#belgium-be)). **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
+- **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
   Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
   **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
   **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).

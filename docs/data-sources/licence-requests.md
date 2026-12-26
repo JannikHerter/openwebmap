@@ -23,8 +23,7 @@ are not kept here.
 | Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
 | Licence of the Seatfinder numbers | KIT-Bibliothek, `infodesk@bibliothek.kit.edu` (same text for Uni Kassel, ULB Darmstadt) | Drafted 2026-12-09, not sent | Free study places in university libraries |
 | Showing hourly footfall counts per site | hystreet.com GmbH (contact form) | Drafted 2026-12-09, not sent; lowest priority (counts streets, not places) | How busy a shopping street is |
-| Whether its timetable is under CC BY 4.0, as the Belgian portal says, or needs a contract | SNCB/NMBS, `gtfs@sncb.be` (from older notes, not checked) | **To send**, text [below](#sncbs-timetable) | Belgium's trains ([transit.md](transit.md#belgium-be)) |
-| De Lijn/TEC (delays), KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian delays, NL weather key, LU realtime |
+| SNCB, De Lijn, STIB, TEC (delays), KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian delays, NL weather key, LU realtime |
 | Account for the Austrian GTFS (rail + 8 transport authorities); ask whether a script may download with it (token?) | Mobilitätsverbünde Österreich, `data.mobilitaetsverbuende.at`, `services@mobilitaetsverbuende.at` | Not started. Licence checked 2026-12-10: reuse, commercial use and changes allowed with attribution; downloads need the account | Austrian transit (research/2026-12-next-countries.md) |
 | API key for GTFS-RT and traffic messages | opentransportdata.swiss | Not started; also read the traffic messages' terms | Swiss transit delays, Swiss traffic |
 | Personal API key for the charging register, and whether a public app may show its live states | E-Control, `admin.ladestellen.at`, `support@ladestellen.at` | Not started. The only reuse statements found (2026-12-11) are E-Control's CC BY 4.0 waiver and consent **for OpenStreetMap** (OSM wiki); ask for the same terms for an app | Live charging in Austria |
@@ -132,27 +131,6 @@ made without it: weather.md#outlines-from-openstreetmap.) To send to `meteoalarm
 
 If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
 places. (4 matters because the file's name has its date: `meteoalarm-areas.ts`.)
-
-## SNCB's timetable
-
-Read on 2026-12-25: the Belgian Mobility Company's portal names NMBS-SNCB as one of its four operators and puts all its data
-under CC BY 4.0 "unless otherwise stated". SNCB's dataset there states nothing else. But the national access point
-lists the same address with "Conditions for usage: Contract", without a licence. SNCB's own page about its data refuses automated
-requests, so it wasn't read. Until there is an answer nothing is downloaded (`be-sncb` is off). To send to `gtfs@sncb.be`:
-
-> **Subject: Licence of your timetable on data.belgianmobility.io**
->
-> Hello,
->
-> I run OpenWebMap (https://openwebmap.org), a free, open-source map.
->
-> I would like to use your GTFS timetable from data.belgianmobility.io. That portal says the data is CC BY 4.0. But
-> transportdata.be says "Conditions for usage: Contract" for the same file.
->
-> May I use the file under CC BY 4.0, without a contract? I would show your trains in our trip planner, name SNCB/NMBS as the
-> source, and not offer the original file for download.
->
-> Thank you and kind regards
 
 ## Mobilithek
 
