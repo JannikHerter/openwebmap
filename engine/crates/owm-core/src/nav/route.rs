@@ -34,6 +34,8 @@ pub struct Maneuver {
     pub time_s: f64,
     /// Arrival at a stop on the way (1: the first).
     pub stop: Option<usize>,
+    /// There is something to say well before it.
+    pub early: bool,
 }
 
 pub struct Route {
@@ -64,6 +66,7 @@ impl Route {
                 stop: Some(r.count()?).filter(|&n| n > 0),
                 length_m: r.f64()?,
                 time_s: r.f64()?,
+                early: r.u8()? != 0,
             })
         })?;
         (shape.len() >= 2).then(|| Route { line: Line::new(shape), maneuvers, time_s })

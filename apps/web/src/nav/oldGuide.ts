@@ -15,7 +15,6 @@ import {
   FASTER_CHECK_SIMULATED_MS,
   FASTER_NOTICE_MS,
   type Fix,
-  type Guidance,
   type Guide,
   type GuideInput,
   NOTICE_SPEECH_MS,
@@ -93,7 +92,10 @@ export function useOldGuide({
   const total = cum[cum.length - 1] ?? 0;
   const offRouteCount = useRef(0);
   /** The last spot along the route (of that route: keyed by its shape, from its first render on). */
-  const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
+  const lastAlong = useRef<{ shape?: unknown; m?: number | undefined }>({
+    shape: handover?.shape,
+    m: handover?.alongM ?? (handover?.fromHere ? 0 : undefined),
+  });
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const spoken = useRef(new Set<string>());
@@ -122,7 +124,7 @@ export function useOldGuide({
   // the route on which the destination was reached: from then on it stays reached (as on
   // Android), with no more route work, so the walk to the door doesn't bring the turns back
   // (nor take away the question how it was)
-  const [arrivedOn, setArrivedOn] = useState<Guidance>();
+  const [arrivedOn, setArrivedOn] = useState(handover?.arrived ? route : undefined);
 
   // reset per route
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the route changes
@@ -557,10 +559,12 @@ export function useOldGuide({
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
   if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
   const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
+  const toldArrival = useRef(!!handover?.arrived);
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)
-    if (arrived) speak(tSpeech("arrived"), speech.current, { interrupt: false });
+    if (!arrived) toldArrival.current = false;
+    else if (!toldArrival.current) speak(tSpeech("arrived"), speech.current, { interrupt: false });
   }, [arrived]);
 
   return {

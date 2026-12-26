@@ -175,9 +175,10 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         return progress
     }
 
-    /** Takes over a drive with so many stops of the route behind. */
-    fun goOn(reached: Int, fromHere: Boolean, reports: List<TrafficEvent>) {
+    /** Takes over a drive with so many stops of the route behind, last seen [alongM] along it. */
+    fun goOn(reached: Int, fromHere: Boolean, alongM: Double?, reports: List<TrafficEvent>) {
         reachedStops = reached
+        lastAlong = alongM
         routeFromHere = fromHere
         reports(reports)
     }
@@ -386,7 +387,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         if (d < max(60.0, speed * 7) && before < 2) {
             told[progress.nextIndex] = 2
             events += DriveEvent.Turn(progress.nextIndex, d)
-        } else if (d < earlyPromptM(speed) && d > 150 && before < 1) {
+        } else if (d < earlyPromptM(speed) && d > 150 && before < 1 && !progress.next.verbalAlert.isNullOrBlank()) {
             told[progress.nextIndex] = 1
             events += DriveEvent.Early(progress.nextIndex, d)
         }

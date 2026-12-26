@@ -11,8 +11,8 @@ const at = (east: number, north = 0): [number, number] => [
 ];
 
 /** A road east with a turn at 500 m, over the stops at these metres, answered from any start. */
-const trip = (from: number, stops: number[]) => {
-  const legs = [...stops, 1500].map((to, i, ends) => {
+const trip = (from: number, stops: number[], goal = 1500) => {
+  const legs = [...stops, goal].map((to, i, ends) => {
     const start = i ? (ends[i - 1] as number) : from;
     const vertices = [start, ...(start < 500 && to > 500 ? [500] : []), to];
     const maneuvers = vertices.map((m, index) => ({
@@ -20,10 +20,10 @@ const trip = (from: number, stops: number[]) => {
       instruction: index === 0 ? "Head east." : m === 500 ? "Turn at 500." : "Arrive.",
       begin_shape_index: index,
       end_shape_index: Math.min(index + 1, vertices.length - 1),
-      length: ((vertices[index + 1] ?? m) - m) / 1000,
-      time: ((vertices[index + 1] ?? m) - m) / 10,
+      length: Math.abs((vertices[index + 1] ?? m) - m) / 1000,
+      time: Math.abs((vertices[index + 1] ?? m) - m) / 10,
     }));
-    const summary = { length: (to - start) / 1000, time: (to - start) / 10 };
+    const summary = { length: Math.abs(to - start) / 1000, time: Math.abs(to - start) / 10 };
     return {
       shape: encodePolyline(
         vertices.map((m) => at(m)),
@@ -33,7 +33,8 @@ const trip = (from: number, stops: number[]) => {
       summary,
     };
   });
-  return { legs, summary: { length: (1500 - from) / 1000, time: (1500 - from) / 10 } };
+  const sum = (key: "length" | "time") => legs.reduce((all, leg) => all + leg.summary[key], 0);
+  return { legs, summary: { length: sum("length"), time: sum("time") } };
 };
 
 /** The same trip over a road 300 m north, from the turn on: 20 s slower. */
@@ -58,14 +59,16 @@ interface Trip {
   now?: string;
   /** Another route is offered, and chosen. */
   choose?: boolean;
+  /** Where it ends, if not at 1500 m. */
+  goal?: number;
 }
 
 /** On the way, 200 m from its start, with the rules shared with the Android app. */
-async function drive(stops: number[] = [], { query = "", now, choose }: Trip = {}) {
+async function drive(stops: number[] = [], { query = "", now, choose, goal = 1500 }: Trip = {}) {
   const asked: number[][] = [];
   const answers: Array<ReturnType<typeof later<unknown>>> = [];
   let driving = false;
-  const points = [0, ...stops, 1500].map((m) => at(m).join(",")).join(";");
+  const points = [0, ...stops, goal].map((m) => at(m).join(",")).join(";");
   const app = await openApp(
     `/?dir=${points}&names=${["Start", ...stops, "End"].join("|")}&mode=auto${query}`,
     {
@@ -80,7 +83,10 @@ async function drive(stops: number[] = [], { query = "", now, choose }: Trip = {
             Math.round((lon - 6.946) * 70_110),
           );
           if (!driving)
-            return { trip: trip(0, stops), ...(choose && { alternates: [{ trip: slower() }] }) };
+            return {
+              trip: trip(0, stops, goal),
+              ...(choose && { alternates: [{ trip: slower() }] }),
+            };
           asked.push(metres);
           const answer = later<unknown>();
           answers.push(answer);
@@ -139,6 +145,12 @@ test("back on the route calls a new one off", async () => {
   expect($(".nav-status")).toBeNull();
 });
 
+test("a new route is asked for also from exactly where the first began", async () => {
+  const { go, asked } = await drive();
+  await go([40, 30, 20, 10, 0], 0, 270);
+  await waitFor(() => expect(asked[0]).toEqual([0, 1500]));
+});
+
 test("a stop reached while a new route is asked for isn't driven back to", async () => {
   const { go, asked, answers, status } = await drive([700]);
   await go([300, 400, 500, 600], 0, 90);
@@ -172,6 +184,17 @@ test("the arrival counts the stay at the stop ahead, until that is behind", asyn
   await waitFor(() => expect(arrival()).toMatch(/:01/));
 });
 
+/** From now on the shared rules fail. */
+async function breakRules() {
+  const { Drive } = await import("./drive.ts");
+  const failed = vi.spyOn(Drive.prototype, "moved").mockImplementation(() => {
+    throw new Error("unreachable");
+  });
+  const told = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => void [failed, told].map((spy) => spy.mockRestore()));
+  return failed;
+}
+
 /** `WebAssembly` as in a browser that can't run the shared rules. */
 const without = () => {
   const missing = vi.spyOn(WebAssembly, "instantiate").mockRejectedValue(new Error("not here"));
@@ -190,12 +213,7 @@ test("should the shared rules fail on the way, the old ones go on with the drive
   await go([300, 400, 500, 600, 700, 760], 0, 90);
   const reached = () => speech.said.filter((text) => /700/.test(text)).length;
   await waitFor(() => expect(reached()).toBe(1));
-  const { Drive } = await import("./drive.ts");
-  const failed = vi.spyOn(Drive.prototype, "moved").mockImplementation(() => {
-    throw new Error("unreachable");
-  });
-  const told = vi.spyOn(console, "error").mockImplementation(() => {});
-  onTestFinished(() => void [failed, told].map((spy) => spy.mockRestore()));
+  const failed = await breakRules();
   await go([800, 900, 1000], 0, 90);
   await waitFor(() => expect($(".nav-main")?.textContent).toContain("Arrive."));
   expect(failed).toHaveBeenCalledOnce();
@@ -205,4 +223,45 @@ test("should the shared rules fail on the way, the old ones go on with the drive
   await waitFor(() => expect(asked).not.toHaveLength(0));
   expect(asked[0]?.slice(1)).toEqual([1500]);
   expect(reached()).toBe(1);
+});
+
+test("should they fail while a new route is asked for, a stop reached since stays behind", async () => {
+  const { go, asked, answers } = await drive([700]);
+  await go([300, 400, 500, 600], 0, 90);
+  await go([610, 620, 630], 60, 90);
+  await waitFor(() => expect(asked[0]).toEqual([630, 700, 1500]));
+  await go([680, 700, 720], 30, 90);
+  const before = asked.length;
+  await breakRules();
+  await go([730], 30, 90);
+  await waitFor(() => expect(asked.length).toBeGreaterThan(before));
+  await answers[0]?.resolve({ trip: trip(630, [700]) });
+  expect(asked.at(-1)).toEqual([730, 1500]);
+});
+
+test("should they fail after the arrival, it stays the arrival and is said once", async () => {
+  const { $, go, speech } = await drive();
+  await go([600, 900, 1200, 1400, 1500], 0, 90);
+  const arrived = () => speech.said.filter((text) => /arrived/i.test(text)).length;
+  await waitFor(() => expect(arrived()).toBe(1));
+  const there = $(".nav-main")?.textContent;
+  const failed = await breakRules();
+  // the walk to the door
+  await go([1505, 1440, 1400], 0, 270);
+  expect(failed).toHaveBeenCalledOnce();
+  expect($(".nav-main")?.textContent).toBe(there);
+  expect(arrived()).toBe(1);
+});
+
+test("should they fail on the way back, the drive doesn't begin again on the way out", async () => {
+  const { $, go, speech } = await drive([1000], { goal: 0 });
+  await go([400, 600, 800, 1000], 0, 90);
+  await go([900, 500, 100, 40], 0, 270);
+  const left = () => $(".nav-eta")?.textContent;
+  await waitFor(() => expect(left()).toContain("40 m"));
+  await breakRules();
+  await go([38], 0, 270);
+  expect(left()).toContain("40 m");
+  await go([20, 0], 0, 270);
+  await waitFor(() => expect(speech.said).toContainEqual(expect.stringMatching(/arrived/i)));
 });

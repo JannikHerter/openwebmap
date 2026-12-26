@@ -29,4 +29,21 @@ class SharedNavigationSessionTest : NavigationSessionTest() {
         assertEquals(1_120.0, after.progress!!.snap.alongM, 5.0)
         assertEquals(emptyList<DriveEvent>(), after.events.filterIsInstance<DriveEvent.Stop>())
     }
+
+    @Test
+    fun `failing on the way back along the same road, the drive does not begin again on the way out`() {
+        val whole = routeFixture("route/koeln-car.json")
+        val out = whole.shape.take(whole.shape.size / 4)
+        val shape = out + out.dropLast(1).reversed()
+        val route = whole.copy(shape = shape, maneuvers = listOf(whole.maneuvers.first(), whole.maneuvers.last().copy(beginShapeIndex = shape.lastIndex)))
+        val metres = cumulative(shape)
+        fun at(alongM: Double) = pointAlong(shape, metres, alongM).point
+        val trip = listOf(0.0, metres.last() / 2, metres.last()).map { Place(id = "$it", name = "$it", lngLat = at(it)) }
+        val drive = CoreDrive(route, trip)
+        fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false))
+        val near = metres.last() - 300
+        generateSequence(0.0) { it + 20 }.takeWhile { it < near }.forEach { move(it) }
+        drive.close()
+        assertEquals(near, move(near).progress!!.snap.alongM, 5.0)
+    }
 }

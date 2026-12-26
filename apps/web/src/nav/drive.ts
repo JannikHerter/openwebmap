@@ -6,7 +6,14 @@ import type { LngLat, Snap } from "../lib/geo.ts";
 /** What of a route the rules look at. */
 export interface DriveRoute {
   shape: LngLat[];
-  maneuvers: Array<{ beginShapeIndex: number; stop?: number; lengthM: number; timeS: number }>;
+  maneuvers: Array<{
+    beginShapeIndex: number;
+    stop?: number;
+    lengthM: number;
+    timeS: number;
+    /** What is said well before it. */
+    verbalAlert?: string;
+  }>;
   timeS: number;
 }
 
@@ -191,6 +198,7 @@ function writeRoute(w: Writer, route: DriveRoute, waypoints: Array<LngLat | unde
     w.i32(m.stop ?? 0);
     w.f64(m.lengthM);
     w.f64(m.timeS);
+    w.u8(m.verbalAlert ? 1 : 0);
   });
   w.list(waypoints, (p) => w.point(p ?? [Number.NaN, Number.NaN]));
 }

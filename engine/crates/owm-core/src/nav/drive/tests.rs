@@ -20,7 +20,7 @@ fn route(shape: Vec<LngLat>, maneuvers: Vec<Maneuver>) -> Route {
 }
 
 fn maneuver(begin: usize, stop: Option<usize>) -> Maneuver {
-    Maneuver { begin, length_m: 0.0, time_s: 0.0, stop }
+    Maneuver { begin, length_m: 0.0, time_s: 0.0, stop, early: true }
 }
 
 fn snap(shape: &[LngLat], p: LngLat, last_m: Option<f64>, heading: Option<f64>, stops: &[f64]) -> Snap {
@@ -218,7 +218,7 @@ fn on_a_long_route_a_position_is_as_far_along_as_its_stops_and_turns() {
 #[test]
 fn the_time_left_is_each_stretchs_own() {
     // 10 km of motorway in 5 min, then 2 km of town in 6
-    let stretch = |length_m, time_s| Maneuver { begin: 0, length_m, time_s, stop: None };
+    let stretch = |length_m, time_s| Maneuver { begin: 0, length_m, time_s, stop: None, early: false };
     let mut r = route(
         road(&[0.0, 12_000.0]),
         vec![stretch(10_000.0, 300.0), stretch(2_000.0, 360.0), stretch(0.0, 0.0)],
@@ -590,6 +590,19 @@ fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
     assert_eq!(kinds(&go(&mut d, [1700.0], 0.0)), [Event::Early(1, 0.0)]);
     let alerts = Speech { voice: Voice::AlertsOnly, speaking: false };
     assert_eq!(kinds(&d.due(alerts)), [Event::Report(0, 0.0)]);
+}
+
+#[test]
+fn a_report_does_not_wait_for_an_early_word_that_there_is_none_of() {
+    for (early, said) in [(true, Event::Early(1, 0.0)), (false, Event::Report(0, 0.0))] {
+        let mut d = drive();
+        d.on.route.maneuvers[1].early = early;
+        let line = Line::new(d.on.route.line.shape.clone());
+        d.on.reports = on(&line, &[(&[(1690.0, 0.0), (1800.0, 0.0)], 0)]);
+        // at 20 m/s, 420 m before the turn and 110 m before the jam
+        let fast = Fix { speed_mps: Some(20.0), ..fix(at(1580.0, 0.0)) };
+        assert_eq!(kinds(&d.moved_to(fast, false, FULL)), [said]);
+    }
 }
 
 /// 14 km, a point every 70 m.

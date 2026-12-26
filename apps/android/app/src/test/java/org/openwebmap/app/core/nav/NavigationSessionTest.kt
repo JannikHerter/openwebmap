@@ -1240,6 +1240,20 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `a report is not held back by a stop that has nothing said early`() = navTest {
+        // the fork without early words, as a stop has none; the jam begins before it
+        val fork = cum[83]
+        val quiet = route.copy(maneuvers = route.maneuvers.map { if (it.beginShapeIndex == 83) it.copy(verbalAlert = null) else it })
+        reports = listOf(report("jam", "jam", fromM = fork - 300, toM = fork))
+        session.start(quiet, trip, RouteOptions())
+        settle()
+        // so fast that it would be time for them
+        session.onFix(Fix(onRoute(fork - 450), speedMps = 20.0, accuracyM = 5.0))
+        assertEquals(1, voice.texts.size)
+        assertTrue(voice.texts.toString(), voice.texts.single().startsWith("Traffic report ahead in "))
+    }
+
+    @Test
     fun `a report waits until the voice has finished`() = navTest {
         reports = listOf(report("jam", "jam", fromM = 5_000.0, toM = 5_600.0))
         val jamAt = cum.first { it >= 5_000.0 }

@@ -35,6 +35,8 @@ export const FASTER_CHECK_SIMULATED_MS = 20_000;
 export const FASTER_NOTICE_MS = 15_000;
 /** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
 export const NOTICE_SPEECH_MS = 8_000;
+/** Further from the route than this, the car isn't on it. */
+const OFF_ROUTE_M = 50;
 /** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
 export const CLOSURE_RECHECK_MS = 30_000;
 
@@ -64,6 +66,9 @@ export interface Handover {
   reached: number;
   /** The route is one asked from where the car was. */
   fromHere: boolean;
+  /** Where along it the car was last. */
+  alongM: number | undefined;
+  arrived: boolean;
 }
 
 export interface GuideInput
@@ -217,12 +222,15 @@ export function useGuide(input: GuideInput): Guide {
   // route work, so the walk to the door doesn't bring the turns back (nor take away the question
   // how it was)
   const [arrivedOn, setArrivedOn] = useState<LngLat[]>();
+  const arrived = useRef<LngLat[]>(undefined);
   const [toTrip, setToTrip] = useState(false);
   const [faster, setFaster] = useState<Guide["faster"]>();
   /** Until then a turn prompt is queued behind what is being said. */
   const queueTurnsUntil = useRef(0);
   /** The route is one asked from where the car was, not the planned trip's. */
   const fromHere = useRef(false);
+  /** Where the car was on the route last, by a position good enough to say so. */
+  const along = useRef<{ shape: LngLat[]; m: number } | undefined>(undefined);
   /** A new route is asked for: the trip before, which holds again if the car comes back to it. */
   const asked = useRef<
     | { waypoints: Array<Place | null>; routes: Route[]; selected: number; reached: number }
@@ -244,19 +252,6 @@ export function useGuide(input: GuideInput): Guide {
     [],
   );
 
-  /** Asks the rules. A mistake of ours in there hands the drive over to the old ones. */
-  const attempt = useCallback(<T>(ask: () => T): T | undefined => {
-    try {
-      return ask();
-    } catch (error) {
-      console.error(error);
-      const shape = drive.current?.shape;
-      drive.current = undefined;
-      now.current.onBroken({ shape, reached: reached.current, fromHere: fromHere.current });
-      return undefined;
-    }
-  }, []);
-
   const askFrom = useCallback(
     (lngLat: LngLat) => {
       const { waypoints, routes, selectedRoute } = now.current;
@@ -267,6 +262,36 @@ export function useGuide(input: GuideInput): Guide {
       dispatch({ type: "reroute", waypoints: tripFrom(placeHere(lngLat), trip, reached.current) });
     },
     [dispatch],
+  );
+  /** Asks again if a stop was reached while the router worked: its answer would go back to it. */
+  const askAgain = useCallback((): boolean => {
+    const { fix } = now.current;
+    if (!fix || !asked.current || asked.current.reached >= reached.current) return false;
+    askFrom(fix.lngLat);
+    return true;
+  }, [askFrom]);
+
+  /** Asks the rules. A mistake of ours in there hands the drive over to the old ones. */
+  const attempt = useCallback(
+    <T>(ask: () => T): T | undefined => {
+      try {
+        return ask();
+      } catch (error) {
+        console.error(error);
+        const shape = drive.current?.shape;
+        drive.current = undefined;
+        askAgain();
+        now.current.onBroken({
+          shape,
+          reached: reached.current,
+          fromHere: fromHere.current,
+          alongM: along.current?.shape === shape ? along.current?.m : undefined,
+          arrived: !!shape && arrived.current === shape,
+        });
+        return undefined;
+      }
+    },
+    [askAgain],
   );
 
   const act = useCallback(
@@ -305,7 +330,10 @@ export function useGuide(input: GuideInput): Guide {
           return say(tSpeech("stopReached", { name: stop?.name ?? "" }), { interrupt: false });
         }
         case "arrived":
-          if (route) setArrivedOn(route.shape);
+          if (route) {
+            arrived.current = route.shape;
+            setArrivedOn(route.shape);
+          }
           // after what is being said (a "stop reached" of the last stop just before the end)
           return say(tSpeech("arrived"), { interrupt: false });
         case "lost": {
@@ -347,6 +375,9 @@ export function useGuide(input: GuideInput): Guide {
       reached.current = answer.reached;
       const { progress, events } = answer;
       last.current = progress;
+      const accuracyM = now.current.fix?.accuracyM ?? 0;
+      if (progress && progress.snap.distanceM <= OFF_ROUTE_M && accuracyM < OFF_ROUTE_M)
+        along.current = { shape: current.shape, m: progress.snap.alongM };
       const event = progress?.ahead && reports.current[progress.ahead.report];
       setSeen({
         shape: current.shape,
@@ -372,10 +403,7 @@ export function useGuide(input: GuideInput): Guide {
     const { route, waypoints, fix } = now.current;
     if (!shape || !route || drive.current?.shape === shape) return;
     // A stop reached on the detour while the router worked is not one to go back to.
-    if (asked.current && asked.current.reached < reached.current && fix) {
-      askFrom(fix.lngLat);
-      return;
-    }
+    if (askAgain()) return;
     asked.current = undefined;
     const points = waypoints.map((w) => w?.lngLat);
     const before = drive.current;
@@ -394,7 +422,7 @@ export function useGuide(input: GuideInput): Guide {
       if (fix) tell((rules) => rules.moved(fix, now.current.routeStatus !== "ready", speech()));
     }
     setStops(attempt(() => drive.current?.rules.stops()) ?? []);
-  }, [shape, tell, speech, askFrom, attempt]);
+  }, [shape, tell, speech, askAgain, attempt]);
   useEffect(
     () => () => {
       drive.current?.rules.drop();

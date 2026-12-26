@@ -612,7 +612,12 @@ impl Drive {
                     events.push(Event::Turn(next, metres));
                 }
                 *told = 2;
-            } else if metres < early_prompt_m(speed) && metres > 150.0 && *told < 1 {
+            } else if metres < early_prompt_m(speed)
+                && metres > 150.0
+                && *told < 1
+                // (else nothing would be said, and a report would wait for it)
+                && self.on.route.maneuvers[next].early
+            {
                 events.push(Event::Early(next, metres));
                 *told = 1;
             }

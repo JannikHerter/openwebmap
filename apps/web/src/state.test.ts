@@ -615,6 +615,20 @@ describe("reducer", () => {
     expect(s.view).toBe("navigating");
   });
 
+  it("a route taken as it came is asked for again once another tab has dropped it", () => {
+    const trip = { ...initialState, view: "directions" as const, mode: "auto" as const };
+    const taken = reducer(trip, {
+      type: "takeRoute",
+      waypoints: [place(6), place(7)],
+      route: {} as never,
+    });
+    expect(taken.takenRoute).toBe(routeRequestKey(taken));
+    const bike = reducer(taken, { type: "setMode", mode: "bicycle" });
+    const back = reducer(bike, { type: "setMode", mode: "auto" });
+    expect(back.routes).toEqual([]);
+    expect(back.takenRoute).not.toBe(routeRequestKey(back));
+  });
+
   it("'Try again' asks for the same trip once more", () => {
     const once = reducer(initialState, { type: "retryRoutes" });
     const twice = reducer(once, { type: "retryRoutes" });

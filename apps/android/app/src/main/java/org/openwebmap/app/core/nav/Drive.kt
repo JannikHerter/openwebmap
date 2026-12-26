@@ -111,6 +111,9 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     /** The route is one asked from where the car was, not the planned trip's. */
     private var fromHere = false
+
+    /** Where along the route the car was last, by a position good enough to say so. */
+    private var alongM: Double? = null
     private var kept: KeptCore? = KeptCore.open("drive", Writer().apply {
         u8(if (waypoints.firstOrNull()?.isMyLocation == true) 1 else 0)
         route(route, waypoints)
@@ -131,7 +134,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     private fun old() = old ?: OldDrive(route, waypoints).also {
         old = it
-        it.goOn(reached, fromHere, reports)
+        it.goOn(reached, fromHere, alongM, reports)
         stops = it.stops
     }
 
@@ -144,6 +147,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         reports = emptyList()
         reached = 0
         fromHere = true
+        alongM = 0.0
         val answer = ask(3) {
             u8(SILENT)
             u8(1)
@@ -160,7 +164,10 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
             point(fix.lngLat)
             for (value in listOf(fix.accuracyM, fix.speedMps, fix.bearingDeg)) f64(value ?: Double.NaN)
         }
-        return answer?.let(::answer) ?: old().moved(fix, asking, speech)
+        if (answer == null) return old().moved(fix, asking, speech)
+        return answer(answer).also {
+            if (it.progress?.onRoute == true && (fix.accuracyM ?: 0.0) < OFF_ROUTE_M) alongM = it.progress.snap.alongM
+        }
     }
 
     override fun reports(reports: List<TrafficEvent>) {
@@ -253,6 +260,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
                 i32(m.stop ?: 0)
                 f64(m.lengthM)
                 f64(m.timeS)
+                u8(if (m.verbalAlert.isNullOrBlank()) 0 else 1)
             }
             list(waypoints) { point(it.lngLat) }
         }

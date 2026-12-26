@@ -497,7 +497,9 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...kept } = state;
+  // (without its route there is something to ask the router again)
+  const { takenRoute: _taken, ...rest } = kept;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -1143,7 +1145,13 @@ export function reducer(state: AppState, action: Action): AppState {
         transitBusy: action.busy,
       };
     case "reroute":
-      return { ...state, waypoints: action.waypoints, routeStatus: "loading" };
+      return {
+        ...state,
+        waypoints: action.waypoints,
+        routeStatus: "loading",
+        // asked also from exactly where the route began
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
     case "takeRoute": {
       const next: AppState = {
         ...state,
