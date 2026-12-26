@@ -48,6 +48,7 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
+import org.openwebmap.app.core.api.failureOf
 import org.openwebmap.app.core.api.ridesOf
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
