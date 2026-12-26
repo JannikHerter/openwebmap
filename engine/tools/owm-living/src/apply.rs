@@ -8,6 +8,7 @@ use crate::blocks::{
     parents_block, way_home,
 };
 use crate::cell::Cell;
+use crate::draw::{size_of_index, size_of_objects};
 use crate::kv::Section;
 use crate::model::{Kind, Node, ObjId, Object, Pos, Relation, Tags, Way};
 use crate::osc::Change;
@@ -23,25 +24,20 @@ pub struct Delta {
 /// An open block of objects, with a way from each node to the ways that have it.
 struct OpenCell {
     objects: Objects,
-    ways_of: HashMap<i64, Vec<i64>>,
+    /// Node, then way. (A list for each node took more than all the rest.)
+    ways_of: BTreeSet<(i64, i64)>,
     dirty: bool,
 }
 
 impl OpenCell {
     fn new(objects: Objects) -> OpenCell {
-        let mut ways_of: HashMap<i64, Vec<i64>> = HashMap::new();
-        for way in objects.ways.values() {
-            for (node, _) in &way.nodes {
-                ways_of.entry(*node).or_default().push(way.id);
-            }
-        }
-        OpenCell { objects, ways_of, dirty: false }
+        let nodes_of = |way: &Way| way.nodes.iter().map(|(node, _)| *node).collect::<Vec<_>>();
+        let ways_of = objects.ways.values().flat_map(|w| nodes_of(w).into_iter().map(|node| (node, w.id)));
+        OpenCell { ways_of: ways_of.collect(), objects, dirty: false }
     }
 
     fn insert_way(&mut self, way: Way) {
-        for (node, _) in &way.nodes {
-            self.ways_of.entry(*node).or_default().push(way.id);
-        }
+        self.ways_of.extend(way.nodes.iter().map(|(node, _)| (*node, way.id)));
         self.objects.ways.insert(way.id, way);
         self.dirty = true;
     }
@@ -49,26 +45,31 @@ impl OpenCell {
     fn take_way(&mut self, id: i64) -> Option<Way> {
         let way = self.objects.ways.remove(&id)?;
         for (node, _) in &way.nodes {
-            if let Some(ways) = self.ways_of.get_mut(node) {
-                ways.retain(|w| *w != id);
-            }
+            self.ways_of.remove(&(*node, id));
         }
         self.dirty = true;
         Some(way)
     }
 
-    fn has_way_with(&self, node: i64) -> bool {
-        self.ways_of.get(&node).is_some_and(|ways| !ways.is_empty())
+    fn ways_with(&self, node: i64) -> impl Iterator<Item = i64> {
+        self.ways_of.range((node, i64::MIN)..=(node, i64::MAX)).map(|(_, way)| *way)
     }
 
     fn position(&self, node: i64) -> Option<Pos> {
         if let Some(node) = self.objects.nodes.get(&node) {
             return Some(node.pos);
         }
-        let way = self.objects.ways.get(self.ways_of.get(&node)?.first()?)?;
+        let way = self.objects.ways.get(&self.ways_with(node).next()?)?;
         way.nodes.iter().find(|n| n.0 == node)?.1
     }
 }
+
+fn size_of_cell(open: &OpenCell) -> usize {
+    size_of_objects(&open.objects) + 24 * open.ways_of.len()
+}
+
+/// A part of a day in twelve countries opened up to 1,500 cells and 8,600 indexes, and few of them change.
+const OPEN: usize = 1 << 30;
 
 struct Edit<'a> {
     store: &'a Store,
@@ -76,25 +77,43 @@ struct Edit<'a> {
     indexes: BTreeMap<(Section, u64), (Index, bool)>,
     relations: BTreeMap<u64, (Relations, bool)>,
     delta: Delta,
+    /// About how many bytes the open cells and indexes take, and how many they may.
+    size: usize,
+    most: usize,
 }
 
 impl Edit<'_> {
-    fn cell(&mut self, cell: Cell) -> io::Result<&mut OpenCell> {
-        match self.cells.entry(cell) {
-            std::collections::btree_map::Entry::Occupied(e) => Ok(e.into_mut()),
-            std::collections::btree_map::Entry::Vacant(e) => {
-                Ok(e.insert(OpenCell::new(self.store.objects(cell)?)))
-            }
+    /// Before another block is opened.
+    fn make_room(&mut self, size: usize) {
+        if self.size + size > self.most {
+            // what isn't changed can be read again
+            self.cells.retain(|_, open| open.dirty);
+            self.indexes.retain(|_, (_, dirty)| *dirty);
+            let cells = self.cells.values().map(size_of_cell).sum::<usize>();
+            self.size = cells + self.indexes.values().map(|(index, _)| size_of_index(index)).sum::<usize>();
+            // and not all of it for each block, if the changed ones are too many
+            self.most = self.most.max(2 * self.size);
         }
+        self.size += size;
+    }
+
+    fn cell(&mut self, cell: Cell) -> io::Result<&mut OpenCell> {
+        if !self.cells.contains_key(&cell) {
+            let open = OpenCell::new(self.store.objects(cell)?);
+            self.make_room(size_of_cell(&open));
+            self.cells.insert(cell, open);
+        }
+        Ok(self.cells.entry(cell).or_insert_with(|| OpenCell::new(Objects::default())))
     }
 
     fn index(&mut self, section: Section, block: u64) -> io::Result<&mut (Index, bool)> {
-        match self.indexes.entry((section, block)) {
-            std::collections::btree_map::Entry::Occupied(e) => Ok(e.into_mut()),
-            std::collections::btree_map::Entry::Vacant(e) => {
-                Ok(e.insert((self.store.index(section, block)?, false)))
-            }
+        let key = (section, block);
+        if !self.indexes.contains_key(&key) {
+            let index = self.store.index(section, block)?;
+            self.make_room(size_of_index(&index));
+            self.indexes.insert(key, (index, false));
         }
+        Ok(self.indexes.entry(key).or_default())
     }
 
     fn list(&mut self, section: Section, block: u64, id: i64) -> io::Result<Vec<u64>> {
@@ -141,6 +160,11 @@ impl Edit<'_> {
 /// Applies a batch: all of it, or on an error nothing (the caller commits). Of several changes to one
 /// object only the last counts.
 pub fn apply(store: &mut Store, changes: Vec<Change>) -> io::Result<Delta> {
+    apply_within(store, changes, OPEN)
+}
+
+/// `memory`: about how many bytes of blocks to keep open. Those that change all stay.
+pub fn apply_within(store: &mut Store, changes: Vec<Change>, memory: usize) -> io::Result<Delta> {
     let mut nodes: BTreeMap<i64, Option<Node>> = BTreeMap::new();
     let mut ways: BTreeMap<i64, Option<Way>> = BTreeMap::new();
     let mut relations: BTreeMap<i64, Option<Relation>> = BTreeMap::new();
@@ -160,6 +184,8 @@ pub fn apply(store: &mut Store, changes: Vec<Change>) -> io::Result<Delta> {
         indexes: BTreeMap::new(),
         relations: BTreeMap::new(),
         delta: Delta::default(),
+        size: 0,
+        most: memory,
     };
     apply_ways_and_nodes(&mut edit, nodes, ways)?;
     apply_relations(&mut edit, relations)?;
@@ -186,7 +212,7 @@ fn apply_ways_and_nodes(
     let mut moved: BTreeSet<i64> = BTreeSet::new();
     for id in nodes.keys() {
         for cell in edit.node_cells(*id)? {
-            moved.extend(edit.cell(cell)?.ways_of.get(id).into_iter().flatten());
+            moved.extend(edit.cell(cell)?.ways_with(*id));
         }
     }
     moved.retain(|id| !ways.contains_key(id));
@@ -245,7 +271,7 @@ fn apply_ways_and_nodes(
         cells.extend(also_in.remove(&id).unwrap_or_default());
         let mut in_ways = Vec::new();
         for cell in cells {
-            if edit.cell(cell)?.has_way_with(id) {
+            if edit.cell(cell)?.ways_with(id).next().is_some() {
                 in_ways.push(cell.0);
             }
         }

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use owm_living::apply::apply;
+use owm_living::apply::{apply, apply_within};
 use owm_living::build::build_from;
 use owm_living::cell::World;
 use owm_living::draw::MAX_ZOOM;
@@ -235,7 +235,7 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             let mut take = |store: &mut Store, memory: usize| {
                 let mut touched = BTreeSet::new();
                 for part in changes.chunks(part) {
-                    let delta = apply(store, part.to_vec()).unwrap();
+                    let delta = apply_within(store, part.to_vec(), memory).unwrap();
                     places::update(store, &delta).unwrap();
                     if map {
                         touched.append(&mut tiles::touched(store, &delta).unwrap());
