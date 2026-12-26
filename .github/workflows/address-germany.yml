@@ -9,12 +9,12 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 150 }
+    with: { jobs: 2, minutes: 150 }
   # an address's other names have untranslated streets among them here, as in most countries
   germany:
     needs: slots
@@ -85,3 +85,60 @@ jobs:
           name: address-ranking-germany
           path: out/
           retention-days: 30
+  # does the municipality in an address's further names have the address's county? One after the other, from the cached dumps only
+  counties:
+    needs: [slots, germany]
+    if: ${{ !cancelled() && needs.slots.result == 'success' }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/cache/restore@v6
+        with: { path: main/data/photon, key: photon-france-2026-52, fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v6
+        with: { path: main/data/photon, key: photon-netherlands-austria-2026-52, fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v6
+        with: { path: main/data/photon, key: photon-germany-2026-52, fail-on-cache-miss: true }
+      - run: |
+          mkdir out; ls -l main/data/photon
+          cat > count.py <<'P'
+          """Houses whose city is no municipality of their county: is a municipality named in "other" one of the same county (or state)?
+          stdin: a dump of one country (argument: its code). Hashes of texts aren't needed here, lower case is enough."""
+          import json, sys, collections
+          cc = sys.argv[1]; munis = collections.defaultdict(set); larger = set(); rows = collections.Counter()
+          for line in sys.stdin:
+              if '"other"' not in line and '"admin_level"' not in line: continue
+              d = json.loads(line)
+              if d["type"] != "Place": continue
+              for p in d["content"]:
+                  if (p.get("country_code") or "").lower() != cc: continue
+                  a = p.get("address") or {}; l = (p.get("extra") or {}).get("admin_level")
+                  if p.get("object_type") == "R" and p.get("osm_key") in ("boundary", "place") and l and l.isdigit():
+                      for n in set((p.get("name") or {}).values()):
+                          if l == "8": munis[n.lower()].add((a.get("county"), a.get("state")))
+                          elif int(l) < 8: larger.add(n.lower())
+                  if p.get("housenumber") and a.get("other"):
+                      rows[tuple(a.get(k) for k in ("locality", "district", "suburb", "city", "county", "state")) + (tuple(a["other"]),)] += 1
+          def here(n, c, s): return any(x == c if x and c else not y or not s or y == s for x, y in munis.get(n.lower(), ()))
+          n = collections.Counter(); top = collections.Counter()
+          for (*own, c, s, other), k in rows.items():
+              if any(o and here(o, c, s) for o in own): n["has its own"] += k; continue
+              said = {o.lower() for o in own if o}
+              f = [o for o in other if o.lower() in munis and o.lower() not in said]
+              if not f: n["none"] += k; continue
+              def pick(f): g = [o for o in f if o.lower() not in larger]; return g or f
+              before, now = pick(f), pick([o for o in f if here(o, c, s)])
+              t = "same" if before == now else "none left" if not now else "another"
+              n[t] += k
+              if t != "same": top[t, own[-1], c, tuple(before), tuple(now)] += k
+          print(dict(n))
+          for k, c in top.most_common(20): print(c, *k, sep="\t")
+          P
+          for c in fr:france-monacco nl:netherlands at:austria de:germany; do
+            zstd -dcq "main/data/photon/${c#*:}.jsonl.zst" | python3 -I count.py "${c%%:*}" > "out/${c%%:*}.txt" & jobs+=($!)
+          done
+          for j in "${jobs[@]}"; do wait "$j"; done
+          for f in out/*.txt; do echo "== $f"; head -25 "$f" | cut -c1-250; done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: other-municipality, path: out/, retention-days: 30 }
