@@ -54,6 +54,9 @@ pub struct Answer {
     pub postcode: Option<(String, Why)>,
     /// The town as people write it on a letter.
     pub town: Option<(Named, Why)>,
+    /// If the town is a text: the place on the map that it means, which shows another name there. "Nykøbing F" is Nykøbing
+    /// Falster. It has the translations, and a search should find the address with its name too.
+    pub town_place: Option<Id>,
     /// The larger and smaller places around it, large to small.
     pub parts: Vec<(Role, Named)>,
     /// The object is on the map twice, as a town's point and as its border say, and this is the other one. Where every place is
@@ -194,7 +197,7 @@ impl Evidence {
         let country = self.country(&around).map_or(home.to_string(), String::from);
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
         let metres = metres_per_unit(at);
-        let parts = self.parts(&country, &around);
+        let mut parts = self.parts(&country, &around);
         let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
         let mut case = Case {
             e: self,
@@ -215,6 +218,7 @@ impl Evidence {
             let mut larger = parts.iter().rev().filter(|(role, _)| *role < Role::Municipality);
             case.municipality = larger.find(|(_, a)| case.is_city(a)).map(|(_, a)| *a);
         }
+        parts.retain(|(_, a)| !country::needs_place(&case.country, a.level) || case.seat(a).is_some());
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
             thing.tags.iter().filter(|(k, _)| crate::evidence::is_name(k)).map(|(_, v)| key(v)).collect()
@@ -250,6 +254,7 @@ impl Evidence {
             answer.town = answer.town.filter(|(_, why)| OWN.contains(why) || case.is_city_state(&parts));
             answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
             answer.parts.retain(|(role, _)| *role < Role::Municipality);
+            answer.town_place = answer.town_place.filter(|_| answer.town.is_some());
         }
         Some(answer)
     }
@@ -640,8 +645,13 @@ impl<'a> Case<'a> {
                 });
                 // (the post's town says nothing about the village)
                 vague |= whole.is_some() || self.custom == Town::Post;
+                // ("Nykøbing F" is Nykøbing Falster on the map: a post's town or a village is shown as people write it)
+                let shows = |s: &&Settlement| k.is_some_and(|k| s.shown.contains(&k));
+                answer.town_place =
+                    settlement.filter(|s| self.custom != Town::Municipality && !shows(s)).map(|s| s.id);
                 written = settlement.filter(|_| whole.is_some());
                 let named = match (whole, settlement, border) {
+                    _ if answer.town_place.is_some() => Named::Text(name),
                     (Some(a), ..) => Named::Object(a.id),
                     (None, Some(s), _) => Named::Object(s.id),
                     (None, None, Some((_, a))) => Named::Object(a.id),
@@ -764,7 +774,8 @@ impl<'a> Case<'a> {
                 Some(_) => return Kind::District,
                 None => {}
             }
-            return match level.parse().ok().and_then(|l| country::role(&self.country, l)) {
+            let level = level.parse().ok().filter(|l| !country::needs_place(&self.country, *l));
+            return match level.and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
                 Some(Role::County) => Kind::County,
@@ -830,7 +841,10 @@ impl<'a> Case<'a> {
                     && same_name(&own.called, &a.called)
                     && match seat {
                         Some(s) => self.can_be_seat(s, a),
-                        None => country::role(&self.country, a.level).is_some(),
+                        None => {
+                            country::role(&self.country, a.level).is_some()
+                                && !country::needs_place(&self.country, a.level)
+                        }
                     }
             };
             return (borders.find(same).map(|a| a.id), seat.map(|s| s.id));

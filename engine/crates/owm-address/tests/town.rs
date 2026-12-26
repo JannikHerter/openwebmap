@@ -298,6 +298,48 @@ fn where_the_post_names_the_town_the_village_is_a_part() {
 }
 
 #[test]
+fn a_town_keeps_its_written_name() {
+    let town = point(1, (300.0, 0.0), "place=town, name=Købing Falster, alt_name=Købing F");
+    let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Vej, addr:city=Købing F");
+    let answer = |country: &str, more: &[Thing]| {
+        let things = [&[town.clone(), house.clone()], more].concat();
+        let answer = ask(country, &things, &[], &house);
+        (answer.town.unwrap().0, answer.town_place)
+    };
+    let (written, mapped) = (Named::Text("Købing F".into()), Id::Node(1));
+    for country in ["dk", "lu"] {
+        assert_eq!(answer(country, &[]), (written.clone(), Some(mapped)));
+    }
+    // where the town is the municipality, it is the one on the map
+    assert_eq!(answer("de", &[]), (Named::Object(mapped), None));
+    // not a farm in another municipality that shows the name
+    let farm = point(2, (4_000.0, 0.0), "place=farm, name=Købing F");
+    let border = "boundary=administrative, admin_level=7, name=Kommune";
+    let municipality = area(Id::Relation(3), (-1_000.0, -1_000.0), (1_000.0, 1_000.0), border);
+    assert_eq!(answer("dk", &[farm, municipality]), (written, Some(mapped)));
+}
+
+/// Germany's smallest borders are villages in one state and statistical districts in another.
+#[test]
+fn a_border_of_level_11_counts_if_a_place_has_its_name() {
+    let border = |level: u8, name: &str| {
+        let what = format!("boundary=administrative, admin_level={level}, name={name}");
+        area(Id::Relation(level.into()), (-900.0, -900.0), (900.0, 900.0), &what)
+    };
+    let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Weg");
+    let is_part = |name: &str| {
+        let village = point(1, (100.0, 0.0), "place=village, name=Dorf");
+        let things = [border(8, "Stadt"), border(11, name), village, house.clone()];
+        let part = (Role::Neighbourhood, Named::Object(Id::Relation(11)));
+        ask("de", &things, &[], &house).parts.contains(&part)
+    };
+    assert!(is_part("Dorf") && !is_part("Statistischer Bezirk 3"));
+    // nor does it stand for a smaller one of its name
+    let (outer, inner) = (border(11, "Nord"), border(12, "Nord"));
+    assert_eq!(ask("de", &[outer, inner.clone()], &[], &inner).same_as, None);
+}
+
+#[test]
 fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
     let village = point(1, (300.0, 0.0), "place=village, name=Landsby");
     let town = |country: &str, code: &str, written: &str, far: &[Thing]| {
