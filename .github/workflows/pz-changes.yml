@@ -1,6 +1,7 @@
 name: Trial - changes
 # the change times of all files, before and after, with the timetables of the run named in changes.run
 on:
+  workflow_call:
   push:
     branches: [t3/transit-paris-trial]
     paths: [trial/changes.run]
@@ -22,10 +23,10 @@ jobs:
         with: { persist-credentials: false }
       - name: Data and images
         run: |
-          mkdir -p w out; from=$(cat trial/changes.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          mkdir -p w out; from=$(cat trial/changes.run); [[ $GITHUB_WORKFLOW == "Trial - changes" ]] || from=$GITHUB_RUN_ID; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
            gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
-          for s in now given paris; do (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/$s") & done; wait
+          for x in now:now given2:given paris2:paris; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test; ls -l w/*/tt.bin
       - name: What the files say
         run: |
@@ -50,6 +51,10 @@ jobs:
             docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
           for k in foot:true wheel:false; do python3 -I trial/given.py out/questions.txt 18201 18202 out/pairs.tsv x out/given-${k%:*}.json ${k#*:} | tee out/given-${k%:*}.txt | head -70; done
+      - name: Is a trip only pushed off the first list, or gone?
+        run: |
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
+          python3 -I trial/lost.py w/q.txt 18201 18202 | tee out/lost.txt | head -60
       - if: ${{ !cancelled() }}
         run: zstd -q --rm out/changes.tsv out/pairs.tsv || true
       - if: ${{ !cancelled() }}

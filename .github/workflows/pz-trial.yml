@@ -1,15 +1,15 @@
-name: Trial - given transfer times, and Paris measured
+name: Trial - given transfer times, second version
 on:
   push:
     branches: [t3/transit-paris-trial]
-    paths: [trial/all.run]
+    paths: [trial/v2.run]
 permissions: { contents: read, actions: read }
 defaults: { run: { shell: bash } }
-concurrency: { group: pz-trial, cancel-in-progress: true }
+concurrency: { group: pz-trial-2, cancel-in-progress: true }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 3, minutes: 80 }
+    with: { jobs: 2, minutes: 50 }
   build:
     needs: slots
     strategy: { fail-fast: false, matrix: { what: [image, tests] } }
@@ -34,30 +34,23 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: "pz-${{ matrix.what }}", path: out, retention-days: 3 }
-  # needs only main's image, so it doesn't wait for the build
-  now:
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[2] }}", queue: max }
-    uses: ./.github/workflows/pz-import.yml
-    permissions: { contents: write, actions: read }
-    with: { set: now }
   slots2:
     needs: build
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 60 }
+    with: { jobs: 2, minutes: 40 }
   given:
     needs: slots2
     concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[0] }}", queue: max }
     uses: ./.github/workflows/pz-import.yml
     permissions: { contents: write, actions: read }
-    with: { set: given }
+    with: { set: given2 }
   paris:
     needs: slots2
     concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[1] }}", queue: max }
     uses: ./.github/workflows/pz-import.yml
     permissions: { contents: write, actions: read }
-    with: { set: paris }
-  measure:
-    needs: [now, given, paris]
-    uses: ./.github/workflows/pz-measure.yml
+    with: { set: paris2 }
+  changes:
+    needs: [given, paris]
+    uses: ./.github/workflows/pz-changes.yml
     permissions: { contents: write, actions: read }

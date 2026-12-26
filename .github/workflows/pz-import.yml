@@ -26,7 +26,7 @@ jobs:
           sed -i 's/if ! curl -fsSL --max-filesize 250000000/if ! false/' scripts/data/import-transit.sh; grep -c 'if ! false' scripts/data/import-transit.sh
           python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json data/transit/walks.txt | tee out/inputs.txt
           python3 -I scripts/data/transit-feeds.py shell >base.txt
-          [[ $SET != paris ]] || python3 -I trial/paris-on.py
+          [[ $SET != paris* ]] || python3 -I trial/paris-on.py
           # asks no publisher but, for Paris, the national access point, once
           python3 -I scripts/data/transit-feeds.py trial base.txt
           scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
