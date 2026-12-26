@@ -94,6 +94,16 @@ class TransitSharingTest {
     }
 
     @Test
+    fun `a walk found first is left when the whole plan fails or has none`() = runTest {
+        val walk = """{"itineraries":[],"direct":[{"startTime":"2026-11-20T17:50:00Z","endTime":"2026-11-20T18:30:00Z","duration":2400,"legs":[{"mode":"WALK","from":{"name":"START","lat":50.943,"lon":6.9583},"to":{"name":"END","lat":50.96,"lon":6.99},"duration":2400,"startTime":"2026-11-20T17:50:00Z","endTime":"2026-11-20T18:30:00Z","legGeometry":{"points":"","precision":6}}]}]}"""
+        for (whole in listOf(HttpResponse(503, "{}"), ok("""{"itineraries":[],"direct":[]}"""))) {
+            val http = FakeHttp()
+            http.on("/api/transit/v6/plan") { if ("RENTAL" in it.query.toMap().getValue("directModes")) whole else ok(walk) }
+            assertEquals(2400.0, TransitApi(http) { "en" }.planInSteps(q) { error("no trips") }.walk?.durationS)
+        }
+    }
+
+    @Test
     fun `the second list has only trips with a shared vehicle and pages of its own`() {
         val both = shared.copy(itineraries = plan.itineraries + shared.itineraries)
         val list = sharedTripsOf(both)

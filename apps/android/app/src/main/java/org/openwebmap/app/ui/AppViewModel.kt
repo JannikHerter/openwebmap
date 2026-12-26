@@ -1036,7 +1036,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var routeJob: Job? = null
 
     /** Earlier and later connections, for both lists. */
-    private val transitPages = SupervisorJob(viewModelScope.coroutineContext.job)
+    private val transitPages = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job))
     private var rentalJob: Job? = null
     private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
@@ -1330,7 +1330,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPreview() {
         modeComparison = null
         routeJob?.cancel()
-        transitPages.cancelChildren()
+        transitPages.coroutineContext.cancelChildren()
         rentalJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
@@ -4644,7 +4644,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val search = s.transitSearch ?: return
         if (s.transitPaging || search.plan.cursor(earlier) == null) return
         _ui.update { it.copy(transitPaging = true) }
-        viewModelScope.launch(transitPages) {
+        transitPages.launch {
             val page = transitPage(earlier, shared = false)
             _ui.update {
                 // (none: the connections on the screen stay, the button can be tapped again)
@@ -4659,7 +4659,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sharing = _ui.value.transitSearch?.sharing ?: return
         if (sharing.paging || sharing.plan.cursor(earlier) == null) return
         updateSharing { it.copy(paging = true) }
-        viewModelScope.launch(transitPages) { loadSharedPage(earlier) }
+        transitPages.launch { loadSharedPage(earlier) }
     }
 
     /** The one before it: pages of the second list come one after the other. */
@@ -4671,7 +4671,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun followWithSharing(earlier: Boolean) {
         val before = followed
-        followed = viewModelScope.launch(transitPages) {
+        followed = transitPages.launch {
             before?.join()
             val sharing = _ui.map { it.transitSearch?.sharing }.first { it?.load != SharingLoad.LOADING }
             if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadSharedPage(earlier)
@@ -5040,7 +5040,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val destination = s.to ?: return
         val server = c.settings.serverUrl
         routeJob?.cancel()
-        transitPages.cancelChildren()
+        transitPages.coroutineContext.cancelChildren()
         incidentsJob?.cancel()
         warningsJob?.cancel()
         alongJob?.cancel()

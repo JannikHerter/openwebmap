@@ -21,25 +21,29 @@ val TransitItinerary.usesSharing get() = legs.any { it.kind == LegKind.RENTAL }
  * [TransitApi.plan] for a list. Finding shared vehicles takes the service seconds, so the trips
  * without them are asked for too and go to [onFirst], if there are any, before the whole plan is
  * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
- * first list with them. [onFirst] is over, or never called, when this returns or throws.
+ * first list with them. When the first answer has only the walk, that is what is left if the whole
+ * plan fails or has none (it looks for shorter ones). [onFirst] is over, or never called, when this returns or throws.
  */
 suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPlan) -> Unit): TransitPlan {
     if (!q.asksForSharing) return plan(q)
     return coroutineScope {
+        var onFoot: TransitPlan? = null
         val first = launch {
             val trips = try {
                 planOnce(q.copy(sharing = false))
             } catch (_: TransitException) {
                 return@launch // (the whole plan says what is wrong)
             }
-            if (trips.itineraries.isNotEmpty()) onFirst(trips)
+            if (trips.itineraries.isNotEmpty()) onFirst(trips) else if (trips.walk != null) onFoot = trips
         }
         withTimeoutOrNull(HEAD_START_MS) { first.join() }
         try {
-            plan(q).also { first.cancelAndJoin() }
+            val whole = plan(q)
+            first.cancelAndJoin()
+            whole.copy(walk = whole.walk ?: onFoot?.walk)
         } catch (e: TransitException) {
             first.join()
-            throw e
+            onFoot ?: throw e
         }
     }
 }

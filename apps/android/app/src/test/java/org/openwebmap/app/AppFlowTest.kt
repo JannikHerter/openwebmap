@@ -3610,6 +3610,9 @@ open class AppFlowTest : AppTest() {
         return held
     }
 
+    /** The plans for the lists, not those for the time on the tab. */
+    private fun listed() = fakeHttp().planQueries.filter { "missedChanges" in it }.map { it["directModes"] }
+
     private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
 
     @Test
@@ -3644,7 +3647,7 @@ open class AppFlowTest : AppTest() {
         waitForTag("shared-3")
         assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
         // one search without shared vehicles, then one with them, and its page
-        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL"), fakeHttp().planQueries.map { it["directModes"] })
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL"), listed())
         pressBack()
         assertNotEquals(Panel.DIRECTIONS, vm().ui.value.panel)
     }
@@ -3656,7 +3659,7 @@ open class AppFlowTest : AppTest() {
         // asked for before the first answer about shared bikes is there: looked at after it
         tap("itinerary-later")
         compose.waitUntil(5_000) { !vm().ui.value.transitPaging }
-        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK"), fakeHttp().planQueries.map { it["directModes"] })
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK"), listed())
         held.complete(true)
         waitForTag("shared-0")
         assertEquals("LATER|1795201800", fakeHttp().planQueries.last()["pageCursor"])
