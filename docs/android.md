@@ -344,22 +344,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/attributes.ts`, opening
-  hours with "open now" where they are simple enough to work out, on the place's clock
-  (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
-  today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
+  hours with "open now" on the place's clock and, on a tap, as a week from today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Food places with a dedicated OSM [reservation link](https://wiki.openstreetmap.org/wiki/Key:reservation:website)
   (`reservation:website`, `website:reservation`, `website:booking`) show the destination host and
   open it only on a tap. The tags come from the search index (`EXTRA_TAGS`), offline regions get
   them with their next build, and few places have one ([coverage](research/2026-12-menus.md)). The app shows reservation policy, never live availability.
-  Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
-  `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
-  date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
-  (holiday exceptions, "week 1-26", sunset …) are shown as
-  written: the web app works them out with the `opening_hours` JavaScript library and its
-  holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
-  dependency. And what our servers know: departures and arrivals at stops
+  The opening hours are worked out by the logic both apps share, in Rust ([Shared logic](development.md#shared-logic-engine)):
+  the hours after midnight count on the next day, holidays and school holidays are those of the place's country and state,
+  and what it can't read is shown as written. And what our servers know: departures and arrivals at stops
   (`ui/DepartureBoard.kt`, by time, kind and line as on the web,
   [Stop boards](data-sources/transit.md#stop-boards); asked again every minute while the card is on the screen,
   only those still to come, and marked when they could not be updated; which places are stops follows

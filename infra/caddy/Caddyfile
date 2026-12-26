@@ -172,6 +172,7 @@ http://:8080 {$OWM_SITE} {
 	header @tls Strict-Transport-Security "max-age=604800"
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
+	# 'wasm-unsafe-eval' lets WebAssembly run (src/engine), not eval().
 	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
 	# would get the embed's header on the app that try_files falls back to)
 	@framingDenied not path_regexp ^/embed(\.html)?$
@@ -179,7 +180,7 @@ http://:8080 {$OWM_SITE} {
 		# The page's own inline scripts (the start map, apps/web/src/first) by their hashes, which
 		# the web build writes next to it. Without that file they don't run and the app starts
 		# without the start map.
-		Content-Security-Policy "default-src 'self'; script-src 'self' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
 	}
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may

@@ -189,8 +189,8 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       .then((info) => {
         if (!cancelled) setOpening(info);
       })
-      // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
-      // chunk any more. Then we simply keep showing the raw opening_hours text.
+      // What reads them is loaded on first use; after a deploy an open tab may not find its old
+      // file any more. Then we simply keep showing the raw opening_hours text.
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -440,7 +440,11 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         <VenueBusyness
           key={`busyness-${venue.type}${venue.id}`}
           osm={venue}
-          hours={tags.opening_hours}
+          hours={
+            tags.opening_hours
+              ? { value: tags.opening_hours, lngLat: place.lngLat, region: place }
+              : undefined
+          }
         />
       ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}

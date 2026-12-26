@@ -25,6 +25,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
+import { loadCore } from "../engine/core.ts";
 import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -147,6 +148,8 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
+/** The hours couldn't be read: what reads them didn't load. */
+const FAILED_STATES = new Map<string, OpenState>();
 const openTime = (at: number, timeZone: string) =>
   new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -155,11 +158,11 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects without the parser. */
 function openStatesOf(
   places: Place[],
   at?: number,
-  onPending?: (known: Map<string, OpenState>) => void,
+  onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
@@ -175,7 +178,7 @@ function openStatesOf(
       })),
     at === undefined ? undefined : new Date(at),
     onPending,
-  ).catch(() => new Map<string, OpenState>());
+  );
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
@@ -624,13 +627,11 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
-    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    /** Still waiting for what reads them. */
     pending?: boolean;
   }>();
   const openStates =
-    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
-      ? evaluated.states
-      : NO_STATES;
+    evaluated && evaluated.at === at && !evaluated.pending ? evaluated.states : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -894,13 +895,18 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!brand || !results.length) return;
     let cancelled = false;
-    void openStatesOf(results, at).then((states) => {
-      if (!cancelled) setEvaluated({ at, states });
-    });
+    void openStatesOf(results, at)
+      .catch(() => FAILED_STATES)
+      .then((states) => {
+        if (!cancelled) setEvaluated({ at, states });
+      });
     return () => {
       cancelled = true;
     };
   }, [brand, results, at]);
+
+  // what reads the opening hours: on its way with the search, not after it
+  useEffect(() => void loadCore().catch(() => {}), []);
 
   // load places for the selected categories
   useEffect(() => {
@@ -1097,12 +1103,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        // The hours known without it come in the same render as the rows and pins.
-        const evaluating = openStatesOf(
+        const asked = openStatesOf(
           geocoded,
           at,
-          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+          openOnly || adding
+            ? undefined
+            : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
+        // (a list of open places needs them, any other is shown without)
+        const evaluating = openOnly ? asked : asked.catch(() => new Map<string, OpenState>());
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -1467,12 +1476,18 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
+      {status === "error" ||
+      (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
+        <p className="status error">{t("searchError")}</p>
+      ) : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
-      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+      (!openOnly ||
+        !results.length ||
+        (openStates !== NO_STATES && openStates !== FAILED_STATES)) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>

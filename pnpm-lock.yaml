@@ -252,9 +252,6 @@ importers:
       maplibre-gl:
         specifier: 6.19.0
         version: 6.19.0(@types/react@19.3.0)(react@19.3.1)
-      opening_hours:
-        specifier: 3.16.0
-        version: 3.16.0(typescript@7.0.2)
       pbf:
         specifier: 5.2.0
         version: 5.2.0
@@ -304,6 +301,9 @@ importers:
       lightningcss:
         specifier: 1.33.0
         version: 1.33.0
+      opening_hours:
+        specifier: 3.16.0
+        version: 3.16.0(typescript@7.0.2)
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.6)

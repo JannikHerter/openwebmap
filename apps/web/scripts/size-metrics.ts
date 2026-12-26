@@ -14,7 +14,7 @@ import { fillShieldTemplate, shieldTemplate, withLocalShields } from "./native-s
 
 export type Metrics = Record<string, number>;
 
-const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
 
 /**
  * What the gateway sends for one file of the build: its Brotli copy (written by the build for
@@ -93,6 +93,7 @@ export function webMetrics(dist: string): Metrics {
     "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
+    "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }

@@ -48,10 +48,8 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.formatDuration
-import org.openwebmap.app.core.text.nextChange
-import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.text.OpenState
+import org.openwebmap.app.core.text.openingHours
 import org.openwebmap.app.data.Prefs
 import java.time.ZoneId
 
@@ -152,18 +150,16 @@ private fun summary(visit: Visit?, context: Context, zone: ZoneId, day: Long, st
     ).joinToString(" · ")
 }
 
-/** Too late for the time to be there by, or the place is closed then (only simple hours: SimpleHours.kt). */
+/** Too late for the time to be there by, or the place is closed then. */
 @Composable
 private fun problems(place: Place, time: StopTime, context: Context, zone: ZoneId, day: Long, strings: AppStrings): List<String> = buildList {
     time.lateS?.let { add(stringResource(R.string.stopTooLate, place.name, formatDuration(it.toDouble(), strings))) }
-    val hours = place.tags["opening_hours"]
-    val schedule = remember(hours) { hours?.let(::simpleSchedule) } ?: return@buildList
-    val arrival = placeNow(zone, time.arrive)
-    val next = nextChange(schedule, arrival)
-    if (!openAt(schedule, arrival)) {
+    val hours = remember(place, time.arrive, zone) { place.openingHours(time.arrive, zone = zone) } ?: return@buildList
+    val next = hours.nextChange
+    if (hours.state == OpenState.CLOSED) {
         val closed = stringResource(R.string.closedOnArrival, place.name, clock(context, time.arrive, zone, day))
         add(if (next == null) closed else "$closed · ${stringResource(R.string.opensAt, clock(context, next, zone, time.arrive))}")
-    } else if (next != null && next < time.leave) {
+    } else if (hours.state == OpenState.OPEN && next != null && next < time.leave) {
         add(stringResource(R.string.closesDuringStay, place.name, clock(context, next, zone, time.arrive)))
     }
 }

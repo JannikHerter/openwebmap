@@ -1,0 +1,11 @@
+# rustup installs this by itself on the first `cargo` in this folder; engine/build.sh uses it too
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = [
+    "wasm32-unknown-unknown",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+]

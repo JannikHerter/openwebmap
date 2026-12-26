@@ -37,6 +37,7 @@ if (
   const vitest = ["vitest", "run", "--fsModuleCache=false", "--project"];
   const extra: Record<string, string[]> = {
     "apps/web": [
+      "engine",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
       "apps/places/src",

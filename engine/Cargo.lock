@@ -167,6 +167,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "owm-core"
+version = "0.1.0"
+
+[[package]]
+name = "owm-ffi"
+version = "0.1.0"
+dependencies = [
+ "owm-core",
+ "owm-route",
+ "owm-store",
+]
+
+[[package]]
 name = "owm-graph"
 version = "0.1.0"
 dependencies = [
@@ -182,6 +195,14 @@ dependencies = [
  "libm",
  "quick-xml",
  "zstd",
+]
+
+[[package]]
+name = "owm-route"
+version = "0.1.0"
+dependencies = [
+ "owm-graph",
+ "owm-store",
 ]
 
 [[package]]
@@ -240,6 +261,30 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "route-build"
+version = "0.1.0"
+dependencies = [
+ "graph-pack",
+ "memmap2",
+ "miniz_oxide",
+ "owm-graph",
+ "owm-route",
+ "owm-store",
+]
+
+[[package]]
+name = "route-lab"
+version = "0.1.0"
+dependencies = [
+ "graph-pack",
+ "memmap2",
+ "owm-graph",
+ "owm-route",
+ "owm-store",
+ "route-build",
+]
 
 [[package]]
 name = "serde"
