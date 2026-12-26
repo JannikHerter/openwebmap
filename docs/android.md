@@ -1138,8 +1138,8 @@ a third of a second, on CI's emulator 6 to 10 s, and it is part of the required 
 the server's answers from recorded files (`FakeHttp`). `AppFlowTabletTest` runs the same tests in
 a 960 × 600 dp window. A test for another window: `resizeMap(width, height, fold = …)`.
 
-On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`)
-belongs what the JVM leaves out:
+On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`,
+`TripServiceDeviceTest`) belongs what the JVM leaves out:
 
 - **What the map draws.** On the JVM MapLibre's Java half runs, and `uitest/FakeMapLibre.kt`
   stands in for its native one: a camera, sources and layers, but no tiles, no pixels, and no
@@ -1423,9 +1423,10 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn, and when a region starts downloading, for its progress. Both work without. Also when
+  next turn, when a region starts downloading, for its progress, and when a trip by public
+  transport is [followed](#following-a-trip). All work without. Also when
   the end of a parking time is set, for its reminder, which can't come without.
-- Exact alarms (Android 12+): only for that reminder. Android 14+ grants them in its settings, where
+- Exact alarms (Android 12+): for that reminder, and on Android 12 and 13 for a followed trip. Android 14+ grants them in its settings, where
   the parked car's card leads.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
@@ -1445,6 +1446,40 @@ install it from the track's opt-in link on the phone.
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.
 - Navigation needs the precise location. With only the approximate one the map and search
   work, and the navigation banner says what is missing.
+
+## Following a trip
+
+"Follow this trip" on an opened connection (part of the trial "95 % sure") shows the next step
+of a trip by public transport, and another way only when one is needed. How it works and what the
+service answers: [transit.md](data-sources/transit.md#following-a-trip). It goes by the clock and
+the live times: no position is asked for or sent. `core/api/Following.kt` is the port of the web
+app's `transit/following.ts`; `nav/TripFollower.kt` asks once a minute near a change and every three
+minutes between, until half an hour after the last of its trains is there, also one that was missed on paper. It is kept in memory: when Android ends
+the process, the trip is no longer followed.
+
+In the pocket (`nav/TripService`): one notification stays, with the next step and a countdown,
+also on the lock screen. A second one comes with a sound, once each, when they have to do something:
+
+- three minutes before getting off;
+- when a train is cancelled, will be missed or leaves out their stop, with the way to take instead;
+- when another way has become clearly better;
+- when their next train leaves from another platform.
+
+Until 90 minutes before they leave it makes no sound, asks every half hour, and lets the phone sleep:
+an alarm that may be some minutes late does (`setAndAllowWhileIdle`).
+
+The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener) wakes it
+for the next question and the next step, and it stays awake until the answer is there, at most 30 s.
+Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`; later ones don't for an alarm of a running app),
+and end the app that sets one without it. Who takes that permission away keeps the phone awake
+during the trip instead. A phone that has lain still for a while, on the table of a train,
+holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
+lock of a service in the foreground. With notifications off the phone sleeps and
+looks only now and then, and the page says so. Once they are allowed, it says what nobody has heard yet.
+`TripServiceDeviceTest` shows it on Android 17's emulator; the one
+of Android 11 has no motion sensor, and without one its sleep holds no alarm back. The service is of type `specialUse`: none of Android's own types
+fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
+reason in the manifest.
 
 ## Timeline
 

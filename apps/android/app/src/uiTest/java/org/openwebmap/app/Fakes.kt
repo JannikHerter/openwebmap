@@ -424,7 +424,34 @@ class FakeHttp(private val context: Context) : Http {
     /** The OpenStreetMap notes sent, in order (the JSON bodies): answered here, never sent to OSM. */
     val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** The questions about a followed trip. */
+    val followed = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** Its first train is this late, minutes. */
+    @Volatile
+    var followedLate = 0L
+
+    /** The recorded first connection's rides as they are now; what is left of it (unless they said they missed a train) and the others. */
+    private fun followedTrip(body: String): String {
+        followed += body
+        val plan = org.json.JSONObject(fixture(transitPlan)).put("chancesId", "c1")
+        val trips = plan.getJSONArray("itineraries")
+        val rides = org.json.JSONArray()
+        val legs = trips.getJSONObject(0).getJSONArray("legs")
+        for (i in 0 until legs.length()) legs.getJSONObject(i).takeIf { it.has("tripId") }?.let { leg ->
+            val now = org.json.JSONObject(leg.toString())
+            if (rides.length() == 0) for (time in listOf("startTime", "endTime")) {
+                now.put(time, java.time.Instant.parse(now.getString(time)).plusSeconds(followedLate * 60).toString())
+            }
+            rides.put(now.put("realTime", true))
+        }
+        val own = "\"aboard\":false" !in body
+        if (!own) trips.remove(0)
+        return org.json.JSONObject().put("own", own).put("at", org.json.JSONObject().put("aboard", false)).put("rides", rides).put("plan", plan).toString()
+    }
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
+        if (path == "/api/transit/v6/follow") return HttpResponse(200, followedTrip(body))
         if (path == "/api/route/route") routeRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
         if (path == "/api/places/v1/notes") notes += body

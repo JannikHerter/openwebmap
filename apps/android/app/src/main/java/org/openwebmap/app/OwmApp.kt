@@ -24,6 +24,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
+import org.openwebmap.app.core.api.FollowAnswer
+import org.openwebmap.app.core.api.FollowedTrip
+import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
@@ -279,6 +282,26 @@ class AppContainer(
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
+
+    /** The trip by public transport somebody is on. */
+    val following = org.openwebmap.app.nav.TripFollower(
+        scope,
+        object : org.openwebmap.app.nav.TripQuestions {
+            override suspend fun follow(trip: FollowedTrip) =
+                computeForServer(trip.server) { transit.follow(trip, clock()) }
+
+            override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
+                val asked = answer.plan?.chances ?: return answer
+                // (without them the times are as useful as before)
+                val known = try {
+                    computeForServer(trip.server) { transit.chances(asked) }
+                } catch (_: TransitException) {
+                    emptyMap()
+                }
+                return answer.copy(known = known)
+            }
+        },
+    ) { clock() }
 
     /** The live location share this phone runs (ADR 0009). */
     val live = LiveSharing(

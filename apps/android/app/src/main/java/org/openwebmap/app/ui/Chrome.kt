@@ -253,9 +253,11 @@ fun ShortcutChips(
     val atHome = near == null
     val parked = atHome && vm.screenPrefs.collectAsStateWithLifecycle().value.parked != null
     val homePlaces = if (atHome) saved.saved else emptyList()
-    val chips = remember(vm, parked, homePlaces, atHome, withSearch) {
+    val onTrip = atHome && vm.following.collectAsStateWithLifecycle().value != null
+    val chips = remember(vm, onTrip, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
+            if (onTrip) add(Shortcut(R.drawable.ic_train, R.string.followResume, "followResume") { vm.openFollowing() })
             if (parked) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") { vm.showParkedCar() })
             if (atHome) for (label in PlaceLabel.entries) {
                 val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue

@@ -3601,6 +3601,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aTripIsFollowedStepByStepUntilItIsEnded() {
+        app.container.settings.update { it.copy(chances = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("itinerary-0")
+        tap("followTrip")
+        waitForTag("followStep")
+        waitForText("RB 48")
+        waitForText(app.getString(R.string.chancesSure, "").trim())
+        assertEquals(0, shown("followWay"))
+        saveScreen("follow-board")
+        // on the train: where to get off
+        fun at(time: String) {
+            app.container.clock = { java.time.Instant.parse("2026-11-20T$time:00Z").toEpochMilli() }
+            compose.mainClock.advanceTimeBy(6_000)
+        }
+        at("17:53")
+        waitForText(app.getString(R.string.followGetOff))
+        waitForText(app.getString(R.string.followThen))
+        saveScreen("follow-alight")
+        // the next one left without them: how to go on, which is the trip from then on
+        at("18:00")
+        waitForText("Düsseldorf Hbf")
+        tap("followNotOn")
+        waitForTag("followTakeWay")
+        waitForText(app.getString(R.string.followMissed, "ICE 118"))
+        assertEquals(0, shown("followStep"))
+        assertTrue(fakeHttp().followed.last().contains(""""said":{"ride":1,"aboard":false}"""))
+        saveScreen("follow-missed")
+        tap("followTakeWay")
+        waitForTag("followStep")
+        assertEquals(0, shown("followWay"))
+        // the way back to it from the map, and the end of it
+        while (vm().ui.value.panel != Panel.HOME) pressBack()
+        tap("followResume")
+        tap("followEnd")
+        compose.waitUntil(5_000) { app.container.following.state.value == null }
+        app.container.settings.update { it.copy(chances = false) }
+    }
+
+    @Test
     fun anOpenConnectionFollowsItsTrains() {
         val rb = "20261120_18:52_de_3485890759"
         val ice = "20261120_12:00_de_3486155551"

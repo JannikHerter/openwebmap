@@ -37,6 +37,12 @@ internal fun clockTime(context: Context, at: Long, zone: ZoneId? = null): String
 private fun marked(context: Context, text: String, elsewhere: Boolean) =
     if (elsewhere) context.getString(R.string.localTime, text) else text
 
+/** With its day, when that isn't today: "Mon 18:40". */
+internal fun dayTime(context: Context, at: Long, zone: ZoneId, now: Long): String {
+    fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return if (day(at) == day(now)) clockTime(context, at, zone) else clockSpan(context, at, zone, now = now)
+}
+
 /** The time where it happens: "18:40", or "18:40 local time". */
 internal fun localClock(context: Context, at: Long, zone: ZoneId): String =
     marked(context, clockTime(context, at, zone), isElsewhere(at, zone))

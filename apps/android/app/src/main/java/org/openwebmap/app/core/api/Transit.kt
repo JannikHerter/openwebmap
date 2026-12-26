@@ -12,6 +12,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Place
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
@@ -242,6 +243,9 @@ data class TransitLeg(
     val durationS: Double,
     val shape: List<LngLat>,
     val distanceM: Double? = null,
+    /** Whether that end's time is live, where MOTIS says so: `realTime` is about either of them. */
+    val departureLive: Boolean? = null,
+    val arrivalLive: Boolean? = null,
     /** A shared bike or scooter: whose it is and where it stands. */
     val rentalSystem: String? = null,
     val rentalStation: String? = null,
@@ -278,6 +282,8 @@ data class TransitLeg(
     val nearbyExit: String? = null,
     val secondClassDepartureForecast: SeatForecast? = null,
     val ifMissed: IfMissed? = null,
+    /** The ride by the timetable, to ask how it does now (Following.kt). */
+    val ride: RideIds? = null,
 )
 
 /** When one gets there, whatever happens to the changes (web: motis.ts `Chances`). Epoch ms. */
@@ -295,7 +301,10 @@ data class Chances(
 /** What counts as sure. */
 const val SURE = 0.95
 
-data class TripChances(val chances: Chances?, val recommended: Boolean)
+data class TripChances(val chances: Chances?, val recommended: Boolean, val rated: Rated? = null)
+
+/** When a way and their own trip (null: there is none) were to end when its chances were worked out (Following.kt). */
+data class Rated(val end: Long, val own: Long?)
 
 /** What to ask for the chances of a plan's trips with, and their ids in the service's order. */
 data class ChancesToAsk(val id: String, val trips: List<String>)
@@ -316,6 +325,8 @@ data class TransitItinerary(
     val chances: Chances? = null,
     /** The id it was asked for with ([ChancesToAsk]), until there is an answer. */
     val chancesAsked: String? = null,
+    /** Found with walks of up to 45 min to and from the stops. */
+    val longWalk: Boolean = false,
 )
 
 data class TransitPlan(
@@ -556,6 +567,8 @@ private fun headlines(alerts: List<MotisAlert>?): List<TransitNotice> =
     alerts.orEmpty().mapNotNull { a -> (a.headerText?.takeIf { it.isNotEmpty() } ?: a.descriptionText).orEmpty().trim().takeIf { it.isNotEmpty() } }
         .distinct().map { TransitNotice(it) }
 
+private fun isLive(why: String?) = why?.let { it != "NO_RT_DATA" }
+
 internal fun parseLeg(leg: MotisLeg): TransitLeg {
     val street = STREET_MODES[leg.mode]
     val shape = if (leg.legGeometry.points.isNotEmpty()) decodePolyline(leg.legGeometry.points, leg.legGeometry.precision)
@@ -601,8 +614,11 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },
             color = color,
             textColor = lineTextColor(color, cssColor(leg.routeTextColor)),
-            departureDelayMin = if (leg.realTime) delayMin(leg.startTime, leg.scheduledStartTime) else null,
-            arrivalDelayMin = if (leg.realTime) delayMin(leg.endTime, leg.scheduledEndTime) else null,
+            // (without live data only one that was known before is late: /v6/follow)
+            departureDelayMin = delayMin(leg.startTime, leg.scheduledStartTime)?.takeIf { leg.realTime || it != 0 },
+            arrivalDelayMin = delayMin(leg.endTime, leg.scheduledEndTime)?.takeIf { leg.realTime || it != 0 },
+            departureLive = isLive(leg.from.departureTimestampReason),
+            arrivalLive = isLive(leg.to.arrivalTimestampReason),
             secondClassDepartureForecast = if (out.cancelled || out.from.cancelled) null else when (leg.secondClassDepartureForecast) {
                 "manySeatsAvailable" -> SeatForecast.MANY_SEATS
                 "fewSeatsAvailable" -> SeatForecast.FEW_SEATS
@@ -616,6 +632,10 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                     else -> null
                 }
                 IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded)
+            },
+            ride = leg.tripId?.let { trip ->
+                val (on, off) = (leg.from.stopId ?: return@let null) to (leg.to.stopId ?: return@let null)
+                RideIds(trip, on, leg.scheduledStartTime.ifEmpty { leg.startTime }, off, leg.scheduledEndTime.ifEmpty { leg.endTime }, leg.from.parentId?.ifBlank { null }, leg.to.parentId?.ifBlank { null })
             },
         )
     }
@@ -991,9 +1011,13 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T {
+        return read { http.get(path, query) }
+    }
+
+    private suspend inline fun <reified T> read(ask: () -> HttpResponse): T {
         val res = try {
             // (429: the service's "too many plans, try later")
-            http.get(path, query).also { it.checkShare() }
+            ask().also { it.checkShare() }
         } catch (e: ApiException) {
             throw TransitException(e.message ?: "transit failed", cause = e)
         }
@@ -1012,7 +1036,8 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
-        if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
+        fun marked(trips: List<TransitItinerary>) = trips.map { it.copy(longWalk = true) }
+        if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(itineraries = marked(plan.itineraries), earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
         // An Outing can hold the expensive retry until it knows the day and destination.
         beforeLongWalk()
@@ -1024,7 +1049,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         }
         if (far.itineraries.isEmpty()) return plan
         return TransitPlan(
-            itineraries = far.itineraries,
+            itineraries = marked(far.itineraries),
             walk = far.walk ?: plan.walk,
             earlierCursor = long(far.earlierCursor),
             laterCursor = long(far.laterCursor),
@@ -1040,6 +1065,21 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 trip.recommended,
             )
         }
+
+    /** The parameters of a plan, for [follow] on the way. */
+    fun paramsOf(q: TransitQuery): String =
+        planQuery(q.copy(chances = true, missedChanges = false, cursor = null), language()).joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, "UTF-8")}" }
+
+    /**
+     * How a trip does that somebody is on, and what else they can do from where they are. None: the
+     * trip can't be followed. With the chances in a second answer.
+     */
+    suspend fun follow(trip: FollowedTrip, now: Long): FollowAnswer? {
+        val question = followQuestion(trip) ?: return null
+        val res = read<MotisFollowing> { http.postJson("/api/transit/v6/follow", question) }
+        res.plan?.credits?.let(::keep)
+        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan)?.apart(), res.own, now, aboard = res.at?.aboard == true, said = trip.said, heard = res.known, since = parseTime(res.since))
+    }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =
