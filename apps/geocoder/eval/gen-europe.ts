@@ -8,8 +8,9 @@
  *
  * --n: queries per country and variant. Deterministic for a seed and the same dumps, one pass
  * over each dump. The Latin spellings of Greek and Cyrillic streets are ICU's (`uconv`, the BGN
- * systems), not the geocoder's own (owm-search's translit.rs), so that the eval doesn't check it with
- * itself; without `uconv` they are left out.
+ * systems; Georgian and Armenian without the apostrophes, which nobody types), not the geocoder's
+ * own (owm-search's translit.rs), so that the eval doesn't check it with itself; without `uconv`
+ * they are left out.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -44,8 +45,12 @@ const RULES = JSON.parse(
 ) as Record<string, Rules>;
 
 /** What people there add to an address: the street word OSM leaves out, a flat, the script. */
-const WRITTEN: Record<string, { street?: string; flat?: string; icu?: string }> = {
+const WRITTEN: Record<
+  string,
+  { street?: string; flat?: string; icu?: string; languages?: string[] }
+> = {
   al: { street: "Rr. {s}" },
+  am: { icu: "Armenian-Latin/BGN", languages: ["en", "ru"] },
   at: { flat: "{n}/2/5" },
   ba: { street: "ul. {s}" },
   bg: { street: "ул. {s}", flat: "{n}, ет. 2, ап. 5", icu: "Bulgarian-Latin/BGN" },
@@ -56,6 +61,7 @@ const WRITTEN: Record<string, { street?: string; flat?: string; icu?: string }> 
   ee: { street: "{s} tn" },
   es: { flat: "{n}, 3º B" },
   gb: { flat: "Flat 3, {n}" },
+  ge: { icu: "Georgian-Latin/BGN", languages: ["en", "ru"] },
   gr: { street: "Οδός {s}", icu: "Greek-Latin/UNGEGN" },
   hr: { street: "Ul. {s}" },
   hu: { flat: "{n}. 2/5" },
@@ -77,11 +83,13 @@ const WRITTEN: Record<string, { street?: string; flat?: string; icu?: string }> 
   xk: { street: "Rr. {s}" },
 };
 
+/** Greek, Cyrillic, Armenian, Georgian. */
+const OTHER_SCRIPT = /[\u0370-\u058f\u10a0-\u10ff]/;
+
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const street = (d: DumpPlace) => str(d.address?.street) ?? "";
 const city = (d: DumpPlace) => str(d.address?.city) ?? "";
-const hasDiacritics = (s: string) =>
-  !/[\u0370-\u052f]/.test(s) && normalizeName(s) !== s.toLowerCase();
+const hasDiacritics = (s: string) => !OTHER_SCRIPT.test(s) && normalizeName(s) !== s.toLowerCase();
 
 /** Without its diacritics, as typed on a keyboard that lacks them. */
 export function plainLatin(s: string): string {
@@ -151,6 +159,13 @@ export function inOrder(order: string, parts: Record<"s" | "n" | "z" | "c", stri
     .replace(/^[, ]+|[, ]+$/g, "");
 }
 
+/** The address as OSM has it in a language that visitors or neighbours type there. */
+function translated(d: DumpPlace, cc: string, language: string): string | undefined {
+  if (!WRITTEN[cc]?.languages?.includes(language)) return undefined;
+  const [s, c] = [str(d.address?.[`street:${language}`]), str(d.address?.[`city:${language}`])];
+  return s && c ? `${s} ${d.housenumber}, ${c}` : undefined;
+}
+
 /** How an address is typed: its variants, each only where it applies. */
 const ADDRESSES: Record<string, (d: DumpPlace, r: Rules, cc: string) => string | undefined> = {
   local: (d, r) => {
@@ -205,9 +220,19 @@ const ADDRESSES: Record<string, (d: DumpPlace, r: Rules, cc: string) => string |
     const second = /^\d+\/(\d+[a-z]?)$/i.exec(d.housenumber ?? "")?.[1];
     return r.two_numbers && second && city(d) ? `${street(d)} ${second}, ${city(d)}` : undefined;
   },
+  // "რუსთაველის 5" for "რუსთაველის ქუჩა 5"
+  no_street_word: (d, r, cc) => {
+    const words = street(d).split(" ");
+    const rest = words.filter((w) => !r.omit?.includes(w.toLowerCase()));
+    if (!WRITTEN[cc]?.languages || rest.length === words.length || !rest.length || !city(d))
+      return undefined;
+    return `${rest.join(" ")} ${d.housenumber}, ${city(d)}`;
+  },
+  english: (d, _r, cc) => translated(d, cc, "en"),
+  russian: (d, _r, cc) => translated(d, cc, "ru"),
   // filled in by main (ICU)
   latin_letters: (d, _r, cc) =>
-    WRITTEN[cc]?.icu && /[\u0370-\u052f]/.test(street(d)) && city(d)
+    WRITTEN[cc]?.icu && OTHER_SCRIPT.test(street(d)) && city(d)
       ? `${street(d)} ${d.housenumber}, ${city(d)}`
       : undefined,
 };
@@ -285,7 +310,11 @@ function icu(transform: string, lines: string[]): string[] | undefined {
       encoding: "utf8",
       stdio: ["pipe", "pipe", "ignore"],
     });
-    return out.split("\n");
+    // (nobody types these apostrophes, and behind one ICU takes a letter for a word's first)
+    const plain = /Georgian|Armenian/.test(transform)
+      ? out.replace(/'vo/g, "'o").replace(/['`]/g, "")
+      : out;
+    return plain.split("\n");
   } catch {
     return undefined;
   }

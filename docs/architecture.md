@@ -517,7 +517,7 @@ are Nominatim's:
   apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
   names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
   the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
-  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  Greek, Cyrillic, Georgian or Armenian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
   has among a place's extra tags, not its names) are names to search by, name keys `short` and

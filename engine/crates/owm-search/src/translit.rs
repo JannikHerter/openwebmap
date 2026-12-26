@@ -1,10 +1,10 @@
-//! Greek, Cyrillic and Georgian names in Latin letters, so that "Ermou" finds "Ερμού" and
+//! Greek, Cyrillic, Georgian and Armenian names in Latin letters, so that "Ermou" finds "Ερμού" and
 //! "Vitosha" finds "Витоша". The build adds the Latin spelling to a place's names as `latn`
 //! (each country has its own way to write its letters), and a query in these scripts that
 //! matched nothing is tried in Latin letters.
 //!
 //! The spellings are the ones on the countries' road signs: ELOT 743 (Greek), the national
-//! systems of Bulgaria, Ukraine, North Macedonia and Georgia, Serbian Latin (without its
+//! systems of Bulgaria, Ukraine, North Macedonia, Georgia and Armenia, Serbian Latin (without its
 //! diacritics, which `text::fold` drops anyway).
 
 /// Letters whose spelling is the same in all Cyrillic countries here, or their usual one.
@@ -77,6 +77,26 @@ fn georgian(c: char) -> Option<&'static str> {
         "p", "k", "gh", "q", "sh", "ch", "ts", "dz", "ts", "ch", "kh", "j", "h",
     ];
     LETTERS.get((c as usize).checked_sub(0x10D0)?).copied()
+}
+
+/// The Armenian letters from `i` on: their Latin letters and how many they are.
+fn armenian(chars: &[char], i: usize) -> Option<(&'static str, usize)> {
+    const LETTERS: [&str; 39] = [
+        "a", "b", "g", "d", "e", "z", "e", "y", "t", "zh", "i", "l", "kh", "ts", "k", "h", "dz", "gh", "ch", "m",
+        "y", "n", "sh", "o", "ch", "p", "j", "r", "s", "v", "t", "r", "ts", "v", "p", "k", "o", "f", "ev",
+    ];
+    let one = *LETTERS.get((chars[i] as usize).checked_sub(0x561)?)?;
+    let next = chars.get(i + 1).copied();
+    // the letter of a house number starts no word: "3Ե" is "3e", as people type it
+    let starts = i == 0 || !chars[i - 1].is_alphanumeric();
+    Some(match (chars[i], next) {
+        ('ո', Some('ւ')) => ("u", 2),
+        // "Եղեգնաձոր" is Yeghegnadzor, "Ոսկեվազ" Voskevaz, but "Օվկիանոս" and "Ով" have no v
+        ('ե', _) if starts => ("ye", 1),
+        ('և', _) if starts => ("yev", 1),
+        ('ո', n) if starts && n != Some('վ') => ("vo", 1),
+        _ => (one, 1),
+    })
 }
 
 /// A Greek letter without its accent, and whether it has a diaeresis (then it is no diphthong).
@@ -158,9 +178,9 @@ fn greek(chars: &[char], i: usize) -> Option<(&'static str, usize)> {
 }
 
 /// `s` in Latin letters as written in the country (lower case code; "" if it isn't known), in
-/// lower case, or None if it has no Greek, Cyrillic or Georgian letters.
+/// lower case, or None if it has no Greek, Cyrillic, Georgian or Armenian letters.
 pub fn latin(s: &str, cc: &str) -> Option<String> {
-    let foreign = |c: char| matches!(c as u32, 0x370..=0x3FF | 0x400..=0x52F | 0x10D0..=0x10F0);
+    let foreign = |c: char| matches!(c as u32, 0x370..=0x3FF | 0x400..=0x52F | 0x531..=0x587 | 0x10D0..=0x10F0);
     if !s.chars().any(foreign) {
         return None;
     }
@@ -175,7 +195,7 @@ pub fn latin(s: &str, cc: &str) -> Option<String> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if let Some((l, n)) = greek(&chars, i) {
+        if let Some((l, n)) = greek(&chars, i).or_else(|| armenian(&chars, i)) {
             out.push_str(l);
             i += n;
             continue;
@@ -212,6 +232,14 @@ mod tests {
             ("ua", "Хрещатик", "khreshchatyk"),
             ("ua", "Харків", "kharkiv"),
             ("ge", "თბილისი", "tbilisi"),
+            ("am", "Երևան", "yerevan"),
+            ("am", "ԵՐԵՎԱՆ", "yerevan"),
+            ("am", "Գյումրի", "gyumri"),
+            ("am", "Ոսկեվազ", "voskevaz"),
+            ("am", "Հրազդան", "hrazdan"),
+            ("am", "Մաշտոցի պողոտա", "mashtotsi poghota"),
+            ("am", "Թումանյան փողոց", "tumanyan poghots"),
+            ("", "Բանգլադեշ", "bangladesh"),
             ("", "Бања Лука", "banja luka"),
             ("", "Берлин", "berlin"),
         ] {
