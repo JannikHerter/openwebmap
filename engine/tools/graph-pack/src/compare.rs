@@ -93,6 +93,37 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     (n == to).then_some(out)
 }
 
+/// Routes that would go through a road with a limit of at most twice a car (height, width, length, weight), from the
+/// junction before it to the one after it: random routes hardly meet the few in ten thousand. Who may pass is
+/// Valhalla's to say.
+fn tight(a: &Archive, g: &Graph) -> Vec<(usize, usize)> {
+    let mut limits = HashSet::new();
+    let tiles: HashSet<u32> = g.edges.iter().map(|e| e.tile).collect();
+    for t in tiles.iter().map(|k| &a.tiles[k]) {
+        let small = |kind: u32, v: u64| {
+            kind >> 6 & 1 == 1
+                && matches!((kind & 63, v), (1, ..=320) | (2, ..=380) | (3, ..=540) | (4, ..=160))
+        };
+        limits.extend(t.limits().filter(|x| small(x.1, x.2)).map(|x| (t.key, x.0)));
+    }
+    let tight = |e: &crate::valhalla::Edge| limits.contains(&(e.tile, e.index));
+    let drives = |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1;
+    let mut out = Vec::new();
+    for n in 0..g.own {
+        for e in g.out(n).iter().filter(|e| drives(e) && tight(e)) {
+            let before = g.out(n).iter().filter(|x| x.to != e.to && x.to != NONE && x.opposite != NONE);
+            let before = before.map(|x| (x.to, &g.edges[x.opposite as usize]));
+            let before = before.filter(|(_, x)| drives(x) && !tight(x)).map(|x| x.0);
+            let after = g.out(e.to as usize).iter().filter(|x| drives(x) && !tight(x) && x.to as usize != n);
+            let ends = before.zip(after.map(|x| x.to)).next();
+            out.extend(ends.filter(|x| x.0 != x.1).map(|x| (x.0 as usize, x.1 as usize)));
+        }
+    }
+    out
+}
+
+/// `only_tight`: the routes of [`tight`] instead of random ones.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     a: &Archive,
     g: &Graph,
@@ -100,8 +131,10 @@ pub fn run(
     store: &Reader,
     bbox: [f64; 4],
     which: std::ops::Range<usize>,
+    only_tight: bool,
     host: &str,
 ) {
+    let tight = if only_tight { tight(a, g) } else { Vec::new() };
     let id = |n: usize| -> Id {
         let p = o.position[n];
         let b = o.block_of[p as usize] as usize;
@@ -142,8 +175,10 @@ pub fn run(
     let b = bbox.map(|d| (d * 1e6) as i32);
     let (mut spent, mut settled, mut blocks, mut pages) = (0.0, 0, 0, 0);
     let mut worst = 0.0f64;
-    for q in 0..which.end {
-        let (from, to) = (good[random(good.len())], good[random(good.len())]);
+    let end = if only_tight { which.end.min(tight.len()) } else { which.end };
+    for q in 0..end {
+        let mut any = || good[random(good.len())];
+        let (from, to) = tight.get(q).copied().unwrap_or_else(|| (any(), any()));
         if from == to || q < which.start {
             continue;
         }
