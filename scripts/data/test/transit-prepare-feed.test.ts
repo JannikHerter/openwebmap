@@ -559,6 +559,8 @@ describe("transit-prepare-feed.py", () => {
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
         'r1,A,Coach 1,"Nice, Lyon",3\nr2,A,FLX,,2\nr3,A,Night,,201\n',
       "trips.txt": "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,NCE\n",
+      "stop_times.txt":
+        "trip_id,stop_id,stop_sequence,departure_time,stop_headsign\nt1,a,1,08:00:00,AM\nt1,b,2,09:00:00,AM\n",
     });
     run(zip, "--bus-class", "200", "--rail-class", "102", "--headsigns", "none");
     expect(out("routes.txt")).toBe(
@@ -567,6 +569,23 @@ describe("transit-prepare-feed.py", () => {
     );
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign_code\nr1,now,t1,NCE\n",
+    );
+    expect(out("stop_times.txt").split("\n")[0]).toMatch(/,stop_headsign_code$/);
+  });
+
+  it("shows a destination without the line in front of it", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,E-1,,3\nr2,A,,Ferry,4\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"E-1 -> Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3, -> Hel\n',
+    });
+    run(zip);
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3,-> Hel\n',
     );
   });
 
@@ -1122,6 +1141,25 @@ describe("transit-prepare-feed.py", () => {
         none: ["tu", "Eu,1,,", ""],
       });
       expect(left).toHaveLength(6);
+    });
+
+    it.each([
+      ["a bus's", "10,3", ["a"]],
+      ["a tram's", "10,900", ["a"]],
+      ["that of a bus whose line has no name", ",3", ["a", "b"]],
+      ["that of a bus on line ?", "?,3", ["a", "b"]],
+      ["a train's", "RE1,2", ["a", "b"]],
+      ["a train's with its class", "S1,109", ["a", "b"]],
+    ])("may have another number of their own: %s", (_, line, stay) => {
+      merged(
+        { a: ["mo", "", calls("a")], b: ["tu", "", calls("b")] },
+        {
+          "routes.txt": `route_id,route_short_name,route_type\nr1,${line}\n`,
+          "trips.txt": "route_id,service_id,trip_id,trip_short_name\nr1,mo,a,801\nr1,tu,b,904\n",
+        },
+      );
+      const left = out("trips.txt").trim().split("\n").slice(1);
+      expect(left.map((l) => l.split(",")[2])).toEqual(stay);
     });
 
     it("stay when another row names them, or when they share a block", () => {
