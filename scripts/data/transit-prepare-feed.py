@@ -7,7 +7,7 @@
                             [--rail-lines LINE=TYPE[ NAME],…]
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
                             [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip]
-                            [--same-trips merge]
+                            [--same-trips merge|any-number]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
 what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
@@ -96,6 +96,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
    unless its messages name no trips (rt_trips).
+   any-number (`same_trips` in transit-feeds.jsonl): a regional train that runs twice on a day, the same
+   in all but its number, runs once on it. SNCB has 55 such trains on a weekday. The apps don't show the number, but
+   the boards know a neighbour's copy of a train by it: on a day with only one of the two, that one stays.
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
@@ -178,6 +181,8 @@ BUS_CHANGE_M = 72
 SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed",
              "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id",
              "ticketing_type")
+# Regional to MOTIS: route types that aren't high-speed, long-distance or night trains
+REGIONAL_TRAINS = {2, 103, 104, 106, 107, 108, 109, 403, 404}
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -927,23 +932,25 @@ def slim_shapes(folder):
     return len(points), len(kept)
 
 
-def lines_without_numbers(z, names):
+def lines_without_numbers(z, names, regional=False):
     """The lines whose trips' own numbers nobody sees: the apps show one only for a train, or where the
-    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS."""
+    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS.
+    regional: those of regional trains with a name too (--same-trips any-number)."""
     if "routes.txt" not in names:
         return set()
     lines = set()
     for r in read_rows(z, "routes.txt"):
         kind = (r.get("route_type") or "").strip()
         train = not kind.isdigit() or int(kind) in (2, 403, 404) or 100 <= int(kind) < 200
-        if not train and (r.get("route_short_name") or "").strip() not in ("", "?"):
+        unseen = not train or regional and kind.isdigit() and int(kind) in REGIONAL_TRAINS
+        if unseen and (r.get("route_short_name") or "").strip() not in ("", "?"):
             lines.add(r.get("route_id"))
     return lines
 
 
-def merge_days(folder, lo, hi):
+def merge_days(folder, lo, hi, any_number=False):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
-    Its days are those in [lo, hi]. Returns how many trips it left out."""
+    Its days are those in [lo, hi]. any_number: and lets a regional train run once a day. Returns how many trips it left out."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"trips.txt", "stop_times.txt"} <= names:
         return 0
@@ -952,6 +959,8 @@ def merge_days(folder, lo, hi):
     named = named_trips(z, names)
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
     last, unseen = last_days(z, names), lines_without_numbers(z, names)
+    regional = lines_without_numbers(z, names, regional=True) - unseen if any_number else set()
+    number, either = {}, unseen | regional
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
@@ -960,7 +969,9 @@ def merge_days(folder, lo, hi):
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
             until[trip] = last.get(r["service_id"], "")
-            if r.get("route_id") in unseen:
+            if r.get("route_id") in regional:
+                number[trip] = r.get("trip_short_name", "")
+            if r.get("route_id") in either:
                 r["trip_short_name"] = ""
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
@@ -1021,21 +1032,27 @@ def merge_days(folder, lo, hi):
     # The new days get a service of their own if there is none yet, and a chain a block of its own: on
     # its new days another chain of its old block may run
     gone, service, block, new = set(), {}, {}, {}
-    for first, *more in same.values():
-        if not more:
-            continue
-        gone.update(t for c in more for t in c)
-        own = all_days = on[first[0]]
-        for c in more:
-            all_days |= on[c[0]]
-        if all_days != own:
-            if all_days not in known:
-                known[all_days] = f"same-trips-{len(new)}"
-                new[known[all_days]] = all_days
-            name = f"same-trips-{len(service)}" if len(first) > 1 else ""
-            for t in first:
-                service[t], block[t] = known[all_days], name
-    if not gone:
+    for copies in same.values():
+        numbers = {}
+        for c in copies:
+            numbers.setdefault(tuple(number.get(t) for t in c), []).append(c)
+        there = 0  # the days it runs on under the numbers before
+        for first, *more in numbers.values():
+            gone.update(t for c in more for t in c)
+            all_days = 0
+            for c in (first, *more):
+                all_days |= on[c[0]]
+            all_days, there = all_days & ~there, there | all_days
+            if not all_days:
+                gone.update(first)
+            elif all_days != on[first[0]]:
+                if all_days not in known:
+                    known[all_days] = f"same-trips-{len(new)}"
+                    new[known[all_days]] = all_days
+                name = f"same-trips-{len(service)}" if len(first) > 1 else ""
+                for t in first:
+                    service[t], block[t] = known[all_days], name
+    if not gone and not service:
         return 0
     if new.keys() & days.keys() or {b for b in block.values() if b} & blocks.keys():
         raise ValueError("a service or a block is already called same-trips-…")
@@ -1251,7 +1268,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         try:
             if shapes := slim_shapes(part):
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
-            if same_trips and first_day and (n := merge_days(part, lo, hi)):
+            if same_trips and first_day and (n := merge_days(part, lo, hi, same_trips == "any-number")):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
         except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
@@ -1302,6 +1319,8 @@ def main(argv):
             not_in = next(it)
         elif a == "--same-trips":
             same_trips = next(it)
+            if same_trips not in ("merge", "any-number"):
+                raise ValueError(f"--same-trips: {same_trips!r}")
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):

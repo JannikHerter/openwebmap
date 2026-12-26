@@ -60,6 +60,8 @@ The list is transit-feeds.jsonl, one feed per line:
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
+    same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
+                  same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -315,7 +317,7 @@ def shell():
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
-            print("prepare", f"{f['id']}|--same-trips|merge")
+            print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])

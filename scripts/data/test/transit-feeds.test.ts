@@ -240,11 +240,18 @@ it("leaves out trips that another file has only while that file is good", async 
 it("merges trips that are the same on other days, but not where realtime data names them", async () => {
   const rt = "https://a.example/rt";
   const live = { rt, rt_licence: "CC-BY-4.0" };
-  list({ id: "a" }, { id: "b", rt }, { id: "c", ...live }, { id: "d", ...live, rt_trips: false });
+  list(
+    { id: "a" },
+    { id: "b", rt },
+    { id: "c", ...live, same_trips: "any-number" },
+    { id: "d", ...live, rt_trips: false },
+    { id: "e", same_trips: "any-number" },
+  );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
+    "prepare e|--same-trips|any-number",
   ]);
 });
 
