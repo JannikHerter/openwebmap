@@ -343,7 +343,11 @@ function oncePerTrain(all: StopTime[], arrivals: boolean): StopTime[] {
     const goal = furthest(group, size);
     const best = wholeOne(group, whole, arrivals);
     if (best) {
-      replace(instead, group, best, goal);
+      // (a file that goes further than DELFI's trip, but not to where people stay seated to, doesn't name the train's end)
+      const { headsign } = best.row;
+      const own =
+        goesOn(best.row) && words(headsign).length > 0 && !sameWord(headsign, goal.row.headsign);
+      replace(instead, group, best, own ? best : goal);
       continue;
     }
     const differ = group.some((a) => group.some((b) => later(a, b) > SAME_TRAIN_MS));
@@ -352,8 +356,11 @@ function oncePerTrain(all: StopTime[], arrivals: boolean): StopTime[] {
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
 }
 
-/** A way over a station in between is at most this much longer than the straight line, as the crow flies. */
-const DETOUR = 1.25;
+/**
+ * A way over a station in between is at most this much longer than the straight line, as the crow flies: 1.06 at most in the pairs
+ * of the trial (transit.md), but 1.12 for a portion that leaves the way (Köln – Innsbruck, if the train goes to Wien).
+ */
+const DETOUR = 1.1;
 
 /** Whether the train of `row` passes where the one of `part` ends (or comes from there), as far as that can be told. */
 function onWay(part: StopTime, row: StopTime, end: End): boolean {
@@ -361,7 +368,8 @@ function onWay(part: StopTime, row: StopTime, end: End): boolean {
   if (!here || !a || !b) return false;
   return (
     distanceM(a, b) <= SAME_END_M ||
-    distanceM(here, a) + distanceM(a, b) <= DETOUR * distanceM(here, b)
+    (distanceM(here, a) <= distanceM(here, b) &&
+      distanceM(here, a) + distanceM(a, b) <= DETOUR * distanceM(here, b))
   );
 }
 
@@ -395,23 +403,39 @@ function withoutParts(rows: StopTime[]): { rows: StopTime[]; whole: Set<StopTime
     if (l?.far) trains.set(l.train, [...(trains.get(l.train) ?? []), l]);
   }
   const skip = new Set<StopTime>();
-  const whole = new Set<StopTime>();
+  const parts = new Map<Listing, Listing[]>();
   for (const group of trains.values()) {
     for (const part of group) {
       const { row } = part;
-      if (!numbered(row) || updated(row) || !row.headsign || goesOn(row)) continue;
+      if (!numbered(row) || updated(row) || !row.headsign) continue;
+      if (row.headsign !== row.tripTo?.name) continue;
       const all = group.find((o) => !numbered(o.row) && hasPart(part, o));
       if (!all) continue;
       skip.add(row);
-      whole.add(all.row);
+      parts.set(all, [...(parts.get(all) ?? []), part]);
     }
   }
-  return { rows: rows.filter((s) => !skip.has(s)), whole };
+  // (the copy may be the one with the platform)
+  const whole = new Map(
+    [...parts].map(([all, copies]) => [all.row, merged(all, all, all, [all, ...copies])]),
+  );
+  return {
+    rows: rows.filter((s) => !skip.has(s)).map((s) => whole.get(s) ?? s),
+    whole: new Set(whole.values()),
+  };
 }
 
+/** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none. */
+function words(name = ""): string[] {
+  const plain = name.toLowerCase().replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
+  return (plain.match(/\p{L}{4,}/gu) ?? []).filter((w) => !/^(haupt)?bahnhof$|^tief$/.test(w));
+}
+
+const sameWord = (a?: string, b?: string) => words(a).some((w) => words(b).includes(w));
+
 /** Whether people stay seated in it to somewhere further than its last stop: the headsign names another place. */
-function goesOn(row: StopTime): boolean {
-  return !!row.headsign && row.headsign !== row.tripTo?.name;
+function goesOn({ headsign, tripTo }: StopTime): boolean {
+  return !!headsign && headsign !== tripTo?.name && !sameWord(headsign, tripTo?.name);
 }
 
 /**
@@ -428,7 +452,7 @@ function wholeOne(group: Listing[], whole: Set<StopTime>, arrivals: boolean): Li
     (o) =>
       !reported(o.row) &&
       apart(all, o) <= SAME_TRAIN_MS &&
-      (goesOn(all.row) || reach(o) - reach(all) <= BORDER_M),
+      (arrivals || goesOn(all.row) || reach(o) - reach(all) <= BORDER_M),
   );
   if (!good) return;
   const first = start(group);

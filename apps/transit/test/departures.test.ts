@@ -359,6 +359,143 @@ describe("station departures", () => {
       expect(await board(rj, other)).toHaveLength(2);
   });
 
+  it("keeps portions of a train, and what only one of its listings knows", async () => {
+    const places = {
+      amsterdam: ["Amsterdam Centraal", 52.379, 4.9],
+      wien: ["Wien Hbf", 48.185, 16.377],
+      innsbruck: ["Innsbruck Hbf", 47.263, 11.401],
+      hamburg: ["Hamburg Hbf", 53.553, 10.007],
+      basel: ["Basel SBB", 47.547, 7.589],
+      zurich: ["Zürich HB", 47.378, 8.54],
+      liestal: ["Liestal", 47.484, 7.731],
+      muenchen: ["München Hbf", 48.14, 11.558],
+      bremen: ["Bremen Hbf", 53.083, 8.814],
+      frankfurt: ["Frankfurt (Main) Hauptbahnhof", 50.107, 8.663],
+      passau: ["Passau Hbf", 48.574, 13.451],
+      budapest: ["Budapest-Keleti", 47.5, 19.084],
+      kuty: ["Kuty(Gr)", 48.66, 17.048],
+      decin: ["Decin hl.n.", 50.774, 14.201],
+      dresden: ["Dresden Hbf", 51.04, 13.732],
+      koeln: [50.943, 6.959],
+      hannover: [52.377, 9.741],
+      wuerzburg: [49.802, 9.936],
+      linz: [48.29, 14.292],
+      breclav: [48.7547, 16.893],
+    } as const;
+    type End = Exclude<
+      keyof typeof places,
+      "koeln" | "hannover" | "wuerzburg" | "linz" | "breclav"
+    >;
+    type Here = Exclude<keyof typeof places, End>;
+    let n = 0;
+    const train = (line: string, no: string, from: End, here: Here, to: End, feed = "de") => {
+      const end = (e: End) => {
+        const [name, lat, lon] = places[e];
+        return { stopId: `${feed}_${e}`, name, lat, lon };
+      };
+      const [lat, lon] = places[here];
+      const t = "2027-01-13T10:12:00Z";
+      return {
+        mode: "HIGHSPEED_RAIL",
+        routeShortName: line,
+        tripShortName: no,
+        tripId: `20270113_07:12_${feed}_${++n}`,
+        headsign: places[to][0] as string,
+        tripFrom: end(from),
+        tripTo: end(to),
+        realTime: false,
+        place: { stopId: `${feed}_5`, lat, lon, scheduledDeparture: t, scheduledArrival: t },
+      };
+    };
+    for (const [a, b] of [
+      // a night train that splits on the way, and comes together there
+      [
+        train("NJ", "429", "amsterdam", "koeln", "wien"),
+        train("91N", "429", "amsterdam", "koeln", "innsbruck"),
+      ],
+      [
+        train("NJ", "428", "wien", "koeln", "amsterdam"),
+        train("91N", "428", "innsbruck", "koeln", "amsterdam"),
+      ],
+      [
+        train("ICE", "588", "muenchen", "wuerzburg", "hamburg"),
+        train("25", "588", "muenchen", "wuerzburg", "bremen"),
+      ],
+      // the one by number goes further, or comes from further away
+      [
+        train("ICE", "71", "hamburg", "hannover", "basel"),
+        train("20", "71", "hamburg", "hannover", "zurich"),
+      ],
+      [
+        train("ICE", "73", "hamburg", "hannover", "basel"),
+        train("20", "73", "hamburg", "hannover", "liestal"),
+      ],
+      [
+        train("ICE", "72", "basel", "hannover", "hamburg"),
+        train("20", "72", "zurich", "hannover", "hamburg"),
+      ],
+      // both by number, or in two files
+      [
+        train("27", "174", "kuty", "breclav", "decin"),
+        train("28", "174", "kuty", "breclav", "decin"),
+      ],
+    ]) {
+      expect(await board(a, b)).toHaveLength(2);
+      expect(await arrivals(a, b)).toHaveLength(2);
+    }
+
+    // arrivals: the one from Frankfurt stays, though another file's goes further from here
+    const ice = train("ICE", "21", "frankfurt", "linz", "wien");
+    const copy = train("91", "21", "passau", "linz", "wien");
+    const further = train("EC", "21", "passau", "linz", "budapest", "at-oebb");
+    expect(await arrivals(ice, copy, further)).toMatchObject([{ tripId: ice.tripId }]);
+
+    // DELFI's trip goes on to Kiel: a file that ends in Dresden doesn't say where the train goes
+    const kiel = {
+      ...train("RJ", "174", "budapest", "breclav", "decin"),
+      headsign: "Kiel Hbf",
+    };
+    const part = train("27", "174", "kuty", "breclav", "decin");
+    const short = train("rj", "174", "budapest", "breclav", "dresden", "sk-zsr");
+    expect(await board(kiel, part, short)).toEqual([kiel]);
+    // but it does if DELFI only says "Hauptbahnhof"
+    const vague = { ...kiel, headsign: "Hauptbahnhof" };
+    expect(await board(vague, part, short)).toMatchObject([
+      { tripId: kiel.tripId, headsign: "Dresden Hbf" },
+    ]);
+    // "Decin" is no other place than "Decin hl.n.": the train ends there, the other file's goes on
+    const ends = { ...kiel, headsign: "Decin" };
+    expect(await board(ends, part, short)).toMatchObject([{ tripId: short.tripId }]);
+
+    // the platform that only the copy has
+    const track = { ...part, place: { ...part.place, scheduledTrack: "3" } };
+    expect(await board(kiel, track)).toMatchObject([
+      { tripId: kiel.tripId, place: { scheduledTrack: "3" } },
+    ]);
+    // DELFI's report stays where another file's listing comes from further away
+    const late = { ...train("RJ", "175", "decin", "breclav", "budapest"), realTime: true };
+    const latePart = train("27", "175", "decin", "breclav", "kuty");
+    const far = train("rj", "175", "hamburg", "breclav", "budapest", "sk-zsr");
+    expect(await arrivals(late, latePart, far)).toMatchObject([{ tripId: late.tripId }]);
+    // a copy that doesn't say where to, or at another station of the city
+    for (const other of [
+      { ...part, headsign: undefined, tripTo: { ...part.tripTo, name: undefined } },
+      { ...part, place: { ...part.place, lat: 48.77 } },
+      // with another time of departure or arrival
+      { ...part, place: { ...part.place, scheduledDeparture: "2027-01-13T10:14:00Z" } },
+      { ...part, place: { ...part.place, scheduledArrival: "2027-01-13T10:10:00Z" } },
+    ])
+      expect(await board(kiel, other)).toHaveLength(2);
+    // one only arrives and the other only leaves: no time to compare
+    const from = { ...kiel, place: { ...kiel.place, scheduledArrival: undefined } };
+    const to = { ...part, place: { ...part.place, scheduledDeparture: undefined } };
+    expect(await board(from, to)).toHaveLength(2);
+    // another country's file with a number for a line has no copy: the two are joined as ever (the first one of a tie)
+    const foreign = train("27", "174", "budapest", "breclav", "decin", "sk-zsr");
+    const named = train("RJ", "174", "budapest", "breclav", "decin");
+    expect(await board(foreign, named)).toMatchObject([{ tripId: foreign.tripId }]);
+  });
+
   it("shows a train that ends here once on a board of arrivals, from where it really starts", async () => {
     // Luxembourg on 28 Dec 2026: SNCF has the train from Metz, the Luxembourg file from the border
     const here = { lat: 49.6, lon: 6.134 };
