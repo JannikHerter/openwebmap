@@ -1,0 +1,18 @@
+# Can GitHub's runners reach these four publishers? One small request each, from three runners
+name: Trial - reach four publishers
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [.github/workflows/tc-reach.yml]
+permissions: { contents: read }
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    steps:
+      - run: |
+          curl -s -m 5 -H Metadata:true "http://169.254.169.254/metadata/instance/compute/location?api-version=2021-02-01&format=text"; echo
+          for u in https://gtfs.ztm.waw.pl/last https://zet.hr/gtfs-scheduled/latest https://atpsassari.it/media/files/atpss-gtfs.zip https://www.atpnuoro.it/media/files/dati_atpnu.zip; do
+            (o=$(mktemp -d); curl -sS -L -r 0-1023 --connect-timeout 60 --max-time 100 --max-filesize 3000000 -A "timetable-fetch/1.0" -D $o/h -o $o/b -w "%{http_code} %{content_type} %{size_download} B, connect %{time_connect} s, first byte %{time_starttransfer} s, %{num_redirects} redirects\n" $u >$o/w 2>&1; echo "== $u"; cat $o/w; [[ $u == *atp* || $u == *zet* ]] && { grep -iE '^(HTTP|server|content-type|retry|x-|cf-|location)' $o/h | cut -c1-200; head -c 500 $o/b | tr -cd '[:print:]\n' | head -12; }; echo) >$RANDOM.txt &
+          done; wait; cat *.txt
