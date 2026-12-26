@@ -156,21 +156,25 @@ impl Register {
         Ok(r)
     }
 
-    /// Of each postcode with 20 addresses or more: the names of the municipality, village and post's town
+    /// Of each postcode with 20 addresses or more: their middle, and the names of the municipality, village and post's town
     /// most of them are in.
-    pub fn postcode_towns(&self) -> BTreeMap<&str, Vec<String>> {
+    pub fn postcode_towns(&self) -> BTreeMap<&str, (Spot, Vec<String>)> {
         type Count<'a> = BTreeMap<&'a [String], u32>;
-        let mut all: BTreeMap<&str, (u32, [Count; 3])> = BTreeMap::new();
+        let mut all: BTreeMap<&str, ([u64; 3], [Count; 3])> = BTreeMap::new();
         for t in self.list.iter().filter(|t| !t.postcode.is_empty()) {
             let (n, counts) = all.entry(&t.postcode).or_default();
-            *n += 1;
+            n.iter_mut().zip([1, u64::from(t.at.x), u64::from(t.at.y)]).for_each(|(n, more)| *n += more);
             for (count, names) in counts.iter_mut().zip([&t.municipality, &t.place, &t.post]) {
                 *count.entry(names).or_default() += u32::from(!names.is_empty());
             }
         }
         let most = |count: Count| count.into_iter().max_by_key(|c| c.1).map_or(Vec::new(), |c| c.0.to_vec());
-        let all = all.into_iter().filter(|(_, (n, _))| *n >= 20);
-        all.map(|(code, (_, counts))| (code, counts.into_iter().flat_map(most).collect())).collect()
+        let all = all.into_iter().filter(|(_, (n, _))| n[0] >= 20);
+        all.map(|(code, ([n, x, y], counts))| {
+            let middle = Spot { x: (x / n) as u32, y: (y / n) as u32 };
+            (code, (middle, counts.into_iter().flat_map(most).collect()))
+        })
+        .collect()
     }
 
     /// The register's addresses within `metres`, nearest first.
