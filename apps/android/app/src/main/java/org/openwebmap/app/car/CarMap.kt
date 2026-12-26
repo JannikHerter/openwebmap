@@ -3,6 +3,7 @@ package org.openwebmap.app.car
 import android.graphics.PointF
 import android.graphics.Rect
 import org.openwebmap.app.core.api.gapsAhead
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
@@ -15,6 +16,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.navigationPuck
@@ -98,10 +100,7 @@ class CarMap(
 ) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
-    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>) {
-        /** As the routes were asked for, except the start: the car's position, which nobody asks for here. */
-        val waypoints: List<Place> get() = listOf(destination) + charging + destination
-    }
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>, val from: LngLat?)
 
     private var dark = false
     private var ready = false
@@ -180,8 +179,8 @@ class CarMap(
     }
 
     /** `charging`: the charging stops the routes go through, numbered on the map as on the phone. */
-    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList()) {
-        preview = Preview(routes, selected, destination, charging)
+    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList(), from: LngLat? = null) {
+        preview = Preview(routes, selected, destination, charging, from)
         // a preview has no "road ahead" part: the routes fit into all that is free
         applyPadding()
         draw()
@@ -300,13 +299,16 @@ class CarMap(
             renderer.setRoutes(routes, selected)
         }
         // from where the route ends to the place itself, where no road leads there
-        renderer.setRouteGaps(
-            when {
-                nav != null -> gapsAhead(nav.route, nav.waypoints, roundTripPoint())
-                preview != null -> routes.getOrNull(selected)?.let { gapsAhead(it, preview.waypoints) }.orEmpty()
-                else -> emptyList()
-            },
-        )
+        when {
+            // (while a new route is asked for, the stops passed are gone from the trip but not from
+            // the route: the dots stay as they are)
+            nav != null -> if (nav.status == RouteStatus.READY) renderer.setRouteGaps(gapsAhead(nav.route, nav.waypoints, roundTripPoint()))
+            else -> renderer.setRouteGaps(
+                preview?.let { p ->
+                    routes.getOrNull(selected)?.let { missedStops(it, listOf(p.from) + p.charging.map(Place::lngLat) + p.destination.lngLat) }
+                }.orEmpty().map { it.line },
+            )
+        }
         val congestion = nav?.congestion.orEmpty()
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion

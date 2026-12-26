@@ -655,7 +655,9 @@ internal val Vehicle.label: Int
  * the map); on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
+private fun MissedStopLine(route: Route, ui: UiState, options: RouteOptions, locale: Locale) {
+    val hike = route.mode == TravelMode.WALK && !options.wheelchair && options.walkType == WalkType.HIKE &&
+        options.hikeDifficulty < SAC_LEVELS.last
     val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
     val missed = missedStops(route, stops).firstOrNull() ?: return
     val distance = displayDistance(missed.meters, locale)
@@ -670,8 +672,8 @@ private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Loc
             stringResource(R.string.routeGapNotInTime),
             if (hike) stringResource(R.string.routeShortHike) else null,
         ).joinToString(" "),
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
-        style = MaterialTheme.typography.bodyMedium,
+        Modifier.padding(top = 4.dp).testTag("routeEndsShort"),
+        style = MaterialTheme.typography.bodySmall,
         // a car park some way from the door is nothing unusual, a walk that doesn't get there is
         color = if (route.mode.motorised) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
     )
@@ -1257,16 +1259,6 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
         }
-        // right below the time it is about
-        ui.route?.let { route ->
-            val o = prefs.routing
-            MissedStopLine(
-                route,
-                ui,
-                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
-                locale,
-            )
-        }
         energy?.saving?.let { saving ->
             EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
@@ -1749,6 +1741,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    // right below the time it is about (not for a trip that was changed since)
+                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

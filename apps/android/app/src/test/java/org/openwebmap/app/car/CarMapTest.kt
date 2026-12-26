@@ -135,6 +135,10 @@ class CarMapTest : CarTest() {
         val hut = RUDOLFPLATZ.copy(id = "hut", lngLat = LngLat(6.92, 50.93))
         map.showPreview(routes, 0, hut)
         assertEquals(listOf(listOf(routes[0].shape.last(), hut.lngLat)), renderer.routeGaps)
+        // the car stands far from the road the route begins on
+        val field = LngLat(6.99, 50.95)
+        map.showPreview(routes, 0, RUDOLFPLATZ, from = field)
+        assertEquals(listOf(listOf(routes[0].shape.first(), field)), renderer.routeGaps)
         map.clearPreview()
         assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
     }

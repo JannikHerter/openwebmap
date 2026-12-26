@@ -101,6 +101,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.api.missedStops
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -1047,11 +1048,14 @@ private fun MapEffects(
     // from where the route ends to the place itself, where no way of the trip leads there
     val roundTripPoint = stringResource(R.string.roundTripPoint)
     val waypoints by remember(nav) { derivedStateOf { nav.value?.waypoints } }
-    LaunchedEffect(c, ui.route, ui.routeLoad, ui.from, ui.via, ui.to, route, waypoints, hideRoutes) {
+    val rerouting by remember(nav) { derivedStateOf { nav.value.let { it != null && it.status != RouteStatus.READY } } }
+    LaunchedEffect(c, ui.route, ui.routeLoad, ui.from, ui.via, ui.to, route, waypoints, rerouting, hideRoutes) {
         val active = route
         val planned = ui.route
         c.setRouteGaps(
             when {
+                // the stops passed are gone from the trip already, but not from the route
+                rerouting -> return@LaunchedEffect
                 active != null -> gapsAhead(active, waypoints.orEmpty(), roundTripPoint)
                 hideRoutes || planned == null -> emptyList()
                 // the line still on the map belongs to the trip before the change
