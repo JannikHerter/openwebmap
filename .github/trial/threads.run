@@ -6,6 +6,7 @@ TIMETABLE=trial-transit-countries/set-four.tar.zst
 MOTIS=51778831022/motis-image
 REQUESTS=51816349577/serve-timetables
 # a runner each
-ORDERS='main,new new,main'
+ORDERS='main,new,new,main new,main,main,new'
 # <label>|<times the usual load>|<times as many trips on top>|<seconds>|<long car routes at all times>
-PHASES='normal|1|20|60|0;very busy|10|3|60|0;normal, 3 long car routes at all times|1|20|60|3'
+# (10 times the usual load is more than 4 cores can do: Valhalla's queue grew to 10 seconds with both, run 51865592038)
+PHASES='normal|1|20|240|0;very busy|4|5|240|0;normal, 1 long car route at all times|1|20|180|1;normal, 3 long car routes at all times|1|20|240|3'
