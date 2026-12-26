@@ -5,6 +5,7 @@ import type { CountryAt } from "../lib/region.ts";
 const TIMETABLES: ReadonlySet<string> = new Set([
   "de",
   "nl",
+  "be",
   "lu",
   "ch",
   "li",

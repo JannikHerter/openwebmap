@@ -540,9 +540,8 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   See the [trial import with the original four feeds](data-sources/transit.md#feeds).
-- **Missing networks** include Austrian local transport and most Belgian operators, which
-  [require registration](data-sources/transit.md#not-included-owner-must-register--sign).
-  The [TEC timetable](data-sources/transit.md#feeds) for Wallonia is available but disabled.
+- **Missing networks** include Austrian local transport, which
+  [requires registration](data-sources/transit.md#not-included-owner-must-register--sign).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).

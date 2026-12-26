@@ -446,8 +446,9 @@ def trips_in(z, other, keep, lo, hi):
 
 
 def routes_left_out(z, drop, only, lines=()):
-    """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency"), and with `only`
-    those of all the other agencies."""
+    """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency", or
+    "LINE LONG NAME@agency" where the agency has several lines of that name), and with `only` those of
+    all the other agencies."""
     named = {r.get("agency_id", ""): trim(r.get("agency_name", "")) for r in read_rows(z, "agency.txt")}
     if missing := {*drop, *only} - {*named.values()}:
         print(f"    no agency is named {', '.join(sorted(missing))} any more: see its line in transit-feeds.jsonl")
@@ -458,10 +459,10 @@ def routes_left_out(z, drop, only, lines=()):
     left, found = set(), set()
     for r in read_rows(z, "routes.txt"):
         agency = r.get("agency_id", "")
-        line = f"{trim(r.get('route_short_name', ''))}@{named.get(agency)}"
-        if line in lines:
-            found.add(line)
-        if agency in ids or line in lines or (only and agency not in named):
+        short, long = trim(r.get("route_short_name", "")), trim(r.get("route_long_name", ""))
+        named_here = {f"{short}@{named.get(agency)}", f"{short} {long}@{named.get(agency)}"} & {*lines}
+        found |= named_here
+        if agency in ids or named_here or (only and agency not in named):
             left.add(r["route_id"])
     if missing := {*lines} - found:
         print(f"    no line is {', '.join(sorted(missing))} any more: see `replaces_lines` in transit-feeds.jsonl")

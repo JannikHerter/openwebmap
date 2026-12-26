@@ -39,7 +39,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   this file has their trips too. Once this one is missing, hasn't begun,
                   ends within REPLACES_DAYS or loses most of its trips within days, the
                   other feed's are back
-    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
+    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator. If it has
+                  several with that number: "LINE LONG NAME@operator"
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
@@ -76,8 +77,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
-at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
-shared among the server's feeds, see apps/transit/src/realtime.ts).
+at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests
+(without it a minute shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
@@ -581,8 +582,9 @@ def fetch_from(address, feed, old, seconds, checks):
     # (the next timetable year, a newer resource) is a new file, whatever its date: on
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     same = os.path.exists(path) and old.get("source") == url and not force
+    retries = hosts().get(server(address), {}).get("retries", 3)
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
-    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", "10",
+    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", str(retries), "--retry-delay", "10",
             "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
             "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]

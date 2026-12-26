@@ -109,8 +109,6 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Public transport for Belgium** — register for SNCB, De Lijn and STIB (owner), and
-  add [TEC in Wallonia](data-sources/transit.md#feeds)
 - **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one

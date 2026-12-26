@@ -5,7 +5,7 @@ import org.openwebmap.app.core.geo.countryAt
 
 /** Timetable feeds are independent of road imports. The Swiss feed covers Liechtenstein too. */
 private val TIMETABLES = setOf(
-    "de", "nl", "lu", "ch", "li", "cz", "fr",
+    "de", "nl", "be", "lu", "ch", "li", "cz", "fr",
     "sk", "si", "hr", "rs", "al", "lv", "is",
     "fi", "no", "se", "ie", "at",
     "es", "pt", "it", "pl",
