@@ -48,7 +48,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column and the
    stops' own headsigns a name MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
-   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason.
+   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason. So does a train whose headsign is
+   one word in capitals that no station of its line has in its name ("UZAR", a code on the RER in Paris, or "CIVIS", a kind of train near
+   Madrid: train_codes). Only trains: a bus may well end in a village after which no stop is named.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
    line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
    people would read "DRF" for European Sleeper's night train.
@@ -128,6 +130,7 @@ import os
 import re
 import shutil
 import sys
+import unicodedata
 import zipfile
 import zlib
 
@@ -629,16 +632,60 @@ def is_code(headsign):
     )
 
 
+# One word in capitals, no digit: a code ("UZAR") or a place ("LYON"). Two letters may be a
+# short form people know
+CAPITALS = re.compile(r"[^\W\d_]{3,}")
+
+
+def words(name):
+    """The words of a name, in capitals and without accents."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+    return re.findall(r"[^\W\d_]+", plain.upper())
+
+
+def train_codes(z, names):
+    """The trips of trains whose headsign is one word in capitals that is in no name of a station
+    on their line."""
+    if not {"routes.txt", "trips.txt", "stops.txt", "stop_times.txt"} <= names:
+        return set()
+    rail = {r["route_id"] for r in read_rows(z, "routes.txt")
+            if re.fullmatch(r"2|10\d", trim(r.get("route_type", ""))) and "route_id" in r}
+    line_of, signs = {}, {}
+    for r in read_rows(z, "trips.txt") if rail else ():
+        if r.get("route_id") in rail and "trip_id" in r:
+            line_of[r["trip_id"]] = r["route_id"]
+            sign = r.get("trip_headsign", "").strip()
+            if CAPITALS.fullmatch(sign) and sign.isupper():
+                signs[r["trip_id"]] = sign
+    if not signs:
+        return set()
+    calls = {line_of[t]: set() for t in signs}
+    with z.open("stop_times.txt") as raw:
+        src = io.BufferedReader(raw, 1 << 20)
+        head = header(src.readline())
+        trip, stop = head.index("trip_id"), head.index("stop_id")
+        for line in src:
+            of = line_of.get(trim(cell(line, trip) or ""))
+            if of in calls:
+                calls[of].add(trim(cell(line, stop) or ""))
+    stops = {trim(r["stop_id"]): r for r in read_rows(z, "stops.txt") if "stop_id" in r}
+    known = {}
+    for line, ids in calls.items():
+        ids |= {trim(stops[i].get("parent_station", "")) for i in ids if i in stops}
+        known[line] = {w for i in ids if i in stops for w in words(stops[i].get("stop_name", ""))}
+    return {t for t, sign in signs.items() if not known[line_of[t]].issuperset(words(sign))}
+
+
 # A value of only blanks, not the first one of its line
 BLANK = re.compile(rb',"?[ \t]+"?[,\r\n]')
 
 
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
-                trim_ids=False, line_names=None):
+                trim_ids=False, line_names=None, coded=()):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
+    them; `coded`: trips known to have one, see train_codes), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
     Warsaw's; `line_names`: route_id → name). A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
     the trip's (all of Rome's metro). `headsigns`: a column's name and another one for it. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
@@ -700,7 +747,7 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                     of, _, to = shown.partition(" -> ")
                     if of == line_names.get(trim(fields(line)[line_col])):
                         shown = to.strip()
-                if shown and is_code(shown):
+                if shown and (tid in coded or is_code(shown)):
                     codes.append(shown)
                     shown = ""
                 if shown != headsign:
@@ -1213,7 +1260,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                         moved if name == "trips.txt" else None, renamed.get(name),
                         not_by_bus if name == "stop_times.txt" else (), not_bus, codes,
                         # (both files, or the ids no longer match; of a frequencies row MOTIS trims it)
-                        keep is not None and name != "frequencies.txt", line_names)
+                        keep is not None and name != "frequencies.txt", line_names,
+                        train_codes(z, names) if codes is not None else ())
                 if keep is not None and (name != "frequencies.txt" or rows):
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
                 if codes:

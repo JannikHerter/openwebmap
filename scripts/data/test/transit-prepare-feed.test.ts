@@ -589,6 +589,26 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("shows a train's last stop instead of a code in capitals, but keeps a place's name", () => {
+    const trips = (code: string) =>
+      "route_id,service_id,trip_id,trip_headsign\n" +
+      `r1,now,t1,${code}\nr1,now,t2,EVRY\nr2,now,t3,UZAR\nr1,now,t4,Uzar\n`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,D,,2\nr2,A,7,,3\n",
+      "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\na,Évry - Centre,48,2\nb,Rue Uzar,48,2.1\n",
+      "trips.txt": trips("UZAR"),
+      // the stop with that word in its name is only the bus's
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        "t1,08:00:00,08:00:00,a,1\nt2,08:00:00,08:00:00,a,1\nt3,08:00:00,08:00:00,b,1\n",
+    });
+    const log = run(zip);
+    expect(out("trips.txt")).toBe(trips(""));
+    expect(log).toContain("1 trips have a code as headsign (UZAR)");
+  });
+
   it("classes trains whose line has the train's number in its name", () => {
     const routes = (types: number[]) =>
       "route_id,route_short_name,route_type\n" +
