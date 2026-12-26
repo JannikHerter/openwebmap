@@ -2,6 +2,8 @@ name: Trial - our own addresses for all served countries
 # All twelve countries in one store, as the data scripts would make them: how long, how much memory and room. Then only
 # Belgium's records against the import of Belgium alone: with the neighbours' borders in the data, what of the differences
 # at the extract's edge is left?
+# Two jobs, as one runner's 350 minutes weren't enough with a slow download (26 December): the store is kept for a week, and a run
+# with STORE_RUN set starts from it without any download.
 # To run it: change `asked` below, or start an old run again.
 on:
   push:
@@ -11,7 +13,8 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
+  STORE_RUN: ''
   DATE: 261219
   REFERENCE_RUN: 51631320862
   REFERENCE: reference-belgium-261219
@@ -19,8 +22,8 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 300 }
-  twelve:
+    with: { jobs: 2, minutes: 330 }
+  store:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
@@ -31,6 +34,7 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
           sudo apt-get update -q > /dev/null; sudo apt-get install -y --no-install-recommends osmium-tool > /dev/null
       - name: The extracts, as one
+        if: env.STORE_RUN == ''
         run: |
           mkdir -p ~/in/pbf; cd ~/in/pbf
           cat > sums <<'S'
@@ -54,7 +58,7 @@ jobs:
           time osmium merge --no-progress -o ../map.osm.pbf ./*.osm.pbf; cd ..; rm -r pbf; ls -l map.osm.pbf; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-hamlets
+          ref: t3/own-addresses-rules-astra
           persist-credentials: false
       - uses: actions/cache@v6
         with:
@@ -64,13 +68,47 @@ jobs:
           key: address-large-${{ hashFiles('engine/Cargo.lock') }}
       - run: cargo build --release --locked -p owm-places -p owm-living
         working-directory: engine
-      - name: The store and its records
+      - name: The store
+        if: env.STORE_RUN == ''
         run: |
           set -o pipefail
-          mkdir -p out ours; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
+          mkdir -p out; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: the store" -a -o out/times.txt engine/target/release/owm-living build ~/in/map.osm.pbf store 1024 | tail -12
+          rm ~/in/map.osm.pbf; du -sh store; ls -l store | head; df -h /
+      - uses: actions/upload-artifact@v7
+        if: env.STORE_RUN == ''
+        with: { name: store-twelve, path: "store", compression-level: 0, retention-days: 7, include-hidden-files: true }
+      - uses: actions/upload-artifact@v7
+        if: env.STORE_RUN == ''
+        with: { name: store-times, path: out/, retention-days: 30 }
+  twelve:
+    needs: [slots, store]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-rules-astra
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - run: |
+          gh run download "${STORE_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n store-twelve -D store
+          gh run download "${STORE_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n store-times -D out
+          du -sh store; df -h /
+      - name: All records
+        run: |
+          set -o pipefail
+          mkdir -p out ours; b=engine/target/release; free -g; nproc
           timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
-          timed "the store" $b/owm-living build ~/in/map.osm.pbf store 1024 | tail -12
-          rm ~/in/map.osm.pbf; df -h /
           timed "all records" $b/owm-places records store 2>&1 | tail -20 | tee out/records.txt
           $b/owm-living info store | tee out/store.txt; du -sh store; df -h /
           timed "writing them out" $b/owm-places records store - | tee >(zstd -q -T2 -o ours/all.jsonl.zst) | grep -aoE '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
