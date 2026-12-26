@@ -17,21 +17,30 @@
 //   they are what is held in memory.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
 // - A response replaces the copy only when it is a GTFS-RT FeedMessage (feedMessageProblem).
+// - What would move a trip to a wrong day or by hours is left out of the copy (plausible).
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
 //   maxAgeS (no delays then, rather than old ones). A feed that is slow to change (the DE
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
 // - The copies are files, compressed (to a fifth: they are written again every minute), and go
 //   to MOTIS as a stream: 40 feeds are ~130 MB, and MOTIS asks for all of them at once.
+// - They outlive a restart (restore()): asking every publisher again takes about a minute, and
+//   a feed that gets 503 has no delays until MOTIS asks again. A copy from before the restart is
+//   only served while it is at most restoredMaxAgeS old, by the feed's own timestamp too. The
+//   file alone says what is needed: its name the feed and its URL, its time (mtime) when the
+//   publisher last confirmed it.
 
-import { createReadStream, mkdirSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { accessSync, createReadStream, mkdirSync, constants as modes } from "node:fs";
+import { readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline, Readable } from "node:stream";
 import { promisify } from "node:util";
-import { constants, createZstdDecompress, zstdCompress } from "node:zlib";
+import { constants, createZstdDecompress, zstdCompress, zstdDecompress } from "node:zlib";
+import { describeError } from "@openwebmap/shared/errors";
 import { validateFeedList } from "./gbfs/poller.ts";
 
 const compress = promisify(zstdCompress);
+const decompress = promisify(zstdDecompress);
 
 export interface RtFeed {
   id: string;
@@ -59,6 +68,8 @@ export interface RtRelayOptions {
   maxBackoffS?: number;
   /** A copy the publisher hasn't confirmed (200 or 304) for this long isn't served. */
   maxAgeS?: number;
+  /** A copy from before a restart is only served up to this age (see restore()). */
+  restoredMaxAgeS?: number;
   timeoutMs?: number;
   maxBytes?: number;
   /** The responses being downloaded, all together: a feed that would go over it tries again later. */
@@ -73,12 +84,16 @@ export interface RtRelayOptions {
 interface FeedState {
   cfg: RtFeed;
   host: string;
+  /** The copy's file name: of this feed at this URL. */
+  name: string;
   /** Size of the copy (unpacked); undefined: there is none. */
   bytes?: number;
   etag?: string;
   lastModified?: string;
   /** Last 200 or 304 from the publisher. */
   confirmedAt?: number;
+  /** Set while the copy is one from before the restart: not served after this. */
+  restoredUntil?: number;
   /** Last 200 with a new copy. */
   changedAt?: number;
   /** The copy's header timestamp (ms). */
@@ -111,6 +126,25 @@ export function readCopy(file: string): ReadableStream<Uint8Array> {
   // (an error reaches the reader through the stream it reads)
   const out = pipeline(createReadStream(file), createZstdDecompress(), () => {});
   return Readable.toWeb(out) as ReadableStream<Uint8Array>;
+}
+
+/** The files a relay writes; it leaves any other file in its folder alone. */
+const COPY_NAME = /\.pb\.zst(\.tmp)?$/;
+
+/**
+ * The folder for a relay's copies: `wanted`, or `fallback` when that is empty or can't be
+ * written (a mount Docker made as root): then the copies are lost with the container.
+ */
+export function copiesDir(wanted: string, fallback: string, log?: (msg: string) => void): string {
+  if (!wanted) return fallback;
+  try {
+    mkdirSync(wanted, { recursive: true });
+    accessSync(wanted, modes.R_OK | modes.W_OK | modes.X_OK);
+    return wanted;
+  } catch (e) {
+    log?.(`GTFS-RT: ${(e as Error).message}: copies in ${fallback}, lost with the container`);
+    return fallback;
+  }
 }
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
@@ -183,8 +217,8 @@ function fields(
     if (wire === 0) {
       const v = readVarint(buf, pos, to, 10);
       if (v < 0) return false;
-      field(num, wire, v, after);
-      pos = after;
+      pos = after; // (field() may read more, which moves `after`)
+      field(num, wire, v, pos);
     } else if (wire === 1 || wire === 5) {
       const end = pos + (wire === 1 ? 8 : 4);
       if (end > to) return false;
@@ -193,8 +227,9 @@ function fields(
     } else if (wire === 2) {
       const len = readVarint(buf, pos, to, 5);
       if (len < 0 || len > 0x7fffffff || after + len > to) return false;
-      field(num, wire, after, after + len);
-      pos = after + len;
+      const start = after;
+      pos = start + len;
+      field(num, wire, start, pos);
     } else return false; // groups (3, 4) aren't used in GTFS-RT; 6, 7 don't exist
   }
   return pos === to;
@@ -374,6 +409,91 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
   return timestamp === undefined ? {} : { timestamp };
 }
 
+/**
+ * A trip without a date is one of MOTIS' "today", the UTC date of the feed's timestamp. A bus at 1:30 belongs to
+ * yesterday's timetable ("25:30"), so from midnight UTC on tonight's delay moves the next night's bus, by a day if
+ * the feed has times. By 5:00 in Central Europe nearly all trips on the road are today's.
+ */
+function isNight(at: number): boolean {
+  return new Date(at).getUTCHours() < 5 && Number(BERLIN_HOUR.format(at)) < 5;
+}
+const BERLIN_HOUR = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin",
+  hour: "2-digit",
+});
+/** No bus leaves that early: the vehicle has a later trip already, or the feed is wrong (transit.md#delays-on-the-wrong-day). */
+const TOO_EARLY_S = -3600;
+/** Later than this it's another day's trip. Trains can be hours late. */
+const TOO_LATE_S = 12 * 3600;
+// GTFS-RT's TripDescriptor.ScheduleRelationship
+const CANCELED = 3;
+const ADDED = [1, 8]; // and NEW
+
+/** The int32 whose varint ends at `end`. (A negative one has 10 bytes: too large for readVarint to be exact.) */
+function int32(buf: Uint8Array, end: number): number {
+  let from = end - 1;
+  while ((buf[from - 1] ?? 0) >= 0x80) from--;
+  let value = 0;
+  for (let i = 0; i < 5 && from + i < end; i++) value |= ((buf[from + i] ?? 0) & 0x7f) << (7 * i);
+  return value;
+}
+
+/** Whether MOTIS may have the trip_update or vehicle in buf[from, to). */
+function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean): boolean {
+  let dated = false;
+  let relationship = 0;
+  let good = true;
+  fields(buf, from, to, (num, wire, start, end) => {
+    if (wire !== 2) return;
+    if (num === 1)
+      fields(buf, start, end, (n, w, a, b) => {
+        if (n === 3 && w === 2 && b > a) dated = true;
+        if (n === 4 && w === 0) relationship = a;
+      });
+    // (a vehicle's field 2 is its position, all floats)
+    if (num === 2)
+      fields(buf, start, end, (n, w, a, b) => {
+        if ((n !== 2 && n !== 3) || w !== 2) return; // arrival, departure
+        fields(buf, a, b, (k, kind, _value, until) => {
+          if (k !== 1 || kind !== 0) return;
+          const delay = int32(buf, until);
+          if (delay < TOO_EARLY_S || delay > TOO_LATE_S) good = false;
+        });
+      });
+  });
+  // Undated cancellations are mostly Renfe's long-distance trains: by day, so today is right. An added trip needs
+  // no date, and without its live data there is no such bus at all.
+  if (relationship === CANCELED) return true;
+  return good && (dated || !night || ADDED.includes(relationship));
+}
+
+/**
+ * The (checked) feed without the trips whose delay can't be right, or would land on another day's trip: rather
+ * no delay than a bus that is missing in the search. `at`: the feed's timestamp, ms.
+ */
+export function plausible(buf: Uint8Array, at: number): Uint8Array {
+  const night = isNight(at);
+  const kept: Uint8Array[] = [];
+  let from = 0; // of what is kept
+  let pos = 0; // of the field
+  fields(buf, 0, buf.length, (num, wire, start, end) => {
+    if (num === 2 && wire === 2) {
+      let good = true;
+      fields(buf, start, end, (n, w, a, b) => {
+        if ((n === 3 || n === 4) && w === 2 && !plausibleTrip(buf, a, b, night)) good = false;
+      });
+      if (!good) {
+        if (pos > from) kept.push(buf.subarray(from, pos));
+        from = end;
+      }
+    }
+    pos = end;
+  });
+  if (from === 0) return buf;
+  kept.push(buf.subarray(from));
+  return Buffer.concat(kept);
+}
+
 class NotModified {}
 /** The host refuses us, not this feed only. */
 class TooMany extends Error {}
@@ -400,6 +520,7 @@ export class RtRelay {
       hostGapS: 30,
       maxBackoffS: 300,
       maxAgeS: 600,
+      restoredMaxAgeS: 300,
       timeoutMs: 30_000,
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
       maxLoadingBytes: 128 * 1024 * 1024,
@@ -410,7 +531,11 @@ export class RtRelay {
     mkdirSync(opts.dir, { recursive: true });
     for (const cfg of opts.feeds) {
       const host = new URL(cfg.url).host;
-      const feed = { cfg, host, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
+      // (validateFeedList allows only ids that are file names; the URL's hash: a feed list from
+      // a new import may give the id to another feed)
+      const url = createHash("sha256").update(cfg.url).digest("hex").slice(0, 12);
+      const name = `${cfg.id}.${url}.pb.zst`;
+      const feed = { cfg, host, name, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
       this.feeds.set(cfg.id, feed);
       const h = this.hosts.get(host);
       if (h) h.feeds.push(feed);
@@ -430,6 +555,55 @@ export class RtRelay {
       h.ownGap = own !== undefined;
       h.gapS = own ?? Math.max(MIN_GAP_S, Math.min(hostGapS, minIntervalS / h.feeds.length));
     }
+  }
+
+  /**
+   * Takes over the copies an earlier run left in the folder, before start(), and deletes the
+   * rest of them (too old, broken, feeds that are no longer in the list, half-written files).
+   * Returns how many are served again. Never fails: without the copies the relay only has to ask
+   * for all feeds first.
+   */
+  async restore(): Promise<number> {
+    const failed = (e: Error) => this.opts.log?.(`GTFS-RT: copies of before: ${e.message}`);
+    const feeds = new Map([...this.feeds.values()].map((f) => [f.name, f]));
+    let restored = 0;
+    const names = await readdir(this.opts.dir).catch((e: Error) => {
+      failed(e);
+      return [];
+    });
+    // (one after another: each is unpacked in memory)
+    for (const name of names) {
+      if (!COPY_NAME.test(name)) continue;
+      const f = feeds.get(name);
+      if (f && (await this.restoreCopy(f).catch(() => false))) restored++;
+      else await rm(join(this.opts.dir, name), { force: true }).catch(failed);
+    }
+    return restored;
+  }
+
+  /** Whether the feed's file is a copy that can still be served (then it is). */
+  private async restoreCopy(f: FeedState): Promise<boolean> {
+    const { now, maxBytes, restoredMaxAgeS } = this.opts;
+    const file = this.fileOf(f);
+    const confirmedAt = Math.round((await stat(file)).mtimeMs);
+    const age = now() - confirmedAt;
+    if (age < 0 || age > restoredMaxAgeS * 1000) return false;
+    // the publisher isn't asked sooner than without the restart, whatever the copy is worth
+    f.attemptedAt = confirmedAt;
+    const h = this.hosts.get(f.host);
+    if (h) h.nextAt = Math.max(h.nextAt, confirmedAt + h.gapS * 1000);
+
+    const body = await decompress(await readFile(file), { maxOutputLength: maxBytes });
+    const { problem, timestamp } = feedMessageProblem(body);
+    if (problem) return false;
+    const feedTime = timestamp === undefined ? undefined : timestamp * 1000;
+    const until = Math.min(confirmedAt, feedTime ?? confirmedAt) + restoredMaxAgeS * 1000;
+    if (now() > until) return false;
+    f.bytes = body.byteLength;
+    f.confirmedAt = confirmedAt;
+    f.restoredUntil = until;
+    if (feedTime !== undefined) f.feedTime = feedTime;
+    return true;
   }
 
   start(): void {
@@ -498,16 +672,18 @@ export class RtRelay {
     const { hostGapS, maxBackoffS, minIntervalS } = this.opts;
     const started = this.opts.now();
     f.attemptedAt = started;
+    const file = this.fileOf(f);
     try {
       try {
         const r = await this.download(f);
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
-        const file = this.fileOf(f);
         const level = { [constants.ZSTD_c_compressionLevel]: 1 };
-        await writeFile(`${file}.tmp`, await compress(r.body, { params: level }));
+        const at = timestamp === undefined ? this.opts.now() : timestamp * 1000;
+        const body = plausible(r.body, at);
+        await writeFile(`${file}.tmp`, await compress(body, { params: level }));
         await rename(`${file}.tmp`, file);
-        f.bytes = r.body.byteLength;
+        f.bytes = body.byteLength;
         if (r.etag) f.etag = r.etag;
         else delete f.etag;
         if (r.lastModified) f.lastModified = r.lastModified;
@@ -518,7 +694,14 @@ export class RtRelay {
       } catch (e) {
         if (!(e instanceof NotModified)) throw e;
       }
-      f.confirmedAt = this.opts.now();
+      const confirmed = new Date(this.opts.now());
+      // for restore() (a new file has this time already, by the system's clock)
+      await utimes(file, confirmed, confirmed).catch((e) => {
+        delete f.bytes; // the file is gone: ask for all of it again, not only for changes
+        throw e;
+      });
+      f.confirmedAt = confirmed.getTime();
+      delete f.restoredUntil;
       f.ok++;
       delete f.error;
       f.failures = 0;
@@ -527,7 +710,7 @@ export class RtRelay {
     } catch (e) {
       if (this.abort.signal.aborted) return;
       f.failed++;
-      f.error = e instanceof Error ? e.message : String(e);
+      f.error = describeError(e);
       if (!(e instanceof NoRoom)) h.failures++;
       const now = this.opts.now();
       const longer = (s: number, n: number) => Math.min(maxBackoffS, s * 2 ** n);
@@ -615,9 +798,8 @@ export class RtRelay {
     };
   }
 
-  /** (validateFeedList allows only ids that are file names) */
   private fileOf(f: FeedState): string {
-    return join(this.opts.dir, `${f.cfg.id}.pb.zst`);
+    return join(this.opts.dir, f.name);
   }
 
   private answer(f: FeedState): RtAnswer {
@@ -625,7 +807,8 @@ export class RtRelay {
     if (
       f.bytes === undefined ||
       f.confirmedAt === undefined ||
-      now - f.confirmedAt > this.opts.maxAgeS * 1000
+      now - f.confirmedAt > this.opts.maxAgeS * 1000 ||
+      (f.restoredUntil !== undefined && now > f.restoredUntil)
     )
       return { status: 503 };
     return {

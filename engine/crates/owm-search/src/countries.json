@@ -1,0 +1,402 @@
+{
+  "ad": {
+    "postcodes": ["ad999"],
+    "languages": ["ca", "es"],
+    "address": "n s, z c",
+    "omit": ["carrer"],
+    "same": ["carrer c", "avinguda avda", "placa pca", "passeig pg", "carretera ctra"]
+  },
+  "al": {
+    "postcodes": ["9999"],
+    "omit": ["rruga"],
+    "same": ["rruga rr", "bulevardi blv blvd"]
+  },
+  "at": {
+    "postcodes": ["9999"],
+    "same": ["sankt st"],
+    "glued": ["strasse", "gasse", "weg", "platz", "allee"]
+  },
+  "ba": {
+    "postcodes": ["99999"],
+    "languages": ["bs", "hr", "sr"],
+    "omit": ["ulica", "улица"],
+    "same": ["ulica ul", "улица ул", "bulevar blvd"]
+  },
+  "be": {
+    "postcodes": ["9999"],
+    "same": [
+      "boulevard bd bld blvd",
+      "chaussee chee",
+      "saint st",
+      "sainte ste",
+      "docteur dr",
+      "sint st",
+      "steenweg stwg"
+    ],
+    "glued": ["straat", "laan", "steenweg", "weg", "plein"]
+  },
+  "bg": {
+    "postcodes": ["9999"],
+    "omit": ["улица", "ulitsa"],
+    "same": ["улица ул", "ulitsa ul", "булевард бул", "bulevard bul blvd", "площад пл"],
+    "blocks": ["бл", "bl"]
+  },
+  "by": {
+    "postcodes": ["999999"],
+    "languages": ["be", "ru"],
+    "omit": ["улица", "вуліца", "vulica", "ulitsa"],
+    "same": [
+      "улица ул",
+      "вуліца вул",
+      "vulica vul",
+      "ulitsa ul",
+      "проспект пр просп",
+      "праспект пр"
+    ]
+  },
+  "ch": {
+    "postcodes": ["9999"],
+    "languages": ["it", "rm"],
+    "same": ["sankt st", "saint st", "sainte ste", "boulevard bd"],
+    "glued": ["strasse", "weg", "platz", "gasse", "allee"]
+  },
+  "cy": {
+    "postcodes": ["9999", "99999"],
+    "languages": ["el", "tr"],
+    "omit": ["οδος", "odos", "street"],
+    "same": ["οδος οδ", "λεωφορος λεωφ", "avenue ave", "sokak sk sok", "caddesi cd cad"]
+  },
+  "cz": {
+    "postcodes": ["999 99"],
+    "omit": ["ulice"],
+    "kinds": ["ulice ulica ul", "namesti namestie nam", "trida trieda tr"],
+    "same": ["nabrezi nabr"],
+    "two_numbers": true,
+    "blocks": ["ev"]
+  },
+  "de": {
+    "postcodes": ["99999"],
+    "same": ["sankt st"],
+    "glued": ["strasse", "weg", "platz", "allee", "gasse", "ring"]
+  },
+  "dk": {
+    "postcodes": ["9999"],
+    "same": ["gammel gl", "sondre sdr", "nordre ndr", "sankt sct skt"],
+    "glued": ["vej", "gade", "alle", "straede", "plads", "torv", "vaenget"]
+  },
+  "ee": {
+    "postcodes": ["99999"],
+    "languages": ["ru"],
+    "omit": ["tanav"],
+    "kinds": ["tanav tn", "tee", "maantee mnt", "puiestee pst"]
+  },
+  "es": {
+    "postcodes": ["99999"],
+    "languages": ["ca", "eu", "gl"],
+    "omit": ["calle", "carrer"],
+    "kinds": [
+      "calle carrer rua kalea c cl",
+      "avenida avinguda etorbidea av avda avd",
+      "plaza placa praza enparantza pl pza plza pca",
+      "paseo passeig pasealekua po pso pg",
+      "camino cami bidea cno",
+      "carretera estrada errepidea ctra crta",
+      "travesia travessia travessera trva",
+      "pasaje passatge pasaxe",
+      "ronda rda",
+      "urbanizacion urbanitzacio urb",
+      "lugar barrio barri aldea caserio partida",
+      "calleja callejon carrero"
+    ],
+    "same": ["glorieta gta", "santa sta", "santo sto", "doctor dr"]
+  },
+  "fi": {
+    "postcodes": ["99999"],
+    "languages": ["sv", "se"],
+    "glued": ["katu", "tie", "polku", "kuja", "tori", "gatan", "vagen"]
+  },
+  "fo": {
+    "postcodes": ["999"],
+    "languages": ["da"],
+    "glued": ["vegur", "gota"]
+  },
+  "fr": {
+    "postcodes": ["99999"],
+    "languages": ["br", "co", "oc"],
+    "address": "n s, z c",
+    "kinds": [
+      "rue r",
+      "avenue av ave",
+      "boulevard bd bvd bld blvd",
+      "place pl",
+      "chemin che chem",
+      "route rte",
+      "impasse imp",
+      "allee allees all",
+      "quai",
+      "lieudit lotissement lot hameau ham"
+    ],
+    "same": ["faubourg fbg fg", "saint st", "sainte ste", "docteur dr", "marechal mal"]
+  },
+  "gb": {
+    "postcodes": ["a9 9aa", "a99 9aa", "aa9 9aa", "aa99 9aa", "a9a 9aa", "aa9a 9aa"],
+    "languages": ["cy", "gd"],
+    "address": "n s, c z",
+    "same": [
+      "road rd",
+      "lane ln",
+      "drive dr",
+      "court ct",
+      "gardens gdns",
+      "saint st",
+      "mount mt",
+      "park pk"
+    ]
+  },
+  "ge": {
+    "postcodes": ["9999"]
+  },
+  "gg": {
+    "postcodes": ["gy9 9aa", "gy99 9aa"],
+    "address": "n s, c z",
+    "same": ["road rd", "lane ln", "saint st"]
+  },
+  "gi": {
+    "postcodes": ["gx99 9aa"],
+    "address": "n s, c z",
+    "same": ["road rd"]
+  },
+  "gr": {
+    "postcodes": ["999 99"],
+    "omit": ["οδος", "odos"],
+    "same": ["οδος οδ", "λεωφορος λεωφ", "πλατεια πλ", "αγιου αγ", "agiou ag"]
+  },
+  "hr": {
+    "postcodes": ["99999"],
+    "omit": ["ulica"],
+    "kinds": ["ulica ul", "cesta c", "trg", "put pot", "odvojak"]
+  },
+  "hu": {
+    "postcodes": ["9999"],
+    "same": ["utca u", "korut krt", "rakpart rkp", "sugarut sgt"]
+  },
+  "ie": {
+    "postcodes": ["a99 xxxx", "d6w xxxx"],
+    "languages": ["ga"],
+    "address": "n s, c, z",
+    "same": [
+      "road rd",
+      "lane ln",
+      "drive dr",
+      "court ct",
+      "gardens gdns",
+      "saint st",
+      "mount mt",
+      "park pk"
+    ]
+  },
+  "im": {
+    "postcodes": ["im9 9aa", "im99 9aa"],
+    "address": "n s, c z",
+    "same": ["road rd", "lane ln", "saint st"]
+  },
+  "is": {
+    "postcodes": ["999"],
+    "glued": ["vegur", "gata", "braut", "stigur"]
+  },
+  "it": {
+    "postcodes": ["99999"],
+    "languages": ["sl"],
+    "kinds": [
+      "via",
+      "viale vle",
+      "piazza pza pzza",
+      "piazzetta",
+      "piazzale ple",
+      "vicolo vico vlo",
+      "corso cso",
+      "largo lgo",
+      "strada str",
+      "contrada contra cda",
+      "localita loc frazione fraz borgata regione"
+    ],
+    "same": ["santa sta", "dottor dr", "san s"]
+  },
+  "je": {
+    "postcodes": ["je9 9aa"],
+    "address": "n s, c z",
+    "same": ["road rd", "lane ln", "saint st"]
+  },
+  "li": {
+    "postcodes": ["9999"]
+  },
+  "lt": {
+    "postcodes": ["99999", "lt-99999"],
+    "omit": ["gatve"],
+    "same": ["gatve g", "prospektas pr"]
+  },
+  "lu": {
+    "postcodes": ["9999"],
+    "languages": ["lb"],
+    "address": "n s, z c",
+    "same": [
+      "boulevard bd bld blvd",
+      "route rte",
+      "saint st",
+      "sainte ste",
+      "docteur dr",
+      "sankt st"
+    ]
+  },
+  "lv": {
+    "postcodes": ["9999", "lv-9999"],
+    "languages": ["ru"],
+    "address": "s n, c, z",
+    "same": ["iela i", "bulvaris bulv b", "prospekts pr"]
+  },
+  "mc": {
+    "postcodes": ["99999"],
+    "address": "n s, z c",
+    "same": ["boulevard bd bld blvd", "avenue ave", "saint st", "sainte ste"]
+  },
+  "md": {
+    "postcodes": ["9999", "md-9999"],
+    "languages": ["ru"],
+    "omit": ["strada"],
+    "same": ["strada str", "bulevardul bd bdul"]
+  },
+  "me": {
+    "postcodes": ["99999"],
+    "omit": ["ulica", "улица"],
+    "same": ["ulica ul", "улица ул", "bulevar blvd"]
+  },
+  "mk": {
+    "postcodes": ["9999"],
+    "languages": ["sq"],
+    "omit": ["улица", "ulica"],
+    "same": ["улица ул", "ulica ul", "булевар бул", "bulevar bul blvd"]
+  },
+  "mt": {
+    "postcodes": ["aaa 9999"],
+    "languages": ["mt"],
+    "address": "n s, c z",
+    "same": ["triq tr", "street st"]
+  },
+  "nl": {
+    "postcodes": ["9999 aa"],
+    "languages": ["fy"],
+    "same": ["sint st"],
+    "glued": ["straat", "weg", "laan", "plein", "gracht", "kade", "dijk"]
+  },
+  "no": {
+    "postcodes": ["9999"],
+    "languages": ["nn", "se"],
+    "same": ["gate gata", "vei veg", "veien vegen"],
+    "glued": ["gate", "gata", "vei", "veien", "veg", "vegen", "alle", "plass", "svingen"],
+    "flats": ["h9999", "u9999", "k9999", "l9999"]
+  },
+  "pl": {
+    "postcodes": ["99-999"],
+    "omit": ["ulica"],
+    "kinds": ["ulica ul", "aleja aleje al", "plac pl", "osiedle os"],
+    "same": ["swietego sw"]
+  },
+  "pt": {
+    "postcodes": ["9999-999", "9999"],
+    "kinds": [
+      "rua r",
+      "avenida av avd",
+      "praca pc pca",
+      "praceta pct",
+      "largo lg lgo",
+      "travessa tv trv",
+      "estrada estr",
+      "caminho cam",
+      "beco bc",
+      "calcada cc",
+      "impasse imp",
+      "alameda al",
+      "urbanizacao urb",
+      "lugar lug bairro br"
+    ],
+    "same": ["santa sta", "santo sto", "doutor dr", "sao s"]
+  },
+  "ro": {
+    "postcodes": ["999999"],
+    "languages": ["hu"],
+    "omit": ["strada"],
+    "same": ["strada str", "bulevardul bd bld blvd bdul", "soseaua sos", "piata pta"]
+  },
+  "rs": {
+    "postcodes": ["99999"],
+    "languages": ["hu"],
+    "omit": ["ulica", "улица"],
+    "same": ["ulica ul", "улица ул", "булевар бул", "bulevar bul blvd"]
+  },
+  "ru": {
+    "postcodes": ["999999"],
+    "address": "s n, c, z",
+    "omit": ["улица", "ulitsa"],
+    "same": ["улица ул", "ulitsa ul", "проспект пр просп"]
+  },
+  "se": {
+    "postcodes": ["999 99"],
+    "same": ["sankt st", "sodra s", "norra n", "gamla gla"],
+    "glued": ["gatan", "vagen", "grand", "torg", "stigen", "allen"]
+  },
+  "si": {
+    "postcodes": ["9999"],
+    "languages": ["it", "hu"],
+    "omit": ["ulica"],
+    "kinds": ["ulica ul", "cesta c", "trg", "pot put", "odvojak"]
+  },
+  "sk": {
+    "postcodes": ["999 99"],
+    "languages": ["hu"],
+    "omit": ["ulica"],
+    "kinds": ["ulica ulice ul", "namestie namesti nam", "trieda trida tr"],
+    "same": ["generala gen", "kapitana kpt"],
+    "two_numbers": true
+  },
+  "sm": {
+    "postcodes": ["99999"],
+    "same": ["piazza pza", "viale vle"]
+  },
+  "tr": {
+    "postcodes": ["99999"],
+    "omit": ["mahallesi", "nolu"],
+    "same": [
+      "sokak sk sok sokagi",
+      "caddesi cd cad cadde",
+      "bulvari blv bulv",
+      "mahallesi mah mh mahalle"
+    ],
+    "numbered": ["sokak", "sk", "sok", "sokagi", "cadde", "cd", "cad", "caddesi", "nolu"],
+    "quarters": ["mahallesi", "mah", "mh", "mahalle"]
+  },
+  "ua": {
+    "postcodes": ["99999"],
+    "languages": ["ru", "uk"],
+    "address": "s n, c, z",
+    "omit": ["вулиця", "vulytsia", "улица"],
+    "same": [
+      "вулиця вул",
+      "vulytsia vul",
+      "улица ул",
+      "проспект пр просп",
+      "бульвар бул бр",
+      "площа пл"
+    ]
+  },
+  "va": {
+    "postcodes": ["99999"],
+    "languages": ["it"],
+    "same": ["piazza pza", "viale vle"]
+  },
+  "xk": {
+    "postcodes": ["99999"],
+    "languages": ["sq", "sr"],
+    "omit": ["rruga", "ulica"],
+    "same": ["rruga rr", "ulica ul", "bulevardi blvd"]
+  }
+}

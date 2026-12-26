@@ -60,6 +60,26 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
   (no 3a). Google places a pin for a number it doesn't know (interpolation along the street);
   open data can't make those exact. See "Interpolation" below.
 
+### With the postcode and the post's town (measured 2026-12-25)
+
+People and registers write the town of the post, often a village that OSM only knows as part of a
+municipality ("Hospitaalstraat 31, 9940 Sleidinge" is in Evergem). When no house has all the words,
+the search asks again without the town and takes only houses with the postcode typed
+(`without_town` in `countries.rs`). Postcodes alone come after such a house.
+
+R@1 of 300 addresses per register as "street number, postcode town of the post", in the index of 49 countries:
+
+| register | before → after | | register | before → after |
+|---|---|---|---|---|
+| Flanders | 66.7 → 98.0 | | Berlin | 93.7 → 99.3 |
+| Finland | 79.7 → 96.0 | | Sachsen | 94.0 → 97.7 |
+| Iceland | 84.3 → 98.7 | | Slovenia | 96.0 → 98.3 |
+| Liechtenstein | 89.7 → 99.0 | | Wallonia | 95.7 → 97.3 |
+
+The other registers with postcodes gain 0 to 2 points. **Without the postcode** nothing changed:
+"Hospitaalstraat 31, Sleidinge" is found for 71.3 % in Flanders (99.0 % with the municipality), as the
+index doesn't know the village of these houses.
+
 
 ### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
 
@@ -236,6 +256,61 @@ Saxony), and ten of the 10,000 above, mostly for the same reason (two villages K
 "Kartlow 23"). Of the eval's 4,197 German queries one got worse: "2A, Hamburg", a building of
 that name.
 
+### A portal that doesn't answer
+
+When the download of one of the five states we read ourselves fails three times and there is no
+earlier conversion, `download-addresses.sh` takes that state's rows from Overture instead
+(`<id>.jsonl`, with a warning at the end of the log and on the page of a GitHub run; the next run
+asks the portal again). A file that was downloaded but doesn't convert still fails the script: then
+the publisher has changed something. The fallback is needed for
+North Rhine-Westphalia: on 2026-12-23 none of the state's servers (`*.nrw.de`, `it.nrw`) took a
+connection from GitHub's runners (three images, three regions of the US, all of Microsoft's
+network), while they answered a home connection and the production server.
+
+Overture's copy of that register (release 2026-12-16.0) against the state's own file of the same
+day: 4,457,346 different addresses (street, number, town) in the own file, 11,121 of them (0.25 %)
+not in the copy. The copy has about 41,000 more: buildings without an
+official number, whose quality code Overture drops. Most of those have a small number and look
+like any other; the numbers above 1999 are left out for all of Germany (9,378 in North
+Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are about 1500, in Cologne,
+apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
+postcodes. It takes 95 s and 1.8 GB on a laptop.
+
+**One runner of GitHub's gets no answer, another one does.** On 23 December 2026 `opendata.bosa.be`
+(Belgium) took no connection from one build's runner from 23:09 to 23:52 UTC, while another
+runner downloaded all three files from 23:33 to 23:41. Two other builds and nine test runners reached
+it too. So the "Region data" workflow asks for the registers in a job
+of its own (`registers`), and for those still missing at its end once more on another runner
+(`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
+"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
+copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
+
+**Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
+have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from
+the others. Overture's release 2026-12-16.0 (collected on 8 December) against the registers of 24 December, by street, number and postcode:
+
+| | The register, `current` only | Not in Overture's copy | Only in the copy |
+|---|---|---|---|
+| Flanders | 2,765,272 | 52,975 (1.9 %) | 93,250 (3.4 %): 64,635 `retired`, 28,676 `proposed`, 1,175 `rejected` |
+| Wallonia | 1,522,984 | 11,166 (0.7 %) | 1,424 (0.1 %) |
+| Brussels | 226,776 | 1,187 (0.5 %) | 339 (0.1 %) |
+
+(A number can have two of these statuses, and some differences may be the 16 days between the two.) OSM probably lacks the
+retired ones, so they would be added to the search. In Wallonia and Brussels the copy has hardly anything extra. What it lacks in all
+three are the second language (Brussels is in French only) and the names of villages within a municipality.
+
+**The registers we do take from Overture:** Overture's layout has no status for any country, and OpenAddresses, which most of them come through,
+filters by none in the configurations read. So for those, a status in the file OpenAddresses reads would be lost. The columns of these files
+(the first rows, 2026-12-24):
+
+| No status column in the file OpenAddresses reads | Not seen |
+|---|---|
+| Brandenburg, Mecklenburg-Vorpommern, Niedersachsen (both made from the cadastre's data by OpenAddresses), Saarland, Schleswig-Holstein; Finland, Iceland, Italy, Poland, Portugal, Slovakia, Slovenia, Spain. Croatia: only the date an address is valid from | Bremen, Hessen, Sachsen-Anhalt, Thüringen; Estonia, France. Hamburg: no status in the part read |
+
+That doesn't prove these files hold only existing houses: whether a publisher leaves planned and retired ones out isn't said in them, and their
+documentation wasn't found quickly. None of them is known to have Flanders' problem. Before a new country is taken from
+Overture, look for a status in its register first.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |
@@ -291,7 +366,7 @@ them is not. The rules per country:
   village, which stands in for the street, as in OSM's `addr:place`.
 - **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
   Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
-  courtyards ("Große Kiesau 5/") and the number 999 (none yet) are left out. In Mecklenburg-Vorpommern the "town" is the
+  courtyards ("Große Kiesau 5/"), the number 999 (none yet) those above 1999 and North Rhine-Westphalia's "Pseudostraße" (no street) are left out. In Mecklenburg-Vorpommern the "town" is the
   cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
@@ -403,7 +478,8 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
   its previous conversion, with a warning. **A source that fails and has none fails the
-  script**, and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
+  script** (except [a German state's portal that doesn't answer](#a-portal-that-doesnt-answer)),
+  and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
   check before the swap counts documents (a register adds house numbers to streets, hardly
   any documents). On 2026-12-11 production's index lost Berlin's 17,392 house numbers that

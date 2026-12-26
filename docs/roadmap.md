@@ -39,13 +39,13 @@
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
-  France, Italy and Portugal, once these countries are in the region (2026-12-23)
+  France, Italy and Portugal, once these countries are in the region (2026-12-23), and in Spain (2026-12-25)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
 - Austria, Switzerland and Liechtenstein: map, search, routing, offline regions, aerial
   photos (basemap.at, swisstopo), forecasts; no live traffic there yet, Austrian timetables
-  need an account
+  for ÖBB's trains only, the others need an account
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-10, live after the next data rebuild)
 - Rain radar in Switzerland, Liechtenstein and Austria: MeteoSwiss's radar composite and
@@ -63,16 +63,24 @@
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
 - Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
-  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+  from EUMETNET's MeteoAlarm; those for the sea and for zones of a service's own (Spain, Greece …) wait
+  for its answer about the area outlines
   ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for all of Denmark, for Slovenia's trains and regional buses
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
+- The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
+  Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
+  ([which countries, and why not the others](rollout-europe.md#which-countries))
+  (2026-12-23, live since 2026-12-24)
+- Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
+  No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
+  (2026-12-25, live after its own data build)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -96,13 +104,13 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
-- **Public transport for Austria**: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have
   no Swiss trips: from mid-October in the 60-day window; data-sources/transit.md#opentransportdataswiss-ch)
 - Offline routing and search for saved areas
-- E2E tests (Playwright) in CI against a tiny test region
+- E2E tests (Playwright) in CI against a tiny test region (`quickstart.yml` sets one up every week, no e2e tests run on it yet)
 
 ## Later
 - Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way

@@ -16,6 +16,7 @@ import {
   inPeriods,
   type NdwClosure,
   parsePosList,
+  placeScheduled,
   RAMPS,
   TITLES,
   trustOf,
@@ -234,7 +235,13 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     if (!mandatory) event.advisory = true;
     if (startsAt) event.startsAt = startsAt;
     if (endsAt) event.endsAt = endsAt;
-    out.push({ event, lines, rampOnly });
+    out.push({
+      event,
+      lines,
+      allLines,
+      rampOnly,
+      ...(road ? { road: { number: road } } : {}),
+    });
   }
 
   // roadworks that don't close the road: shown, not routed
@@ -314,6 +321,7 @@ export function createBwRoadworksSource(): TrafficSource {
           else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(items, ctx.matcher, () => ({ oneWay: true }));
       if (matchErrors) ctx.log(`bw-roadworks: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

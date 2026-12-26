@@ -12,7 +12,8 @@ import {
   isFollowing,
   type LanguageId,
 } from "../../apps/web/src/lib/languages.ts";
-import { ATTRIBUTES, CUISINES, KINDS } from "../../apps/web/src/place/osmLabels.ts";
+import { ATTRIBUTES } from "../../apps/web/src/place/attributes.ts";
+import { CUISINES, KINDS } from "../../apps/web/src/place/osmLabels.ts";
 import { MISSING_KINDS } from "../../apps/web/src/ui/missingPlace.ts";
 
 export type Texts = Record<string, string>;

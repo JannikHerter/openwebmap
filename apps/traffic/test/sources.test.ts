@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { TrafficEvent } from "@openwebmap/shared";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
+import type { MatchRequest } from "../src/matcher.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
@@ -30,6 +33,38 @@ describe("schedule parsing (Autobahn texts)", () => {
     expect(scheduleActive(s, Date.parse("2026-11-25T03:30:00Z"))).toBe(true);
     expect(scheduleActive(s, Date.parse("2026-11-25T05:00:00Z"))).toBe(false);
     expect(scheduleActive(s, Date.parse("2026-11-24T12:00:00Z"))).toBe(false);
+  });
+
+  it.each([
+    // the night has an hour less: 05:00 is CEST
+    {
+      night: "27.03.27",
+      nextDay: "28.03.27",
+      start: "2027-03-27T19:00Z",
+      end: "2027-03-28T03:00Z",
+    },
+    // the night has an hour more: 05:00 is CET
+    {
+      night: "30.10.27",
+      nextDay: "31.10.27",
+      start: "2027-10-30T18:00Z",
+      end: "2027-10-31T04:00Z",
+    },
+  ])("ends at the clock's 05:00 when the clocks change in the night of $night", (t) => {
+    const [startsAt, endsAt] = [Date.parse(t.start), Date.parse(t.end)];
+    const single = parseSchedule([`${t.night} von 20:00 bis 05:00 Uhr`]);
+    expect(single.windows).toEqual([{ start: startsAt, end: endsAt }]);
+
+    const nightly = `Jeden Tag zwischen dem ${t.night} und dem ${t.night} von 20:00 bis 05:00 Uhr`;
+    expect(parseSchedule([nightly])).toMatchObject({ startsAt, endsAt });
+    // a window on the day of the change itself, after it
+    const sameDay = `Jeden Tag zwischen dem ${t.nextDay} und dem ${t.nextDay} von 05:00 bis 22:00 Uhr`;
+    expect(parseSchedule([sameDay]).startsAt).toBe(endsAt);
+  });
+
+  it("does not take a window in the hour the clocks skip for an overnight one", () => {
+    const s = parseSchedule(["28.03.27 von 02:00 bis 03:00 Uhr"]);
+    expect(scheduleActive(s, Date.parse("2027-03-28T12:00:00Z"))).toBe(false);
   });
 
   it("handles date ranges", () => {
@@ -229,6 +264,13 @@ describe("closureEdges (two-way streets)", () => {
     expect([...r.edges.keys()].sort((a, b) => a - b)).toEqual([1, 2, 11, 12]);
     expect([...r.edges.values()].every((s) => s.closed && s.speedKph === 0)).toBe(true);
     expect(m.calls).toEqual(["forward", "reverse"]);
+    // and names the road of both, for the apps
+    const road: [number, number][] = [line[0] as [number, number], line[1] as [number, number]];
+    const south: [number, number][] = [line[2] as [number, number], line[1] as [number, number]];
+    expect((closure.event as TrafficEvent).closedRoads).toEqual([
+      encodePolyline(road, 6),
+      encodePolyline(south, 6),
+    ]);
   });
 
   it("keeps the other carriageway of a dual carriageway open (different OSM ways)", async () => {
@@ -291,12 +333,45 @@ describe("closureEdges (two-way streets)", () => {
     const none = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
     expect(none.edges.size).toBe(0);
     expect(none.applied).toBe(false);
+    expect(closure.event).not.toHaveProperty("closedRoads");
     const ramp = await closureEdges(
       closure,
       fakeMatcher([edge(1, 100), edge(2, 101, "ramp")], undefined),
     );
     expect([...ramp.edges.keys()]).toEqual([2]);
     expect(ramp.applied).toBe(true);
+  });
+
+  it("finds the road of a closure that is only scheduled", async () => {
+    const { placeScheduled } = await import("../src/sources/ndw-closures.ts");
+    const { closure } = await closureFor();
+    const at = (more: Partial<TrafficEvent>) => ({
+      ...closure,
+      event: { ...(closure.event as TrafficEvent), ...more },
+    });
+    const planned = at({ active: false, blocking: false, routable: true });
+    const shownOnly = at({ active: false, blocking: false });
+    const m = fakeMatcher([edge(1, 100)], undefined);
+    // the feeds that leave the lines not in force out of `lines`: all of them, and one of two
+    const later = {
+      ...at({ active: false, blocking: false, routable: true }),
+      lines: [],
+      allLines: [line],
+    };
+    const half = { ...at({ routable: true }), allLines: [line, line.toReversed()] };
+    await placeScheduled([planned, shownOnly, later, half], m);
+    expect(planned.event.closedRoads).toHaveLength(1);
+    expect(shownOnly.event.closedRoads).toBeUndefined();
+    expect(later.event.closedRoads).toHaveLength(1);
+    // the other direction can't be placed: naming one would say that the other stays open
+    expect(half.event.closedRoads).toBeUndefined();
+    const both = fakeMatcher([edge(1, 100)], [edge(2, 200)]);
+    await placeScheduled([half], both, () => ({ oneWay: true }));
+    expect(half.event.closedRoads).toHaveLength(2);
+    // Valhalla away: it goes without, the poll goes on
+    const offline = at({ active: false, blocking: false, routable: true });
+    await placeScheduled([offline], { match: () => Promise.reject(new Error("down")) });
+    expect(offline.event.closedRoads).toBeUndefined();
   });
 
   it("soft (penalized) closures slow edges down instead of closing them", async () => {
@@ -337,6 +412,54 @@ describe("flow shapes across a gap", () => {
     expect(segments.map((s) => s.id)).toEqual(["ndw-traveltime:x~1", "ndw-traveltime:x~2"]);
     // one connected piece keeps its id
     expect(splitFlow({ id: "a", geometry: { coordinates: shape } }, [shape])[0]?.id).toBe("a");
+  });
+});
+
+describe("Autobahn: the road of a closure", () => {
+  it("is named for one in force and one only scheduled, which closes nothing yet", async () => {
+    const { vi } = await import("vitest");
+    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
+    const sample = JSON.parse(readFileSync(fixture("autobahn-sample.json"), "utf8")) as Record<
+      "closure",
+      AutobahnItem[]
+    >;
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(
+        url.endsWith("/autobahn/")
+          ? { roads: ["A1"] }
+          : { items: url.includes("/closure") ? sample.closure : [] },
+      ),
+    );
+    const edge = { id: 1, wayId: 1, lengthM: 100, speedKph: 50, use: "ramp" };
+    const poll = (at: string) =>
+      createAutobahnSource().poll({
+        userAgent: "test",
+        matcher: {
+          match: async ({ coords }: MatchRequest) => ({
+            edges: [{ ...edge, beginShapeIndex: 0, endShapeIndex: coords.length - 1 }],
+            shape: coords,
+            lengthM: 100,
+          }),
+        },
+        log: () => {},
+        now: () => Date.parse(at),
+      } as never);
+    try {
+      const now = await poll("2026-11-21T12:00:00Z");
+      const closed = now.events.filter((e) => e.blocking && e.geometry.type === "LineString");
+      expect(closed.length).toBeGreaterThan(0);
+      expect(closed.every((e) => e.closedRoads?.length === 1)).toBe(true);
+      expect(now.edgeSpeeds.get(1)?.closed).toBe(true);
+
+      const before = await poll("2026-11-19T13:00:00Z");
+      const scheduled = before.events.filter((e) => !e.blocking && e.closedRoads);
+      expect(scheduled.length).toBeGreaterThan(0);
+      expect(scheduled.every((e) => e.routable && !e.active)).toBe(true);
+      expect([before.matchedCount, before.unmatched.length]).toEqual([0, 0]);
+      expect(before.edgeSpeeds.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
