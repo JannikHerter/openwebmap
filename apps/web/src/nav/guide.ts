@@ -35,6 +35,8 @@ export const FASTER_CHECK_SIMULATED_MS = 20_000;
 export const FASTER_NOTICE_MS = 15_000;
 /** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
 export const NOTICE_SPEECH_MS = 8_000;
+/** A direction of travel is one from this speed on (the shared rules have the same). */
+const HEADING_MIN_MPS = 3;
 /** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
 export const CLOSURE_RECHECK_MS = 30_000;
 
@@ -162,6 +164,12 @@ const placeHere = (lngLat: LngLat): Place => ({
   isMyLocation: true,
 });
 
+/** Where the car is, and where it is heading (while it drives: standing, a phone says little). */
+const carHere = ({ lngLat, bearingDeg, speedMps = 0 }: Fix): Place => ({
+  ...placeHere(lngLat),
+  ...(bearingDeg !== undefined && speedMps >= HEADING_MIN_MPS ? { headingDeg: bearingDeg } : {}),
+});
+
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
 export function tripFrom(
   here: Place,
@@ -251,13 +259,13 @@ export function useGuide(input: GuideInput): Guide {
   );
 
   const askFrom = useCallback(
-    (lngLat: LngLat) => {
+    (fix: Fix) => {
       const { waypoints, routes, selectedRoute } = now.current;
       const before = asked.current ?? { waypoints, routes, selected: selectedRoute };
       const trip = before.waypoints;
       asked.current = { ...before, reached: reached.current };
       fromHere.current = true;
-      dispatch({ type: "reroute", waypoints: tripFrom(placeHere(lngLat), trip, reached.current) });
+      dispatch({ type: "reroute", waypoints: tripFrom(carHere(fix), trip, reached.current) });
     },
     [dispatch],
   );
@@ -265,7 +273,7 @@ export function useGuide(input: GuideInput): Guide {
   const askAgain = useCallback((): boolean => {
     const { fix } = now.current;
     if (!fix || !asked.current || asked.current.reached >= reached.current) return false;
-    askFrom(fix.lngLat);
+    askFrom(fix);
     return true;
   }, [askFrom]);
 
@@ -343,7 +351,7 @@ export function useGuide(input: GuideInput): Guide {
             interrupt: !others.some((e) => e.kind === "stop"),
           });
           asked.current = undefined;
-          return askFrom(fix.lngLat);
+          return askFrom(fix);
         }
         case "back": {
           // the driver found the way back: the route holds again, whatever the router answers
@@ -555,7 +563,7 @@ export function useGuide(input: GuideInput): Guide {
     const timer = setTimeout(() => {
       retries.current += 1;
       const here = now.current.fix;
-      if (here) askFrom(here.lngLat);
+      if (here) askFrom(here);
       dispatch({ type: "retryRoutes" });
     }, delay);
     return () => clearTimeout(timer);

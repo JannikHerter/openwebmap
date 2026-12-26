@@ -49,6 +49,8 @@ export function RouteController() {
   // request starts: starting navigation itself mustn't ask again)
   const navigating = useRef(view === "navigating");
   navigating.current = view === "navigating";
+  const headingDeg = useRef(waypoints[0]?.headingDeg);
+  headingDeg.current = waypoints[0]?.headingDeg;
 
   // Only switching tabs keeps these two answers. A new trip, edit, refresh or navigation
   // drops both, including any still being enriched. The speech locale lasts for the page
@@ -161,6 +163,8 @@ export function RouteController() {
             inspecting: !!document.querySelector(".turn-preview"),
           }),
         findMore: !navigating.current,
+        // after the drive the car has long moved on
+        headingDeg: navigating.current ? headingDeg.current : undefined,
         openTab: tab !== undefined,
         onReusable: tab
           ? (routes) => {

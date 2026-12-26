@@ -127,11 +127,12 @@ impl Route {
     /// route that passes near itself (out and back, a loop) doesn't make the position jump to the
     /// other part. Falls back to the whole route when nothing near fits (after a long gap).
     ///
-    /// `stops`: where along the route the trip's stops are. Only within a stop's reach (where the
-    /// route may turn back, and the stop counts as reached anyway) does the direction decide, and
-    /// positions are matched only up to where the reach of the next stop begins that isn't among
-    /// the `reached` first ones. A car that turns round long before its stop stays on the way out
-    /// (and gets a new route to the stop), not on the way back beyond the stop.
+    /// `stops`: where along the route the trip's stops are. The direction decides only within a
+    /// stop's reach (where the route may turn back, and the stop counts as reached anyway) and as
+    /// close to a U-turn of the route itself. Positions are matched only up to where the reach of
+    /// the next stop begins that isn't among the `reached` first ones. A car that turns round long
+    /// before its stop stays on the way out (and gets a new route to the stop), not on the way back
+    /// beyond the stop.
     ///
     /// Nor does it jump from before a stop that isn't reached to the way back beyond it (`comes_back`).
     pub fn snap(
@@ -162,13 +163,31 @@ impl Route {
         if at.is_some() {
             return self.search(p, last_m, max_m, true, heading, until_m);
         }
-        let best = self.search(p, last_m, max_m, false, None, until_m)?;
+        // the route itself turns round here: the direction decides too, but no stop is in question
+        let turns = self.turns_round_near(last_m);
+        let heading = heading.filter(|_| turns);
+        let best = self.search(p, last_m, max_m, turns, heading, until_m)?;
         match stops.iter().skip(reached).flatten().find(|&&stop| stop > last_m) {
             Some(&stop) if self.comes_back(last_m, stop, &best) => {
-                self.search(p, last_m, max_m, false, None, last_m.max(stop - STOP_REACHED_M))
+                self.search(p, last_m, max_m, turns, heading, last_m.max(stop - STOP_REACHED_M))
             }
             _ => Some(best),
         }
+    }
+
+    /// Whether the route makes a U-turn as close to there as a stop would have to be.
+    fn turns_round_near(&self, along_m: f64) -> bool {
+        let Line { shape, metres, .. } = &self.line;
+        let first = self.line.stretch_at(along_m - STOP_REACHED_M) + 1;
+        (first..shape.len() - 1).take_while(|&i| metres[i] <= along_m + STOP_REACHED_M).any(|i| {
+            let at = shape[i];
+            // (a point may be there twice)
+            let from = shape[..i].iter().rfind(|&&p| p != at);
+            let to = shape[i..].iter().find(|&&p| p != at);
+            from.zip(to).is_some_and(|(&from, &to)| {
+                angle_between(bearing_deg(from, at), bearing_deg(at, to)) > AGAINST_DEG
+            })
+        })
     }
 
     /// Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there got
@@ -192,13 +211,13 @@ impl Route {
         p: LngLat,
         last_m: f64,
         max_m: f64,
-        near_stop: bool,
+        may_turn: bool,
         heading: Option<f64>,
         until_m: f64,
     ) -> Option<Snap> {
-        // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
-        // stop is behind on the way out, not beyond the stop on the way back
-        let back_weight = if near_stop { BACK_WEIGHT } else { ALONG_WEIGHT };
+        // a step back costs more only where the route may turn back: elsewhere a car that turns
+        // round 45 m short of a stop is behind on the way out, not beyond the stop on the way back
+        let back_weight = if may_turn { BACK_WEIGHT } else { ALONG_WEIGHT };
 
         let flat = Flat::around(p);
         let from_m = last_m - SNAP_BACK_M;

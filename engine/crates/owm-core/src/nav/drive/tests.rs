@@ -130,6 +130,27 @@ fn the_way_back_is_followed_after_turning_round_at_a_stop_on_the_same_road() {
 }
 
 #[test]
+fn the_way_back_is_followed_after_a_u_turn_of_the_route_itself() {
+    // 500 m out, a U-turn (no stop there), back past the start
+    let shape = [0.0, 500.0, -500.0];
+    let there = steps(0, 490, 10, EAST);
+    near(driven(&shape, &[there, steps(480, 300, -10, WEST)].concat(), &[]), 700.0);
+    // the same with the point of the turn there twice, as where two parts of a route meet
+    let there = steps(0, 490, 10, EAST);
+    near(driven(&[0.0, 500.0, 500.0, -500.0], &[there, steps(480, 300, -10, WEST)].concat(), &[]), 700.0);
+    // turned round early, 200 m before it: behind on the way out, and to be told a new route
+    near(driven(&shape, &[steps(0, 300, 10, EAST), steps(290, 200, -10, WEST)].concat(), &[]), 200.0);
+    // turned round halfway between two U-turns, far from both, on one long straight stretch
+    let to_and_fro = [0.0, 500.0, -500.0, 500.0];
+    let there = steps(0, 490, 10, EAST);
+    let back = steps(480, 0, -10, WEST);
+    near(driven(&to_and_fro, &[there, back, steps(10, 100, 10, EAST)].concat(), &[]), 900.0);
+    // with a stop on the way back, which is not passed by the turn
+    let there = steps(0, 490, 10, EAST);
+    near(driven(&shape, &[there, steps(480, 400, -10, WEST)].concat(), &[800.0]), 600.0);
+}
+
+#[test]
 fn a_car_that_turns_round_before_its_stop_stays_on_the_way_out() {
     let shape = [0.0, 200.0, 0.0];
     // 80 m short of it, and 45 m
