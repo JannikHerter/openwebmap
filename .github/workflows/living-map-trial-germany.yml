@@ -1,6 +1,6 @@
-name: Living map trial, twelve countries
-# On a throwaway branch only, never merged: a day of changes for all countries we serve, 60 minutes at a time (as `follow`
-# catches up), one by one, and all at once with smaller parts (#976), and whether they give the same. The store is the one of run 51701736066, kept until 28 December.
+name: Living map trial, one tile
+# On a throwaway branch only, never merged: run 51854612593 found one tile (15/17980/11112) that isn't what a rebuild draws.
+# The same day on a small area around it, compared with freshly drawn tiles after each minute.
 on:
   push:
     branches: [t3/living-map-trial-germany]
@@ -11,55 +11,52 @@ concurrency:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 180 }
-  day:
+    with: { jobs: 1, minutes: 40 }
+  tile:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 345
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # the program with smaller parts. The store brings the one of #876
-      - run: cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3; ls -la target/release/owm-living
-      - uses: actions/download-artifact@v8
-        with: { name: store, path: data, run-id: 51701736066, github-token: "${{ github.token }}" }
       - run: |
-          mkdir logs; chmod +x data/owm-living; df -h . | tail -1; ls data/minutes | wc -l
-          for f in hours one day; do data/owm-living fork data/old data/$f 7426612 | tail -n 2; done
-      # `timeout` ends the program, not the job: what it wrote until then is still a result
-      - name: The day, 60 minutes at a time
-        timeout-minutes: 100
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3) & a=$!
+          (sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null) & b=$!
+          wait $a; wait $b
+      - uses: actions/download-artifact@v8
+        with: { name: inputs, path: data, run-id: 51701736066, github-token: "${{ github.token }}" }
+      - name: Replay the day around the tile
+        timeout-minutes: 50
         run: |
-          # with a limit: without memory the runner would be lost, and the logs with it
-          (ulimit -v 13000000; /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 90m data/owm-living minutes data/hours data/region.poly 60 data/minutes/*.osc.gz > logs/hours.log 2>&1) && touch hours.done || true
-          cat logs/hours.log
+          mkdir -p out; cp engine/target/release/owm-living out/; B=out/owm-living
+          box() { printf 'box\n1\n %s %s\n %s %s\n %s %s\n %s %s\n %s %s\nEND\nEND\n' $1 $2 $3 $2 $3 $4 $1 $4 $1 $2; }
+          for d in 0.15 0.6; do
+            read w s e n < <(python3 -c "d=$d; print(17.5397-d, 50.0042-d*.7, 17.5397+d, 50.0042+d*.7)")
+            rm -rf small one day chk; echo "=== $w $s $e $n"
+            box $w $s $e $n > out/region.poly
+            osmium extract --no-progress -s smart -b $w,$s,$e,$n data/old.osm.pbf -o out/small.osm.pbf --overwrite; ls -la out/small.osm.pbf
+            $B build out/small.osm.pbf small > /dev/null; $B tiles small > /dev/null
+            $B fork small one 7426612 > /dev/null; $B fork small day 7426612 > /dev/null
+            $B minutes day out/region.poly 1417 data/minutes/*.osc.gz | head -1
+            wrong=0
+            for f in data/minutes/*.osc.gz; do
+              line=$($B minutes one out/region.poly 1 $f | head -1)
+              case "$line" in *": 0 changes"*) continue;; esac
+              rm -rf chk; $B fork one chk $(basename $f .osc.gz | sed 's/^0*//') > /dev/null; $B tiles chk > /dev/null
+              if ! $B compare one chk > cmp.txt; then
+                echo "WRONG after $line"; head -5 cmp.txt; wrong=$((wrong+1)); mkdir -p out/minutes; cp $f out/minutes/
+                if [ $wrong = 1 ]; then
+                  $B tile one 15 17980 11112 out/updated.mvt; $B tile chk 15 17980 11112 out/fresh.mvt; tar czf out/store-after.tgz one
+                  zcat $f > out/first.osc
+                fi
+                [ $wrong -lt 5 ] || break
+              fi
+            done
+            echo "$wrong minutes with something wrong"; $B compare one day | head -4 || true
+            [ $wrong = 0 ] || break
+          done 2>&1 | tee out/log.txt
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: logs-of-the-hours, path: logs, retention-days: 14 }
-      - name: The day, one minute at a time
-        timeout-minutes: 100
-        run: |
-          /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 90m data/owm-living minutes data/one data/region.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 && touch one.done || true
-          wc -l logs/one.log; tail -n 3 logs/one.log
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: logs-of-the-minutes, path: logs, retention-days: 14 }
-      - name: The day at once, in smaller parts
-        timeout-minutes: 80
-        run: |
-          (ulimit -v 13000000; /usr/bin/time -f "%e s, %U s of CPU, %M KB" timeout 75m engine/target/release/owm-living minutes data/day data/region.poly 1417 data/minutes/*.osc.gz > logs/day.log 2>&1) && touch day.done || true
-          cat logs/day.log
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: logs-of-the-day, path: logs, retention-days: 14 }
-      - name: Are they the same?
-        timeout-minutes: 60
-        run: |
-          if [ -e one.done ] && [ -e day.done ]; then data/owm-living compare data/one data/day > logs/compare-day.txt || true; tail -n 15 logs/compare-day.txt; fi
-          if [ ! -e one.done ] || [ ! -e hours.done ]; then echo "one of the two didn't finish: nothing to compare" | tee logs/compare.txt; exit; fi
-          data/owm-living compare data/one data/hours > logs/compare.txt || true; tail -n 15 logs/compare.txt
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: logs, path: logs, retention-days: 14 }
+        with: { name: one-tile, path: out, retention-days: 14 }
