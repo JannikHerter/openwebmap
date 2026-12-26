@@ -65,7 +65,43 @@ Tracks, cycle streets and shared ways start at zoom 11, lanes at 12, the rest at
 
 ## Measured
 
-@@MEASURED@@
+All 49 countries, OSM of 24 December 2026, `cycleways.ts` prints the kilometres:
+
+| Country | Tracks km | Lanes km | Shared km | Cycle streets km | Main roads with nothing km | Main roads nobody has mapped it for |
+|---|---:|---:|---:|---:|---:|---:|
+| **All** | 167,439 | 40,751 | 259,940 | 5,615 | 261,916 | 85 % |
+| Germany | 23,755 | 6,657 | 79,687 | 2,390 | 66,955 | 50 % |
+| France | 16,321 | 12,463 | 24,936 | 284 | 59,460 | 81 % |
+| United Kingdom | 9,760 | 2,732 | 31,140 | 16 | 19,585 | 84 % |
+| Netherlands | 26,550 | 3,178 | 11,088 | 615 | 2,708 | 32 % |
+| Sweden | 7,493 | 346 | 19,004 | 17 | 7,759 | 90 % |
+| Poland | 14,538 | 986 | 11,054 | 57 | 10,013 | 89 % |
+| Italy | 10,057 | 1,428 | 14,475 | 211 | 25,004 | 85 % |
+| Finland | 3,421 | 76 | 21,172 | 14 | 6,377 | 84 % |
+| Belgium | 12,794 | 3,953 | 3,594 | 1,386 | 3,094 | 52 % |
+| Denmark | 9,766 | 1,551 | 6,394 | 23 | 3,764 | 62 % |
+| Spain | 10,006 | 544 | 4,058 | 256 | 8,614 | 93 % |
+| Norway | 691 | 299 | 10,073 | 2 | 1,968 | 96 % |
+| Austria | 2,268 | 755 | 5,507 | 174 | 8,443 | 72 % |
+| Switzerland | 1,188 | 2,816 | 2,487 | 23 | 4,554 | 60 % |
+| Hungary | 4,018 | 457 | 1,436 | 1 | 3,131 | 86 % |
+
+The length of the roads: one with the same on both sides counts once. 19,056 km of the tracks are tags
+of a road, among them pavements signposted for both. "Shared" is mostly shared with walkers, 2,087 km
+of it with buses. "Nothing" means on both sides. "Nobody has mapped it for" is the part of the main
+roads' length (trunk to tertiary, where bikes may ride) without any tag for cycling. **That is 85 % in
+Europe**, 32 % in the Netherlands and 99 % in Türkiye, and 94 % on small streets. So a road without a line is unknown,
+and the legend says so. Small streets with `cycleway=no` (228,000 km) aren't in the tiles: nobody
+expects a track there.
+
+- **Archive**: 205 MB, 653,243 tiles of zoom 11 to 14. The fullest one (zoom 11) has 42 kB, the average
+  0.3 kB.
+- **Build**: 5:50 minutes on GitHub's runner with four cores, on top of the filtering that all map
+  layers share, with at most 3.5 GB of memory. The filtered extract of all layers grows from 4.41 to
+  4.76 GB.
+- **Offline regions**: the Netherlands 22.8 MB, Niedersachsen with Bremen 17.0 MB, Bavaria 14.3 MB
+  (its map and routing have 2.8 GB). Half of the 123 regions grow by less than 1.5 MB. On the server they
+  are recipes of the main archive (ADR 0018), not copies.
 
 ## A server or region without them
 
