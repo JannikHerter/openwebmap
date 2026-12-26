@@ -925,8 +925,9 @@ export function carryOverOverlays(
   const base = [...next.layers];
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
-  const routes = base.findIndex((l) => l.id.startsWith("owm-routes-"));
-  base.splice(routes >= 0 ? routes : labelIndex >= 0 ? labelIndex : base.length, 0, ...themes);
+  // (while driving, the route is under the waymarked routes: the themes are under both)
+  const first = base.findIndex((l, i) => i === labelIndex || l.id.startsWith("owm-routes-"));
+  base.splice(first >= 0 ? first : base.length, 0, ...themes);
   // Pitch and globe settings are applied on the live map. Resetting them here and
   // immediately setting them back makes MapLibre lay out all the visible tiles twice.
   const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);

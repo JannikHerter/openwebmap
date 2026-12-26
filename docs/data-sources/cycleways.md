@@ -69,30 +69,31 @@ All 49 countries, OSM of 24 December 2026, `cycleways.ts` prints the kilometres:
 
 | Country | Tracks km | Lanes km | Shared km | Cycle streets km | Main roads with nothing km | Main roads nobody has mapped it for |
 |---|---:|---:|---:|---:|---:|---:|
-| **All** | 167,439 | 40,751 | 259,940 | 5,615 | 261,916 | 85 % |
-| Germany | 23,755 | 6,657 | 79,687 | 2,390 | 66,955 | 50 % |
-| France | 16,321 | 12,463 | 24,936 | 284 | 59,460 | 81 % |
-| United Kingdom | 9,760 | 2,732 | 31,140 | 16 | 19,585 | 84 % |
-| Netherlands | 26,550 | 3,178 | 11,088 | 615 | 2,708 | 32 % |
-| Sweden | 7,493 | 346 | 19,004 | 17 | 7,759 | 90 % |
-| Poland | 14,538 | 986 | 11,054 | 57 | 10,013 | 89 % |
-| Italy | 10,057 | 1,428 | 14,475 | 211 | 25,004 | 85 % |
-| Finland | 3,421 | 76 | 21,172 | 14 | 6,377 | 84 % |
-| Belgium | 12,794 | 3,953 | 3,594 | 1,386 | 3,094 | 52 % |
-| Denmark | 9,766 | 1,551 | 6,394 | 23 | 3,764 | 62 % |
-| Spain | 10,006 | 544 | 4,058 | 256 | 8,614 | 93 % |
-| Norway | 691 | 299 | 10,073 | 2 | 1,968 | 96 % |
-| Austria | 2,268 | 755 | 5,507 | 174 | 8,443 | 72 % |
-| Switzerland | 1,188 | 2,816 | 2,487 | 23 | 4,554 | 60 % |
-| Hungary | 4,018 | 457 | 1,436 | 1 | 3,131 | 86 % |
+| **All** | 167,439 | 33,484 | 267,207 | 5,615 | 261,916 | 85 % |
+| Germany | 23,755 | 3,470 | 82,874 | 2,390 | 66,955 | 50 % |
+| France | 16,321 | 10,962 | 26,437 | 284 | 59,460 | 81 % |
+| United Kingdom | 9,760 | 2,131 | 31,741 | 16 | 19,585 | 84 % |
+| Netherlands | 26,550 | 2,940 | 11,326 | 615 | 2,708 | 32 % |
+| Sweden | 7,493 | 311 | 19,039 | 17 | 7,759 | 90 % |
+| Poland | 14,538 | 946 | 11,094 | 57 | 10,013 | 89 % |
+| Italy | 10,057 | 1,329 | 14,574 | 211 | 25,004 | 85 % |
+| Finland | 3,421 | 67 | 21,181 | 14 | 6,377 | 84 % |
+| Belgium | 12,794 | 3,941 | 3,606 | 1,386 | 3,094 | 52 % |
+| Denmark | 9,766 | 1,452 | 6,493 | 23 | 3,764 | 62 % |
+| Spain | 10,006 | 536 | 4,066 | 256 | 8,614 | 93 % |
+| Norway | 691 | 296 | 10,076 | 2 | 1,968 | 96 % |
+| Austria | 2,268 | 345 | 5,917 | 174 | 8,443 | 72 % |
+| Switzerland | 1,188 | 2,202 | 3,101 | 23 | 4,554 | 60 % |
+| Hungary | 4,018 | 369 | 1,524 | 1 | 3,131 | 86 % |
 
-The length of the roads: one with the same on both sides counts once. 19,056 km of the tracks are tags
-of a road, among them pavements signposted for both. "Shared" is mostly shared with walkers, 2,087 km
-of it with buses. "Nothing" means on both sides. "Nobody has mapped it for" is the part of the main
-roads' length (trunk to tertiary, where bikes may ride) without any tag for cycling. **That is 85 % in
-Europe**, 32 % in the Netherlands and 99 % in Türkiye, and 94 % on small streets. So a road without a line is unknown,
-and the legend says so. Small streets with `cycleway=no` (228,000 km) aren't in the tiles: nobody
-expects a track there.
+The columns are the kinds of lines above. A road with the same on both sides counts once. 19,056 km of
+the tracks are tags of a road, among them pavements signposted for both. "Shared" are ways with walkers
+and field tracks signposted for bikes (257,853 km), advisory lanes (7,267 km) and bus lanes (2,087 km).
+"Nothing" means on both sides. "Nobody has mapped it for" is the part of the main roads' length (trunk
+to tertiary, where bikes may ride) that has no tag about tracks, lanes or cycle streets. **That is 85 %
+in Europe**, 32 % in the Netherlands and 99 % in Türkiye, and 94 % on small streets. So a road without a
+line is unknown, and the legend says so. Small streets with `cycleway=no` (228,000 km) aren't in the
+tiles: nobody expects a track there.
 
 - **Archive**: 205 MB, 653,243 tiles of zoom 11 to 14. The fullest one (zoom 11) has 42 kB, the average
   0.3 kB.

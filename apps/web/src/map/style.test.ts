@@ -222,6 +222,35 @@ describe("carryOverOverlays", () => {
     expect(next.sources.protomaps).toMatchObject({ url: live, attribution: expect.any(String) });
   });
 
+  it("keeps the cycle tracks under the waymarked routes, and in the 3D driving view under the route", () => {
+    const previous = buildStyle({ ...base, cycling: true });
+    const line = (id: string, mark: string) =>
+      ({ id, type: "line", source: "own", metadata: { [mark]: true } }) as const;
+    previous.sources.own = { type: "vector" };
+    previous.layers.push(line("tracks", "owm:theme"), line("route", "owm:below-labels"));
+    const order = (driving: boolean) =>
+      ids(carryOverOverlays(previous, buildStyle({ ...base, cycling: true }), driving)).filter(
+        (id) =>
+          [
+            "tracks",
+            "route",
+            "owm-routes-cycling",
+            BUILDINGS_3D_LAYER,
+            LABELS_START_LAYER,
+          ].includes(id),
+      );
+    expect(order(true)).toEqual([
+      "tracks",
+      "route",
+      BUILDINGS_3D_LAYER,
+      "owm-routes-cycling",
+      LABELS_START_LAYER,
+    ]);
+    const flat = order(false);
+    expect(flat.indexOf("tracks")).toBeLessThan(flat.indexOf("owm-routes-cycling"));
+    expect(flat.indexOf("tracks")).toBeLessThan(flat.indexOf("route"));
+  });
+
   it("keeps app overlays but not the previous style's own layers", () => {
     const previous = buildStyle({ ...base, base: "satellite", terrain: true });
     previous.sources["owm-flow"] = {
