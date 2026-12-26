@@ -101,7 +101,7 @@ data class FollowAnswer(
      * To walk to the destination, when they are stranded near it. Next to the vehicles, however soon they are: it is
      * later with each minute that one waits, so the best of the two would change on the way there.
      */
-    internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own && !pending }
+    internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own }
     internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
 
     /** Tells whether an answer says something else than another one. */
@@ -306,6 +306,8 @@ data class TripMoment(
     val aboard: Boolean = false,
     /** To walk there instead: only when they are stranded near it. */
     val walk: TransitItinerary? = null,
+    /** The walk is what to do now: tomorrow's first train isn't. */
+    val walkFirst: Boolean = false,
     /** They were asked for, and there is no other one. */
     val none: Boolean = false,
     /** The ride that they may be in all the same: it waited, they ran, or what is reported isn't true. */
@@ -384,7 +386,8 @@ data class FollowedTrip(
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
         // (without a connection the answer is from a while ago, and they may still be where they were)
         val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
-        return TripMoment(step, lost, why, way, current?.aboard == true, walk, none = current?.none == true, maybeOn)
+        val walkFirst = walk != null && way != null && way.start - now > 60 * 60_000
+        return TripMoment(step, lost, why, way, current?.aboard == true, walk, walkFirst, none = current?.none == true, maybeOn)
     }
 
     /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */

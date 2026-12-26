@@ -55,6 +55,7 @@ interface Answer extends Awaited<ReturnType<typeof fetchFollowed>> {
 }
 
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 
 /** Runs `look` every `ms` and when somebody comes back to the page, not while nobody looks. */
 function whileLooking(look: () => void, ms: number) {
@@ -356,7 +357,9 @@ export function Following(followed: FollowedTrip) {
   const way = step.kind === "walk" || !current ? undefined : wayOf(current, !!lost, now);
   // (next to the vehicles, however soon they are: it is later with each minute that one waits, so
   // the best of the two would change on the way there)
-  const walk = lost && !current?.own && !current?.pending ? current?.plan?.walk : undefined;
+  const walk = lost && !current?.own ? current?.plan?.walk : undefined;
+  // Tomorrow's first train isn't what to do now.
+  const walkFirst = !!walk && !!way && way.start - now > HOUR;
   /** (Without a connection the answer is from a while ago, and they may still be where they were.) */
   const walkEnd = Math.max(walk?.end ?? 0, now + (walk?.durationS ?? 0) * 1000);
   const own = current?.own ? current.plan?.itineraries[0] : undefined;
@@ -375,10 +378,17 @@ export function Following(followed: FollowedTrip) {
           ? t("followMissing", { line: nameOf(broken.ride), stop: broken.ride.on.from.name })
           : t("followBetter");
   // above what they were told before when that doesn't work any more
+  const walkLine = walk ? (
+    <p className="follow-walk">
+      {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
+      {t("followThere", { time: formatTime(walkEnd, endsOf(walk, zoneAt)[1][1]) })}
+    </p>
+  ) : null;
   const otherWay =
     lost || way ? (
       <div className="follow-way">
         <h2 role="alert">{problem}</h2>
+        {walkFirst ? walkLine : null}
         {way ? (
           <>
             <WayOn trip={way} aboard={current?.aboard === true} now={now} />
@@ -402,12 +412,7 @@ export function Following(followed: FollowedTrip) {
         ) : current && !current.pending && !walk && !waysOf(current).length ? (
           <p>{t("followNone")}</p>
         ) : null}
-        {walk ? (
-          <p className="follow-walk">
-            {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
-            {t("followThere", { time: formatTime(walkEnd, endsOf(walk, zoneAt)[1][1]) })}
-          </p>
-        ) : null}
+        {walkFirst ? null : walkLine}
       </div>
     ) : null;
   return (

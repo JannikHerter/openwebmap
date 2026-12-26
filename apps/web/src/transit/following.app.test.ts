@@ -40,6 +40,18 @@ function ride(at: 1 | 3, late = 0): object {
   };
 }
 
+/** The same connection `min` minutes later. */
+const shifted = (it: Itinerary, min: number) => ({
+  ...it,
+  startTime: later(it.startTime, min),
+  endTime: later(it.endTime, min),
+  legs: it.legs.map((leg) => ({
+    ...leg,
+    startTime: later(leg.startTime, min),
+    endTime: later(leg.endTime, min),
+  })),
+});
+
 interface Answer {
   rides: object[];
   /** They can still take the next ride of their trip. */
@@ -315,6 +327,10 @@ test("somebody stranded a walk away from there walks", async () => {
   // (nothing to follow on it)
   expect(app.text(".follow-way")).not.toContain("Go this way");
   expect(app.text(".follow-way")).not.toContain("No other way");
+  // the first train of the morning comes after it
+  way = shifted(other, 10 * 60);
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/Walk 6 min.*ICE 104.*Go this way/));
   // next to a train, below it
   way = other;
   await tick(MIN);
@@ -323,6 +339,17 @@ test("somebody stranded a walk away from there walks", async () => {
   down = true;
   await tick(40 * MIN);
   expect(app.text(".follow-walk")).toMatch(/Walk 6 min · There at 7:4\d\sPM/);
+});
+
+test("the walk doesn't wait for the chances of the vehicles", async () => {
+  const toStay = { ...ride(1), to: { ...own.legs[1]?.to, cancelled: true } };
+  const direct = [{ ...own, duration: 360, legs: [{ ...own.legs[0], duration: 360 }] }];
+  const app = await follow(() => ({
+    ...{ rides: [toStay, ride(3)], own: false, direct },
+    busy: new Promise<void>(() => {}),
+  }));
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
+  expect(app.text(".follow-way")).not.toContain("ICE 104");
 });
 
 test("without a connection a better way goes when they have passed its stop", async () => {
