@@ -92,6 +92,24 @@ class FollowingTest {
     }
 
     @Test
+    fun `what is known of a way stays when they get off the first train of it`() {
+        val inIt = trip.copy(id = "in", legs = trip.legs.drop(1))
+        val short = inIt.copy(legs = inIt.legs.dropLast(2))
+        // (off the RB 48 and home, or on with the ICE: told apart by where one gets off)
+        val ids = TransitPlan(listOf(short, inIt, inIt.copy(legs = inIt.legs.take(1).map { it.copy(ride = it.ride?.copy(toParentId = "further")) }))).apart().itineraries.map { it.id }
+        assertEquals(3, ids.toSet().size)
+        val before = FollowAnswer(live(6, 0), TransitPlan(listOf(inIt)), own = true, at = 0, aboard = true, known = mapOf("in" to TripChances(null, true)), knownAt = 1)
+        val out = trip.copy(id = "out", legs = trip.legs.takeLast(2))
+        val after = FollowAnswer(live(6, 0), TransitPlan(listOf(out)), own = false, at = 0)
+        assertEquals(true, after.keeping(before).known["out"]?.recommended)
+        assertTrue(after.copy(said = Said(0, false)).keeping(before).known.isEmpty())
+        assertTrue(after.keeping(before.copy(aboard = false)).known.isEmpty())
+        // and on a way that starts in it, they sit in it
+        assertEquals(Said(0, aboard = true), FollowedTrip(trip, "", "", null, before).taking(inIt).said)
+        assertNull(FollowedTrip(trip, "", "", null, after).taking(out).said)
+    }
+
+    @Test
     fun `a train that is reported as cancelled may run all the same`() {
         val gone = live(0, 0).let { listOf(it[0].copy(cancelled = true, to = it[0].to.copy(cancelled = true)), it[1]) }
         val followed = FollowedTrip(trip, "", "", null, FollowAnswer(gone, TransitPlan(emptyList()), own = false, at = 0))

@@ -104,9 +104,8 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
      * `before`, or after a while. What was known of a way holds until then, also when that fails.
      */
     private suspend fun showRated(asked: FollowedTrip, next: FollowAnswer, before: FollowAnswer?) {
-        val old = before?.takeIf { it.said == next.said && it.own == next.own && it.aboard == next.aboard }
-        val kept = if (old == null) next else next.keeping(old)
-        val fresh = old != null && old.knownAt != null && clock() - old.knownAt < SAME_CHANCES_MS && old.digest() == next.digest()
+        val kept = next.keeping(before)
+        val fresh = kept.knownAt != null && clock() - kept.knownAt < SAME_CHANCES_MS && before?.digest() == next.digest()
         if (next.plan?.chances == null || fresh) return show(kept)
         show(kept.copy(pending = before == null || before.pending || before.problem != next.problem))
         val full = questions.withChances(asked, next)

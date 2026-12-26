@@ -103,15 +103,16 @@ data class FollowAnswer(
         own, aboard, warned,
     )
 
-    /** With what was known before of the ways, for the same ones as they are now. */
-    internal fun keeping(old: FollowAnswer): FollowAnswer {
-        val before = old.plan?.itineraries.orEmpty().mapNotNull { way -> old.known[way.id]?.let { vehiclesOf(way) to it } }.toMap()
-        val now = plan?.itineraries.orEmpty().mapNotNull { way -> before[vehiclesOf(way)]?.let { way.id to it } }.toMap()
-        return copy(known = now, knownAt = old.knownAt)
+    /** With what was known of the ways of the answer `before`, unless it was about something else. */
+    internal fun keeping(before: FollowAnswer?): FollowAnswer {
+        if (before == null || before.said != said || (!before.aboard && aboard)) return this
+        // (its ways began in a vehicle that they have left since)
+        val gotOff = before.aboard && !aboard
+        if (!gotOff && before.own != own) return this
+        val old = before.plan?.itineraries.orEmpty().mapNotNull { way -> before.known[way.id]?.let { vehiclesOf(way).drop(if (gotOff) 1 else 0) to it } }.toMap()
+        val now = plan?.itineraries.orEmpty().mapNotNull { way -> old[vehiclesOf(way)]?.let { way.id to it } }.toMap()
+        return copy(known = now, knownAt = before.knownAt)
     }
-
-    /** A way without the times it is at now: the vehicles it uses. */
-    private fun vehiclesOf(way: TransitItinerary) = way.id.substringAfter('|')
 
     /** No other way was found. (Ways that have all gone since say nothing, when there is no connection.) */
     internal val none: Boolean get() = plan != null && !pending && ways.isEmpty()
@@ -131,6 +132,15 @@ data class FollowAnswer(
         val first = ridesOf(way).firstOrNull() ?: return true
         return (if (aboard) first.off.end else first.on.start) > now - 60_000
     }
+}
+
+/** A way without the times it is at now: its vehicles, and where one gets off them. */
+private fun vehiclesOf(way: TransitItinerary): List<String> = way.legs.mapNotNull { leg -> leg.ride?.let { "${it.tripId} ${it.toParentId ?: it.toStopId}" } }
+
+/** With ids that tell apart to get off a train and to stay in it for longer. */
+internal fun TransitPlan.apart(): TransitPlan {
+    val ways = itineraries.map { it.copy(id = (listOf(it.id) + vehiclesOf(it)).joinToString("|")) }
+    return copy(itineraries = ways, chances = chances?.copy(trips = ways.map { it.id }))
 }
 
 /** From getting on to getting off: a vehicle that goes on under another number is one ride. */
@@ -352,7 +362,9 @@ data class FollowedTrip(
     fun taking(way: TransitItinerary): FollowedTrip {
         val from = way.legs.first().from.lngLat
         val start = URLEncoder.encode("${from.lat},${from.lon}", "UTF-8")
-        return FollowedTrip(way, query.replace(FROM_PLACE, "fromPlace=$start"), server)
+        // (it starts in the vehicle they sit in, whatever is reported about that)
+        val inIt = if (current?.aboard == true) Said(0, aboard = true) else null
+        return FollowedTrip(way, query.replace(FROM_PLACE, "fromPlace=$start"), server, inIt)
     }
 
     /** Until when it is worth asking about, epoch ms: people arrive late. */

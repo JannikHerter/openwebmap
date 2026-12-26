@@ -1039,7 +1039,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         val question = followQuestion(trip) ?: return null
         val res = read<MotisFollowing> { http.postJson("/api/transit/v6/follow", question) }
         res.plan?.credits?.let(::keep)
-        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan), res.own, now, aboard = res.at?.aboard == true, said = trip.said)
+        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan)?.apart(), res.own, now, aboard = res.at?.aboard == true, said = trip.said)
     }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
