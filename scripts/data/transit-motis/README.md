@@ -97,9 +97,11 @@ timetable of the day before ("25:30"), so from midnight UTC on its delay went to
 moved by a day, and the search didn't have it anymore. Other feeds (Zagreb) do give a date, but the one on which the bus leaves.
 
 Each time is compared with the planned time of its own stop, arrival or departure. It fits if it is at most an hour early and 12 hours
-late, so it never fits two days. Days are tried up to three back ("73:30") and one ahead.
+late, so it never fits two days. The stop is found like for the update itself. If an update has a stop's number and its ID, the stop with
+both counts: a round trip has its first stop twice. A time of 0 is none. Days are tried up to three back ("73:30") and one ahead.
 
-- **No date, but times:** the day whose run they all fit.
+- **No date, but times:** the day whose run they all fit. If some don't count (next to a delay), those that do are enough, unless one of the
+  others fits another day.
 - **Neither** (delays only, cancellations, vehicles): the run closest to the feed's timestamp, if it's running or starts or ended less than
   3 hours from it. Otherwise today, as before: in the evening a feed can still have this morning's cancelled trains, and tomorrow's do run.
 - **A date whose run is hours off the times**, or without a run: the other day whose run they all fit, here at most 3 hours late.
