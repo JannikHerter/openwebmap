@@ -55,8 +55,8 @@ Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb). Belgium
 timetable covers Wallonia only and remains off. The apps currently show Belgium as having
 no domestic timetables.
 
-**France**: 377 feeds are on (Monaco's one is off), and 33 more once [a question about their
-transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
+**France**: 404 feeds are on (Monaco's one is off), 27 of them [with times to change of their
+own](transit-timetable.md#files-with-times-to-change-of-their-own). All 409 were tried on a GitHub runner on
 2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
 | | Original four | With France |
@@ -190,7 +190,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (377 feeds) | SNCF and 376 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
+| `fr-…` (404 feeds) | SNCF and 403 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (134), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
@@ -506,11 +506,11 @@ downloaded daily, and the import's report calls for a look when most of its trip
 
 - **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
   local transport of Paris and its region ([below](#paris-and-its-region)); the
-  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  city networks of Marseille, Toulouse, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
   others; most regional coaches; some ferries.
 - **Missing:** the local transport of **Lyon** (the open file is a changed copy from a third party, the
-  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
-  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+  operator's own asks for a login), and [six small networks](transit-timetable.md#files-with-times-to-change-of-their-own) whose
+  files are about to end. 17 files have no licence.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
 - **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
