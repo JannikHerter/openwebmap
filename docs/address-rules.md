@@ -323,9 +323,9 @@ to cut the same region into other sizes:
 | Luxembourg | 1, 4 and 16 | the same | the same 6,147 |
 | Brandenburg | 1, 8 and 32 | the same | the same 145,689 |
 
-(26 December 2026, commit `315792d57`. Only two counts beside the scores differ, by one each: in Brandenburg 905,341 or 905,342 objects of the dump, which is
-that of all of Germany, aren't in the extract, and 47,905 or 47,906 are places, land and water. Probably objects with two rows that lay in different
-pieces. They aren't judged, and since then all rows about one object go to the same piece.)
+(26 December 2026, Brandenburg with commit `4a02208b4`, Luxembourg with the same version on a laptop. Beside the scores, one object of 953,246 in
+Brandenburg counts as "land and water" in one piece and as "not in the extract" in 8 and in 32. Probably a forest or lake so large that none of its
+corners is near its piece. Such objects aren't asked about.)
 
 It was not so until 26 December 2026: a piece knew only the places in it, and a wrong village from the next piece didn't count as wrong. The tables under
 "Results" are from before that until all regions are measured again. The extract has only what has a name or an address:
