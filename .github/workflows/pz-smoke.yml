@@ -1,0 +1,28 @@
+name: Trial - the walks' smoke test, with the patch and without
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/smoke.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-smoke, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 10 }
+  smoke:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q
+          gh run download "$(cat trial/image.run)" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q
+          cp trial/smoke-walks-new.py scripts/ci/smoke-transit-walks.py; cp trial/prepare-new.py scripts/data/transit-prepare-feed.py
+          MOTIS_IMAGE=localhost/openwebmap-motis:given python3 -I scripts/ci/smoke-transit-walks.py >given.log 2>&1 && echo "GIVEN passes" || { echo "GIVEN FAILS"; bad=1; }; tail -4 given.log
+          MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-walks.py >now.log 2>&1 && { echo "NOW PASSES"; bad=1; } || echo "NOW fails, as it should"; tail -4 now.log
+          exit "${bad:-0}"
