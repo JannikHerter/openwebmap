@@ -788,6 +788,15 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
       /^b loaded, but the import had trouble with it: could not be unpacked$/m,
     );
     expect(out.out).not.toMatch(/^[ac] /m);
+    // our own check stumbled over it: left out as well, or the file before
+    const calendar = "service_id,monday,start_date,end_date\nd\n";
+    files["/b.zip"] = { body: gtfs(30, "", "", { "calendar.txt": calendar }), date: "2026-12-21" };
+    await run(["download"]);
+    const check = await run(["new", before]);
+    expect(check.code).toBe(1);
+    expect(check.out).toMatch(
+      /^b loaded, but the import had trouble with it: unreadable: KeyError/m,
+    );
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {

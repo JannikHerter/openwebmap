@@ -764,12 +764,6 @@ def new(before):
     if not old:
         raise SystemExit(f"{before}: no feeds")
     state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
-    missing = [fid for fid in added if not os.path.exists(zip_of(fid))]
-    for fid in missing:
-        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
-    print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
-    if missing:
-        print("Was a publisher only away for a moment? Then run the job again.")
     # A file that loaded, but that our scripts or MOTIS couldn't take: the import goes on without the
     # feed, or from its zip as it is, with only a warning in the log. On 2026-12-26 a change of
     # transit-prepare-feed.py did that to Belgrade's two feeds, and every check was green.
@@ -779,13 +773,20 @@ def new(before):
         raise SystemExit("the import's config.yml names no feeds")
     bad = {fid: "could not be unpacked, imported from its zip" for as_zip, fid in paths if as_zip}
     for f in active():
-        st = state.get(f["id"], {})
-        if st.get("error", "").startswith("import: "):
-            bad[f["id"]] = st["error"].removeprefix("import: ")
+        # (no zip at all is mostly a page of the publisher's instead of the file)
+        why = re.match(r"import: (.*)|file: (unreadable: (?!BadZipFile).*)", state.get(f["id"], {}).get("error", ""), re.S)
+        if why:
+            bad[f["id"]] = why[1] or why[2]
+    missing = [fid for fid in added if fid not in bad and not os.path.exists(zip_of(fid))]
+    for fid in missing:
+        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
+    print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
+    if missing:
+        print("Was a publisher only away for a moment? Then run the job again.")
     for fid, why in sorted(bad.items()):
         print(f"{fid} loaded, but the import had trouble with it: {why}", file=sys.stderr)
     if bad:
-        print("Does main's last import have the same warning? Then it is the publisher's file, not this pull request.")
+        print("Did main's last import have a problem with it too (its summary and log)? Then it is the publisher's file, not this pull request.")
     return 1 if missing or bad else 0
 
 
