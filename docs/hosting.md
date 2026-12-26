@@ -479,8 +479,8 @@ So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`,
 `VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
 The others wait in the gateway, in the order they came. Everything else goes straight to
 Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
-transit service. Two of the six threads are always left for it. With
-[other sites](#other-websites), whose routes take up to two threads, the compose file for them lowers it to 2.
+transit service. Two of the six threads are always left for it. The routes of
+[other sites](#other-websites) take two of the four places at most, in the same queue.
 
 The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
 `VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
@@ -488,8 +488,7 @@ four people who look up drives of 200–300 km would otherwise keep every place,
 km trip would wait for its Bike and Walk times until they are through. A far search waits for one
 of the three places first, then in the same queue as the others.
 
-- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS` (four below with
-  [other sites](#other-websites), so at least six threads; a value in `infra/.env` goes before that compose file's). With as many as there are
+- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
   threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
   waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
@@ -689,8 +688,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `tiles` (`owm-tiles`, the archive converter of the [tiles phase](#the-tiles-phase): no
   service, the data scripts run it), `valhalla` (compiled with our patch for [long routes](#long-routes), with jemalloc, [Valhalla
-  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
+  memory](#valhalla-memory)), `platform` ([other websites](#other-websites)) and `gateway` (Caddy with the Caddyfile and the built web app
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all eight are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
@@ -968,8 +967,8 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
 
 ## Other websites
 
-`infra/compose.platform.yml` opens a second host for other sites: the map's files, search and routing with limits
-per site, and the layer for code written for the Google Maps JavaScript API. Off unless named, and opening it on
+`infra/compose.platform.yml` opens a second host for other sites: the map's files, search and routing with limits,
+and the layer for code written for the Google Maps JavaScript API. Off unless named, and opening it on
 openwebmap.org is the owner's decision. The privacy page says senders are forgotten after a few minutes: for heavy
 users of the platform it is up to a day (their amount for the day), and that has to be in it first ([ADR 0027](decisions/0027-open-platform.md)). How to: [platform.md](platform.md#your-own-server), what it
 costs: [2026-12-open-platform.md](research/2026-12-open-platform.md#who-carries-the-load).

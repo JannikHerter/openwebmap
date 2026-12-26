@@ -15,7 +15,7 @@ Change the address of the script, nothing else:
 <!-- before -->
 <script src="https://maps.googleapis.com/maps/api/js?key=…&libraries=places&callback=initMap" async></script>
 <!-- after -->
-<script src="https://api.maps.example.org/compat/v1/maps.js?libraries=places&callback=initMap" async></script>
+<script src="https://api.maps.example.org/compat/v0/maps.js?libraries=places&callback=initMap" async></script>
 ```
 
 `callback`, `language` and `region` mean the same as before. `key`, `v` and `libraries` may stay: everything is
@@ -48,14 +48,15 @@ All are `GET`, answer JSON, need no key and allow every site (CORS). `lat`, `lon
 
 | Address | Points | Question | Answer |
 |---|---|---|---|
-| `/v1/search` | 1 | `q`, and `lat`, `lon`, `zoom` (what is near counts more), `lang`, `limit` up to 50, `bbox`, `osm_tag` and `layer` (up to 10 each) | GeoJSON, [Photon's](https://github.com/komoot/photon#api) form |
-| `/v1/reverse` | 1 | `lat`, `lon`, `radius` up to 50 km, `lang`, `limit`, `osm_tag`, `layer` | the same |
-| `/v1/route` | 5, and 5 more for every 300 km (scooter 60, bike 30, on foot 10) | `json`: [Valhalla's](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) question with up to 10 `locations`, `costing`, `costing_options`, `alternates` up to 2, `units`, `language`, `directions_type`, `directions_options`, `date_time` | Valhalla's |
-| `/v1/route/optimized` | the same, and 5 for every 10 of stops × stops | the same: the order of the stops between is ours to choose | Valhalla's |
-| `/v1/matrix` | 5 for every 10 pairs, times the distance as for a route | `json`: `sources`, `targets`, `costing`, up to 100 pairs | Valhalla's |
-| `/v1/isochrone` | 10 | `json`: one place, `costing`, `contours` up to 2, each `time` up to 60 (minutes) or `distance` up to 25 (km), `polygons` | GeoJSON |
-| `/v1/transit/plan` | 25 | `fromPlace`, `toPlace` (`lat,lon`), `time`, `arriveBy`, `numItineraries` up to 6, `transitModes`, `maxTransfers`, `pageCursor`, `language` | [MOTIS's](https://github.com/motis-project/motis) v6 |
-| `/v1/status` | 0 | | what this server offers, its area, how busy it is |
+| `/v0/search` | 1 | `q`, and `lat`, `lon`, `zoom` (what is near counts more), `lang`, `limit` up to 50, `bbox`, `osm_tag` and `layer` (up to 10 each) | GeoJSON, [Photon's](https://github.com/komoot/photon#api) form |
+| `/v0/reverse` | 1 | `lat`, `lon`, `radius` up to 50 km, `lang`, `limit`, `osm_tag`, `layer` | the same |
+| `/v0/route` | 5, and more for a long one: 25 for 300 km by car, 19 for 100 km by bike, 15 for 50 km on foot | `json`: [Valhalla's](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) question with up to 10 `locations`, `costing`, `costing_options`, `alternates` up to 2, `units`, `language`, `directions_type`, `directions_options`, `date_time` | Valhalla's |
+| `/v0/route/optimized` | the same, and a matrix of all stops | the same: the order of the stops between is ours to choose | Valhalla's |
+| `/v0/matrix` | 10 for every 25 pairs, more over long distances | `json`: `sources`, `targets`, `costing`, up to 100 pairs | Valhalla's |
+| `/v0/isochrone` | 10 for every 15 minutes | `json`: one place, `costing`, `contours` up to 2, each `time` up to 60 (minutes) or `distance` up to 25 (km), `polygons` | GeoJSON |
+| `/v0/status` | 0 | | what this server offers, its area, how busy it is |
+
+The prices are those of our own apps ([ADR 0030](decisions/0030-limits-per-client.md)). Public transport isn't offered.
 
 Longest route: 1,500 km by car, 300 km by scooter, 150 km by bike, 50 km on foot. In a matrix and for
 `route/optimized`, two places may be 400 km apart by car, 200 by scooter, and as far as a route by bike and on foot.
@@ -78,21 +79,24 @@ The map shows its own.
 
 ## Limits
 
-| | A site, each day (UTC) | All sites |
-|---|---|---|
-| first map views (a visitor's later views aren't counted) | 20,000 | 500,000 |
-| points | 5,000 | 500,000 |
+| | One visitor | Your site, a day (UTC) | All sites, a day |
+|---|---|---|---|
+| the map: a first view is about 1 MB, later ones less | 200 MB at once, then 1 MB a second, 3 GB a day | 20 GB | 500 GB |
+| questions, in points | 100 at once, then 2 a second, 2,000 a day | 5,000 | 500,000 |
 
-And a visitor may use 60 points at once, gets 2 back each second, and has 2,000 for a day
-(they come back little by little, not at midnight). No downloading of whole areas, no collecting
-of all addresses of a town. For more: your own server.
+A visitor's amounts come back little by little, not at midnight. Your site's amount is for fairness, not a guarantee: we know a site only by the
+name that browsers send, each subdomain counts for itself, and a program can pretend to be your site and use it up.
+The map comes in pieces of at most 4 MB. No downloading of whole areas, no collecting of all addresses of a town.
+For more: your own server.
 
 ## What you can count on
 
-It is a hobby project on one server. **There is no guaranteed availability.** What we promise:
-- Within a version (`/v1/`, `/compat/v1/`) things are added, never changed or taken away.
+It is a trial on one server of a hobby project. **There is no guaranteed availability, and `v0` may still change.** What we plan for `v1`, after a few
+sites have tried it:
+- Within a version things are added, never changed or taken away.
 - A new version runs beside the old one, and we announce an end 12 months ahead, if we can run the server that long.
-- Everything is open source and the data is open: if we stop, you can go on.
+
+Everything is open source and the data is open: if we stop, you can go on.
 
 ## Privacy, for your page
 
@@ -101,7 +105,7 @@ Text for your privacy notice. It isn't legal advice, please check it:
 > This page shows a map from OpenWebMap ([operator, address]). To load it, your browser contacts the
 > operator's server in [country], which receives your IP address, as every web server does. It uses it to send the map
 > and to limit excessive use: for that it keeps a salted hash of it in memory, for a minute to a day,
-depending on how much was asked. It doesn't store the address. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
+> depending on how much was asked. It doesn't store the address. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
 > your browser beyond its normal cache, and doesn't pass data to others. Legal basis: [our legitimate interest in showing our location].
 
 We are responsible for our server ourselves and don't work on your behalf, so there is no processing contract. Whether your page needs consent is
@@ -117,10 +121,11 @@ OWM_PLATFORM_SITE=api.maps.example.org OWM_PLATFORM_OFFERS=search,route OWM_PLAT
   docker compose -f infra/docker-compose.yml … -f infra/compose.platform.yml … up -d
 ```
 
-- `OWM_PLATFORM_OFFERS`: `search`, `route`, `transit`. Empty: only the map. `OWM_PLATFORM_COMPAT=1`: the layer too.
-- `OWM_PLATFORM_SITE_POINTS`, `_ALL_POINTS`, `_SITE_MAPS`, `_ALL_MAPS`: the limits above.
-- `OWM_PLATFORM_VISITOR_BURST`, `_VISITOR_PER_SECOND`, `_VISITOR_PER_DAY`: a visitor's.
-- `OWM_PLATFORM_SITES`: the absolute path of a file with other amounts for single sites, 0 blocks:
-  `{"example.org": {"points": 100000, "maps": 200000}, "spam.example": {"points": 0, "maps": 0}}`.
-- `docker compose exec platform node -e 'fetch("http://localhost:8097/health").then(r=>r.text()).then(console.log)'` shows what the sites used today.
+- `OWM_PLATFORM_OFFERS`: `search`, `route`. Empty: only the map, which is the best way to begin. `OWM_PLATFORM_COMPAT=1`: the layer too.
+- `OWM_PLATFORM_SITE_POINTS`, `_ALL_POINTS`, `_SITE_GB`, `_ALL_GB`: the limits above. For sites of your own alone, raise the site's to that of all.
+- `OWM_PLATFORM_VISITOR_BURST`, `_VISITOR_PER_SECOND`, `_VISITOR_PER_DAY`: a visitor's points.
+- `OWM_PLATFORM_DOWNLOADS`: pieces of the map on their way at the same time, 128.
+- `OWM_PLATFORM_BLOCKED`: host names that get nothing, with their subdomains: `"spam.example bad.example"`.
+- `/legal-notice.html` there is your server's: put your address and your data's sources into it (`apps/web/public`). The answers' `attribution` names it.
+- `docker compose exec platform node -e 'fetch("http://localhost:8098/health").then(r=>r.text()).then(console.log)'` shows what the sites used today.
 - To close it again: the same command without that file, and `--remove-orphans`.

@@ -7,9 +7,13 @@ const app = createApp({
   upstreams: config.upstreams,
   offers: config.offers,
   live: config.live,
+  limits: config.limits,
+  site: config.site,
+  blocked: config.blocked,
   ...(config.compatDir ? { compatDir: config.compatDir } : {}),
+  ...(config.keptDir ? { keptDir: config.keptDir } : {}),
   budget: new Budget(config.budget),
-  maps: new Budget(config.maps),
+  traffic: new Budget(config.traffic),
 });
 serve({ fetch: app.fetch, port: config.port }, ({ port }) =>
   console.log(

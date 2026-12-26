@@ -5,11 +5,10 @@
 #
 # OWM_PLATFORM_SITE    the host name (it must point at this box; with compose.tls.yml it gets its
 #                      certificate by itself). For a test without TLS: http://api.localhost:8080
-# OWM_PLATFORM_OFFERS  what other sites may ask: search, route, transit. Empty: only the map
+# OWM_PLATFORM_OFFERS  what other sites may ask: search, route. Empty: only the map
 # OWM_PLATFORM_COMPAT  1: also the layer for sites that come from the Google Maps JavaScript API.
 #                      It can be taken away alone: the interfaces and the map stay
-# OWM_PLATFORM_SITES   a file with amounts of their own for single sites (docs/platform.md), as an
-#                      absolute path
+# OWM_PLATFORM_BLOCKED host names that get nothing, with their subdomains: "spam.example bad.example"
 #
 # To close it again: the same command without this file, and `up -d --remove-orphans`.
 services:
@@ -21,22 +20,25 @@ services:
     image: "${OWM_IMAGES:-openwebmap}/platform:${OWM_VERSION:-local}"
     environment:
       GEOCODER_URL: "http://geocoder:2322"
-      VALHALLA_URL: "http://valhalla:8002"
-      TRANSIT_URL: "http://transit:8096"
+      # not Valhalla itself: the gateway keeps the queue (caddy/platform/site.caddy)
+      VALHALLA_URL: "http://gateway:8005"
+      LIMITS_URL: "http://limits:2324"
+      OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:-}"
+      OWM_PLATFORM_BLOCKED: "${OWM_PLATFORM_BLOCKED:-}"
       OWM_PLATFORM_OFFERS: "${OWM_PLATFORM_OFFERS:-}"
       OWM_PLATFORM_COMPAT: "${OWM_PLATFORM_COMPAT:-}"
       OWM_PLATFORM_LIVE_TRAFFIC: "${OWM_PLATFORM_LIVE_TRAFFIC:-}"
       OWM_PLATFORM_SITE_POINTS: "${OWM_PLATFORM_SITE_POINTS:-}"
       OWM_PLATFORM_ALL_POINTS: "${OWM_PLATFORM_ALL_POINTS:-}"
-      OWM_PLATFORM_SITE_MAPS: "${OWM_PLATFORM_SITE_MAPS:-}"
-      OWM_PLATFORM_ALL_MAPS: "${OWM_PLATFORM_ALL_MAPS:-}"
+      OWM_PLATFORM_SITE_GB: "${OWM_PLATFORM_SITE_GB:-}"
+      OWM_PLATFORM_ALL_GB: "${OWM_PLATFORM_ALL_GB:-}"
       OWM_PLATFORM_VISITOR_BURST: "${OWM_PLATFORM_VISITOR_BURST:-}"
       OWM_PLATFORM_VISITOR_PER_SECOND: "${OWM_PLATFORM_VISITOR_PER_SECOND:-}"
       OWM_PLATFORM_VISITOR_PER_DAY: "${OWM_PLATFORM_VISITOR_PER_DAY:-}"
-      OWM_PLATFORM_SITES: "${OWM_PLATFORM_SITES:+/etc/owm-platform/sites.json}"
       NODE_OPTIONS: "--max-old-space-size=96"
     volumes:
-      - "${OWM_PLATFORM_SITES:-/dev/null}:/etc/owm-platform/sites.json:ro"
+      # the layer's files of earlier versions, for browsers that still have their script
+      - platform-kept:/srv/kept
     # as in docker-compose.yml, whose anchor this file can't use
     logging:
       driver: json-file
@@ -54,7 +56,7 @@ services:
         - CMD
         - bash
         - -c
-        - "exec 3<>/dev/tcp/127.0.0.1/8097 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+        - "exec 3<>/dev/tcp/127.0.0.1/8098 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
       interval: 30s
       timeout: 5s
       retries: 3
@@ -62,9 +64,10 @@ services:
   gateway:
     environment:
       OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:?set OWM_PLATFORM_SITE, e.g. api.maps.example.org}"
-      # Other sites' routes take up to two of Valhalla's six threads (Lanes in
-      # apps/platform/src/server.ts). Two fewer than usual for our own apps' background searches,
-      # so that two are still always left for whoever waits (docs/hosting.md#router-queue)
-      VALHALLA_BACKGROUND_SEARCHES: "${VALHALLA_BACKGROUND_SEARCHES:-2}"
+      # downloads of the map's files at the same time, for all other sites together
+      OWM_PLATFORM_DOWNLOADS: "${OWM_PLATFORM_DOWNLOADS:-128}"
     volumes:
       - ./caddy/platform:/etc/caddy/platform:ro
+
+volumes:
+  platform-kept:

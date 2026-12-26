@@ -4,8 +4,10 @@ import type { Offer } from "./offers.ts";
 export interface Question {
   offer: Offer;
   url: string;
-  /** More work than usual (a long route, a big matrix): costs this many times the points. */
-  weight: number;
+  /** A question to the router. */
+  body?: string;
+  /** What the limits' service is asked for its price (apps/geocoder/src/limits.rs). */
+  price: string;
 }
 
 export class BadRequest extends Error {
@@ -18,8 +20,8 @@ export class BadRequest extends Error {
 
 export interface Upstreams {
   geocoder: string;
+  /** Where the gateway keeps the places for searches nobody of our own apps waits for. */
   valhalla: string;
-  transit: string;
 }
 
 function number(params: URLSearchParams, key: string, min: number, max: number) {
@@ -63,7 +65,7 @@ export function search(params: URLSearchParams, upstream: Upstreams): Question {
     "layer",
     "zoom",
   ]);
-  return { offer: "search", url: `${upstream.geocoder}/api?${kept}`, weight: 1 };
+  return { offer: "search", url: `${upstream.geocoder}/api?${kept}`, price: "/search" };
 }
 
 export function reverse(params: URLSearchParams, upstream: Upstreams): Question {
@@ -75,7 +77,7 @@ export function reverse(params: URLSearchParams, upstream: Upstreams): Question 
   number(params, "limit", 1, 50);
   number(params, "radius", 0, 50);
   const kept = only(params, ["lat", "lon", "limit", "lang", "radius", "osm_tag", "layer"]);
-  return { offer: "search", url: `${upstream.geocoder}/reverse?${kept}`, weight: 1 };
+  return { offer: "search", url: `${upstream.geocoder}/reverse?${kept}`, price: "/search" };
 }
 
 const COSTINGS = new Set([
@@ -98,15 +100,13 @@ interface Reach {
    * scripts/data/valhalla-limits.sh and Valhalla's defaults).
    */
   matrix: number;
-  /** Each so many km cost as much again: a long walk is far more work than a drive as long. */
-  step: number;
 }
 export const REACH: Record<string, Reach> = {
-  pedestrian: { max: 50, matrix: 50, step: 10 },
-  bicycle: { max: 150, matrix: 150, step: 30 },
-  motor_scooter: { max: 300, matrix: 200, step: 60 },
+  pedestrian: { max: 50, matrix: 50 },
+  bicycle: { max: 150, matrix: 150 },
+  motor_scooter: { max: 300, matrix: 200 },
 };
-export const REACH_ROAD: Reach = { max: 1500, matrix: 400, step: 300 };
+export const REACH_ROAD: Reach = { max: 1500, matrix: 400 };
 /** Isochrones, as in scripts/data/valhalla-limits.sh. */
 const CONTOURS = { count: 2, time: 60, distance: 25 };
 
@@ -194,26 +194,21 @@ export function route(
   if (!COSTINGS.has(costing))
     throw new BadRequest(`costing must be one of ${[...COSTINGS].join(", ")}`);
   const reach = REACH[costing] ?? REACH_ROAD;
-  const far = (length: number) => 1 + Math.floor(length / reach.step);
-  const matrixKm = (from: Location[], to: Location[]) => {
-    const longest = Math.max(...from.flatMap((a) => to.map((b) => km(a, b))));
-    if (longest > reach.matrix)
+  const near = (from: Location[], to: Location[]) => {
+    if (from.some((a) => to.some((b) => km(a, b) > reach.matrix)))
       throw new BadRequest(`two places are farther apart than ${reach.matrix} km`, "too_far");
-    return longest;
   };
-  let weight: number;
   if (action === "sources_to_targets") {
     const [from, to] = [locations(json.sources, "sources"), locations(json.targets, "targets")];
     json = { ...json, sources: from, targets: to };
     const cells = from.length * to.length;
     if (cells < 1 || cells > MAX_MATRIX)
       throw new BadRequest(`sources × targets must be 1 to ${MAX_MATRIX}`);
-    weight = Math.ceil(cells / 10) * far(matrixKm(from, to));
+    near(from, to);
   } else if (action === "isochrone") {
     const places = locations(json.locations, "locations");
     if (places.length !== 1) throw new BadRequest("locations must be one place");
     json = { ...json, locations: places, contours: contours(json.contours) };
-    weight = 2;
   } else {
     const stops = locations(json.locations, "locations");
     json = { ...json, locations: stops };
@@ -223,12 +218,8 @@ export function route(
     if (length > reach.max) throw new BadRequest(`longer than ${reach.max} km`, "too_far");
     if (![undefined, 0, 1, 2].includes(json.alternates as number | undefined))
       throw new BadRequest("alternates must be 0 to 2");
-    weight = far(length);
-    if (action === "optimized_route") {
-      // first a matrix of all stops, to find their order
-      matrixKm(stops, stops);
-      weight += Math.ceil(stops.length ** 2 / 10);
-    }
+    // (first a matrix of all stops, to find their order)
+    if (action === "optimized_route") near(stops, stops);
   }
   const options = (json.costing_options ?? {}) as Record<string, Record<string, unknown>>;
   if (!live)
@@ -244,29 +235,8 @@ export function route(
     };
   return {
     offer: "route",
-    url: `${upstream.valhalla}/${action}?${new URLSearchParams({ json: JSON.stringify(json) })}`,
-    weight,
+    url: `${upstream.valhalla}/${action}`,
+    body: JSON.stringify(json),
+    price: `/route/${action}`,
   };
-}
-
-const PLACE = /^-?\d{1,2}(\.\d+)?,-?\d{1,3}(\.\d+)?(,-?\d+(\.\d+)?)?$/;
-
-export function transit(params: URLSearchParams, upstream: Upstreams): Question {
-  for (const key of ["fromPlace", "toPlace"])
-    if (!PLACE.test(params.get(key) ?? "")) throw new BadRequest(`${key} must be "lat,lon"`);
-  number(params, "numItineraries", 1, 6);
-  number(params, "maxTransfers", 0, 20);
-  // walks only to and from the stops: shared vehicles cost the router ten times as much
-  const kept = only(params, [
-    "fromPlace",
-    "toPlace",
-    "time",
-    "arriveBy",
-    "numItineraries",
-    "pageCursor",
-    "transitModes",
-    "maxTransfers",
-    "language",
-  ]);
-  return { offer: "transit", url: `${upstream.transit}/api/v6/plan?${kept}`, weight: 1 };
 }

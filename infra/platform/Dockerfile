@@ -12,7 +12,9 @@ RUN pnpm install --frozen-lockfile --prod --filter @openwebmap/platform...
 COPY packages/shared packages/shared
 COPY apps/platform/src apps/platform/src
 
-ENV NODE_ENV=production
+# (a volume mounted here belongs to the user it belongs to in the image)
+RUN mkdir /srv/kept && chown node /srv/kept
+ENV NODE_ENV=production COMPAT_KEPT_DIR=/srv/kept
 USER node
-EXPOSE 8097
+EXPOSE 8098
 CMD ["node", "apps/platform/src/main.ts"]
