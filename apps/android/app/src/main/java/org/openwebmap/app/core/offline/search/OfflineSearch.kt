@@ -877,7 +877,7 @@ class OfflineSearch(val index: RegionIndex) {
     }
 
     /**
-     * search.rs `streets_without_numbers`: the streets that have the words of a reading, but no house
+     * search.rs `streets_without_numbers`: the streets of the name and town typed that have no house
      * number at all in the index. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
      */
     private fun streetsWithoutNumbers(
@@ -888,16 +888,18 @@ class OfflineSearch(val index: RegionIndex) {
         cells: List<Block>,
     ): Set<Int> {
         val sets = ctx.sets
-        val found = HashMap<Int, Found>()
+        val streets = HashSet<Int>()
         // (a street and its town: not every Berliner Straße for "Berlin 10")
         for (rest in readings.map { it.third }.filter { it.size > 1 }.distinct()) {
             val country = listOfNotNull(ctx.country?.let(index::ctxWord))
             val each = intersectAll(rest.map(sets::nameOrCtxOrSame) + country)
             val oneName = unionAll(rest.map(sets::namePrefixOrSame))
-            val streets = intersect(each, oneName).filter { KINDS.getOrNull(index.kind(it)) == "street" }.toIntArray()
-            pick(p, cells, found, filtered(streets, p, includes, false, emptyList()), 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            val all = intersect(each, oneName).filter { KINDS.getOrNull(index.kind(it)) == "street" }.toIntArray()
+            val found = HashMap<Int, Found>()
+            pick(p, cells, found, filtered(all, p, includes, false, emptyList()), 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            found.keys.filterTo(streets) { id -> index.info(id)?.let { streetTyped(it.names, rest, ctx.same) } == true }
         }
-        return found.keys
+        return streets
     }
 
     /**

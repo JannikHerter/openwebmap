@@ -691,7 +691,7 @@ impl Gather<'_> {
     }
 }
 
-/// The streets that have the words of a reading, but no house number at all in the index: `gather` only asks
+/// The streets of the name and town typed that have no house number at all in the index: `gather` only asks
 /// for streets with some. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
 fn streets_without_numbers(
     ctx: &Ctx,
@@ -699,7 +699,7 @@ fn streets_without_numbers(
     readings: &[(usize, String, Vec<String>)],
 ) -> Answer<Vec<u32>> {
     let filter = Filter { layers: vec!["street".into()], ..ctx.filter.clone() };
-    let mut g = Gather { ctx, bias: p.bias, found: HashMap::new(), missing: Missing::default() };
+    let mut streets = Vec::new();
     let mut asked: Vec<&Vec<String>> = Vec::new();
     // (a street and its town: not every Berliner Straße for "Berlin 10")
     for (_, _, rest) in readings.iter().filter(|r| r.2.len() > 1) {
@@ -707,11 +707,18 @@ fn streets_without_numbers(
             continue;
         }
         asked.push(rest);
+        let mut g = Gather { ctx, bias: p.bias, found: HashMap::new(), missing: Missing::default() };
         let ask = Ask { one_in_name: true, filter: &filter, ..ctx.ask(ctx.needs(rest, Part::Anywhere)) };
         g.run(ask, 0, ctx.e.weights().k_global / 2, ctx.e.weights().k_local * 2)?;
+        for &id in g.found.keys() {
+            let info = g.missing.now(ctx.e.info(id))?.flatten();
+            if info.is_some_and(|info| town::street_typed(&info.n, rest, &ctx.same)) {
+                streets.push(id);
+            }
+        }
+        g.missing.check()?;
     }
-    g.missing.check()?;
-    Ok(g.found.into_keys().collect())
+    Ok(streets)
 }
 
 /// The candidates of a query and its "street number" readings.

@@ -225,6 +225,9 @@ class OfflineSearchTest {
             "Hauptstrasse Reinach AG" to "1",
             "Hauptstrasse 10 Reinach AG" to "1",
             "Hauptstrasse 10 Reinach Aargau" to "1",
+            "Hauptstr. 10 Reinach AG" to "1",
+            // the hamlet, not Wyssbachstrasse
+            "Wyssbach 997 Reinach" to "8",
             "Hauptstrasse 10, 5734 Reinach AG" to "1",
             "Hauptstrasse 9999 Reinach (AG)" to "1",
             "Hauptstrasse 10 Reinach BL" to "2",

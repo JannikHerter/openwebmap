@@ -1119,6 +1119,8 @@ fn letters_of_the_canton_behind_a_town() {
         house(50, "Bahnhofstrasse", "1", windisch),
         street(6, "Oxnerweg", 0.05, mauren),
         street(7, "Hauptstrasse", 0.05, basel_stadt),
+        place("ch", 8, format!(r#""osm_key":"place","osm_value":"hamlet","categories":["osm.place.hamlet"],"address_type":"district","importance":0.05,"name":{{"name":"Wyssbach"}},"address":{{{}}},"postcode":"5734","centroid":[8.19,47.26]"#, aargau.1)),
+        street(9, "Wyssbachstrasse", 0.05, aargau),
         house(60, "Oxnerweg", "15", mauren),
     ]
     .join("\n")
@@ -1133,6 +1135,9 @@ fn letters_of_the_canton_behind_a_town() {
         ("Hauptstrasse 10 Reinach AG", 1),
         // the houses are in "Reinach AG", the street in Reinach has none: also with the canton's name
         ("Hauptstrasse 10 Reinach Aargau", 1),
+        ("Hauptstr. 10 Reinach AG", 1),
+        // the hamlet, not Wyssbachstrasse
+        ("Wyssbach 997 Reinach", 8),
         ("Hauptstrasse 10, 5734 Reinach AG", 1),
         ("Hauptstrasse 9999 Reinach (AG)", 1),
         ("Hauptstrasse 10 Reinach BL", 2),

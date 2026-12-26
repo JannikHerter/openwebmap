@@ -601,8 +601,9 @@ lost among the town of Strassen's numbers 14, and so are streets with the words 
 number in their name and those after it in name or address: "Rue de Luxembourg 187,
 Rollingen" finds a house whose address city isn't its street's, on a hidden street of its own
 that would be cut as the least important of the town's streets). When none of them has the house, the
-streets without any number in the index are asked for too: the houses of "Reinach AG" are on a hidden
-street of that town, the street shown is in "Reinach". Each number typed that a street has is a
+streets without any number in the index are asked for too, if their whole name was typed ("Wyssbach 9"
+isn't in Wyssbachstrasse): the houses of "Reinach AG" are on a hidden street of that town, the street
+shown is in "Reinach". Each number typed that a street has is a
 candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first reading the
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add

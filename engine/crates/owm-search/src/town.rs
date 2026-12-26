@@ -78,6 +78,23 @@ fn today(names: &Names) -> Names {
     names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
 }
 
+fn besides(names: &Names, typed: &[String], same: &[(String, Vec<String>)]) -> Vec<Vec<String>> {
+    let typed = |x: &str| typed.iter().any(|w| w == x || others(same, w).iter().any(|o| o == x));
+    let words = |n: &str| -> Vec<String> {
+        let n = text::norm_phrase(n);
+        n.split(' ').filter(|x| x.chars().count() > 3 && !typed(x)).map(str::to_string).collect()
+    };
+    names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+}
+
+/// One of the street's names was typed as a whole, "Hauptstrasse" also as "Hauptstr.": "Wyssbach 9" is a house
+/// in the hamlet of Wyssbach, not in Wyssbachstrasse.
+pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String>)]) -> bool {
+    let written_out = typed.iter().filter(|w| w.ends_with("str")).map(|w| format!("{w}asse"));
+    let typed: Vec<String> = typed.iter().cloned().chain(written_out).collect();
+    besides(&today(names), &typed, same).iter().any(Vec::is_empty)
+}
+
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {
@@ -193,12 +210,7 @@ impl Found {
     /// Per name of a street, what it has besides the words of a reading and short ones like articles: nothing of
     /// "Calle de la Cruz" for "Calle Cruz", but the last word of "Calle Cruz de Alcaravaca".
     fn besides(&self, names: &Names, reading: usize) -> Vec<Vec<String>> {
-        let typed = |x: &str| self.words[reading].iter().any(|w| w == x || others(&self.same, w).iter().any(|o| o == x));
-        let words = |n: &str| -> Vec<String> {
-            let n = text::norm_phrase(n);
-            n.split(' ').filter(|x| x.chars().count() > 3 && !typed(x)).map(str::to_string).collect()
-        };
-        names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+        besides(names, &self.words[reading], &self.same)
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
