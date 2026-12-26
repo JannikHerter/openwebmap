@@ -6,10 +6,11 @@
 #           the daily systemd timer from install-transit-timer.sh.
 #   upload  the import ran elsewhere (the daily GitHub Actions run, upload-transit.sh) and
 #           left data/transit/upload/{data,manifest.sha256}: takes the manifest, copies the
-#           data, checks every file against the manifest (and that it names only feeds
-#           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
-#           plan as the health check, else the previous data back). Run by
-#           owm-transit-upload.path whenever a manifest arrives (without one: an error).
+#           data, checks every file against the manifest (and that it names only realtime
+#           feeds this checkout lists), writes the shared vehicles' feed lists itself and swaps
+#           the copy in like an import (swap-staged.sh: a plan as the health check, else the
+#           previous data back). Run by owm-transit-upload.path whenever a manifest arrives
+#           (without one: an error).
 #
 # A feed that couldn't be downloaded or imported is in the data with its older file, or left
 # out: that alone doesn't fail the run. It does once a watched feed's file is too old or runs out, many
@@ -41,7 +42,7 @@ MODE="${MODE:-import}"
 
 # check_urls <data dir>: every address the services will fetch from is one this checkout
 # lists (transit-feeds.sh): MOTIS' config.yml only the transit service's realtime relay (which
-# asks each publisher one feed at a time), the transit service's lists only their own feeds.
+# asks each publisher one feed at a time), the relay's list only its own feeds.
 # The uploader decides about timetables, not about where the box connects to. config.yml as
 # MOTIS writes it is plain "key: value" lines: anything else (quotes, escapes, flow style) is
 # refused, so no address can hide in it.
@@ -77,8 +78,7 @@ for f in feeds:
         sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
 if len({f["id"] for f in feeds}) != len(feeds):
     sys.exit(f"{name}: an id twice")
-' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}" &&
-    python3 -I "$ROOT/scripts/data/sharing-feeds.py" check "$1/gbfs-feeds.json" "$1/gbfs-header-feeds.json"
+' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 }
 
 # "refresh-transit.sh check <data dir>": only these checks, on an import made elsewhere (the
@@ -152,6 +152,12 @@ if [[ $MODE == upload ]]; then
     reject "differs from its manifest (cut short, or a newer upload under way)"
   [[ -f "$copy/.import-done" ]] || reject "has no .import-done"
   check_urls "$copy" || reject "names feeds this box doesn't list"
+  # the shared vehicles from this checkout's list, whatever the upload says about them: no
+  # address, header or credit comes from outside, and the two lists may differ
+  # (new files: the copy keeps hard links, and writing into one would change the other file too)
+  rm -rf -- "$copy/gbfs-feeds.json" "$copy/gbfs-header-feeds.json"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$copy/gbfs-feeds.json"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json-header >"$copy/gbfs-header-feeds.json"
   # never back to older data (an upload that waited while the box imported itself), nor to a
   # date that would hold off the next days' uploads
   # (the uploader's small files read capped: the journal and the monitor show them)
