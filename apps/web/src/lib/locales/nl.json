@@ -85,6 +85,8 @@
   "transitPartlyIn": "{country}: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.",
   "transitIncomplete": "{country}: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio's en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.",
   "transitNoTrains": "{country}: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio's opgenomen, deels alleen voor de komende dagen.",
+  "transitNoTrainsOrMetros": "{country}: de meeste treinen en de metro van sommige steden ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio's opgenomen, deels alleen voor de komende dagen.",
+  "transitNoTrainsOrWarsawMetro": "{country}: de meeste treinen en de metro van Warschau ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio's opgenomen, deels alleen voor de komende dagen.",
   "transitNoCities": "{country}: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro's nog. Er kan een betere verbinding zijn dan de getoonde.",
   "routeError": "Routeplanning is nu niet beschikbaar.",
   "transitError": "OV-reisplanning is nu niet beschikbaar.",

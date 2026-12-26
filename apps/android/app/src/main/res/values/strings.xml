@@ -1264,6 +1264,8 @@
     <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
     <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
     <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoTrainsOrMetros">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>

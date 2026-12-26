@@ -176,6 +176,10 @@ says that our own rights in the merged timetable are under CC BY-SA 4.0, and tha
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
 DELFI's service alerts are under it too, but come in while the server runs and aren't part of that database.
 
+Estonia's (`ee`) is under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en). Its section 4 (read on 2026-12-25) allows an adaptation "only under: (i) the terms of this License; (ii) a
+later version of this License with the same License Elements as this License", so the same sentence about CC BY-SA 4.0 covers it. For a collection it "does not require the Collection apart from the
+Work itself to be made subject to the terms of this License": the other publishers' data stays as it is. Estonia's own row on the credits page names and links 3.0.
+
 ## Coaches across borders
 
 FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded because `eu` is in

@@ -161,7 +161,7 @@ function regionLists(): { served: string[]; timetables: string[] } {
 }
 
 /** Realtime feeds with the operators' notices only, no delays. */
-const ALERTS_ONLY = new Set(["de"]);
+const ALERTS_ONLY = new Set(["de", "hu"]);
 
 interface Feed {
   country: string;
