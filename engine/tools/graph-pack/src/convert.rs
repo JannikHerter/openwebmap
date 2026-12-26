@@ -56,9 +56,9 @@ impl Moved {
     pub fn report(&self) -> String {
         let Moved { ends, furthest } = self;
         // (both at once, and a degree of longitude as long as one of latitude: further it can't be)
-        let metres = f64::from(*furthest) * 0.1113 * 2f64.sqrt();
+        let centimetres = (f64::from(*furthest) * 11.13 * 2f64.sqrt()).ceil();
         format!(
-            "positions: junctions to a millionth of a degree (at most 8 cm away); {ends} ends of shapes moved onto their junction, by {furthest} millionths of latitude and longitude at most (under {metres:.2} m)"
+            "positions: junctions to a millionth of a degree (at most 8 cm away); {ends} ends of shapes moved onto their junction, by {furthest} millionths of latitude and longitude at most ({centimetres} cm)"
         )
     }
 }

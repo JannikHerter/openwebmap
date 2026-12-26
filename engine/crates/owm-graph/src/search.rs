@@ -45,19 +45,32 @@ struct Label {
     /// Its number among the roads of the junction it starts from.
     slot: u8,
     settled: bool,
-    destination_only: bool,
-    /// It has been on through roads: no way back into streets that lead nowhere.
-    through: bool,
-    leads_nowhere: bool,
-    /// The way comes onto this road with the first half of a U-turn. The search from the end can't know that yet: it
-    /// has a label for each case, with what the turn off this road costs then.
+    state: State,
+}
+
+/// What a driver has to remember on a road, besides turn restrictions. The search from the end can't know it yet: it
+/// has a label for each case that may be. So both look at the same graph of roads and states, and the usual rule for
+/// when to stop holds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+struct State {
+    /// The way comes onto this road with the first half of a U-turn.
     u_turn_begun: bool,
+    /// Streets for residents, and ones that lead nowhere, are for the start and the end of a way. False: out of those
+    /// around the start and on, and from here not into others. True: into those around the destination, and from here
+    /// not out of them.
+    arriving: bool,
+}
+
+impl State {
+    fn number(self) -> usize {
+        usize::from(self.u_turn_begun) + 2 * usize::from(self.arriving)
+    }
 }
 
 struct Area {
     block: Rc<Block>,
-    /// Per direction of the search, road, and whether a U-turn has begun: its label.
-    labels: [Vec<[u32; 2]>; 2],
+    /// Per direction of the search, road and state: its label.
+    labels: [Vec<[u32; 4]>; 2],
 }
 
 pub struct Search<'a, B: Blocks> {
@@ -67,12 +80,8 @@ pub struct Search<'a, B: Blocks> {
     areas: Vec<Area>,
     labels: [Vec<Label>; 2],
     heaps: [BinaryHeap<Reverse<(u32, u32)>>; 2],
-    /// Of those the ones that have only been in streets for residents, or in ones that lead nowhere, since their end
-    /// of the way, and an end that is too narrow. The other search may not turn into these streets: this one has to
-    /// find the way out by itself.
-    inside: [BinaryHeap<Reverse<(u32, u32)>>; 2],
-    /// Labels of roads reached with a memory: road, memory, whether a U-turn has begun.
-    remembering: [HashMap<(Id, u32, bool), u32>; 2],
+    /// Labels of roads reached with a memory.
+    remembering: [HashMap<(Id, u32, State), u32>; 2],
     memories: Vec<Memory>,
     best: Option<(u32, u32, u32)>,
     /// The second try: "destination only" and streets that lead nowhere are open to everybody.
@@ -107,6 +116,15 @@ impl Junction {
     }
 }
 
+/// The states a car may be in on a road.
+fn states(lane: &Lane, e: &Edge) -> impl Iterator<Item = State> {
+    let short = in_a_junction(lane, e);
+    [(false, false), (false, true), (true, false), (true, true)]
+        .into_iter()
+        .filter(move |x| short || !x.0)
+        .map(|(u_turn_begun, arriving)| State { u_turn_begun, arriving })
+}
+
 /// Whether the graph knows where a road leads.
 fn leads_on(e: &Edge, b: &Block) -> bool {
     e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].cell != 0
@@ -130,7 +148,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             areas: Vec::new(),
             labels: Default::default(),
             heaps: Default::default(),
-            inside: Default::default(),
             remembering: Default::default(),
             memories: vec![Vec::new()],
             best: None,
@@ -159,7 +176,7 @@ impl<'a, B: Blocks> Search<'a, B> {
     pub fn price(&mut self, roads: &[Id]) -> Result<(u32, Option<usize>), B::Miss> {
         let mut forbidden = None;
         let mut sum = 0;
-        let (mut memory, mut begun) = (0, false);
+        let (mut memory, mut state) = (0, State::default());
         for (k, &road) in roads.iter().enumerate() {
             let b = self.get(road.0)?;
             let e = b.edges[road.1 as usize];
@@ -167,8 +184,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             sum += onto.along(&e);
             let at = b.nodes.partition_point(|n| n.first <= road.1) as u32 - 1;
             let slot = (road.1 - b.nodes[at as usize].first) as usize;
-            let end = k == 0 || k + 1 == roads.len();
-            let mut fine = onto.open && (onto.fits || end);
+            let mut fine = onto.open;
             match self.remember(0, memory, &b, road, slot) {
                 Some(m) => memory = m,
                 None => (memory, fine) = (0, false),
@@ -181,12 +197,12 @@ impl<'a, B: Blocks> Search<'a, B> {
                 let lane = Lane::new(self.d, &p, before.1);
                 let came = self.end(before.0, &f, &p)?.map_or(0, |x| x.1);
                 let t = j.turn(came, slot);
-                sum += across(&j.node, &lane, &onto, &e, came, t, begun);
-                begun = begins_u_turn(&j.node, &onto, &e, t);
-                fine &= passable(&j.node) || slot == came;
-                fine &= slot > 7 || f.restrictions >> slot & 1 == 0;
-                // (the searches meet on a road that a car fits on, if there is more than one)
-                fine &= roads.len() > 2 || onto.fits || lane.fits;
+                sum += across(&j.node, &lane, &onto, &e, came, t, state.u_turn_begun);
+                state.u_turn_begun = begins_u_turn(&j.node, &onto, &e, t);
+                match self.allowed(&j, came, &lane, &f, state.arriving, slot)? {
+                    Some(arriving) => state.arriving = arriving,
+                    None => fine = false,
+                }
             }
             if !fine {
                 forbidden = forbidden.or(Some(k));
@@ -201,7 +217,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         }
         let block = self.blocks.block(b)?;
         let n = block.edges.len();
-        self.areas.push(Area { block, labels: [vec![[NONE; 2]; n], vec![[NONE; 2]; n]] });
+        self.areas.push(Area { block, labels: [vec![[NONE; 4]; n], vec![[NONE; 4]; n]] });
         self.index.insert(b, self.areas.len() - 1);
         Ok(self.areas.len() - 1)
     }
@@ -242,17 +258,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             let lane = Lane::new(self.d, &j.block, k);
             if lane.open && leads_on(&e, &j.block) {
                 let memory = self.remember(0, 0, &j.block, (from.0, k), s);
-                self.reach(
-                    0,
-                    lane.along(&e),
-                    (from.0, k),
-                    s,
-                    NONE,
-                    memory.unwrap(),
-                    &lane,
-                    e.not_thru,
-                    false,
-                )?;
+                self.reach(0, lane.along(&e), (from.0, k), s, NONE, memory.unwrap(), State::default())?;
             }
         }
         let j = self.junction(to)?;
@@ -267,25 +273,18 @@ impl<'a, B: Blocks> Search<'a, B> {
             if lane.open {
                 let memory = self.remember(1, 0, &other, (start.0, r), 0);
                 let e = other.edges[r as usize];
-                for begun in [false, true].into_iter().take(1 + usize::from(in_a_junction(&lane, &e))) {
-                    self.reach(1, 0, (start.0, r), slot, NONE, memory.unwrap(), &lane, back.not_thru, begun)?;
+                for state in states(&lane, &e) {
+                    self.reach(1, 0, (start.0, r), slot, NONE, memory.unwrap(), state)?;
                 }
             }
         }
         loop {
             let next = [0, 1].map(|k: usize| self.heaps[k].peek().map_or(u32::MAX, |x| x.0.0));
-            let mut side = usize::from(next[1] < next[0]);
-            if next[side] == u32::MAX {
+            // no road that neither search has settled can be part of a better way, and one that is through has seen all
+            if next.contains(&u32::MAX) || self.best.is_some_and(|b| next[0].saturating_add(next[1]) >= b.0) {
                 break;
             }
-            // no road that neither search has settled can be part of a better way
-            if let Some((best, ..)) = self.best.filter(|b| next[0].saturating_add(next[1]) >= b.0) {
-                // but for those that only one of them may come to
-                match [0, 1].into_iter().find(|&k| self.next_inside(k) < best) {
-                    Some(k) => side = k,
-                    None => break,
-                }
-            }
+            let side = usize::from(next[1] < next[0]);
             let Reverse((cost, l)) = self.heaps[side].pop().unwrap();
             let label = &mut self.labels[side][l as usize];
             if label.settled || label.cost != cost {
@@ -293,10 +292,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             }
             label.settled = true;
             let label = *label;
-            // streets that lead nowhere only at the start and at the end
-            if label.leads_nowhere && label.through && !self.relaxed {
-                continue;
-            }
             if side == 0 { self.forwards(l, label)? } else { self.backwards(l, label)? }
         }
         Ok(self.best.map(|(cost, f, r)| {
@@ -316,16 +311,68 @@ impl<'a, B: Blocks> Search<'a, B> {
         }))
     }
 
-    /// What the cheapest label costs that is still [inside](Self::inside).
-    fn next_inside(&mut self, side: usize) -> u32 {
-        while let Some(&Reverse((cost, l))) = self.inside[side].peek() {
-            let label = &self.labels[side][l as usize];
-            if !label.settled && label.cost == cost {
-                return cost;
-            }
-            self.inside[side].pop();
+    /// Whether a car on the road `e` that comes to a junction as its road `came` may go on over road `s`, and if so,
+    /// whether it is arriving then.
+    fn allowed(
+        &mut self,
+        j: &Junction,
+        came: usize,
+        lane: &Lane,
+        e: &Edge,
+        arriving: bool,
+        s: usize,
+    ) -> Result<Option<bool>, B::Miss> {
+        let after = self.after(j, came, lane, e, arriving, s)?;
+        if after.is_none() || (s != came && !passable(&j.node)) {
+            return Ok(None);
         }
-        u32::MAX
+        // Turning round only where no other road leads on, whether the car is arriving or not. (A restriction over
+        // several roads doesn't count: the search from the end can't know whether one has begun.)
+        if s == came && passable(&j.node) {
+            for other in (0..j.count).filter(|&x| x != came) {
+                if self.after(j, came, lane, e, false, other)? == Some(false) {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(after)
+    }
+
+    /// [`Search::allowed`] for one road alone.
+    fn after(
+        &mut self,
+        j: &Junction,
+        came: usize,
+        lane: &Lane,
+        e: &Edge,
+        arriving: bool,
+        s: usize,
+    ) -> Result<Option<bool>, B::Miss> {
+        let k = j.node.first + s as u32;
+        let next = j.block.edges[k as usize];
+        let onto = Lane::new(self.d, &j.block, k);
+        if !onto.open || (s < 8 && e.restrictions >> s & 1 == 1) || !leads_on(&next, &j.block) {
+            return Ok(None);
+        }
+        if !arriving {
+            let into_others = next.not_thru && !e.not_thru || onto.destination_only && !lane.destination_only;
+            return Ok(if onto.fits && (self.relaxed || !into_others) {
+                Some(false)
+            } else {
+                (onto.fits || lane.fits).then_some(true)
+            });
+        }
+        // a road leaves a street that leads nowhere if its other direction leads into one
+        let out_of = lane.destination_only && !onto.destination_only
+            || j.block.edges[j.node.first as usize + came].not_thru
+                && !self.other_direction_nowhere(j, &next)?;
+        Ok((lane.fits && (self.relaxed || !out_of)).then_some(true))
+    }
+
+    fn other_direction_nowhere(&mut self, j: &Junction, next: &Edge) -> Result<bool, B::Miss> {
+        let Some((id, slot)) = self.end(j.id.0, next, &j.block)? else { return Ok(false) };
+        let b = self.get(id.0)?;
+        Ok(b.edges[b.nodes[id.1 as usize].first as usize + slot].not_thru)
     }
 
     fn forwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
@@ -334,32 +381,20 @@ impl<'a, B: Blocks> Search<'a, B> {
         let lane = Lane::new(self.d, &b, label.road.1);
         let Some((id, came)) = self.end(label.road.0, &e, &b)? else { return Ok(()) };
         let j = self.junction(id)?;
-        let mut onward = false;
-        for s in (0..j.count).filter(|&s| s != came).chain([came]) {
-            if s == came && onward {
-                break;
-            }
-            if s != came && !passable(&j.node) {
+        for s in 0..j.count {
+            let Some(arriving) = self.allowed(&j, came, &lane, &e, label.state.arriving, s)? else {
                 continue;
-            }
+            };
             let road = (id.0, j.node.first + s as u32);
             let next = j.block.edges[road.1 as usize];
             let onto = Lane::new(self.d, &j.block, road.1);
-            if !(onto.open && onto.fits)
-                || (s < 8 && e.restrictions >> s & 1 == 1)
-                || (onto.destination_only && !label.destination_only && !self.relaxed)
-                || !leads_on(&next, &j.block)
-            {
-                continue;
-            }
             let Some(memory) = self.remember(0, label.memory, &j.block, road, s) else { continue };
-            onward |= !(label.through && next.not_thru) || self.relaxed;
             let t = j.turn(came, s);
             let cost = label.cost
-                + across(&j.node, &lane, &onto, &next, came, t, label.u_turn_begun)
+                + across(&j.node, &lane, &onto, &next, came, t, label.state.u_turn_begun)
                 + onto.along(&next);
-            let begun = begins_u_turn(&j.node, &onto, &next, t);
-            self.reach(0, cost, road, s, l, memory, &onto, next.not_thru, begun)?;
+            let state = State { u_turn_begun: begins_u_turn(&j.node, &onto, &next, t), arriving };
+            self.reach(0, cost, road, s, l, memory, state)?;
         }
         Ok(())
     }
@@ -372,11 +407,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         // the junction where the road starts
         let at = b.nodes.partition_point(|n| n.first <= label.road.1) as u32 - 1;
         let j = self.junction((label.road.0, at))?;
-        let mut onward = false;
-        for s in (0..j.count).filter(|&s| s != slot).chain([slot]) {
-            if s == slot && onward {
-                break;
-            }
+        for s in 0..j.count {
             if s != slot && !passable(&j.node) {
                 continue;
             }
@@ -385,26 +416,26 @@ impl<'a, B: Blocks> Search<'a, B> {
             if side_of(self.d.way(&b, back.way), !back.reversed)[1] & 1 == 0 {
                 continue;
             }
+            let t = j.turn(s, slot);
+            if begins_u_turn(&j.node, &onto, &e, t) != label.state.u_turn_begun {
+                continue;
+            }
             let Some((start, there)) = self.end(j.id.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let road = (start.0, other.nodes[start.1 as usize].first + there as u32);
             let before = other.edges[road.1 as usize];
             let lane = Lane::new(self.d, &other, road.1);
-            if !(lane.open && lane.fits)
-                || (slot < 8 && before.restrictions >> slot & 1 == 1)
-                || (lane.destination_only && !label.destination_only && !self.relaxed)
-            {
+            if !lane.open {
                 continue;
             }
             let Some(memory) = self.remember(1, label.memory, &other, road, s) else { continue };
-            onward |= !(label.through && back.not_thru) || self.relaxed;
-            let t = j.turn(s, slot);
-            if begins_u_turn(&j.node, &onto, &e, t) != label.u_turn_begun {
-                continue;
-            }
-            for begun in [false, true].into_iter().take(1 + usize::from(in_a_junction(&lane, &before))) {
-                let cost = label.cost + across(&j.node, &lane, &onto, &e, s, t, begun) + onto.along(&e);
-                self.reach(1, cost, road, there, l, memory, &lane, back.not_thru, begun)?;
+            for state in states(&lane, &before) {
+                if self.allowed(&j, s, &lane, &before, state.arriving, slot)? == Some(label.state.arriving) {
+                    let cost = label.cost
+                        + across(&j.node, &lane, &onto, &e, s, t, state.u_turn_begun)
+                        + onto.along(&e);
+                    self.reach(1, cost, road, there, l, memory, state)?;
+                }
             }
         }
         Ok(())
@@ -419,36 +450,22 @@ impl<'a, B: Blocks> Search<'a, B> {
         slot: usize,
         parent: u32,
         memory: u32,
-        lane: &Lane,
-        not_thru: bool,
-        u_turn_begun: bool,
+        state: State,
     ) -> Result<(), B::Miss> {
         let area = self.area(road.0)?;
         let known = if memory == 0 {
-            self.areas[area].labels[side][road.1 as usize][usize::from(u_turn_begun)]
+            self.areas[area].labels[side][road.1 as usize][state.number()]
         } else {
-            self.remembering[side].get(&(road, memory, u_turn_begun)).copied().unwrap_or(NONE)
+            self.remembering[side].get(&(road, memory, state)).copied().unwrap_or(NONE)
         };
-        let label = Label {
-            cost,
-            road,
-            parent,
-            memory,
-            slot: slot as u8,
-            settled: false,
-            destination_only: lane.destination_only,
-            through: !not_thru || (parent != NONE && self.labels[side][parent as usize].through),
-            // a start in such a street may lead out of it
-            leads_nowhere: not_thru && parent != NONE,
-            u_turn_begun,
-        };
+        let label = Label { cost, road, parent, memory, slot: slot as u8, settled: false, state };
         let l = if known == NONE {
             let l = self.labels[side].len() as u32;
             self.labels[side].push(label);
             if memory == 0 {
-                self.areas[area].labels[side][road.1 as usize][usize::from(u_turn_begun)] = l;
+                self.areas[area].labels[side][road.1 as usize][state.number()] = l;
             } else {
-                self.remembering[side].insert((road, memory, u_turn_begun), l);
+                self.remembering[side].insert((road, memory, state), l);
             }
             l
         } else {
@@ -460,9 +477,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             known
         };
         self.heaps[side].push(Reverse((cost, l)));
-        if !lane.fits || (!self.relaxed && (label.destination_only || !label.through)) {
-            self.inside[side].push(Reverse((cost, l)));
-        }
         self.meet(side, l, area);
         Ok(())
     }
@@ -470,11 +484,10 @@ impl<'a, B: Blocks> Search<'a, B> {
     /// Whether the other search knows this road too.
     fn meet(&mut self, side: usize, l: u32, area: usize) {
         let label = self.labels[side][l as usize];
-        let begun = label.u_turn_begun;
-        let plain = self.areas[area].labels[1 - side][label.road.1 as usize][usize::from(begun)];
+        let plain = self.areas[area].labels[1 - side][label.road.1 as usize][label.state.number()];
         let mut others = vec![plain];
         if self.memories.len() > 1 {
-            let same = |x: &(Id, u32, bool)| (x.0, x.2) == (label.road, begun);
+            let same = |x: &(Id, u32, State)| (x.0, x.2) == (label.road, label.state);
             let more = self.remembering[1 - side].iter().filter(|x| same(x.0)).map(|x| *x.1);
             others.extend(more);
             others.sort_unstable();
@@ -560,21 +573,25 @@ mod tests {
 
     const SIDE: u32 = 3;
 
-    /// A town of 3 by 3 junctions where every turn costs something else. Some streets are for residents only (way 1),
-    /// some are inside of large junctions (way 2) and some are too narrow. Some turns are forbidden after another.
+    /// A town of 3 by 3 junctions where every turn costs something else. Some streets are missing, some are for one
+    /// direction, for residents only (way 1), inside of large junctions (way 2), too narrow, or lead nowhere. Some
+    /// junctions are closed, some turns forbidden, some of them only after another.
     fn town(random: &mut impl FnMut(u32) -> u32) -> (Dictionary, Block) {
-        let way = |inside: u64, residents: u64| {
-            let (access, limits) = (1 | 1 << 12 | inside << 48, residents | 1 << 25);
-            [50, access, limits, 50, access, limits]
+        let way = |inside: u64, residents: u64, one: u64, other: u64| {
+            let (access, limits) = (inside << 48, residents | 1 << 25);
+            [50, access | one | other << 12, limits, 50, access | other | one << 12, limits]
         };
+        let ways = |(one, other)| [way(0, 0, one, other), way(0, 1, one, other), way(1, 0, one, other)];
         let d = Dictionary {
-            ways: vec![way(0, 0), way(0, 1), way(1, 0)],
+            ways: [(1, 1), (1, 0), (0, 1)].into_iter().flat_map(ways).collect(),
             rules: vec![[0, 0, 1 << 4]],
             ..Dictionary::default()
         };
         let mut b = Block { key: 1, ..Block::default() };
+        let missing: Vec<bool> = (0..2 * SIDE * SIDE).map(|_| random(5) == 0).collect();
         let next = |n: u32| {
             let (x, y) = (n % SIDE, n / SIDE);
+            let missing = &missing;
             [
                 (x + 1 < SIDE, n + 1),
                 (y + 1 < SIDE, n + SIDE),
@@ -582,7 +599,9 @@ mod tests {
                 (y > 0, n.wrapping_sub(SIDE)),
             ]
             .into_iter()
-            .filter(|x| x.0)
+            .filter(move |&(there, to)| {
+                there && !missing[(2 * n.min(to) + u32::from(n.abs_diff(to) > 1)) as usize]
+            })
             .map(|x| x.1)
         };
         for n in 0..SIDE * SIDE {
@@ -593,9 +612,13 @@ mod tests {
                 if to > n {
                     e.way = [0, 0, 1, 2, 2][random(5) as usize];
                     e.length = if e.way == 2 { 5 + random(6) } else { 20 + random(400) };
+                    e.way += [0, 0, 0, 0, 3, 6][random(6) as usize];
                 } else {
                     let other = b.edges[b.nodes[to as usize].first as usize + back];
                     (e.length, e.way, e.reversed) = (other.length, other.way, true);
+                }
+                if random(8) == 0 {
+                    e.restrictions = 1 << random(4);
                 }
                 if random(8) == 0 {
                     b.limits.push(crate::block::Limit {
@@ -608,11 +631,33 @@ mod tests {
             }
             let count = b.edges.len() as u32 - first;
             let (density, flags) = (random(16) as u8, (random(2) << 3) as _);
-            b.nodes.push(Node { first, count, access: 1, drivable: !0, density, flags, ..Node::default() });
+            let access = u16::from(random(12) > 0);
+            b.nodes.push(Node { first, count, access, drivable: !0, density, flags, ..Node::default() });
             let turns = (0..count).map(|_| (0..4).fold(0, |w, _| w << 16 | u64::from(random(1 << 16))));
             b.odd_turns.push((n, turns.collect()));
         }
-        for _ in 0..random(8) {
+        // the smaller side of a street that is the only one between two parts of the town
+        let reached = |from: u32, without: Option<(u32, u32)>| {
+            let mut seen = vec![from];
+            let mut k = 0;
+            while let Some(&n) = seen.get(k) {
+                for to in next(n) {
+                    if !seen.contains(&to) && without != Some((n, to)) && without != Some((to, n)) {
+                        seen.push(to);
+                    }
+                }
+                k += 1;
+            }
+            seen
+        };
+        for n in 0..SIDE * SIDE {
+            for k in 0..b.nodes[n as usize].count {
+                let e = &mut b.edges[(b.nodes[n as usize].first + k) as usize];
+                let there = reached(e.to, Some((n, e.to)));
+                e.not_thru = !there.contains(&n) && 2 * there.len() < reached(n, None).len();
+            }
+        }
+        for _ in 0..if b.edges.is_empty() { 0 } else { random(8) } {
             // three roads, one after the other
             let first = random(b.edges.len() as u32);
             let step = |e: Edge, turn: u32| (turn % b.nodes[e.to as usize].count) as u8;
@@ -629,37 +674,92 @@ mod tests {
         (d, b)
     }
 
-    /// Whether both searches may come to one of these roads in the first try.
-    fn meet(d: &Dictionary, b: &Block, roads: &[Id]) -> bool {
-        let lanes: Vec<Lane> = roads.iter().map(|r| Lane::new(d, b, r.1)).collect();
-        let enters =
-            |from: &Lane, onto: &Lane| onto.fits && (from.destination_only || !onto.destination_only);
-        (0..lanes.len()).any(|k| {
-            lanes[..=k].windows(2).all(|w| enters(&w[0], &w[1]))
-                && lanes[k..].windows(2).all(|w| enters(&w[1], &w[0]))
-        })
-    }
-
-    /// The cheapest of all ways that take no road twice and don't turn round, but only those cheaper than `best`.
-    fn walk(s: &mut Search<One>, to: u32, roads: &mut Vec<Id>, best: &mut u32) {
-        let (cost, forbidden) = s.price(roads).unwrap();
-        // (what is wrong with the last road may only be that others follow)
-        if cost >= *best || forbidden.is_some_and(|k| k + 1 < roads.len()) {
-            return;
+    /// The cheapest way by the rules as a driver would tell them, from its start on only, and with all of the way before
+    /// that a rule asks for: no two halves that have to agree.
+    fn driver(d: &Dictionary, blocks: &One, relaxed: bool, from: u32, to: u32) -> Option<u32> {
+        /// The road before and this one, and whether a U-turn has begun.
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        struct At {
+            before: Option<u32>,
+            road: u32,
+            begun: bool,
+            /// Has turned into a street for residents, or one that leads nowhere, or could have.
+            arriving: bool,
         }
-        let b = s.blocks.0.clone();
-        let e = b.edges[roads[roads.len() - 1].1 as usize];
-        if e.to == to && forbidden.is_none() && (s.relaxed || meet(s.d, &b, roads)) {
-            *best = cost;
+        let b = &blocks.0;
+        let mut s = Search::new(d, blocks, relaxed);
+        let junctions: Vec<Junction> =
+            (0..b.nodes.len() as u32).map(|n| s.junction((1, n)).unwrap()).collect();
+        let lanes: Vec<Lane> = (0..b.edges.len() as u32).map(|k| Lane::new(d, b, k)).collect();
+        let opposite = |k: u32| {
+            let e = b.edges[k as usize];
+            b.edges[(b.nodes[e.to as usize].first + u32::from(e.back)) as usize]
+        };
+        let after = |k: u32, slot: u8| b.nodes[b.edges[k as usize].to as usize].first + u32::from(slot);
+        let longer: Vec<[u32; 3]> = b
+            .longer
+            .iter()
+            .filter(|l| !l.backwards)
+            .map(|l| {
+                let two = after(l.edge, l.slots[0]);
+                [l.edge, two, after(two, l.slots[1])]
+            })
+            .collect();
+        let mut heap = BinaryHeap::new();
+        let n = b.nodes[from as usize];
+        for road in (n.first..n.first + n.count).filter(|&k| lanes[k as usize].open) {
+            let e = b.edges[road as usize];
+            let at = At { before: None, road, begun: false, arriving: false };
+            heap.push(Reverse((lanes[road as usize].along(&e), at)));
         }
-        let n = b.nodes[e.to as usize];
-        for k in (n.first..n.first + n.count).filter(|&k| k != n.first + u32::from(e.back)) {
-            if !roads.contains(&(1, k)) {
-                roads.push((1, k));
-                walk(s, to, roads, best);
-                roads.pop();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(Reverse((cost, at))) = heap.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            let (e, lane) = (b.edges[at.road as usize], lanes[at.road as usize]);
+            if e.to == to {
+                return Some(cost);
+            }
+            let j = &junctions[e.to as usize];
+            let came = usize::from(e.back);
+            let roads = (0..j.count).map(|s| (s, j.node.first + s as u32));
+            let open = |s: usize, road: u32| lanes[road as usize].open && e.restrictions >> s & 1 == 0;
+            // out of the streets around the start, and into those around the destination
+            let out = |road: u32| {
+                let (next, onto) = (b.edges[road as usize], lanes[road as usize]);
+                let others = onto.destination_only && !lane.destination_only || next.not_thru && !e.not_thru;
+                onto.fits && (relaxed || !others)
+            };
+            let into = |road: u32| {
+                let leaves = lane.destination_only && !lanes[road as usize].destination_only
+                    || opposite(at.road).not_thru && !opposite(road).not_thru;
+                lane.fits && (relaxed || !leaves)
+            };
+            let way_out = roads.clone().any(|(s, road)| s != came && open(s, road) && out(road));
+            for (s, road) in roads {
+                let closed = !passable(&j.node);
+                let turn = if s == came { closed || !way_out } else { !closed };
+                if !turn
+                    || !open(s, road)
+                    || longer.iter().any(|l| (Some(l[0]), l[1], l[2]) == (at.before, at.road, road))
+                {
+                    continue;
+                }
+                let (next, onto) = (b.edges[road as usize], lanes[road as usize]);
+                let t = j.turn(came, s);
+                let cost = cost + across(&j.node, &lane, &onto, &next, came, t, at.begun) + onto.along(&next);
+                let begun = begins_u_turn(&j.node, &onto, &next, t);
+                let onward = |arriving| Reverse((cost, At { before: Some(at.road), road, begun, arriving }));
+                if at.arriving {
+                    heap.extend(into(road).then(|| onward(true)));
+                } else {
+                    heap.extend(out(road).then(|| onward(false)));
+                    heap.extend((onto.fits || lane.fits).then(|| onward(true)));
+                }
             }
         }
+        None
     }
 
     #[test]
@@ -669,7 +769,7 @@ mod tests {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (seed >> 33) as u32 % n
         };
-        let mut compared = 0;
+        let (mut compared, mut round) = (0, 0);
         for town_number in 0..TOWNS {
             let (d, b) = town(&mut random);
             // the second try too, where residents' streets are open
@@ -680,19 +780,18 @@ mod tests {
             }
             let blocks = One(Rc::new(b));
             let found = Search::new(&d, &blocks, relaxed).run((1, from), (1, to)).unwrap();
-            let mut s = Search::new(&d, &blocks, relaxed);
             if let Some(f) = &found {
-                assert_eq!(s.price(&f.roads).unwrap(), (f.cost, None), "town {town_number}");
+                let price = Search::new(&d, &blocks, relaxed).price(&f.roads).unwrap();
+                assert_eq!(price, (f.cost, None), "town {town_number}");
                 compared += 1;
+                round += usize::from(f.roads.windows(2).any(|w| {
+                    let e = blocks.0.edges[w[0].1 as usize];
+                    w[1].1 == blocks.0.nodes[e.to as usize].first + u32::from(e.back)
+                }));
             }
-            let cost = found.map_or(u32::MAX, |f| f.cost);
-            let mut best = cost;
-            let n = blocks.0.nodes[from as usize];
-            for k in n.first..n.first + n.count {
-                walk(&mut s, to, &mut vec![(1, k)], &mut best);
-            }
-            assert_eq!(best, cost, "town {town_number}");
+            let best = driver(&d, &blocks, relaxed, from, to);
+            assert_eq!(found.map(|f| f.cost), best, "town {town_number}");
         }
-        assert!(compared > TOWNS / 2);
+        assert!(compared > TOWNS / 3 && round > 50, "{compared} ways, {round} turn round");
     }
 }

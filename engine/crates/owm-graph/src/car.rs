@@ -101,7 +101,8 @@ pub fn passable(n: &Node) -> bool {
     u64::from(n.access) & CAR != 0
 }
 
-/// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn.
+/// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn. (Right turns
+/// where one drives on the left.)
 pub fn in_a_junction(lane: &Lane, e: &Edge) -> bool {
     lane.internal && e.length <= 8
 }
