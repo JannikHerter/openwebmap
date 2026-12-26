@@ -1,0 +1,431 @@
+#pragma once
+#include "nigiri/timetable.h"
+namespace nigiri::old {
+struct timetable {
+  struct locations {
+    location_idx_t get_root_idx(location_idx_t const idx) const {
+      auto l = idx;
+      auto i = 0;
+      for (auto p = parents_[l]; p != location_idx_t::invalid();
+           p = parents_[l]) {
+        if (p == idx || i > 20) {
+          l = parents_[idx];
+          break;
+        }
+        l = p;
+        ++i;
+      }
+      return l;
+    }
+
+    hash_map<owning_location_id,
+             location_idx_t,
+             location_id_hash,
+             location_id_equals>
+        location_id_to_idx_;
+    vector_map<location_idx_t, translation_idx_t> names_;
+    vector_map<location_idx_t, translation_idx_t> platform_codes_;
+    vector_map<location_idx_t, translation_idx_t> stop_codes_;
+    vector_map<location_idx_t, translation_idx_t> descriptions_;
+    vecvec<location_idx_t, char> ids_;
+    vector_map<location_idx_t, geo::latlng> coordinates_;
+    vector_map<location_idx_t, source_idx_t> src_;
+    vector_map<location_idx_t, u8_minutes> transfer_time_;
+    vector_map<location_idx_t, location_type> types_;
+    vector_map<location_idx_t, location_idx_t> parents_;
+    vector_map<location_idx_t, timezone_idx_t> location_timezones_;
+    mutable_fws_multimap<location_idx_t, location_idx_t> equivalences_;
+    mutable_fws_multimap<location_idx_t, location_idx_t> children_;
+    mutable_fws_multimap<location_idx_t, footpath> preprocessing_footpaths_out_;
+    mutable_fws_multimap<location_idx_t, footpath> preprocessing_footpaths_in_;
+    array<vecvec<location_idx_t, footpath>, kNProfiles> footpaths_out_;
+    array<vecvec<location_idx_t, footpath>, kNProfiles> footpaths_in_;
+    vector_map<location_idx_t, std::uint32_t> location_importance_;
+    std::uint32_t max_importance_{0U};
+    rtree<location_idx_t> rtree_;
+    bitvec_map<location_idx_t> ticketing_unavailable_;
+  } locations_;
+
+  struct transport {
+    bitfield_idx_t bitfield_idx_;
+    route_idx_t route_idx_;
+    delta first_dep_offset_;
+    basic_string<merged_trips_idx_t> const& external_trip_ids_;
+    basic_string<attribute_combination_idx_t> const& section_attributes_;
+    basic_string<provider_idx_t> const& section_providers_;
+    basic_string<translation_idx_t> const& section_directions_;
+  };
+
+  timezone_idx_t register_timezone(timezone tz);
+
+  std::string_view translate(lang_t const&, translation_idx_t) const;
+  translated_str_t get(translation_idx_t) const;
+  std::string_view get_default_translation(translation_idx_t) const;
+  std::string_view get_default_name(location_idx_t) const;
+
+  translation_idx_t register_translation(std::string const&);
+  translation_idx_t register_translation(std::string_view);
+  translation_idx_t register_translation(translated_str_t const&);
+
+  std::optional<location_idx_t> find(location_id const& id) const;
+
+  void resolve();
+
+  bitfield_idx_t register_bitfield(bitfield const& b);
+  route_idx_t register_route(
+      basic_string<stop::value_type> const& stop_seq,
+      basic_string<clasz> const& clasz_sections,
+      std::array<bitvec, route_flag::kNumRouteFlags> const& flags_per_section);
+  void finish_route();
+
+  provider_idx_t get_provider_idx(std::string_view id, source_idx_t) const;
+
+  merged_trips_idx_t register_merged_trip(basic_string<trip_idx_t> const&);
+
+  source_file_idx_t register_source_file(std::string_view path);
+
+  void add_transport(transport&& t);
+
+  transport_idx_t next_transport_idx() const;
+
+  bool is_transport_active(transport_idx_t const t, day_idx_t const day) const {
+    return bitfields_[transport_traffic_days_[t]].test(to_idx(day));
+  }
+
+  bool is_route_active(route_idx_t const r, day_idx_t const day) const {
+    return bitfields_[route_traffic_days_[r]].test(to_idx(day));
+  }
+
+  std::span<delta const> event_times_at_stop(route_idx_t const r,
+                                             stop_idx_t const stop_idx,
+                                             event_type const ev_type) const {
+    auto const n_transports =
+        static_cast<unsigned>(route_transport_ranges_[r].size());
+    auto const idx = static_cast<unsigned>(
+        route_stop_time_ranges_[r].from_ +
+        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
+    return std::span<delta const>{&route_stop_times_[idx], n_transports};
+  }
+
+  delta event_mam(route_idx_t const r,
+                  transport_idx_t t,
+                  stop_idx_t const stop_idx,
+                  event_type const ev_type) const {
+    auto const range = route_transport_ranges_[r];
+    auto const n_transports = static_cast<unsigned>(range.size());
+    auto const route_stop_begin = static_cast<unsigned>(
+        route_stop_time_ranges_[r].from_ +
+        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
+    auto const t_idx_in_route = to_idx(t) - to_idx(range.from_);
+    return route_stop_times_[route_stop_begin + t_idx_in_route];
+  }
+
+  delta event_mam(transport_idx_t t,
+                  stop_idx_t const stop_idx,
+                  event_type const ev_type) const {
+    return event_mam(transport_route_[t], t, stop_idx, ev_type);
+  }
+
+  unixtime_t event_time(nigiri::transport t,
+                        stop_idx_t const stop_idx,
+                        event_type const ev_type) const {
+    return unixtime_t{internal_interval_days().from_ + to_idx(t.day_) * 1_days +
+                      event_mam(t.t_idx_, stop_idx, ev_type).as_duration()};
+  }
+
+  day_idx_t day_idx(date::year_month_day const day) const {
+    return day_idx(date::sys_days{day});
+  }
+
+  day_idx_t day_idx(date::sys_days const day) const {
+    return day_idx_t{(day - (date_range_.from_ - kTimetableOffset)).count()};
+  }
+
+  std::pair<day_idx_t, minutes_after_midnight_t> day_idx_mam(
+      unixtime_t const t) const {
+    auto const minutes_since_timetable_begin =
+        (t - internal_interval().from_).count();
+    auto const d =
+        static_cast<day_idx_t::value_t>(minutes_since_timetable_begin / 1440);
+    auto const m = minutes_since_timetable_begin % 1440;
+    return {day_idx_t{d}, minutes_after_midnight_t{m}};
+  }
+
+  unixtime_t to_unixtime(day_idx_t const d,
+                         minutes_after_midnight_t const m = 0_minutes) const {
+    return internal_interval_days().from_ + to_idx(d) * 1_days + m;
+  }
+
+  cista::base_t<trip_idx_t> n_trips() const { return trip_short_names_.size(); }
+
+  cista::base_t<location_idx_t> n_locations() const {
+    return locations_.names_.size();
+  }
+
+  cista::base_t<route_idx_t> n_routes() const {
+    return route_location_seq_.size();
+  }
+
+  cista::base_t<source_idx_t> n_sources() const { return n_sources_; }
+
+  cista::base_t<provider_idx_t> n_agencies() const { return providers_.size(); }
+
+  interval<unixtime_t> external_interval() const {
+    return {std::chrono::time_point_cast<i32_minutes>(date_range_.from_),
+            std::chrono::time_point_cast<i32_minutes>(date_range_.to_)};
+  }
+
+  interval<date::sys_days> internal_interval_days() const {
+    return {date_range_.from_ - kTimetableOffset,
+            date_range_.to_ + date::days{1}};
+  }
+
+  day_list days(bitfield const&) const;
+
+  interval<unixtime_t> internal_interval() const {
+    return {
+        std::chrono::time_point_cast<i32_minutes>(date_range_.from_ -
+                                                  kTimetableOffset),
+        std::chrono::time_point_cast<i32_minutes>(date_range_.to_ + 1_days)};
+  }
+
+  std::string_view transport_name(transport_idx_t const t) const {
+    auto const trip_idx =
+        merged_trips_[transport_to_trip_section_[t].front()].front();
+    return get_default_translation(trip_display_names_[trip_idx]);
+  }
+
+  debug dbg(transport_idx_t const t) const {
+    auto const trip_idx =
+        merged_trips_[transport_to_trip_section_[t].front()].front();
+    return debug{
+        source_file_names_[trip_debug_[trip_idx].front().source_file_idx_]
+            .view(),
+        trip_debug_[trip_idx].front().line_number_from_,
+        trip_debug_[trip_idx].front().line_number_to_};
+  }
+
+  friend std::ostream& operator<<(std::ostream&, timetable const&);
+
+  void write(std::filesystem::path const&) const;
+  static cista::wrapped<timetable> read(std::filesystem::path const&);
+
+  bool is_flag_set(route_flag const f, route_idx_t const r) const {
+    return route_flags_[f][to_idx(r) * 2U] ||
+           route_flags_[f][to_idx(r) * 2U + 1U];
+  }
+
+  // Schedule range.
+  interval<date::sys_days> date_range_;
+
+  // Timezones.
+  vector_map<timezone_idx_t, timezone> timezones_;
+
+  // Source -> feed end date
+  vector_map<source_idx_t, date::sys_days> src_end_date_;
+
+  // Trip access: external trip id -> internal trip index
+  vector<pair<trip_id_idx_t, trip_idx_t>> trip_id_to_idx_;
+
+  // Trip index -> list of external trip ids
+  mutable_fws_multimap<trip_idx_t, trip_id_idx_t> trip_ids_;
+
+  // Storage for trip id strings + source
+  vecvec<trip_id_idx_t, char> trip_id_strings_;
+  vector_map<trip_id_idx_t, source_idx_t> trip_id_src_;
+
+  // Trip -> direction (valid options 0 or 1)
+  bitvec_map<trip_idx_t> trip_direction_id_;
+
+  // Trip train number, if available (otherwise 0)
+  vector_map<trip_id_idx_t, std::uint32_t> trip_train_nr_;
+
+  // Trip -> route name
+  vector_map<trip_idx_t, route_id_idx_t> trip_route_id_;
+
+  // Categories
+  vector_map<category_idx_t, category> categories_;
+
+  // External route id
+  struct route_ids {
+    vector_map<route_id_idx_t, category_idx_t> route_id_category_;
+    vector_map<route_id_idx_t, translation_idx_t> route_id_short_names_;
+    vector_map<route_id_idx_t, translation_idx_t> route_id_long_names_;
+    vector_map<route_id_idx_t, translation_idx_t> route_id_url_;
+    vector_map<route_id_idx_t, route_type_t> route_id_type_;
+    vector_map<route_id_idx_t, provider_idx_t> route_id_provider_;
+    vector_map<route_id_idx_t, route_color> route_id_colors_;
+    vector_map<route_id_idx_t, ticketing_link_idx_t> route_id_ticketing_link_;
+    paged_vecvec<route_id_idx_t, trip_idx_t> route_id_trips_;
+    string_store<route_id_idx_t> ids_;
+  };
+  vector_map<source_idx_t, route_ids> route_ids_;
+
+  // Trip index -> all transports with a stop interval
+  paged_vecvec<trip_idx_t, transport_range_t> trip_transport_ranges_;
+
+  // Transport -> stop sequence numbers (relevant for GTFS-RT stop matching)
+  // Compaction:
+  // - empty = zero-based sequence 0,1,2,...
+  // - only one '1' entry = one-based sequence 1,2,3,...
+  // - only one '10' entry = 10-based sequence 10,20,30,...
+  // - more than one entry: exact sequence number for each stop
+  vecvec<trip_idx_t, stop_idx_t> trip_stop_seq_numbers_;
+
+  // Trip -> debug info
+  mutable_fws_multimap<trip_idx_t, trip_debug> trip_debug_;
+  vecvec<source_file_idx_t, char, std::uint32_t> source_file_names_;
+
+  // Trip index -> trip name
+  vector_map<trip_idx_t, translation_idx_t> trip_short_names_;
+
+  // Trip index -> display name
+  vector_map<trip_idx_t, translation_idx_t> trip_display_names_;
+
+  // Route -> range of transports in this route (from/to transport_idx_t)
+  vector_map<route_idx_t, interval<transport_idx_t>> route_transport_ranges_;
+
+  // Route -> list of stops
+  vecvec<route_idx_t, stop::value_type> route_location_seq_;
+
+  // Route -> clasz
+  vector_map<route_idx_t, clasz> route_clasz_;
+
+  // Route -> clasz per section
+  vecvec<route_idx_t, clasz> route_section_clasz_;
+
+  // Route * 2 -> flag along the entire route
+  // Route * 2 + 1 -> flag along parts of the route
+  std::array<bitvec, route_flag::kNumRouteFlags> route_flags_;
+
+  // Route -> flag per section
+  // Only set for routes where the entry in route_flag_
+  // is set to "flag along parts of the route"
+  std::array<vecvec<route_idx_t, bool>, route_flag::kNumRouteFlags>
+      route_flags_per_section_;
+
+  // Location -> list of routes
+  vecvec<location_idx_t, route_idx_t> location_routes_;
+
+  // Route 1:
+  //   stop-1-dep: [trip1, trip2, ..., tripN]
+  //   stop-2-arr: [trip1, trip2, ..., tripN]
+  //   ...
+  // Route 2:
+  //  stop-1-dep: [...]
+  // ...
+  // RouteN: ...
+  vector_map<route_idx_t, interval<std::uint32_t>> route_stop_time_ranges_;
+  vector<delta> route_stop_times_;
+
+  // Offset between the stored time and the time given in the GTFS timetable
+  // Required to match GTFS-RT with GTFS-static trips.
+  vector_map<transport_idx_t, delta> transport_first_dep_offset_;
+
+  // Services in GTFS can start with a first departure time > 24:00:00
+  // The loader transforms this into a time <24:00:00 and shifts the bits in
+  // the bitset accordingly. To still be able to match the traffic day from
+  // the corresponding service_id, it's necessary to store the number of days
+  // which is floor(stop_times.txt:departure_time/1440)
+  vector_map<transport_idx_t, std::uint8_t> initial_day_offset_;
+
+  // Trip index -> traffic day bitfield
+  vector_map<transport_idx_t, bitfield_idx_t> transport_traffic_days_;
+
+  // Route -> traffic day bitfield
+  vector_map<route_idx_t, bitfield_idx_t> route_traffic_days_;
+
+  // Unique bitfields
+  vector_map<bitfield_idx_t, bitfield> bitfields_;
+
+  // For each trip the corresponding route
+  vector_map<transport_idx_t, route_idx_t> transport_route_;
+
+  // Trip index -> merged trips
+  vecvec<transport_idx_t, merged_trips_idx_t> transport_to_trip_section_;
+
+  // Merged trips info
+  vecvec<merged_trips_idx_t, trip_idx_t> merged_trips_;
+
+  // Section meta infos:
+  vector_map<attribute_idx_t, attribute> attributes_;
+  vecvec<attribute_combination_idx_t, attribute_idx_t> attribute_combinations_;
+  vector_map<provider_idx_t, provider> providers_;
+  vector<provider_idx_t> provider_id_to_idx_;
+
+  // Transport to section meta infos; Compaction:
+  // - only one value = value is valid for the whole run
+  // - multiple values = one value for each section
+  vecvec<transport_idx_t, attribute_combination_idx_t>
+      transport_section_attributes_;
+  vecvec<transport_idx_t, provider_idx_t> transport_section_providers_;
+  vecvec<transport_idx_t, translation_idx_t> transport_section_directions_;
+
+  // Lower bound graph.
+  std::array<vecvec<location_idx_t, footpath>, kNProfiles> fwd_search_lb_graph_;
+  std::array<vecvec<location_idx_t, footpath>, kNProfiles> bwd_search_lb_graph_;
+
+  // profile name -> profile_idx_t
+  hash_map<string, profile_idx_t> profiles_;
+
+  // Fares
+  vector_map<source_idx_t, fares> fares_;
+  vector_map<area_idx_t, area> areas_;
+  vecvec<location_idx_t, area_idx_t> location_areas_;
+
+  // Flex
+  paged_vecvec<location_group_idx_t, location_idx_t> location_group_locations_;
+  paged_vecvec<location_idx_t, location_group_idx_t> location_location_groups_;
+  vector_map<location_group_idx_t, translation_idx_t> location_group_name_;
+  vector_map<location_group_idx_t, string_idx_t> location_group_id_;
+  vector_map<flex_area_idx_t, geo::box> flex_area_bbox_;
+  vector_map<flex_area_idx_t, string_idx_t> flex_area_id_;
+  vector_map<flex_area_idx_t, source_idx_t> flex_area_src_;
+  vecvec<flex_area_idx_t, location_idx_t> flex_area_locations_;
+  nvec<flex_area_idx_t, geo::latlng, 2U> flex_area_outers_;
+  nvec<flex_area_idx_t, geo::latlng, 3U> flex_area_inners_;
+  vector_map<flex_area_idx_t, translation_idx_t> flex_area_name_;
+  vector_map<flex_area_idx_t, translation_idx_t> flex_area_desc_;
+  rtree<flex_area_idx_t> flex_area_rtree_;
+  paged_vecvec<location_group_idx_t, flex_transport_idx_t>
+      location_group_transports_;
+  paged_vecvec<flex_area_idx_t, flex_transport_idx_t> flex_area_transports_;
+  vector_map<flex_transport_idx_t, bitfield_idx_t> flex_transport_traffic_days_;
+  vector_map<flex_transport_idx_t, trip_idx_t> flex_transport_trip_;
+  vecvec<flex_transport_idx_t, interval<duration_t>>
+      flex_transport_stop_time_windows_;
+  vector_map<flex_transport_idx_t, flex_stop_seq_idx_t>
+      flex_transport_stop_seq_;
+  vecvec<flex_stop_seq_idx_t, flex_stop_t> flex_stop_seq_;
+  vecvec<flex_transport_idx_t, booking_rule_idx_t>
+      flex_transport_pickup_booking_rule_;
+  vecvec<flex_transport_idx_t, booking_rule_idx_t>
+      flex_transport_drop_off_booking_rule_;
+  vector_map<booking_rule_idx_t, booking_rule> booking_rules_;
+
+  // Strings
+  string_store<string_idx_t> strings_;
+
+  // Translated strings
+  nvec<translation_idx_t, char, 2U> translations_;
+  vecvec<translation_idx_t, language_idx_t> translation_language_;
+  string_store<language_idx_t> languages_;
+
+  cista::base_t<source_idx_t> n_sources_{};
+
+  // Ticketing
+  vecvec<location_idx_t, pair<provider_idx_t, string_idx_t>>
+      location_ticketing_identifier_;
+  vecvec<trip_idx_t, string_idx_t> trip_ticketing_identifier_;
+  bitvec_map<trip_idx_t> trip_ticketing_unavailable_;
+
+  struct ticketing_links {
+    vecvec<ticketing_link_idx_t, char> web_;
+    vecvec<ticketing_link_idx_t, char> andoid_;
+    vecvec<ticketing_link_idx_t, char> ios_;
+  };
+
+  ticketing_links ticketing_links_;
+};
+
+}
