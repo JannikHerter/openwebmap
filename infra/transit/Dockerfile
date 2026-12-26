@@ -30,8 +30,8 @@ ENV MALLOC_ARENA_MAX=2 \
 # Heap cap, for each of the two threads (the GBFS poller has its own): the sharing systems
 # plans use and the car parks, plus a few MB per Valhalla tree while a plan with shared
 # vehicles is computed (up to ~16 trees per side). With all of Europe's systems the main
-# thread's heap reaches ~150 MB (up to ~40 MB more since MAX_BUILT_BYTES in store.ts is 32 MB,
-# not 16) and the poller's ~50 MB. Compose sets it from
+# thread's heap reaches ~150 MB (measured with 16 MB for MAX_BUILT_BYTES in store.ts; 32 MB
+# took ~40 MB more) and the poller's ~50 MB. Compose sets it from
 # TRANSIT_HEAP_MB (default 256; GET /health shows heapUsed).
 ENV NODE_OPTIONS=--max-old-space-size=256
 EXPOSE 8096

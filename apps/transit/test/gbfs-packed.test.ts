@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, areaTouches, type Part, packFeed, unpack } from "../src/gbfs/packed.ts";
+import {
+  areaOf,
+  areaTouches,
+  type PackedPart,
+  type Part,
+  packFeed,
+  unpack,
+} from "../src/gbfs/packed.ts";
 import { pollInWorker } from "../src/gbfs/polling.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed, VehicleStatus } from "../src/gbfs/types.ts";
@@ -94,25 +101,28 @@ describe("GbfsStore.near", () => {
     };
     // (files as large as Oslo's five systems and a larger Berlin's have together)
     const cities = { oslo: [60, 5, 2.8e6], berlin: [52, 2, 5e6], rome: [42, 2, 5e6] } as const;
+    /** The systems whose vehicles were unpacked, once for each time. */
+    const unpacked: string[] = [];
     for (const [city, [lat, n, size]] of Object.entries(cities)) {
       const systemInformation = { ...info, url: "x".repeat(size) };
-      for (let i = 0; i < n; i++)
-        store.update(`${city}${i}`, packFeed(system(lat, 10, 1, { systemInformation })));
+      for (let i = 0; i < n; i++) {
+        const feed = packFeed(system(lat, 10, 1, { systemInformation }));
+        const vehicles = feed.parts.vehicleStatus as PackedPart;
+        const { chunks } = vehicles;
+        const get = () => {
+          unpacked.push(`${city}${i}`);
+          return chunks;
+        };
+        Object.defineProperty(vehicles, "chunks", { get });
+        store.update(`${city}${i}`, feed);
+      }
     }
-    // A pickup's `rental` is made once per built system: the same object means it wasn't built again.
-    const rentals = async (lat: number) =>
-      (await store.near([{ lat, lon: 10, radiusM: 1000 }]))
-        .pickupsNear(lat, 10, 1000)
-        .map((p) => p.rental);
-    const [oslo, berlin] = [await rentals(60), await rentals(52)];
-    expect([oslo.length, berlin.length]).toEqual([5, 2]);
-    for (const [lat, first] of [
-      [60, oslo],
-      [52, berlin],
-    ] as const)
-      for (const [i, r] of (await rentals(lat)).entries()) expect(r).toBe(first[i]);
-    const { built } = store as unknown as { built: Map<string, unknown> };
-    expect([...built.keys()].filter((id) => id.startsWith("rome"))).toEqual([]);
+    for (let round = 0; round < 3; round++) {
+      expect(await feedsAt(store, { lat: 60, lon: 10, radiusM: 1000 })).toHaveLength(5);
+      expect(await feedsAt(store, { lat: 52, lon: 10, radiusM: 1000 })).toHaveLength(2);
+    }
+    const once = ["berlin0", "berlin1", "oslo0", "oslo1", "oslo2", "oslo3", "oslo4"];
+    expect(unpacked.sort()).toEqual(once);
   });
 
   it("answers the same with room for hardly any built system", async () => {
