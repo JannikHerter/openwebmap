@@ -820,6 +820,9 @@ fn the_municipality_of_a_village_is_typed() {
         (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant","Rue Basse"]"#, 4.91),
         // a village called like a town of another province, and a name that is a town's only in France
         (18, "Rue Large", "8", 0.00001, r#""city":"Recogne","suburb":"Morlanwelz","other":["Seraing"]"#, 4.6),
+        // a street called like its village, and another street there
+        (55, "Kremsbrücke", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 13.6),
+        (56, "Innerkrems", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 13.7),
         (17, "Rue Large", "6", 0.00001, r#""city":"Halle","county":"Antwerpen","other":["Zoersel","Givet"]"#, 4.6),
     ] {
         dump.push(format!(
@@ -838,6 +841,7 @@ fn the_municipality_of_a_village_is_typed() {
     dump.push(of(municipality("be", 40, "Halle", 8), "Vlaams-Brabant"));
     dump.extend([municipality("be", 50, "Antwerpen", 7), of(municipality("be", 51, "Antwerpen", 8), "Antwerpen")]);
     dump.push(of(municipality("be", 41, "Zoersel", 8), "Antwerpen"));
+    dump.push(of(municipality("be", 57, "Krems in Kärnten", 8), "Spittal"));
     dump.push(municipality("fr", 42, "Givet", 8));
     // (no border: a park with the level of the town that owns it)
     dump.push(municipality("be", 45, "Rue Basse", 8).replace(r#""place","osm_value":"town""#, r#""leisure","osm_value":"park""#));
@@ -897,6 +901,7 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+Basse+5+Namur+Namur", 54),
         ("q=Rue+Basse+5,+Namur,+Namur,+Belgique", 54),
         ("q=Rue+Courte+Namur", 43),
+        ("q=Kremsbr%C3%BCcke+8+Krems+in+K%C3%A4rnten", 55),
         // a town's name alone is the town
         ("q=Wavre-Sainte-Catherine", 30),
         ("q=Sint-Katelijne-Waver", 30),
