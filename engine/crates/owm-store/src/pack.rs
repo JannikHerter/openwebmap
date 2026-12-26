@@ -10,7 +10,8 @@
 //! Everything from the root on is one read; the manifest says where it starts, a program with
 //! the whole file finds it through the trailer. The root holds the CRC of every directory page
 //! and those hold the CRC of every block: a pack is checked as it is read, and two packs with
-//! the same root are the same.
+//! the same root are the same. (Sheets hold their own, see below: only `Built::id` covers them too,
+//! so a file must never change under its name.)
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
 //! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
