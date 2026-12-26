@@ -37,6 +37,10 @@ a link in a longer chain the time is still rounded down. (Rounded up there too, 
 15 minutes, tried on 2026-12-26.) This holds in both sets of walks: the default one, which is the
 only one in a wheelchair, and that of `nigiri.walks.patch`, which asks `given_time()` too.
 
+A row from a stop to itself is the time for a change at that stop, for example 30 s at the platforms of
+Winterthur in the Swiss file. It is the least there too, but nigiri also takes it for every walk to or from the stop. So the walks are
+built with the time as nigiri reads it, and only then it is raised (`apply_given_times()`, at the end of `finalize`).
+
 - Only rows for everybody count, with a time above 0. Those that name a trip or a line are read as before, but are no
   minimum: MOTIS doesn't know for whom they are.
 - Only the direction that the file gives. The way back has its own row or none.
