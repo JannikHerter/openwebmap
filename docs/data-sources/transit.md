@@ -348,7 +348,7 @@ The three operators of local transport come from one portal, [data.belgianmobili
 - **Two lines are in a neighbour's file too:** the 14 Eupen–Aachen (Germany's) and the MWR Mouscron–Roubaix (Ilévia's, Lille). All stops within 200 m of each other were compared on 12 January, whatever the lines are called; the few other
   matches are different buses at the same minute. The neighbours' copies have live delays, so TEC's are left out (`replaces_lines` in their lines). Day by day until 22 January the MWR is the same in both. Of the 14's 33 to 72 trips a day at
   most six have no match in Germany's file, and two of those leave Aachen at the same minute there. So up to four trips a day are missing, as they were before Belgium's files.
-- **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC 180,152 → 63,362 for 60 days.
+- **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
 - **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
   and the import takes about as long as before (708 and 727 s). 600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the
   list, and the earlier ones are a page further on. Within Belgium trips take about 0.05 s in a city and 0.3 s between cities.
