@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
@@ -122,14 +122,16 @@ test("typing a chain's name offers all its stores, nearest first", async () => {
   expect(screen.queryByRole("option", { name: /All locations/ })).toBeNull();
 });
 
+/** A supermarket of the chain "Casino", which is also the word for a kind of place. */
+const casino = place(1, "Casino", "shop=supermarket", [2.36, 48.86], {
+  type: "house",
+  extra: { brand: "Casino" },
+});
+
 test("a chain named like a kind of place is offered after that kind", async () => {
-  const store = place(1, "Casino", "shop=supermarket", [2.36, 48.86], {
-    type: "house",
-    extra: { brand: "Casino" },
-  });
   await openApp("/#map=12/48.86/2.35", {
     position: null,
-    routes: { "/api/search/brand": () => found([store]) },
+    routes: { "/api/search/brand": () => found([casino]) },
   });
   await search("Casino");
   await option(/^Casino.*All locations/);
@@ -137,6 +139,62 @@ test("a chain named like a kind of place is offered after that kind", async () =
     expect.stringMatching(/^Casino.*Nearby/),
     expect.stringMatching(/^Casino.*All locations/),
   ]);
+});
+
+/** Holds back the table of the kinds of place, which loads when the search is used. */
+function lateTable() {
+  const table = later<void>();
+  vi.doMock("./kindTable.ts", async (original) => {
+    await table.promise;
+    return await original();
+  });
+  onTestFinished(() => void vi.doUnmock("./kindTable.ts"));
+  return table;
+}
+/** As many turns as an answer that is there needs to be shown, however long they take. */
+const shown = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  });
+
+test("results that come before the table of kinds wait for it, and so does Enter", async () => {
+  const table = lateTable();
+  const app = await openApp("/#map=12/48.86/2.35", {
+    position: null,
+    routes: { "/api/search/brand": () => found([casino]) },
+  });
+  await search("Casino");
+  await waitFor(() => expect(app.asked("/api/search/brand")).toHaveLength(1));
+  await shown();
+  expect(screen.queryAllByRole("option")).toEqual([]);
+  await press("Enter");
+  await table.resolve();
+  // the kind's list, not the chain's or a store
+  await waitFor(() => expect(pressed("Casino")).toBe("true"));
+});
+
+test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {
+  const table = lateTable();
+  const [named, town] = [later(), later()];
+  const app = await openApp("/#map=12/48.1554/9.4746", {
+    position: null,
+    routes: {
+      "/api/search/api": (_, { searchParams }) =>
+        searchParams.get("q") === "Köln" ? town.promise : named.promise,
+    },
+  });
+  await search("Spielplatz in Köln");
+  await table.resolve();
+  await waitFor(() =>
+    expect(app.asked("/api/search/api").some((u) => u.searchParams.get("q") === "Köln")).toBe(true),
+  );
+  await named.resolve(found([place(1, "Spielplatz in Köln", "shop=toys", [6.97, 50.94])]));
+  await shown();
+  expect(screen.queryAllByRole("option")).toEqual([]);
+  const city = { type: "city", osm_key: "place", osm_value: "city" };
+  await town.resolve(found([place(9, "Köln", "place=city", [6.96, 50.938], city)]));
+  await option(/^Spielplatz in Köln/);
+  expect(options()[0]).toMatch(/^Playground.*Near.*Köln/);
 });
 
 test("'pizza near me' looks around the user, not the map", async () => {
