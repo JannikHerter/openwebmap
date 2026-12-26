@@ -132,11 +132,7 @@ describe("plan", () => {
       quick.signal.aborted ? cancelled : planned,
       full.signal.aborted ? cancelled : planned,
     ]);
-    // (the walk the whole way, which trips are compared with, is asked for by each plan)
-    expect(valhalla.calls.filter((c) => c !== "route pedestrian")).toEqual([
-      "expansion pedestrian fwd",
-      "expansion pedestrian rev",
-    ]);
+    expect(valhalla.calls).toEqual(["expansion pedestrian fwd", "expansion pedestrian rev"]);
     expect(rent).toHaveBeenCalledTimes(abort === "both" ? 0 : 1);
   });
 
@@ -291,6 +287,8 @@ describe("plan", () => {
     { byBus: 40, access: "WALK", sharing: true, shown: false },
     { byBus: 15, access: "BIKE", sharing: true, shown: true },
     { byBus: 40, access: "BIKE", sharing: true, shown: false },
+    // (a service without a list of shared vehicles)
+    { byBus: 45, access: "WALK", sharing: true, shown: false, none: true },
     { byBus: 15, access: "WALK", sharing: false, shown: true },
     { byBus: 40, access: "WALK", sharing: false, shown: false },
   ])(
@@ -327,7 +325,7 @@ describe("plan", () => {
       vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
       const modes = c.sharing ? "WALK,RENTAL" : "WALK";
       const res = await plan(
-        { motis, valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 },
+        { motis, valhalla, ...(c.none ? {} : { rental }), maxPrePostS: 2700, maxDirectS: 7200 },
         new URLSearchParams({
           fromPlace: `${from.lat},${from.lon}`,
           toPlace: `${to.lat},${to.lon}`,
@@ -341,7 +339,7 @@ describe("plan", () => {
       );
       expect(res.itineraries).toHaveLength(c.shown ? 1 : 0);
       expect(res.direct.map((d) => d.legs[0]?.mode)).toEqual(
-        c.sharing ? ["RENTAL", "WALK"] : ["WALK"],
+        c.sharing && !c.none ? ["RENTAL", "WALK"] : ["WALK"],
       );
     },
   );

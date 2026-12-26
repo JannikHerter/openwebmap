@@ -609,14 +609,13 @@ export async function plan(
   // the car park isn't checked for steps (withoutSteps looks at the first and last leg)
   const parkRide = preModes.has("CAR") && !wheelchair && !!deps.carParks?.size;
   if (parkRide) preModes.delete("RENTAL");
-  const rentalAny =
-    !wheelchair &&
-    !!deps.rental &&
-    (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
+  const sharing =
+    !wheelchair && (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
+  const rentalAny = sharing && !!deps.rental;
   // With shared vehicles the apps ask for 20 min, which is meant for the ride. Trips are compared
   // with the walk they ask for without, or some slower than walking would be left.
   const walkMax =
-    rentalAny && directMax > 0
+    sharing && directMax > 0
       ? Math.max(directMax, Math.min(COMPARED_WALK_S, deps.maxDirectS))
       : directMax;
   const sharedFrom =
@@ -721,6 +720,8 @@ export async function plan(
     withoutPointlessDrives(its.filter((it) => !slowerThanDirect(it, fast)));
   const fill = async (res: MotisPlan) => {
     const kept = keep(res.itineraries);
+    // (a ride routed only now can turn out some minutes longer, now and then longer than the walk:
+    // the trip stays, as the walk to its tram isn't in MOTIS' answer)
     const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
     return { res: { ...res, direct, itineraries: filled }, kept, filled };
   };
