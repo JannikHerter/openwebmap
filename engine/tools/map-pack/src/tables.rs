@@ -40,6 +40,10 @@ impl TableFile {
         })
     }
 
+    pub fn size(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
     /// The zooms are in its name.
     pub fn read(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;

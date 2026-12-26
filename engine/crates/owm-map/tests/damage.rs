@@ -1,7 +1,7 @@
 //! Bytes that aren't what the encoder wrote give an error or another tile: no panic (in a debug build an overflow is one
 //! too), and no memory without end. That real tiles come back is in `tools/map-pack/tests`, compared by another parser.
 
-use owm_map::{Decoder, Tables, decode, encode, plain};
+use owm_map::{Decoder, Tables, checksum, decode, encode, plain};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -80,14 +80,20 @@ fn noise(seed: u64) -> impl Iterator<Item = u8> {
 fn every_flipped_bit_and_every_cut() {
     let (tables, _) = Tables::train(TILES.into_iter());
     let mut d = Decoder::new(&tables);
-    let (mut errors, mut all) = (0, 0);
     for tile in TILES {
         let bytes = encode(&tables, tile).unwrap();
         let good = d.decode(&bytes).unwrap();
+        // without the checksum's help: whatever comes out, no panic
+        let mut resealed = |bytes: &[u8]| _ = d.decode(&[bytes, &checksum(bytes)].concat());
+        let body = &bytes[..bytes.len() - 2];
+        (0..body.len()).for_each(|n| resealed(&body[..n]));
+        for bit in 0..body.len() * 8 {
+            let mut bad = body.to_vec();
+            bad[bit / 8] ^= 1 << (bit % 8);
+            resealed(&bad);
+        }
         for n in 0..bytes.len() {
-            let cut = d.decode(&bytes[..n]);
-            (errors, all) = (errors + usize::from(cut.is_err()), all + 1);
-            assert!(cut.is_err() || cut != Ok(good.clone()));
+            assert!(d.decode(&bytes[..n]).is_err());
         }
         let mut longer = bytes.clone();
         longer.push(0);
@@ -95,18 +101,14 @@ fn every_flipped_bit_and_every_cut() {
         for bit in 0..bytes.len() * 8 {
             let mut bad = bytes.clone();
             bad[bit / 8] ^= 1 << (bit % 8);
-            let bad = d.decode(&bad);
-            (errors, all) = (errors + usize::from(bad.is_err()), all + 1);
-            assert!(bad.is_err() || bad != Ok(good.clone()));
+            assert!(d.decode(&bad).is_err());
         }
         // damage doesn't stay in the decoder
         assert_eq!(d.decode(&bytes).unwrap(), good);
     }
-    // (there is no checksum: if the coder happens to end where it began, another tile comes out, here one in eleven)
-    assert!(errors * 100 > all * 85, "{errors} of {all} noticed");
     for seed in 0..3000 {
         let bytes: Vec<u8> = noise(seed).take(1 + seed as usize % 300).collect();
-        let _ = d.decode(&bytes);
+        let _ = d.decode(&[&bytes[..], &checksum(&bytes)].concat());
     }
 }
 
@@ -120,8 +122,9 @@ fn a_few_bytes_cant_fill_the_memory() {
     let mut most = most_memory(|| assert!(decode(&tables, &bytes).is_ok()));
     // the same claims, and then something else
     for seed in 0..40 {
-        let mut bad = bytes.clone();
+        let mut bad = bytes[..bytes.len() - 2].to_vec();
         bad.iter_mut().zip(noise(seed)).skip(8 + 9 * seed as usize).for_each(|(b, n)| *b ^= n);
+        bad.extend(checksum(&bad));
         most = most.max(most_memory(|| _ = decode(&tables, &bad)));
     }
     assert!(most < 128 << 20, "{most} bytes");

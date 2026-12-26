@@ -353,7 +353,8 @@ fn an_archive_comes_back() {
         ["in", "other", "short", "out"].map(|n| dir.0.join(format!("{n}.pmtiles")));
     let sea = tile(&[layer("water", &[some_feature()])]);
     let odd = tile(&[layer("trees", &[some_feature()])]);
-    let mut tiles = vec![sea, REAL[0].to_vec(), REAL[1].to_vec(), odd, wild(1)];
+    let mark = b"owm:coarser".to_vec();
+    let mut tiles = vec![sea, REAL[0].to_vec(), REAL[1].to_vec(), odd, mark, wild(1)];
     // sea that goes on into the next zoom, and is there again later
     let start = zoom_start(15);
     let entries = [
@@ -362,10 +363,11 @@ fn an_archive_comes_back() {
         (start + 10, 1, 2),
         (start + 20, 3, 0),
         (start + 30, 2, 3),
-        (start + 40, 1, 4),
+        (start + 40, 3, 4),
+        (start + 50, 1, 5),
     ];
     archive(&input, &tiles, &entries);
-    archive(&short, &tiles, &entries[..5]);
+    archive(&short, &tiles, &entries[..6]);
     tiles[2] = tiles[1].clone();
     archive(&other, &tiles, &entries);
 
@@ -373,11 +375,14 @@ fn an_archive_comes_back() {
     let files = tables::train(&reader).unwrap();
     assert_eq!(files.iter().map(|f| f.zooms).collect::<Vec<_>>(), [(14, 14), (15, 15)]);
     let kept = pack(&reader, &output, &files, 2).unwrap();
-    assert_eq!(kept.into_iter().collect::<Vec<_>>(), [("an unknown layer", 1)]);
+    assert_eq!(
+        kept.into_iter().collect::<Vec<_>>(),
+        [("a field of unknown type", 1), ("an unknown layer", 1)]
+    );
     let (count, zooms) = check(&reader, &output, 2).unwrap();
-    assert_eq!(count, 13);
+    assert_eq!(count, 16);
     // the sea of zoom 15 is compared twice: as the first one there, and as one that was there already
-    assert_eq!(zooms.iter().map(|(z, v)| (*z, v.times.len())).collect::<Vec<_>>(), [(14, 1), (15, 5)]);
+    assert_eq!(zooms.iter().map(|(z, v)| (*z, v.times.len())).collect::<Vec<_>>(), [(14, 1), (15, 6)]);
     let stored: u64 = zooms.values().map(|z| z.before).sum();
     assert_eq!(stored, reader.header().data().1);
 

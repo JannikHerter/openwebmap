@@ -7,6 +7,7 @@
 use map_pack::tables::TableFile;
 use map_pack::{check, open_mvt, pack, tables};
 use openwebmap_tiles::convert::Result;
+use openwebmap_tiles::pmtiles::Reader;
 use std::path::Path;
 
 const USAGE: &str = "usage: map-pack train <in.pmtiles> <folder>
@@ -76,6 +77,14 @@ fn run() -> Result<()> {
             }
             println!(
                 "all {tiles} tiles are the same; {before} -> {after} bytes, {:.3}",
+                after as f64 / before as f64
+            );
+            let tables: u64 =
+                tables::beside(output, &Reader::open(output)?)?.iter().map(tables::TableFile::size).sum();
+            let [before, after] = [input, output].map(|path| std::fs::metadata(path).map(|m| m.len()));
+            let (before, after) = (before?, after? + tables);
+            println!(
+                "with directories and {tables} bytes of tables: {before} -> {after} bytes, {:.3}",
                 after as f64 / before as f64
             );
             Ok(())
