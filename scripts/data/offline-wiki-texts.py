@@ -24,6 +24,10 @@ would have clearly fewer texts than that file. With --complete it fails if the c
 --max-age-days, in the time left. After --minutes it stops between two requests, and exits with 75 if
 the cache still lacks some: the next run goes on there. It also stops when Wikimedia refuses again and
 again or asks to wait past that time.
+--sitelinks <file> takes the items' article titles from Wikidata's public dump first, one download
+instead of thousands of requests, which wait for hours whenever Wikidata lags:
+https://dumps.wikimedia.org/wikidatawiki/latest/wikidatawiki-latest-wb_items_per_site.sql.gz (1.9 GB,
+new every month; its file time has to be the server's, curl -R). Only the texts are asked for then.
 
 Env: WIKI_USER_AGENT (the User-Agent of the requests; Wikimedia asks for a way to contact the
 operator: set one with yours), WIKI_DELAY_S (seconds from one request to the next, default 0.5, without
@@ -32,6 +36,7 @@ refusal).
 """
 
 import argparse
+import gzip
 import http.client
 import json
 import os
@@ -251,6 +256,49 @@ def fetch_entities(
     return known
 
 
+def dump_links(path: str, sites: Iterable[str]) -> Iterator[tuple[int, str, str]]:
+    """(item, language, title) of these languages' articles in Wikidata's table wb_items_per_site."""
+    # (a row per line; about a hundred million of them, so the whole line is matched at once)
+    langs = "|".join(sorted(re.escape(l) for l in sites))
+    row = re.compile(rb"\(\d+,(\d+),'(" + langs.encode() + rb")wiki','((?:[^'\\]|\\.)*)'\)[,;]\s*")
+    line = b""
+    with gzip.open(path) as f:
+        for line in f:
+            if m := row.fullmatch(line):
+                yield int(m[1]), m[2].decode(), re.sub(rb"\\(.)", rb"\1", m[3]).decode()
+    if not line.startswith(b"-- Dump completed"):
+        raise RuntimeError(f"{path} isn't whole")
+
+
+def fill_sitelinks(cache: sqlite3.Connection, required: dict[str, tuple[str, ...]], dump: str) -> int:
+    """The items that the cache lacks, or knows from before the dump, from the dump."""
+    made = os.path.getmtime(dump)
+    for qid, sites, fetched in cached_rows(cache, "SELECT qid, sites, fetched FROM entity WHERE fetched >= ? AND qid IN ({keys})", list(required), 0):
+        had = set(sites.split())
+        if fetched >= made and had.issuperset(required[qid]):
+            del required[qid]
+        else:
+            required[qid] = tuple(had.union(required[qid]))
+    links: dict[int, dict[str, str]] = {int(qid[1:]): {} for qid in required}
+    rows = newest = 0
+    for item, lang, title in dump_links(dump, {l for langs in required.values() for l in langs}) if links else ():
+        rows, newest = rows + 1, max(newest, item)
+        if (of := links.get(item)) is not None and lang in required[f"Q{item}"]:
+            of[lang] = title
+    # (another table, or another way of writing it: no item would have an article)
+    if links and not any(links.values()):
+        raise RuntimeError(f"{dump} has no article for {len(links)} items ({rows} rows read)")
+    # (an item that is newer than the dump is asked for)
+    required = {qid: langs for qid, langs in required.items() if int(qid[1:]) <= newest}
+    with cache:
+        cache.executemany(
+            "INSERT OR REPLACE INTO entity(qid, sitelinks, fetched, sites) VALUES (?, ?, ?, ?)",
+            ((qid, json.dumps(links[int(qid[1:])], ensure_ascii=False), made, " ".join(sorted(langs)))
+             for qid, langs in required.items()),
+        )
+    return len(required)
+
+
 def fetch_extracts(
     cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float, cached_only: bool = False
 ) -> dict[str, tuple[str, str] | None]:
@@ -294,14 +342,15 @@ def fetch_extracts(
     return known
 
 
-def add_texts(
-    region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float, cached_only: bool = False,
-    fill: bool = False, complete: bool = False,
-) -> int:
+# a place's languages, its article titles by language, its item
+Wanted = tuple[tuple[str, ...], dict[str, str], str | None]
+
+
+def tagged_places(region: sqlite3.Connection) -> tuple[dict[int, Wanted], dict[str, tuple[str, ...]]]:
+    """The places with a tag, and the languages wanted for each item."""
     block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
 
-    # the places with a tag, and the languages wanted for each
-    wanted: dict[int, tuple[tuple[str, ...], dict[str, str], str | None]] = {}
+    wanted: dict[int, Wanted] = {}
     required: dict[str, tuple[str, ...]] = {}
     for b, z in region.execute("SELECT b, z FROM doc ORDER BY b"):
         for i, line in enumerate(zlib.decompress(z).split(b"\n")):
@@ -320,6 +369,14 @@ def add_texts(
                 required[qid] = tuple(set(required[qid]).union(langs))
             titles = {tag.group(1): tag.group(2).strip()} if tag and tag.group(1) in langs else {}
             wanted[b * block + i] = (langs, titles, qid)
+    return wanted, required
+
+
+def add_texts(
+    region: sqlite3.Connection, cache: sqlite3.Connection, fresh: float, cached_only: bool = False,
+    fill: bool = False, complete: bool = False,
+) -> int:
+    wanted, required = tagged_places(region)
     print(f"==> {len(wanted)} places with Wikipedia or Wikidata tags", file=sys.stderr)
 
     all_langs = {l for langs, _, _ in wanted.values() for l in langs}
@@ -374,6 +431,10 @@ def texts_in(path: str) -> int:
     return int(row[0]) if row else 0
 
 
+def open_region(path: str) -> closing[sqlite3.Connection]:
+    return closing(sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True))
+
+
 def fill_cache(args: argparse.Namespace) -> None:
     global max_refusals, refused
     max_refusals = MAX_REFUSALS
@@ -386,7 +447,7 @@ def fill_cache(args: argparse.Namespace) -> None:
         stop_at, before = until, requests
         for i, path in enumerate(args.region, 1):
             print(f"==> {i}/{len(args.region)} {os.path.basename(path)}", file=sys.stderr)
-            with closing(sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True)) as region:
+            with open_region(path) as region:
                 add_texts(region, cache, fresh, fill=True)
         return requests > before
 
@@ -397,6 +458,14 @@ def fill_cache(args: argparse.Namespace) -> None:
             pass
 
     with closing(open_cache(args.cache)) as cache:
+        if args.sitelinks:
+            required: dict[str, tuple[str, ...]] = {}
+            for path in args.region:
+                with open_region(path) as region:
+                    for qid, langs in tagged_places(region)[1].items():
+                        if required.setdefault(qid, langs) != langs:
+                            required[qid] = tuple(set(required[qid]).union(langs))
+            print(f"==> {fill_sitelinks(cache, required, args.sitelinks)} items from {args.sitelinks}", file=sys.stderr)
         try:
             ask_missing(cache)
             try:
@@ -426,6 +495,7 @@ def main() -> None:
     ap.add_argument("--listed")
     ap.add_argument("--fill", action="store_true")
     ap.add_argument("--minutes", type=float)
+    ap.add_argument("--sitelinks")
     args = ap.parse_args()
     if args.fill:
         fill_cache(args)

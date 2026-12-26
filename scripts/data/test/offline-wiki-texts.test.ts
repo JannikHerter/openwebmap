@@ -259,6 +259,50 @@ it("only reads the cache with --cached-only, and fails without one", () => {
   }
 });
 
+it("takes article titles from Wikidata's dump, and asks only for what is newer than it", () => {
+  checkCache(String.raw`
+import gzip, os, tempfile
+dump = os.path.join(tempfile.mkdtemp(), "links.sql.gz")
+def write(rows, end="-- Dump completed on 2026-12-04  6:36:24\n"):
+    with gzip.open(dump, "wt", encoding="utf-8") as f:
+        f.write("INSERT INTO wb_items_per_site VALUES\n" + ",\n".join(rows) + ";\n" + end)
+    os.utime(dump, (1000, 1000))
+rows = [
+    r"""(1,1,'enwiki','King\'s Cross, \"A\\B\"')""", "(2,1,'dewiki','Köln (Süd),x')", "(3,1,'eswiki','No')",
+    "(4,2,'enwiki','New title')", "(5,3,'enwiki','Old title')", "(6,4,'enwikivoyage','No')",
+    "(7,9,'enwiki','Not asked for')",
+]
+cache.executemany("INSERT INTO entity VALUES (?, ?, ?, ?)", [
+    ("Q2", '{"en": "Before the dump"}', 999, "en"),
+    ("Q3", '{"en": "After the dump"}', 1001, "en fr"),
+    ("Q5", '{"nl": "Gone"}', 1, "en nl"),
+])
+write(rows)
+want = {"Q1": ("de", "en"), **{q: ("en",) for q in ("Q2", "Q3", "Q4", "Q5", "Q10")}}
+assert wiki.fill_sitelinks(cache, want, dump) == 4
+known = {q: (json.loads(links), fetched, sites) for q, links, fetched, sites in
+         cache.execute("SELECT qid, sitelinks, fetched, sites FROM entity")}
+assert known == {
+    "Q1": ({"en": r'King' "'" r's Cross, "A\B"', "de": "Köln (Süd),x"}, 1000, "de en"),
+    "Q2": ({"en": "New title"}, 1000, "en"),
+    "Q3": ({"en": "After the dump"}, 1001, "en fr"),
+    "Q4": ({}, 1000, "en"),
+    "Q5": ({}, 1000, "en nl"),
+}, known # (not Q10: newer than the dump, the API knows it)
+# all known: the dump isn't read
+write([], "")
+assert wiki.fill_sitelinks(cache, {"Q1": ("en",)}, dump) == 0
+# half a download, or another table: nothing is written
+for broken, end in ((rows, ""), (["(1,'Q11','enwiki','Title')"], "-- Dump completed\n")):
+    write(broken, end)
+    try:
+        wiki.fill_sitelinks(cache, {"Q11": ("en",)}, dump)
+        raise SystemExit("accepted")
+    except RuntimeError:
+        assert cache.execute("SELECT count(*) FROM entity").fetchone() == (5,)
+`);
+});
+
 it("waits as long as a refusal asks for, then asks more slowly for a while", () => {
   const program = `
 import importlib.util, io, json, sys, urllib.error
