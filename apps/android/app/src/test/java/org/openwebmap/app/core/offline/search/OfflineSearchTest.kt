@@ -243,6 +243,9 @@ class OfflineSearchTest {
             val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
             assertEquals(q, id, found.firstOrNull()?.jsonObject?.get("properties")?.jsonObject?.s("osm_id"))
         }
+        // (7/12 may be the house number, but the street isn't Strasse 89)
+        val found = Json.parseToJsonElement(local.answer("/api", listOf("q" to "Strasse 7 12 Reinach")).body)
+        assertEquals(listOf("71"), found.jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") })
     }
 
     @Test

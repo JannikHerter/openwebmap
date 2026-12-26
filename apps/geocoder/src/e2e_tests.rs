@@ -1121,6 +1121,8 @@ fn letters_of_the_canton_behind_a_town() {
         street(7, "Hauptstrasse", 0.05, basel_stadt),
         place("ch", 8, format!(r#""osm_key":"place","osm_value":"hamlet","categories":["osm.place.hamlet"],"address_type":"district","importance":0.05,"name":{{"name":"Wyssbach"}},"address":{{{}}},"postcode":"5734","centroid":[8.19,47.26]"#, aargau.1)),
         street(9, "Wyssbachstrasse", 0.05, aargau),
+        street(70, "Strasse 89", 0.07, aargau),
+        street(71, "Strasse 7", 0.05, aargau),
         house(60, "Oxnerweg", "15", mauren),
     ]
     .join("\n")
@@ -1150,6 +1152,8 @@ fn letters_of_the_canton_behind_a_town() {
     ] {
         assert_eq!(ids(&e, &format!("q={}", q.replace(' ', "+"))).first(), Some(&id), "{q}");
     }
+    // (7/12 may be the house number, but the street isn't Strasse 89)
+    assert_eq!(ids(&e, "q=Strasse+7+12+Reinach"), [71]);
 }
 
 /// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.

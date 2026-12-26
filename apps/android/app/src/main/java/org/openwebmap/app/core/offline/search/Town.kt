@@ -34,10 +34,19 @@ private fun wordsOf(names: Collection<String>): Set<String> = names.flatMapTo(Ha
 /** A street's names without its former ones, which nobody sees. */
 private fun today(names: Map<String, String>) = names - "old"
 
-private fun besides(names: Map<String, String>, words: List<String>, same: SameWords): List<List<String>> {
+/** No short word like an article. */
+private fun long(word: String) = word.codePointCount(0, word.length) > 3
+
+/** Per name, its words that weren't typed, of those that `count`. */
+private fun besides(
+    names: Map<String, String>,
+    words: List<String>,
+    same: SameWords,
+    count: (String) -> Boolean,
+): List<List<String>> {
     val typed = words.flatMapTo(HashSet()) { same[it].orEmpty() + it }
     return names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
-        .map { n -> normPhrase(n).split(' ').filter { it.codePointCount(0, it.length) > 3 && it !in typed } }
+        .map { n -> normPhrase(n).split(' ').filter { count(it) && it !in typed } }
 }
 
 /**
@@ -45,7 +54,10 @@ private fun besides(names: Map<String, String>, words: List<String>, same: SameW
  * is a house in the hamlet of Wyssbach, not in Wyssbachstrasse.
  */
 internal fun streetTyped(names: Map<String, String>, words: List<String>, same: SameWords): Boolean =
-    besides(today(names), words + words.filter { it.endsWith("str") }.map { it + "asse" }, same).any { it.isEmpty() }
+    // ("Straße 89" has more than its first word)
+    besides(today(names), words + words.filter { it.endsWith("str") }.map { it + "asse" }, same) {
+        long(it) || it.take(1).any { c -> c in '0'..'9' }
+    }.any { it.isEmpty() }
 
 /**
  * The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am
@@ -153,7 +165,7 @@ internal class TypedTown(
      * Per name of a street, what it has besides the words of a reading and short ones like articles:
      * nothing of "Calle de la Cruz" for "Calle Cruz", but the last word of "Calle Cruz de Alcaravaca".
      */
-    private fun besides(names: Map<String, String>, reading: Int) = besides(names, readings[reading], same)
+    private fun besides(names: Map<String, String>, reading: Int) = besides(names, readings[reading], same, ::long)
 
     /** A house on a street. `quarter`: the names of its own quarter. */
     fun house(target: Target, hn: Hn, reading: Int, info: DocInfo, whole: Boolean, quarter: List<Map<String, String>>) {
