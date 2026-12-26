@@ -111,7 +111,9 @@ publishers the apps name under every result (a test compares them). A new licenc
 **A new feed has to load on GitHub.** The daily import runs there, on machines in the USA, and some publishers let those in
 badly or not at all: on 2026-12-26 Warsaw's server didn't answer them, and Sassari's sent them to google.com, while both
 files came to Germany at once. A pull request's import fails when a feed that is new in it, or has a new address, didn't
-load. It doesn't look into the file: one that has no trips in the imported days counts as loaded.
+load. It doesn't look into the file: one that has no trips in the imported days counts as loaded. It also fails when
+any feed's file loaded but couldn't be read or unpacked, or broke the import: the import itself goes on with a warning (from the
+zip as it is, or without the feed), and a change of our scripts can do that to feeds that worked before.
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
@@ -119,6 +121,28 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day.
+
+**Files our server fetches** (`"fetch": "server"` in the list). Some publishers' servers don't answer GitHub's runners, which
+import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
+connection). On 2026-12-26 our server got the file at once.
+
+- **It is off until someone switches it on** with `scripts/data/install-transit-timer.sh fetch` on the server (`fetch-off` ends it and removes the files). Neither a
+  deploy nor `install-transit-timer.sh` alone does that, and the import works without it.
+- **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` then runs `transit-feeds.py serve`.
+  It asks only for a newer file, with the same name and checks as the import, and has 10 min. The import doesn't wait for it.
+- **The transit service passes the files on**, at `/api/transit/v1/timetables/<id>.zip`, with the source, the licence, the day
+  and what we changed in `<id>.json` beside it. It knows only the files on the list the script writes, and there is no list to browse.
+- **The import** takes them from there (`TRANSIT_SERVED_FROM` in the workflow). Without that variable, on a server that
+  imports itself or on your computer, they come from the publisher. If our server has no file, the import asks the publisher too, as
+  for every other feed.
+- **When the publisher doesn't answer our server either,** the last file is given out for three days, then no longer.
+  There is no third way to ask it. The import uses its own last good file and reports the feed as failed.
+- **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error).
+  Croatia's open licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
+  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Where a licence allows giving others only
+  *processed* data, as [Warsaw's](#warsaw) does, the file goes out only after `transit-prepare-feed.py`, and only if that changed something.
+- **For another feed:** read its licence for this, add it to `PASSED_ON`, and mark the feed while it is still `off`. The server then loads
+  it already, and the pull request that turns it on is tested with its file.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
 server that allows less or more), at most 60 min in all. It asks with ETag and
@@ -795,7 +819,8 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 ### Warsaw
 
 `pl-warszawa` is ready but `off`: GitHub's runners, which import the timetables, get no connection to ZTM's server. On 2026-12-26 three test imports (four tries each) and three more runners
-failed, while the 50 MB came in 4 seconds in Germany. It comes back once our own server loads the file for them. Read, counted and tried on 2026-12-25:
+failed, while the 50 MB came in 4 seconds in Germany. Our own server gets it too and could pass it on ([Feeds](#feeds)), but ZTM's terms name
+only processed data there ("udostępnianie przetworzonych danych innym podmiotom"), so that is an open question. Read, counted and tried on 2026-12-25:
 
 - **There:** 30,800 trips on Tuesday, 29 December: buses, trams, the S trains (SKM), no metro. The file covers ten days (until 31 December: the one of 22 December was still the newest on the 25th).
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.
@@ -803,8 +828,8 @@ failed, while the 50 MB came in 4 seconds in Germany. It comes back once our own
   we use publishers' files. So a trip along the metro shows the bus or tram beside it, and the note under the trips says that Warsaw's metro is missing. If a file with the metro comes, Poland goes back to `noTrains`.
 - **Warsaw's trips can't be merged** (`--same-trips`): its line ids have the day in front, so the same trip on two days is on two lines. All 227,586 trips of the ten days stay.
 - **Licence:** ZTM's [terms](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) agree to "wykorzystanie danych", "przetwarzanie danych, w tym ich modyfikacji", "publiczne udostępnianie wyników przetwarzania
-  danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps name "ZTM Warszawa" and link the terms.
-  They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). The import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
+  danych … w zewnętrznych serwisach i/lub aplikacjach" and "udostępnianie przetworzonych danych innym podmiotom". They ask for no wording of the credit; the apps will name "ZTM Warszawa" and link the terms.
+  They ask to keep it current ("powinien zapewnić aktualność prezentowanych informacji"). Once it is on, the import loads it anew every day. When that fails, the last good file stays, **for at most ten days**:
   a file covers ten days from the day it was made, and after its last day it has no trips to show.
 
 ### Basque Country, Lombardy's trains, Sardinia, Bologna, Ferrara and Thessaloniki
@@ -1284,8 +1309,8 @@ remaining battery ranges or prices.
   system: id, country, address, licence and where it was read, whom to name with which page.
   A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
   it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
-  `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it says
-  anything about a system that this checkout's list doesn't, a changed credit too (`refresh-transit.sh`). The systems that need a header are in
+  `data/transit/live/gbfs-feeds.json`, and a box that gets its imports from elsewhere writes
+  it from its own checkout's list (`refresh-transit.sh`). The systems that need a header are in
   `gbfs-header-feeds.json` next to it: a transit service from before the headers, also after a
   rollback, reads only the first file and would ask these publishers without.
 - Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
