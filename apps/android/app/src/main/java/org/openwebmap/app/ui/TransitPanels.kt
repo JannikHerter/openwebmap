@@ -290,9 +290,9 @@ private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: S
 @Composable
 private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, modifier: Modifier, open: () -> Unit) {
     val summary = remember(search) { search.sharingSummary() }
-    // On a narrow phone the text can take two lines. The room for the longest one is there from the
+    // On a narrow phone the text can take two lines. The room for the longest ones is there from the
     // start, and stays the same for as long as the search does.
-    val room = remember(search.foundAt) { search.sharingRoom() }
+    val longest = remember(search.foundAt) { search.sharingRoom() }
     @Composable
     fun found(of: SharingSummary) = listOfNotNull(
         pluralStringResource(R.plurals.sharingTrips, of.trips, of.trips, formatDuration(of.shortestS, vm.strings)),
@@ -306,7 +306,7 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
         load == SharingLoad.ERROR -> unknown
         else -> none
     }
-    val rooms = others + found(room)
+    val rooms = others + longest.map { found(it) }
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -325,7 +325,7 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
                 Box {
-                    for (longest in rooms) Text(longest, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                    for (room in rooms) Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -383,6 +383,7 @@ internal class PanelScroll(val state: ScrollState) {
 internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
     val state = rememberScrollState()
     val scroll = remember(state) { PanelScroll(state) }
+    val raise = LocalRaiseSheet.current
     var before by remember { mutableStateOf(from) }
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(from) {
@@ -392,7 +393,11 @@ internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
         entered = true
         if (from != null) scroll.toShared(animate)
         // (not in the list of another search)
-        else if (back != null && listed) scroll.toLine(back)
+        else if (back != null && listed) {
+            // (at the sheet's middle stop the line could be below its edge)
+            raise()
+            scroll.toLine(back)
+        }
     }
     return scroll
 }

@@ -108,13 +108,17 @@ fun TransitSearch.sharingSummary(): SharingSummary? {
 }
 
 /**
- * About as long a summary as this search can get, known with the first list: nobody is there before
- * the time asked for, and the shortest trip with sharing is hardly longer than the one without.
+ * The longest summaries this search can get, known with the first list: without "sooner", and
+ * with it. A trip that is there sooner takes no longer than from the time asked for until the
+ * first one of the others is there.
  */
-fun TransitSearch.sharingRoom(): SharingSummary {
+fun TransitSearch.sharingRoom(): List<SharingSummary> {
     // (as many digits as minutes can have, and the hours with them)
     fun roomy(minutes: Long) = minutes - minutes % 60 + 58
     val shortest = plan.itineraries.minOfOrNull { it.durationS } ?: 0.0
-    val first = soonest(plan.itineraries)
-    return SharingSummary(20, roomy((shortest / 60).toLong() + 10) * 60.0, if (arriveBy || first == null) 0 else roomy(first - minute(time)))
+    val wait = soonest(plan.itineraries)?.takeIf { !arriveBy }?.let { roomy(it - minute(time)) }
+    return listOfNotNull(
+        SharingSummary(20, roomy((shortest / 60).toLong() + 60) * 60.0, 0),
+        wait?.let { SharingSummary(20, it * 60.0, it) },
+    )
 }
