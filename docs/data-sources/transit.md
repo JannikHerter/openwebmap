@@ -1731,6 +1731,14 @@ parameters and answer format, so the app didn't change.
   Milchhof → Heidehofstraße, `returnConstraint: ROUNDTRIP_STATION`), which the operator
   doesn't allow.
 
+  A city has thousands of vehicles, and several fleets on the same corners. So near the destination
+  only the ones that can still win are looked at: per stop the most promising first, until the rest
+  would be slower even in a straight line. The walks from the stops to the 32 vehicles most used are
+  computed exactly, each tree only as long as a walk still counts (mostly 2 to 8 min instead of 14).
+  Where such a small tree ends more than 15 m from a stop and `/locate` knows a nearer street, the
+  long tree is asked after all: the stop may be on the other side of a railway. Geofences are
+  checked once for all types of an operator with the same rules.
+
   Opening Transit after the duration preview or changing a filter asks for a new plan.
   The service repeats the GBFS queries, range and geofence checks, stop selection and
   timetable search. For 30 s it can reuse the untimed street geometry, distances and

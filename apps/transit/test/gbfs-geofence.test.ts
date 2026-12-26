@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   endAllowed,
   Geofence,
@@ -75,6 +75,41 @@ describe("Geofence", () => {
       rideEndAllowed: true,
       rideThroughAllowed: true,
     });
+  });
+
+  it("says without a look at the zones where no zone forbids riding through", () => {
+    const g = new Geofence({
+      zones: [
+        zone([square(0, 0, 1, 1)], [rule({ vehicleTypeIds: ["car"] })]),
+        zone([square(0, 0, 4, 4)], [rule({ rideThroughAllowed: false })]),
+        zone([square(3, 3, 8, 8)], [rule({ rideEndAllowed: false })]),
+      ],
+      globalRules: [rule({ vehicleTypeIds: ["moped"], rideThroughAllowed: false })],
+    });
+    for (const type of ["car", "bike", "moped"])
+      for (let lat = 0.5; lat < 10; lat++)
+        for (let lon = 0.5; lon < 10; lon++)
+          expect(g.rideThroughAllowed(lat, lon, type)).toBe(
+            g.at(lat, lon, type, false).rideThroughAllowed,
+          );
+    const at = vi.spyOn(g, "at");
+    expect(g.rideThroughAllowed(6, 6, "bike")).toBe(true);
+    expect(at).not.toHaveBeenCalled();
+  });
+
+  it("gives vehicle types the same key only when the same rules apply to them", () => {
+    const g = new Geofence({
+      zones: [
+        zone([square(0, 0, 1, 1)], [rule({ vehicleTypeIds: ["car"], rideEndAllowed: false })]),
+        zone([square(0, 0, 4, 4)], [rule({ rideEndAllowed: false })]),
+      ],
+      globalRules: [rule({ vehicleTypeIds: ["moped", "car"] })],
+    });
+    const [car, moped, bike, scooter] = ["car", "moped", "bike", "scooter"].map((t) =>
+      g.rulesKey(t),
+    );
+    expect(new Set([car, moped, bike]).size).toBe(3);
+    expect(scooter).toBe(bike);
   });
 
   it("global rules and world-covering zones give the defaults", () => {

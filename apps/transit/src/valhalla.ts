@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import type { LatLon } from "./geo.ts";
+import { distanceM, type LatLon } from "./geo.ts";
 import { ExpansionTree, parseExpansion } from "./tree.ts";
 
 /**
@@ -295,6 +295,23 @@ export class Valhalla {
       if (e instanceof ValhallaError && e.status === 400) return [false];
       throw e;
     }
+  }
+
+  /** Metres from each point to the nearest street one can walk on, undefined where none is near. */
+  async streetDistances(
+    points: LatLon[],
+    signal?: AbortSignal,
+  ): Promise<Array<number | undefined>> {
+    const locations = points.map(({ lat, lon }) => ({ lat, lon }));
+    const res = (await this.post(
+      "/locate",
+      { locations, costing: "pedestrian", verbose: false },
+      signal,
+    )) as Array<{ edges?: Array<{ correlated_lat: number; correlated_lon: number }> | null }>;
+    return points.map((p, i) => {
+      const e = res[i]?.edges?.[0];
+      return e && distanceM(p, { lat: e.correlated_lat, lon: e.correlated_lon });
+    });
   }
 
   /**

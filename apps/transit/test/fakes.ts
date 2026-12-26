@@ -129,6 +129,11 @@ export class FakeValhalla extends Valhalla {
   override async placements() {
     return [false];
   }
+  /** Every point is on a street. */
+  override async streetDistances(points: LatLon[]): Promise<Array<number | undefined>> {
+    this.calls.push("streetDistances");
+    return points.map(() => 0);
+  }
   override async expansion(origin: LatLon, costing: Costing, maxSeconds: number, reverse = false) {
     this.calls.push(`expansion ${costing} ${reverse ? "rev" : "fwd"}`);
     const speed = SPEED[costing];

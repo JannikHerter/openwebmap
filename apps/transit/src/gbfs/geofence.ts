@@ -95,6 +95,8 @@ export class Geofence {
   readonly zoneCount: number;
   private readonly cells = new Map<number, number[]>();
   private readonly large: number[] = [];
+  /** Bounding boxes of the zones that some vehicle may not ride through (most feeds have none). */
+  private readonly noRide: BBox[];
   /** Zone ids stored in the grid cells (all cells together). */
   readonly cellEntries: number;
 
@@ -108,6 +110,9 @@ export class Geofence {
       else this.zones.push(z);
     }
     this.globalRules = [...global, ...(g?.globalRules ?? [])];
+    this.noRide = this.zones
+      .filter((z) => z.rules.some((r) => !r.rideThroughAllowed))
+      .map((z) => z.geometry.bbox);
     let entries = 0;
     this.zones.forEach((z, i) => {
       const [x0, y0, x1, y1] = z.geometry.bbox;
@@ -143,6 +148,25 @@ export class Geofence {
     const free = (rule: GeofencingRule) =>
       rule.stationParking === false && rule.rideEndAllowed && ruleApplies(rule, vehicleTypeId);
     return this.globalRules.some(free) || this.zones.some((z) => z.rules.some(free));
+  }
+
+  /** Vehicle types with the same key have the same restrictions everywhere. */
+  rulesKey(vehicleTypeId: string): string {
+    let key = "";
+    for (const rules of [this.globalRules, ...this.zones.map((z) => z.rules)])
+      for (const rule of rules)
+        if (rule.vehicleTypeIds.length) key += ruleApplies(rule, vehicleTypeId) ? "1" : "0";
+    return key;
+  }
+
+  /** As `at` says, without a look at the zones where none could forbid it. */
+  rideThroughAllowed(lat: number, lon: number, vehicleTypeId: string): boolean {
+    if (
+      !this.noRide.some((b) => bboxContains(b, lat, lon)) &&
+      this.defaults(vehicleTypeId, false).rideThroughAllowed
+    )
+      return true;
+    return this.at(lat, lon, vehicleTypeId, false).rideThroughAllowed;
   }
 
   /** Restrictions outside all zones (global rules, station-parking default). */

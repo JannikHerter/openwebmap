@@ -145,6 +145,9 @@ export function parseExpansion(buf: Uint8Array): CompactExpansion {
 /** Valhalla's invalid GraphId (2^46 − 1): the predecessor of edges at the origin. */
 const INVALID_EDGE = 70368744177663;
 
+/** Streets this much farther from a point than the nearest one can be the way to it too. */
+export const SNAP_SLACK_M = 15;
+
 const CELL_DEG = 0.001; // ~110 m × 70 m: segments are indexed in every cell they touch
 
 /** Length of a short segment (equirectangular; edges are at most a few km long). */
@@ -514,7 +517,7 @@ export class ExpansionTree extends TreePaths {
    * `slackM` farther than the nearest one, the one with the least time (incl. walking the
    * snap distance). Undefined if no reached edge is that close.
    */
-  snap(lat: number, lon: number, maxSnapM = 100, slackM = 15): Reach | undefined {
+  snap(lat: number, lon: number, maxSnapM = 100, slackM = SNAP_SLACK_M): Reach | undefined {
     const kx = metresPerDegLon(lat);
     // +1: a segment is indexed in the cells of points sampled along it, not every cell it touches
     const rx = Math.ceil(maxSnapM / kx / CELL_DEG) + 1;

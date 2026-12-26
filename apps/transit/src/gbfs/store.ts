@@ -644,11 +644,22 @@ export class GbfsView {
     });
   }
 
+  /** Vehicle types with the same key get the same answer from `canEndRide` everywhere. */
+  endRulesKey(feedId: string, vehicleTypeId: string): string {
+    const sys = this.systems.get(feedId);
+    const type = sys && resolveType(sys, vehicleTypeId);
+    if (!sys || !type) return `${feedId}\u0000`;
+    // (free docks are counted per type)
+    const docks = sys.docks.size ? type.id : "";
+    const { stationParking } = sys.returns(type);
+    return JSON.stringify([feedId, stationParking, sys.geofence.rulesKey(type.id), docks]);
+  }
+
   rideThroughAllowed(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    return sys.geofence.at(lat, lon, type.id, false).rideThroughAllowed;
+    return sys.geofence.rideThroughAllowed(lat, lon, type.id);
   }
 }
 

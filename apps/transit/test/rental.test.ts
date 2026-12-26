@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { walkAccess } from "../src/access.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { GbfsStore, type GbfsView } from "../src/gbfs/store.ts";
@@ -6,7 +6,8 @@ import type { ParsedFeed, Pickup, ReturnStation, VehicleType } from "../src/gbfs
 import { distanceM, type LatLon } from "../src/geo.ts";
 import { streetLeg } from "../src/plan.ts";
 import { choosePickups, RentalPlanner, SWITCH_S } from "../src/rental.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import { ExpansionTree } from "../src/tree.ts";
+import { compactFromGeoJson, FakeMotis, FakeValhalla, offset, starGeoJson } from "./fakes.ts";
 
 const O = { lat: 48.78, lon: 9.18 };
 
@@ -55,6 +56,7 @@ function fakeStore(
         .filter((s) => s.distanceM <= r),
     canEndRide: (_f: string, _t: string, lat: number, lon: number) =>
       !noParking.some((z) => distanceM(z, { lat, lon }) < 50),
+    endRulesKey: (feedId: string, typeId: string) => `${feedId} ${typeId}`,
     rideThroughAllowed: (_f: string, _t: string, lat: number, lon: number) =>
       !noRide.some((z) => distanceM(z, { lat, lon }) < 100),
   } as unknown as GbfsView;
@@ -363,6 +365,124 @@ describe("replanning after the duration preview", () => {
       "expansion bicycle rev",
       "expansion bicycle rev",
     ]);
+  });
+});
+
+describe("the work for a city full of vehicles", () => {
+  const time = new Date("2026-12-02T07:30:00Z");
+  const X = O;
+  const around = (r: number, deg: number) =>
+    offset(X, r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180));
+  /** 40 stops 2 km around X, and 20 scooters of each fleet within 400 m of every one of them. */
+  const stops = Array.from({ length: 40 }, (_, i) => ({
+    stopId: `s${i}`,
+    name: `S${i}`,
+    ...around(2000, i * 9),
+  }));
+  const scooters = (fleets: number) =>
+    stops.flatMap((s) =>
+      Array.from({ length: 20 }, (_, i) =>
+        Array.from({ length: fleets }, (_, f) =>
+          pickup(offset(s, 0, 20 * (i + 1)), { feedId: `f${f}` }),
+        ),
+      ).flat(),
+    );
+  const input = {
+    from: offset(X, 9000, 0),
+    to: X,
+    pre: false,
+    post: true,
+    direct: false,
+    preMaxS: 900,
+    postMaxS: 900,
+    directMaxS: 1200,
+    time,
+    arriveBy: false,
+  };
+  const legFrom = (stop: (typeof stops)[number], at: string) =>
+    streetLeg("BIKE", { ...stop }, { ...X, name: "END" }, Date.parse(at), 720, 2000, []);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const planned = async (fleets: number) => {
+    const vehicles = scooters(fleets);
+    const v = new FakeValhalla([X, ...stops, ...vehicles.filter((p) => p.feedId === "f0")]);
+    const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] })).asMotis();
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const expansion = vi.spyOn(v, "expansion");
+    const lookups = vi.spyOn(ExpansionTree.prototype, "snap");
+    const { dest } = await new RentalPlanner(fakeStore(vehicles), motis, v).plan({
+      ...input,
+      ...(walkTo ? { walkTo } : {}),
+    });
+    const walks = expansion.mock.calls.filter((c) => c[1] === "pedestrian");
+    const work = { vehicles: vehicles.length, walks, rides: lookups.mock.calls.length };
+    vi.restoreAllMocks();
+    return { ...work, trees: expansion.mock.calls.length, dest, v };
+  };
+
+  it("looks up the ride of few vehicles, and walks no farther than counts", async () => {
+    const { dest, vehicles, rides, walks } = await planned(1);
+    const toScooter = 20 / 1.2 + 2 * SWITCH_S;
+    expect(dest?.offsets).toHaveLength(40);
+    for (const o of dest?.offsets ?? []) {
+      expect(o.duration).toBeGreaterThanOrEqual(Math.ceil((toScooter + 1950 / 4.2) / 60) * 60);
+      expect(o.duration).toBeLessThanOrEqual(Math.ceil((toScooter + 2050 / 4.2) / 60) * 60);
+    }
+    expect(vehicles).toBe(800);
+    expect(rides).toBeLessThan(vehicles / 2);
+    // 15 min less some 8 min on the scooter and a minute to unlock and return it
+    for (const [, , maxS] of walks) expect(maxS).toBeLessThan(400);
+  });
+
+  it("needs no more trees for five fleets on the same corners than for one", async () => {
+    const [one, five] = [await planned(1), await planned(5)];
+    expect(five.dest?.offsets).toEqual(one.dest?.offsets);
+    expect(five.walks.length).toBe(one.walks.length);
+    expect(five.v.calls.length).toBe(one.v.calls.length);
+  });
+
+  it("routes a walk to a vehicle beyond the exact trees once, not for every departure", async () => {
+    const { dest, v } = await planned(1);
+    // (32 of the 40 vehicles get a tree)
+    const routes = () => v.calls.filter((c) => c === "route pedestrian").length;
+    for (const at of ["2026-12-02T08:00:00Z", "2026-12-02T08:10:00Z", "2026-12-02T08:20:00Z"])
+      for (const stop of stops) expect(await dest?.legsFor(legFrom(stop, at))).toHaveLength(2);
+    expect(routes()).toBe(8);
+  });
+
+  it("looks farther where a small tree ends before the street of a stop", async () => {
+    // The scooter is 60 m from the stop, but beyond a railway: the way there is 700 m long.
+    const stop = { stopId: "s", name: "S", ...offset(X, 0, 2000) };
+    const scooter = offset(stop, 0, -60);
+    const fence = offset(stop, 0, -40);
+    const v = new FakeValhalla([X, scooter]);
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const real = v.expansion.bind(v);
+    const budgets: number[] = [];
+    vi.spyOn(v, "expansion").mockImplementation(async (at, costing, maxS, reverse) => {
+      if (costing !== "pedestrian") return real(at, costing, maxS, reverse);
+      budgets.push(maxS);
+      const [toFence] = starGeoJson(at, [fence], 1.2).features;
+      const [round] = starGeoJson(offset(stop, 0, 70), [stop], 0.1).features;
+      if (!toFence || !round) throw new Error("two streets");
+      // (the way round goes on from the first street, and arrives from the other side)
+      round.properties.pred_edge_id = toFence.properties.edge_id;
+      round.properties.edge_id = 2;
+      const features = [toFence, round].filter((f) => f.properties.duration <= maxS);
+      return new ExpansionTree(compactFromGeoJson({ features }), at, reverse ?? false, 1.2);
+    });
+    const { dest } = await new RentalPlanner(fakeStore([pickup(scooter)]), motis, v).plan({
+      ...input,
+      ...(walkTo ? { walkTo } : {}),
+    });
+    expect(budgets).toHaveLength(2);
+    expect(budgets[0]).toBeLessThan(400);
+    expect(budgets[1]).toBeGreaterThan(800);
+    expect(dest).toBeUndefined();
   });
 });
 
