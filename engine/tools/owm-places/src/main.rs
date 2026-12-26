@@ -49,18 +49,6 @@ fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result
     Ok(())
 }
 
-/// Writes a file that is there whole or not at all.
-fn write(
-    path: &str,
-    fill: impl FnOnce(&mut dyn FnMut(Value) -> io::Result<()>) -> io::Result<()>,
-) -> io::Result<()> {
-    let part = format!("{path}.part");
-    let mut out = BufWriter::with_capacity(1 << 20, File::create(&part)?);
-    fill(&mut |v| dump::write(&v, &mut out))?;
-    out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-    std::fs::rename(part, path)
-}
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
@@ -79,7 +67,7 @@ fn main() -> ExitCode {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
             let region = extract::Region::read(Path::new(pbf), &changes)?;
             let views = BufReader::with_capacity(1 << 20, File::open(views.unwrap_or("/dev/null"))?);
-            write(out, |each| compute::run(&region, home, views, each))
+            dump::whole(Path::new(out), |each| compute::run(&region, home, views, each))
         })(),
         ["records", dir, out @ ..] if out.len() <= 2 => (|| {
             let mut store = Store::open(Path::new(dir))?;
@@ -129,15 +117,9 @@ fn main() -> ExitCode {
             let now = mark.now(&mut store)?;
             mark.keep(now)
         })(),
-        ["since", mark, dir, out] => (|| {
-            let mark = Mark::open(Path::new(mark))?;
-            let last = mark.last()?;
-            // the store can go on meanwhile: what is compared is what the next mark has
-            let now = mark.now(&mut Store::open(Path::new(dir))?)?;
-            let changes = living::since(&last, &now)?;
-            write(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
-            mark.keep(now)
-        })(),
+        ["since", mark, dir, out] => {
+            Mark::open(Path::new(mark)).and_then(|mark| mark.since(Path::new(dir), Path::new(out)))
+        }
         ["check", dir, new] => (|| {
             let mut store = Store::open(Path::new(dir))?;
             let sequence = store.kv.sequence;
@@ -155,7 +137,7 @@ fn main() -> ExitCode {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());
             read(before, |l| Ok(old.add(&l)))?;
             read(after, |l| Ok(new.add(&l)))?;
-            write(out, |each| new.since(&old).into_iter().try_for_each(each))
+            dump::whole(Path::new(out), |each| new.since(&old).into_iter().try_for_each(each))
         })(),
         ["score", ours, dump, differences] => (|| {
             let mut score = score::Score::default();
@@ -185,14 +167,15 @@ mod tests {
     fn a_day_is_taken_once_and_none_is_left_out() {
         let next = |file: &str, sequence| next_file(Path::new(file), sequence).ok();
         assert_eq!(next("days/4928.osc.gz", 4927), Some(4928));
-        assert_eq!((next("928.osc.gz", 4927), next("000.osc.gz", 4999)), (Some(4928), Some(5000)));
-        for wrong in ["4927.osc.gz", "927.osc.gz", "4929.osc.gz", "28.osc.gz", "day.osc.gz"] {
+        for wrong in ["4927.osc.gz", "927.osc.gz", "4929.osc.gz", "28.osc.gz", "928.osc.gz", "day.osc.gz"] {
             assert_eq!(next(wrong, 4927), None, "{wrong}");
         }
         // as on the server: the folders have the other digits
         let day = |a, b, c| next(&format!("minute/{a}/{b}/{c}.osc.gz"), 7_430_858);
         assert_eq!((day("007", "430", "859"), day("007", "429", "859")), (Some(7_430_859), None));
-        assert_eq!((next("430/859.osc.gz", 7_430_858), next("429/859.osc.gz", 7_430_858)), (Some(7_430_859), None));
+        assert_eq!((next("004/928.osc.gz", 4927), next("005/000.osc.gz", 4999)), (Some(4928), Some(5000)));
+        // without all of them it could be another one: 928 is also the end of 3928, and 430/859 that of 6,430,859
+        assert_eq!((next("928.osc.gz", 3927), next("430/859.osc.gz", 7_430_858)), (None, None));
         assert_eq!(next("1.osc.gz", 0), None, "the store doesn't know its day");
     }
 }

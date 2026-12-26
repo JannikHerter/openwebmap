@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use owm_living::follow::remove;
 use owm_living::store::Store;
 
-use crate::living;
+use crate::{dump, living};
 
 const NAME: &str = "owm-places-mark";
 const TEXT: &str = "a mark of owm-places: this program removes the folders marked-* in here\n";
@@ -75,6 +75,22 @@ impl Mark {
         fs::rename(part, self.dir.join("last"))?;
         File::open(&self.dir)?.sync_all()?;
         self.tidy()
+    }
+
+    /// Writes what changed in the store of `dir` since the last time to `out`, and is then this time's mark. A file that is
+    /// still there wasn't taken by its reader yet. If this was stopped before the mark was set, the next one has the same
+    /// changes again: they say how something is now, so taking them twice does no harm.
+    pub fn since(&self, dir: &Path, out: &Path) -> io::Result<()> {
+        if fs::symlink_metadata(out).is_ok() {
+            let why = format!("{} is still there: take these changes and remove it first", out.display());
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
+        }
+        let last = self.last()?;
+        // the store can go on meanwhile: what is compared is what the next mark has
+        let now = self.now(&mut Store::open(dir)?)?;
+        let changes = living::since(&last, &now)?;
+        dump::whole(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
+        self.keep(now)
     }
 
     /// Where `last` leads to, if there is one.
