@@ -995,6 +995,13 @@ map tiles that look different after them. Its rule: a store that took changes eq
 built from nothing (`owm-living compare`). It is the first part of taking edits over within minutes instead of
 once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
 
+### Our own addresses (`engine/crates/owm-address`, not in use yet)
+
+Rules that say which street, town, municipality, county and postcode an OSM object belongs to, and how important it
+is; today the search takes both from the Photon dumps. `engine/tools/address-lab` measures them against official
+registers. The rules with their sources and the results: [address-rules.md](address-rules.md),
+[ADR 0029](decisions/0029-our-own-address-rules.md).
+
 ## Data flow of a traffic report
 
 1. Autobahn API returns a closure on the A1 with a LineString in driving direction.
