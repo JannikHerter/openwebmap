@@ -1360,6 +1360,7 @@
   "roadClosedAheadOn": "Over {distance} is de weg afgesloten: {road}.",
   "fasterRoute": "Snellere route gevonden: {min} min sneller",
   "fasterRouteSpoken": "Verkeer verderop. Nieuwe route, {min} minuten sneller.",
+  "backToOldRoute": "Terug naar de oude route",
   "labelHome": "Thuis",
   "legendFree": "Vrij",
   "legendClosed": "Afgesloten",

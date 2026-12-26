@@ -948,6 +948,7 @@ private fun BoxScope.TripOverlay(
         onToggleCamera = vm::toggleNavCamera,
         onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
+        onBackToOldRoute = vm::backToOldRoute,
         onSearch = { searching = true },
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,

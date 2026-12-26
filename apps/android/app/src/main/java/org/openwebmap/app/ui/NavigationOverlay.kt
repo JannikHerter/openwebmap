@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,6 +125,7 @@ fun BoxScope.NavigationOverlay(
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
     onSearch: () -> Unit = {},
+    onBackToOldRoute: () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
@@ -169,7 +171,7 @@ fun BoxScope.NavigationOverlay(
     val arrivalAt = state.arrivesAt(now)
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
         .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onBackToOldRoute, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)
     }
@@ -260,7 +262,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onBackToOldRoute: () -> Unit, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -388,6 +390,11 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
                     null -> Unit
                 }
+                if (state.wayBack != null) TextButton(
+                    onClick = onBackToOldRoute,
+                    modifier = Modifier.testTag("navBackToOldRoute").padding(top = 4.dp).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = Color.White.copy(alpha = 0.18f), contentColor = Color.White),
+                ) { Text(stringResource(R.string.backToOldRoute), style = MaterialTheme.typography.labelLarge) }
                 state.ahead?.let { ahead ->
                     val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + stringResource(R.string.delay, it) } ?: ""
                     NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${displayDistance(ahead.aheadM, locale)}")

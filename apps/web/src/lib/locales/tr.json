@@ -1360,6 +1360,7 @@
   "roadClosedAheadOn": "{distance} ileride yol kapalı: {road}.",
   "fasterRoute": "Daha hızlı güzergâh bulundu: {min} dk daha kısa",
   "fasterRouteSpoken": "İleride trafik var. {min} dakika daha hızlı bir güzergâh kullanılıyor.",
+  "backToOldRoute": "Eski güzergâha dön",
   "labelHome": "Ev",
   "legendFree": "Akıcı",
   "legendClosed": "Kapalı",
