@@ -367,6 +367,12 @@ swap() {
     { echo "no finished build in $READY" >&2; exit 1; }
   [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
+  # (a graph brings the list it was built with; none when nothing is closed)
+  local closed; closed="$(cat "$READY/region.closed-ferries" 2>/dev/null || true)"
+  [[ $closed == "$CLOSED_STAMP" ]] || {
+    echo "staged routing graph was built with \"$closed\" closed, but regions.sh has \"$CLOSED_STAMP\" (CLOSED_FERRIES, CLOSED_AREAS, CLOSED_BORDERS): build it again" >&2
+    exit 1
+  }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
   # Zeros except where live speeds were written: only those blocks need the disk (the file's

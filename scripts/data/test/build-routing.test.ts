@@ -176,8 +176,12 @@ describe("build-routing.sh", () => {
     const same = await buildRouting({ PAIRS: "cy-tr" });
     expect(same.code, same.out).toBe(0);
     expect(readFileSync(join(root, "data/valhalla-next", list), "utf8")).toBe("cy-tr\n");
-    // opened again
+    // opened again: neither a new build nor the one that is ready
     expect((await buildRouting()).code).toBe(1);
+    const swap = await buildRouting({}, "swap");
+    expect(swap.code).toBe(1);
+    expect(swap.out).toContain('was built with "cy-tr" closed, but regions.sh has ""');
+    expect(calls()).not.toContain("docker compose");
   });
 
   it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
