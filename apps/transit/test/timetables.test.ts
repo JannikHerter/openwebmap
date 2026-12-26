@@ -72,6 +72,15 @@ describe("the timetable files our server passes on", () => {
     expect([head.status, head.headers.get("content-length")]).toEqual([200, `${zip.length}`]);
   });
 
+  it("says what somebody should look at in a file, in a header of plain letters", async () => {
+    list(entry("a", { notes: ["Gară nouă: 5 %"] }));
+    const notes = (await get("a.zip")).headers.get("x-notes") ?? "";
+    expect(notes).toMatch(/^[!-~]+$/);
+    expect(JSON.parse(decodeURIComponent(notes))).toEqual(["Gară nouă: 5 %"]);
+    list(entry("a"));
+    expect((await get("a.zip")).headers.has("x-notes")).toBe(false);
+  });
+
   it("gives nothing else, and no list of the folder", async () => {
     list(entry("a"));
     for (const name of [
