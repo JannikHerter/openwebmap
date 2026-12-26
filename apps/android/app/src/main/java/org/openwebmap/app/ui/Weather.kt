@@ -142,6 +142,15 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
                         text.description?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium) }
                         text.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                    // (web: WarningDetails' notes)
+                    val notes = listOfNotNull(
+                        w.osmArea?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.wxOsmArea, it) },
+                        if (w.osmArea != null) stringResource(R.string.wxOsmOutline) else null,
+                        if (w.areasMissing) stringResource(R.string.wxAreasMissing) else null,
+                    )
+                    if (notes.isNotEmpty()) {
+                        Text(notes.joinToString(" "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     // (and its link and disclaimer)
                     for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
                         Text(

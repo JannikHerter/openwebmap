@@ -1,0 +1,41 @@
+{
+  "data": {
+    "email": "support@ecovelo.com",
+    "feed_contact_email": "gbfs@ecovelo.com",
+    "languages": ["fr"],
+    "manifest_url": "https://api.gbfs.ecovelo.mobi/manifest.json",
+    "name": [
+      {
+        "language": "fr",
+        "text": "NemoVélo"
+      }
+    ],
+    "opening_hours": "24/7",
+    "phone_number": "+33974591314",
+    "purchase_url": "https://nemo-velo.fr//#/forfaits",
+    "rental_apps": {
+      "android": {
+        "discovery_uri": "com.ecovelo.nemovelo://",
+        "store_uri": "https://play.google.com/store/apps/details?id=com.ecovelo.nemovelo&hl=fr"
+      },
+      "ios": {
+        "discovery_uri": "com.ecovelo.nemovelo://",
+        "store_uri": "https://apps.apple.com/gb/app/nemov%C3%A9lo/id6745686643"
+      }
+    },
+    "start_date": "2025-04-23",
+    "system_id": "nemovelo",
+    "terms_last_updated": "2026-10-08",
+    "terms_url": [
+      {
+        "language": "fr",
+        "text": "https://nemo-velo.fr//#/cgu"
+      }
+    ],
+    "timezone": "Europe/Paris",
+    "url": "https://nemo-velo.fr/"
+  },
+  "last_updated": "2026-12-25T09:20:01+01:00",
+  "ttl": 300,
+  "version": "3.0"
+}
