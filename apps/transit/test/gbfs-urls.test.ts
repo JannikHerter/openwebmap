@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedUrlProblem, registrableDomain } from "../src/gbfs/urls.ts";
+import { feedDomain, feedUrlProblem, registrableDomain } from "../src/gbfs/urls.ts";
 
 describe("registrableDomain", () => {
   it("last two labels, three below the usual ccTLD second levels", () => {
@@ -53,5 +53,18 @@ describe("feedUrlProblem", () => {
     expect(feedUrlProblem("http://localhost:9000/gbfs", "http://valhalla:8002/x")).toBeDefined();
     expect(feedUrlProblem("http://10.0.0.5/gbfs", "http://10.0.0.5/x")).toBeUndefined();
     expect(feedUrlProblem("http://10.0.0.5/gbfs", "http://0.5/x")).toBeDefined();
+  });
+  it("keeps to its own name where everybody can have one", () => {
+    const beryl = "https://beryl-gbfs-production.web.app/v2_2/Leeds/gbfs.json";
+    expect(feedUrlProblem(beryl, "https://beryl-gbfs-production.web.app/x")).toBeUndefined();
+    expect(feedUrlProblem(beryl, "https://evil.web.app/x")).toBeDefined();
+    const fr = "https://transport.data.gouv.fr/gbfs/x/gbfs.json";
+    expect(feedUrlProblem(fr, "https://proxy.transport.data.gouv.fr/x")).toBeUndefined();
+    expect(feedUrlProblem(fr, "https://other.gouv.fr/x")).toBeDefined();
+    expect([beryl, fr, "http://10.0.0.5/gbfs"].map(feedDomain)).toEqual([
+      "beryl-gbfs-production.web.app",
+      "data.gouv.fr",
+      "10.0.0.5",
+    ]);
   });
 });

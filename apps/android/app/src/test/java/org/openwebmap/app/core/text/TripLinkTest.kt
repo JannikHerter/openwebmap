@@ -7,11 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.EvPlug
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.model.chosen
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
 import java.time.Instant
@@ -176,6 +181,39 @@ class TripLinkTest {
     }
 
     @Test
+    fun `an electric car's link keeps the charge its stops were planned with, or the usual one`() {
+        fun options(params: Map<String, String>) =
+            routeOptionsFrom(params, "auto", RouteOptions(evStartPct = 60)).let { it.evStartPct to it.evReservePct }
+        assertEquals(45 to 10, options(mapOf("ev" to "250", "evs" to "45", "evr" to "10")))
+        assertEquals(100 to 20, options(mapOf("ev" to "250")))
+        assertEquals(100 to 20, options(mapOf("ev" to "250", "evs" to "0", "evr" to "abc")))
+        val goal = Place("n2", "Berlin", LngLat(13.4, 52.5))
+        val link = directionsLink("https://o.example", listOf(null, goal), TravelMode.CAR, false, RouteOptions(evRangeKm = 250, evStartPct = 45, evReservePct = 10), null)
+        assertTrue(link, link.contains("ev=250&evs=45&evr=10"))
+    }
+
+    @Test
+    fun `one's own car stays out of links, and someone else's link is about theirs`() {
+        val leaf = OwnVehicle("v1", "Leaf", fuel = null, rangeKm = 240, batteryKwh = 39.0, plugs = setOf(EvPlug.CHADEMO))
+        val mine = leaf.applyTo(RouteOptions(avoidTolls = true))
+        assertEquals(leaf, listOf(leaf).chosen(mine, CarFuel.PETROL))
+        val goal = Place("n2", "Berlin", LngLat(13.4, 52.5))
+        val link = directionsLink("https://o.example", listOf(null, goal), TravelMode.CAR, false, mine, null)
+        assertTrue(link, link.endsWith("&mode=auto&ev=240&avoid=tolls"))
+        // one's own trip again keeps the car
+        assertEquals(mine, routeOptionsFrom(mapOf("ev" to "240", "avoid" to "tolls"), "auto", mine))
+        val theirs = routeOptionsFrom(mapOf("ev" to "400"), "auto", mine)
+        assertEquals(RouteOptions(evRangeKm = 400), theirs)
+        assertNull(listOf(leaf).chosen(theirs, CarFuel.PETROL))
+        // a truck or a petrol car says nothing about a battery
+        val camper = OwnVehicle("v2", "Camper", Vehicle.TRUCK, heightM = 3.1, weightT = 3.5).applyTo(mine)
+        assertEquals(listOf(3.1, 3.5, 0.0), listOf(camper.truckHeightM, camper.truckWeightT, camper.evBatteryKwh))
+        // the link of its trip has no range either: it is still ours
+        assertEquals("v2", routeOptionsFrom(routeOptionParams(camper, "auto").toMap(), "auto", camper).ownVehicle)
+        assertFalse(OwnVehicle("v3", "Golf", fuel = CarFuel.DIESEL).applyTo(mine).electric)
+    }
+
+    @Test
     fun `makes links the web app and the phone read the same trip from`() {
         val dom = Place("w1", "Kölner Dom", LngLat(6.9583, 50.9413), osmType = "way", osmId = 1)
         val ionity = Place("c1", "Ionity", LngLat(9.0, 51.5), category = "amenity=charging_station")
@@ -192,6 +230,11 @@ class TripLinkTest {
         assertEquals("amenity=charging_station", back.stops[2]!!.category)
         assertEquals(at, back.timeMs)
         assertEquals(300, routeOptionsFrom(back.params, back.mode, RouteOptions()).evRangeKm)
+        // how long to stay, and the times there (older versions ignore them)
+        val visit = Visit(stayMin = 45, leaveAfter = at)
+        val stay = directionsLink("https://o.example", listOf(null, dom.copy(visit = visit), berlin), TravelMode.CAR, false, RouteOptions())
+        assertTrue(stay, stay.contains("&stay=1-45&after=1-2026-12-24T08%3A00Z&mode=auto"))
+        assertEquals(listOf(null, visit, null), directionsLinkIn(stay)!!.stops.map { it?.visit })
         // a walk has no time; public transport has its mode
         assertEquals("pedestrian", directionsLinkIn(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at))!!.mode)
         assertFalse(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at).contains("at="))

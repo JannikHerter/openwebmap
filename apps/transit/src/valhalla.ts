@@ -1,12 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { LatLon } from "./geo.ts";
-import {
-  type CompactExpansion,
-  compactFromGeoJson,
-  type ExpansionGeoJson,
-  ExpansionTree,
-  parseExpansion,
-} from "./tree.ts";
+import { ExpansionTree, parseExpansion } from "./tree.ts";
 
 /**
  * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
@@ -48,13 +42,16 @@ export class Limiter {
     this.max = max;
   }
   async run<T>(f: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) await new Promise<void>((resolve) => this.queue.push(resolve));
-    this.active++;
+    if (this.active < this.max) this.active++;
+    else await new Promise<void>((resolve) => this.queue.push(resolve));
     try {
       return await f();
     } finally {
-      this.active--;
-      this.queue.shift()?.();
+      // The next one waiting takes over this place. Were it free until that one goes on, a call
+      // that comes in between would take it too, and one too many would run.
+      const next = this.queue.shift();
+      if (next) next();
+      else this.active--;
     }
   }
 }
@@ -212,17 +209,11 @@ export class Valhalla {
             // bike tree in Berlin has ~60k edges; one-ways stay one-way).
             skip_opposites: !isWalk(costing),
             expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+            format: "pbf",
           },
           signal,
         );
-        let x: CompactExpansion;
-        try {
-          x = parseExpansion(bytes);
-        } catch {
-          // a layout the fast reader doesn't know: the slow way
-          x = compactFromGeoJson(JSON.parse(bytes.toString("utf8")) as ExpansionGeoJson);
-        }
-        return new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
+        return new ExpansionTree(parseExpansion(bytes), origin, reverse, this.opts.walkSpeed);
       } catch (e) {
         // 171 "No suitable edges near location", 442 "No path could be found"
         if (!(e instanceof ValhallaError && e.status === 400)) throw e;

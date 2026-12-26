@@ -99,6 +99,7 @@ if (
     "apps/web/src/lib/languages.ts",
     "apps/web/src/lib/locales",
     "apps/web/src/place/osmLabels.ts",
+    "apps/web/src/place/attributes.ts",
     "apps/web/src/ui/missingPlace.ts",
     "apps/android/app/src/main/java/org/openwebmap/app/core/text",
     "apps/android/app/src/main/translations",

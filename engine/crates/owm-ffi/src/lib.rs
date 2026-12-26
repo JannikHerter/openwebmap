@@ -8,7 +8,7 @@
 //! used by one thread at a time.
 
 use std::alloc::{Layout, alloc_zeroed, dealloc};
-use std::slice;
+use std::{ptr::null_mut, slice};
 
 #[cfg(all(target_arch = "wasm32", not(feature = "engine")))]
 mod arena;
@@ -37,22 +37,40 @@ unsafe fn bytes<'a>(at: *const u8, len: usize) -> &'a [u8] {
     if len == 0 { &[] } else { unsafe { slice::from_raw_parts(at, len) } }
 }
 
-/// Aligned for everything the interface reads or writes there, `Bytes` too.
-fn layout(len: usize) -> Layout {
-    // (a length that doesn't fit is the allocator's to refuse)
-    Layout::from_size_align(len.max(1), 8).unwrap_or(Layout::new::<u64>())
+/// Aligned for everything the interface reads or writes there, `Bytes` too. None: more than any
+/// memory has.
+fn layout(len: usize) -> Option<Layout> {
+    Layout::from_size_align(len.max(1), 8).ok()
 }
 
 /// Memory for the host to write a request or loaded bytes to; null if there is none left.
 #[unsafe(no_mangle)]
 pub extern "C" fn owm_alloc(len: usize) -> *mut u8 {
     // zeroed: a host may hand it back before it has written all of it
-    unsafe { alloc_zeroed(layout(len)) }
+    layout(len).map_or(null_mut(), |layout| unsafe { alloc_zeroed(layout) })
 }
 
 /// # Safety
 /// `at` and `len` are those of one `owm_alloc`, or of an answer of `owm_call`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn owm_dealloc(at: *mut u8, len: usize) {
-    unsafe { dealloc(at, layout(len)) };
+    if let (false, Some(layout)) = (at.is_null(), layout(len)) {
+        unsafe { dealloc(at, layout) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_memory_is_null() {
+        for len in [usize::MAX, isize::MAX as usize] {
+            assert!(owm_alloc(len).is_null());
+            unsafe { owm_dealloc(null_mut(), len) };
+        }
+        let some = owm_alloc(3);
+        assert!(!some.is_null());
+        unsafe { owm_dealloc(some, 3) };
+    }
 }

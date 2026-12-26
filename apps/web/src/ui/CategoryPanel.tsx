@@ -24,6 +24,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
 import { loadCore } from "../engine/core.ts";
 import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
@@ -42,7 +43,7 @@ import {
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { type Failure, failureOf, withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
@@ -67,12 +68,13 @@ import {
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
-import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
+import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
+import { type ListedId, type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
-import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
+import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -182,12 +184,26 @@ function openStatesOf(
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
 type Nearby = Place & {
   distance: number;
-  def: CategoryDef | undefined;
+  def: ListDef | undefined;
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
 };
 type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?];
+
+/** The definitions of the kinds among `ids`; `table` null: made from their OSM tag alone. */
+const kindDefs = (ids: ListedId[], table: PlaceKinds | null): ListDef[] =>
+  ids.filter(isKind).map((id) => {
+    const kind = table?.kinds.get(id);
+    return {
+      id,
+      icon: categoryIcon(id),
+      kinds: [id.split("=")[1] as string],
+      osmTags: kind?.osmTags ?? [id.replace("=", ":")],
+      searchOnly: true,
+      ...(kind?.ranked ? { ranked: true } : {}),
+    };
+  });
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;
@@ -556,14 +572,8 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
     return x >= left && x <= width - right && y >= top && y <= height - bottom;
   });
   if (inView) return;
-  const [w, s, e, n] = bboxOf(pts);
-  map.fitBounds(
-    [
-      [w, s],
-      [e, n],
-    ],
-    { ...fitPadding(map), maxZoom: 16, duration: 600 },
-  );
+  const box = bboxOf(pts);
+  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
 }
 
 /**
@@ -585,8 +595,19 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    options: routeOptions,
   } = useAppState();
-  const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
+  // a list of a kind of place that only the search knows: also after a reload or Back
+  const asksKinds = categories.some(isKind);
+  const table = usePlaceKinds(asksKinds);
+  const kinds = asksKinds ? table : null;
+  const defs = useMemo<ListDef[]>(
+    () =>
+      kinds === undefined
+        ? []
+        : [...CATEGORIES.filter((c) => categories.includes(c.id)), ...kindDefs(categories, kinds)],
+    [categories, kinds],
+  );
   const section = useRef<HTMLElement>(null);
   const tap = usePendingTap();
   const resumeCenter = saved?.center;
@@ -595,7 +616,7 @@ export function CategoryPanel() {
   const lastComplete = useRef<Nearby[]>([]);
   const lastFeeds = useRef<AreaFeeds>([]);
   const [status, setStatus] = useState<
-    "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
+    "loading" | "adding" | "ready" | Failure | "zoom-in" | "no-location"
   >("loading");
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
@@ -629,6 +650,10 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
     saved?.chargerFilters ?? new Set(),
   );
+  const ownCar = chosenElectric(useVehicles()[0], routeOptions);
+  const forOwnCar =
+    ownCar?.plugs.length === chargerFilters.size &&
+    ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
@@ -861,7 +886,7 @@ export function CategoryPanel() {
         if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
       });
     return () => controller.abort();
   }, [center, brand, map]);
@@ -889,7 +914,7 @@ export function CategoryPanel() {
     if (!defs.length) {
       lastFeeds.current = [];
       setResults([]);
-      setStatus("ready");
+      setStatus(kinds === undefined ? "loading" : "ready");
       return;
     }
     const controller = new AbortController();
@@ -905,7 +930,7 @@ export function CategoryPanel() {
       setResults([]);
     }
     setStatus("loading");
-    const tagToDef = new Map<string, CategoryDef>();
+    const tagToDef = new Map<string, ListDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
     // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
     // the list has enough to choose from (each step is one fast lookup). With "open now" the
@@ -985,7 +1010,7 @@ export function CategoryPanel() {
         const chargingDef = defs.find((d) => d.id === "charging");
         const parkingDef = defs.find((d) => d.id === "parking");
         const fuelDef = defs.find((d) => d.id === "fuel");
-        const knownFor = (def: CategoryDef, rows = geocoded) => rows.filter((p) => p.def === def);
+        const knownFor = (def: ListDef, rows = geocoded) => rows.filter((p) => p.def === def);
         const withFeeds = ([chargers, parks, fuel]: AreaFeeds) => {
           // Keep the original order for matching ties and don't mutate a row already on screen.
           const list = [...geocoded];
@@ -1118,11 +1143,12 @@ export function CategoryPanel() {
           );
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted)
+          setStatus(failureOf(err));
         controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
-  }, [center, defs, map, brand, wanted, openOnly, at, tap]);
+  }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -1251,9 +1277,9 @@ export function CategoryPanel() {
   );
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
-  const looking = defs.length > 0 || !!brand;
+  const looking = categories.length > 0 || !!brand;
   // (a search that failed leaves the last rows, and nobody fills in their hours any more)
-  const linesPending = evaluated?.pending && status !== "error";
+  const linesPending = evaluated?.pending && status !== "error" && status !== "too-many";
 
   return (
     <section ref={section} className="category">
@@ -1326,6 +1352,16 @@ export function CategoryPanel() {
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
+          {ownCar ? (
+            <button
+              type="button"
+              className={`chip-button${forOwnCar ? " active" : ""}`}
+              aria-pressed={forOwnCar}
+              onClick={() => setChargerFilters(new Set(forOwnCar ? [] : ownCar.plugs))}
+            >
+              {t("chargerFits", { name: ownCar.name })}
+            </button>
+          ) : null}
           {CHARGER_FILTERS.filter(
             ({ id }) =>
               chargerFilters.has(id) ||
@@ -1444,6 +1480,8 @@ export function CategoryPanel() {
       (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
         <p className="status error">{t("searchError")}</p>
       ) : null}
+      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
