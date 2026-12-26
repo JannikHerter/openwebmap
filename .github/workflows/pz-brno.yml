@@ -1,0 +1,55 @@
+name: Trial - Brno and Prague, shorter times for certain trips
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/brno.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-brno, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 30 }
+  brno:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: write, actions: read }
+    env: { TRANSIT_IMPORT_MEM: none, TRANSIT_TRIAL: 1, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      - name: Both imports
+        run: |
+          mkdir -p out w; from=$(cat trial/image.run)
+          gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i1 i2
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test
+          sed -i 's/if ! curl -fsSL --max-filesize 250000000/if ! false/' scripts/data/import-transit.sh
+          python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json | tee out/inputs.txt
+          grep -E '"id": "cz-(brno|pid)"' scripts/data/transit-feeds.jsonl >two; mv two scripts/data/transit-feeds.jsonl; python3 -I scripts/data/transit-feeds.py shell | tee base.txt
+          for s in now:2.11.4-mmap given:given; do
+            [[ $s == now* ]] || cp trial/prepare-new.py scripts/data/transit-prepare-feed.py
+            MOTIS_IMAGE=localhost/openwebmap-motis:${s#*:} scripts/data/import-transit.sh build >out/import-${s%:*}.log 2>&1 || { tail -60 out/import-${s%:*}.log; exit 1; }
+            grep -a "transfers between" out/import-${s%:*}.log || true; sudo mv data/transit/build/data w/${s%:*}; sudo chown -R "$(id -u)" w
+            python3 -I -c 'import re,sys; f=sys.argv[1]; t=open(f).read(); open(f,"w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))' w/${s%:*}/config.yml
+          done; ls -l w/*/tt.bin
+      - name: Compare
+        run: |
+          sudo rm -rf data/transit/build/feeds   # (the publisher's own files say what is allowed)
+          python3 -I trial/pairs.py w/given/config.yml data/transit out/pairs.tsv out/questions.txt | tee out/pairs.log
+          img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          docker run --rm -u 0 -v "$PWD:/r" --entrypoint sh -e OWM_NOW=/r/w/now/tt.bin -e OWM_GIVEN=/r/w/given/tt.bin -e OWM_PAIRS=/r/out/pairs.tsv -e OWM_OUT=/r/out/changes.tsv "$img" -c 'mkdir -p /w/motis/deps/nigiri; /r/tests/nigiri-test --gtest_filter=owm.dump' | tail -5
+          sudo chown -R "$(id -u)" out
+          python3 -I trial/sum.py out/changes.tsv w/given/config.yml | tee out/changes.txt; python3 -I trial/why.py out/changes.tsv w/given/config.yml | tee out/why.txt | cut -c1-1500
+          for x in now:2.11.4-mmap:18201 given:given:18202; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+          python3 -I trial/given.py out/questions.txt 18201 18202 out/pairs.tsv x out/given.json true | tee out/given.txt
+          python3 -I trial/promised.py w/given/config.yml data/transit out/changes.tsv out/given.json 18201 18202 out/promised.json | tee out/promised.txt | cut -c1-600
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-brno, path: out, retention-days: 1 }
