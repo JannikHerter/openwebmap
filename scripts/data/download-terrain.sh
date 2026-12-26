@@ -117,7 +117,7 @@ else
   # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
   # resume; on failure just run again. The old file keeps serving until the new one is done.
   EXTRACT_COPY_PERCENT=$copy extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
-  "$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
+  lean_pmtiles extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
     --download-threads=8
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
   mv "$OUT.tmp" "$RAW"
@@ -126,7 +126,7 @@ if ((convert)); then
   echo "==> Terrain: coarser height steps at z12"
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
   COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
-  "$DATA/bin/pmtiles" verify "$OUT.tmp"
+  lean_pmtiles verify "$OUT.tmp"
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
   mv "$OUT.tmp" "$OUT"
 else

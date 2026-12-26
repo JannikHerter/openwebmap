@@ -6,7 +6,7 @@ import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { Motis, MotisItinerary, MotisLeg, MotisPlace, MotisStop } from "./motis.ts";
 import { type AccessSide, streetLeg } from "./plan.ts";
 import { RentalPathCache, type RentalPaths } from "./rental-paths.ts";
-import type { Reach, TreePaths } from "./tree.ts";
+import { type ExpansionTree, type Reach, SNAP_SLACK_M, type TreePaths } from "./tree.ts";
 import { type Costing, Limiter, type Valhalla, ValhallaError } from "./valhalla.ts";
 
 /**
@@ -30,6 +30,8 @@ function logFailure(what: string, e: unknown): void {
 
 /** osr's kStartSwitchPenalty / kEndSwitchPenalty (seconds). */
 export const SWITCH_S = 30;
+/** A vehicle must leave time for a ride of at least this. */
+const MIN_RIDE_S = 60;
 /** Pickups per operator/vehicle type: the nearest few plus the nearest per direction. */
 const NEAREST_PER_GROUP = 3;
 const SECTORS = 8;
@@ -58,6 +60,13 @@ interface Path {
   timeS: number;
   distM: number;
   shape(signal?: AbortSignal): Promise<Pts>;
+}
+
+/** A vehicle or station near O with the walk there. */
+interface NearPickup {
+  pickup: Pickup;
+  walkS: number;
+  walk: Path;
 }
 
 /** One way to a stop (start side), from a stop (destination side) or the whole trip. */
@@ -94,6 +103,15 @@ function rangeOf(p: Pickup): number {
  */
 export function worthRiding(ride: { timeS: number; distM: number }, walkSpeed: number): boolean {
   return ride.timeS + 2 * SWITCH_S < ride.distM / walkSpeed;
+}
+
+/**
+ * The latest arrival at (from) a stop that still counts: within `maxS`, and in fewer whole
+ * minutes than walking all the way.
+ */
+function latestS(walk: WalkAccess, stop: MotisStop, maxS: number): number {
+  const w = walk.stops.get(stop.stopId);
+  return w ? Math.min(maxS, ceilMinutes(w.timeS) - 60) : maxS;
 }
 
 /** How far a bike gets at most, as the crow flies, with some room. */
@@ -249,6 +267,8 @@ export interface RentalTripInput {
   directMaxS: number;
   time: Date;
   arriveBy: boolean;
+  /** Only vehicles of these feeds; without it of all. */
+  feeds?: (feedId: string) => boolean;
   signal?: AbortSignal;
 }
 
@@ -265,19 +285,26 @@ interface DestTarget {
   /** from the drop point to X on foot */
   walk?: Path;
   walkS: number;
+  /** No ride from there to this target takes less (destination side only). */
+  leastRideS?: (p: Pickup) => number;
   /** ride time from a pickup of the group to this target (destination side only) */
   rideFrom?: (p: Pickup) => Path | undefined;
   costing: Costing;
 }
 
 export class RentalPlanner {
-  private readonly store: Pick<GbfsStore, "near">;
+  private readonly store: Pick<GbfsStore, "freshen" | "near">;
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly gate: Limiter;
   private readonly paths: RentalPathCache;
 
-  constructor(store: Pick<GbfsStore, "near">, motis: Motis, valhalla: Valhalla, concurrency = 3) {
+  constructor(
+    store: Pick<GbfsStore, "freshen" | "near">,
+    motis: Motis,
+    valhalla: Valhalla,
+    concurrency = 3,
+  ) {
     this.store = store;
     this.motis = motis;
     this.valhalla = valhalla;
@@ -287,11 +314,17 @@ export class RentalPlanner {
 
   /**
    * A plan with shared vehicles holds a few dozen trees (~1–6 MB each) while it is computed:
-   * at most `gate` of them at once (the rest wait).
+   * at most `gate` of them at once (the rest wait). One that isn't `wanted` any more when its turn
+   * comes fails without having asked Valhalla for anything. Once begun it goes on: the apps cancel
+   * the quick plan just before they ask for the full one of the same trip, which then joins it.
    */
-  async plan(q: RentalTripInput): Promise<RentalTrip> {
+  async plan(q: RentalTripInput, wanted: () => boolean = () => true): Promise<RentalTrip> {
+    const reach = this.reach(q);
+    // (outside the gate: a publisher that doesn't answer must not hold up plans elsewhere)
+    await this.store.freshen(reach, q.feeds);
     return this.gate.run(async () => {
-      const near = await this.store.near(this.reach(q));
+      if (!wanted()) throw new Error("nobody waits for this plan any more");
+      const near = await this.store.near(reach, q.feeds);
       return new TripPlan(near, this.motis, this.valhalla, this.paths).plan(q);
     });
   }
@@ -312,12 +345,22 @@ export class RentalPlanner {
   }
 }
 
+/** Like `Promise.all`, but a failure waits for the others to end: they hold trees as well. */
+async function allDone<T extends readonly unknown[]>(
+  jobs: T,
+): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  await Promise.allSettled(jobs);
+  return Promise.all(jobs);
+}
+
 /** One plan, with the vehicles as they were when it began. */
 class TripPlan {
   private readonly store: GbfsView;
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly paths: RentalPathCache;
+  /** (weak: a tree that no ride uses can go while the plan waits for MOTIS) */
+  private readonly snaps = new WeakMap<ExpansionTree, Map<string, Reach | undefined>>();
 
   constructor(store: GbfsView, motis: Motis, valhalla: Valhalla, paths: RentalPathCache) {
     this.store = store;
@@ -326,27 +369,45 @@ class TripPlan {
     this.paths = paths;
   }
 
-  async plan(q: RentalTripInput): Promise<RentalTrip> {
+  async plan(asked: RentalTripInput): Promise<RentalTrip> {
+    // when one side fails the other one stops too, and is awaited (`allDone`)
+    const failed = new AbortController();
+    const signal = asked.signal ? AbortSignal.any([asked.signal, failed.signal]) : failed.signal;
+    const q = { ...asked, signal };
+    const orStop = <T>(side: Promise<T>) =>
+      side.catch((e: unknown) => {
+        failed.abort(e);
+        throw e;
+      });
     const load = this.paths.forPlan(q.signal);
     const paths: RentalPaths = (...args) => this.tryTree(() => load(...args), q.signal);
-    const directNear = q.direct && q.walkFrom ? this.pickupsByWalk(q.walkFrom, q.directMaxS) : [];
-    const [start, targets] = await Promise.all([
-      q.pre && q.walkFrom ? this.startSide(q.walkFrom, q.preMaxS, paths, q.signal) : undefined,
-      (q.post || q.direct) && q.walkTo
-        ? this.destTargets(
-            q.walkTo,
-            q.post ? q.postMaxS : 0,
-            q.direct ? q.directMaxS : 0,
-            directNear.map((n) => n.pickup),
-            q.signal,
-          )
-        : undefined,
-    ]);
-    const [dest, direct] = await Promise.all([
-      q.post && targets && q.walkTo
-        ? this.destSide(q.walkTo, targets, q.postMaxS, paths, q.signal)
-        : undefined,
-      q.direct && targets && q.walkFrom ? this.directTrips(q, directNear, targets) : [],
+    const { walkFrom } = q;
+    const near =
+      q.pre && walkFrom ? this.pickupsByWalk(walkFrom, q.preMaxS - 2 * SWITCH_S - MIN_RIDE_S) : [];
+    const directNear = q.direct && walkFrom ? this.pickupsByWalk(walkFrom, q.directMaxS) : [];
+    const toX = async (): Promise<[AccessSide | undefined, MotisItinerary[]]> => {
+      if (!(q.post || q.direct) || !q.walkTo) return [undefined, []];
+      const targets = await this.destTargets(
+        q.walkTo,
+        q.post ? q.postMaxS : 0,
+        q.direct ? q.directMaxS : 0,
+        directNear.map((n) => n.pickup),
+        q.signal,
+      );
+      return allDone([
+        q.post
+          ? orStop(this.destSide(q.walkTo, targets, q.postMaxS, paths, q.signal))
+          : Promise.resolve(undefined),
+        q.direct && q.walkFrom
+          ? orStop(this.directTrips(q, directNear, targets))
+          : Promise.resolve([]),
+      ]);
+    };
+    const [start, [dest, direct]] = await allDone([
+      q.pre && q.walkFrom
+        ? orStop(this.startSide(q.walkFrom, near, q.preMaxS, paths, q.signal))
+        : Promise.resolve(undefined),
+      orStop(toX()),
     ]);
     return { ...(start ? { start } : {}), ...(dest ? { dest } : {}), direct };
   }
@@ -390,8 +451,7 @@ class TripPlan {
         const t = at / len;
         const lat = a[0] + t * (b[0] - a[0]);
         const lon = a[1] + t * (b[1] - a[1]);
-        if (!this.store.rideThroughAllowed(p.feedId, p.vehicleTypeId, lat, lon, p.kind))
-          return false;
+        if (!this.store.rideThroughAllowed(p.feedId, p.vehicleTypeId, lat, lon)) return false;
       }
       carry = (carry + len) % 50;
     }
@@ -447,16 +507,22 @@ class TripPlan {
     };
   }
 
+  /** Where a vehicle is on a tree, looked up once for all that stand on the same spot. */
+  private snap(tree: ExpansionTree, { lat, lon }: LatLon): Reach | undefined {
+    const known = this.snaps.get(tree) ?? new Map<string, Reach | undefined>();
+    this.snaps.set(tree, known);
+    const at = `${lat},${lon}`;
+    if (!known.has(at)) known.set(at, tree.snap(lat, lon));
+    return known.get(at);
+  }
+
   /** Pickups around O with the walk there from O's tree. */
-  private pickupsByWalk(
-    walk: WalkAccess,
-    maxS: number,
-  ): Array<{ pickup: Pickup; walkS: number; walk: Path }> {
-    const out: Array<{ pickup: Pickup; walkS: number; walk: Path }> = [];
+  private pickupsByWalk(walk: WalkAccess, maxS: number): NearPickup[] {
+    const out: NearPickup[] = [];
     const { lat, lon } = walk.point;
     for (const pickup of this.store.pickupsNear(lat, lon, maxS * this.valhalla.walkSpeed)) {
       if (pickup.returnConstraint === "ROUNDTRIP_STATION") continue;
-      const reach = walk.tree.snap(pickup.lat, pickup.lon);
+      const reach = this.snap(walk.tree, pickup);
       if (!reach || reach.timeS > maxS) continue;
       out.push({ pickup, walkS: reach.timeS, walk: treePath(walk.tree, reach, pickup) });
     }
@@ -467,32 +533,30 @@ class TripPlan {
 
   private async startSide(
     walk: WalkAccess,
+    near: NearPickup[],
     maxS: number,
     paths: RentalPaths,
     signal?: AbortSignal,
   ): Promise<AccessSide | undefined> {
-    const minRide = 60;
-    const near = this.pickupsByWalk(walk, maxS - 2 * SWITCH_S - minRide);
     if (!near.length) return undefined;
     const chosen = choosePickups(walk.point, near);
     const bikeRadius = bikeRadiusM(maxS, this.valhalla.bikeSpeed);
     const stops = await this.motis.stopsNear(walk.point, bikeRadius, signal);
     const best = new Map<string, Chain>();
     const consider = (stop: MotisStop, c: Chain) => {
-      if (c.totalS > maxS || !worthRiding(c.ride, this.valhalla.walkSpeed)) return;
       // only where it beats walking there
-      const w = walk.stops.get(stop.stopId);
-      if (w && ceilMinutes(w.timeS) <= ceilMinutes(c.totalS)) return;
+      if (c.totalS > latestS(walk, stop, maxS)) return;
+      if (!worthRiding(c.ride, this.valhalla.walkSpeed)) return;
       const prev = best.get(stop.stopId);
       if (!prev || c.totalS < prev.totalS) best.set(stop.stopId, c);
     };
     // geofencing checks, per vehicle kind and stop (vehicles of one operator share them)
     const ends = new Map<string, boolean>();
     const endsAt = (p: Pickup, stop: MotisStop) => {
-      const k = `${p.feedId}\u0000${p.vehicleTypeId}\u0000${p.kind}\u0000${stop.stopId}`;
+      const k = `${p.feedId}\u0000${p.vehicleTypeId}\u0000${stop.stopId}`;
       let v = ends.get(k);
       if (v === undefined) {
-        v = this.store.canEndRide(p.feedId, p.vehicleTypeId, stop.lat, stop.lon, p.kind);
+        v = this.store.canEndRide(p.feedId, p.vehicleTypeId, stop.lat, stop.lon);
         ends.set(k, v);
       }
       return v;
@@ -525,7 +589,7 @@ class TripPlan {
     };
     const jobs = chosen.map(({ pickup, walkS, walk: walk1 }) => {
       const budget = maxS - walkS - 2 * SWITCH_S;
-      if (budget < minRide) return undefined;
+      if (budget < MIN_RIDE_S) return undefined;
       const range = rangeOf(pickup);
       const radius = pickup.formFactor === "CAR" ? budget * CAR_SPEED : bikeRadius;
       const stations = this.store.returnStationsNear(
@@ -595,10 +659,22 @@ class TripPlan {
         }
       };
     });
-    await Promise.all(jobs.map((job) => job?.()));
+    await allDone(jobs.map((job) => job?.()));
     // from the stations on foot: estimate, then walk exactly from the useful ones
     if (viaStation.size) {
       const useful = new Map<string, { chain: Chain; arriveS: number }>();
+      // a stop only gains from a station reached before the way it has already
+      const limits = new Map(
+        stops.map((s) => [
+          s,
+          Math.min(latestS(walk, s, maxS), best.get(s.stopId)?.totalS ?? Number.POSITIVE_INFINITY),
+        ]),
+      );
+      const walkable = (st: LatLon, arriveS: number) =>
+        stops.filter(
+          (stop) =>
+            arriveS <= (limits.get(stop) as number) && distanceM(st, stop) <= NEAR_STOP_M * 1.5,
+        );
       for (const stop of stops) {
         let bestEst: { id: string; est: number } | undefined;
         for (const [id, v] of viaStation) {
@@ -612,11 +688,15 @@ class TripPlan {
       }
       const stations = [...useful.values()]
         .sort((a, b) => a.arriveS - b.arriveS)
-        .slice(0, MAX_TREES);
-      await Promise.all(
-        stations.map(async ({ chain, arriveS }) => {
+        .slice(0, MAX_TREES)
+        .map(({ chain, arriveS }) => {
           const st = chain.station as ReturnStation;
-          const near = stops.filter((stop) => distanceM(st, stop) <= NEAR_STOP_M * 1.5);
+          return { chain, arriveS, st, near: walkable(st, arriveS) };
+        })
+        // (after the cut: no station takes the place of one that is of no use)
+        .filter(({ near }) => near.length);
+      await allDone(
+        stations.map(async ({ chain, arriveS, st, near }) => {
           const t = await paths(st, "pedestrian", maxS - arriveS, false, near);
           if (!t) return;
           for (const [i, stop] of near.entries()) {
@@ -701,20 +781,28 @@ class TripPlan {
       costing: Costing;
     };
     const pending: Pending[] = [];
+    // every street corner around X is checked for them: once for all types with the same rules
+    const drops = new Map<string, ReturnType<TripPlan["allowedDrops"]>>();
+    const dropsFor = (p: Pickup) => {
+      const key = this.store.endRulesKey(p.feedId, p.vehicleTypeId);
+      const d = drops.get(key) ?? this.allowedDrops(walk, p, maxS / 2);
+      drops.set(key, d);
+      return d;
+    };
     for (const [key, list] of groups) {
       const p = list[0] as Pickup;
       const costing = costingOf(p);
       if (p.returnConstraint === "NONE" && costing === "bicycle") {
-        if (this.store.canEndRide(p.feedId, p.vehicleTypeId, X.lat, X.lon, p.kind))
+        if (this.store.canEndRide(p.feedId, p.vehicleTypeId, X.lat, X.lon))
           pending.push({ key, at: X, walkS: 0, costing });
         // X is in a no-parking zone: end the ride at the nearest allowed places, walk on
         else
-          for (const d of this.allowedDrops(walk, p, maxS / 2))
+          for (const d of dropsFor(p))
             pending.push({ key, at: d.at, walk: d.walk, walkS: d.walk.timeS, costing });
       }
       const stations = this.store
         .returnStationsNear(p.feedId, p.vehicleTypeId, X.lat, X.lon, maxS * this.valhalla.walkSpeed)
-        .map((st) => ({ st, r: walk.tree.snap(st.lat, st.lon) }))
+        .map((st) => ({ st, r: this.snap(walk.tree, st) }))
         .filter((x): x is { st: ReturnStation; r: Reach } => !!x.r && x.r.timeS < maxS)
         .sort((a, b) => a.r.timeS - b.r.timeS)
         .slice(0, MAX_RETURN_STATIONS);
@@ -737,10 +825,11 @@ class TripPlan {
       MAX_TREES,
     );
     const targets = new Map<string, DestTarget[]>();
-    await Promise.all(
+    await allDone(
       pending.map(async (t) => {
         const budget = postMaxS - t.walkS - 2 * SWITCH_S;
         let rideFrom: DestTarget["rideFrom"];
+        let leastRideS: DestTarget["leastRideS"];
         if (budget <= 0) {
           // no ride from a stop gets here in time: only for direct trips (no tree needed)
         } else if (t.costing === "auto") {
@@ -752,19 +841,22 @@ class TripPlan {
             if (r) times.set(c, this.lazyRoute(c, t.at, "auto", r.timeS, r.distM));
           });
           rideFrom = (p) => times.get(p);
+          leastRideS = (p) => times.get(p)?.timeS ?? Number.POSITIVE_INFINITY;
         } else {
           const share = trees.get(t.at, budget);
           const tree = await share?.tree;
           // a shared tree ends at a point near this target: ride on to it
-          if (share && tree)
+          if (share && tree) {
+            leastRideS = (p) => tree.leastTimeS(nearDistanceM(share.rep, p)) + share.extraS;
             rideFrom = (p) => {
               if (nearDistanceM(share.rep, p) > budget * this.valhalla.bikeSpeed * 1.2)
                 return undefined;
-              const r = tree.snap(p.lat, p.lon);
+              const r = this.snap(tree, p);
               return r
                 ? sharedPath(treePath(tree, r, p), t.at, share.extraS, share.extraM, false)
                 : undefined;
             };
+          }
         }
         const list = targets.get(t.key) ?? [];
         list.push({
@@ -773,6 +865,7 @@ class TripPlan {
           ...(t.walk ? { walk: t.walk } : {}),
           walkS: t.walkS,
           ...(rideFrom ? { rideFrom } : {}),
+          ...(leastRideS ? { leastRideS } : {}),
           costing: t.costing,
         });
         targets.set(t.key, list);
@@ -796,8 +889,8 @@ class TripPlan {
       if (c.timeS > maxWalkS || out.length >= MAX_RETURN_STATIONS) break;
       const sector = bearingSector(walk.point, c);
       if (sectors.has(sector)) continue;
-      if (!this.store.canEndRide(p.feedId, p.vehicleTypeId, c.lat, c.lon, p.kind)) continue;
-      const reach = walk.tree.snap(c.lat, c.lon);
+      if (!this.store.canEndRide(p.feedId, p.vehicleTypeId, c.lat, c.lon)) continue;
+      const reach = this.snap(walk.tree, c);
       if (!reach) continue;
       sectors.add(sector);
       out.push({ at: { lat: c.lat, lon: c.lon }, walk: treePath(walk.tree, reach, c) });
@@ -832,6 +925,14 @@ class TripPlan {
     return best;
   }
 
+  /** No way from a pickup to X takes less than this. */
+  private leastRestS(targets: Map<string, DestTarget[]>, p: Pickup): number {
+    let least = Number.POSITIVE_INFINITY;
+    for (const t of targets.get(groupKey(p)) ?? [])
+      if (t.leastRideS) least = Math.min(least, 2 * SWITCH_S + t.leastRideS(p) + t.walkS);
+    return least;
+  }
+
   private async destSide(
     walk: WalkAccess,
     d: { targets: Map<string, DestTarget[]>; pickups: Pickup[] },
@@ -840,56 +941,76 @@ class TripPlan {
     signal?: AbortSignal,
   ): Promise<AccessSide | undefined> {
     if (!d.targets.size) return undefined;
-    const rides: Array<{
-      dropAt?: LatLon;
-      pickup: Pickup;
-      ride: Path;
-      station?: ReturnStation;
-      walk2?: Path;
-      restS: number;
-    }> = [];
-    for (const pickup of d.pickups) {
-      const r = this.rideToX(d.targets, pickup);
-      if (r && r.restS < maxS) rides.push({ pickup, ...r });
-    }
-    if (!rides.length) return undefined;
-    const stops = await this.motis.stopsNear(
-      walk.point,
-      maxS * this.valhalla.bikeSpeed * 1.2,
-      signal,
-    );
-    const best = new Map<string, Chain>();
-    // the rides in a grid of ~NEAR_STOP_M cells: per stop only the vehicles near it
+    // the vehicles in a grid of ~NEAR_STOP_M cells: per stop only those near it
     const cell = NEAR_STOP_M / 110_574;
-    const grid = new Map<string, typeof rides>();
-    for (const r of rides) {
-      const k = `${Math.floor(r.pickup.lat / cell)},${Math.floor(r.pickup.lon / cell)}`;
+    const grid = new Map<string, Array<{ pickup: Pickup; leastS: number }>>();
+    for (const pickup of d.pickups) {
+      const leastS = this.leastRestS(d.targets, pickup);
+      if (leastS >= maxS) continue;
+      const k = `${Math.floor(pickup.lat / cell)},${Math.floor(pickup.lon / cell)}`;
       const g = grid.get(k);
-      if (g) g.push(r);
-      else grid.set(k, [r]);
+      if (g) g.push({ pickup, leastS });
+      else grid.set(k, [{ pickup, leastS }]);
     }
+    if (!grid.size) return undefined;
+    // Looking up a ride in a tree is the expensive part, and a city has thousands of vehicles:
+    // per stop the most promising first, until the rest can't be quicker
+    const rides = new Map<Pickup, ReturnType<TripPlan["rideToX"]>>();
+    const rideOf = (p: Pickup) => {
+      if (!rides.has(p)) rides.set(p, this.rideToX(d.targets, p));
+      return rides.get(p);
+    };
+    const stops = await this.motis
+      .stopsNear(walk.point, bikeRadiusM(maxS, this.valhalla.bikeSpeed), signal)
+      .catch((e) => {
+        if (signal?.aborted) throw e;
+        // (without a possible ride no stop is needed: the direct trips are still good)
+        const possible = [...grid.values()].flat().some(({ pickup }) => {
+          const r = rideOf(pickup);
+          return r && r.restS < maxS;
+        });
+        if (possible) throw e;
+        return [];
+      });
+    const best = new Map<string, Chain>();
     for (const stop of stops) {
+      const latest = latestS(walk, stop, maxS);
       const cy = Math.floor(stop.lat / cell);
       const cx = Math.floor(stop.lon / cell);
       // a cell is NEAR_STOP_M high and less wide: 2 cells east and west cover it
-      const near: typeof rides = [];
+      const near: Array<{
+        pickup: Pickup;
+        dist: number;
+        walk1S: number;
+        leastS: number;
+        nth: number;
+      }> = [];
       for (let y = cy - 1; y <= cy + 1; y++)
         for (let x = cx - 2; x <= cx + 2; x++)
-          for (const r of grid.get(`${y},${x}`) ?? []) near.push(r);
-      for (const r of near) {
-        const dist = nearDistanceM(stop, r.pickup);
-        if (dist > NEAR_STOP_M) continue;
-        const walk1S = (dist * DETOUR) / this.valhalla.walkSpeed;
-        const totalS = walk1S + r.restS;
-        if (totalS > maxS) continue;
-        const w = walk.stops.get(stop.stopId);
-        if (w && ceilMinutes(w.timeS) <= ceilMinutes(totalS)) continue;
+          for (const { pickup, leastS } of grid.get(`${y},${x}`) ?? []) {
+            const dist = nearDistanceM(stop, pickup);
+            if (dist > NEAR_STOP_M) continue;
+            const walk1S = (dist * DETOUR) / this.valhalla.walkSpeed;
+            if (walk1S + leastS <= latest)
+              near.push({ pickup, dist, walk1S, leastS: walk1S + leastS, nth: near.length });
+          }
+      near.sort((a, b) => a.leastS - b.leastS);
+      // (of two that take as long the one listed first, whatever the order they are looked at)
+      let first = 0;
+      for (const { pickup, dist, walk1S, leastS, nth } of near) {
         const prev = best.get(stop.stopId);
-        if (prev && prev.totalS <= totalS) continue;
-        const { restS: _, ...rest } = r;
+        if (prev && prev.totalS < leastS) break;
+        const r = rideOf(pickup);
+        if (!r || r.restS >= maxS) continue;
+        const { restS, ...rest } = r;
+        const totalS = walk1S + restS;
+        if (totalS > latest) continue;
+        if (prev && (prev.totalS < totalS || (prev.totalS === totalS && first < nth))) continue;
+        first = nth;
         best.set(stop.stopId, {
+          pickup,
           ...rest,
-          walk1: this.lazyRoute(stop, r.pickup, "pedestrian", walk1S, dist * DETOUR),
+          walk1: this.lazyRoute(stop, pickup, "pedestrian", walk1S, dist * DETOUR),
           totalS,
         });
       }
@@ -906,32 +1027,61 @@ class TripPlan {
       uses.set(c.pickup, list);
     }
     const walks = new Map<string, Path | undefined>();
-    await Promise.all(
+    const walkAll = (NEAR_STOP_M * 2) / this.valhalla.walkSpeed;
+    /** Stops that a small tree doesn't reach, or only from a street farther away (`snapM`). */
+    const doubtful: Array<{ pickup: Pickup; stop: MotisStop; snapM: number }> = [];
+    const walkFrom = async (p: Pickup, budget: number) => {
+      const targets = uses.get(p) as MotisStop[];
+      const t = await paths(p, "pedestrian", budget, true, targets);
+      if (!t) return;
+      targets.forEach((stop, i) => {
+        const r = t.reaches[i];
+        walks.set(stop.stopId, r && treePath(t.tree, r, stop));
+        if (budget < walkAll && !(r && r.snapM <= SNAP_SLACK_M))
+          doubtful.push({ pickup: p, stop, snapM: r?.snapM ?? Number.POSITIVE_INFINITY });
+      });
+    };
+    await allDone(
       [...uses]
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 2 * MAX_TREES)
-        .map(async ([p, targets]) => {
-          const t = await paths(
-            p,
-            "pedestrian",
-            (NEAR_STOP_M * 2) / this.valhalla.walkSpeed,
-            true,
-            targets,
-          );
-          if (!t) return;
-          targets.forEach((stop, i) => {
-            const r = t.reaches[i];
-            walks.set(stop.stopId, r && treePath(t.tree, r, stop));
+        .map(([p, targets]) => {
+          // No farther than the walks that still count. What a small tree finds is as good as in
+          // a long one: Valhalla lists every street that begins within the time, to its end.
+          const longest = targets.map((stop) => {
+            const c = best.get(stop.stopId) as Chain;
+            return latestS(walk, stop, maxS) - (c.totalS - c.walk1.timeS);
           });
+          return walkFrom(p, Math.min(walkAll, Math.max(...longest)));
         }),
     );
+    // A small tree may end before it reaches the street a stop is on, and then the stop seems to
+    // be on the next one, across a railway for example. Look farther where there is a nearer one.
+    if (doubtful.length) {
+      const streetM = await this.valhalla
+        .streetDistances(
+          doubtful.map((x) => x.stop),
+          signal,
+        )
+        .catch((e) => {
+          if (signal?.aborted) throw e;
+          logFailure("locate", e);
+          return doubtful.map(() => 0);
+        });
+      // (a metre to spare: the two places on a street aren't computed in the same way)
+      const again = doubtful.filter((x, i) => x.snapM > (streetM[i] ?? 0) + SNAP_SLACK_M - 1);
+      const pickups = [...new Set(again.map((x) => x.pickup))];
+      // (if the long tree fails, all its stops keep their estimate, as without any tree)
+      for (const p of pickups) for (const stop of uses.get(p) ?? []) walks.delete(stop.stopId);
+      await allDone(pickups.map((p) => walkFrom(p, walkAll)));
+    }
     const exact = new Set<string>();
+    const late = new Map<string, Promise<Awaited<ReturnType<Valhalla["route"]>>>>();
     for (const [stopId, c] of best) {
       if (!walks.has(stopId)) continue;
       const r = walks.get(stopId);
       const totalS = r ? c.totalS - c.walk1.timeS + r.timeS : Number.POSITIVE_INFINITY;
-      const w = walk.stops.get(stopId);
-      if (!r || totalS > maxS || (w && ceilMinutes(w.timeS) <= ceilMinutes(totalS))) {
+      if (!r || totalS > latestS(walk, stopById.get(stopId) as MotisStop, maxS)) {
         best.delete(stopId);
         continue;
       }
@@ -962,10 +1112,18 @@ class TripPlan {
             false,
             signal,
           );
-        // still an estimate (a vehicle beyond the exact trees): route it now, use its time
-        const r = await this.valhalla
-          .route(stop, c.pickup, "pedestrian", signal)
-          .catch(() => undefined);
+        // still an estimate (a vehicle beyond the exact trees): route it now, use its time.
+        // (once: a stop has this walk for every departure)
+        let routed = late.get(stop.stopId);
+        if (!routed) {
+          routed = this.valhalla.route(stop, c.pickup, "pedestrian", signal).catch(() => {
+            // (the next departure may ask again)
+            late.delete(stop.stopId);
+            return undefined;
+          });
+          late.set(stop.stopId, routed);
+        }
+        const r = await routed;
         const exactChain: Chain = r
           ? {
               ...c,
@@ -999,7 +1157,7 @@ class TripPlan {
 
   private async directTrips(
     q: RentalTripInput,
-    near: Array<{ pickup: Pickup; walkS: number; walk: Path }>,
+    near: NearPickup[],
     d: { targets: Map<string, DestTarget[]> },
   ): Promise<MotisItinerary[]> {
     // per operator the nearest few vehicles, ridden to where they may be returned near X:
@@ -1013,7 +1171,7 @@ class TripPlan {
       })
       .slice(0, 12);
     const bySystem = new Map<string, Chain>();
-    await Promise.all(
+    await allDone(
       (["bicycle", "auto"] as const).map(async (costing) => {
         const cs = cands.filter((c) => costingOf(c.pickup) === costing);
         const pts = [...new Set(cs.flatMap((c) => d.targets.get(groupKey(c.pickup)) ?? []))];
@@ -1052,12 +1210,12 @@ class TripPlan {
     const chains: Chain[] = [];
     while (candidates.length && chains.length < 3) {
       const next = candidates.splice(0, 3 - chains.length);
-      const allowed = await Promise.all(
+      const allowed = await allDone(
         next.map(async (c) => this.rideAllowed(c.pickup, await c.ride.shape(q.signal))),
       );
       chains.push(...next.filter((_, i) => allowed[i]));
     }
-    return Promise.all(
+    return allDone(
       chains.map(async (c) => {
         const startMs = q.arriveBy ? q.time.getTime() - c.totalS * 1000 : q.time.getTime();
         const legs = await this.chainLegs(c, q.from, q.to, undefined, startMs, true, q.signal);
@@ -1100,7 +1258,7 @@ class TripPlan {
       : c.dropAt
         ? placeOf("", c.dropAt)
         : to;
-    const [walk1, ride, walk2] = await Promise.all([
+    const [walk1, ride, walk2] = await allDone([
       c.walk1.shape(signal),
       c.ride.shape(signal),
       c.walk2?.shape(signal),
