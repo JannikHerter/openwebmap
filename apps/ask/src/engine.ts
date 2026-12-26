@@ -950,6 +950,15 @@ const box = (lon: number, lat: number, m: number): Box => {
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 };
 
+/** Where one goes for a coffee, if the question names no kind of place. */
+const FOR_COFFEE = ["amenity=cafe", "amenity=fast_food", "shop=bakery"];
+const SERVING = ["restaurant", "bar", "pub", "biergarten", "food_court"].map((v) => `amenity=${v}`);
+/** "Coffee under €4": a bar's price is an answer too. A kind that was named stays that kind. */
+const kindsFor = ({ find, price }: AskStop): string[] =>
+  price?.of === "coffee" && FOR_COFFEE.every((f) => find.includes(f))
+    ? [...new Set([...find, ...SERVING])]
+    : find;
+
 /** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
 const BESIDE: Partial<Record<TraitId, { indoors: AskNearby; outdoors: AskNearby }>> = {
   playArea: {
@@ -1368,7 +1377,7 @@ export class Engine {
     { nearer = Infinity, before = [] }: { nearer?: number | undefined; before?: Place[] },
   ): AskStopAnswer {
     const limit = Math.min(50, request.limit ?? 20);
-    const kinds = stop.find;
+    const kinds = kindsFor(stop);
     // ("dm" isn't in "Grundmann")
     const whole = (n: string) => ` ${words(n).trim()} `;
     const name = stop.name === undefined ? undefined : whole(stop.name);

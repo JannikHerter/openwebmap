@@ -1449,6 +1449,11 @@ describe("answers come from stored facts only", () => {
     };
     expect(fits("Restaurant mit Curry unter 10 Euro")).toEqual(["n2"]);
     expect(fits("Wo gibt es Curry unter 10 Euro?")).toEqual(["n1", "n2"]);
+    const cup = [dish("Kaffee", 3, { course: "coffee" })];
+    db.add({ id: "n3", lon: 10, lat: 48.4, tags: { name: "B", amenity: "bar" } }, [], cup);
+    db.add({ id: "n4", lon: 10, lat: 48.4, tags: { name: "C", amenity: "cafe" } }, [], cup);
+    expect(fits("Kaffee unter 4 Euro")).toEqual(["n3", "n4"]);
+    expect(fits("coffee under 4 euros in a café")).toEqual(["n4"]);
     db.close();
   });
 

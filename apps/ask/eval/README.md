@@ -41,7 +41,7 @@ lies within the 3 km counts: what the app shows apart as further away doesn't.
 | | Right place first | Right place in the top ten | Good places found | Known-wrong shown |
 |---|---|---|---|---|
 | Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
-| Word lists alone (54 stops) | 31 | 36 | 58 % | 3 |
+| Word lists alone (54 stops) | 31 | 37 | 58 % | 3 |
 | The gold queries: the engine and the facts alone (54 stops) | 46 | 49 | 78 % | 4 |
 
 A reading counts as right (`same.ts`) only if every required wish is the same: also how near something else has to be, and
