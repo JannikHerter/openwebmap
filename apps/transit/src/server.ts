@@ -40,8 +40,8 @@ export interface AppDeps extends PlanDeps {
   maxFarSearches?: number;
   /** Per client (X-Client-IP from the gateway): all plans, and plans with shared vehicles. */
   limits?: { plans: RateLimiter; sharing: RateLimiter };
-  /** The folder with the timetable files this server passes on (timetables.ts); none: no files. */
-  servedDir?: string;
+  /** The folders with the timetable files this server gives out (timetables.ts); none: no files. */
+  servedDirs?: readonly string[];
   /** Per client: downloads of those files. */
   fileLimit?: RateLimiter;
   /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
@@ -192,12 +192,13 @@ export function createApp(deps: AppDeps): Hono {
     ),
   );
 
-  // Publishers' files for the import, where only our server can load them (timetables.ts)
+  // Publishers' files for the import, where only our server can load them, and our times to change for
+  // publishers whose portal asks for them (timetables.ts)
   app.get("/api/v1/timetables/:name", async (c) => {
-    if (!deps.servedDir) return c.json({ error: "no such file" }, 404);
+    if (!deps.servedDirs) return c.json({ error: "no such file" }, 404);
     if (!fileLimit.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "60" });
-    return servedTimetable(deps.servedDir, c.req.param("name"), c.req.raw);
+    return servedTimetable(deps.servedDirs, c.req.param("name"), c.req.raw);
   });
 
   // How the live feeds are doing (sources.ts): the monitor reports the ones that are too old

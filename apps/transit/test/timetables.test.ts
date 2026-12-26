@@ -34,7 +34,7 @@ const app = (burst = 100, servedDir: string | undefined = dir) =>
     maxPrePostS: 1800,
     maxDirectS: 7200,
     fileLimit: new RateLimiter(burst, 0.0001, true),
-    ...(servedDir ? { servedDir } : {}),
+    ...(servedDir ? { servedDirs: [join(dir, "none"), servedDir] } : {}),
   });
 const get = (name: string, init?: RequestInit, a = app()) =>
   a.request(`/api/v1/timetables/${name}`, init);
@@ -99,6 +99,24 @@ describe("the timetable files our server passes on", () => {
     expect((await get("a.json")).status).toBe(404);
     list(entry("a", { confirmed: "?" }));
     expect((await get("a.zip")).status).toBe(404);
+  });
+
+  it("gives the import's own files as text, however old the timetable in use is", async () => {
+    writeFileSync(join(dir, "fr-x-transfers.sum-of-fr-x-transfers.txt"), "from_stop_id\n");
+    list(entry("fr-x-transfers", { ext: "txt", bytes: 13, confirmed: "2026-01-01T00:00:00Z" }));
+    const res = await get("fr-x-transfers.txt");
+    expect([res.status, res.headers.get("content-type")]).toEqual([
+      200,
+      "text/plain; charset=utf-8",
+    ]);
+    expect(await res.text()).toBe("from_stop_id\n");
+    expect((await get("fr-x-transfers.json")).status).toBe(200);
+    expect((await get("fr-x-transfers.zip")).status).toBe(404);
+    list(entry("a"));
+    expect((await get("a.txt")).status).toBe(404);
+    writeFileSync(join(dir, "secret.txt"), "x");
+    list(entry("a", { ext: "txt", sha256: "x/../secret" }));
+    expect((await get("a.txt")).status).toBe(404);
   });
 
   it("answers while the files are being replaced, and without any", async () => {

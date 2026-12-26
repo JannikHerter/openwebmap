@@ -19,6 +19,8 @@ made of them (docs/data-sources/transit.md#feeds).
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
                                         but couldn't be read or unpacked, or broke the import
+    transit-feeds.py transfers DIR      the import: writes the transfers.txt of the feeds marked `share_transfers`
+                                        with the times to change that we use, for our server to give out
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -54,6 +56,8 @@ The list is transit-feeds.jsonl, one feed per line:
     headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
+    share_transfers    true: its publisher's portal asks for changed times to change again. The import writes them
+                  (see share_transfers; docs/data-sources/transit-timetable.md#the-times-to-change-we-use-as-files)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
@@ -811,6 +815,43 @@ def serve():
     return 1 if failed else 0
 
 
+def share_transfers(out):
+    """After an import: for each feed in use that is marked `share_transfers`, its transfers.txt with the times
+    to change that this timetable has (transit-transfer-times.py), and files.json with their source and licence.
+    The folder goes to the server with the timetable, and the transit service gives them out like the files of
+    `serve` (apps/transit/src/timetables.ts). One that can't be written is left out: an import doesn't
+    fail for it, and no older one stays, whose times would be others."""
+    shutil.rmtree(out, ignore_errors=True)
+    state, entries = load_state(), []
+    for f in active():
+        if not f.get("share_transfers") or not os.path.exists(zip_of(f["id"])):
+            continue
+        fid, st, part = f"{f['id']}-transfers", state.get(f["id"], {}), os.path.join(out, "part")
+        os.makedirs(out, exist_ok=True)
+        try:
+            subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-transfer-times.py"), zip_of(f["id"]), part], check=True)
+            name, text = LICENCES[f["licence"]]
+            entry = {
+                "id": fid, "ext": "txt", "sha256": sha256(part), "bytes": os.path.getsize(part),
+                "changes": "OpenWebMap: times to change (min_transfer_time) rounded up to whole minutes, longer where a stop or the walk "
+                           "needs more (scripts/data/transit-transfer-times.py)",
+                "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
+                "fileOf": st["date"], "confirmed": st["checked"],
+            }
+            os.replace(part, os.path.join(out, f"{fid}.{entry['sha256']}.txt"))
+            entries.append(entry)
+        except (OSError, subprocess.CalledProcessError, KeyError) as e:
+            print(f"    {f['id']}: its times to change could not be written: {e!r}", flush=True)
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(f"::warning::the times to change of {f['id']} could not be written")
+            if os.path.exists(part):
+                os.remove(part)
+    if entries:
+        with open(os.path.join(out, "files.json"), "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=1)
+
+
 def message_fields(b):
     """(number, value) of a protobuf message's fields: bytes, or a number."""
     i = 0
@@ -1131,6 +1172,8 @@ def main(argv):
         trial(args[0])
     elif command == "new" and len(args) == 1:
         return new(args[0])
+    elif command == "transfers" and len(args) == 1:
+        share_transfers(args[0])
     elif command == "report" and len(args) <= 1:
         return report(args[0] if args else None)
     elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)
