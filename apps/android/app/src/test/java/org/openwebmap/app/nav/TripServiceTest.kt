@@ -47,6 +47,10 @@ class TripServiceTest : ViewModelTestBase() {
     private var moved = 0L
     private var cancelled = false
 
+    /** The first train's, 7 in the timetable. */
+    private var platform: String? = null
+    private var isLive = true
+
     /** The second train ends early, and they can walk from there. */
     private var walks = false
     private var now = at("17:45")
@@ -59,6 +63,7 @@ class TripServiceTest : ViewModelTestBase() {
         val rides = (0 until legs.length()).map { JSONObject(legs.getJSONObject(it).toString()) }.filter { it.has("tripId") }
         for (time in listOf("startTime", "endTime")) rides[0].put(time, Instant.parse(rides[0].getString(time)).plusSeconds(late * 60).toString())
         if (cancelled) rides[1].put("cancelled", true)
+        platform?.let { rides[0].getJSONObject("from").put("track", it).put("scheduledTrack", "7") }
         val ways = plan.getJSONArray("itineraries")
         for (i in 1 until ways.length()) for (time in listOf("startTime", "endTime")) ways.getJSONObject(i).apply { put(time, Instant.parse(getString(time)).plusSeconds(moved * 60).toString()) }
         if (walks) {
@@ -67,7 +72,7 @@ class TripServiceTest : ViewModelTestBase() {
             plan.put("direct", JSONArray().put(JSONObject(whole.toString()).put("legs", JSONArray().put(legs.getJSONObject(0)))))
             plan.put("itineraries", JSONArray())
         }
-        return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", true) })).put("plan", plan).toString()
+        return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", isLive) })).put("plan", plan).toString()
     }
 
     private fun follow(): ServiceController<TripService> {
@@ -194,6 +199,30 @@ class TripServiceTest : ViewModelTestBase() {
         service.startCommand(0, 2)
         idle()
         assertNull(alert)
+    }
+
+    @Test
+    fun `another platform sounds once, and stays while the live data is gone`() {
+        platform = "99"
+        follow()
+        fun shown() = listOf(step, title(alert)).map { it?.replace('\u00A0', ' ')?.substringAfter("Platform ") }
+        assertEquals(listOf("99 (changed)", "99 (changed)"), shown())
+        // (put away: a second one would be there again)
+        manager.cancel(41)
+        platform = "7"
+        isLive = false
+        for (time in listOf("17:46", "17:47")) {
+            wakeAt(time)
+            assertEquals(listOf("99 (changed)", null), shown())
+        }
+        platform = "99"
+        isLive = true
+        wakeAt("17:48")
+        assertEquals(listOf("99 (changed)", null), shown())
+        // back for sure
+        platform = "7"
+        wakeAt("17:49")
+        assertEquals(listOf("7", "7"), shown())
     }
 
     @Test
