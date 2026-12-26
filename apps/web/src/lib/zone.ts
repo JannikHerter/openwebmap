@@ -5,7 +5,7 @@ import type { LngLat } from "./geo.ts";
 
 /*
  * The time zone of a point. Nearly everywhere a small grid knows it. Near a border where the
- * clocks change, the borders themselves are loaded first (45 kB, once).
+ * clocks change, the borders themselves are loaded first (54 kB, once).
  */
 
 let exact: ((p: LngLat) => string) | undefined;

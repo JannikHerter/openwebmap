@@ -1883,7 +1883,8 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 
 - **The number** is how many areas or enclaves OSM had at the last look, and the last one how many enclaves a road stays open in. With any other, or an outline with a gap, the build stops.
   Then look at what changed in OSM, decide, and correct the number. It doesn't notice another road of that class through the same enclave, or an open road
-  that lost its class at one end: after each build, ask for Ararat – Yeghegnadzor by car (75 km over the M2, 91 km without it).
+  that lost its class at one end: after each build, ask for Ararat – Yeghegnadzor by car (75 km over the M2, 91 km without it), and look in the log of `download.sh osm`
+  whether still 2 ways "stay open" at the enclaves.
 - **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
   which every app version says. Without them the router would put it on the nearest road outside and lead people there.
   The enclaves are the exception: they have so few roads that the router takes the closest one outside anyway. The apps know their outlines for that,

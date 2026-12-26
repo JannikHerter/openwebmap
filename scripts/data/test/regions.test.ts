@@ -151,8 +151,12 @@ describe("regions.sh", () => {
     // today's countries: the box of the 48 before Türkiye stays whole
     expect(coarse("")).toBe("10:-24.6,34.5,34.7,71.2;25.1,35.3,45.4,42.7");
     // without it, alone, and with others around it
-    for (const set of [FIRST_SEVEN, "tr", "all"]) expect(coarse(set), set).toBe("");
+    for (const set of [FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
     expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");
+    // each country at the edge keeps its own box whole
+    expect(coarse("de gr tr ge am")).toBe(
+      "10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7;39.4,40.5,47.3,44.1;42.9,38.3,47.2,41.9",
+    );
     expect(coarse("tr gr de")).toBe(coarse("de gr tr"));
     // region-update.sh always names the box of the release: the countries' own
     expect(coarse("de tr", { REGION_BBOX: region("de tr").box ?? "" })).toMatch(/^10:/);
