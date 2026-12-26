@@ -12,6 +12,8 @@ import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
+import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
+import { creditVehicles, forOldApps, namesPublishers } from "./sharing-credits.ts";
 import { transitSources } from "./sources.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
@@ -20,10 +22,15 @@ export interface AppDeps extends PlanDeps {
   addOccupancy?: (plan: MotisPlan) => void;
   /** GBFS status for /health and /v1/sources (feeds, vehicles, last update). */
   sharingStatus?: () => ReturnType<GbfsStore["status"]>;
+  /** Feed id → the domain its system is asked at (gbfs/urls.ts), which /v1/sources groups by. */
+  sharingHosts?: ReadonlyMap<string, string>;
   /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status (the same two). */
   realtime?: Pick<RtRelay, "get" | "status">;
   /** Who publishes the running import's timetables (credits.ts). */
   credits?: CreditedFeed[];
+  /** Who publishes each sharing system's data, and all of them for the credits page. */
+  sharingCredits?: SharingCredits;
+  sharingPublishers?: () => SharingPublisher[];
   /** Plans computed at once, and waiting beyond that of the far and the near ones (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
@@ -40,13 +47,19 @@ export interface AppDeps extends PlanDeps {
   heights?: Heights;
 }
 
+/** Plans computed at once, unless `maxPlans` says otherwise. */
+export const MAX_PLANS = 16;
+
 /**
  * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
  * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
- * plan with shared vehicles costs Valhalla seconds of CPU: 10 at once, then one per 10 s.
+ * plan with shared vehicles costs Valhalla seconds of CPU: 10 at once, then one per 5 s. Not more
+ * at once: each holds one of the MAX_PLANS places while it waits for its turn (RentalPlanner), and
+ * trips in cities get all but one of them (Line). One client's burst has to leave some of those to
+ * others, whose plans with shared vehicles hold a place for as long.
  */
 export function defaultLimits() {
-  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(10, 0.1) };
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(10, 0.2) };
 }
 
 function remoteOf(c: { env?: unknown }): string | undefined {
@@ -68,7 +81,7 @@ const MAX_HIKE_TRAVEL_S = 3 * 3600;
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
-  const maxPlans = deps.maxPlans ?? 16;
+  const maxPlans = deps.maxPlans ?? MAX_PLANS;
   const plans = new Line(maxPlans, Math.ceil(maxPlans / 2), deps.maxQueued ?? 64);
   // (no limit on those waiting: only the plans above ask)
   const searches = new Line(
@@ -76,12 +89,14 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
+  const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
+  const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
       nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
-      const stopTimes = departures(board.stopTimes);
+      const stopTimes = departures(board.stopTimes, c.req.query("arriveBy") === "true");
       boardNotices(stopTimes);
       return c.json({
         ...board,
@@ -114,11 +129,16 @@ export function createApp(deps: AppDeps): Hono {
     try {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
-      const res = await plan({ ...deps, turn }, params, signal);
+      const res = await plan({ ...planDeps, turn }, params, signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
-      return c.json({ ...res, credits: TRANSIT_CREDITS });
+      const trips = [...res.direct, ...res.itineraries];
+      const used = creditVehicles(trips, sharingCredits);
+      // Android 0.9 puts the last answer's publishers under every trip on the screen, also one from
+      // an answer before: it always gets all it can have vehicles of
+      const sharing = namesPublishers(params) ? used : TRANSIT_CREDITS.sharing;
+      return c.json({ ...res, credits: { ...TRANSIT_CREDITS, sharing } });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
       // MOTIS' own answer for bad requests (unknown parameter values …), as it would be
@@ -157,6 +177,7 @@ export function createApp(deps: AppDeps): Hono {
       creditsPage(
         deps.credits ?? [],
         `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
+        deps.sharingPublishers?.(),
       ),
       200,
       { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
@@ -166,7 +187,7 @@ export function createApp(deps: AppDeps): Hono {
   // How the live feeds are doing (sources.ts): the monitor reports the ones that are too old
   app.get("/api/v1/sources", (c) =>
     c.json<FeedsResponse>({
-      sources: transitSources(deps.realtime?.status(), deps.sharingStatus?.()),
+      sources: transitSources(deps.realtime?.status(), deps.sharingStatus?.(), deps.sharingHosts),
     }),
   );
 

@@ -134,7 +134,7 @@ describe("regions.sh", () => {
         .replace(/ eu\b/, "");
     const today = timetables({}).split(" ");
     expect(region().codes?.split(" ")).toEqual(expect.arrayContaining(today));
-    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} hu` })).toBe(FIRST_SEVEN);
+    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} ro` })).toBe(FIRST_SEVEN);
     expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
   });
