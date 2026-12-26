@@ -209,6 +209,24 @@ describe("TripsRecorder", () => {
     expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 3 * 60, ahead: [[0, 0]] });
   });
 
+  it("leaves out an older copy, and notices when only the doubt is new", async () => {
+    const { recorder, round, lines } = await setup();
+    const say = (min: number, said: number, uncertainty: number) =>
+      round(min, {
+        trip: "1",
+        said: S0 + said * 60,
+        stops: [{ id: "A", arr: [...at(5, 0), uncertainty] }],
+      });
+    await say(7, 7, 60);
+    await say(8, 4, 0);
+    await recorder.stop(T0 + 8 * MIN);
+    expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 7 * 60, ahead: [[0, 0]] });
+    await say(9, 9, 0);
+    await recorder.stop(T0 + 9 * MIN);
+    expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 9 * 60 });
+    expect((await lines()).at(-1)).not.toHaveProperty("ahead");
+  });
+
   it("writes ended trips also when the feed has nothing new", async () => {
     const { recorder, round, lines } = await setup();
     await round(0, { trip: "1", stops: [{ id: "A", dep: at(1, 0) }] });

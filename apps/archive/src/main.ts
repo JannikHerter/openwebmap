@@ -50,17 +50,25 @@ async function feedsOf(relay: Service): Promise<string[]> {
   return health?.realtime?.map((f) => f.id) ?? [];
 }
 
-const tripJobs = async (): Promise<Job[]> =>
-  (await feedsOf(transit)).map((id) => {
-    const name = `trips/${id}`;
-    let recorder = trips.get(id);
-    if (!recorder) {
-      recorder = new TripsRecorder(transit, id, writer(name));
-      trips.set(id, recorder);
-    }
-    const { record } = recorder;
-    return { name, record: record.bind(recorder) };
-  });
+const tripJobs = async (): Promise<Job[]> => {
+  const jobs: Job[] = [];
+  let feeds: string[] = [];
+  try {
+    feeds = await feedsOf(transit);
+  } catch (e) {
+    jobs.push({ name: "realtime feeds", record: () => Promise.reject(e) });
+  }
+  for (const id of feeds)
+    if (!trips.has(id)) trips.set(id, new TripsRecorder(transit, id, writer(`trips/${id}`)));
+  for (const [id, recorder] of trips)
+    jobs.push({
+      name: `trips/${id}`,
+      // a feed that is gone may still have ended trips to write
+      record: async (now) =>
+        feeds.includes(id) ? recorder.record(now) : recorder.flush(now).then(() => false),
+    });
+  return jobs;
+};
 const stopTrips = runEvery(config.tripsIntervalS * 1000, tripJobs, log);
 
 /** Unhealthy when nothing was written for this long (trips are every 30 min), or nothing may be. */

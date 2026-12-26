@@ -76,6 +76,9 @@ function lastTime(t: TripUpdate): number {
   return last;
 }
 
+const uncertain = (t: TripUpdate) =>
+  String(t.ahead?.flatMap(([i, seconds]) => (seconds === 0 ? [i] : [])) ?? "");
+
 function same(a: TripUpdate, b: TripUpdate): boolean {
   return (
     a.rel === b.rel &&
@@ -83,7 +86,8 @@ function same(a: TripUpdate, b: TripUpdate): boolean {
     a.skipped.length === b.skipped.length &&
     a.times.every((v, i) => v === b.times[i]) &&
     a.stops.every((s, i) => s === b.stops[i]) &&
-    a.skipped.every((s, i) => s === b.skipped[i])
+    a.skipped.every((s, i) => s === b.skipped[i]) &&
+    uncertain(a) === uncertain(b)
   );
 }
 
@@ -180,10 +184,14 @@ export class TripsRecorder {
     try {
       return await this.read(now);
     } finally {
-      // (also when the feed says nothing new)
-      if (this.ended.length >= WRITE_AT || now - this.writtenAt >= WRITE_EVERY_MS)
-        await this.write(now);
+      await this.flush(now);
     }
+  }
+
+  /** Writes the ended trips when it is time: also while the feed says nothing new, or is gone. */
+  async flush(now: number): Promise<void> {
+    if (this.ended.length >= WRITE_AT || now - (this.writtenAt ?? now) >= WRITE_EVERY_MS)
+      await this.write(now);
   }
 
   private async read(now: number): Promise<boolean> {
@@ -215,8 +223,10 @@ export class TripsRecorder {
         });
         continue;
       }
-      const update = mergeTrip(known.update, next, known.saidAt);
       known.seenAt = now;
+      // (an older copy knows less)
+      if (said < known.saidAt) continue;
+      const update = mergeTrip(known.update, next, known.saidAt);
       known.saidAt = said;
       const changed = !same(known.update, update);
       // (also when only `ahead` is new: a stop left the feed)
