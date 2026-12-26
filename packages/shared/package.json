@@ -20,6 +20,7 @@
     "./polyline": "./src/polyline.ts",
     "./region": "./src/region.ts",
     "./served-region": "./src/served-region.ts",
+    "./sharing": "./src/sharing.ts",
     "./terrain": "./src/terrain/height.ts",
     "./terrain/pmtiles": "./src/terrain/pmtiles.ts",
     "./transit-attribution": "./src/transit-attribution.ts",

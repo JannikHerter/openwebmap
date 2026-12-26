@@ -509,6 +509,7 @@ export function parseStationInformation(
     const uris = rentalUris(s);
     out.push({
       id,
+      ...(localized(s.short_name) && { shortName: localized(s.short_name) }),
       name: decode ? decoded(localized(s.name)) : localized(s.name),
       lat: la,
       lon: lo,
@@ -535,19 +536,21 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
       continue;
     }
     // GBFS 3.x (but some 2.x feeds use it as well), else 2.x
-    const num =
-      "num_vehicles_available" in s
-        ? (asCount(s.num_vehicles_available) ?? 0)
-        : (asCount(s.num_bikes_available) ?? 0);
+    const num = asNumber(
+      "num_vehicles_available" in s ? s.num_vehicles_available : s.num_bikes_available,
+    );
     const st: StationStatus = {
       id,
-      numVehiclesAvailable: num,
+      numVehiclesAvailable: asCount(num) ?? 0,
+      ...(num === undefined || !Number.isSafeInteger(num) || num < 0
+        ? { unknownCount: true as const }
+        : {}),
       isInstalled: bool(s, "is_installed", true),
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
-    const free = docks ? asCount(s.num_docks_available) : undefined;
-    if (free !== undefined) st.numDocksAvailable = free;
+    const free = docks ? asNumber(s.num_docks_available) : undefined;
+    if (free !== undefined && Number.isSafeInteger(free) && free >= 0) st.numDocksAvailable = free;
     if (Array.isArray(s.vehicle_types_available)) {
       st.vehicleTypesAvailable = [];
       for (const vt of s.vehicle_types_available) {

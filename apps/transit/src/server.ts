@@ -4,6 +4,7 @@ import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
+import { sharingMap } from "./gbfs/sharing.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
@@ -22,6 +23,7 @@ import { ValhallaError } from "./valhalla.ts";
 export interface AppDeps extends PlanDeps {
   addOccupancy?: (plan: MotisPlan) => void;
   /** GBFS status for /health and /v1/sources (feeds, vehicles, last update). */
+  sharingStore?: GbfsStore;
   sharingStatus?: () => ReturnType<GbfsStore["status"]>;
   /** Feed id → the domain its system is asked at (gbfs/urls.ts), which /v1/sources groups by. */
   sharingHosts?: ReadonlyMap<string, string>;
@@ -159,6 +161,37 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "plan failed" }, status);
     } finally {
       leave?.();
+    }
+  });
+
+  // Separate from the plan queue. At most two views hold unpacked systems at a time.
+  const mapLimit = new RateLimiter(10, 0.5);
+  let reading = 0;
+  app.get("/api/v1/sharing", async (c) => {
+    c.header("cache-control", "no-store");
+    const q = new URL(c.req.url).searchParams;
+    if (!namesPublishers(q) || !deps.sharingStore) return c.json({ providers: [], points: [] });
+    const lat = Number(q.get("lat") || NaN);
+    const lon = Number(q.get("lon") || NaN);
+    const radiusM = q.has("card") ? 50 : Number(q.get("radius"));
+    if (!(Math.abs(lat) < 85 && Math.abs(lon) <= 180 && radiusM > 0 && radiusM <= 1500))
+      return c.json({ error: "invalid view" }, 400);
+    if (!mapLimit.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many requests" }, 429, { "retry-after": "2" });
+    if (reading >= 2) return c.json({ error: "busy" }, 503);
+    reading++;
+    try {
+      return c.json(
+        await sharingMap(
+          deps.sharingStore,
+          sharingCredits,
+          { lat, lon, radiusM },
+          q,
+          c.req.raw.signal,
+        ),
+      );
+    } finally {
+      reading--;
     }
   });
 

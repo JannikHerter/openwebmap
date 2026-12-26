@@ -164,6 +164,7 @@ export interface MultiPolygon {
 }
 
 export interface StationInformation {
+  shortName?: string;
   id: string;
   name: string;
   lat: number;
@@ -178,6 +179,8 @@ export interface StationStatus {
   id: string;
   /** num_vehicles_available (3.x) or num_bikes_available (1.x/2.x). */
   numVehiclesAvailable: number;
+  /** Routing treats missing counts as zero. Never display that as a reported zero. */
+  unknownCount?: true;
   /** vehicle_types_available; undefined when the feed has none. */
   vehicleTypesAvailable?: Array<{ vehicleTypeId: string; count: number }>;
   /** vehicle_docks_available; undefined when the feed has none. */
