@@ -89,14 +89,16 @@ export const MAX_CELL_ENTRIES = 200_000;
  */
 const MIDDLE_DEG = 0.01;
 const SMALL_DEG = 0.002;
-/** What a feed keeps of them: cells, and polygons and corners in them. At either they start anew. */
+/** What a feed keeps of them: cells, and polygons and lines in them. At either they start anew. */
 const MAX_SMALL_CELLS = 10_000;
-const MAX_SMALL_ENTRIES = 200_000;
+export const MAX_SMALL_ENTRIES = 200_000;
+/** Lines kept for a polygon in a cell of the middle size: with more, its smaller cells look at all. */
+const MAX_LINES = 2_000;
 
 /** A polygon whose outline crosses a cell, and where: the ring and the end of each of its lines. */
 interface Crossing {
   polygon: Polygon;
-  /** Pairs of numbers; undefined: not looked at yet, so any. */
+  /** Pairs of numbers; undefined: not known, so any. */
   lines?: number[];
 }
 
@@ -127,7 +129,7 @@ function linesIn({ polygon, lines }: Crossing, [x0, y0, x1, y1]: BBox): number[]
 }
 
 /** What is left of zones in a smaller cell. Where no outline crosses it, any point says the rest. */
-function within(zones: CellZone[], box: BBox): CellZone[] {
+function within(zones: CellZone[], box: BBox, keepLines: boolean): CellZone[] {
   const out: CellZone[] = [];
   const [x0, y0, x1, y1] = box;
   for (const { zone, polygons } of zones) {
@@ -138,7 +140,12 @@ function within(zones: CellZone[], box: BBox): CellZone[] {
         const [a, b, d, e] = c.polygon.bbox;
         if (a > x1 || b > y1 || d < x0 || e < y0) continue;
         const lines = linesIn(c, box);
-        if (lines.length) left.push({ polygon: c.polygon, lines });
+        if (lines.length)
+          left.push(
+            keepLines && lines.length <= 2 * MAX_LINES
+              ? { polygon: c.polygon, lines }
+              : { polygon: c.polygon },
+          );
         else if (polygonContains(c.polygon, (y0 + y1) / 2, (x0 + x1) / 2)) {
           left = "all";
           break;
@@ -176,6 +183,12 @@ export class Geofence {
   private readonly middle = new Map<number, CellZone[]>();
   private readonly small = new Map<number, CellZone[]>();
   private smallEntries = 0;
+
+  /** Entries in the smaller cells (`MAX_SMALL_ENTRIES`). */
+  get smallCellEntries(): number {
+    return this.smallEntries;
+  }
+
   /** Zone ids stored in the grid cells (all cells together). */
   readonly cellEntries: number;
 
@@ -235,6 +248,18 @@ export class Geofence {
     return key;
   }
 
+  /** As `at` says, without a look at the outlines where no zone could forbid it. */
+  rideThroughAllowed(lat: number, lon: number, vehicleTypeId: string): boolean {
+    if (
+      this.defaults(vehicleTypeId, false).rideThroughAllowed &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lon) <= 180 &&
+      !this.zonesNear(lat, lon).some(({ zone }) => zone.rules.some((r) => !r.rideThroughAllowed))
+    )
+      return true;
+    return this.at(lat, lon, vehicleTypeId, false).rideThroughAllowed;
+  }
+
   /** Restrictions outside all zones (global rules, station-parking default). */
   defaults(vehicleTypeId: string, stationParking: boolean): Restrictions {
     let r: Restrictions = {
@@ -272,7 +297,7 @@ export class Geofence {
       around = this.middleZones(boxOf(mRow, mCol, MIDDLE_DEG, 2e-9));
       this.remember(this.middle, mKey, around);
     }
-    const zones = within(around, boxOf(row, col, SMALL_DEG, 1e-9));
+    const zones = within(around, boxOf(row, col, SMALL_DEG, 1e-9), false);
     this.remember(this.small, key, zones);
     return zones;
   }
@@ -290,7 +315,7 @@ export class Geofence {
         const zone = this.zones[i] as GeofencingZone;
         return { zone, polygons: zone.geometry.polygons.map((polygon) => ({ polygon })) };
       });
-    return within(zones, box);
+    return within(zones, box, true);
   }
 
   private remember(cells: Map<number, CellZone[]>, key: number, zones: CellZone[]): void {
@@ -298,6 +323,8 @@ export class Geofence {
     for (const { polygons } of zones)
       if (polygons === "all") n++;
       else for (const c of polygons) n += 1 + (c.lines?.length ?? 0);
+    // (nothing a real feed has: such a cell is made each time)
+    if (n > MAX_SMALL_ENTRIES) return;
     if (this.small.size >= MAX_SMALL_CELLS || this.smallEntries + n > MAX_SMALL_ENTRIES) {
       this.middle.clear();
       this.small.clear();
@@ -310,7 +337,8 @@ export class Geofence {
   /** Restrictions at a point for a vehicle type. */
   at(lat: number, lon: number, vehicleTypeId: string, stationParking: boolean): Restrictions {
     const r = this.defaults(vehicleTypeId, stationParking);
-    if (this.zones.length === 0) return r;
+    // (no place on earth has a cell of its own beyond these)
+    if (!this.zones.length || !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return r;
     for (const { zone, polygons } of this.zonesNear(lat, lon)) {
       if (polygons !== "all" && !polygons.some((c) => polygonContains(c.polygon, lat, lon)))
         continue;

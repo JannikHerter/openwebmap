@@ -77,31 +77,33 @@ describe("Geofence", () => {
     });
   });
 
+  /** How often the corners of zones are read. */
+  let reads = 0;
+  const counted = (z: GeofencingZone): GeofencingZone => ({
+    ...z,
+    geometry: {
+      ...z.geometry,
+      polygons: z.geometry.polygons.map((p) => ({
+        ...p,
+        rings: p.rings.map(
+          (ring) =>
+            new Proxy(ring, {
+              get(r, key) {
+                if (key !== "length") reads++;
+                return Reflect.get(r, key, r);
+              },
+            }),
+        ),
+      })),
+    },
+  });
+  const circle = Array.from({ length: 5001 }, (_, i) => {
+    const a = ((i % 5000) / 5000) * 2 * Math.PI;
+    return [10.75 + 0.1 * Math.cos(a), 59.92 + 0.05 * Math.sin(a)];
+  });
+
   it("reads an outline once per small cell, not for every point", () => {
-    let reads = 0;
-    const counted = (z: GeofencingZone): GeofencingZone => ({
-      ...z,
-      geometry: {
-        ...z.geometry,
-        polygons: z.geometry.polygons.map((p) => ({
-          ...p,
-          rings: p.rings.map(
-            (ring) =>
-              new Proxy(ring, {
-                get(r, key) {
-                  if (key !== "length") reads++;
-                  return Reflect.get(r, key, r);
-                },
-              }),
-          ),
-        })),
-      },
-    });
     // a city: an outline of 5,000 corners, and 2,000 parking bays, half of them one zone
-    const circle = Array.from({ length: 5001 }, (_, i) => {
-      const a = ((i % 5000) / 5000) * 2 * Math.PI;
-      return [10.75 + 0.1 * Math.cos(a), 59.92 + 0.05 * Math.sin(a)];
-    });
     const bays = Array.from({ length: 2000 }, (_, i) => {
       const [x, y] = [10.7 + (i % 50) / 500, 59.9 + Math.floor(i / 50) / 1000];
       return [square(x, y, x + 0.0001, y + 0.0001)];
@@ -127,7 +129,8 @@ describe("Geofence", () => {
       }
       return reads;
     };
-    ride();
+    // (all of them for every point were 1,000 times 10,000 and more)
+    expect(ride()).toBeLessThan(500_000);
     // (there are 2 bays in a cell, and the point has to be in the box of one)
     expect(ride()).toBeLessThan(5000);
     expect(g.at(59.90005, 10.70005, "bike", false)).toMatchObject({ rideThroughAllowed: false });
@@ -135,12 +138,68 @@ describe("Geofence", () => {
     expect(g.at(59.98, 10.75, "bike", false)).toMatchObject({ rideEndAllowed: true });
   });
 
+  it("reads no outline for riding through where no zone forbids that", () => {
+    const g = new Geofence({
+      zones: [counted(zone([circle], [rule({ rideEndAllowed: false })]))],
+      globalRules: [],
+    });
+    const ride = () => {
+      reads = 0;
+      // (along the outline)
+      for (let i = 0; i < 1000; i++) {
+        const [lon, lat] = circle[i] as [number, number];
+        expect(g.rideThroughAllowed(lat, lon, "bike")).toBe(true);
+      }
+      return reads;
+    };
+    ride();
+    expect(ride()).toBe(0);
+  });
+
+  it("keeps to its budget with an outline of 100,000 corners in one small cell", () => {
+    // (a comb: 0.001 degrees wide, up and down)
+    const comb = Array.from({ length: 100_000 }, (_, i) => [
+      0.0005 + (i / 100_000) * 0.001,
+      i % 2 ? 0.0015 : 0.001,
+    ]);
+    const dense = [...comb, [0.0015, 0.0005], [0.0005, 0.0005], comb[0] as number[]];
+    const g = new Geofence({
+      zones: [counted(zone([dense], [rule({ rideEndAllowed: false })]))],
+      globalRules: [],
+    });
+    const look = () => {
+      reads = 0;
+      for (let i = 0; i < 25; i++)
+        g.at((i % 5) * 0.002 + 0.001, Math.floor(i / 5) * 0.002 + 0.0019, "bike", false);
+      return reads;
+    };
+    look();
+    expect(g.at(0.0008, 0.001, "bike", false).rideEndAllowed).toBe(false);
+    expect(g.at(0.0018, 0.001, "bike", false).rideEndAllowed).toBe(true);
+    expect(g.smallCellEntries).toBeLessThan(100);
+    // (the cells are kept)
+    expect(look()).toBe(0);
+  });
+
+  it("gives a place that isn't on earth no one else's answer", () => {
+    const zones = [zone([square(-1, -1, 1, 1)], [rule({ rideEndAllowed: false })])];
+    const g = new Geofence({ zones, globalRules: [] });
+    for (const [lat, lon] of [
+      [0.001, 2000.001],
+      [Number.NaN, 0],
+    ] as const) {
+      expect(g.at(lat, lon, "bike", false).rideEndAllowed).toBe(true);
+      expect(g.rideThroughAllowed(lat, lon, "bike")).toBe(true);
+    }
+    expect(g.at(0.003, 0.001, "bike", false).rideEndAllowed).toBe(false);
+  });
+
   it("finds the same zones as a look at all of them, at the cells' borders too", () => {
     // (a fixed row of made-up numbers)
     let seed = 7;
     const random = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return seed / 2 ** 32;
     };
     // corners and points on multiples of 0.0005, where cells of 0.002 and 0.05 begin
     const at = (from: number, steps: number) => from + Math.floor(random() * steps) * 0.0005;
@@ -157,6 +216,7 @@ describe("Geofence", () => {
       const first = zones.find((z) => multiPolygonContains(z.geometry, lat, lon))?.rules[0];
       if (first) inside++;
       const { rideEndAllowed, rideThroughAllowed } = g.at(lat, lon, "bike", false);
+      expect(g.rideThroughAllowed(lat, lon, "bike")).toBe(rideThroughAllowed);
       if (
         rideEndAllowed !== (first?.rideEndAllowed ?? true) ||
         rideThroughAllowed !== (first?.rideThroughAllowed ?? true)
