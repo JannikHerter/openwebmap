@@ -1,0 +1,50 @@
+name: Address rules, hidden addresses
+# On a throwaway branch only, never merged: how well are addresses found again that were taken out of the map?
+on:
+  push:
+    branches: [t3/address-rules-hide]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: address-rules-hide
+  cancel-in-progress: false
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 50 }
+  hide:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Compile, download, hide
+        run: |
+          curl -fsSI -o /dev/null --retry 3 --retry-all-errors --connect-timeout 20 https://download.geofabrik.de/europe/luxembourg-261221.osm.pbf
+          mkdir -p data out
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o data/osm.pbf https://download.geofabrik.de/europe/luxembourg-261221.osm.pbf & a=$!
+          docker pull -q mediagis/nominatim:5.1 & b=$!
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool) > /dev/null 2>&1 & c=$!
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living -p address-lab 2>&1 | tail -3) & d=$!
+          for p in $a $b $c $d; do wait $p; done
+          osmium tags-filter data/osm.pbf 'nwr/addr:street,addr:place' -o data/addr.osm.pbf
+          osmium export data/addr.osm.pbf -f geojsonseq -u type_id -o data/all.geojsonseq
+          node hidden.mjs truth data/all.geojsonseq data/truth.tsv; wc -l data/truth.tsv
+      - name: Hide, import what is left, ask both, with six choices of what is hidden
+        run: |
+          B=engine/target/release
+          for n in 1 2 3 4 5 6; do
+            sed "s/\"owm-hide-1\"/\"owm-hide-$n\"/" engine/tools/address-lab/hide.ts > hide-$n.ts; grep -c "owm-hide-$n" hide-$n.ts
+            rm -rf data/hidden.osm.pbf data/store; osmium cat data/osm.pbf -f opl | node hide-$n.ts data/changed.tsv | osmium cat -F opl -o data/hidden.osm.pbf -
+            docker run -d --name black-box -p 8080:8080 -v $PWD/data/hidden.osm.pbf:/data.osm.pbf:ro -e PBF_PATH=/data.osm.pbf -e IMPORT_WIKIPEDIA=false -e FREEZE=true --shm-size=1g mediagis/nominatim:5.1 > /dev/null
+            timeout 1500 bash -c 'until curl -fs localhost:8080/status | grep -q OK; do docker inspect -f "{{.State.Running}}" black-box | grep -q true || exit 1; sleep 10; done' || { docker inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' black-box; exit 1; }
+            node hidden.mjs ask data/changed.tsv data/all.geojsonseq data/dump; docker rm -fv black-box > /dev/null
+            $B/owm-living build data/hidden.osm.pbf data/store 4 > /dev/null
+            for w in one street; do $B/address-lab compare data/truth.tsv data/store lu data/dump-$w.jsonl out/$w-$n.miss counts=out/$w-$n.counts > out/$w-$n.txt; done
+            echo "choice $n"; grep House out/street-$n.txt | head -4
+          done
+          for w in one street; do $B/address-lab sum out/$w-*.counts > out/$w.txt; (echo "### $w"; echo '```'; sed '/^which rule/,$d' out/$w.txt; echo '```') | tee -a "$GITHUB_STEP_SUMMARY"; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: out, path: out, retention-days: 30 }
