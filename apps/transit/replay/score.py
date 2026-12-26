@@ -19,6 +19,9 @@ for line in open(sys.argv[1]):
     r = dict(zip(head, f))
     if (len(sys.argv) > 2 and r["day"] < sys.argv[2]) or (len(sys.argv) > 3 and r["day"] > sys.argv[3]):
         continue
+    # (SEEN=1: only the trips on which `today`, `guess` and `strategy` took nothing whose time nobody reported)
+    if os.environ.get("SEEN") and r["unseen"] != "0":
+        continue
     rows.append({k: (v if k in ("day", "from", "to") else int(v)) for k, v in r.items()})
 
 
