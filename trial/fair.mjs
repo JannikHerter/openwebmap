@@ -18,15 +18,23 @@ const isTown = (p) => p.osm_key === "place" && p.type !== "house" || p.osm_key =
 export const same = (f, w) => {
   if (id(f) && id(f) === id(w)) return "id";
   const [a, b, d] = [f.properties, w.properties, km(f.geometry.coordinates, w.geometry.coordinates)];
-  if (w.as === "address") return low(a.housenumber) === low(b.housenumber) && low(a.street) === low(b.street) && d < 0.15 ? "alike" : "";
+  if (w.as === "address") return a.housenumber && a.street && b.housenumber && b.street && low(a.housenumber) === low(b.housenumber) && low(a.street) === low(b.street) && d < 0.15 ? "alike" : "";
   if (!a.name || low(a.name) !== low(b.name)) return "";
   if (w.as === "street") return a.type === "street" && d < 2 ? "alike" : "";
   if (w.as === "town") return isTown(a) && d < 5 ? "alike" : "";
-  return a.osm_key === b.osm_key && d < 0.1 ? "alike" : "";
+  return a.osm_key === b.osm_key && a.osm_value === b.osm_value && d < 0.1 ? "alike" : "";
 };
+/** What an answer is, to compare two answers with each other. */
+const whatIs = ({ properties: p }) => (p.type === "street" ? "street" : isTown(p) ? "town" : p.name ? "place" : "address");
 const own = { de: "de", at: "de", ch: "de", li: "de", lu: "fr", fr: "fr", mc: "fr", be: "nl", nl: "nl", gb: "en", ie: "en", mt: "en", gi: "en", im: "en", je: "en", gg: "en", es: "es", ad: "ca", pt: "pt", it: "it", sm: "it", va: "it", pl: "pl", cz: "cs", sk: "sk", si: "sl", hr: "hr", ba: "bs", rs: "sr", me: "sr", mk: "mk", al: "sq", xk: "sq", gr: "el", cy: "el", bg: "bg", ro: "ro", md: "ro", hu: "hu", dk: "da", fo: "fo", se: "sv", ax: "sv", no: "nb", fi: "fi", ee: "et", lv: "lv", lt: "lt", ua: "uk", by: "be", is: "is" };
 const others = ["en", "de", "fr", "nl"];
-const swap = (w) => { const c = [...w], k = Math.floor(c.length / 2); [c[k - 1], c[k]] = [c[k], c[k - 1]]; return c.join(""); };
+// (two letters that differ, as near to the middle as possible)
+const swap = (w) => {
+  const c = [...w], m = Math.floor(c.length / 2) - 1, pairs = c.slice(1).map((_, i) => i).filter((i) => low(c[i]) !== low(c[i + 1]));
+  if (!pairs.length) return c.slice(1).join("");
+  const k = pairs.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a));
+  [c[k], c[k + 1]] = [c[k + 1], c[k]]; return c.join("");
+};
 const drop = (w) => { const c = [...w]; c.splice(Math.ceil(c.length / 3), 1); return c.join(""); };
 
 const most = Math.ceil(+spots / 48) * 3, per = {}, seen = new Set(), questions = [];
@@ -82,8 +90,10 @@ await pool(4, questions, async (q) => {
   q.s = at(a, q.want); q.p = at(b, q.want);
   q.by = q.p < 9 ? same(b[q.p], q.want) : "";
   const five = (a ?? []).slice(0, 5), theirs = (b ?? []).slice(0, 5);
-  q.first = !five.length || (theirs.length > 0 && !!same(theirs[0], { ...five[0], as: q.want.as }));
-  q.of5 = five.length ? five.filter((f) => theirs.some((g) => same(g, { ...f, as: q.want.as }))).length / five.length : 1;
+  const like = (g, f) => !!same(g, { ...f, as: whatIs(f) });
+  q.empty = !five.length; q.more = q.empty && theirs.length > 0;
+  q.first = !q.empty && theirs.length > 0 && like(theirs[0], five[0]);
+  q.of5 = q.empty ? 0 : five.filter((f) => theirs.some((g) => like(g, f))).length / five.length;
   const say = (l) => (l ?? []).slice(0, 5).map((f) => `${id(f)} ${f.properties.name ?? `${f.properties.street} ${f.properties.housenumber}`}, ${f.properties.city ?? ""}`);
   if (q.s < 9 && q.p > q.s) q.said = [say(a), say(b)];
 });
@@ -98,12 +108,13 @@ const table = (title, key, list = questions) => {
   const groups = new Map(); for (const q of list) groups.set(key(q), [...(groups.get(key(q)) ?? []), q]);
   console.log(`\n### ${title}\n\n| | questions | right first: server | pack | won / lost | in the first five: server | pack | won / lost | the server's first is the pack's first | of the server's first five |\n|---|---|---|---|---|---|---|---|---|---|`);
   for (const [k, l] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
-    const c = (f) => l.filter(f).length;
-    console.log(`| ${k} | ${l.length} | ${pct(c((q) => q.s === 0), l.length)} | ${pct(c((q) => q.p === 0), l.length)} | ${c((q) => q.p === 0 && q.s > 0)} / ${c((q) => q.s === 0 && q.p > 0)} | ${pct(c((q) => q.s < 9), l.length)} | ${pct(c((q) => q.p < 9), l.length)} | ${c((q) => q.p < 9 && q.s === 9)} / ${c((q) => q.s < 9 && q.p === 9)} | ${pct(c((q) => q.first), l.length)} | ${pct(l.reduce((s, q) => s + q.of5, 0), l.length)} |`);
+    const c = (f) => l.filter(f).length, full = l.length - c((q) => q.empty);
+    console.log(`| ${k} | ${l.length} | ${pct(c((q) => q.s === 0), l.length)} | ${pct(c((q) => q.p === 0), l.length)} | ${c((q) => q.p === 0 && q.s > 0)} / ${c((q) => q.s === 0 && q.p > 0)} | ${pct(c((q) => q.s < 9), l.length)} | ${pct(c((q) => q.p < 9), l.length)} | ${c((q) => q.p < 9 && q.s === 9)} / ${c((q) => q.s < 9 && q.p === 9)} | ${pct(c((q) => q.first), full)} | ${pct(l.reduce((s, q) => s + q.of5, 0), full)} |`);
   }
 };
 const home = (q) => q.lang === (own[q.cc] ?? "en"), typo = (q) => q.kind.includes("typo");
 console.log(`seed ${seed0}, ${questions.length} questions, ${taken.length} spots, ${Object.keys(per).length} countries, failed: ${failed.length}`);
+console.log(`the server has no answer: ${questions.filter((q) => q.empty).length} (left out where both answers are compared), the pack has one for ${questions.filter((q) => q.more).length} of them`);
 console.log(`the pack's right answers: ${questions.filter((q) => q.by === "id").length} by id, ${questions.filter((q) => q.by === "alike").length} alike`);
 table("All", () => "all"); table("With and without typos", (q) => (typo(q) ? "with a typo" : "typed right")); table("Kind of question", (q) => q.kind);
 table("Language", (q) => (home(q) ? "the country's own" : q.lang)); table("Country", (q) => q.cc); table("Country, typed right", (q) => q.cc, questions.filter((q) => !typo(q)));
