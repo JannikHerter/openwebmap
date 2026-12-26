@@ -107,3 +107,56 @@ test("long notes on a connection and its departures fit a narrow phone", {
   await expect(picker.locator(".scheduled")).toBeVisible();
   expect(await fits(picker)).toEqual([true]);
 });
+
+// Only a browser scrolls: the rest of the two lists is in src/transit/sharedBikes.app.test.ts
+test("the trips with shared bikes move nothing, and the line leads to them and back", {
+  tag: "@phone",
+}, async ({ page }) => {
+  const shared = structuredClone(connections);
+  for (const { legs } of shared.itineraries) {
+    Object.assign(legs.at(-1) ?? {}, {
+      mode: "RENTAL",
+      rental: { systemName: "nextbike", formFactor: "BICYCLE" },
+    });
+  }
+  let answer = () => {};
+  const asked = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route("**/api/transit/v6/plan?*", async (route) => {
+    const sharing = new URL(route.request().url()).searchParams
+      .get("directModes")
+      ?.includes("RENTAL");
+    if (sharing) await asked;
+    await route.fulfill({ json: sharing ? shared : connections });
+  });
+  await page.goto(
+    "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit&rent=1",
+  );
+  const line = page.locator(".sharing-line");
+  await expect(line).toContainText("Looking for trips…");
+  // to the line, as far as the sheet scrolls
+  await line.evaluate((el) => el.scrollIntoView());
+  const top = (el: Element) => Math.round(el.getBoundingClientRect().top);
+  const places = async () => [
+    await page.locator(".panel").evaluate(top),
+    await line.evaluate(top),
+    await page.locator(".itinerary-option").first().evaluate(top),
+  ];
+  const before = await places();
+
+  answer();
+  await line.getByRole("button").waitFor();
+  expect(await places()).toEqual(before);
+
+  await line.getByRole("button").click();
+  const title = page.locator(".sharing-title");
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport();
+  // the sheet's content scrolled, not the page with the sheet
+  expect(await page.locator(".panel").evaluate(top)).toBe(before[0]);
+
+  await page.goBack();
+  await expect(line.getByRole("button")).toBeFocused();
+  await expect.poll(places).toEqual(before);
+});
