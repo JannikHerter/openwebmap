@@ -66,17 +66,25 @@ export function matchesStation(
   operator: string | undefined,
   station: StationInformation,
   metres: number,
+  publisher?: string,
 ): boolean {
   const names = [system, operator].map(normal);
   const owners = ["brand", "operator", "network"].map((k) => normal(q.get(k))).filter(Boolean);
   const same = owners.some((o) =>
     names.some((n) => o === n || (o.length >= 4 && n.startsWith(`${o} `))),
   );
-  if (owners.length && !same) return false;
+  const name = normal(q.get("name"));
+  const named = name.length >= 4 && name === normal(station.name);
+  if (owners.length && !same) {
+    // When the feed names only its city, require the exact station name AND
+    // the OSM operator among the named publishers. A credit alone is not a match.
+    const owner = normal(q.get("operator"));
+    if (operator || !named || !owner || !publisher?.split(/[,/]/).some((p) => normal(p) === owner))
+      return false;
+  }
   const ref = normal(q.get("ref"));
   if (ref) return metres <= 50 && [normal(station.id), normal(station.shortName)].includes(ref);
-  const name = normal(q.get("name"));
-  return metres <= 25 && (same || (name.length >= 4 && name === normal(station.name)));
+  return metres <= 25 && (same || named);
 }
 
 // Allow the apps one minute until refresh, plus time to transport the answer.
@@ -84,7 +92,13 @@ function recent(at: number | undefined, now: number): at is number {
   return at !== undefined && now - at < (MAX_STATUS_AGE_S - 90) * 1000;
 }
 
-function stations(view: GbfsView, circle: Circle, now: number, card?: URLSearchParams) {
+function stations(
+  view: GbfsView,
+  circle: Circle,
+  now: number,
+  credits: SharingCredits,
+  card?: URLSearchParams,
+) {
   const points: SharingPoint[] = [];
   const { lat, lon, radiusM } = circle;
   for (const sys of view.nearbySystems()) {
@@ -94,7 +108,11 @@ function stations(view: GbfsView, circle: Circle, now: number, card?: URLSearchP
     sys.stationGrid.candidates(lat, lon, radiusM, (i) => {
       const st = sys.stations[i] as StationInformation;
       const d = distanceLonLatM(lon, lat, st.lon, st.lat);
-      if (d > radiusM || (card && !matchesStation(card, systemName, operator, st, d))) return;
+      if (
+        d > radiusM ||
+        (card && !matchesStation(card, systemName, operator, st, d, credits.get(feedId)?.name))
+      )
+        return;
       const point: SharingPoint = {
         provider: feedId,
         lat: st.lat,
@@ -196,7 +214,7 @@ export async function sharingMap(
   const read = () => turn(() => store.near([circle], allowed), signal);
   let wanted = selected;
   if (card) {
-    const found = stations(await read(), circle, Date.now(), query);
+    const found = stations(await read(), circle, Date.now(), credits, query);
     if (found.length !== 1) return empty;
     wanted = found[0]?.provider ?? null;
   }
@@ -205,7 +223,7 @@ export async function sharingMap(
   if (signal.aborted) return empty;
   const view = await read();
   const now = Date.now();
-  const points = stations(view, circle, now, card ? query : undefined);
+  const points = stations(view, circle, now, credits, card ? query : undefined);
   if (card && (points.length !== 1 || points[0]?.provider !== wanted)) return empty;
   const { lat, lon, radiusM } = circle;
   const systems = [...view.nearbySystems()];

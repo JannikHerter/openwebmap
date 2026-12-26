@@ -743,6 +743,22 @@ export function applyFile(
     }
     case "station_status": {
       const f = parseStationStatus(root, cfg.docks);
+      // Some publishers update the counts more often than the station clocks.
+      // Only trust the snapshot within one such cycle, with an explicit publication
+      // time and a documented faster cadence (docs/data-sources/transit.md#on-demand).
+      const published = plausibleTime(
+        f.lastUpdated ?? parseTimestamp((root as Obj).lastUpdatedOther),
+        fetchedAt,
+      );
+      if (published !== undefined) {
+        f.lastUpdated = published;
+        if (cfg.everyS && f.ttlS && cfg.everyS < f.ttlS) {
+          for (const station of f.data) {
+            if (station.reportedAt !== undefined && published - station.reportedAt <= f.ttlS * 1000)
+              station.reportedAt = published;
+          }
+        }
+      }
       if (cfg.everyS) f.ttlS = cfg.everyS;
       next.stationStatus = f.data;
       next.stationStatusAt = Math.min(

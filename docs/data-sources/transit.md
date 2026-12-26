@@ -1421,7 +1421,9 @@ and none had a `ref`, even where OSM had one.
 
 - On a **place card**, `card=bike` or `card=car` first looks at the stations the store already has.
   The fleet must fit the place. Within 25 m, the operator, network or brand must match the system
-  or its operator. Without those tags the station name has to match. When there is a `ref`, it
+  or its operator. Some systems give only a city as their name and omit the operator. In that case
+  also accept an exact station name if the OSM operator is named in the publisher credit.
+  Without operator, network or brand tags the station name has to match. When there is a `ref`, it
   has to match the station id or short name and allows up to 50 m. Conflicting operators still
   rule it out. Only one match wakes its feed. An empty station is worth showing too. Missing
   counts, [unreliable docks](#where-a-ride-may-end) and old reports are unknown.
@@ -1433,13 +1435,35 @@ and none had a `ref`, even where OSM had one.
   by one per two seconds. No answer is cached. The apps
   clear it on hiding, leaving and refreshing once a minute. A status must have 90 seconds of
   its 15 minutes left for transport and display. For station counts an earlier `last_reported`
-  wins over the file time too, so counts can be missing even when planning works.
+  wins over the file time too, except for a [documented faster snapshot](#on-demand).
 - **Restrictions** are approximate. In the square around the centre the service samples the
   planner's geofence at the centres of 96 × 96 cells (about 31 m across at zoom 14, 4 m at 17).
   This respects holes, overlapping areas in feed order and global rules. Narrow areas can go
   missing. Only a ban on riding through or ending a ride for every vehicle type is marked.
   No mark promises permission. Leave out the overlay beyond 32 types, four different sets of
   rules or 1,000 rectangles. The point checks for planning keep their full precision.
+
+**Station match check, 2026-12-26.** For each centre, take up to 50 nearby bicycle rentals
+from `/api/search/reverse` within 5 km and ask the card endpoint against that city's feed.
+The last column counts stations with an available vehicle count in a separate map view of
+radius 1,500 m, including stations with zero vehicles. It needs no OSM match.
+
+| Centre (lat, lon) | System | Cards with a count | Map stations with a count |
+|---|---|---:|---:|
+| Berlin (52.52, 13.4) | nextbike | 0/50 | 120/123 |
+| Dresden (51.05, 13.74) | MOBIbike | 43/50 | 44/44 |
+| Leipzig (51.34, 12.37) | nextbike | 1/3 | 35/36 |
+| Paris (48.8566, 2.3522) | Vélib' | 44/50 | 118/121 |
+| Vienna (48.2082, 16.3738) | WienMobil Rad | 42/50 | 30/30 |
+
+These are samples. Search used the local index for Germany and openwebmap.org for France
+and Austria. In Berlin, 42 places were over 50 m away, four were 25–50 m away without a
+reference and the other four belonged to ADFC/fLotte (two) and Deutsche Bahn Connect/Call
+a Bike (two). None failed on station name alone or ambiguity. The only place marked
+“Nextbike” was 470 m from the nearest station. The spelling matches “nextbike GmbH”,
+but the sample cannot say whether the old station closed. In Paris the system calls
+itself “Paris” and gives no operator. Smovengo is in its credit. Four places were too far
+and two nearby names didn't match. All 44 matches had both bikes and docks.
 
 **Display rights**, checked 2026-12-26. The endpoint sends nothing without `credits=1` or
 without a known credit. The apps link the publisher and the licence for each reading.
@@ -1497,6 +1521,11 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   "Ces jeux de données sont actualisés chaque minute selon la norme GBFS 1.0". The numbers do change
   by the minute (62 of 1,526 stations after a minute and a half, 134 after five, 2026-12-25; only the
   stations' `last_reported` moves once an hour). So the list has `every` 60 s for its live file, with `every_at`.
+  On 2026-12-26 two files 64 s apart had 86 changed counts and **no** changed station times.
+  The publication time (`lastUpdatedOther` here, in Unix seconds) advanced by 61 s. None of the
+  1,526 station times was recent enough on its own. If the documented interval is shorter than
+  the file's `ttl`, use the published snapshot time for counts within one such clock cycle.
+  Still omit older reports and expired files. Fetch time alone cannot override an old report.
 - One host gets at most 4 requests at a time and one every 200 ms: nextbike and Donkey Republic have a hundred
   systems on one server each. The first round after a start therefore takes some minutes. The systems a
   plan waits for don't wait for the gap, and may have 4 more at a time: up to 8 to one host.

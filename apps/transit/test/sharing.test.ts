@@ -1,7 +1,7 @@
 import type { SharingMap } from "@openwebmap/shared/sharing";
 import { expect, it, vi } from "vitest";
 import { packFeed } from "../src/gbfs/packed.ts";
-import { parseStationStatus } from "../src/gbfs/parse.ts";
+import { applyFile, parseStationStatus } from "../src/gbfs/parse.ts";
 import { restrictions } from "../src/gbfs/sharing.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed } from "../src/gbfs/types.ts";
@@ -11,7 +11,7 @@ import { fixtureSystem } from "./gbfs-fixtures.ts";
 
 const station = { id: "farm", name: "Market", shortName: "12", lat: 50, lon: 8, isVirtual: false };
 const credit = { name: "City", licence: "CC BY 4.0" };
-const feed: ParsedFeed = {
+const feed = {
   systemInformation: {
     name: "City Bikes",
     operator: "Wheels GmbH",
@@ -29,8 +29,8 @@ const feed: ParsedFeed = {
     true,
   ).data,
   stationStatusAt: Date.now(),
-};
-function setup(extra: ParsedFeed = {}) {
+} satisfies ParsedFeed;
+function setup(extra: ParsedFeed = {}, publisher = credit) {
   const store = new GbfsStore();
   const asked: string[] = [];
   store.pollOnDemand(async (ids) => {
@@ -44,7 +44,7 @@ function setup(extra: ParsedFeed = {}) {
     far: { ...feed, stationInformation: [{ ...station, lat: 51 }] },
   })) {
     store.update(id, packFeed(data));
-    credits.set(id, credit);
+    credits.set(id, publisher);
   }
   const app = createApp({
     motis: new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis(),
@@ -198,4 +198,33 @@ it("two abandoned pans waiting for cold feeds do not block the next view", async
     release();
     await Promise.all(abandoned);
   }
+});
+
+it("a published snapshot can change faster than the stations' clocks", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const root = {
+    lastUpdatedOther: now - 20,
+    ttl: 3600,
+    data: { stations: [{ station_id: "farm", last_reported: now - 1800, num_bikes_available: 7 }] },
+  };
+  const status = (everyS?: number) =>
+    applyFile({}, "station_status", root, now * 1000, everyS ? { everyS } : {}).feed;
+  const read = async (data: ParsedFeed) => (await setup(data).get("radius=500")).points[0];
+  expect((await read(status()))?.available).toBeUndefined();
+  expect(await read(status(60))).toMatchObject({ available: 7, at: (now - 20) * 1000 });
+  root.lastUpdatedOther = now - 1200;
+  expect((await read(status(60)))?.available).toBeUndefined();
+});
+
+it("without a feed operator require both the named publisher and the station name", async () => {
+  const { get } = setup(
+    {
+      systemInformation: { ...feed.systemInformation, operator: "", name: "Metropolis" },
+    },
+    { ...credit, name: "City, Wheels / Transit" },
+  );
+  const query = "card=bike&operator=Wheels&name=";
+  expect((await get(`${query}Market`)).points).toHaveLength(1);
+  expect((await get(`${query}Square`)).points).toHaveLength(0);
+  expect((await get("card=bike&operator=Wheel&name=Market")).points).toHaveLength(0);
 });
