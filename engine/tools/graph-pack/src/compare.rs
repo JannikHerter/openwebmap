@@ -4,6 +4,8 @@
 use crate::order::Order;
 use crate::pack::Reader;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward};
+use owm_graph::block::Limit;
+use owm_graph::car::too_large;
 use owm_graph::search::{Blocks, Id, Search};
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -93,33 +95,42 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     (n == to).then_some(out)
 }
 
-/// Routes that would go through a road with a limit of at most twice a car (height, width, length, weight), from the
-/// junction before it to the one after it: random routes hardly meet the few in ten thousand. Who may pass is
-/// Valhalla's to say.
-fn tight(a: &Archive, g: &Graph) -> Vec<(usize, usize)> {
-    let mut limits = HashSet::new();
+/// Routes that would go through a road with a limit of less than twice a car (height, width, length, weight), from the
+/// junction before it to the one after it: random routes hardly meet the few in ten thousand. First those through roads
+/// that are too small for a car, and how many that are. Who may pass is Valhalla's to say.
+fn tight(a: &Archive, g: &Graph) -> (Vec<(usize, usize)>, usize) {
+    let (mut closed, mut others) = (HashSet::new(), HashSet::new());
     let tiles: HashSet<u32> = g.edges.iter().map(|e| e.tile).collect();
     for t in tiles.iter().map(|k| &a.tiles[k]) {
-        let small = |kind: u32, v: u64| {
-            kind >> 6 & 1 == 1
-                && matches!((kind & 63, v), (1, ..=320) | (2, ..=380) | (3, ..=540) | (4, ..=160))
-        };
-        limits.extend(t.limits().filter(|x| small(x.1, x.2)).map(|x| (t.key, x.0)));
-    }
-    let tight = |e: &crate::valhalla::Edge| limits.contains(&(e.tile, e.index));
-    let drives = |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1;
-    let mut out = Vec::new();
-    for n in 0..g.own {
-        for e in g.out(n).iter().filter(|e| drives(e) && tight(e)) {
-            let before = g.out(n).iter().filter(|x| x.to != e.to && x.to != NONE && x.opposite != NONE);
-            let before = before.map(|x| (x.to, &g.edges[x.opposite as usize]));
-            let before = before.filter(|(_, x)| drives(x) && !tight(x)).map(|x| x.0);
-            let after = g.out(e.to as usize).iter().filter(|x| drives(x) && !tight(x) && x.to as usize != n);
-            let ends = before.zip(after.map(|x| x.to)).next();
-            out.extend(ends.filter(|x| x.0 != x.1).map(|x| (x.0 as usize, x.1 as usize)));
+        for (index, kind, value) in t.limits() {
+            let limit = |value| Limit { edge: index, kind, value };
+            if too_large(&limit(value)) {
+                closed.insert((t.key, index));
+            } else if too_large(&limit(value / 2)) {
+                others.insert((t.key, index));
+            }
         }
     }
-    out
+    let is = |set: &HashSet<(u32, u32)>, e: &crate::valhalla::Edge| set.contains(&(e.tile, e.index));
+    let drives =
+        |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1 && !is(&closed, e);
+    let through = |set: &HashSet<(u32, u32)>| {
+        let mut out = Vec::new();
+        for n in 0..g.own {
+            for e in g.out(n).iter().filter(|e| e.to != NONE && e.w[3] & 1 == 1 && is(set, e)) {
+                let before = g.out(n).iter().filter(|x| x.to != e.to && x.to != NONE && x.opposite != NONE);
+                let before = before.filter(|x| drives(&g.edges[x.opposite as usize])).map(|x| x.to as usize);
+                let after = g.out(e.to as usize).iter().filter(|x| drives(x) && x.to as usize != n);
+                let ends = before.zip(after.map(|x| x.to as usize)).next();
+                out.extend(ends.filter(|x| x.0 != x.1));
+            }
+        }
+        out
+    };
+    let mut out = through(&closed);
+    let small = out.len();
+    out.extend(through(&others));
+    (out, small)
 }
 
 /// `only_tight`: the routes of [`tight`] instead of random ones.
@@ -134,7 +145,13 @@ pub fn run(
     only_tight: bool,
     host: &str,
 ) {
-    let tight = if only_tight { tight(a, g) } else { Vec::new() };
+    let (tight, small) = if only_tight { tight(a, g) } else { Default::default() };
+    if only_tight {
+        println!(
+            "{} routes at roads with limits, the first {small} at roads too small for a car",
+            tight.len()
+        );
+    }
     let id = |n: usize| -> Id {
         let p = o.position[n];
         let b = o.block_of[p as usize] as usize;
