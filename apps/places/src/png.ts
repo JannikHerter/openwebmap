@@ -319,6 +319,63 @@ export function clearCollar({ width, height, data }: Rgba, colour: "white" | "bl
   return clear.length > before;
 }
 
+/** The square of `side` pixels whose left upper corner is `left`, `top`. */
+export function crop({ width, data }: Rgba, left: number, top: number, side: number): Rgba {
+  const out = new Uint8Array(side * side * 4);
+  for (let y = 0; y < side; y++) {
+    const from = ((top + y) * width + left) * 4;
+    out.set(data.subarray(from, from + side * 4), y * side * 4);
+  }
+  return { width: side, height: side, data: out };
+}
+
+/**
+ * A square image drawn larger, smoothly (bilinear), as the maps draw a tile larger. The colour of
+ * transparent pixels doesn't count.
+ */
+export function enlarge({ width, data }: Rgba, side: number): Rgba {
+  const out = new Uint8Array(side * side * 4);
+  // for each pixel (in both directions): the two it lies between, and how near it is to the second
+  const at = Array.from({ length: side }, (_, i) => {
+    const middle = ((i + 0.5) * width) / side - 0.5;
+    const first = Math.floor(middle);
+    return {
+      first: Math.max(0, first),
+      second: Math.min(width - 1, first + 1),
+      near: middle - first,
+    };
+  });
+  let o = 0;
+  for (const v of at)
+    for (const h of at) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (const [row, col, share] of [
+        [v.first, h.first, (1 - v.near) * (1 - h.near)],
+        [v.first, h.second, (1 - v.near) * h.near],
+        [v.second, h.first, v.near * (1 - h.near)],
+        [v.second, h.second, v.near * h.near],
+      ] as const) {
+        const p = (row * width + col) * 4;
+        const weight = share * (data[p + 3] as number);
+        r += weight * (data[p] as number);
+        g += weight * (data[p + 1] as number);
+        b += weight * (data[p + 2] as number);
+        a += weight;
+      }
+      if (a > 0) {
+        out[o] = Math.round(r / a);
+        out[o + 1] = Math.round(g / a);
+        out[o + 2] = Math.round(b / a);
+        out[o + 3] = Math.round(a);
+      }
+      o += 4;
+    }
+  return { width: side, height: side, data: out };
+}
+
 /**
  * Draws the layers in order, each over the ones before ("source over"). All must have the
  * same size.

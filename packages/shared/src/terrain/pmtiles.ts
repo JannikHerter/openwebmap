@@ -1,5 +1,6 @@
 import { type FileHandle, open } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
+import { isCoarserTile } from "../coarser-tile.ts";
 
 /**
  * Reads single tiles from a local PMTiles v3 archive (https://github.com/protomaps/PMTiles,
@@ -140,18 +141,21 @@ export class PmTiles {
     }
   }
 
-  /** The tile's bytes (decompressed), or undefined if the archive has no such tile. */
+  /** The tile's bytes (decompressed), or undefined if the archive has no such tile
+   *  (or a mark that it was left out, coarser-tile.ts). */
   async tile(z: number, x: number, y: number): Promise<Uint8Array | undefined> {
     const id = tileId(z, x, y);
     let entries = this.root;
     for (let depth = 0; depth < 4; depth++) {
       const e = findEntry(entries, id);
       if (!e) return undefined;
-      if (e.runLength > 0)
-        return unpack(
+      if (e.runLength > 0) {
+        const tile = unpack(
           await read(this.file, this.header.dataOffset + e.offset, e.length),
           this.header.tileCompression,
         );
+        return isCoarserTile(tile) ? undefined : tile;
+      }
       entries = await this.leaf(e);
     }
     throw new PmTilesError("directories nested too deep");

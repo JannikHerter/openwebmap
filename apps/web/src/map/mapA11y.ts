@@ -10,7 +10,7 @@ export const MAX_ITEMS = 9;
 /** Closer than this they're drawn on top of each other: one click target. */
 const OVERLAP_PX = 8;
 
-export type MapItemKind = "event" | "poi" | "place";
+export type MapItemKind = "event" | "saved" | "poi" | "place";
 
 /** Something drawn on the map that a click would open. */
 export interface MapItem {

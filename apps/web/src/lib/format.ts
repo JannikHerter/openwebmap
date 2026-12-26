@@ -8,6 +8,13 @@ export function formatDecimal(n: number): string {
   return numberFmt.format(n);
 }
 
+const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+
+/** 20 → "20%" / "20 %" depending on the language. */
+export function formatPercent(n: number): string {
+  return percentFmt.format(n / 100);
+}
+
 const priceFmt = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 
 /** 1160 (cents) → "€11.60" / "11,60 €" depending on the language. */

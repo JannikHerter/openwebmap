@@ -10,6 +10,7 @@ import {
   parseFrance,
   parseItaly,
   parsePortugal,
+  parseSpain,
 } from "../src/fuel/feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "../src/fuel/mtsk.ts";
 import { localDay, parseStatbel, parseStatec, statbelDay } from "../src/fuel/official.ts";
@@ -186,7 +187,8 @@ describe("FuelStore and /v1/fuel", () => {
   });
 });
 
-// trimmed real files of 22 and 23 December 2026 (Licence Ouverte 2.0, IODL 2.0, DGEG's terms)
+// trimmed real files of 22, 23 and 25 December 2026 (Licence Ouverte 2.0, IODL 2.0, DGEG's terms,
+// Spain's CC BY 4.0)
 describe("open station prices", () => {
   const france = readFileSync(join(fixtures, "fuel-fr.xml"), "latin1");
   const italy = [read("fuel-it-stations.csv"), read("fuel-it-prices.csv")] as const;
@@ -272,6 +274,37 @@ describe("open station prices", () => {
     // "Genérico" is no brand
     expect(stations[2]).not.toHaveProperty("brand");
     expect(parsePortugal({})).toEqual([]);
+  });
+
+  it("reads Spain's rows, all with the time of the file", () => {
+    const spain = JSON.parse(read("fuel-es.json"));
+    const stations = [...parseSpain(spain)];
+    // the one at 0, 0 is left out
+    expect(stations.map((s) => s.name)).toEqual([
+      "",
+      "REPSOL",
+      "",
+      "SHELL AGAETE",
+      "NATURGY ES GNV ALBACETE",
+    ]);
+    const time = at("2026-12-25T09:09");
+    expect(stations[1]).toEqual({
+      id: "11087",
+      name: "REPSOL",
+      brand: "REPSOL",
+      address: "AUTOVIA A-31 KM. 69, 02007 ALBACETE",
+      lngLat: [-1.891361, 39.031528],
+      // not the dearer "Gasoleo Premium"
+      prices: { e5: 1.499, super98: 1.629, diesel: 1.729, lpg: 1.165 },
+      times: { e5: time, super98: time, diesel: time, lpg: time },
+    });
+    // "Nº 10.935" and "(SIN RÓTULO)" are no brands
+    expect(stations[0]).not.toHaveProperty("brand");
+    expect(stations[2]).not.toHaveProperty("brand");
+    // natural gas only: nothing we show
+    expect(stations[4]?.prices).toEqual({});
+    expect([...parseSpain({})]).toEqual([]);
+    expect([...parseSpain({ ...spain, Fecha: "" })]).toEqual([]);
   });
 
   it("answers from the packed form, with the station's clock", () => {

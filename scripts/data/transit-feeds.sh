@@ -38,6 +38,7 @@ unset -f transit_feeds
 # MobiData BW (Datenlizenz Deutschland – Namensnennung 2.0), nextbike and Donkey Republic
 # (CC0), esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). Left out: Lime (own
 # terms), Dott, Zeus and De Lijn's Blue-bike (no licence stated).
+# shellcheck disable=SC2034 # read by the scripts that source this file
 TRANSIT_GBFS_FEEDS=(
   "callabike|https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/gbfs|DL-DE-BY-2.0|MobiData BW"
   "kvv-nextbike|https://api.mobidata-bw.de/sharing/gbfs/v3/nextbike_fg/gbfs|DL-DE-BY-2.0|MobiData BW"

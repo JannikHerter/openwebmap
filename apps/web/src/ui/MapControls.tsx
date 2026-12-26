@@ -9,8 +9,10 @@ import { useMapLayers } from "../map/layers.ts";
 import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
+import { useMovingParked } from "../parking/parked.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { useAppState } from "../state.tsx";
+import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { LocationDialog } from "./LocationDialog.tsx";
@@ -26,17 +28,23 @@ const FIX_MAX_AGE_MS = 60_000;
 
 export function MapControls({
   navigation,
+  onReachLayers,
 }: {
   navigation?: { following: boolean; follow3d: boolean; setFollow3d: (on: boolean) => void };
+  /** A finger, pointer or the keyboard is on the layers button: fetch what the picker may need. */
+  onReachLayers?: () => void;
 }) {
   const { formatDistance } = useDistances();
   const map = useMap();
-  const { trafficVisible, view, measure, picking } = useAppState();
+  const { view, measure, picking } = useAppState();
+  const traffic = useTraffic();
+  const movingParked = useMovingParked();
+  /** A tap on the map picks a spot: the dot must not take it. */
+  const selecting = measure || picking !== undefined || view === "addPlace" || movingParked;
   const navigating = !!navigation;
   const [accuracy, setAccuracy] = useState<number>();
   const [dot, setDot] = useState<HTMLElement | null>(null);
   const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
-  const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [mapTilted, setMapTilted] = useState(false);
   const tilted = navigation?.following ? navigation.follow3d : mapTilted;
@@ -141,7 +149,7 @@ export function MapControls({
 
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
-      {dot && accuracy !== undefined && !measure && picking === undefined && view !== "addPlace"
+      {dot && accuracy !== undefined && !selecting
         ? createPortal(
             <button
               type="button"
@@ -167,6 +175,8 @@ export function MapControls({
         title={t("layers")}
         aria-label={t("layers")}
         aria-expanded={layersOpen}
+        onPointerEnter={onReachLayers}
+        onFocus={onReachLayers}
         onClick={() => setLayersOpen((open) => !open)}
       >
         <Icon name="layers" />
@@ -223,11 +233,11 @@ export function MapControls({
       </button>
       <button
         type="button"
-        className={`map-button traffic${trafficVisible ? " active" : ""}`}
+        className={`map-button traffic${traffic.on ? " active" : ""}`}
         title={t("trafficLayer")}
         aria-label={t("trafficLayer")}
-        aria-pressed={trafficVisible}
-        onClick={() => dispatch({ type: "setTrafficVisible", visible: !trafficVisible })}
+        aria-pressed={traffic.on}
+        onClick={() => traffic.show(!traffic.on)}
       >
         <Icon name="traffic" />
       </button>
