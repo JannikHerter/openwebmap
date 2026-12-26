@@ -79,7 +79,7 @@ its body is read (cancel the request: the body can be 13 GB), and so is a wrong 
 
 - **Release** = one manifest, `/data/<region>/<release>.json`: format version, and per dataset (`graph`, `hierarchy.car`, `search`, `transit` …)
   a **stack of packs**, newest first: `{file, id, len, root}`. File names contain the pack's id, so a URL never changes its content. The id is `Built::id`: a hash of the root's table and of the CRCs that only stand in blocks
-  (sheets, linked blocks from search format 6 on). It is **not** a hash of the root alone: a sheet can change while `len` and `root` stay the same.
+  (sheets, linked blocks from search format 7 on; such a CRC is mixed with the block's place in the file). It is **not** a hash of the root alone: a sheet can change while `len` and `root` stay the same.
   **Order of publishing:** write under a temporary name, open and check it, give it its name with the id, upload it, and only then switch `current.json`. Files of the release
   before stay until no reader can still have it open. **A reader stays with its release:** a running search, route or saved question goes on with the packs it began with.
   `/data/current.json` names the current release (the only file that is not immutable, `no-cache`).
