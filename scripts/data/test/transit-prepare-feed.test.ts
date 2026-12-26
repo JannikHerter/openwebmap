@@ -842,7 +842,8 @@ describe("transit-prepare-feed.py", () => {
       ...FILES,
       "trips.txt":
         "route_id,service_id,trip_id\nr1,now,part\nr1,now,longer\nr1,now,later\n" +
-        "r1,now,daily\nr1,extra,onceToo\nr1,now,waits\nr1,now,early\nr1,now,short\n",
+        "r1,now,daily\nr1,extra,onceToo\nr1,now,waits\nr1,now,early\nr1,now,short\n" +
+        "r1,now,minute\nr1,now,minuteToo\n",
       "stop_times.txt":
         head +
         // (the other train waits at s2, this one ends there)
@@ -853,14 +854,17 @@ describe("transit-prepare-feed.py", () => {
         calls("daily", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
         calls("onceToo", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
         // at s2 one leaves later than the other file's, one arrives earlier: people could miss a connection
-        calls("waits", "10:00:00-10:00:00,s1", "10:10:00-10:15:00,s2", "10:20:00-10:20:00,s3") +
+        calls("waits", "10:00:00-10:00:00,s1", "10:10:00-10:14:00,s2", "10:20:00-10:20:00,s3") +
         calls("early", "10:00:00-10:00:00,s1", "10:08:00-10:12:00,s2", "10:20:00-10:20:00,s3") +
+        // (a minute is only how the two files round)
+        calls("minute", "10:00:00-10:00:00,s1", "10:09:00-10:12:00,s2", "10:20:00-10:20:00,s3") +
+        calls("minuteToo", "10:00:00-10:00:00,s1", "10:10:00-10:13:00,s2", "10:20:00-10:20:00,s3") +
         // (leaving earlier, or arriving later, is no reason)
         calls("short", "10:00:00-10:00:00,s1", "10:10:00-10:10:00,s2", "10:20:00-10:20:00,s3"),
     });
     const days = ["--first-day", "2026-12-10", "--days", "10"];
     const log = run(zip, ...days, "--not-in", other);
-    expect(log).toContain("3 trips left out: other.gtfs.zip has them");
+    expect(log).toContain("5 trips left out: other.gtfs.zip has them");
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id\nr1,now,longer\nr1,now,later\nr1,now,daily\n" +
         "r1,now,waits\nr1,now,early\n",
@@ -869,7 +873,7 @@ describe("transit-prepare-feed.py", () => {
     // without the other file all stay
     rmSync(other);
     run(zip, ...days, "--not-in", other);
-    expect(out("trips.txt").trim().split("\n")).toHaveLength(9);
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(11);
   });
 
   it("keeps the trips that stand for many departures, or that only such a one has", () => {
