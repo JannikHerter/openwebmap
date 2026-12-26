@@ -118,14 +118,17 @@ access point saved of a file. It looks for a new one four times a day.
 import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
 connection). On 2026-12-26 our server got the file at once.
 
-- **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` runs `transit-feeds.py serve` on the server.
+- **It is off until someone switches it on** with `scripts/data/install-transit-timer.sh fetch` on the server (`fetch-off` ends it). Neither a
+  deploy nor `install-transit-timer.sh` alone does that, and the import works without it.
+- **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` then runs `transit-feeds.py serve`.
   It asks only for a newer file, with the same name and checks as the import, and has 10 min. The import doesn't wait for it.
 - **The transit service passes the files on**, at `/api/transit/v1/timetables/<id>.zip`, with the source, the licence, the day
   and what we changed in `<id>.json` beside it. It knows only the files on the list the script writes, and there is no list to browse.
 - **The import** takes them from there (`TRANSIT_SERVED_FROM` in the workflow). Without that variable, on a server that
-  imports itself or on your computer, they come from the publisher.
-- **When the publisher doesn't answer our server either,** it isn't asked in any other way. The last file is given out for three
-  days. Then the import reports the feed as failed and uses its own last good file, as for every feed.
+  imports itself or on your computer, they come from the publisher. If our server has no file, the import asks the publisher too, as
+  for every other feed.
+- **When the publisher doesn't answer our server either,** the last file is given out for three days, then no longer.
+  There is no third way to ask it. The import uses its own last good file and reports the feed as failed.
 - **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error).
   Croatia's open licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
   [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Where a licence allows giving others only

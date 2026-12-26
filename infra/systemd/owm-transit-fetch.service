@@ -1,7 +1,7 @@
 # Loads the timetables whose publishers don't answer GitHub's runners, for the import there
 # (scripts/data/transit-feeds.py serve; the transit service passes them on). On its own: when it
 # fails or takes too long, the import starts all the same.
-# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@.
+# Installed only by "scripts/data/install-transit-timer.sh fetch", which fills in @ROOT@.
 [Unit]
 Description=OpenWebMap: load timetables for the import that only this server gets
 Wants=network-online.target

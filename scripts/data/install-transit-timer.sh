@@ -10,13 +10,16 @@
 #           data/transit/upload (created here); the timer is disabled. And, once
 #           ~/.config/openwebmap/transit-dispatch.env holds a token, owm-transit-dispatch.timer,
 #           which starts the import on GitHub Actions at the workflow's schedule times
-#           (scripts/data/dispatch-transit-import.sh: GitHub's scheduler is unreliable).
-#           Before it, owm-transit-fetch.timer loads the files that only this box gets from their
-#           publishers (transit-feeds.py serve)
+#           (scripts/data/dispatch-transit-import.sh: GitHub's scheduler is unreliable)
 #
 #   scripts/data/install-transit-timer.sh            install and enable (again after
 #                                                    changing TRANSIT_REFRESH)
 #   scripts/data/install-transit-timer.sh remove     disable and remove
+#   scripts/data/install-transit-timer.sh fetch      also load, daily before the import, the files
+#                                                    whose publishers don't answer GitHub's runners
+#                                                    (owm-transit-fetch.timer, transit-feeds.py serve).
+#                                                    Only this switches it on: "install" doesn't
+#   scripts/data/install-transit-timer.sh fetch-off  no longer
 #
 # A user timer runs only while that user has a session, unless lingering is on:
 # `sudo loginctl enable-linger <user>` (needed on a server nobody logs in to). A run missed
@@ -44,8 +47,7 @@ case "${1:-install}" in
     mode="${mode:-import}"
     [[ $mode == import || $mode == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $mode" >&2; exit 1; }
     mkdir -p "$UNIT_DIR"
-    for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path" "$DISPATCH.service" "$DISPATCH.timer" \
-      "$FETCH.service" "$FETCH.timer"; do
+    for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path" "$DISPATCH.service" "$DISPATCH.timer"; do
       # @ROOT@ → this checkout ("|" as sed's separator: paths have no "|" … checked here)
       [[ $ROOT != *"|"* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
       sed "s|@ROOT@|$ROOT|g; s|@MODE@|$mode|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
@@ -55,7 +57,7 @@ case "${1:-install}" in
       # where upload-transit.sh's key may write (rrsync's directory)
       mkdir -p "$ROOT/data/transit/upload"
       systemctl --user disable --now "$NAME.timer" 2>/dev/null || true
-      systemctl --user enable --now "$UPLOAD.path" "$FETCH.timer"
+      systemctl --user enable --now "$UPLOAD.path"
       systemctl --user status --no-pager "$UPLOAD.path" | head -n 3
       if [[ -f $DISPATCH_CONF ]] && grep -q '^TRANSIT_DISPATCH_TOKEN=.' "$DISPATCH_CONF"; then
         chmod 600 "$DISPATCH_CONF"
@@ -67,7 +69,7 @@ case "${1:-install}" in
           "starts the import (docs/hosting.md#transit-imports-from-github-actions)"
       fi
     else
-      systemctl --user disable --now "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
+      systemctl --user disable --now "$UPLOAD.path" "$DISPATCH.timer" 2>/dev/null || true
       systemctl --user enable --now "$NAME.timer"
       systemctl --user list-timers "$NAME.timer"
     fi
@@ -75,6 +77,23 @@ case "${1:-install}" in
       echo "note: lingering is off, so the timer runs only while $(id -un) is logged in" \
         "(sudo loginctl enable-linger $(id -un) to change that)"
     fi
+    ;;
+  fetch)
+    # (paths as above)
+    [[ $ROOT != *[[:space:]\|]* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
+    mkdir -p "$UNIT_DIR"
+    for unit in "$FETCH.service" "$FETCH.timer"; do
+      sed "s|@ROOT@|$ROOT|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
+    done
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$FETCH.timer"
+    systemctl --user list-timers "$FETCH.timer"
+    ;;
+  fetch-off)
+    systemctl --user disable --now "$FETCH.timer" 2>/dev/null || true
+    rm -f "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
+    systemctl --user daemon-reload
+    echo "removed $FETCH"
     ;;
   remove)
     systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
@@ -85,7 +104,7 @@ case "${1:-install}" in
     echo "removed $NAME"
     ;;
   *)
-    echo "usage: $0 [install|remove]" >&2
+    echo "usage: $0 [install|remove|fetch|fetch-off]" >&2
     exit 1
     ;;
 esac

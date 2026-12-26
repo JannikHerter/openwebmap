@@ -1425,10 +1425,9 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
-Before that, at 04:40 UTC, `owm-transit-fetch.timer` loads the few timetables whose publishers don't answer GitHub's runners
-(`journalctl --user -u owm-transit-fetch`), and the transit service passes them on to the import
-([data-sources/transit.md](data-sources/transit.md#feeds)). `install-transit-timer.sh` sets it up with the other timers: run it
-again after the update that brings it, and once `systemctl --user start owm-transit-fetch`.
+Before that the box can load the few timetables whose publishers don't answer GitHub's runners, and pass them on to the import
+([data-sources/transit.md](data-sources/transit.md#feeds)). That is optional and off: `scripts/data/install-transit-timer.sh fetch` switches it on
+(daily at 04:40 UTC, `journalctl --user -u owm-transit-fetch`), `systemctl --user start owm-transit-fetch` runs it at once.
 
 1. It restores the last good file of every feed from the **draft release** `transit-feeds`
    (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`

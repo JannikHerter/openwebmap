@@ -657,6 +657,14 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     asked.length = 0;
     await run(["download"]);
     expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip"]);
+    // our server has no file: the publisher is asked, as without it
+    asked.length = 0;
+    delete files["/served/a.zip"];
+    files["/a.zip"] = { body: gtfs(32), date: "2026-12-22" };
+    const { out } = await run(["download"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip", "/served/a.zip"]);
+    expect(out).toContain("a: new,");
+    expect(readFileSync(join(feedDir(), "a.gtfs.zip"))).toEqual(files["/a.zip"].body);
     // (the server itself always asks the publisher)
     asked.length = 0;
     await run(["serve"], { TRANSIT_SERVED_FROM: `${host}/served` });

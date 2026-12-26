@@ -338,10 +338,11 @@ def server(url):
     return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
 
 
-def address(feed):
-    """Where a feed's file is loaded from: the publisher, or our server, which loaded it there."""
+def addresses(feed):
+    """Where a feed's file is loaded from, in this order: our server, if that loads it, and the publisher
+    (our server may have no file: its timer is off, or the publisher didn't answer it either)."""
     base = os.environ.get("TRANSIT_SERVED_FROM")
-    return f"{base}/{feed['id']}.zip" if base and feed.get("fetch") else feed["url"]
+    return [*([f"{base}/{feed['id']}.zip"] if base and feed.get("fetch") else []), feed["url"]]
 
 
 def resolve(url):
@@ -511,8 +512,18 @@ def sha256(path):
 
 def fetch(feed, old, seconds, checks):
     """Downloads one feed. Returns (its new state, a line for the log); raises Bad."""
-    fid, path = feed["id"], zip_of(feed["id"])
-    url = resolve(address(feed))
+    end, tries = time.monotonic() + seconds, addresses(feed)
+    for i, address in enumerate(tries):
+        try:
+            return fetch_from(address, feed, old, end - time.monotonic(), checks)
+        except Bad as e:
+            if i + 1 == len(tries) or end - time.monotonic() < 5:
+                raise
+            print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
+
+
+def fetch_from(address, feed, old, seconds, checks):
+    path, url = zip_of(feed["id"]), resolve(address)
     part, head = path + ".part", path + ".head"
     force = os.environ.get("FORCE") == "1"
     # Whether to ask only for a newer file: only at the address the file came from. A new one
@@ -524,7 +535,7 @@ def fetch(feed, old, seconds, checks):
             "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
             "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
-    served = url != feed["url"] and url == address(feed)
+    served = address != feed["url"]
     if same:
         # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
         args += [] if served else ["-z", path]
@@ -600,7 +611,7 @@ def download_feeds(feeds):
     queues = collections.defaultdict(list)
     # (the required and the big ones first: they matter and take longest)
     for f in sorted(feeds, key=lambda f: (not f.get("required"), -state.get(f["id"], {}).get("bytes", 0))):
-        queues[server(address(f))].append(f)
+        queues[server(addresses(f)[0])].append(f)
     slots, checks = threading.BoundedSemaphore(8), threading.BoundedSemaphore(os.cpu_count() or 2)
 
     def work(queue):
