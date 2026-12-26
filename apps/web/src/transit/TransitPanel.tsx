@@ -1146,11 +1146,14 @@ function usePaging(theirs: boolean) {
   const current = useRef(trip);
   current.current = trip;
   const request = useRef<AbortController | undefined>(undefined);
+  /** Pages of the first list that are still to be looked at for shared vehicles. */
+  const [behind, setBehind] = useState<("earlier" | "later")[]>([]);
   useEffect(() => {
     void trip;
     return () => {
       request.current?.abort();
       setBusy(undefined);
+      setBehind([]);
     };
   }, [trip]);
   const ask = async (page: "earlier" | "later", shared: boolean, signal: AbortSignal) => {
@@ -1185,16 +1188,35 @@ function usePaging(theirs: boolean) {
     const controller = new AbortController();
     request.current = controller;
     setBusy(page);
-    // While there are none with shared vehicles, their list has no buttons of its own.
-    const both = !theirs && !!sharing && !state.itineraries.some(usesSharing);
     ask(page, theirs, controller.signal)
+      .then(() => {
+        if (!theirs && sharing && !controller.signal.aborted)
+          setBehind((pages) => [...pages, page]);
+      })
       .catch(() => {})
       .finally(() => {
         if (request.current === controller) setBusy(undefined);
-      })
-      .then(() => (both ? ask(page, true, controller.signal) : undefined))
-      .catch(() => {});
+      });
   };
+  // While there are none with shared vehicles, their list has no buttons of its own: it follows
+  // the first one, page by page, once its own first answer is there.
+  const follow = useRef(ask);
+  follow.current = ask;
+  const status = sharing?.status;
+  const listed = state.itineraries.some(usesSharing);
+  useEffect(() => {
+    const [page] = behind;
+    if (!page || status === "loading") return;
+    if (status !== "ready" || listed) return setBehind([]);
+    const controller = new AbortController();
+    follow
+      .current(page, true, controller.signal)
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setBehind((pages) => pages.slice(1));
+      });
+    return () => controller.abort();
+  }, [behind, status, listed]);
   return { busy, load, cursors };
 }
 
@@ -1344,11 +1366,8 @@ function SharingLine({
         .map((it) => minute(it.end)),
     );
   const sooner = transitTime.arriveBy ? 0 : soonest(others) - soonest(trips);
-  /** The shortest of a list (of those that can't be taken any more, if there are no others). */
-  const shortest = (list: TransitItinerary[]) => {
-    const works = usable(list);
-    return Math.min(...(works.length ? works : list).map((it) => it.durationS));
-  };
+  const shortest = (list: TransitItinerary[]) => Math.min(...list.map((it) => it.durationS));
+  const works = usable(trips);
   const result = (n: number, durationS: number, soonerMin: number) =>
     [
       tn("sharingTrips", n, { duration: formatDuration(durationS) }),
@@ -1375,7 +1394,7 @@ function SharingLine({
     <div className="sharing-line" role="status">
       {trips.length ? (
         <button type="button" ref={button} onClick={onOpen}>
-          {body(result(trips.length, shortest(trips), sooner))}
+          {body(works.length ? result(trips.length, shortest(works), sooner) : t("sharingGone"))}
           <Icon name="arrow-down" />
         </button>
       ) : (
@@ -1401,30 +1420,35 @@ function useSharingJump() {
   const dispatch = useDispatch();
   const button = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  /** Scrolls the panel (scrollIntoView moves the page behind it too) and says where it was. */
+  /** Scrolls the panel (scrollIntoView moves the page behind it too). */
   const jump = useCallback(() => {
     const panel = heading.current?.closest(".panel-body");
     if (!heading.current || !panel) return;
-    const from = panel.scrollTop;
     heading.current.focus({ preventScroll: true });
     const below = heading.current.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    panel.scrollTop = from + below - 8;
-    return { panel, from };
+    panel.scrollTop += below - 8;
+    return panel;
   }, []);
   useEffect(() => {
-    const was = atSharing && jump();
-    if (!was) return;
+    const panel = atSharing !== undefined && jump();
+    if (!panel) return;
     return () => {
       // (gone with the trip, or under another page)
       if (!button.current) return;
       button.current.focus({ preventScroll: true });
-      was.panel.scrollTop = was.from;
+      panel.scrollTop = atSharing;
     };
   }, [atSharing, jump]);
   return {
     button,
     heading,
-    open: () => void (atSharing ? jump() : dispatch({ type: "showSharing" })),
+    open: () => {
+      if (atSharing !== undefined) jump();
+      else {
+        const from = heading.current?.closest(".panel-body")?.scrollTop ?? 0;
+        dispatch({ type: "showSharing", from });
+      }
+    },
   };
 }
 
@@ -1482,7 +1506,9 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               button={jump.button}
             />
           ) : null}
-          {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
+          {modesMissing ? (
+            <p role="status">{t(sharing ? "transitModesUnshared" : "transitModesUnavailable")}</p>
+          ) : null}
           <Connections {...list} groups={lists[0]} />
           {shared.length ? (
             <>

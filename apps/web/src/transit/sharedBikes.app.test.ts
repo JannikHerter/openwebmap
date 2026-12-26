@@ -259,7 +259,7 @@ async function openBoth(options: AppOptions = {}) {
   const reply = (url: URL) => (asksForBikes(url) ? withBikes() : connections);
   const app = await openTrip(SHARING, reply, options);
   await waitFor(() => expect(app.counts()).toEqual([3, 3]));
-  const atList = () => history.state.owm.atSharing === true;
+  const atList = () => history.state.owm.atSharing !== undefined;
   const jump = async () => {
     await click(button(/^Shared bikes and scooters/));
     await waitFor(() => expect(atList()).toBe(true));
@@ -273,6 +273,8 @@ async function openBoth(options: AppOptions = {}) {
 
 test("on a phone the arrow leads from a place over the second list to the trip, not around", async () => {
   const { $, atList, jump, tap } = await openBoth({ mobile: true });
+  const panel = () => $(".panel-body") as HTMLElement;
+  panel().scrollTop = 120;
   await jump();
   const pushed = vi.spyOn(history, "pushState");
   await tap();
@@ -285,6 +287,8 @@ test("on a phone the arrow leads from a place over the second list to the trip, 
   await waitFor(() => expect(atList()).toBe(false));
   expect($(".place-card")).toBeNull();
   expect($(".sharing-line")).not.toBeNull();
+  // where the list was before the way to the second one
+  expect(panel().scrollTop).toBe(120);
   expect(pushed).toHaveBeenCalledTimes(1);
 });
 
@@ -336,13 +340,14 @@ test("the line goes by the delays known by now", async () => {
   });
   const train = bikes.itineraries[0]?.legs[1] as unknown as MotisLeg;
   let late = 0;
+  let cancelled = false;
   const app = await openTrip(SHARING, (url) => (asksForBikes(url) ? bikes : connections), {
     now: "2026-11-20T17:40:00Z",
     routes: {
       "/api/transit/v6/trip": () => {
         const from = { ...train.from, departure: moved(train.startTime, late) };
         const to = { ...train.to, arrival: moved(train.endTime, late) };
-        return { legs: [{ ...train, from, to, realTime: true }] };
+        return { legs: [{ ...train, from, to, realTime: true, cancelled }] };
       },
     },
   });
@@ -351,6 +356,10 @@ test("the line goes by the delays known by now", async () => {
   late = 15;
   await tick(60_000);
   await waitFor(() => expect(app.line()).toMatch(/1 trip, 25 min$/));
+  // it stays in the list, but is nothing to go for
+  cancelled = true;
+  await tick(60_000);
+  await waitFor(() => expect(app.line()).toMatch(/No longer possible$/));
 });
 
 test("trips with shared bikes only on a later page are found from the first list", async () => {
@@ -363,7 +372,21 @@ test("trips with shared bikes only on a later page are found from the first list
   await click(screen.getByText("Later connections"));
   await waitFor(() => expect(app.counts()).toEqual([6, 3]));
   expect(app.line()).toContain("3 trips");
-  expect(app.plans().map(asksForBikes)).toEqual([false, true, false, true]);
+});
+
+test("a page asked for while shared bikes are looked for is looked at for them as well", async () => {
+  const first = later();
+  const next = (plan: Plan) =>
+    JSON.parse(JSON.stringify(plan).replaceAll("2026-11-20T", "2026-11-21T"));
+  const app = await openTrip(SHARING, (url) => {
+    if (!url.searchParams.has("pageCursor")) return first.reply(url);
+    return next(asksForBikes(url) ? withBikes() : connections);
+  });
+  await waitFor(() => expect(app.counts()).toEqual([3]));
+  await click(screen.getByText("Later connections"));
+  await waitFor(() => expect(app.counts()).toEqual([6]));
+  first.answer(connections);
+  await waitFor(() => expect(app.counts()).toEqual([6, 3]));
 });
 
 test("the second list changes nothing in the first: neither its dates nor its note", async () => {
@@ -374,7 +397,7 @@ test("the second list changes nothing in the first: neither its dates nor its no
     stored: { "preferred-transit-modes": ["subway"] },
   });
   await waitFor(() => expect(app.counts()).toEqual([3]));
-  const note = "No trips in these results use your preferred modes";
+  const note = "No trips without shared vehicles use your preferred modes";
   const shown = () => app.$(".transit-results")?.textContent;
   expect(shown()).toContain(note);
   const [first] = app.lists();

@@ -239,7 +239,7 @@ function UrlSync() {
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
         (!now.rentals || entry?.under === "directions:rentals") &&
-        (!now.atSharing || before.atSharing)
+        (now.atSharing === undefined || before.atSharing !== undefined)
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
@@ -622,8 +622,9 @@ function Panel({
                 const { under } = (window.history.state ?? {}) as { under?: string };
                 // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
                 const trip = under === "directions" || under === TRIP_CARD;
-                if (rentals || (atSharing && trip)) window.history.back();
-                else dispatch({ type: atSharing ? "leaveSharing" : "home" });
+                const sharing = atSharing !== undefined;
+                if (rentals || (sharing && trip)) window.history.back();
+                else dispatch({ type: sharing ? "leaveSharing" : "home" });
               }}
             >
               <Icon name="back" />

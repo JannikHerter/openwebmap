@@ -184,8 +184,11 @@ export interface AppState {
    * them, with its own pages. Both are in `itineraries`. Unset: there is one list.
    */
   sharing?: { status: "loading" | "ready" | "error"; cursors?: TransitCursors };
-  /** Went from the line above the trips to that list: a page of its own, Back returns. */
-  atSharing?: boolean;
+  /**
+   * Went from the line above the trips to that list: a page of its own, Back returns. How far the
+   * panel was scrolled then.
+   */
+  atSharing?: number;
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
   /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
@@ -391,7 +394,7 @@ export type Action =
     }
   /** The whole plan after the trips without shared vehicles. None: it failed. */
   | { type: "sharingLoaded"; plan?: TransitPlan }
-  | { type: "showSharing" }
+  | { type: "showSharing"; from: number }
   | { type: "leaveSharing" }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
@@ -1219,7 +1222,7 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "showSharing":
       // (a page of its own, so the small card beside the directions closes)
-      return { ...state, view: "directions", atSharing: true };
+      return { ...state, view: "directions", atSharing: action.from };
     case "leaveSharing":
       return { ...state, atSharing: undefined };
     case "setFewerTransfers": {
@@ -1330,7 +1333,7 @@ export function reducer(state: AppState, action: Action): AppState {
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
         transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };
-      if (action.snapshot.atSharing) next.atSharing = true;
+      if (action.snapshot.atSharing !== undefined) next.atSharing = action.snapshot.atSharing;
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
