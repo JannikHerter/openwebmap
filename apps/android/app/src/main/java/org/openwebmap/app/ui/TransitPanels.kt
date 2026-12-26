@@ -431,7 +431,7 @@ internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier
                     LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OwmIcon(streetLegIcon(leg), null, size = 16.dp)
+                        OwmIcon(if (leg.isChange) R.drawable.ic_clock else streetLegIcon(leg), null, size = 16.dp)
                         Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
                     }
                 }
