@@ -559,6 +559,8 @@ describe("transit-prepare-feed.py", () => {
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
         'r1,A,Coach 1,"Nice, Lyon",3\nr2,A,FLX,,2\nr3,A,Night,,201\n',
       "trips.txt": "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,NCE\n",
+      "stop_times.txt":
+        "trip_id,stop_id,stop_sequence,departure_time,stop_headsign\nt1,a,1,08:00:00,AM\nt1,b,2,09:00:00,AM\n",
     });
     run(zip, "--bus-class", "200", "--rail-class", "102", "--headsigns", "none");
     expect(out("routes.txt")).toBe(
@@ -568,6 +570,7 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign_code\nr1,now,t1,NCE\n",
     );
+    expect(out("stop_times.txt").split("\n")[0]).toMatch(/,stop_headsign_code$/);
   });
 
   it("shows a destination without the line in front of it", () => {
