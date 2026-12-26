@@ -335,9 +335,9 @@ data class TripMoment(
         // (nobody should go to the platform of a train that doesn't take them, or only to where nothing goes on)
         val next = (step as? TripStep.Board)?.ride?.takeIf { !stuck && (lost == null || way == null || ridesOf(way).firstOrNull()?.on?.ride?.tripId == it.on.ride?.tripId) }
         val from = next?.on?.from
-        // (also back to the timetable's, for who was sent to another one)
-        if (from?.track != null && (from.trackChanged || said.any { it.what == News.PLATFORM && it.about.startsWith("${from.name} ") })) {
-            add(TripNews(News.PLATFORM, "${from.name} ${from.track}"))
+        // (also back to the timetable's, for who was sent to another one; without live data that is only what was planned)
+        if (from?.track != null && (from.trackChanged || (next.on.realTime && said.any { it.what == News.PLATFORM && it.about.startsWith("${next.index} ") }))) {
+            add(TripNews(News.PLATFORM, "${next.index} ${from.track}"))
         }
     }
 }
@@ -374,6 +374,15 @@ data class FollowedTrip(
 
     /** The answer to what they say now: another one suggests nothing. */
     private val current: FollowAnswer? get() = answer?.takeIf { it.said == said }
+
+    /** The stop to get off at, when that is later than they may have been told: the train is held, or they aren't in it yet. */
+    fun offLater(now: Long): String? {
+        val moment = at(now)
+        val ride = moment.offNext ?: (moment.step as? TripStep.Board)?.ride ?: return null
+        val notOn = moment.offNext == null && said?.aboard == false
+        // (not for a minute more or less)
+        return ride.off.to.name.takeIf { notOn || ride.off.end - now > 2 * GET_OFF_SOON_MS }
+    }
 
     fun at(now: Long): TripMoment {
         val known = Known(said, answer?.warned)
