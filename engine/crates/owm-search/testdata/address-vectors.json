@@ -1,0 +1,6337 @@
+[
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Damrak 1, 1012 LG Amsterdam",
+    "postcodes": [
+      "1012 lg"
+    ],
+    "readings": [
+      [
+        1,
+        "1",
+        [
+          "damrak",
+          "1012",
+          "lg",
+          "amsterdam"
+        ]
+      ],
+      [
+        1,
+        "1",
+        [
+          "damrak",
+          "amsterdam"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "1012lg",
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "damrak",
+          "1",
+          "1012",
+          "lg"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Damrak 1 1012lg",
+    "postcodes": [
+      "1012lg"
+    ],
+    "readings": [
+      [
+        1,
+        "1",
+        [
+          "damrak",
+          "1012lg"
+        ]
+      ],
+      [
+        1,
+        "1",
+        [
+          "damrak"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "   "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Straße 7 12 13059 Berlin",
+    "postcodes": [
+      "13059"
+    ],
+    "readings": [
+      [
+        1,
+        "7/12",
+        [
+          "strasse",
+          "13059",
+          "berlin"
+        ]
+      ],
+      [
+        1,
+        "7/12",
+        [
+          "strasse",
+          "berlin"
+        ]
+      ],
+      [
+        1,
+        "7-12",
+        [
+          "strasse",
+          "13059",
+          "berlin"
+        ]
+      ],
+      [
+        1,
+        "7-12",
+        [
+          "strasse",
+          "berlin"
+        ]
+      ],
+      [
+        1,
+        "7",
+        [
+          "strasse",
+          "12",
+          "13059",
+          "berlin"
+        ]
+      ],
+      [
+        1,
+        "7",
+        [
+          "strasse",
+          "12",
+          "berlin"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "strasse",
+          "7",
+          "13059",
+          "berlin"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "strasse",
+          "7",
+          "berlin"
+        ]
+      ],
+      [
+        3,
+        "13059",
+        [
+          "strasse",
+          "7",
+          "12",
+          "berlin"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "strasse",
+          "7",
+          "13059",
+          "berlin"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "13059",
+        "same": {},
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "strasse",
+          "7",
+          "13059"
+        ]
+      }
+    ],
+    "seps": "     "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Hauptstr. 5a, 50667 Köln",
+    "postcodes": [
+      "50667"
+    ],
+    "readings": [
+      [
+        1,
+        "5a",
+        [
+          "hauptstr",
+          "50667",
+          "koln"
+        ]
+      ],
+      [
+        1,
+        "5a",
+        [
+          "hauptstr",
+          "koln"
+        ]
+      ],
+      [
+        2,
+        "50667",
+        [
+          "hauptstr",
+          "5a",
+          "koln"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "50667",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "hauptstr",
+          "5a",
+          "50667"
+        ]
+      }
+    ],
+    "seps": "  , "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Allée de la Jeunesse Sacrifiée 1940-1945 22A, Alzingen",
+    "postcodes": [
+      "1940",
+      "1945"
+    ],
+    "readings": [
+      [
+        5,
+        "1940",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "1945",
+          "22a",
+          "alzingen"
+        ]
+      ],
+      [
+        5,
+        "1940",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "22a",
+          "alzingen"
+        ]
+      ],
+      [
+        6,
+        "1945-22a",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "1940",
+          "alzingen"
+        ]
+      ],
+      [
+        6,
+        "1945-22a",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "alzingen"
+        ]
+      ],
+      [
+        6,
+        "1945",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "1940",
+          "22a",
+          "alzingen"
+        ]
+      ],
+      [
+        6,
+        "1945",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "22a",
+          "alzingen"
+        ]
+      ],
+      [
+        7,
+        "22a",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "1940",
+          "1945",
+          "alzingen"
+        ]
+      ],
+      [
+        7,
+        "22a",
+        [
+          "allee",
+          "de",
+          "la",
+          "jeunesse",
+          "sacrifiee",
+          "alzingen"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "      - ,"
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Rue du 9 mai 1944 50B, 5880 Hesperange",
+    "postcodes": [
+      "1944",
+      "5880"
+    ],
+    "readings": [
+      [
+        2,
+        "9",
+        [
+          "ru",
+          "du",
+          "mai",
+          "1944",
+          "50b",
+          "5880",
+          "hesperange"
+        ]
+      ],
+      [
+        2,
+        "9",
+        [
+          "ru",
+          "du",
+          "mai",
+          "50b",
+          "hesperange"
+        ]
+      ],
+      [
+        4,
+        "1944-50b",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "5880",
+          "hesperange"
+        ]
+      ],
+      [
+        4,
+        "1944-50b",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "hesperange"
+        ]
+      ],
+      [
+        4,
+        "1944",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "50b",
+          "5880",
+          "hesperange"
+        ]
+      ],
+      [
+        4,
+        "1944",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "50b",
+          "hesperange"
+        ]
+      ],
+      [
+        5,
+        "50b",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "1944",
+          "5880",
+          "hesperange"
+        ]
+      ],
+      [
+        5,
+        "50b",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "hesperange"
+        ]
+      ],
+      [
+        6,
+        "5880",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "1944",
+          "50b",
+          "hesperange"
+        ]
+      ],
+      [
+        6,
+        "5880",
+        [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "50b",
+          "hesperange"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "5880",
+        "same": {},
+        "seps": "      ,",
+        "whole": null,
+        "words": [
+          "ru",
+          "du",
+          "9",
+          "mai",
+          "1944",
+          "50b",
+          "5880"
+        ]
+      }
+    ],
+    "seps": "      , "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Münzgasse 9/1 Tübingen",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "9/1",
+        [
+          "munzgasse",
+          "tubingen"
+        ]
+      ],
+      [
+        1,
+        "9-1",
+        [
+          "munzgasse",
+          "tubingen"
+        ]
+      ],
+      [
+        1,
+        "9",
+        [
+          "munzgasse",
+          "tubingen"
+        ]
+      ],
+      [
+        1,
+        "9",
+        [
+          "munzgasse",
+          "1",
+          "tubingen"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "munzgasse",
+          "9",
+          "tubingen"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "munzgasse",
+          "9",
+          "tubingen"
+        ]
+      }
+    ],
+    "seps": "  / "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Bd de Waterloo 12 bte 3, 1000 Bruxelles",
+    "postcodes": [
+      "1000"
+    ],
+    "readings": [
+      [
+        3,
+        "12",
+        [
+          "bd",
+          "de",
+          "waterloo",
+          "bte",
+          "3",
+          "1000",
+          "bruxelles"
+        ]
+      ],
+      [
+        3,
+        "12",
+        [
+          "bd",
+          "de",
+          "waterloo",
+          "bte",
+          "3",
+          "bruxelles"
+        ]
+      ],
+      [
+        5,
+        "3",
+        [
+          "bd",
+          "de",
+          "waterloo",
+          "12",
+          "bte",
+          "1000",
+          "bruxelles"
+        ]
+      ],
+      [
+        5,
+        "3",
+        [
+          "bd",
+          "de",
+          "waterloo",
+          "12",
+          "bte",
+          "bruxelles"
+        ]
+      ],
+      [
+        6,
+        "1000",
+        [
+          "bd",
+          "de",
+          "waterloo",
+          "12",
+          "bte",
+          "3",
+          "bruxelles"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "bd": [
+            "boulevard",
+            "bld",
+            "blvd"
+          ]
+        },
+        "seps": "    , ",
+        "whole": null,
+        "words": [
+          "bd",
+          "de",
+          "waterloo",
+          "12",
+          "1000",
+          "bruxelles"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1000",
+        "same": {
+          "bd": [
+            "boulevard",
+            "bld",
+            "blvd"
+          ]
+        },
+        "seps": "    ,",
+        "whole": null,
+        "words": [
+          "bd",
+          "de",
+          "waterloo",
+          "12",
+          "1000"
+        ]
+      }
+    ],
+    "seps": "      , "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Mariahilfer Straße 12/3/5, 1060 Wien",
+    "postcodes": [
+      "1060"
+    ],
+    "readings": [
+      [
+        2,
+        "12/3",
+        [
+          "mariahilfer",
+          "strasse",
+          "5",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12/3",
+        [
+          "mariahilfer",
+          "strasse",
+          "5",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12-3",
+        [
+          "mariahilfer",
+          "strasse",
+          "5",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12-3",
+        [
+          "mariahilfer",
+          "strasse",
+          "5",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "mariahilfer",
+          "strasse",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "mariahilfer",
+          "strasse",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "mariahilfer",
+          "strasse",
+          "3",
+          "5",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "mariahilfer",
+          "strasse",
+          "3",
+          "5",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3/5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3/5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3-5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3-5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "5",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        3,
+        "3",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "5",
+          "wien"
+        ]
+      ],
+      [
+        4,
+        "5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "3",
+          "1060",
+          "wien"
+        ]
+      ],
+      [
+        4,
+        "5",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "3",
+          "wien"
+        ]
+      ],
+      [
+        5,
+        "1060",
+        [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "3",
+          "5",
+          "wien"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  //, ",
+        "whole": [
+          [
+            1,
+            "12/3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "1060",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12/3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12-3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "1060",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12-3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "wien"
+            ]
+          ]
+        ],
+        "words": [
+          "mariahilferstrasse",
+          "12",
+          "3",
+          "5",
+          "1060",
+          "wien"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1060",
+        "same": {},
+        "seps": "   //,",
+        "whole": [
+          [
+            2,
+            "12/3",
+            [
+              "mariahilfer",
+              "strasse",
+              "5",
+              "1060"
+            ]
+          ],
+          [
+            2,
+            "12/3",
+            [
+              "mariahilfer",
+              "strasse",
+              "5"
+            ]
+          ],
+          [
+            2,
+            "12-3",
+            [
+              "mariahilfer",
+              "strasse",
+              "5",
+              "1060"
+            ]
+          ],
+          [
+            2,
+            "12-3",
+            [
+              "mariahilfer",
+              "strasse",
+              "5"
+            ]
+          ]
+        ],
+        "words": [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "3",
+          "5",
+          "1060"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "1060",
+          "wien"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "mariahilferstrasse",
+          "12",
+          "1060",
+          "wien"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1060",
+        "same": {},
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "mariahilfer",
+          "strasse",
+          "12",
+          "1060"
+        ]
+      }
+    ],
+    "seps": "   //, "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Hospitaalstraat 31, 9940 Sleidinge",
+    "postcodes": [
+      "9940"
+    ],
+    "readings": [
+      [
+        1,
+        "31",
+        [
+          "hospitaalstraat",
+          "9940",
+          "sleidinge"
+        ]
+      ],
+      [
+        1,
+        "31",
+        [
+          "hospitaalstraat",
+          "sleidinge"
+        ]
+      ],
+      [
+        2,
+        "9940",
+        [
+          "hospitaalstraat",
+          "31",
+          "sleidinge"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "9940",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "hospitaalstraat",
+          "31",
+          "9940"
+        ]
+      }
+    ],
+    "seps": "  , "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Hospitaalstraat 31 a Sleidinge 9940",
+    "postcodes": [
+      "9940"
+    ],
+    "readings": [
+      [
+        1,
+        "31a",
+        [
+          "hospitaalstraat",
+          "sleidinge",
+          "9940"
+        ]
+      ],
+      [
+        1,
+        "31a",
+        [
+          "hospitaalstraat",
+          "sleidinge"
+        ]
+      ],
+      [
+        1,
+        "31",
+        [
+          "hospitaalstraat",
+          "a",
+          "sleidinge",
+          "9940"
+        ]
+      ],
+      [
+        1,
+        "31",
+        [
+          "hospitaalstraat",
+          "a",
+          "sleidinge"
+        ]
+      ],
+      [
+        4,
+        "9940",
+        [
+          "hospitaalstraat",
+          "31",
+          "a",
+          "sleidinge"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "9940",
+        "same": {},
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "hospitaalstraat",
+          "31",
+          "a",
+          "9940"
+        ]
+      }
+    ],
+    "seps": "     "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "9940 Sleidinge, Hospitaalstraat 31",
+    "postcodes": [
+      "9940"
+    ],
+    "readings": [
+      [
+        0,
+        "9940",
+        [
+          "sleidinge",
+          "hospitaalstraat",
+          "31"
+        ]
+      ],
+      [
+        3,
+        "31",
+        [
+          "9940",
+          "sleidinge",
+          "hospitaalstraat"
+        ]
+      ],
+      [
+        3,
+        "31",
+        [
+          "sleidinge",
+          "hospitaalstraat"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "9940",
+        "same": {},
+        "seps": " , ",
+        "whole": null,
+        "words": [
+          "9940",
+          "hospitaalstraat",
+          "31"
+        ]
+      }
+    ],
+    "seps": "  , "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Hauptstraße 8A-8C",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "8a-8c",
+        [
+          "hauptstrasse"
+        ]
+      ],
+      [
+        1,
+        "8a",
+        [
+          "hauptstrasse",
+          "8c"
+        ]
+      ],
+      [
+        2,
+        "8c",
+        [
+          "hauptstrasse",
+          "8a"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "hauptstrasse",
+          "8a"
+        ]
+      }
+    ],
+    "seps": "  -"
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Haupt Straße 12 a",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "12a",
+        [
+          "haupt",
+          "strasse"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "haupt",
+          "strasse",
+          "a"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "hauptstrasse",
+          "12",
+          "a"
+        ]
+      }
+    ],
+    "seps": "    "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "St. Gallen",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "st": [
+            "sankt",
+            "saint",
+            "sint"
+          ]
+        },
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "st",
+          "gallen"
+        ]
+      }
+    ],
+    "seps": "  "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Berlin",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [],
+    "seps": " "
+  },
+  {
+    "countries": "de nl be lu at ch li",
+    "in": "Hoofdstraat 12 Ter Apel",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "12ter",
+        [
+          "hoofdstraat",
+          "apel"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "hoofdstraat",
+          "ter",
+          "apel"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "    "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Vinohradská 1234/12, 110 00 Praha 1",
+    "postcodes": [
+      "110 00"
+    ],
+    "readings": [
+      [
+        1,
+        "1234/12",
+        [
+          "vinohradska",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234/12",
+        [
+          "vinohradska",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234-12",
+        [
+          "vinohradska",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234-12",
+        [
+          "vinohradska",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234",
+        [
+          "vinohradska",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234",
+        [
+          "vinohradska",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234",
+        [
+          "vinohradska",
+          "12",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        1,
+        "1234",
+        [
+          "vinohradska",
+          "12",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "vinohradska",
+          "1234",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "vinohradska",
+          "1234",
+          "praha",
+          "1"
+        ]
+      ],
+      [
+        6,
+        "1",
+        [
+          "vinohradska",
+          "1234",
+          "12",
+          "110",
+          "00",
+          "praha"
+        ]
+      ],
+      [
+        6,
+        "1",
+        [
+          "vinohradska",
+          "1234",
+          "12",
+          "praha"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "11000",
+        "same": {},
+        "seps": "  /,  ",
+        "whole": [
+          [
+            1,
+            "1234/12",
+            [
+              "vinohradska",
+              "110",
+              "00",
+              "1"
+            ]
+          ],
+          [
+            1,
+            "1234/12",
+            [
+              "vinohradska",
+              "1"
+            ]
+          ],
+          [
+            1,
+            "1234-12",
+            [
+              "vinohradska",
+              "110",
+              "00",
+              "1"
+            ]
+          ],
+          [
+            1,
+            "1234-12",
+            [
+              "vinohradska",
+              "1"
+            ]
+          ]
+        ],
+        "words": [
+          "vinohradska",
+          "1234",
+          "12",
+          "110",
+          "00",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,   ",
+        "whole": null,
+        "words": [
+          "vinohradska",
+          "1234",
+          "110",
+          "00",
+          "praha",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "11000",
+        "same": {},
+        "seps": "  ,  ",
+        "whole": null,
+        "words": [
+          "vinohradska",
+          "1234",
+          "110",
+          "00",
+          "1"
+        ]
+      }
+    ],
+    "seps": "  /,   "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ulice Vinohradská 12, 11000 Praha",
+    "postcodes": [
+      "11000"
+    ],
+    "readings": [
+      [
+        2,
+        "12",
+        [
+          "ulice",
+          "vinohradska",
+          "11000",
+          "praha"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "ulice",
+          "vinohradska",
+          "praha"
+        ]
+      ],
+      [
+        3,
+        "11000",
+        [
+          "ulice",
+          "vinohradska",
+          "12",
+          "praha"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ulice": [
+            "ulica",
+            "ul"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "ulice",
+          "vinohradska",
+          "12",
+          "11000",
+          "praha"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "vinohradska",
+          "12",
+          "11000",
+          "praha"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "11000",
+        "same": {
+          "ulice": [
+            "ulica",
+            "ul"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "ulice",
+          "vinohradska",
+          "12",
+          "11000"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "11000",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "vinohradska",
+          "12",
+          "11000"
+        ]
+      }
+    ],
+    "seps": "   , "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Hlavná č. 12, 811 01 Bratislava",
+    "postcodes": [
+      "811 01"
+    ],
+    "readings": [
+      [
+        2,
+        "12",
+        [
+          "hlavna",
+          "c",
+          "811",
+          "01",
+          "bratislava"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "hlavna",
+          "c",
+          "bratislava"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,  ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "811",
+          "01",
+          "bratislava"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "81101",
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "811",
+          "01"
+        ]
+      }
+    ],
+    "seps": "   ,  "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Lhota č.ev. 681",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "ev.681",
+        [
+          "lhota",
+          "c"
+        ]
+      ],
+      [
+        3,
+        "681",
+        [
+          "lhota",
+          "c",
+          "ev"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": " . ",
+        "whole": null,
+        "words": [
+          "lhota",
+          "ev",
+          "681"
+        ]
+      }
+    ],
+    "seps": "  . "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Masarykova 5 602 00 Brno",
+    "postcodes": [
+      "602 00"
+    ],
+    "readings": [
+      [
+        1,
+        "5",
+        [
+          "masarykova",
+          "602",
+          "00",
+          "brno"
+        ]
+      ],
+      [
+        1,
+        "5",
+        [
+          "masarykova",
+          "brno"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "60200",
+        "same": {},
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "masarykova",
+          "5",
+          "602",
+          "00"
+        ]
+      }
+    ],
+    "seps": "     "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Długa 5 m. 3, 31-000 Kraków",
+    "postcodes": [
+      "31 000"
+    ],
+    "readings": [
+      [
+        2,
+        "5m",
+        [
+          "ul",
+          "dluga",
+          "3",
+          "31",
+          "000",
+          "krakow"
+        ]
+      ],
+      [
+        2,
+        "5m",
+        [
+          "ul",
+          "dluga",
+          "3",
+          "krakow"
+        ]
+      ],
+      [
+        2,
+        "5",
+        [
+          "ul",
+          "dluga",
+          "m",
+          "3",
+          "31",
+          "000",
+          "krakow"
+        ]
+      ],
+      [
+        2,
+        "5",
+        [
+          "ul",
+          "dluga",
+          "m",
+          "3",
+          "krakow"
+        ]
+      ],
+      [
+        4,
+        "3",
+        [
+          "ul",
+          "dluga",
+          "5",
+          "m",
+          "31",
+          "000",
+          "krakow"
+        ]
+      ],
+      [
+        4,
+        "3",
+        [
+          "ul",
+          "dluga",
+          "5",
+          "m",
+          "krakow"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ,- ",
+        "whole": null,
+        "words": [
+          "ul",
+          "dluga",
+          "5",
+          "31",
+          "000",
+          "krakow"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,- ",
+        "whole": null,
+        "words": [
+          "dluga",
+          "5",
+          "31",
+          "000",
+          "krakow"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "31000",
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ,-",
+        "whole": null,
+        "words": [
+          "ul",
+          "dluga",
+          "5",
+          "31",
+          "000"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "31000",
+        "same": {},
+        "seps": "  ,-",
+        "whole": null,
+        "words": [
+          "dluga",
+          "5",
+          "31",
+          "000"
+        ]
+      }
+    ],
+    "seps": "     ,- "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Kutina 21/9, Hruštín",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "21/9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21-9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "9",
+          "hrustin"
+        ]
+      ],
+      [
+        3,
+        "9",
+        [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /,",
+        "whole": [
+          [
+            2,
+            "21/9",
+            [
+              "ul",
+              "kutina",
+              "hrustin"
+            ]
+          ],
+          [
+            2,
+            "21-9",
+            [
+              "ul",
+              "kutina",
+              "hrustin"
+            ]
+          ]
+        ],
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /,",
+        "whole": [
+          [
+            1,
+            "21/9",
+            [
+              "kutina",
+              "hrustin"
+            ]
+          ],
+          [
+            1,
+            "21-9",
+            [
+              "kutina",
+              "hrustin"
+            ]
+          ]
+        ],
+        "words": [
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      }
+    ],
+    "seps": "   /,"
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Polna 35/1 m. 2",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "35/1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35-1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "1",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1m",
+        [
+          "ul",
+          "polna",
+          "35",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1",
+        [
+          "ul",
+          "polna",
+          "35",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        5,
+        "2",
+        [
+          "ul",
+          "polna",
+          "35",
+          "1",
+          "m"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /",
+        "whole": [
+          [
+            2,
+            "35/1",
+            [
+              "ul",
+              "polna"
+            ]
+          ],
+          [
+            2,
+            "35-1",
+            [
+              "ul",
+              "polna"
+            ]
+          ]
+        ],
+        "words": [
+          "ul",
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /",
+        "whole": [
+          [
+            1,
+            "35/1",
+            [
+              "polna"
+            ]
+          ],
+          [
+            1,
+            "35-1",
+            [
+              "polna"
+            ]
+          ]
+        ],
+        "words": [
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "ul",
+          "polna",
+          "35"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "polna",
+          "35"
+        ]
+      }
+    ],
+    "seps": "   /  "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Fő u. 84/B, 1011 Budapest",
+    "postcodes": [
+      "1011"
+    ],
+    "readings": [
+      [
+        2,
+        "84b",
+        [
+          "fo",
+          "u",
+          "1011",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84b",
+        [
+          "fo",
+          "u",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84/b",
+        [
+          "fo",
+          "u",
+          "1011",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84/b",
+        [
+          "fo",
+          "u",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84-b",
+        [
+          "fo",
+          "u",
+          "1011",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84-b",
+        [
+          "fo",
+          "u",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84",
+        [
+          "fo",
+          "u",
+          "b",
+          "1011",
+          "budapest"
+        ]
+      ],
+      [
+        2,
+        "84",
+        [
+          "fo",
+          "u",
+          "b",
+          "budapest"
+        ]
+      ],
+      [
+        4,
+        "1011",
+        [
+          "fo",
+          "u",
+          "84",
+          "b",
+          "budapest"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "u": [
+            "utca"
+          ]
+        },
+        "seps": "   /, ",
+        "whole": null,
+        "words": [
+          "fo",
+          "u",
+          "84",
+          "b",
+          "1011",
+          "budapest"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1011",
+        "same": {
+          "u": [
+            "utca"
+          ]
+        },
+        "seps": "   /,",
+        "whole": null,
+        "words": [
+          "fo",
+          "u",
+          "84",
+          "b",
+          "1011"
+        ]
+      }
+    ],
+    "seps": "   /, "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Str. Lungă nr. 12, ap. 5, Brașov",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "12",
+        [
+          "str",
+          "lunga",
+          "nr",
+          "ap",
+          "5",
+          "brasov"
+        ]
+      ],
+      [
+        5,
+        "5",
+        [
+          "str",
+          "lunga",
+          "nr",
+          "12",
+          "ap",
+          "brasov"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "str": [
+            "strada"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "str",
+          "lunga",
+          "12",
+          "brasov"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "lunga",
+          "12",
+          "brasov"
+        ]
+      }
+    ],
+    "seps": "    , ,"
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Младост бл. 62, София",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "бл.62",
+        [
+          "младост",
+          "софия"
+        ]
+      ],
+      [
+        2,
+        "62",
+        [
+          "младост",
+          "бл",
+          "софия"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "   ,"
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ул. Витоша 10, 1000 София",
+    "postcodes": [
+      "1000"
+    ],
+    "readings": [
+      [
+        2,
+        "10",
+        [
+          "ул",
+          "витоша",
+          "1000",
+          "софия"
+        ]
+      ],
+      [
+        2,
+        "10",
+        [
+          "ул",
+          "витоша",
+          "софия"
+        ]
+      ],
+      [
+        3,
+        "1000",
+        [
+          "ул",
+          "витоша",
+          "10",
+          "софия"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ул": [
+            "улица"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "ул",
+          "витоша",
+          "10",
+          "1000",
+          "софия"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "витоша",
+          "10",
+          "1000",
+          "софия"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1000",
+        "same": {
+          "ул": [
+            "улица"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "ул",
+          "витоша",
+          "10",
+          "1000"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1000",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "витоша",
+          "10",
+          "1000"
+        ]
+      }
+    ],
+    "seps": "   , "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "Ερμού 10, 104 31 Αθήνα",
+    "postcodes": [
+      "104 31"
+    ],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "ερμου",
+          "104",
+          "31",
+          "αθηνα"
+        ]
+      ],
+      [
+        1,
+        "10",
+        [
+          "ερμου",
+          "αθηνα"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "10431",
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "ερμου",
+          "10",
+          "104",
+          "31"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "b-dul Unirii 3",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "3",
+        [
+          "b",
+          "dul",
+          "unirii"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "bdul": [
+            "bulevardul",
+            "bd",
+            "bld",
+            "blvd"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "bdul",
+          "unirii",
+          "3"
+        ]
+      }
+    ],
+    "seps": " -  "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Flat 3, 10 Downing Street, London SW1A 2AA",
+    "postcodes": [
+      "sw1a 2aa"
+    ],
+    "readings": [
+      [
+        1,
+        "3/10",
+        [
+          "flat",
+          "downing",
+          "street",
+          "london",
+          "sw1a",
+          "2aa"
+        ]
+      ],
+      [
+        1,
+        "3/10",
+        [
+          "flat",
+          "downing",
+          "street",
+          "london"
+        ]
+      ],
+      [
+        1,
+        "3-10",
+        [
+          "flat",
+          "downing",
+          "street",
+          "london",
+          "sw1a",
+          "2aa"
+        ]
+      ],
+      [
+        1,
+        "3-10",
+        [
+          "flat",
+          "downing",
+          "street",
+          "london"
+        ]
+      ],
+      [
+        1,
+        "3",
+        [
+          "flat",
+          "10",
+          "downing",
+          "street",
+          "london",
+          "sw1a",
+          "2aa"
+        ]
+      ],
+      [
+        1,
+        "3",
+        [
+          "flat",
+          "10",
+          "downing",
+          "street",
+          "london"
+        ]
+      ],
+      [
+        2,
+        "10",
+        [
+          "flat",
+          "3",
+          "downing",
+          "street",
+          "london",
+          "sw1a",
+          "2aa"
+        ]
+      ],
+      [
+        2,
+        "10",
+        [
+          "flat",
+          "3",
+          "downing",
+          "street",
+          "london"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": ",  ,  ",
+        "whole": null,
+        "words": [
+          "10",
+          "downing",
+          "street",
+          "london",
+          "sw1a",
+          "2aa"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "sw1a2aa",
+        "same": {},
+        "seps": ",    ",
+        "whole": null,
+        "words": [
+          "10",
+          "downing",
+          "street",
+          "sw1a",
+          "2aa"
+        ]
+      }
+    ],
+    "seps": "  ,  ,  "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "10 Downing St SW1A2AA",
+    "postcodes": [
+      "sw1a2aa"
+    ],
+    "readings": [
+      [
+        0,
+        "10",
+        [
+          "downing",
+          "st",
+          "sw1a2aa"
+        ]
+      ],
+      [
+        0,
+        "10",
+        [
+          "downing",
+          "st"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "st": [
+            "saint",
+            "sankt"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "10",
+          "downing",
+          "st",
+          "sw1a2aa"
+        ]
+      }
+    ],
+    "seps": "    "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "1 High Street, Horsforth, Leeds LS18 4AP",
+    "postcodes": [
+      "ls18 4ap"
+    ],
+    "readings": [
+      [
+        0,
+        "1",
+        [
+          "high",
+          "street",
+          "horsforth",
+          "leeds",
+          "ls18",
+          "4ap"
+        ]
+      ],
+      [
+        0,
+        "1",
+        [
+          "high",
+          "street",
+          "horsforth",
+          "leeds"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "ls184ap",
+        "same": {},
+        "seps": "     ",
+        "whole": null,
+        "words": [
+          "1",
+          "high",
+          "street",
+          "ls18",
+          "4ap"
+        ]
+      }
+    ],
+    "seps": "   ,,  "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "1 Grafton Street, Dublin, D02 X285",
+    "postcodes": [
+      "d02 x285"
+    ],
+    "readings": [
+      [
+        0,
+        "1",
+        [
+          "grafton",
+          "street",
+          "dublin",
+          "d02",
+          "x285"
+        ]
+      ],
+      [
+        0,
+        "1",
+        [
+          "grafton",
+          "street",
+          "dublin"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "d02x285",
+        "same": {},
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "1",
+          "grafton",
+          "street",
+          "d02",
+          "x285"
+        ]
+      }
+    ],
+    "seps": "   ,, "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Vesterbro Gade 12, 2. tv, 1620 København",
+    "postcodes": [
+      "1620"
+    ],
+    "readings": [
+      [
+        2,
+        "12/2",
+        [
+          "vesterbro",
+          "gade",
+          "tv",
+          "1620",
+          "kobenhavn"
+        ]
+      ],
+      [
+        2,
+        "12/2",
+        [
+          "vesterbro",
+          "gade",
+          "tv",
+          "kobenhavn"
+        ]
+      ],
+      [
+        2,
+        "12-2",
+        [
+          "vesterbro",
+          "gade",
+          "tv",
+          "1620",
+          "kobenhavn"
+        ]
+      ],
+      [
+        2,
+        "12-2",
+        [
+          "vesterbro",
+          "gade",
+          "tv",
+          "kobenhavn"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "vesterbro",
+          "gade",
+          "2",
+          "tv",
+          "1620",
+          "kobenhavn"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "vesterbro",
+          "gade",
+          "2",
+          "tv",
+          "kobenhavn"
+        ]
+      ],
+      [
+        3,
+        "2",
+        [
+          "vesterbro",
+          "gade",
+          "12",
+          "tv",
+          "1620",
+          "kobenhavn"
+        ]
+      ],
+      [
+        3,
+        "2",
+        [
+          "vesterbro",
+          "gade",
+          "12",
+          "tv",
+          "kobenhavn"
+        ]
+      ],
+      [
+        5,
+        "1620",
+        [
+          "vesterbro",
+          "gade",
+          "12",
+          "2",
+          "tv",
+          "kobenhavn"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "vesterbro",
+          "gade",
+          "12",
+          "1620",
+          "kobenhavn"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "vesterbrogade",
+          "12",
+          "1620",
+          "kobenhavn"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1620",
+        "same": {},
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "vesterbro",
+          "gade",
+          "12",
+          "1620"
+        ]
+      }
+    ],
+    "seps": "   , , "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Sveavägen 44, 114 55 Stockholm",
+    "postcodes": [
+      "114 55"
+    ],
+    "readings": [
+      [
+        1,
+        "44",
+        [
+          "sveavagen",
+          "114",
+          "55",
+          "stockholm"
+        ]
+      ],
+      [
+        1,
+        "44",
+        [
+          "sveavagen",
+          "stockholm"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "11455",
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "sveavagen",
+          "44",
+          "114",
+          "55"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Laugavegur 1, 101 Reykjavík",
+    "postcodes": [
+      "101"
+    ],
+    "readings": [
+      [
+        1,
+        "1/101",
+        [
+          "laugavegur",
+          "reykjavik"
+        ]
+      ],
+      [
+        1,
+        "1-101",
+        [
+          "laugavegur",
+          "reykjavik"
+        ]
+      ],
+      [
+        1,
+        "1",
+        [
+          "laugavegur",
+          "101",
+          "reykjavik"
+        ]
+      ],
+      [
+        1,
+        "1",
+        [
+          "laugavegur",
+          "reykjavik"
+        ]
+      ],
+      [
+        2,
+        "101",
+        [
+          "laugavegur",
+          "1",
+          "reykjavik"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "postcode": "101",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "laugavegur",
+          "1",
+          "101"
+        ]
+      }
+    ],
+    "seps": "  , "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Laugavegur 101",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "101",
+        [
+          "laugavegur"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "  "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Gl. Kongevej 5",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "5",
+        [
+          "gl",
+          "kongevej"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "gl": [
+            "gammel"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "gl",
+          "kongevej",
+          "5"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Storgata 12, Bø",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "bo"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "  ,"
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Storgata 12, H0201, 2406 Elverum",
+    "postcodes": [
+      "2406"
+    ],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "2406",
+          "elverum"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "elverum"
+        ]
+      ],
+      [
+        3,
+        "2406",
+        [
+          "storgata",
+          "12",
+          "h0201",
+          "elverum"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "storgata",
+          "12",
+          "2406",
+          "elverum"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "2406",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "storgata",
+          "12",
+          "2406"
+        ]
+      }
+    ],
+    "seps": "  ,, "
+  },
+  {
+    "countries": "tr sk",
+    "in": "1974 Sokak 22, 07160 Antalya",
+    "postcodes": [
+      "07160"
+    ],
+    "readings": [
+      [
+        2,
+        "22",
+        [
+          "1974",
+          "sokak",
+          "07160",
+          "antalya"
+        ]
+      ],
+      [
+        2,
+        "22",
+        [
+          "1974",
+          "sokak",
+          "antalya"
+        ]
+      ],
+      [
+        3,
+        "07160",
+        [
+          "1974",
+          "sokak",
+          "22",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "1974",
+          "sokak",
+          "22",
+          "07160",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "07160",
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "1974",
+          "sokak",
+          "22",
+          "07160"
+        ]
+      }
+    ],
+    "seps": "   , "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Fener Mah. 1974. Sk. No:22/3 07160 Muratpaşa/Antalya",
+    "postcodes": [
+      "07160"
+    ],
+    "readings": [
+      [
+        5,
+        "22/3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22/3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22-3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22-3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        5,
+        "22",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "3",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        6,
+        "3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        6,
+        "3",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "muratpasa",
+          "antalya"
+        ]
+      ],
+      [
+        7,
+        "07160",
+        [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "no",
+          "22",
+          "3",
+          "muratpasa",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     /  /",
+        "whole": [
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "    /  /",
+        "whole": [
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "fener"
+        ],
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   /  /",
+        "whole": [
+          [
+            2,
+            "22/3",
+            [
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22/3",
+            [
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22-3",
+            [
+              "1974",
+              "sk",
+              "07160",
+              "muratpasa",
+              "antalya"
+            ]
+          ],
+          [
+            2,
+            "22-3",
+            [
+              "1974",
+              "sk",
+              "muratpasa",
+              "antalya"
+            ]
+          ]
+        ],
+        "words": [
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "07160",
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     / ",
+        "whole": [
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160"
+            ]
+          ],
+          [
+            4,
+            "22/3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk",
+              "07160"
+            ]
+          ],
+          [
+            4,
+            "22-3",
+            [
+              "fener",
+              "mah",
+              "1974",
+              "sk"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "07160",
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "    / ",
+        "whole": [
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160"
+            ]
+          ],
+          [
+            3,
+            "22/3",
+            [
+              "fener",
+              "1974",
+              "sk"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk",
+              "07160"
+            ]
+          ],
+          [
+            3,
+            "22-3",
+            [
+              "fener",
+              "1974",
+              "sk"
+            ]
+          ]
+        ],
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "3",
+          "07160"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "       /",
+        "whole": null,
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "      /",
+        "whole": null,
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "fener"
+        ],
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     /",
+        "whole": null,
+        "words": [
+          "1974",
+          "sk",
+          "22",
+          "07160",
+          "muratpasa",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "07160",
+        "same": {
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ],
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "fener",
+          "mah",
+          "1974",
+          "sk",
+          "22",
+          "07160"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "07160",
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "     ",
+        "whole": null,
+        "words": [
+          "fener",
+          "1974",
+          "sk",
+          "22",
+          "07160"
+        ]
+      }
+    ],
+    "seps": "      /  /"
+  },
+  {
+    "countries": "tr sk",
+    "in": "641/1. Sk. No:8 Diyarbakır",
+    "postcodes": [],
+    "readings": [
+      [
+        4,
+        "8",
+        [
+          "641",
+          "1",
+          "sk",
+          "no",
+          "diyarbakir"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /   ",
+        "whole": [],
+        "words": [
+          "641",
+          "1",
+          "sk",
+          "8",
+          "diyarbakir"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /   ",
+        "whole": null,
+        "words": [
+          "641",
+          "1",
+          "sk",
+          "8",
+          "diyarbakir"
+        ]
+      }
+    ],
+    "seps": " /    "
+  },
+  {
+    "countries": "tr sk",
+    "in": "68-37. Sokak 2, Sivas",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "2",
+        [
+          "68",
+          "37",
+          "sokak",
+          "sivas"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " -  ,",
+        "whole": [],
+        "words": [
+          "68",
+          "37",
+          "sokak",
+          "2",
+          "sivas"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " -  ,",
+        "whole": null,
+        "words": [
+          "68",
+          "37",
+          "sokak",
+          "2",
+          "sivas"
+        ]
+      }
+    ],
+    "seps": " -  ,"
+  },
+  {
+    "countries": "tr sk",
+    "in": "4800/A sokak 5",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "5",
+        [
+          "4800",
+          "a",
+          "sokak"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": " /  ",
+        "whole": null,
+        "words": [
+          "4800",
+          "a",
+          "sokak",
+          "5"
+        ]
+      }
+    ],
+    "seps": " /  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "13051 sokak 2",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "2",
+        [
+          "13051",
+          "sokak"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sokak": [
+            "sk",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "13051",
+          "sokak",
+          "2"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "tr sk",
+    "in": "13051 Sk.",
+    "postcodes": [
+      "13051"
+    ],
+    "readings": [
+      [
+        0,
+        "13051",
+        [
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "13051",
+          "sk"
+        ]
+      }
+    ],
+    "seps": "  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "3 Nolu Cadde 2 Milas",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "2",
+        [
+          "3",
+          "nolu",
+          "cadde",
+          "milas"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cadde": [
+            "caddesi",
+            "cd",
+            "cad"
+          ]
+        },
+        "seps": "     ",
+        "whole": null,
+        "words": [
+          "3",
+          "nolu",
+          "cadde",
+          "2",
+          "milas"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cadde": [
+            "caddesi",
+            "cd",
+            "cad"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "3",
+          "cadde",
+          "2",
+          "milas"
+        ]
+      }
+    ],
+    "seps": "     "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Atatürk Cad. No:12/D Kat:2 Daire:5 Kadıköy/İstanbul",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "12d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12/d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12-d",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        3,
+        "12",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "d",
+          "kat",
+          "2",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        6,
+        "2",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "12",
+          "d",
+          "kat",
+          "daire",
+          "5",
+          "kadikoy",
+          "istanbul"
+        ]
+      ],
+      [
+        8,
+        "5",
+        [
+          "ataturk",
+          "cad",
+          "no",
+          "12",
+          "d",
+          "kat",
+          "2",
+          "daire",
+          "kadikoy",
+          "istanbul"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "   / /",
+        "whole": null,
+        "words": [
+          "ataturk",
+          "cad",
+          "12",
+          "d",
+          "kadikoy",
+          "istanbul"
+        ]
+      }
+    ],
+    "seps": "    /     /"
+  },
+  {
+    "countries": "tr sk",
+    "in": "Lara Cad. No:5, Eski Fener Mah. Antalya",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "5",
+        [
+          "lara",
+          "cad",
+          "no",
+          "eski",
+          "fener",
+          "mah",
+          "antalya"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ],
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ]
+        },
+        "seps": "   ,   ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "eski",
+          "fener",
+          "mah",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "   ,  ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "eski",
+          "fener",
+          "antalya"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "eski",
+          "fener"
+        ],
+        "same": {
+          "cad": [
+            "caddesi",
+            "cd",
+            "cadde"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "lara",
+          "cad",
+          "5",
+          "antalya"
+        ]
+      }
+    ],
+    "seps": "    ,   "
+  },
+  {
+    "countries": "tr sk",
+    "in": "ATATÜRK CD. 12/A IĞDIR",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "12a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12/a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12-a",
+        [
+          "ataturk",
+          "cd",
+          "igdir"
+        ]
+      ],
+      [
+        2,
+        "12",
+        [
+          "ataturk",
+          "cd",
+          "a",
+          "igdir"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "   / ",
+        "whole": null,
+        "words": [
+          "ataturk",
+          "cd",
+          "12",
+          "a",
+          "igdir"
+        ]
+      }
+    ],
+    "seps": "   / "
+  },
+  {
+    "countries": "tr sk",
+    "in": "19 Mayıs Mah. 6. Cd. No:6 Çerkezköy",
+    "postcodes": [],
+    "readings": [
+      [
+        0,
+        "19",
+        [
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "no",
+          "6",
+          "cerkezkoy"
+        ]
+      ],
+      [
+        6,
+        "6",
+        [
+          "19",
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "no",
+          "cerkezkoy"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ],
+          "mah": [
+            "mahallesi",
+            "mh",
+            "mahalle"
+          ]
+        },
+        "seps": "       ",
+        "whole": null,
+        "words": [
+          "19",
+          "mayis",
+          "mah",
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "19",
+          "mayis",
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      },
+      {
+        "country": null,
+        "quarter": [
+          "19",
+          "mayis"
+        ],
+        "same": {
+          "cd": [
+            "caddesi",
+            "cad",
+            "cadde"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "6",
+          "cd",
+          "6",
+          "cerkezkoy"
+        ]
+      }
+    ],
+    "seps": "        "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Hlavná 12, 811 01 SK",
+    "postcodes": [
+      "811 01"
+    ],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "811",
+          "01",
+          "sk"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "  ,  ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "811",
+          "01",
+          "sk"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "81101",
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "811",
+          "01"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "tr sk",
+    "in": "Hlavná 12 SK",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "hlavna",
+          "sk"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "sk": [
+            "sokak",
+            "sok",
+            "sokagi"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "hlavna",
+          "12",
+          "sk"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "C/ Mayor 1, 3º B, 28013 Madrid",
+    "postcodes": [
+      "28013"
+    ],
+    "readings": [
+      [
+        2,
+        "1-3o",
+        [
+          "c",
+          "mayor",
+          "b",
+          "28013",
+          "madrid"
+        ]
+      ],
+      [
+        2,
+        "1-3o",
+        [
+          "c",
+          "mayor",
+          "b",
+          "madrid"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "c",
+          "mayor",
+          "3o",
+          "b",
+          "28013",
+          "madrid"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "c",
+          "mayor",
+          "3o",
+          "b",
+          "madrid"
+        ]
+      ],
+      [
+        3,
+        "3o-b",
+        [
+          "c",
+          "mayor",
+          "1",
+          "28013",
+          "madrid"
+        ]
+      ],
+      [
+        3,
+        "3o-b",
+        [
+          "c",
+          "mayor",
+          "1",
+          "madrid"
+        ]
+      ],
+      [
+        3,
+        "3o",
+        [
+          "c",
+          "mayor",
+          "1",
+          "b",
+          "28013",
+          "madrid"
+        ]
+      ],
+      [
+        3,
+        "3o",
+        [
+          "c",
+          "mayor",
+          "1",
+          "b",
+          "madrid"
+        ]
+      ],
+      [
+        5,
+        "28013",
+        [
+          "c",
+          "mayor",
+          "1",
+          "3o",
+          "b",
+          "madrid"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "c": [
+            "carrer",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "c",
+          "mayor",
+          "1",
+          "28013",
+          "madrid"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "mayor",
+          "1",
+          "28013",
+          "madrid"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "28013",
+        "same": {
+          "c": [
+            "carrer",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "c",
+          "mayor",
+          "1",
+          "28013"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "28013",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "mayor",
+          "1",
+          "28013"
+        ]
+      }
+    ],
+    "seps": "   , , "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Avda. de Francia",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "avda": [
+            "avinguda",
+            "avenida",
+            "etorbidea",
+            "av",
+            "avd"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "avda",
+          "de",
+          "francia"
+        ]
+      },
+      {
+        "country": "fr",
+        "same": {
+          "avda": [
+            "avinguda",
+            "avenida",
+            "etorbidea",
+            "av",
+            "avd"
+          ]
+        },
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "avda",
+          "de"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Ermou 10, Atina, Yunanistan",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "ermou",
+          "atina",
+          "yunanistan"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": "gr",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "ermou",
+          "10",
+          "atina"
+        ]
+      }
+    ],
+    "seps": "  ,,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "5 Rue du Lac 1003 Lausanne",
+    "postcodes": [
+      "1003"
+    ],
+    "readings": [
+      [
+        0,
+        "5",
+        [
+          "ru",
+          "du",
+          "lac",
+          "1003",
+          "lausanne"
+        ]
+      ],
+      [
+        0,
+        "5",
+        [
+          "ru",
+          "du",
+          "lac",
+          "lausanne"
+        ]
+      ],
+      [
+        4,
+        "1003",
+        [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "lausanne"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "1003",
+          "lausanne"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1003",
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "     ",
+        "whole": null,
+        "words": [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "1003"
+        ]
+      }
+    ],
+    "seps": "      "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Calle Mayor s/n, Madrid",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "calle",
+          "mayor",
+          "madrid"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": " ,",
+        "whole": null,
+        "words": [
+          "mayor",
+          "madrid"
+        ]
+      }
+    ],
+    "seps": "   /,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Plaza Mayor 3, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "3",
+        [
+          "plaza",
+          "mayor",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "plaza": [
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
+            "pza",
+            "plza",
+            "pca"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "plaza",
+          "mayor",
+          "3",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   ,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Calle Mayor 94-90, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "94/90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94-90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94",
+        [
+          "calle",
+          "mayor",
+          "90",
+          "vic"
+        ]
+      ],
+      [
+        3,
+        "90",
+        [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   -,",
+        "whole": [
+          [
+            2,
+            "94/90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            2,
+            "94-90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  -,",
+        "whole": [
+          [
+            1,
+            "94/90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            1,
+            "94-90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "mayor",
+          "94",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   -,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Rua Augusta 24, 1100-053 Lisboa",
+    "postcodes": [
+      "1100 053"
+    ],
+    "readings": [
+      [
+        2,
+        "24",
+        [
+          "rua",
+          "augusta",
+          "1100",
+          "053",
+          "lisboa"
+        ]
+      ],
+      [
+        2,
+        "24",
+        [
+          "rua",
+          "augusta",
+          "lisboa"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
+            "r"
+          ]
+        },
+        "seps": "   ,- ",
+        "whole": null,
+        "words": [
+          "rua",
+          "augusta",
+          "24",
+          "1100",
+          "053",
+          "lisboa"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,- ",
+        "whole": null,
+        "words": [
+          "augusta",
+          "24",
+          "1100",
+          "053",
+          "lisboa"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1100053",
+        "same": {
+          "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
+            "r"
+          ]
+        },
+        "seps": "   ,-",
+        "whole": null,
+        "words": [
+          "rua",
+          "augusta",
+          "24",
+          "1100",
+          "053"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "1100053",
+        "same": {},
+        "seps": "  ,-",
+        "whole": null,
+        "words": [
+          "augusta",
+          "24",
+          "1100",
+          "053"
+        ]
+      }
+    ],
+    "seps": "   ,- "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Rua 17 de Setembro 2, 1º Esq., Amadora",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "17",
+        [
+          "rua",
+          "de",
+          "setembro",
+          "2",
+          "1o",
+          "esq",
+          "amadora"
+        ]
+      ],
+      [
+        4,
+        "2-1o",
+        [
+          "rua",
+          "17",
+          "de",
+          "setembro",
+          "esq",
+          "amadora"
+        ]
+      ],
+      [
+        4,
+        "2",
+        [
+          "rua",
+          "17",
+          "de",
+          "setembro",
+          "1o",
+          "esq",
+          "amadora"
+        ]
+      ],
+      [
+        5,
+        "1o",
+        [
+          "rua",
+          "17",
+          "de",
+          "setembro",
+          "2",
+          "esq",
+          "amadora"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
+            "r"
+          ]
+        },
+        "seps": "     ,",
+        "whole": null,
+        "words": [
+          "rua",
+          "17",
+          "de",
+          "setembro",
+          "2",
+          "amadora"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "    ,",
+        "whole": null,
+        "words": [
+          "17",
+          "de",
+          "setembro",
+          "2",
+          "amadora"
+        ]
+      }
+    ],
+    "seps": "     , ,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "P.za Roma 3, 00184 Roma",
+    "postcodes": [
+      "00184"
+    ],
+    "readings": [
+      [
+        3,
+        "3",
+        [
+          "p",
+          "za",
+          "roma",
+          "00184",
+          "roma"
+        ]
+      ],
+      [
+        3,
+        "3",
+        [
+          "p",
+          "za",
+          "roma",
+          "roma"
+        ]
+      ],
+      [
+        4,
+        "00184",
+        [
+          "p",
+          "za",
+          "roma",
+          "3",
+          "roma"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "pza": [
+            "plaza",
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
+            "plza",
+            "pca",
+            "piazza",
+            "pzza"
+          ]
+        },
+        "seps": "   , ",
+        "whole": null,
+        "words": [
+          "pza",
+          "roma",
+          "3",
+          "00184",
+          "roma"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "00184",
+        "same": {
+          "pza": [
+            "plaza",
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
+            "plza",
+            "pca",
+            "piazza",
+            "pzza"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "pza",
+          "roma",
+          "3",
+          "00184"
+        ]
+      }
+    ],
+    "seps": " .  , "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "12 bis rue de la Paix, 75002 Paris",
+    "postcodes": [
+      "75002"
+    ],
+    "readings": [
+      [
+        0,
+        "12bis",
+        [
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002",
+          "paris"
+        ]
+      ],
+      [
+        0,
+        "12bis",
+        [
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "paris"
+        ]
+      ],
+      [
+        0,
+        "12",
+        [
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002",
+          "paris"
+        ]
+      ],
+      [
+        0,
+        "12",
+        [
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "paris"
+        ]
+      ],
+      [
+        6,
+        "75002",
+        [
+          "12",
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "paris"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      , ",
+        "whole": null,
+        "words": [
+          "12",
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002",
+          "paris"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "75002",
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      ,",
+        "whole": null,
+        "words": [
+          "12",
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002"
+        ]
+      }
+    ],
+    "seps": "      , "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Carrer Major 1, AD500 Andorra la Vella",
+    "postcodes": [
+      "ad500"
+    ],
+    "readings": [
+      [
+        2,
+        "1",
+        [
+          "carrer",
+          "major",
+          "ad500",
+          "andorra",
+          "la",
+          "vella"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "carrer",
+          "major",
+          "andorra",
+          "la",
+          "vella"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "carrer": [
+            "c",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
+          ]
+        },
+        "seps": "   ,   ",
+        "whole": null,
+        "words": [
+          "carrer",
+          "major",
+          "1",
+          "ad500",
+          "andorra",
+          "la",
+          "vella"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,   ",
+        "whole": null,
+        "words": [
+          "major",
+          "1",
+          "ad500",
+          "andorra",
+          "la",
+          "vella"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "ad500",
+        "same": {
+          "carrer": [
+            "c",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "carrer",
+          "major",
+          "1",
+          "ad500"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "ad500",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "major",
+          "1",
+          "ad500"
+        ]
+      }
+    ],
+    "seps": "   ,   "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Triq ir-Repubblika 1, Valletta VLT 1117",
+    "postcodes": [
+      "vlt 1117"
+    ],
+    "readings": [
+      [
+        3,
+        "1",
+        [
+          "triq",
+          "ir",
+          "repubblika",
+          "valletta",
+          "vlt",
+          "1117"
+        ]
+      ],
+      [
+        3,
+        "1",
+        [
+          "triq",
+          "ir",
+          "repubblika",
+          "valletta"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "triq": [
+            "tr"
+          ]
+        },
+        "seps": "  - ,  ",
+        "whole": null,
+        "words": [
+          "triq",
+          "ir",
+          "repubblika",
+          "1",
+          "valletta",
+          "vlt",
+          "1117"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "vlt1117",
+        "same": {
+          "triq": [
+            "tr"
+          ]
+        },
+        "seps": "  -   ",
+        "whole": null,
+        "words": [
+          "triq",
+          "ir",
+          "repubblika",
+          "1",
+          "vlt",
+          "1117"
+        ]
+      }
+    ],
+    "seps": "  - ,  "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Sõpruse 19h/5, Tallinn",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "19h/5",
+        [
+          "sopruse",
+          "tallinn"
+        ]
+      ],
+      [
+        1,
+        "19h-5",
+        [
+          "sopruse",
+          "tallinn"
+        ]
+      ],
+      [
+        1,
+        "19h",
+        [
+          "sopruse",
+          "tallinn"
+        ]
+      ],
+      [
+        1,
+        "19h",
+        [
+          "sopruse",
+          "5",
+          "tallinn"
+        ]
+      ],
+      [
+        2,
+        "5",
+        [
+          "sopruse",
+          "19h",
+          "tallinn"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "sopruse",
+          "19h",
+          "tallinn"
+        ]
+      }
+    ],
+    "seps": "  /,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Brīvības iela 49 k-2, Rīga, LV-1050",
+    "postcodes": [
+      "lv 1050"
+    ],
+    "readings": [
+      [
+        2,
+        "49k-2",
+        [
+          "brivibas",
+          "iela",
+          "riga",
+          "lv",
+          "1050"
+        ]
+      ],
+      [
+        2,
+        "49k-2",
+        [
+          "brivibas",
+          "iela",
+          "riga"
+        ]
+      ],
+      [
+        2,
+        "49k",
+        [
+          "brivibas",
+          "iela",
+          "2",
+          "riga",
+          "lv",
+          "1050"
+        ]
+      ],
+      [
+        2,
+        "49k",
+        [
+          "brivibas",
+          "iela",
+          "2",
+          "riga"
+        ]
+      ],
+      [
+        2,
+        "49",
+        [
+          "brivibas",
+          "iela",
+          "k",
+          "2",
+          "riga",
+          "lv",
+          "1050"
+        ]
+      ],
+      [
+        2,
+        "49",
+        [
+          "brivibas",
+          "iela",
+          "k",
+          "2",
+          "riga"
+        ]
+      ],
+      [
+        4,
+        "2",
+        [
+          "brivibas",
+          "iela",
+          "49",
+          "k",
+          "riga",
+          "lv",
+          "1050"
+        ]
+      ],
+      [
+        4,
+        "2",
+        [
+          "brivibas",
+          "iela",
+          "49",
+          "k",
+          "riga"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "iela": [
+            "i"
+          ]
+        },
+        "seps": "   ,,-",
+        "whole": null,
+        "words": [
+          "brivibas",
+          "iela",
+          "49",
+          "riga",
+          "lv",
+          "1050"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "lv1050",
+        "same": {
+          "iela": [
+            "i"
+          ]
+        },
+        "seps": "   ,-",
+        "whole": null,
+        "words": [
+          "brivibas",
+          "iela",
+          "49",
+          "lv",
+          "1050"
+        ]
+      }
+    ],
+    "seps": "    -,,-"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Gedimino pr. 1, LT-01103 Vilnius",
+    "postcodes": [
+      "lt 01103"
+    ],
+    "readings": [
+      [
+        2,
+        "1",
+        [
+          "gedimino",
+          "pr",
+          "lt",
+          "01103",
+          "vilnius"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "gedimino",
+          "pr",
+          "vilnius"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "pr": [
+            "prospektas",
+            "prospekts"
+          ]
+        },
+        "seps": "   ,- ",
+        "whole": null,
+        "words": [
+          "gedimino",
+          "pr",
+          "1",
+          "lt",
+          "01103",
+          "vilnius"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "lt01103",
+        "same": {
+          "pr": [
+            "prospektas",
+            "prospekts"
+          ]
+        },
+        "seps": "   ,-",
+        "whole": null,
+        "words": [
+          "gedimino",
+          "pr",
+          "1",
+          "lt",
+          "01103"
+        ]
+      }
+    ],
+    "seps": "   ,- "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "вул. Хрещатик 1, Київ, 01001",
+    "postcodes": [
+      "01001"
+    ],
+    "readings": [
+      [
+        2,
+        "1",
+        [
+          "вул",
+          "хрещатик",
+          "киів",
+          "01001"
+        ]
+      ],
+      [
+        2,
+        "1",
+        [
+          "вул",
+          "хрещатик",
+          "киів"
+        ]
+      ],
+      [
+        4,
+        "01001",
+        [
+          "вул",
+          "хрещатик",
+          "1",
+          "киів"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "вул": [
+            "вулиця"
+          ]
+        },
+        "seps": "   ,,",
+        "whole": null,
+        "words": [
+          "вул",
+          "хрещатик",
+          "1",
+          "киів",
+          "01001"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,,",
+        "whole": null,
+        "words": [
+          "хрещатик",
+          "1",
+          "киів",
+          "01001"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "01001",
+        "same": {
+          "вул": [
+            "вулиця"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "вул",
+          "хрещатик",
+          "1",
+          "01001"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "01001",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "хрещатик",
+          "1",
+          "01001"
+        ]
+      }
+    ],
+    "seps": "   ,,"
+  }
+]

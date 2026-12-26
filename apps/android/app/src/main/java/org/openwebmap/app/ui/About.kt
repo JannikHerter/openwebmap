@@ -28,6 +28,9 @@ import java.time.Year
 
 private const val REPOSITORY = "https://github.com/JannikHerter/openwebmap"
 
+/** Names every publisher of the aerial photos with the licence (the legal notice doesn't). */
+internal const val IMAGERY_SOURCES = "$REPOSITORY/blob/main/docs/data-sources/imagery.md"
+
 @Composable
 internal fun About() {
     Title(stringResource(R.string.about))
@@ -52,6 +55,11 @@ internal fun About() {
 internal fun MapCredits(satellite: Boolean) {
     Topic(R.string.aboutMapTitle)
     Credits(stringArrayResource(R.array.aboutData))
+    // the heights' publishers are too many for here: the page names them all
+    Topic(R.string.aboutTerrainTitle)
+    Credits(arrayOf(stringResource(R.string.aboutTerrainMerged), stringResource(R.string.aboutTerrainCopernicus)))
+    Text(stringResource(R.string.aboutTerrainLiability))
+    AboutLink(R.string.aboutTerrainSources, "$REPOSITORY/blob/main/docs/data-sources/terrain.md#sources-and-licences")
     // the places OSM lacks (docs/data-sources/overture-places.md)
     Topic(R.string.aboutOvertureTitle)
     Text(licensed(stringResource(R.string.aboutOvertureIntro)))
@@ -65,7 +73,7 @@ internal fun MapCredits(satellite: Boolean) {
     if (satellite) {
         Topic(R.string.aboutImageryTitle)
         Credits(arrayOf(stringResource(R.string.attrAerial), stringResource(R.string.attrImagery, Year.now().value)))
-        AboutLink(R.string.attrImagerySources, "$REPOSITORY/blob/main/docs/data-sources/imagery.md")
+        AboutLink(R.string.attrImagerySources, IMAGERY_SOURCES)
     }
     Topic(R.string.layerTraffic)
     Text(stringResource(R.string.aboutTraffic))

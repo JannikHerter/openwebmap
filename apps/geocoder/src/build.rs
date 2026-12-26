@@ -1608,18 +1608,16 @@ impl Indexer<'_> {
                 .ok_or_else(|| other("no zstd magic number"))?;
             info_out.write_all(frame)?;
             // (kv, country and info_off: of this range, see `finish_docs`)
-            DocRec {
+            let doc = store::Doc {
                 lon: store::enc_coord(p.lon),
                 lat: store::enc_coord(p.lat),
                 importance: p.importance as f32,
                 kv: kv_ids.get(format!("{}={}", p.key, p.value).as_str()),
-                info_off: out.info_len,
-                info_len: frame.len() as u32,
                 country: u16::try_from(country).map_err(other)?,
                 kind: store::kind_index(&p.kind),
                 flags: d.f,
-            }
-            .write(&mut recs);
+            };
+            DocRec { doc, info_off: out.info_len, info_len: frame.len() as u32 }.write(&mut recs);
             out.info_len += frame.len() as u64;
             out.raw_len += json.len() as u64;
             if recs.len() >= 1 << 20 {
@@ -1783,13 +1781,9 @@ fn finish_docs(
             out.clear();
             for b in buf.chunks(store::DOC_SIZE) {
                 let d = DocRec::read(b);
-                DocRec {
-                    kv: kv[d.kv as usize],
-                    country: cc[d.country as usize] as u16,
-                    info_off: d.info_off + info_base,
-                    ..d
-                }
-                .write(&mut out);
+                let doc =
+                    store::Doc { kv: kv[d.kv as usize], country: cc[d.country as usize] as u16, ..d.doc };
+                DocRec { doc, info_off: d.info_off + info_base, ..d }.write(&mut out);
             }
             docs.write_all_at(&out, at * store::DOC_SIZE as u64)?;
             at += n;

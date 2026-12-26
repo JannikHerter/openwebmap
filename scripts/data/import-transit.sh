@@ -92,28 +92,24 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   echo "  update_interval: 60"
   echo "  http_timeout: 30"
   echo "  feeds:"
-  local line id url licence publisher
+  local line id url
   for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
-    IFS='|' read -r id url licence publisher <<<"$line"
+    IFS='|' read -r id url _ <<<"$line"
     echo "    $id:"
     echo "      url: $url"
   done
 }
 
-# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}].
-# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice.
-write_gbfs_feeds() { # file
-  local out=$1
+# The shared-vehicle feeds for the transit service (apps/transit polls them), with whom to credit.
+# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice. Those that
+# need a header are in a file of their own (sharing-feeds.py says why).
+write_gbfs_feeds() { # folder
   if [[ "${TRANSIT_GBFS:-1}" == 0 || $STREET_GRAPH == 1 ]]; then
-    echo "[]" >"$out"
+    echo "[]" | tee "$1/gbfs-feeds.json" >"$1/gbfs-header-feeds.json"
     return
   fi
-  # JSON from python (escaping), one "id|url|licence|publisher" line per feed
-  printf '%s\n' "${TRANSIT_GBFS_FEEDS[@]}" | python3 -I -c '
-import json, sys
-feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
-json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
-print()' >"$out"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$1/gbfs-feeds.json"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json-header >"$1/gbfs-header-feeds.json"
 }
 
 # The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as
@@ -164,7 +160,7 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# options of its own (TRANSIT_PREPARE). Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# options of its own (TRANSIT_PREPARE), but for --same-trips, which only makes it smaller. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
 # when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
@@ -194,11 +190,16 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() line rest rc=0
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() must=0 line rest rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
   for line in "${TRANSIT_PREPARE[@]}"; do
     rest="${line#*|}"
-    if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
+    if [[ ${line%%|*} == "$id" ]]; then
+      own+=("${rest%%|*}" "${rest#*|}")
+      # (only makes the import smaller)
+      if [[ ${rest%%|*} != --same-trips ]]; then must=1; fi
+    fi
+    if [[ $line == "$id|--not-in|"* ]]; then stamp+=" $(stat -c '%s %Y' "${rest#*|}" 2>/dev/null || true)"; fi
   done
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
@@ -209,7 +210,7 @@ prepare_feed() { # feed id
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
-  elif [[ ${#own[@]} -gt 0 ]] || seated_transfers "$src"; then
+  elif [[ $must == 1 ]] || seated_transfers "$src"; then
     echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or options of its own)" >&2
     return 1
   else
@@ -222,12 +223,12 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
+# Unpacks the feeds, as many at once as there are cores (a core each, and memory: 3.4 GB for Germany, 2 GB for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.
 prepare_feeds() {
-  local line id ids=() again
+  local line id ids=() again=()
   for line in "${TRANSIT_FEEDS[@]}"; do
     id="${line%%|*}"
     if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); else echo "    (feed $id not downloaded, left out)" >&2; fi
@@ -250,9 +251,19 @@ prepare_feeds() {
     for id in "${ids[@]}"; do
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
       feed_broken "$id" "could not be unpacked" || return 1
-      if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+      again+=("$id")
+      # a feed that left out trips because this one has them (not_in): with what is there now
+      for line in "${TRANSIT_PREPARE[@]}"; do
+        if [[ $line == *"|--not-in|"*"/$id.gtfs.zip" ]]; then again+=("${line%%|*}"); fi
+      done
     done
-    ids=("${again[@]}")
+    # Each once (two at a time would write the same folder), and those that still have a file
+    ids=()
+    if [[ ${#again[@]} -gt 0 ]]; then
+      while read -r id; do
+        if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); fi
+      done < <(printf '%s\n' "${again[@]}" | sort -u)
+    fi
   done
 }
 
@@ -360,10 +371,10 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_gap n
+    local line id url rt rt_id rt_url n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
-      IFS='|' read -r id url licence publisher <<<"$line"
+      IFS='|' read -r id url _ <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || continue
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
@@ -377,7 +388,7 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url rt_gap <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
@@ -559,7 +570,7 @@ build() {
   done
   python3 -I "$ROOT/scripts/data/transit-feeds.py" imported
   echo "$feeds_used" >"$T/build/data/.feeds"
-  write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
+  write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
   # Only the DELFI folder used for this import. No stale exits on a build without it.
   local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
