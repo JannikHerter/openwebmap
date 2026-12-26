@@ -1431,7 +1431,7 @@ of a trip by public transport, and another way only when one is needed. How it w
 service answers: [transit.md](data-sources/transit.md#following-a-trip). It goes by the clock and
 the live times: no position is asked for or sent. `core/api/Following.kt` is the port of the web
 app's `transit/following.ts`; `nav/TripFollower.kt` asks once a minute near a change and every three
-minutes between, until half an hour after the arrival. It is kept in memory: when Android ends
+minutes between, until half an hour after the last of its trains is there, also one that was missed on paper. It is kept in memory: when Android ends
 the process, the trip is no longer followed.
 
 In the pocket (`nav/TripService`): one notification stays, with the next step and a countdown,

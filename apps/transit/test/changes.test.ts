@@ -16,8 +16,8 @@ type Ride = [line: string, from: string, dep: number, to: string, arr: number, m
 
 const leg = (mode: string, from: string, dep: number, to: string, arr: number): MotisLeg => ({
   mode,
-  from: { name: from, stopId: from, lat: 50, lon: 7 },
   // in Vienna: no delays measured there, so a new table changes nothing here
+  from: { name: from, stopId: from, lat: 48.2, lon: 16.4 },
   to: { name: to, stopId: to, lat: 48.2, lon: 16.4 },
   duration: (arr - dep) * 60,
   startTime: at(dep),
@@ -314,15 +314,47 @@ describe("how often a change fails", () => {
     expect(fails("HIGHSPEED_RAIL", 5, "de", "BUS")).toBe(fails("HIGHSPEED_RAIL", 5, "de"));
   });
 
+  /** Whether a change is worth a warning from an RE that comes from one place, by others (minute, place), to a third one. */
+  const warned = async (
+    from: [number, number],
+    to: [number, number],
+    by: Array<[number, [number, number]]> = [],
+  ) => {
+    const place = ([lat, lon]: [number, number]) => ({ lat, lon, tz: "Europe/Berlin" });
+    const it0 = trip(["RE 1", "A", 0, "X", 90, "REGIONAL_RAIL"], ["RE 5", "X", 98, "B", 150]);
+    for (const l of it0.legs) {
+      Object.assign(l.from, place(l.tripId === "RE 1" ? from : to));
+      Object.assign(l.to, place(to));
+    }
+    const stops = by.map(([min, p]) => ({
+      name: "S",
+      arrival: at(min),
+      departure: at(min),
+      ...place(p),
+    }));
+    Object.assign(it0.legs[0] as MotisLeg, { intermediateStops: stops });
+    const { out } = await run([it0], { 99: [trip(["RE 5 later", "X", 218, "B", 270])] });
+    return missed(out[0], "RE 5")?.risky;
+  };
+  const [frankfurt, zurich, basel]: Array<[number, number]> = [
+    [50.107, 8.663],
+    [47.378, 8.54],
+    [47.547, 7.589],
+  ];
+
   it("goes by where the stop is, not its time zone, and tells a regional express by its name", async () => {
-    const warned = async (lat: number, lon: number) => {
-      const it0 = trip(["RE 1", "A", 0, "X", 60, "REGIONAL_RAIL"], ["RE 5", "X", 68, "B", 120]);
-      for (const l of it0.legs) Object.assign(l.to, { lat, lon, tz: "Europe/Berlin" });
-      const { out } = await run([it0], { 69: [trip(["RE 5 later", "X", 188, "B", 240])] });
-      return missed(out[0], "RE 5")?.risky;
-    };
-    expect(await warned(50.107, 8.663)).toBe(true); // Frankfurt
-    expect(await warned(47.378, 8.54)).toBe(false); // Zurich
+    expect(await warned(frankfurt, frankfurt)).toBe(true);
+    expect(await warned(zurich, zurich)).toBe(false);
+  });
+
+  it("goes by where the train was an hour before", async () => {
+    expect(await warned(frankfurt, basel)).toBe(true);
+    expect(await warned(zurich, basel)).toBe(false);
+    // in Switzerland for longer than that, or not yet
+    expect(await warned(frankfurt, zurich, [[25, basel]])).toBe(false);
+    expect(await warned(frankfurt, zurich, [[35, basel]])).toBe(true);
+    // where nothing was measured the place of the change counts
+    expect(await warned([48.2, 16.4], frankfurt)).toBe(true);
   });
 
   it("never rises with more minutes to spare", () => {
