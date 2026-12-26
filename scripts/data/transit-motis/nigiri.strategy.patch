@@ -254,10 +254,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..2f569035
+index 00000000..e6c82ab2
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1363 @@
+@@ -0,0 +1,1366 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -652,11 +652,11 @@ index 00000000..2f569035
 +      first = useful;
 +      aboard = false;
 +    };
-+    if (hops_.size() > q_.max_hops_) {
-+      throw too_much{};
-+    }
 +    for (auto i = stop_idx_t{0U}; i + 1U < t.seq_.size(); ++i) {
 +      go_on_if_in_time();
++      if (hops_.size() > q_.max_hops_) {
++        throw too_much{};
++      }
 +      if (!may_stay(i)) {
 +        finish();
 +        continue;
@@ -1124,9 +1124,12 @@ index 00000000..2f569035
 +        return;
 +      }
 +      s_.go_on_if_in_time();
-+      if (mass < kUnlikely || ++steps_ > kMaxSteps) {
++      if (mass < kUnlikely) {
 +        arrive(rest, mass);
 +        return;
++      }
++      if (++steps_ > kMaxSteps) {
++        throw too_much{};
 +      }
 +      // By what they have gone through, and which one didn't run here last.
 +      auto left = std::vector<part>{
@@ -1599,20 +1602,20 @@ index 00000000..2f569035
 +      s.give_up_if_late();
 +      result.trips_.emplace_back(s.outcome_of(t));
 +    }
++    if (auto const* home = s.takes_at(tt.n_locations()); home != nullptr) {
++      auto const at = s.go_on(*home, static_cast<float>(s.start_));
++      if (at < s.lost_) {
++        result.value_ = at - static_cast<float>(s.start_);
++        if (q.trips_.empty()) {
++          result.best_ = s.best();
++        }
++      }
++    }
 +  } catch (too_much const&) {
 +    result.trips_.assign(q.trips_.size(), std::nullopt);
 +    result.stats_["gave_up"] = 1U;
 +    result.stats_["n_hops"] = s.hops_.size();
 +    return result;
-+  }
-+  if (auto const* home = s.takes_at(tt.n_locations()); home != nullptr) {
-+    auto const at = s.go_on(*home, static_cast<float>(s.start_));
-+    if (at < s.lost_) {
-+      result.value_ = at - static_cast<float>(s.start_);
-+      if (q.trips_.empty()) {
-+        result.best_ = s.best();
-+      }
-+    }
 +  }
 +  lap("follow_ms");
 +  result.stats_["n_hops"] = s.hops_.size();

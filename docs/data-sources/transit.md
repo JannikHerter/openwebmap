@@ -1846,7 +1846,8 @@ delay. The answer:
 - `rides`: the same rides with the times of now. None: the timetable has been replaced since.
 - `known`: what is known of each ride's delay, and when that was live. The app keeps it with the trip and sends it with the next question. Live data can be gone for a while (a publisher is down, and MOTIS answers with the timetable's times), but
   a train that was 20 minutes late isn't in time because of that. So where nothing is live the service goes on with the last known delay, also for the ways from the train's next stops. `since`: how old that is. The apps say so, and
-  there are no [chances](#chances) then: MOTIS would work them out for a train in time. A train that was cancelled stays cancelled until something live is said about it.
+  there are no [chances](#chances) then: MOTIS would work them out for a train in time. A train that was cancelled stays cancelled until something live is said about it, and
+  is none of the other ways either. When only its arrival is known to be late, it still leaves by the timetable.
 - `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
 - `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops,
   and from its last one once it has ended there.

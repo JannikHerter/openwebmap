@@ -349,25 +349,33 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
   // where one is, since when, and from when on one can be aboard of something that leaves there
   let [stop, ready, changed, again, unseen] = [from, start, start, 0, 0];
   const giveUp = start + GIVE_UP;
-  const arrive = (at: Call) => {
-    [stop, ready] = [at.stop, at.realArr];
-    changed = ready + between(stop, stop);
+  /** The vehicles that should have left from here and may still come, with the rides after them. */
+  let hoped: Ride[][] = [];
+  /** It is there, or one has decided to wait for it. */
+  let waited: Ride | undefined;
+  const move = (to: string, at: number, change: number) => {
+    if (to !== stop) hoped = [];
+    [stop, ready, changed] = [to, at, change];
   };
-  for (let i = 0; i < rides.length; ) {
-    const r = rides[i] as Ride;
+  const leaves = (some: Ride[]) => call(some[0] as Ride, "on").realDep;
+  for (; rides.length; ) {
+    const r = rides[0] as Ride;
     const on = call(r, "on");
-    // (what is said of them hangs on times that nobody reported)
-    if ((on.noDep && on.realDep < NEVER) || (call(r, "off").noArr && goes(r))) unseen++;
+    // (what is said of the trip hangs on a time that nobody reported)
+    if (on.noDep && on.realDep < NEVER) unseen++;
     const there = stop === on.stop ? changed : ready + between(stop, on.stop);
     const known = goes(r) ? NEVER : told(r);
-    let now: number | undefined;
     const cancelled = on.realDep === NEVER || known <= Math.max(ready, on.realDep);
     const missed = !cancelled && on.realDep < there;
-    if (cancelled) now = Math.max(ready, known);
-    else if (missed) now = there;
-    else if ((again || KNOWS === "app") && on.realDep > Math.max(ready, on.dep + OVERDUE))
-      now = Math.max(ready, on.dep + OVERDUE);
-    if (now === undefined) {
+    // (who knows how late it is waits for the first one)
+    const overdue =
+      !cancelled &&
+      !missed &&
+      r !== waited &&
+      (again > 0 || KNOWS !== "all") &&
+      on.realDep > Math.max(ready, on.dep + OVERDUE);
+    let now: number;
+    if (!cancelled && !missed && !overdue) {
       // (it ends before one is there, which nobody knew: out at the last stop it serves)
       const off = goes(r)
         ? r.off
@@ -376,48 +384,65 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
       trace(
         `    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} - ${clock(left.realArr)} (${clock(left.arr)}) ${left.stop}${off === r.off ? "" : ", where it ends"}`,
       );
+      hoped = [];
       if (off < 0) {
         // (not even the next one: still where one got on)
-        [stop, ready, changed] = [on.stop, on.realDep, on.realDep];
-      } else arrive(left);
+        move(on.stop, on.realDep, on.realDep);
+      } else {
+        if (left.noArr) unseen++;
+        move(left.stop, left.realArr, left.realArr + between(left.stop, left.stop));
+      }
       if (off === r.off) {
-        i++;
-        if (i === rides.length)
-          return { at: stop === to ? ready : ready + between(stop, to), again, unseen };
+        rides = rides.slice(1);
         continue;
       }
       // (who hears it nowhere is where it ended)
       now = known === NEVER ? ready : Math.max(ready, known);
     } else {
-      // (who has walked over and missed it is there; the time to change is over)
-      if (missed) [stop, ready, changed] = [on.stop, there, there];
+      // (what is said only at its stop one hears there)
+      const hears = KNOWS === "all" ? ready : there;
+      now = cancelled ? Math.max(hears, known) : missed ? there : Math.max(there, on.dep + OVERDUE);
+      // (they set off at once; who has walked over is there, and the time to change is over)
+      if (missed || (stop !== on.stop && now >= there)) move(on.stop, there, there);
+      if (overdue) hoped.push(rides);
       trace(
         `    ${clock(now)} at ${stop}: ${cancelled ? "cancelled" : missed ? "missed" : "overdue"} the ${clock(on.dep)}`,
       );
     }
     if (stop === to) return { at: ready, again, unseen };
     now = Math.max(now, ready);
-    let found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
-    while (!found && now < giveUp) {
+    changed = Math.max(now, changed);
+    /** The first one that comes after all until then: one sees it. */
+    const comes = (until: number) =>
+      hoped
+        .filter((some) => leaves(some) >= changed && leaves(some) <= until)
+        .sort((a, b) => leaves(a) - leaves(b))[0];
+    let found = (await lookAgain(stop, now, now, to, changed))?.rides;
+    let came: Ride[] | undefined;
+    while (!found && !came && now < giveUp) {
+      came = comes(now + 60 * MIN);
+      if (came) break;
       now += 60 * MIN;
       found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
     }
-    if (!found || ++again > 30) return { at: NEVER, again, unseen };
-    [ready, changed] = [now, Math.max(now, changed)];
-    // the late one is still the best: wait for it. Or it comes before what one waits for instead
-    const next = found[0] && call(found[0], "on");
-    const comes =
-      KNOWS === "app" && next?.stop === stop && on.stop === stop && on.realDep <= next.dep;
-    if ((found[0]?.trip === r.trip || comes) && goes(r) && on.realDep >= changed) {
-      trace(`    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} waited for`);
-      arrive(call(r, "off"));
-      if (++i === rides.length)
-        return { at: stop === to ? ready : ready + between(stop, to), again, unseen };
+    if (found?.[0] && KNOWS === "app") {
+      // (until the other one comes, or one asks again, or walks over to it)
+      const next = call(found[0], "on");
+      if (next.stop === stop) came = comes(Math.min(next.realDep, next.dep + OVERDUE));
+    }
+    if ((!found && !came) || ++again > 30) return { at: NEVER, again, unseen };
+    if (!came && found?.[0]?.trip === r.trip && on.realDep < NEVER && on.realDep >= changed)
+      // the late one is still the best: wait for it
+      came = rides;
+    if (came) {
+      [rides, waited] = [came, came[0]];
       continue;
     }
-    [rides, i] = [found, 0];
+    ready = now;
+    changed = Math.max(now, changed);
+    rides = found as Ride[];
   }
-  return { at: ready, again, unseen };
+  return { at: stop === to ? ready : ready + between(stop, to), again, unseen };
 }
 
 /** The same dice as ../src/main.rs has (SplitMix64). */
