@@ -18,9 +18,36 @@ owm-living export store map.pmtiles 5.7,49.4,6.6,50.2
 
 Extracts and their daily change files: [Geofabrik](https://download.geofabrik.de).
 
-Several countries in one store: merge their extracts (`osmium merge`), and put their `.poly` files one after the other.
+## Several countries in one store
+
 `follow` can't keep that one right yet: the daily files are each country's own, and what one of them deletes can still be
-in its neighbour.
+in its neighbour. What is decided instead: a new build once a month, and only the planet's minutes in between
+([ADR 0028](../../../docs/decisions/0028-osm-as-a-store-that-takes-changes.md)). By hand:
+
+```bash
+# 1. the extracts of one and the same day, by its date (`-latest` can be another day for each), and their outlines
+curl -LO https://download.geofabrik.de/europe/liechtenstein-261225.osm.pbf -LO https://download.geofabrik.de/europe/liechtenstein.poly
+curl -LO https://download.geofabrik.de/europe/monaco-261225.osm.pbf -LO https://download.geofabrik.de/europe/monaco.poly
+# all of OSM's changes up to this time are in an extract. It has to be the same for all of them: 2026-12-25T21:21:35Z
+osmium fileinfo -g header.option.osmosis_replication_timestamp liechtenstein-261225.osm.pbf
+osmium fileinfo -g header.option.osmosis_replication_timestamp monaco-261225.osm.pbf
+osmium merge -o map.osm.pbf liechtenstein-261225.osm.pbf monaco-261225.osm.pbf
+cat liechtenstein.poly monaco.poly > map.poly
+# 2. the store. It is at sequence 0: the merged file doesn't say any more which changes are in it
+owm-living build map.osm.pbf store
+owm-living tiles store base.pmtiles
+# 3. the planet's last minute that isn't later than that time: 7430858
+curl -L https://planet.openstreetmap.org/replication/minute/007/430/858.state.txt
+# 4. a fork that knows it has that minute, and the minutes after it, 60 at a time
+owm-living fork store live 7430858
+curl -Lo 7430859.osc.gz https://planet.openstreetmap.org/replication/minute/007/430/859.osc.gz
+curl -Lo 7430860.osc.gz https://planet.openstreetmap.org/replication/minute/007/430/860.osc.gz   # and so on
+owm-living minutes live map.poly 60 7430859.osc.gz 7430860.osc.gz
+```
+
+The minute in step 3 has to be the right one. A later one leaves a gap: what was edited in between is missing. An earlier
+one can bring things that don't belong there: a point that came into the region and left it again before the extract
+was made isn't in the extract, but the store keeps it once it has seen it. Both last until the next build.
 
 ## Where is what
 
