@@ -29,6 +29,9 @@ export interface Finding<S extends StandingSign = PlacedSign> {
 export type Outcome =
   | "agrees"
   | "a road beside it agrees"
+  | "nearer to a small road"
+  | "its road ends there"
+  | "unclear at a junction"
   | "finding"
   | "seen too rarely"
   | "too small for a road sign"
@@ -78,6 +81,13 @@ function sameRoad(a: Road, b: Road): boolean {
   return a.wayId === b.wayId || a.names.some((n) => b.names.includes(n));
 }
 
+/** Whether `b`, straight ahead of `a`, is the same road: nameless ones must at least touch. */
+function goesOn(a: Road, b: Road): boolean {
+  if (sameRoad(a, b)) return true;
+  if (a.names.length || b.names.length) return false;
+  return a.ends.some(([x, y]) => b.ends.some((e) => e[0] === x && e[1] === y));
+}
+
 /** Compares a speed sign placed from photos with the road it speaks to; undefined for other signs. */
 export async function checkSign(sign: PlacedSign, find: FindRoads): Promise<Verdict | undefined> {
   const limit = speedSign(sign.code);
@@ -119,7 +129,8 @@ export function judge<S extends StandingSign>(
   roadsAhead: Road[][],
   roadsOfCameras: Road[][],
 ): Verdict<S> {
-  const nearest = roadsAhead.map((r) => r[0]);
+  const publicRoads = roadsAhead.map((r) => r.filter((road) => !road.minor));
+  const nearest = publicRoads.map((r) => r[0]);
   const roads = nearest.slice(0, NEAR).filter((r) => r !== undefined);
   if (!roads.length) return { outcome: "no road along it" };
   if (nearest.some((r) => r?.limitKph === limit.kph)) return { outcome: "agrees" };
@@ -130,12 +141,24 @@ export function judge<S extends StandingSign>(
   if (roadsAhead.slice(0, NEAR).some((r) => r.some((other) => other.limitKph === limit.kph))) {
     return { outcome: "a road beside it agrees" };
   }
+  if (roadsAhead.slice(0, NEAR).some((r) => r[0]?.minor))
+    return { outcome: "nearer to a small road" };
   // cameras that drove the way the sign speaks to were on its road, unless two run side by side
   const driven = roadsOfCameras.flatMap((r) => r.slice(0, 1));
   if (driven.length && !driven.some((d) => roads.some((r) => sameRoad(d, r)))) {
     return { outcome: "seen from another road" };
   }
-  const road = nearest.slice(0, NAMED).findLast((r) => r !== undefined) as Road;
+  let road = roads[0] as Road;
+  for (const next of publicRoads.slice(1, NAMED)) {
+    if (!next.length) continue;
+    const on = next.find((r) => goesOn(road, r));
+    if (!on) return { outcome: "unclear at a junction" };
+    road = on;
+  }
+  // a sign right before a junction, where its road ends, speaks for whatever comes after
+  if (!publicRoads.slice(NAMED - 1).some((r) => r.some((on) => goesOn(road, on)))) {
+    return { outcome: "its road ends there" };
+  }
   return {
     outcome: "finding",
     finding: {

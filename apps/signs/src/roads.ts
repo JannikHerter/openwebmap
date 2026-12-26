@@ -1,5 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { EARTH_RADIUS_M } from "@openwebmap/shared/geo";
+import { decodePolyline } from "@openwebmap/shared/polyline";
 
 /** A road near a point, in one direction of travel, as our router knows it. */
 export interface Road {
@@ -8,6 +9,11 @@ export interface Road {
   /** The limit the map has; "unlimited" = tagged as without a limit, undefined = nothing tagged. */
   limitKph?: number | "unlimited";
   distanceM: number;
+  /** A service road, a drive or a track: the sign may be its own, but no finding is about one. */
+  minor?: true;
+  /** The spot on the road next to the point, and the ends of this piece of it. */
+  at: Position;
+  ends: Position[];
   /** How far the point lies beyond the road's end, along the direction asked for. */
   pastEndM: number;
 }
@@ -32,11 +38,16 @@ interface LocateAnswer {
     correlated_lat?: number;
     correlated_lon?: number;
     edge?: { access?: { car?: boolean }; classification?: { use?: string } };
-    edge_info?: { way_id?: number; names?: string[]; speed_limit?: number | "unlimited" };
+    edge_info?: {
+      way_id?: number;
+      names?: string[];
+      speed_limit?: number | "unlimited";
+      shape?: string;
+    };
   }> | null;
 }
 
-/** Car parks, drives and tracks: their signs are private, and OSM rarely has limits there. */
+/** All others are `minor`: their signs are often private, and OSM rarely has limits there. */
 const PUBLIC_USE = new Set(["road", "ramp", "turn_channel", "living_street"]);
 
 export function parseLocate(query: RoadQuery, answer: LocateAnswer): Road[] {
@@ -44,17 +55,15 @@ export function parseLocate(query: RoadQuery, answer: LocateAnswer): Road[] {
   for (const e of answer.edges ?? []) {
     const wayId = e.edge_info?.way_id;
     if (!wayId || typeof e.distance !== "number" || typeof e.heading !== "number") continue;
-    if (!e.edge?.access?.car || !PUBLIC_USE.has(e.edge.classification?.use ?? "")) continue;
+    if (!e.edge?.access?.car) continue;
     // Valhalla prefers the heading, it doesn't insist on it
     const turn = Math.abs(((e.heading - query.heading + 540) % 360) - 180);
     if (turn > HEADING_TOLERANCE || e.distance > query.radiusM) continue;
     const limit = e.edge_info?.speed_limit;
-    const north = ((e.correlated_lat ?? query.lngLat[1]) - query.lngLat[1]) * RAD * EARTH_RADIUS_M;
-    const east =
-      ((e.correlated_lon ?? query.lngLat[0]) - query.lngLat[0]) *
-      RAD *
-      EARTH_RADIUS_M *
-      Math.cos(query.lngLat[1] * RAD);
+    const at: Position = [e.correlated_lon ?? query.lngLat[0], e.correlated_lat ?? query.lngLat[1]];
+    const shape = decodePolyline(e.edge_info?.shape ?? "", 6);
+    const north = (at[1] - query.lngLat[1]) * RAD * EARTH_RADIUS_M;
+    const east = (at[0] - query.lngLat[0]) * RAD * EARTH_RADIUS_M * Math.cos(query.lngLat[1] * RAD);
     const along = east * Math.sin(e.heading * RAD) + north * Math.cos(e.heading * RAD);
     roads.push({
       wayId,
@@ -63,6 +72,9 @@ export function parseLocate(query: RoadQuery, answer: LocateAnswer): Road[] {
         ? { limitKph: limit }
         : {}),
       distanceM: e.distance,
+      ...(PUBLIC_USE.has(e.edge.classification?.use ?? "") ? {} : { minor: true as const }),
+      at,
+      ends: [shape[0], shape.at(-1)].filter((p) => p !== undefined),
       pastEndM: Math.abs(along),
     });
   }

@@ -26,6 +26,9 @@ const row = (over: Partial<DumpRow> = {}): DumpRow => ({
   lon: 6.13,
   lat: 49.6,
   datetime: "2026-04-15 08:30:01.5",
+  license: "CC-BY-SA-4.0",
+  author: "geonerd97",
+  instance: "osm-fr",
   azimuth: 0,
   field_of_view: 92,
   size: [4000, 3000],
@@ -38,9 +41,15 @@ describe("photoFromDump", () => {
     expect(photoFromDump(row())).toMatchObject({
       run: "06c75d2c-6b51-4cdd-bb67-05dcbb5a128d",
       takenAt: "2026-04-15T08:30:01.500Z",
+      credit: "geonerd97 (CC BY-SA 4.0)",
       azimuth: 0,
       signs: [{ code: "FR:B14[30]", box: [10, 20, 40, 50] }],
     });
+  });
+
+  it("names the server where nobody is named, and the licence as people know it", () => {
+    const photo = photoFromDump(row({ author: null, instance: "ign", license: "etalab-2.0" }));
+    expect(photo?.credit).toBe("ign (Licence Ouverte 2.0)");
   });
 
   it("keeps two boxes with the same sign apart", () => {
@@ -51,6 +60,8 @@ describe("photoFromDump", () => {
   });
 
   it.each([
+    ["a licence that forbids commercial use", { license: "CC-BY-NC-SA-4.0" }],
+    ["no licence", { license: null }],
     ["no direction", { azimuth: null }],
     ["no field of view", { field_of_view: null }],
     ["no size", { size: null }],

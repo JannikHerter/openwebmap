@@ -22,9 +22,13 @@ const road = (over: Partial<Road> = {}): Road => ({
   names: ["Rue de Hamm"],
   limitKph: 50,
   distanceM: 5,
+  at: [6.1448, 49.6032],
+  ends: [],
   pastEndM: 0,
   ...over,
 });
+/** What is ahead of the sign: this road at all of the first four spots. */
+const along = (r = road()): Road[][] => [[r], [r], [r], [r]];
 const limit = { kph: 30, zone: false };
 
 describe("speedSign", () => {
@@ -55,7 +59,7 @@ describe("speedSign", () => {
 
 describe("judge", () => {
   it("reports a road whose limit differs", () => {
-    const verdict = judge(sign(), limit, [[road()], [road()], []], [[road()]]);
+    const verdict = judge(sign(), limit, along(), [[road()]]);
     expect(verdict).toMatchObject({
       outcome: "finding",
       finding: { wayId: 1, mapKph: 50, signKph: 30 },
@@ -63,7 +67,7 @@ describe("judge", () => {
   });
 
   it("reports a road without a limit", () => {
-    const verdict = judge(sign(), limit, [[road({ limitKph: undefined })]], []);
+    const verdict = judge(sign(), limit, along(road({ limitKph: undefined })), []);
     expect(verdict.outcome).toBe("finding");
     expect(verdict.finding).not.toHaveProperty("mapKph");
   });
@@ -104,7 +108,54 @@ describe("judge", () => {
   });
 
   it("keeps a side street's sign that the cameras passed", () => {
-    expect(judge(sign(), limit, [[road()]], [[], []]).outcome).toBe("finding");
+    expect(judge(sign(), limit, along(), [[], []]).outcome).toBe("finding");
+  });
+
+  it("leaves a sign to the small road it stands at", () => {
+    const main = road({ limitKph: 70, distanceM: 9 });
+    const small = road({ wayId: 9, names: [], limitKph: undefined, distanceM: 6, minor: true });
+    const beside = along(main).map((r) => [small, ...r]);
+    expect(judge(sign(), limit, beside, []).outcome).toBe("nearer to a small road");
+    const with30 = along(main).map((r) => [...r, { ...small, distanceM: 11, limitKph: 30 }]);
+    expect(judge(sign(), limit, with30, []).outcome).toBe("a road beside it agrees");
+    // photographed from the small road
+    const cameras = [[{ ...small, distanceM: 1 }, main]];
+    expect(judge(sign(), limit, along(main), cameras).outcome).toBe("seen from another road");
+    // never the road a finding is about
+    expect(judge(sign(), limit, along(small), []).outcome).toBe("no road along it");
+  });
+
+  it("asks for a road that goes on after the sign", () => {
+    expect(judge(sign(), limit, [[road()], [road()], [road()], [], []], []).outcome).toBe(
+      "its road ends there",
+    );
+    // round a bend
+    const bend = [[road()], [road()], [road()], [], [], [road()]];
+    expect(judge(sign(), limit, bend, []).outcome).toBe("finding");
+    const other = road({ wayId: 5, names: ["Rue de Bonnevoie"] });
+    expect(judge(sign(), limit, [[road()], [road()], [other], [other]], []).outcome).toBe(
+      "unclear at a junction",
+    );
+  });
+
+  it("follows a nameless road only where its pieces touch", () => {
+    const piece = (wayId: number, ends: Road["ends"]) => road({ wayId, names: [], ends });
+    const [a, b, c] = [
+      piece(1, [
+        [6, 49],
+        [6, 50],
+      ]),
+      piece(2, [
+        [6, 50],
+        [6, 51],
+      ]),
+      piece(3, [
+        [7, 50],
+        [7, 51],
+      ]),
+    ];
+    expect(judge(sign(), limit, [[a], [a], [b], [b]], []).finding?.wayId).toBe(2);
+    expect(judge(sign(), limit, [[a], [a], [c], [c]], []).outcome).toBe("unclear at a junction");
   });
 });
 
@@ -137,6 +188,7 @@ describe("checkSign", () => {
     const [works] = sightings({
       id: "a",
       run: "run",
+      credit: "",
       lngLat: [6.1448, 49.603],
       takenAt: "2026-03-07T10:00:00.000Z",
       azimuth: 0,
@@ -166,7 +218,7 @@ describe("parseLocate", () => {
     ...over,
   });
 
-  it("keeps roads for cars that run the way asked for", () => {
+  it("keeps roads for cars that run the way asked for, and knows the small ones", () => {
     const roads = parseLocate(query, {
       edges: [
         edge({ distance: 8, edge_info: { way_id: 8, speed_limit: 0 } }),
@@ -174,13 +226,18 @@ describe("parseLocate", () => {
         edge({ distance: 9, edge_info: { way_id: 9, speed_limit: "unlimited" } }),
         edge({ heading: 190 }),
         edge({ edge: { access: { car: false }, classification: { use: "road" } } }),
-        edge({ edge: { access: { car: true }, classification: { use: "parking_aisle" } } }),
+        edge({
+          distance: 12,
+          edge: { access: { car: true }, classification: { use: "service_road" } },
+          edge_info: { way_id: 10 },
+        }),
       ],
     });
-    expect(roads.map((r) => [r.wayId, r.limitKph])).toEqual([
-      [7, 50],
-      [8, undefined],
-      [9, "unlimited"],
+    expect(roads.map((r) => [r.wayId, r.limitKph, r.minor])).toEqual([
+      [7, 50, undefined],
+      [8, undefined, undefined],
+      [9, "unlimited", undefined],
+      [10, undefined, true],
     ]);
   });
 

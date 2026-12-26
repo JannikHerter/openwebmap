@@ -4,6 +4,7 @@ import { compareSign, type Finding, type Outcome } from "./compare.ts";
 import { flandersSigns, type RegisterSign } from "./flanders.ts";
 import { editedSince, osmWays, type Standing, standing } from "./osm.ts";
 import { valhallaRoads } from "./roads.ts";
+import { FLANDERS, listFile, OSM } from "./sources.ts";
 
 /**
  * Lists the roads where a sign put up in one year says another limit than the map:
@@ -64,18 +65,19 @@ async function main() {
   const signs = await flandersSigns(Number(year));
   const find = valhallaRoads(values.valhalla);
   const outcomes = new Map<Outcome, number>();
-  const findings: Finding<RegisterSign>[] = [];
-  const queue = signs.values();
+  // in the signs' order, whichever answer comes first: the same register gives the same list
+  const found: Array<Finding<RegisterSign> | undefined> = signs.map(() => undefined);
+  const queue = signs.entries();
   await Promise.all(
     Array.from({ length: PARALLEL }, async () => {
-      for (const sign of queue) {
+      for (const [i, sign] of queue) {
         const { outcome, finding } = await compareSign(sign, sign.limit, [], find);
         tally(outcomes, outcome);
-        if (finding) findings.push(finding);
+        found[i] = finding;
       }
     }),
   );
-  const roads = newestPerRoad(findings);
+  const roads = newestPerRoad(found.filter((f) => f !== undefined));
   const ways = await osmWays(
     roads.map((f) => f.wayId),
     values.osm,
@@ -88,7 +90,12 @@ async function main() {
   });
   await writeFile(
     output,
-    `${JSON.stringify({ type: "FeatureCollection", features: list.map((f) => feature(f, editedSince(f, ways.get(f.wayId)))) })}\n`,
+    `${JSON.stringify(
+      listFile(
+        list.map((f) => feature(f, editedSince(f, ways.get(f.wayId)))),
+        [`${FLANDERS}, ${year}`, OSM],
+      ),
+    )}\n`,
   );
   console.log(`${signs.length} speed signs put up in ${year}`);
   for (const [outcome, n] of outcomes) console.log(`${n}\t${outcome}`);

@@ -44,6 +44,7 @@ function photo(
   return {
     id,
     run: camera.run ?? "run",
+    credit: "",
     lngLat: at(...from),
     takenAt: "2026-05-01T10:00:00.000Z",
     azimuth: camera.azimuth,

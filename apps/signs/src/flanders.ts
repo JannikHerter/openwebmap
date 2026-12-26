@@ -86,7 +86,7 @@ export function registerSigns(boards: Board[], sides: Side[]): RegisterSign[] {
       lastSeen,
     });
   }
-  return signs;
+  return signs.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 const SIDES_PER_REQUEST = 400;

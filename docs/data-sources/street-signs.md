@@ -19,8 +19,8 @@ ask for a discussion with the community first, and [some findings are wrong](#ho
 | Source | [Panoramax](https://panoramax.fr), the open street photo federation |
 | Data | the weekly dump `https://api.panoramax.xyz/data/geoparquet/panoramax.parquet` (27 GB, 126.7 million photos in December 2026, sorted by place) |
 | What we take | position, direction, time, field of view, and the boxes with sign codes Panoramax' own detector wrote into `semantics`. No photo is downloaded |
-| Licence | per photo: CC BY-SA 4.0 or Licence Ouverte 2.0. Credit is always required, and Panoramax' rules ask for databases and models derived from CC BY-SA photos to be published under LO 2.0, CC BY 4.0 or ODbL |
-| Also asked | our Valhalla (which road, which limit), the OSM API (is the road still as it was; read only, 200 ways per request) |
+| Licence | per photo, see [Licences](#licences). Photos with another licence than the four we know are left out (one server has CC BY-NC-SA) |
+| Also asked | our Valhalla (which road, which limit), the OSM API (is the road still as it was; read only, 200 ways per request). A German list is 6 requests. That API is [for editing](https://operations.osmfoundation.org/policies/api/): before this runs regularly, read the ways from an extract instead |
 
 ### Using it
 
@@ -46,12 +46,13 @@ answers 429.
    distance that fits its size (0.28 to 1.25 m). The box is narrower than high when the sign is
    seen from the side, which says where it looks.
 3. **Sign to road** (`roads.ts`, `compare.ts`). The road beside the sign that runs the way its
-   readers drive. The limit is looked up at five points 3 to 45 m after the sign, because a sign
+   readers drive, and that goes on after it. The limit is looked up at five points 3 to 45 m after the sign, because a sign
    speaks for the road after it and the map's limit may start a little later.
 4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
-   below 20 km/h (yards); beyond the road's end; at a fork or
-   beside a parallel road, when the other road has the sign's limit; signs the cameras saw while
-   they drove on another road; limits right below a roadworks sign.
+   below 20 km/h (yards); beyond the road's end or right before it, and at junctions where the next
+   road has another name; at a fork or beside a parallel road, when the other road has the sign's
+   limit; nearer to a service road, a drive or a track than to the road; signs the cameras saw
+   while they drove on another road; limits right below a roadworks sign.
 5. **The road in OSM today** (`osm.ts`). Left out when it has the sign's limit by now. `edited`
    says when somebody edited the road after the last photo. That is no proof that it is right: of
    75 errors confirmed by eye in Amsterdam, 56 had survived a later edit.
@@ -83,6 +84,23 @@ What goes wrong, and why a person has to look:
 - **Yards and car parks** with road-sized signs, and signs at a junction where the road ends.
 - **Old photos.** The sign may be gone, so look at `last`.
 
+## Licences
+
+Read on 2026-12-26 at their publishers. A list joins all three sources, so **it may only be passed on
+under the ODbL 1.0, with the credits it carries** (`license`, `sources` and `photographers` in the
+file, `credit` per photo; `sources.ts`).
+
+| Source | What it says |
+|---|---|
+| Panoramax, [terms for the federation](https://api.panoramax.xyz/llms.txt) | "Pictures are published under LO 2.0 […] or CC-BY-SA 4.0 — always check the `license` field"; "CC-BY-SA derivatives (including derived databases, datasets and AI models) must be published back under LO 2.0, CC-BY 4.0 or ODbL 1.0"; "Attribution is mandatory" |
+| [Licence Ouverte 2.0](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf) (IGN's photos) | reuse and combining allowed; name the source and the date of its last update; made to be compatible with any free licence that asks for attribution |
+| Flanders' register, [Modellicentie Gratis Hergebruik 1.0](https://www.vlaanderen.be/digitaal-vlaanderen/onze-oplossingen/open-data/voorwaarden-voor-het-hergebruik-van-overheidsinformatie/modellicentie-gratis-hergebruik) | any lawful reuse, also adapted and commercial (art. 3); name the publisher and, if possible, the year (art. 4); nothing may look official; compatible with licences that ask for attribution, "zoals" OGL, Licence Ouverte, CC BY 3.0, ODC-BY |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) (way, name and limit of each road) | ODbL 1.0: a database derived from it stays under the ODbL |
+
+The ODbL is the only one of the licences Panoramax allows that OSM allows too. The two government licences
+ask for no more than credit. Neither names the ODbL itself; that they fit is our reading of
+"compatible with licences that ask for attribution".
+
 ## Flanders
 
 | | |
@@ -90,7 +108,7 @@ What goes wrong, and why a person has to look:
 | Publisher | Flemish government, Department of Mobility and Public Works |
 | Data | WFS `https://opendata.apps.mow.vlaanderen.be/opendata-geoserver/ows`, layers `awv:Verkeersborden.Vlaanderen_Borden` (1.7 million signs) and `…_OpstellingenAanzichten` (the side of the post, with its direction) |
 | Refresh | days; signs of December 2026 were there in December |
-| Licence | [Modellicentie voor gratis hergebruik 1.0](https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0), as the publisher's catalogue says (checked 2026-12-24): free reuse with credit; the publisher is on [OSM's list of contributors](https://wiki.openstreetmap.org/wiki/Contributors) |
+| Licence | [Modellicentie voor gratis hergebruik 1.0](https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0) ([what it asks](#licences)), as the publisher's catalogue says (checked 2026-12-24): free reuse with credit; the publisher is on [OSM's list of contributors](https://wiki.openstreetmap.org/wiki/Contributors) |
 | Gaps | some towns are missing (Leuven, Hasselt, Sint-Niklaas, Genk) |
 
 ```bash

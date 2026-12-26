@@ -83,6 +83,13 @@ describe("registerSigns", () => {
     expect(registerSigns([{ ...board(), geometry: null }], [side()])).toEqual([]);
   });
 
+  it("lists the same sign whatever order the register answers in", () => {
+    const boards = ["b", "a", "c"].map((UUID) => board({ UUID }));
+    const ids = (list: Board[]) => registerSigns(list, [side()]).map((s) => s.id);
+    expect(ids(boards)).toEqual(["a", "b", "c"]);
+    expect(ids(boards.toReversed())).toEqual(["a", "b", "c"]);
+  });
+
   it("lists the newest sign of a road", () => {
     const signs = registerSigns(
       [board({ parameters: "50", datum_plaatsing: "01/02/2026" }), board()],
