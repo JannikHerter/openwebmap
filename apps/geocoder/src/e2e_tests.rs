@@ -727,11 +727,13 @@ fn houses_along_a_line_have_no_id_of_their_own() {
         line(&[house(10, "5", 3.7158), house(10, "7", 3.7160)]),
         // one building with two numbers
         line(&[house(20, "9", 3.7162), house(20, "11", 3.7162)]),
+        // a line with a single house, as our own records have it
+        line(&[house(30, "13", 3.7164).replace(r#""country_code""#, r#""on_line":true,"country_code""#)]),
         // a register has a house of the line too: it is OSM's
         line(&[house(0, "7", 3.7161).replace(r#""object_type":"W","object_id":0,"#, "")]),
     ];
     let (_dir, e) = index_of("on-line", dump.to_vec());
-    for (hn, id) in [("5", None), ("7", None), ("9", Some(20)), ("11", Some(20))] {
+    for (hn, id) in [("5", None), ("7", None), ("9", Some(20)), ("11", Some(20)), ("13", None)] {
         let found = features(&e, &format!("q=Tondelierlaan+{hn}+Gent"), false);
         let found: Vec<_> = found.iter().filter(|f| f["properties"]["housenumber"] == hn).collect();
         assert_eq!(found.len(), 1, "{hn}: {found:?}");

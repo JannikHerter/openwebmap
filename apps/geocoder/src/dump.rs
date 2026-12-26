@@ -83,6 +83,9 @@ struct PlaceJson<'a> {
     bbox: Option<[f64; 4]>,
     #[serde(borrow)]
     extra: Option<Extra<'a>>,
+    /// only in our own records (engine/tools/owm-places): a house along a line, see `on_line`
+    #[serde(default)]
+    on_line: bool,
     #[allow(dead_code)]
     geometry: Option<IgnoredAny>,
 }
@@ -473,9 +476,11 @@ fn line_type(line: &str) -> &str {
 }
 
 /// The records of a line of the dump are one object's. A building with three numbers has them all in one place; if they
-/// are apart, it is a line of house numbers (`addr:interpolation`).
+/// are apart, it is a line of house numbers (`addr:interpolation`). Our own records say so. In Photon's dumps a line with
+/// a single house can't be told from a building, so that house keeps the line's id.
 fn on_line(records: &[PlaceJson]) -> bool {
-    records.iter().all(|r| r.housenumber.is_some()) && records.iter().any(|r| r.centroid != records[0].centroid)
+    records.iter().any(|r| r.on_line)
+        || records.iter().all(|r| r.housenumber.is_some()) && records.iter().any(|r| r.centroid != records[0].centroid)
 }
 
 pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Error> {
