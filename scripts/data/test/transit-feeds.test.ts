@@ -716,6 +716,23 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(last.code).toBe(1);
     expect(last.out).toMatch(/\*\*Look at:\*\* a .*\| a \| .* \| ends on 2027-01-05 \|/s);
     expect((await report("2027-01-06")).code).toBe(1);
+    st.a.error = "download: timed out";
+    expect((await report("2027-01-06")).out).toContain(
+      "| download: timed out; ended on 2027-01-05 |",
+    );
+    delete st.a.error;
+    // most trips end before the last day, and that isn't far either
+    const { trips, last_day } = st.a;
+    st.a.last_day = "2027-01-08";
+    st.a.trips = trips.map((n: number, i: number) => {
+      const day = new Date(Date.parse(st.a.from) + i * 86_400_000).toISOString().slice(0, 10);
+      return day <= "2027-01-05" ? n : day <= "2027-01-08" ? 1 : 0;
+    });
+    expect((await report("2027-01-02")).code).toBe(0);
+    const thin = await report("2027-01-03");
+    expect(thin.code).toBe(1);
+    expect(thin.out).toContain("| most trips end within days |");
+    Object.assign(st.a, { trips, last_day });
     // the next file starts on the day after: nothing to look at. With a day between them there is
     st.a.error = "file: starts on 2027-01-06, the older file has 60 trips on 2027-01-04";
     const next = await report("2027-01-04");
@@ -759,6 +776,9 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(await looks()).toEqual({ code: 1, at: "big marked only" });
     // a pull request's import: a late publisher isn't its fault
     expect(await looks({ TRANSIT_TRIAL: "1" })).toEqual({ code: 0, at: undefined });
+    // left out, as MOTIS can't read it and there is no older file: still a big one
+    for (const id of ["big", "small"]) await run(["broken", id, "MOTIS can't read it"], both);
+    expect((await looks({ OWM_TODAY: "2026-12-26" })).at).toBe("big");
   });
 
   it("fails a pull request's import when a feed that is new in it didn't load", async () => {

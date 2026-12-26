@@ -501,7 +501,9 @@ def next_is_there(feed, st, day):
     publisher has it, but it starts only on the day after (refuse), or its address changes then."""
     end = dt.date.fromisoformat(st["last_day"])
     if end < day or end - day >= dt.timedelta(days=ENDS_NOW_DAYS + 7):
-        return False  # (ended, or most of its trips end long before it: runs_out)
+        # (ended, or most of its trips end long before it: runs_out. That one asks for a look even
+        # when the next file is known, which is rare)
+        return False
     if "{timetable_year}" in feed["url"]:
         return timetable_year(end + dt.timedelta(days=1)) != timetable_year(day)
     starts = re.match(r"file: starts on (\d{4}-\d\d-\d\d)", st.get("error", ""))
@@ -745,7 +747,8 @@ def broken(fid, why):
         return 1
     else:
         os.remove(path)
-        state[fid] = {**noted(st), "broken": mark, "error": f"import: {mark['why']}"}
+        # (its size stays: see watched)
+        state[fid] = {**noted(st), "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -789,6 +792,11 @@ def new(before):
     return 1 if missing else 0
 
 
+def busiest(st):
+    """A feed's trips on the busiest day of its file, or of the last one when it has none now."""
+    return max(st.get("trips") or [st.get("busiest", 0)])
+
+
 def watched(feed, feeds, st):
     """Whether somebody should look when this feed is missing or runs out: a country's main file, one
     whose max_age_days says so, a big one, or the only one of its country. Otherwise the apps would go
@@ -797,7 +805,7 @@ def watched(feed, feeds, st):
     # its fault. What it breaks itself: see new)
     if feed.get("required") or os.environ.get("TRANSIT_TRIAL") == "1":
         return bool(feed.get("required"))
-    return ("max_age_days" in feed or max(st.get("trips") or [0]) >= WATCHED_TRIPS
+    return ("max_age_days" in feed or busiest(st) >= WATCHED_TRIPS
             or sum(f["country"] == feed["country"] for f in feeds) == 1)
 
 
@@ -833,8 +841,8 @@ def report(out):
             failed.append(fid)
         if st.get("error") or not there or ended or (ending or fading) and look_at:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = [st.get("error"), f"ends on {last}" if ending else "most trips end within days" if fading else None]
-            why = "; ".join(w for w in why if w) or ("not downloaded" if not there else f"ended on {last}")
+            why = [st.get("error"), f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None]
+            why = "; ".join(w for w in why if w) or "not downloaded"
             table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))

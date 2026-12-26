@@ -151,6 +151,8 @@ jobs:
       # container the kernel killed Europe's import at half of that, and nothing else runs here
       # (docs/data-sources/transit.md#import-memory)
       TRANSIT_IMPORT_MEM: none
+      # the report asks nobody to look because of a publisher that is late (transit-feeds.py, watched)
+      TRANSIT_TRIAL: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,8 +219,6 @@ jobs:
       # run with .stale-feeds as failed once it has swapped it in (its monitor alerts), and this
       # run fails at its end
       - id: report
-        env:
-          TRANSIT_TRIAL: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
