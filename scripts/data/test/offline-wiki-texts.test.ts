@@ -276,9 +276,10 @@ cache.executemany("INSERT INTO entity VALUES (?, ?, ?, ?)", [
     ("Q2", '{"en": "Before the dump"}', 999, "en"),
     ("Q3", '{"en": "After the dump"}', 1001, "en fr"),
     ("Q5", '{"nl": "Gone"}', 1, "en nl"),
+    ("Q6", '{"en": "After the dump"}', 1001, "en"),
 ])
 write(rows)
-want = {"Q1": ("de", "en"), **{q: ("en",) for q in ("Q2", "Q3", "Q4", "Q5", "Q10")}}
+want = {"Q1": ("de", "en"), "Q6": ("en", "fr"), **{q: ("en",) for q in ("Q2", "Q3", "Q4", "Q5", "Q10")}}
 assert wiki.fill_sitelinks(cache, want, dump) == 4
 known = {q: (json.loads(links), fetched, sites) for q, links, fetched, sites in
          cache.execute("SELECT qid, sitelinks, fetched, sites FROM entity")}
@@ -288,7 +289,11 @@ assert known == {
     "Q3": ({"en": "After the dump"}, 1001, "en fr"),
     "Q4": ({}, 1000, "en"),
     "Q5": ({}, 1000, "en nl"),
-}, known # (not Q10: newer than the dump, the API knows it)
+    "Q6": ({"en": "After the dump"}, 1001, "en"),
+}, known # (Q10 is newer than the dump, and Q6's newer answer lacks a language: the API is asked)
+# the dump is fine, but has nothing for the items that are missing
+assert wiki.fill_sitelinks(cache, {"Q7": ("en",), "Q12": ("en",)}, dump) == 1
+assert cache.execute("SELECT sitelinks, fetched FROM entity WHERE qid = 'Q7'").fetchone() == ("{}", 1000)
 # all known: the dump isn't read
 write([], "")
 assert wiki.fill_sitelinks(cache, {"Q1": ("en",)}, dump) == 0
@@ -299,7 +304,7 @@ for broken, end in ((rows, ""), (["(1,'Q11','enwiki','Title')"], "-- Dump comple
         wiki.fill_sitelinks(cache, {"Q11": ("en",)}, dump)
         raise SystemExit("accepted")
     except RuntimeError:
-        assert cache.execute("SELECT count(*) FROM entity").fetchone() == (5,)
+        assert cache.execute("SELECT count(*) FROM entity").fetchone() == (7,)
 `);
 });
 

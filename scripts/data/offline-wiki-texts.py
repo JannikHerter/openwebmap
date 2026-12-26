@@ -271,24 +271,24 @@ def dump_links(path: str, sites: Iterable[str]) -> Iterator[tuple[int, str, str]
 
 
 def fill_sitelinks(cache: sqlite3.Connection, required: dict[str, tuple[str, ...]], dump: str) -> int:
-    """The items that the cache lacks, or knows from before the dump, from the dump."""
+    """The items that the cache lacks, or knows from before the dump, from the dump. The API is asked for
+    the rest: an item newer than the dump, and one whose newer answer lacks a language (the dump's older
+    one would lose against it when two caches are merged)."""
     made = os.path.getmtime(dump)
     for qid, sites, fetched in cached_rows(cache, "SELECT qid, sites, fetched FROM entity WHERE fetched >= ? AND qid IN ({keys})", list(required), 0):
-        had = set(sites.split())
-        if fetched >= made and had.issuperset(required[qid]):
+        if fetched >= made:
             del required[qid]
         else:
-            required[qid] = tuple(had.union(required[qid]))
+            required[qid] = tuple(set(sites.split()).union(required[qid]))
     links: dict[int, dict[str, str]] = {int(qid[1:]): {} for qid in required}
-    rows = newest = 0
+    rows = newest = 0  # (rows: of these languages, of all items)
     for item, lang, title in dump_links(dump, {l for langs in required.values() for l in langs}) if links else ():
         rows, newest = rows + 1, max(newest, item)
         if (of := links.get(item)) is not None and lang in required[f"Q{item}"]:
             of[lang] = title
     # (another table, or another way of writing it: no item would have an article)
-    if links and not any(links.values()):
-        raise RuntimeError(f"{dump} has no article for {len(links)} items ({rows} rows read)")
-    # (an item that is newer than the dump is asked for)
+    if links and not rows:
+        raise RuntimeError(f"{dump} has no articles")
     required = {qid: langs for qid, langs in required.items() if int(qid[1:]) <= newest}
     with cache:
         cache.executemany(
