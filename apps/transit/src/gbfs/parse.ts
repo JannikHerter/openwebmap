@@ -22,6 +22,7 @@ import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type {
   BBox,
   Discovery,
+  FeedConfig,
   FormFactor,
   GbfsFile,
   GeofencingRule,
@@ -120,6 +121,16 @@ function localized(v: unknown): string {
     }
   }
   return "";
+}
+
+/** A name that a publisher encoded for an address ("66+%3a+M%c3%a9diath%c3%a8que"), readable. */
+function decoded(name: string): string {
+  if (/\s/.test(name) || !/%[0-9a-f]{2}/i.test(name)) return name;
+  try {
+    return cleanText(decodeURIComponent(name.replaceAll("+", " ")));
+  } catch {
+    return name;
+  }
 }
 
 /** Like MOTIS get_bool: booleans, 1/0, "true"/"1"/"yes", "false"/"0"/"no". */
@@ -369,7 +380,6 @@ export function parseSystemInformation(root: unknown): GbfsFile<SystemInformatio
   const apps = isObj(d.rental_apps) ? d.rental_apps : {};
   const android = rentalApp(apps.android);
   const ios = rentalApp(apps.ios);
-  const color = isObj(d.brand_assets) ? str(d.brand_assets, "color") : "";
   return envelope(
     root,
     {
@@ -379,7 +389,6 @@ export function parseSystemInformation(root: unknown): GbfsFile<SystemInformatio
       operator: localized(d.operator),
       url: httpUrl(d.url) ?? "",
       purchaseUrl: httpUrl(d.purchase_url) ?? "",
-      color: /^#[0-9a-f]{3,8}$/i.test(color) ? color : "",
       rentalApps: { ...(android && { android }), ...(ios && { ios }) },
     },
     0,
@@ -470,7 +479,11 @@ export function parseVehicleTypes(root: unknown): GbfsFile<VehicleType[]> {
   return envelope(root, out, skipped);
 }
 
-export function parseStationInformation(root: unknown): GbfsFile<StationInformation[]> {
+/** `decode`: make names readable that are encoded for an address. */
+export function parseStationInformation(
+  root: unknown,
+  decode = true,
+): GbfsFile<StationInformation[]> {
   const out: StationInformation[] = [];
   let skipped = 0;
   for (const s of arrayAt(dataOf(root), "stations")) {
@@ -496,7 +509,7 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
     const uris = rentalUris(s);
     out.push({
       id,
-      name: localized(s.name),
+      name: decode ? decoded(localized(s.name)) : localized(s.name),
       lat: la,
       lon: lo,
       ...(uris && { rentalUris: uris }),
@@ -507,7 +520,8 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
   return envelope(root, out, skipped);
 }
 
-export function parseStationStatus(root: unknown): GbfsFile<StationStatus[]> {
+/** `docks`: num_docks_available can be believed. */
+export function parseStationStatus(root: unknown, docks = false): GbfsFile<StationStatus[]> {
   const out: StationStatus[] = [];
   let skipped = 0;
   for (const s of arrayAt(dataOf(root), "stations")) {
@@ -532,6 +546,8 @@ export function parseStationStatus(root: unknown): GbfsFile<StationStatus[]> {
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
+    const free = docks ? asCount(s.num_docks_available) : undefined;
+    if (free !== undefined) st.numDocksAvailable = free;
     if (Array.isArray(s.vehicle_types_available)) {
       st.vehicleTypesAvailable = [];
       for (const vt of s.vehicle_types_available) {
@@ -584,7 +600,6 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
       skipped++;
       continue;
     }
-    const homeStationId = str(v, "home_station_id");
     const uris = rentalUris(v);
     const range = asNumber(v.current_range_meters);
     out.push({
@@ -592,7 +607,7 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
       ...(la !== undefined && lo !== undefined && { lat: la, lon: lo }),
       vehicleTypeId: str(v, "vehicle_type_id"),
       ...(stationId && { stationId }),
-      ...(homeStationId && { homeStationId }),
+      ...(str(v, "home_station_id") && { hasHome: true as const }),
       isReserved: bool(v, "is_reserved", false),
       isDisabled: bool(v, "is_disabled", false),
       ...(uris && { rentalUris: uris }),
@@ -686,13 +701,15 @@ export function isFeedFile(name: string): name is FeedFileName {
 
 /**
  * Parses one file of a feed into (a copy of) `feed`. `fetchedAt` (ms) is when we received it;
- * a status file counts as current as of min(fetchedAt, its last_updated).
+ * a status file counts as current as of min(fetchedAt, its last_updated). `cfg`: what we know about
+ * the feed that it doesn't say itself.
  */
 export function applyFile(
   feed: ParsedFeed,
   name: FeedFileName,
   root: unknown,
   fetchedAt: number,
+  cfg: Pick<FeedConfig, "docks" | "everyS" | "credit"> = {},
 ): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
   let file: GbfsFile<unknown>;
   const next: ParsedFeed = { ...feed };
@@ -710,33 +727,32 @@ export function applyFile(
       break;
     }
     case "station_information": {
-      const f = parseStationInformation(root);
+      // (the ODbL's conditions here: no corrected copy, docs/data-sources/transit.md)
+      const f = parseStationInformation(root, !cfg.credit?.licence.startsWith("ODbL"));
       next.stationInformation = f.data;
       file = f;
       break;
     }
     case "station_status": {
-      const f = parseStationStatus(root);
+      const f = parseStationStatus(root, cfg.docks);
+      if (cfg.everyS) f.ttlS = cfg.everyS;
       next.stationStatus = f.data;
       next.stationStatusAt = Math.min(
         fetchedAt,
         plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
       );
-      if (f.ttlS !== undefined) next.stationStatusTtlS = f.ttlS;
-      else delete next.stationStatusTtlS;
       file = f;
       break;
     }
     case "vehicle_status":
     case "free_bike_status": {
       const f = parseVehicleStatus(root);
+      if (cfg.everyS) f.ttlS = cfg.everyS;
       next.vehicleStatus = f.data;
       next.vehicleStatusAt = Math.min(
         fetchedAt,
         plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
       );
-      if (f.ttlS !== undefined) next.vehicleStatusTtlS = f.ttlS;
-      else delete next.vehicleStatusTtlS;
       file = f;
       break;
     }

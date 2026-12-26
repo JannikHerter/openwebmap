@@ -28,6 +28,8 @@ beforeEach(() => {
     "refresh-transit.sh",
     "transit-lock.sh",
     "transit-feeds.sh",
+    "sharing-feeds.py",
+    "sharing-feeds.jsonl",
     "transit-feeds.py",
     "transit-feeds.jsonl",
     "transit-hosts.json",
@@ -143,6 +145,18 @@ describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
     expect(swapped()).toBe(true);
     expect(readFileSync(join(T(), "live/.stale-feeds"), "utf8")).toBe("lu\nch-sbb\n");
     expect(r.out).toContain("(too old, or many failed at once): lu ch-sbb");
+  });
+
+  it("rejects an upload that names a sharing system this checkout doesn't list", async () => {
+    const [first] = readFileSync(join(SCRIPTS, "sharing-feeds.jsonl"), "utf8").split("\n");
+    const { id, url } = JSON.parse(first as string);
+    await upload({ "gbfs-feeds.json": JSON.stringify([{ id, url: `${url}?elsewhere` }]) });
+    const r = await refresh();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("is not a feed this box lists");
+    expect(swapped()).toBe(false);
+    await upload({ "gbfs-feeds.json": JSON.stringify([{ id, url, country: "de" }]) });
+    expect((await refresh()).code).toBe(0);
   });
 
   it.each([
