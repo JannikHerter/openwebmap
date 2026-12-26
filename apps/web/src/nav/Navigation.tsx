@@ -37,6 +37,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
+import { NextRide } from "../transit/NextRide.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
@@ -628,7 +629,8 @@ function overviewPadding() {
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
-  const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
+  const state = useAppState();
+  const { routes, selectedRoute, waypoints, routeStatus, options, walk } = state;
   const dispatch = useDispatch();
   const selected = routes[selectedRoute];
   const route = useGuidance(selected);
@@ -1479,6 +1481,15 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
                 </div>
               ) : null}
               {destination ? <ArrivalRating key={destination.id} place={destination} /> : null}
+              {walk ? (
+                <button
+                  type="button"
+                  className="action to-connection"
+                  onClick={() => dispatch({ type: "stopNavigation" })}
+                >
+                  {t("backToConnection")}
+                </button>
+              ) : null}
             </div>
           </div>
         ) : next &&
@@ -1526,6 +1537,17 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // (without a position there's nothing being worked out: the notice above says why)
           <div className="nav-instruction">{t("routing")}</div>
         )}
+        {walk ? (
+          <NextRide
+            state={state}
+            remainingS={
+              live && routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M
+                ? progress.remainingS
+                : undefined
+            }
+            arrived={arrived}
+          />
+        ) : null}
         {lanes && !arrived && live ? (
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />

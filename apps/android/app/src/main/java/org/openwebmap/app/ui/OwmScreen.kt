@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -916,6 +917,8 @@ private fun BoxScope.TripOverlay(
     if (searching && currentNav.canSearchStops) {
         DriveSearchDialog(vm, currentNav, server, onDismiss = { searching = false })
     }
+    // (Android Auto can start another trip meanwhile)
+    val walk = ui.walk?.takeIf { it.to == currentNav.destination }
     NavigationOverlay(
         state = currentNav,
         following = ui.navCamera == NavCamera.FOLLOW,
@@ -934,7 +937,11 @@ private fun BoxScope.TripOverlay(
                 key(event.id) { NavEventCard(event, ui.navEventLoad, vm.strings, onClose = vm::closeNavEvent, modifier = modifier) }
             }
         },
+        ride = { walk?.let { NextRide(vm, it, currentNav) } },
         arrival = {
+            if (walk != null) FilledTonalButton(vm::stopNavigation, Modifier.padding(top = 10.dp).testTag("backToConnection")) {
+                Text(stringResource(R.string.backToConnection))
+            }
             // asked once per arrival: rating it mustn't make the question vanish before the thanks
             currentNav.destination?.let { dest ->
                 key(dest.id) {

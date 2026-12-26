@@ -371,6 +371,8 @@ export function urlFromState(state: AppState): string {
 
 /** A pinned trip starts with empty parameters so it never copies a live share or map position. */
 export function queryFromState(state: AppState, params = new URLSearchParams()): string {
+  // a walk of a connection: the link is the connection's
+  if (state.walk) return queryFromState(state.walk.before, params);
   // the parked car is read from this device again: where it is isn't in the address, which a
   // reload would send to the server
   if (state.view === "place" && state.place?.id === PARKED_ID) params.set("parked", "1");
@@ -464,6 +466,7 @@ export interface HistorySnapshot {
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
+  if (state.walk) return snapshotOf(state.walk.before);
   const snap: HistorySnapshot = {
     // a reload/back should not drop the user straight into turn-by-turn
     view: state.view === "navigating" ? "directions" : state.view,

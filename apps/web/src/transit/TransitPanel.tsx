@@ -46,6 +46,7 @@ import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import { WalkLeg } from "./WalkLeg.tsx";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
   train: "train",
@@ -779,6 +780,9 @@ function TransitLegView({ leg, found }: { leg: TransitLeg; found: TransitLeg }) 
           <div className="small">{t(leg.secondClassDepartureForecast)}</div>
         ) : null}
         {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
+        {leg.mode === "ODM" || leg.mode === "FLEX" ? (
+          <span className="leg-alert">{t("onDemandRide")}</span>
+        ) : null}
         <Notices notices={leg.notices.filter((x) => !x.general)} at={leg.from.lngLat} />
         <details className="leg-stops">
           <summary>
@@ -947,37 +951,6 @@ export function TransitOptions() {
   );
 }
 
-/** `last`: a trip to an airport ends at one of its terminals, which the service names. */
-function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
-  const { formatDistance } = useDistances();
-  // (MOTIS' names of a trip's ends are "START" and "END")
-  const terminal =
-    last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
-  return (
-    <li className="leg walk-leg">
-      <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
-      <span>
-        {leg.kind === "car"
-          ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
-          : t("walkFor", { duration: formatDuration(leg.durationS) })}
-        {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
-        {leg.nearbyExit ? (
-          <span className="station-exit">
-            {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
-          </span>
-        ) : null}
-        {terminal ? (
-          <span className="station-exit">
-            <bdi>{terminal}</bdi>
-          </span>
-        ) : null}
-        {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
-        {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
-      </span>
-    </li>
-  );
-}
-
 /** `found`: the connection as the search found it, to mark what is different now. */
 function ItineraryDetails({
   itinerary,
@@ -1031,7 +1004,7 @@ function ItineraryDetails({
               ) : leg.kind === "rental" ? (
                 <RentalLegView leg={leg} />
               ) : (
-                <WalkLegView leg={leg} last={i === itinerary.legs.length - 1} />
+                <WalkLeg trip={itinerary} index={i} />
               )}
             </Fragment>
           );

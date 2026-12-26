@@ -1255,6 +1255,41 @@ trains run (web `transit/live.ts` and `LiveTrip.tsx`, Android `core/api/LiveTrip
 
 Notices, forecasts and fares stay those of the search: `/v6/trip` doesn't have them.
 
+### The walks of an open connection
+
+A walk of a connection has its steps, and walking navigation along them (web `transit/walk.ts`, `WalkLeg.tsx`, `NextRide.tsx`;
+Android `core/api/TransitWalk.kt`, `ui/TransitWalks.kt`):
+
+- **The steps are those of the planned walk.** When somebody opens a walk, Valhalla follows its line (`/trace_route`, `map_snap`, the user's walking speed,
+  the wheelchair profile if they want step-free walks). A new route from A to B would often be another way (it matched 80 % of the walks), so its minutes and its entrance
+  wouldn't be those of the plan. The answer only counts if it stays within 20 m of the line and its length within 10 % (or 20 m).
+  Otherwise the apps say that there are no directions and that the way is on the map. A step-free walk never gets steps with stairs or an escalator.
+- **What makes the router follow it:** a point every 25 m instead of the line's own (which are close together at corners), without the straight bit to the
+  stop itself where the map has no way. The walk's `distance` leaves that bit out, which is how it is found. The apps say so if it is longer
+  than 30 m. Of 526 walks of 156 random plans in 13 places (a third of them for a wheelchair), 505 got their steps (96 %), 463 (88 %) without these two.
+- **Requests:** none with a plan, one when a walk is opened, none when it is opened again or walked. Nothing is asked for walks nobody opens.
+- **Between two platforms** MOTIS gives minutes and no way. The apps say from which platform to which, if both are known, and nothing else.
+- **Walking it** is the ordinary navigation, with the ride the walk leads to in its banner: when and where it leaves (updated as in [An open connection](#an-open-connection)) and
+  the minutes to spare, or that they come too late, and the way on that the plan had for it if that can still be taken. At its end, or when it is stopped, the connection is there again, at that walk.
+  Navigation goes no further than this walk.
+
+**Bikes, wheelchairs and booking on a single ride.** Counted in all 424 imported feeds (11.7 million trips, 2026-12), the share of trips whose feed says yes / no:
+
+| | Wheelchair | Bikes |
+| --- | --- | --- |
+| all | 13.1 % / 1.8 % | 2.8 % / 6.8 % |
+| rail | 4.5 % / 4.3 % | 11.9 % / 0.8 % |
+| Germany | 0 / 0 | 2.1 % / 0 |
+| France | 35.0 % / 5.8 % | 2.4 % / 18.3 % |
+| Switzerland | 0 / 0 | 0 / 0 |
+| Netherlands | 0 / 0 | 5.1 % / 1.5 % (rail: 97 % / 1 %) |
+| Czechia | 93.5 % / 6.5 % | 27.5 % / 40.0 % |
+| Finland | 81.6 % / 1.4 % | 14.6 % / 64.2 % |
+
+So the apps don't show wheelchairs or bikes on a ride: for most rides nobody knows, and MOTIS' answer can't say so. It has only yes and no, and "not known" comes as no, or
+as the default of its class ([Bikes](#bikes)). GTFS booking rules (phone number, how long before) are in 10 feeds, for 0.4 % of the trips. But 1.9 % of the trips, 5.8 % in Germany, are typed as
+on-call buses (route type 715, MOTIS' `ODM`), which is a clear yes: at such a ride the apps say that it usually has to be booked, and of others nothing.
+
 ### Service notices
 
 MOTIS 2.11 passes on every alert of a ride and its stops as the publisher sent it. The transit service makes
@@ -1851,7 +1886,7 @@ one's page covers.
   second search leaves out those typed so: 3,762 of DELFI's lines (route type 715, MOTIS' `ODM`; 171,000 of
   3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
   type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
-  MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
+  MOTIS would drop the walk for the on-call bus. The apps say at a ride typed so that it has to be booked ([why only there](#the-walks-of-an-open-connection)).
 - **Pages:** a trip is only compared with those on its page. At a page's edge one can show up that isn't
   worth it next to a trip of the page before or after (6 of 445 on 396 pages); looking there too made the
   search half as expensive again. A page has at most 5 trips more than the first search found. Where

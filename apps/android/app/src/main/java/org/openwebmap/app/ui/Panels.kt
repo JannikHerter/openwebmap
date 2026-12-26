@@ -142,6 +142,7 @@ import org.openwebmap.app.core.model.NearbyFilter
 import org.openwebmap.app.core.model.NearbyHours
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
@@ -1451,28 +1452,35 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
             }
             itemsIndexed(route.maneuvers) { i, m ->
                 val mapped = m.beginShapeIndex in route.shape.indices
-                Row(
-                    Modifier.fillMaxWidth().clickable(enabled = mapped, role = Role.Button, onClickLabel = stringResource(R.string.previewStep)) {
-                        vm.onMapMovedByUser()
-                        vm.setCollapsed(false)
-                        steps.index = i
-                    }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
-                    val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
-                    val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
-                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                        Text(if (leg == null) instruction else "${instruction.removeSuffix(".")} · ${leg.destination}")
-                        leg?.durationFrom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
-                    }
-                    if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (mapped) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(start = 4.dp), size = 18.dp)
+                ManeuverRow(m, vm.strings, if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null, mapped) {
+                    vm.onMapMovedByUser()
+                    vm.setCollapsed(false)
+                    steps.index = i
                 }
-                HorizontalDivider(Modifier.padding(start = 58.dp))
             }
         }
     }
+}
+
+/** A turn of a list of them: a tap shows it on the map, if it is [mapped]. [leg]: whose end it is. */
+@Composable
+internal fun ManeuverRow(m: Maneuver, strings: AppStrings, leg: LegLabel?, mapped: Boolean, onClick: () -> Unit) {
+    val locale = Locale.forLanguageTag(strings.locale)
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = mapped, role = Role.Button, onClickLabel = stringResource(R.string.previewStep), onClick = onClick)
+            .heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
+        val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(if (leg == null) instruction else "${instruction.removeSuffix(".")} · ${leg.destination}")
+            leg?.durationFrom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+        }
+        if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (mapped) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(start = 4.dp), size = 18.dp)
+    }
+    HorizontalDivider(Modifier.padding(start = 58.dp))
 }
 
 @Composable

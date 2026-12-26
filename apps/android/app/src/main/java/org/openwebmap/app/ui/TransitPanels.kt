@@ -85,7 +85,9 @@ import org.openwebmap.app.core.api.TripFailure
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.failureOf
+import org.openwebmap.app.core.api.hasWay
 import org.openwebmap.app.core.api.isOtherTime
+import org.openwebmap.app.core.api.onDemand
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
@@ -504,7 +506,11 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
                 )
             }
             IfMissedRow(itinerary, leg, i, localTicket, fails) { formatDuration(it, strings) }
-            if (leg.kind == LegKind.TRANSIT) RideLeg(leg, found.legs.getOrElse(i) { leg }, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
+            if (leg.kind == LegKind.TRANSIT) RideLeg(leg, found.legs.getOrElse(i) { leg }, i)
+            else {
+                StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale, platformChange(itinerary, i))
+                if (leg.hasWay) WalkSteps(vm, ui, leg, i)
+            }
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
         itinerary.legs.firstOrNull()?.let { first ->
@@ -536,7 +542,7 @@ private fun rentalLabel(leg: TransitLeg): String {
 }
 
 @Composable
-private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Locale) {
+private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Locale, platforms: String?) {
     val context = LocalContext.current
     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(streetLegIcon(leg), null, size = 20.dp)
@@ -557,6 +563,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                     leg.distanceM?.let { displayDistance(it, locale) },
                 ).joinToString(" · "),
             )
+            platforms?.let { Text(it, Modifier.testTag("platformChange")) }
             leg.rentalUrl?.let { url ->
                 TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) } }, contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.rentOpen))
@@ -709,6 +716,14 @@ private fun RideLeg(leg: TransitLeg, found: TransitLeg, index: Int) {
                 stringResource(label),
                 Modifier.padding(start = 64.dp, top = 4.dp).testTag("seatForecast-$index"),
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (leg.onDemand) {
+            Text(
+                stringResource(R.string.onDemandRide),
+                Modifier.padding(start = 64.dp, top = 4.dp).testTag("onDemandRide"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.tertiary,
             )
         }
         OwnNotices(leg.notices, leg.from)

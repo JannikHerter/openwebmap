@@ -268,6 +268,9 @@ data class TransitLeg(
     val ifMissed: IfMissed? = null,
 )
 
+/** It only runs when somebody booked it (an on-call bus): their timetables say so of the line, never how to book. */
+val TransitLeg.onDemand get() = mode == "ODM" || mode == "FLEX"
+
 data class TransitItinerary(
     val id: String,
     val start: Long,

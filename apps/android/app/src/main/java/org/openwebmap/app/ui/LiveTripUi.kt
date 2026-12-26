@@ -72,7 +72,7 @@ private fun changeText(change: TripChange): String {
 }
 
 @Composable
-private fun wayOnText(trip: TransitItinerary): String? {
+internal fun wayOnText(trip: TransitItinerary): String? {
     val context = LocalContext.current
     val first = trip.legs.firstOrNull { it.kind == LegKind.TRANSIT } ?: return null
     return stringResource(

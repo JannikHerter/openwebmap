@@ -1,0 +1,41 @@
+/* A walk of the open connection, step by step (WalkLeg.tsx), and the ride it leads to while it is
+   walked (nav/Navigation.tsx). */
+.walk-leg:has(.walk-steps) {
+  align-items: flex-start;
+}
+.walk-leg > div {
+  flex: 1;
+  min-width: 0;
+}
+.walk-steps > :is(.action, p) {
+  margin-block: 8px 0;
+}
+.walk-steps .action,
+.nav-banner .action.to-connection {
+  color: var(--fg);
+}
+.nav-banner .action.to-connection {
+  margin-block-start: 8px;
+}
+/* below the walk's icon: the texts need the room */
+.walk-steps .maneuvers {
+  margin-block-start: 8px;
+  margin-inline-start: -28px;
+  font-size: 1.1em;
+  color: var(--fg);
+}
+.next-ride {
+  display: flex;
+  gap: 10px;
+  margin-block-start: 8px;
+}
+.next-ride > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+.next-ride.nav-traffic {
+  align-items: flex-start;
+}
+.next-ride.nav-traffic strong {
+  white-space: normal;
+}
