@@ -140,6 +140,9 @@ def get_json(url: str) -> dict:
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
                 body = json.load(res)
+                # a lagging replica answers 200 and asks to come back later: a refusal like the others
+                if isinstance(body, dict) and (body.get("error") or {}).get("code") == "maxlag":
+                    raise urllib.error.HTTPError(url, 503, "maxlag", res.headers, None)
         # (OSError: URLError, timeouts and dropped connections)
         except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
             headers = getattr(e, "headers", None)
@@ -157,13 +160,6 @@ def get_json(url: str) -> dict:
             wait_for(host, pause)
             continue
         error = body.get("error") if isinstance(body, dict) else {"info": "no JSON object"}
-        # a lagging replica: the API asks to come back later
-        if error and error.get("code") == "maxlag":
-            slower()
-            print(f"    {host}: busy, again in {backoff} s, "
-                  f"then every {delay:.1f} s", file=sys.stderr)
-            wait_for(host, backoff)
-            continue
         # any other error: nothing to cache (an empty answer would read as "no article" for 90 days)
         if error:
             raise RuntimeError(f"{url.split('?')[0]}: {error.get('code', '')} {error.get('info', '')}")
