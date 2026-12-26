@@ -63,6 +63,8 @@ export const config = {
   served: env("TRANSIT_SERVED_DIR", resolve(repoRoot, "data/transit/served/public")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
+  /** The outlines of airports and terminals, among other venues', by scripts/data/build-venues.sh. */
+  venues: env("TRANSIT_VENUES_FILE", resolve(repoRoot, "data/geocoder/venues.geojsonl")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */
   hikingRoutes: env(
     "TRANSIT_HIKING_ROUTES_FILE",
