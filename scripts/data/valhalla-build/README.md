@@ -164,6 +164,8 @@ the edges of these ways their speed, after the rules above and before the shortc
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
 - Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
   Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
+- A ramp up to a traffic light keeps its speed from the rules above, for the reason below: the first version made ramps with many lights worse
+  on both days (primary 9 → 24 % and 9 → 18 %, trunk 26 → 35 % and 18 → 22 % off, 9 stretches each).
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
 - A missing or damaged file stops the build.
 
@@ -172,7 +174,7 @@ about 18 s more per light, and the router adds next to nothing for one. With lea
 (47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
 `apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds. Only stretches wholly inside
-provinces nothing was learned from, limits above 50. "Miss" is the median distance from the measured time, "change" the range (95 %) in
+provinces nothing was learned from, limits above 50, all recorded minutes of the day. The graph was from before the exceptions for ramps (here and above). "Miss" is the median distance from the measured time, "change" the range (95 %) in
 which the difference lies, below 0 is better:
 
 | Dutch roads | Stretches | Miss, 24 December 2026 | Change, points | Miss, 25 December | Change, points |

@@ -35,10 +35,10 @@ index 683b687..499138b 100644
          uint32_t ntrans = nodeinfo.local_edge_count();
 diff --git a/src/mjolnir/learned_speeds.h b/src/mjolnir/learned_speeds.h
 new file mode 100644
-index 0000000..91ff3be
+index 0000000..dd9cead
 --- /dev/null
 +++ b/src/mjolnir/learned_speeds.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,84 @@
 +#pragma once
 +
 +#include <algorithm>
@@ -77,10 +77,11 @@ index 0000000..91ff3be
 +
 +  /**
 +   * Gives the edge its learned speed, if there is one, up to the limit: it may be newer than the file.
-+   * Learned from cars: a truck gets no faster. With a limit of 50 or less the edge keeps its speed.
++   * Learned from cars: a truck gets no faster. With a limit of 50 or less the edge keeps its speed, and
++   * so does a ramp up to a traffic light: what was measured there misses most of the wait.
 +   */
 +  void Apply(baldr::DirectedEdge& edge, const uint64_t way_id, const uint32_t limit) const {
-+    if (limit <= 50)
++    if (limit <= 50 || (edge.use() == baldr::Use::kRamp && edge.traffic_signal()))
 +      return;
 +    const auto way = std::lower_bound(ways_.begin(), ways_.end(), way_id);
 +    if (way == ways_.end() || *way != way_id)
