@@ -1504,3 +1504,55 @@ it('reads "these places" as "they"', () => {
       query: { ...ask("Hotel in Ulm").query, notUnderstood: [then] },
     });
 });
+
+it('knows "a place" from "the places"', () => {
+  for (const [first, then] of [
+    ["Hotel in Ulm", "can you find us a place for breakfast?"],
+    ["Hotel in Ulm", "find me a place for breakfast"],
+    ["Hotel in Ulm", "can we have breakfast at a nice place?"],
+    ["Hotels in Ulm", "on peut trouver un endroit pour le petit-déjeuner ?"],
+    ["Italian in Ulm", "can you show me places with breakfast?"],
+    ["Italian in Ulm", "any places for breakfast?"],
+    ["Hotel in Ulm", "what's the best place for breakfast?"],
+    ["Museum in Ulm", "do you have any places for breakfast?"],
+  ] as const) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toMatchObject({ text: "Ulm" });
+    expect(query?.stops, then).toMatchObject([{ traits: [{ id: "breakfast" }] }]);
+    expect(query?.stops[0]?.find, then).toHaveLength(7);
+    expect(query?.stops[0]?.cuisine, then).toBeUndefined();
+  }
+  for (const [first, then, trait] of [
+    ["Hotels in Ulm", "any places with breakfast?", "breakfast"],
+    ["Hotels in Ulm", "any places with wifi?", "wifi"],
+    ["Hotels in Ulm", "which place has breakfast?", "breakfast"],
+    ["Italian in Ulm", "any vegan places?", "vegan"],
+    ["Restaurant in Ulm", "do these places take cards?", "cards"],
+    ["Restaurant in Ulm", "do they take cards?", "cards"],
+    ["Hotel in Ulm", "is er ook parkeren bij?", "parking"],
+  ] as const) {
+    const was = ask(first).query;
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query, then).toEqual({ ...was, stops: [{ ...was?.stops[0], traits: [{ id: trait }] }] });
+  }
+  const pizza = after("Restaurant in Ulm heute Abend", "gibt es irgendwo Pizza?").query;
+  expect(pizza?.stops).toMatchObject([{ time: { day: "today", at: "19:00" } }]);
+});
+
+it('reads "schönen" as no shoes, and "open for breakfast" as no hour', () => {
+  expect(ask("wo gibt es einen schönen Spielplatz?")).toMatchObject({
+    left: [],
+    query: { stops: [{ find: ["leisure=playground"] }] },
+  });
+  expect(ask("waar kan ik schoenen kopen?").query?.stops[0]?.find).toEqual(["shop=shoes"]);
+  for (const question of [
+    "restaurants open for breakfast",
+    "Cafés, die zum Frühstück offen sind",
+  ]) {
+    const [stop] = ask(question).query?.stops ?? [];
+    expect(stop?.traits, question).toMatchObject([{ id: "breakfast" }]);
+    expect(stop?.time, question).toBeUndefined();
+  }
+});

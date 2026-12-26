@@ -2927,9 +2927,15 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   // parken?" looks for no car park of its own)
   const there = previous?.stops.length && !can ? withThere(question) : undefined;
   const parks = !!there && isParking(read, previous);
-  if (previous?.stops.length && !can && ASKS_IF.test(question)) {
+  const asksIf = ASKS_IF.test(question);
+  const anyPlace =
+    // ("dann irgendwo Kaffee" is a second stop)
+    ((asksIf || FIND_ME.test(question)) && ANY_PLACE.test(question) && !OF_THESE.test(question)) ||
+    // ("Museum", "any vegan places?")
+    (!!previous && ANY_OF.test(question) && isAnyMeal(read) && !isAnyMeal(read, previous));
+  if (previous?.stops.length && !can && (asksIf || anyPlace)) {
     const generic = parks || isAnyMeal(read, previous);
-    if (ANY_PLACE.test(question)) {
+    if (anyPlace) {
       const any = generic ? read : readRules(question, undefined, lexicon);
       const fed = any.query?.stops[0]?.traits.every((t) => EATEN.has(t.id));
       if (any.query && (generic || (fed && !any.left.length && isAnyMeal(any))))
@@ -2937,9 +2943,9 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       // ("gibt es irgendwo Pizza?")
       const { query } = read;
       if (query?.where.kind === "map" && query.stops.length === 1)
-        return { ...read, query: { ...query, where: previous.where } };
+        return { ...read, query: elsewhere(previous, query) };
     }
-    if (generic) {
+    if (generic && asksIf) {
       const its = staysWith(previous, read, true);
       if (its) return its;
       const said = there ? parseOne(there, previous, lexicon) : undefined;
@@ -3025,10 +3031,25 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
 /** "irgendwo", "is there a good place for breakfast?", "y a-t-il un endroit pour manger ?" */
 const PLACES =
   "places?|spots?|orte?|lokale?|l[äa]den|plek(?:ken|je|jes)?|plaats(?:en)?|endroits?|lieux?";
+const NOT_THESE =
+  "(?:(?!(?:the|these|this|those|that|of|dies\\p{L}*|den|dem|deze|dit|dat|ces?|cet|park(?:ing)?|at|in|on|near)(?!\\p{L}))[\\p{L}-]+\\s+)";
 const ANY_PLACE = new RegExp(
-  `(?<!\\p{L})(?:irgendwo\\p{L}*|(?:was|etwas),?\\s+wo|some ?where|any ?where|ergens|quelque part)(?!\\p{L})|^\\s*(?:(?:und|and|en|et)\\s+)?(?:gibt(?:\\s+es|['’]?s)|any|(?:is|are)\\s+there|(?:is|zijn)\\s+er|(?:est-ce\\s+qu['’]\\s*)?il\\s+y\\s+a|y\\s+a-t-il)\\s+(?:(?!(?:the|these|this|those|that|of|dies\\p{L}*|den|dem|deze|dit|dat|ces?|cet|park(?:ing)?|at|in|on|near)(?!\\p{L}))[\\p{L}-]+\\s+){0,4}(?:${PLACES})(?!\\p{L})`,
+  `(?<!\\p{L})(?:${[
+    "(?:irgendwo\\p{L}*|(?:was|etwas),?\\s+wo|some ?where|any ?where|ergens|quelque part)",
+    // "is there a good place", "can you show us vegan places": but not "any places with wifi?"
+    `(?:gibt(?:\\s+es|['’]?s)|(?:is|are)\\s+there|(?:is|zijn)\\s+er|il\\s+y\\s+a|y\\s+a-t-il|find|show|know|recommend|suggest|have|find\\p{L}*|zeig\\p{L}*|kenn\\p{L}*|empfehl\\p{L}*|vinden|weet|trouver|montrer|conseiller)\\s+${NOT_THESE}{0,4}(?:${PLACES})`,
+    `(?:best|nicest|beste[nrs]?|sch[öo]nste[nrs]?|leukste|meilleure?s?)\\s+(?:${PLACES})\\s+(?:for|to|where|zum|f[üu]rs?|om|voor|pour|o[ùu])`,
+    `any\\s+${NOT_THESE}{0,3}(?:${PLACES})\\s+(?:for|to|where)`,
+    `(?:an?|another|some|ein(?:e[nmr]?)?|een|une?|des|irgendein\\p{L}*)\\s+${NOT_THESE}{0,3}(?:${PLACES})`,
+  ].join("|")})(?!\\p{L})`,
   "iu",
 );
+const FIND_ME =
+  /^\s*(?:(?:please|bitte)\s+)?(?:find|show|give|recommend|suggest|finde?|zeige?|empfiehl|suche?|zoek|vind|toon|trouvez?|montrez?|cherche|(?:what|which|where)(?:['’]?s|\s+is)|(?:was|wo|welche[rs]?)\s+ist|wat\s+is|quel(?:le)?\s+est)(?!\p{L})/iu;
+const ANY_OF = new RegExp(`^\\s*any\\s+${NOT_THESE}{0,3}(?:${PLACES})(?!\\p{L})`, "iu");
+/** "Is this a good place for breakfast?", "do they have a place to park?" */
+const OF_THESE =
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:(?:is|are|do|does|ist|sind|hat|haben|zijn|heeft|hebben)\s+(?:it|this|that|they|these|those|the|das|es|er(?=\s+ein)|sie|die|der|dies\p{L}*|het|ze|zij|dit|dat|deze|de)|(?:est-ce que\s+)?(?:c['’]est|(?:ils?|elles?)(?!\s+y\s)))(?!\p{L})/iu;
 /**
  * The search for any place behind another one: just as near, or on the same way. What the people
  * bring along and when they go is still so, breakfast is on the same day.
@@ -3077,6 +3098,7 @@ const PLURAL: Array<[RegExp, string]> = [
     /^(\s*(?:et\s+)?)(?:est-ce\s+qu['’]\s*)?(?:ils|elles)\s+sont(?=\s+\p{L})|^(\s*(?:et\s+)?)(?:est-ce\s+que\s+)?c['’]est(?=\s+\p{L})/iu,
     "$1$2est-il",
   ],
+  [/^(\s*(?:and\s+)?)do they(?=\s+\p{L})/iu, "$1does it"],
   [/(?<!\p{L})que ils(?!\p{L})/iu, "qu'ils"],
 ];
 /** "do these places have breakfast?" as "do they have breakfast?" */
@@ -3195,11 +3217,21 @@ const handedBack = (question: string, previous: AskQuery): RulesResult => ({
   left: [question],
   query: { ...previous, notUnderstood: missedToo(previous, [question]) },
 });
+/** "Open for breakfast" isn't open now. */
+const OPEN_FOR =
+  /(?<!\p{L})(?:open|geopend|ouverte?s?|ge[öo]ffnet|offen|auf)\s+(?=(?:for|voor|pour|zum|f[üu]rs?)\s+(?:(?:le|das|het)\s+)?(?:breakfast|brunch|fr[üu]hst[üu]ck|ontbijt|petit[- ]d[ée]jeuner)(?!\p{L}))|(?<=(?<!\p{L})(?:zum|f[üu]rs?) fr[üu]hst[üu]ck\s+)(?:ge[öo]ffnet|offen|auf)(?!\p{L})/iu;
 function readRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const open = previous && inTheOpen(question, previous);
   if (open) return open;
   const always = ALWAYS.exec(question)?.[0];
-  const spoken = spokenOut(question.slice(0, 500).replace(always ?? "", " "));
+  const spoken = spokenOut(
+    question
+      .slice(0, 500)
+      .replace(always ?? "", " ")
+      // ("einen schönen Döner": the Dutch "schoenen" are shoes)
+      .replace(/(?<!\p{L})(sch)ö(nen)(?!\p{L})/giu, "schönes")
+      .replace(OPEN_FOR, ""),
+  );
   const { query, left } = readSpoken(question, spoken, previous, lexicon);
   // (what is shown are the person's own words)
   const own = (text: string) =>

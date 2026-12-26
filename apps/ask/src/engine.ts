@@ -555,19 +555,24 @@ const SPREADS =
   /(butter|margarine|marmelade|konfit[üu]re|honig|milch|milk|melk|(?<!\p{L})(jam|honey|lait))$/iu;
 /** "Latte Macchiato vegan", "Orangensaft frisch gepresst" */
 const DRINKS =
-  /(kaffee|(?<!p)latte|saft|tee|limonade|smoothie|shake|kakao|drink|(?<!\p{L})(latte macchiato|flat white|cappuccino|espresso|coffee|koffie|caf[ée]|tea|thee|th[ée]|chai|matcha|juice|sap|jus|lemonade|cocoa|(hei(ß|ss)e|hot|warme|white|wei(ß|ss)e) (schokolade|chocolate|chocolademelk)|chocolat chaud))(?!\p{L})/iu;
+  /(kaffee|(?<!p)latte|saft|tee|limonade|smoothie|shake|kakao|drink|shot|(?<!\p{L})(latte macchiato|flat white|cappuccino|espresso|coffee|koffie|caf[ée]|tea|thee|th[ée]|chai|matcha|juice|sap|jus|lemonade|cocoa|(hei(ß|ss)e|hot|warme|white|wei(ß|ss)e) (schokolade|chocolate|chocolademelk)|chocolat chaud))(?!\p{L})/iu;
 /** "Toast Marmelade vegan", "Granola Joghurt Honig" */
 const PLATES =
-  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|granola|pancake|bread|fr[üu]hst[üu]ck(?!s?(tee|kaffee|drink))|breakfast(?! (tea|coffee))|bowl|pudding|jog?h?urt|yog?h?urt|quark|omelett?|rührei|(?<!\p{L})(bun|brood|pain|tartine|ontbijt|eggs?)/iu;
+  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|granola|pancake|bread|fr[üu]hst[üu]ck(?!s?-?(tee|kaffee|drink|smoothie|shake))|breakfast(?! (tea|coffee))|bowl|pudding|jog?h?urt(?!-?drink)|yog?h?urt(?!-?drink)|quark|omelett?|rührei|(?<!\p{L})(bun|brood|pain|tartine|ontbijt|eggs?)/iu;
+const PLAIN_BREAD =
+  /^\s*(vegan\p{L}*\s+)?(br[öo]tchen|brot|semmeln?|bread( rolls?)?|brood(jes?)?|pain)(\s+vegan\p{L}*)?\s*$/iu;
 /** (what comes "with" it doesn't count: "Frühstücksteller vegan mit Aufstrichen") */
 const isOnTheSide = (name: string) => {
   const [dish = ""] = name.split(/\s(?:mit|with|met|avec|inkl|incl)(?!\p{L})/iu);
-  if (ON_THE_SIDE.test(dish)) return true;
+  if (ON_THE_SIDE.test(dish) || PLAIN_BREAD.test(dish)) return true;
   if (PLATES.test(dish)) return false;
   const words = dish
     .split(/[^\p{L}]+/u)
     .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
-  return DRINKS.test(dish) || (words.length < 3 && SPREADS.test(words.at(-1) ?? ""));
+  return (
+    DRINKS.test(dish.split(/,|\+|&/)[0] ?? "") ||
+    (words.length < 3 && SPREADS.test(words.at(-1) ?? ""))
+  );
 };
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
 /** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */

@@ -26,7 +26,7 @@ const FORMS: Array<[RegExp, string]> = [
     "mit",
   ],
   [
-    /(?:(?:which|any)(?:\s+ones?)?(?:\s+of\s+(?:them|these|those))?(?:\s+that)?|(?:do|does)\s+(?:it|they|any|one|this|that|these|those|this\s+one|that\s+one)(?:\s+of\s+(?:them|these|those))?|that|who)\s+(?:has|have|got|offers?)(?:\s+got)?\s+/u,
+    /(?:(?:which|any)(?:\s+(?:ones?|places?))?(?:\s+of\s+(?:them|these|those))?(?:\s+that)?|(?:do|does)\s+(?:it|they|any|one|this|that|these|those|this\s+one|that\s+one)(?:\s+of\s+(?:them|these|those))?|that|who)\s+(?:has|have|got|offers?)(?:\s+got)?\s+/u,
     "with",
   ],
   // "in welchem gibt es …?", "gibt es bei denen …?"
@@ -129,10 +129,11 @@ const CAN = new RegExp(
     "do\\s+(?:you|i|we)\\s+(?<en4>get\\s+.+?)\\s+there(?:\\s*(?<do4>(?:on|at|for|with|this|today|tomorrow|tonight|now)\\s.+?|(?:,\\s*)?(?:and|or)\\s.+?))?",
     "(?:is|are)\\s+(?<en5>.+?)\\s+(?<paid3>included)",
     "(?:krijg|krijgt|krijgen)\\s+(?:je|men|ik|we)\\s+(?:er|daar)\\s+(?<nl3>.+?)",
+    "(?:is|zijn|zit|zitten)\\s+er\\s+(?<nlb>.+?)\\s+bij",
     "(?:is|zijn)\\s+(?<nl4>.+?)\\s+(?:erbij|(?<paid4>inbegrepen|inclusief))",
     "(?:est-ce\\s+que\\s+)?(?<fr3>.+?)\\s+(?:est|sont)(?:-(?:ils?|elles?))?\\s+(?<paid5>(?:inclus|compris)(?:es?)?)",
     "welche[rs]?(?:\\s+(?:davon|von\\s+(?:denen|ihnen)))?\\s+(?:servieren|serviert|verkaufen|verkauft|machen|macht|bieten|bietet)\\s+(?<de0>.+?)(?:\\s+an)?",
-    "(?:which|any)(?:\\s+ones?)?(?:\\s+of\\s+(?:them|these|those))?\\s+(?:serves?|sells?|do|does|makes?|offers?|includes?)\\s+(?<en6>.+?)",
+    "(?:which|any)(?:\\s+(?:ones?|places?))?(?:\\s+of\\s+(?:them|these|those))?\\s+(?:serves?|sells?|do|does|makes?|offers?|includes?)\\s+(?<en6>.+?)",
     "welke(?:\\s+(?:daarvan|van\\s+(?:deze|die|hen)))?\\s+(?:serveren|serveert|verkopen|verkoopt)\\s+(?<nl5>.+?)",
     "(?:lesquel(?:le)?s|lequel|laquelle)\\s+(?:servent|sert|vendent|vend|proposent|propose)\\s+(?<fr4>.+?)",
     // "bei welchen kann man …?", "which ones can I … at?"
