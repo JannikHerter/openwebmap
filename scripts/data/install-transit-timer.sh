@@ -19,7 +19,7 @@
 #                                                    whose publishers don't answer GitHub's runners
 #                                                    (owm-transit-fetch.timer, transit-feeds.py serve).
 #                                                    Only this switches it on: "install" doesn't
-#   scripts/data/install-transit-timer.sh fetch-off  no longer
+#   scripts/data/install-transit-timer.sh fetch-off  no longer, and removes the files
 #
 # A user timer runs only while that user has a session, unless lingering is on:
 # `sudo loginctl enable-linger <user>` (needed on a server nobody logs in to). A run missed
@@ -93,7 +93,9 @@ case "${1:-install}" in
     systemctl --user disable --now "$FETCH.timer" 2>/dev/null || true
     rm -f "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
     systemctl --user daemon-reload
-    echo "removed $FETCH"
+    # (at once, not only when they are three days old)
+    rm -rf "$ROOT/data/transit/served"
+    echo "removed $FETCH, and the files it loaded"
     ;;
   remove)
     systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
@@ -101,6 +103,7 @@ case "${1:-install}" in
       "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer" \
       "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
     systemctl --user daemon-reload
+    rm -rf "$ROOT/data/transit/served" # (as fetch-off)
     echo "removed $NAME"
     ;;
   *)

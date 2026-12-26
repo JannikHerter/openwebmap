@@ -118,7 +118,7 @@ access point saved of a file. It looks for a new one four times a day.
 import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
 connection). On 2026-12-26 our server got the file at once.
 
-- **It is off until someone switches it on** with `scripts/data/install-transit-timer.sh fetch` on the server (`fetch-off` ends it). Neither a
+- **It is off until someone switches it on** with `scripts/data/install-transit-timer.sh fetch` on the server (`fetch-off` ends it and removes the files). Neither a
   deploy nor `install-transit-timer.sh` alone does that, and the import works without it.
 - **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` then runs `transit-feeds.py serve`.
   It asks only for a newer file, with the same name and checks as the import, and has 10 min. The import doesn't wait for it.

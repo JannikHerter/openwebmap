@@ -70,8 +70,8 @@ Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
     TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
     TRANSIT_FEEDS_FILE        another list
-    TRANSIT_SERVED_FROM       where the feeds with `fetch` come from instead of their publisher's
-                              address (the import's workflow: our server's /api/transit/v1/timetables)
+    TRANSIT_SERVED_FROM       where the feeds with `fetch` are asked for first, before the publisher
+                              (the import's workflow: our server's /api/transit/v1/timetables)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
     FORCE=1                   downloads everything again and takes files that look too small

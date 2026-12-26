@@ -636,10 +636,23 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     await run(["serve"]);
     const before = file("a");
     files["/a.zip"] = { body: gtfs(31), date: "2026-12-21" };
-    mkdirSync(join(folder(), "files.json.part")); // (no list can be written there)
+    // (the disk is full once the first list of the run is written)
+    const script = join(root, "scripts/data/transit-feeds.py");
+    const source = readFileSync(script, "utf8");
+    const write = "    def write_list():\n";
+    expect(source).toContain(write);
+    writeFileSync(
+      script,
+      source
+        .replace(
+          write,
+          `${write}        nonlocal lists\n        lists += 1\n        if lists > 1:\n            raise OSError(28, "No space left on device")\n`,
+        )
+        .replace("    def file_of(e):", "    lists = 0\n\n    def file_of(e):"),
+    );
     expect((await run(["serve"])).code).toBe(1);
     expect(file("a")).toEqual(before);
-    rmSync(join(folder(), "files.json.part"), { recursive: true });
+    writeFileSync(script, source);
     expect((await run(["serve"])).code).toBe(0);
     expect(file("a")).toEqual(files["/a.zip"].body);
   });
