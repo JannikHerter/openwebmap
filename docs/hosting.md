@@ -1440,8 +1440,8 @@ Before that the box can load the few timetables whose publishers don't answer Gi
    has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
    out on 2026-12-11. A draft is visible only to people who can write to the repository, so
    the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
-   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
-   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   every feed again. A trial of a pull request or a branch only reads it
+   ([below](#updating-data)). Which files are accepted, what happens to a feed that breaks the import and
    when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
@@ -1486,8 +1486,13 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload,
-once it has the `ready-to-merge` label. A run from the Actions tab
-(`workflow_dispatch` on main) uploads as well.
+once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
+from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
+ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
+stops at any request that would change it. Its summary begins with the feeds it asks for. A green trial says nothing about whether the other
+publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
+the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
+(`workflow_dispatch`) on main uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
