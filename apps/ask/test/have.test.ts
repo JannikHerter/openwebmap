@@ -1808,6 +1808,21 @@ it('takes neither "bei uns" nor "am ruhigsten" for a place', () => {
     expect(query?.where, question).toMatchObject(where);
     expect(query?.stops[0]?.nearby, question).toEqual([]);
   }
+  // (how things are where we are is no wish)
+  for (const question of [
+    "Wo ist ein Café? Bei uns gibt es kein WLAN.",
+    "Wo ist ein Restaurant, bei uns gibt es keine Terrasse",
+    "Bei uns gibt es kein WLAN, gibt es hier ein Café?",
+    "Bij ons is er geen wifi, waar is een café?",
+    "Waar is een café? Hier is er geen wifi.",
+    "Waar is een café? Bij ons is geen wifi.",
+    "Welches Café ist am ehesten ruhig?",
+  ]) {
+    const { query, left } = ask(question);
+    expect(left, question).not.toEqual([]);
+    expect(query?.stops[0]?.traits.filter((t) => t.id !== "quiet") ?? [], question).toEqual([]);
+    expect(query?.where ?? { kind: "map" }, question).not.toMatchObject({ kind: "place" });
+  }
   expect(ask("Welches Café ist am ruhigsten?")).toMatchObject({
     left: ["ruhigsten"],
     query: { where: { kind: "map" } },

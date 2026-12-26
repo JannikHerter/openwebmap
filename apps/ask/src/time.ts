@@ -203,7 +203,8 @@ const OPEN_END = /^Specified as open end/;
 const ONLY_BY =
   /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
-/** `morning`: for breakfast "on Saturday" it isn't enough to open in the evening. */
+/** `morning`: for breakfast "on Saturday" it isn't enough to open in the evening ("open"), and a
+ * day whose morning is over doesn't count if there is another one (both). */
 export function openThen(
   value: string,
   time: AskTime,
@@ -211,7 +212,7 @@ export function openThen(
   place: { lon: number; lat: number },
   holidays: Holidays,
   after?: After,
-  morning = false,
+  morning?: "open" | "day",
 ): OpenThen {
   const said = openIn(value, time, now, place, holidays, after, morning);
   // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
@@ -299,7 +300,7 @@ function openIn(
   place: { lon: number; lat: number },
   holidays: Holidays,
   after?: After,
-  morning = false,
+  morning?: "open" | "day",
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
@@ -361,7 +362,8 @@ function openIn(
     }
     const isEarly = (i: (typeof intervals)[number]) =>
       i.from < noonOf(day) && i.to > at(day, `0${DAY_ENDS_H}:00`);
-    if (morning && !span.all && verdict === "yes" && !intervals.some(isEarly)) verdict = "no";
+    if (morning === "open" && !span.all && verdict === "yes" && !intervals.some(isEarly))
+      verdict = "no";
     const found = { verdict, ...(hours ? { hours } : {}) };
     if (verdict === "yes") return found;
     if (verdict === "unknown" || !best.hours) best = found;

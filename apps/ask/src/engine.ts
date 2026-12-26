@@ -137,15 +137,17 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
 }
 
 /** Who has breakfast on Saturday has to be open before the evening. */
-const isMorning = ({ traits }: AskStop) =>
-  traits.some((t) => (t.id === "breakfast" || t.id === "brunch") && !t.not && !t.optional);
+const morningOf = ({ traits }: AskStop) =>
+  traits.some((t) => (t.id === "breakfast" || t.id === "brunch") && !t.not && !t.optional)
+    ? "open"
+    : undefined;
 
 function checkOpen(
   place: Known,
   time: AskTime,
   clock: Clock,
   kitchen: boolean,
-  morning = false,
+  morning?: "open" | "day",
 ): Says {
   const read = (value: string, evidence: AskEvidence): Says => {
     const then = openThen(
@@ -173,8 +175,8 @@ function checkOpen(
   const tag = place.tags[key];
   const said = weigh(site, tag ? read(tag, fromTag(place, `${key}=${tag}`)) : undefined);
   // (who opens in the evening is open that day: whether there is breakfast nobody knows)
-  if (morning && said.verdict === "no") {
-    const { verdict } = checkOpen(place, time, clock, kitchen);
+  if (morning === "open" && said.verdict === "no") {
+    const { verdict } = checkOpen(place, time, clock, kitchen, "day");
     if (verdict !== "no") return { ...said, verdict: "unknown" };
   }
   // a playground has no hours because it is always there
@@ -1244,12 +1246,12 @@ export class Engine {
     if (stop.time) {
       out.push({
         wish: { type: "open", time: stop.time },
-        ...checkOpen(place, stop.time, clock, false, isMorning(stop)),
+        ...checkOpen(place, stop.time, clock, false, morningOf(stop)),
       });
       if (stop.time.kitchen)
         out.push({
           wish: { type: "kitchen", time: stop.time },
-          ...checkOpen(place, stop.time, clock, true, isMorning(stop)),
+          ...checkOpen(place, stop.time, clock, true, morningOf(stop)),
         });
     }
     for (const nearby of stop.nearby)

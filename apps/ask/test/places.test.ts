@@ -178,6 +178,17 @@ describe("indoors and in season", () => {
     expect([open("we", "08:00"), open("fr", "08:00")]).toEqual(["no", "no"]);
   });
 
+  it("counts no brunch on a day whose morning is over, if there is another day", () => {
+    const saturday = new Date(2027, 0, 16, 16, 0);
+    const brunch = (hours: string, morning?: "open" | "day") =>
+      openThen(hours, { day: "weekend" }, saturday, HERE, DE, undefined, morning).verdict;
+    const cafe = "Sa 09:00-18:00; Su off";
+    expect([brunch(cafe), brunch(cafe, "day"), brunch(cafe, "open")]).toEqual(["yes", "no", "no"]);
+    const bar = "Sa 09:00-18:00; Su 17:00-22:00";
+    expect([brunch(bar, "day"), brunch(bar, "open")]).toEqual(["yes", "no"]);
+    expect(brunch("Sa-Su 09:00-18:00", "open")).toBe("yes");
+  });
+
   it("says that round the clock is round the clock", () => {
     expect(openThen("24/7", { day: "today" }, now, HERE, DE)).toEqual({
       verdict: "yes",

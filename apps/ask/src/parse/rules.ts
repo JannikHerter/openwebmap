@@ -2681,7 +2681,7 @@ function askedAt(text: string): number | undefined {
 }
 /** "Wo gibt es ein Café? Wir haben kein WLAN": the same behind the question. */
 const STATED_LAST =
-  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
+  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here|bij ons) (?:ist|is)(?: er)?|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
 /** "Und wo kann man danach was trinken?": "danach" in the middle. */
 const LATER_ON =
   /^(?<front>\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L}))(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
@@ -2706,9 +2706,10 @@ const IN_TOTAL = /(?<!\p{L})(?:in total|in totaal|au total)(?!\p{L})(?<!\d.*)(?!
 /** "wir haben den Hund bei uns", "we hebben een hond bij ons": that is where the dog is. */
 const WITH_US =
   /(?<!\p{L})(?<!(?:f[üu]r|voor)\s+(?:\p{L}+\s+)?)(?:hund(?:e[ns]?)?|hond(?:en)?|rollst[uü]hl(?:en?|s)?|rolstoel(?:en)?|kind(?:ern?|eren)?)(?<us>\s+(?:bei\s+(?:uns|mir)|bij\s+(?:ons|mij|me)))(?=\s*(?:$|[,.;!?]|(?:haben?|hebben|heb)(?!\p{L})))/iu;
-/** "gibt es bei uns was zum Essen?": that is around here, and "bij ons hotel" is another place. */
+/** "gibt es bei uns was zum Essen?": that is around here, and "bij ons hotel" is another place.
+ * "Bei uns gibt es kein WLAN" says how things are (`askedAt`, `STATED_LAST`). */
 const AROUND_US =
-  /(?<!\p{L})(?:bei\s+uns|bij\s+ons)(?!\p{L})(?!\s+(?:in\s+der\s+(?:ganz\s+)?n[äa]he|in\s+de\s+buurt|um\s+die\s+ecke|om\s+de\s+hoek)(?!\p{L}))(?!\s+(?:hotel|t?huis|appartement|vakantie|pension|camping|adres|kantoor|werk|hostel|kamer|dorp|station))/iu;
+  /(?<!(?<!\p{L})(?:kein\p{L}*|nicht|geen|niet)(?!\p{L})[^,;.!?]*)(?<!\p{L})(?:bei\s+uns|bij\s+ons)(?!\p{L})(?!\s+(?:in\s+der\s+(?:ganz\s+)?n[äa]he|in\s+de\s+buurt|um\s+die\s+ecke|om\s+de\s+hoek)(?!\p{L}))(?!\s+(?:hotel|t?huis|appartement|vakantie|pension|camping|adres|kantoor|werk|hostel|kamer|dorp|station))(?![^,;.!?]*(?<!\p{L})(?:kein\p{L}*|nicht|geen|niet)(?!\p{L}))/iu;
 /** "accessible toilet near the town hall": the toilet is looked for, and no town hall with one. */
 const TOILET_NEAR = new RegExp(
   `(?<!\\p{L})(?<toilet>${(W.TRAITS.find(([id]) => id === "wheelchairToilet")?.[1] ?? "").replaceAll(" ", "[\\s-]+")})\\s+(?:near|close\\s+to|next\\s+to|by|bei[m]?|neben|nahe|in\\s+der\\s+n[äa]he\\s+(?:vom?n?|des|der)|vlak\\s?bij|bij|naast|pr[èe]s\\s+d(?:e|u|es)|[àa]\\s+c[ôo]t[ée]\\s+d(?:e|u|es))\\s+(?!(?:me|us|here|mir|uns|mij|ons|moi|nous)(?!\\p{L}))\\p{L}`,
@@ -2716,7 +2717,7 @@ const TOILET_NEAR = new RegExp(
 );
 /** "welches ist am ruhigsten?": no place is called so. */
 const MOST =
-  /(?<=(?<!\p{L})[Aa]m\s+)(?!(?:n[äa]ch|be|lieb|ehe|mei|g[üu]nstig|billig)sten)[a-zäöüß]{3,}sten(?!\p{L})/u;
+  /(?<=(?<!\p{L})[Aa]m\s+)(?!(?:n[äa]ch|be|lieb|g[üu]nstig|billig)sten)[a-zäöüß]{3,}sten(?!\p{L})/u;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
