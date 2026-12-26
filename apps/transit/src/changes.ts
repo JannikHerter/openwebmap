@@ -125,8 +125,9 @@ const BEHIND_BORDER_MIN = 60;
  * MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland.
  */
 function delaysOf(arriving: MotisLeg): string | undefined {
-  const { from, to, intermediateStops = [], endTime } = arriving;
-  const by = ms(endTime) - BEHIND_BORDER_MIN * MIN;
+  const { from, to, intermediateStops = [], startTime } = arriving;
+  // (before it leaves the last stop on the way, as MOTIS' search for the chances reckons)
+  const by = ms(intermediateStops.at(-1)?.departure ?? startTime) - BEHIND_BORDER_MIN * MIN;
   const before = intermediateStops.findLast((s) => s.departure && ms(s.departure) <= by) ?? from;
   const country = countryAt([before.lon, before.lat]);
   const kind = KIND[modeOf(arriving)] ?? "";
