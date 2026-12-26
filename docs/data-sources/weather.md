@@ -3,7 +3,7 @@
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
-samples along a route). Browsers never contact the weather services.
+samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
 
 | Country | Source | Licence | Status |
 |---|---|---|---|
@@ -13,8 +13,8 @@ samples along a route). Browsers never contact the weather services.
 | AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
 | LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
 | CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (it has no warnings API of its own, 2026-12-11) | terms equivalent to CC BY 4.0, with conditions | ✅ |
-| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ⏸ polled, but its areas are codes: shown once EUMETNET allows its outlines ([licence-requests.md](licence-requests.md#meteoalarms-area-outlines)) |
-| 32 more countries, when they join the region | MeteoAlarm | same | ✅ where the warning has a polygon, ⏸ where its area is a code |
+| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ✅ for provinces, with [OSM's outlines](#outlines-from-openstreetmap) (no real warning seen yet), ⏸ for the coast |
+| 32 more countries, when they join the region | MeteoAlarm | same | ✅ where the warning has a polygon or names an administrative area ([which](#outlines-from-openstreetmap)), ⏸ where its area is another code |
 
 ### MeteoAlarm
 
@@ -31,16 +31,18 @@ a new country in `regions.sh` is polled without a change here).
   (the feeds still name ended ones: on 2026-12-23 that was 416 of 631 files). A file that another
   one's `references` replace is dropped, also when the new one is green (an early end).
 - **Areas:** polygons ("lat,lon", swapped) from NO, SE, CH (with Liechtenstein), GB, EE, SI,
-  UA, AD, partly FR and LV. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Its outlines are
-  a file of EUMETNET's whose use the terms don't grant, so those warnings are **left out** (and
-  counted in the log: "without an outline: belgium 4"). `PLACES_METEOALARM_AREAS=1` places them:
+  UA, AD, partly FR and LV. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Where that is
+  an ordinary administrative area, it gets [OSM's outline](#outlines-from-openstreetmap). The codes' own
+  outlines are a file of EUMETNET's whose use the terms don't grant, so the other warnings are
+  **left out** (and counted in the log: "without an outline: spain 33"). `PLACES_METEOALARM_AREAS=1` places them too:
   the service then reads the file from the publisher at start and weekly, keeps the region's
   outlines in memory (simplified to 200 m) and never passes them on. Only with permission.
 - **At borders:** a place in a country with a feed of its own keeps to it, also where a
   neighbour's area reaches across (`imagery-coverage.json`'s outlines, ~300 m).
 - **Languages:** the service's own and, of the others in the file, the apps' six. A card shows
   the UI language's text, else English, else the service's own.
-- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so).
+- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so). The card and the
+  map show such a warning for its whole area, at every height.
 
 **Terms** ([§5](https://meteoalarm.org/en/live/page/terms-and-conditions), last updated
 2024-03-15, read 2026-12-23): "All Information on the MeteoAlarm Website may be used and
@@ -49,7 +51,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 
 | Requirement | Here |
 |---|---|
-| Modified information only together with the original | our translated type above the service's own text, uncut |
+| Modified information only together with the original | our translated type above the service's own text, uncut. With an outline from OSM: the area in the service's own words, and that the outline comes from administrative boundaries in OpenStreetMap |
 | Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
@@ -63,6 +65,71 @@ fifth of them replaced at every poll): 20 MB kept, at most 105 MB with the garba
 ~2.3 s of CPU per poll; with the outlines on, 6,924 warnings: 29 MB. A route's 60 points against
 all of them: 16 ms. What is kept from a file must be a copy: V8's substrings keep the whole file
 (it was 200 MB before that). Bounds: 5,000 files a country, 3 million points in all.
+
+### Outlines from OpenStreetMap
+
+Many services warn for ordinary administrative areas, and OSM has their borders.
+`apps/places/src/weather/osm-areas.json` has 1,067 of them, `osm-areas.ts` finds the one a warning
+means. **A wrong or too small outline says "no warning" where there is one**, so an area counts
+only if OSM has its official number, or if the warning names it exactly as OSM does. The one exception is
+Hungary's old number `HU10`, by its two successors (below). Everything else stays
+without an outline, and the map hatches the country.
+
+| | Codes | Area in OSM | Found by | Warnings placed, before → after |
+|---|---|---|---|---|
+| BE | `BE0nn` | 10 provinces and Brussels | name | none recorded |
+| BG | `NUTS3` | 28 oblasti | `ref:nuts:3` | 0 → 4 of 4 |
+| CZ | `CISORP`, `CZ0nnnn` | 206 districts of municipalities with extended powers | CISORP number, by the statistical office's list of names | 0 → 1 of 1 |
+| FI | `FI0nn` | 19 regions, 52 municipalities in the north | name, one per code | 0 → 4 of 7 |
+| FR | `NUTS3` | 96 départements | name (the feed has the NUTS codes from before 2016, OSM today's) | 1 → 9 of 9 |
+| HR | `HR0nn` | 21 counties | name | 0 → 5 of 15 |
+| HU | `NUTS2` | 8 regions, joined from 20 counties, and the former region `HU10` | beginning of `ref:nuts:3`; `HU10` as `HU11` and `HU12` | 0 → 1 of 1 |
+| IE | `EI0nn` | 26 counties | name | none recorded (2 for the sea) |
+| IT | `IT0nn` | 20 regions | name | 0 → 31 of 31 |
+| LT | `LT0nn` | 10 counties | name | 0 → 1 of 1 |
+| MD | `MD0nn` | 37 districts and cities | name | 0 → 1 of 1, 8 of its 42 areas missing |
+| PL | `PLnnnn` | 380 powiaty | TERYT number (`teryt:terc`) **and** name | 0 → 152 of 153 |
+| PT | `PT0nn` | 18 districts of the mainland | name | 0 → 6 of 8 |
+| RO | `RO0nn`, `NUTS3` | 41 counties and Bucharest | name | none recorded |
+| SK | `SKnnn` | 79 districts, Bratislava, Košice | name | 0 → 12 of 12 |
+
+(Files recorded on 2026-12-23, ended ones too, and for HU and SK on 2026-12-25. A file can have several
+warnings or areas.)
+
+- **Not placed:** sea and coast everywhere, and the services with zones of their own: Spain,
+  Greece, Serbia, Montenegro, Bosnia. Also Croatia's coastal regions, the Azores, one part of a Finnish region
+  ("Pohjois-Pohjanmaan Eteläosa") and in Moldova names that OSM doesn't have like that or has twice.
+  Cyprus, Malta, North Macedonia, Denmark, Iceland and Latvia have no rule: no recorded warning shows
+  what their codes mean.
+- **By name** means the warning's own `areaDesc` against `name`, `name:en`, `alt_name` and
+  `official_name` of one kind of area in that country, without accents, case and words like "county". A name that two areas have
+  counts for neither. A renamed or new area therefore gets no outline, never a wrong one.
+- **Italy:** its warnings are for whole regions. The text can name a part of it ("expected Alps"),
+  and the card shows the text.
+- **Hungary's `HU10`:** the service still uses this number of Central Hungary, which OSM no longer has. NUTS 2016 split
+  it into `HU11` (Budapest) and `HU12` (Pest), says Eurostat's
+  [table of the changes](https://ec.europa.eu/eurostat/documents/345175/629341/NUTS2013-NUTS2016.xlsx) ("discontinued; split
+  into new HU11 and HU12"). The new codes are in [Regulation (EU) 2016/2066](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R2066),
+  which applies from 1 January 2018.
+- **Several codes** of one type in an `<area>` are several areas; codes of another type name the same ones again.
+- **Numbers in OSM can be wrong:** on 2026-12-25 `ref:cobe` was wrong for three Czech districts (Krnov had
+  Kroměříž's). So Czech districts go by their official names, and a Polish warning also has to
+  name the powiat of its number. 119 recorded Polish and Bulgarian codes agree with OSM by name, none differs.
+- **The file:** 436 kB (275 kB gzipped). Lines are simplified to 200 m, less for small areas, and
+  rounded to 0.001°. A line between two areas is stored once for both, so neighbours neither overlap nor
+  leave a gap. Islands and exclaves under ~400 m are left out. Compared with OSM's exact lines at 60
+  random points per area (all but Hungary's), no point more than 171 m from a border was on the wrong side.
+- **Making it again:** `node scripts/data/warning-areas.ts`, after a reform of districts or for another
+  country. It asks Overpass three times (~310 MB in all) and the Czech statistical office once, and stops
+  if a country has more or fewer areas than expected.
+- **Licence:** © OpenStreetMap contributors. The file is a database derived from OSM and is itself available
+  under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), as it says at its top. The numbers of
+  the Czech districts are the Czech Statistical Office's (ČSÚ, classification CISORP,
+  [CC BY 4.0](https://csu.gov.cz/conditions_for_use_and_further_dissemination)).
+- **Nothing of EUMETNET's outlines** is in it, and they weren't compared with it either. With
+  `PLACES_METEOALARM_AREAS=1` OSM's outline goes first; a warning with one of EUMETNET's is still never sent out.
+- **Cost:** 4 ms of CPU at start and 1 MB of memory, at most 5 MB once every area was needed. Warnings for
+  one area share its outline.
 
 ### GeoSphere Austria (AT)
 
@@ -124,6 +191,76 @@ time only.
   red `Extreme`), each with a MultiPolygon area. Only `operational_status: Actual`,
   `warning_type: warning` and parts that aren't expired or cancelled are used.
 
+### On the map
+
+The layer "Weather warnings" (layers menu, off at first) draws the area of every warning in the
+colour of its severity, for now, the rest of today, tomorrow or the day after: services rarely
+warn further ahead. Web: `weather/WarningsLayer.tsx`, Android: `ui/WarningsLayer.kt`; what a view
+shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with the same cases
+(`packages/shared/src/fixtures/warnings-map.json`).
+
+- **`GET /api/places/v1/warnings/map?sources=…`** (`apps/places/src/weather/map.ts`): all
+  warnings in force or ahead, without texts, and their areas simplified as polylines of three
+  decimals. An area that several warnings share is sent once. The apps ask every 4 minutes.
+- **Size:** areas are simplified to 500 m. If a storm has more than 40,000 points after that, all
+  of them get coarser, up to 8 km, before anything is left out. Measured on 2026-12-25: 136 warnings of that
+  morning are 81 kB, **35 kB gzipped** (15 kB of it the outlines of the countries without
+  areas), built in 27 ms. A made-up storm of 400 warnings (that day's areas, copied and moved):
+  **74 kB gzipped**. All of Europe at once, 4,000 warnings: 245 kB, 0.6 s to build at the first
+  time and 0.35 s after a poll. An answer is kept for 30 s for all users.
+  Live on 2026-12-25 at 12:21 UTC, one poll of all 33 feeds: 363 warnings instead of 104, 259 of them with
+  OSM's outlines (215 in Poland), 92 kB gzipped instead of 28, and 9 countries with a gap instead of 14. One of
+  the 9 was Hungary, for `HU10`, which had no outline then.
+
+  With OSM's outlines the recorded feeds of 2026-12-23 give 98 warnings instead of 69 and **43 kB gzipped** instead
+  of 24. Made-up storms of warnings for these areas alone: 400 for one area each 67 kB gzipped, built in
+  0.15 s; 400 for three each 97 kB, 0.3 s; 4,000 for three each (every area several times) 79 kB, 0.5 s of CPU at the first time and
+  0.1 s for each later answer, on a very busy machine. Each area is simplified and encoded once, however many warnings share it.
+- **`GET /api/places/v1/warnings/areas?id=…`** (1 to 50 ids): the full texts and the areas as
+  published, or [OSM's outline](#outlines-from-openstreetmap) of the administrative area the warning names. A tap on
+  the map asks for them, shows the texts uncut and draws that area as a
+  dashed line. A warning with OSM's outline has `osmArea`, the area in the service's own words: the card shows it and says
+  where the outline is from. `areasMissing` says that some of its areas have no outline, wherever
+  the others' are from: the card adds that the warning holds for all of them. An area that several of the warnings share is sent once. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
+  exact areas the same way.
+- **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
+  show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
+  why, and the layer doesn't say "nothing here" while one is in view:
+
+  | `why` | When |
+  |---|---|
+  | `none` | We read no service for it: small states and neighbours of the region without a feed |
+  | `areas` | It has warnings now whose area we don't have, or may not pass on (below) |
+  | `old` | Its service hasn't answered for 10 min (MeteoAlarm), 20 min (DWD, GeoSphere) or 35 min (KNMI, MeteoLux) |
+
+  A country whose warnings name their area by a code only is no gap on a day without warnings:
+  then the empty map is right. In the recorded feeds of 2026-12-23, 8 countries have some without an area (12 without
+  OSM's outlines): Greece, Spain, Croatia, Portugal, Serbia, Moldova, Ireland and Montenegro. A neighbour
+  whose outline `countryAt` doesn't know (Russia with Kaliningrad) isn't hatched, but the legend says "no data" there.
+
+  **Open:** a place card in a hatched country says nothing about warnings we can't place. Decided on
+  2026-12-25: no line for it, because a notice that is nearly always there teaches people to ignore warnings.
+  One week after OSM's outlines are live, count how often each country is still hatched and whether it is
+  for a sea area, then decide again. To count: save `GET /api/places/v1/warnings/map?sources=meteoalarm` once an
+  hour and list the `gaps` with `why: "areas"`; no field says whether it is the sea, so look at the codes in that country's
+  Atom feed (in the recordings `EMMA_ID`s with an 8 after the country are sea and coast, like `HR802`).
+- **Age:** "Sources and age" in the legend says when each publisher was last asked with success
+  (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes,
+  or MeteoAlarm warnings the server had read more than 10 minutes ago, mark the layer as old.
+
+**May we show the areas?** Read again on 2026-12-25:
+
+| Publisher | Terms | What follows |
+|---|---|---|
+| DWD, KNMI, GeoSphere Austria | CC BY 4.0: name the source, link the licence, say what was changed | credit on the map and in the legend, "The areas are simplified" |
+| MeteoLux | CC0 | credited all the same |
+| MeteoAlarm, areas in the warnings | [§5](https://meteoalarm.org/en/live/page/terms-and-conditions) lets everyone redistribute the "Information". Modified, it "must be redistributed along with the same Information without any material change" | the simplified area only together with the exact one and the text, one tap away, with service, time of issue, link and disclaimer |
+| MeteoAlarm, areas named by a code, outline from OSM | the warning as above; the outline is ours to give, under the ODbL | the service's text and its own words for the area, with a note that the outline comes from administrative boundaries in OpenStreetMap, and that not all areas are drawn where one is missing |
+| MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | **never sent**, also not with `PLACES_METEOALARM_AREAS=1`: the country is a gap (`areas`). [Asked](licence-requests.md#meteoalarms-area-outlines) |
+
+MeteoAlarm's "at most ten minutes, five on average" holds: 4 minutes for our poll, 30 s for the
+kept answer, `max-age=30`, 4 minutes until an open map asks again.
+
 ## Forecast (DWD MOSMIX)
 
 - **Product:** MOSMIX_L, DWD's statistical point forecast: hourly values for 10 days for about
@@ -149,8 +286,12 @@ time only.
   numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
-  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
-  time stamp. Place cards show it under "Weather".
+  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). Rain and sky belong to the hour before
+  the time stamp, temperature and wind are at it. Place cards show it under "Weather": now, on a tap each of the 24 hours with
+  its rain and wind, and the days. People read "15:00" as the hour from three to four, so the
+  apps label an hour by its beginning: rain and sky from the value at its end, temperature and
+  wind from the one at its beginning (`hoursAhead`, web `weather/hours.ts`, Android
+  `core/model/ForecastHours.kt`). Wind is in mph for those who chose miles.
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
   is several degrees colder and much windier than the villages below it. So the place's
@@ -395,7 +536,8 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
 
 ### Map layer ("Air quality" in the layer picker)
 
-A dot per measuring station in the index colour, the five levels as a legend, and on click
+A dot per measuring station in the index colour, the five levels as a legend
+([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
 /api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
 ~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so

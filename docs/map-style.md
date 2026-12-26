@@ -64,7 +64,7 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 ## Tiles left out
 
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
-enlarge the coarser tile there. **No archive does it yet:** it starts with the first country in `COARSE_AROUND` that is served (Türkiye).
+enlarge the coarser tile there. It starts with the first update that serves a country of `COARSE_AROUND` (Türkiye).
 
 **Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
 of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
@@ -319,6 +319,35 @@ paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car p
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
 
+## Names keep their direction
+
+MapLibre turns a name along a road over when its last letter is left of its first, and decides
+that anew in every frame. In navigation the map is turned with the road, so the road ahead runs
+straight up the screen, exactly between the two, and each tiny turn of the map turned its names
+over and back. Now a name keeps the direction it was drawn with until it reads more than 20°
+past the vertical. The first time a name is drawn nothing is different, so a still map looks as
+before. (Seen on the web when cycling, walking, or driving with 3D switched off: the 3D driving
+view shows no street names. The Android app has the same rule in its MapLibre,
+`apps/android/maplibre/patches/0024-*`.)
+
+**How it gets into MapLibre.** No release has an option for it (6.23.1, December 2026).
+`apps/web/maplibre-label-direction.ts` is a Vite plugin that changes MapLibre's file while Vite
+loads it: it finds the rule (`requiresOrientationChange` in MapLibre's `src/symbol/projection.ts`)
+by the parts the minifier leaves alone and calls our `turnsOver` instead. Every build goes through
+it, the dev server's and the e2e tests' too; for that the dev server doesn't pre-bundle MapLibre
+(`optimizeDeps.exclude`). A `pnpm patch` would do the same, but MapLibre ships minified: the patch
+would be a 700 kB line, to be made again for every version.
+
+**After a MapLibre upgrade** there is normally nothing to do. If the rule isn't found exactly
+once, the build, the dev server and `maplibre-label-direction.test.ts` (which runs MapLibre's own
+label code) stop with an error that names this section. Then compare `requiresOrientationChange`
+in the new version's `src/` with the pattern `RULE`. Once MapLibre has an option of its own (for
+MapLibre Native: maplibre/maplibre-native#4904), set that and delete the plugin.
+
+**What it doesn't do.** A name can still turn over when the zoom level changes or its tile is
+loaded again, because the new tile's copy of it starts afresh, and while turning at a junction,
+when it would otherwise read clearly upside down.
+
 ## Satellite
 
 Imagery begins at zoom 5 (`apps/places/src/imagery.ts`: a Sentinel-2 mosaic, from 11 aerial
@@ -341,6 +370,11 @@ the CPU draws the map.
 
 ## Changing the style
 
+The start map (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)) draws this style too,
+with an interpreter for the expressions the area, line and place name layers use. A new kind of
+expression there fails `src/first/style.test.ts`: add it to `src/first/expression.ts`. After a change
+of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts/first-map.ts`.
+
 1. Edit `palette.ts`, `layers.ts`, `pois.ts`, `shield-table.ts` or `shields.ts`.
 2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
    build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,
@@ -352,6 +386,8 @@ the CPU draws the map.
    web map reads the values from them.
    A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
    the deploy ([Slim tiles](#slim-tiles)).
+   New lines or symbols of a map layer: also in its legend (`src/map/legend.ts`,
+   [map-layers.md](data-sources/map-layers.md#legends-and-states)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash

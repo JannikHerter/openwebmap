@@ -11,6 +11,10 @@ export interface DumpRow {
   lon: number;
   lat: number;
   datetime: string | null;
+  license: string | null;
+  /** The person or office the photo is from, and the server it is on. */
+  author: string | null;
+  instance: string | null;
   azimuth: number | null;
   field_of_view: number | null;
   /** width, height */
@@ -19,11 +23,24 @@ export interface DumpRow {
   tags: Array<{ key: string; value: string; on: string | null; outline: string | null }>;
 }
 
+/**
+ * What we may take, and how it is credited. Some servers have others: "CC-BY-NC-SA-4.0" forbids
+ * commercial use, and the list we make could not be shared under the ODbL.
+ */
+const LICENSES = new Map([
+  ["CC-BY-SA-4.0", "CC BY-SA 4.0"],
+  ["CC-BY-4.0", "CC BY 4.0"],
+  ["CC0-1.0", "CC0 1.0"],
+  ["etalab-2.0", "Licence Ouverte 2.0"],
+]);
+
 const SIGN_KEY = "osm|traffic_sign";
 const COUNTRY_CODE = /^[A-Z]{2}:/;
 
 export function photoFromDump(row: DumpRow): Photo | undefined {
   const [width, height] = row.size ?? [];
+  const license = LICENSES.get(row.license ?? "");
+  if (!license) return undefined;
   if (!row.datetime || row.azimuth === null || !row.field_of_view || !width || !height) {
     return undefined;
   }
@@ -45,6 +62,7 @@ export function photoFromDump(row: DumpRow): Photo | undefined {
   return {
     id: row.id,
     run: row.collection,
+    credit: `${row.author || row.instance || "Panoramax"} (${license})`,
     lngLat: [row.lon, row.lat],
     takenAt: new Date(`${row.datetime.replace(" ", "T").replace(/Z?$/, "Z")}`).toISOString(),
     azimuth: row.azimuth,

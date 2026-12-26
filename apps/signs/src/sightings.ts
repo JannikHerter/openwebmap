@@ -5,6 +5,8 @@ export interface Photo {
   id: string;
   /** The drive or walk it belongs to: photos of one run share their position error. */
   run: string;
+  /** Who took it and its licence: "geonerd97 (CC BY-SA 4.0)". */
+  credit: string;
   lngLat: Position;
   /** ISO date and time. */
   takenAt: string;
@@ -28,6 +30,7 @@ export interface PhotoSign {
 export interface Sighting {
   photo: string;
   run: string;
+  credit: string;
   takenAt: string;
   lngLat: Position;
   code: string;
@@ -89,6 +92,7 @@ export function sightings(photo: Photo): Sighting[] {
     out.push({
       photo: photo.id,
       run: photo.run,
+      credit: photo.credit,
       takenAt: photo.takenAt,
       lngLat: photo.lngLat,
       code,

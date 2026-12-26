@@ -60,17 +60,17 @@ describe("Geofence", () => {
       ],
       globalRules: [],
     });
-    expect(g.at(1, 1, "car", "NONE", true)).toMatchObject({
+    expect(g.at(1, 1, "car", false)).toMatchObject({
       rideStartAllowed: true,
       rideEndAllowed: false,
     });
     // the car rule doesn't apply to bikes: the next zone decides
-    expect(g.at(1, 1, "bike", "NONE", true)).toMatchObject({ rideStartAllowed: false });
-    expect(g.at(6, 6, "bike", "NONE", true)).toMatchObject({
+    expect(g.at(1, 1, "bike", false)).toMatchObject({ rideStartAllowed: false });
+    expect(g.at(6, 6, "bike", false)).toMatchObject({
       rideStartAllowed: true,
       rideThroughAllowed: false,
     });
-    expect(g.at(9, 9, "bike", "NONE", true)).toEqual({
+    expect(g.at(9, 9, "bike", false)).toEqual({
       rideStartAllowed: true,
       rideEndAllowed: true,
       rideThroughAllowed: true,
@@ -87,35 +87,35 @@ describe("Geofence", () => {
     expect(g.zones).toHaveLength(1);
     expect(g.zoneCount).toBe(2);
     // world zone rules come before the feed's global_rules
-    expect(g.at(5, 5, "", "NONE", false)).toMatchObject({
+    expect(g.at(5, 5, "", false)).toMatchObject({
       rideStartAllowed: true,
       rideEndAllowed: false,
     });
-    expect(g.at(0.5, 0.5, "", "NONE", false).rideEndAllowed).toBe(true);
+    expect(g.at(0.5, 0.5, "", false).rideEndAllowed).toBe(true);
     // a single world-covering zone is a normal zone
     const only = new Geofence({ zones: [world], globalRules: [] });
     expect(only.zones).toHaveLength(1);
-    expect(only.at(5, 5, "", "NONE", false).rideEndAllowed).toBe(false);
+    expect(only.at(5, 5, "", false).rideEndAllowed).toBe(false);
   });
 
-  it("station-based types park at stations by default (known constraint or no zones)", () => {
+  it("what goes back to a station parks there, unless a zone says otherwise", () => {
     const none = new Geofence(undefined);
-    expect(endAllowed(none.defaults("", "ANY_STATION", false))).toBe(false);
-    expect(endAllowed(none.defaults("", "NONE", false))).toBe(true);
+    expect(endAllowed(none.defaults("", true))).toBe(false);
+    expect(endAllowed(none.defaults("", false))).toBe(true);
     const withZone = new Geofence({
       zones: [zone([square(0, 0, 1, 1)], [rule({})])],
       globalRules: [],
     });
-    expect(endAllowed(withZone.defaults("", "ANY_STATION", true))).toBe(false);
-    // guessed any_station (MOTIS): free return outside stations allowed when the feed has zones
-    expect(endAllowed(withZone.defaults("", "ANY_STATION", false))).toBe(true);
+    expect(endAllowed(withZone.defaults("", true))).toBe(false);
+    expect(withZone.freeParking("")).toBe(false);
     // an explicit station_parking: false in a zone overrides the default
     const free = new Geofence({
       zones: [zone([square(0, 0, 1, 1)], [rule({ stationParking: false })])],
       globalRules: [],
     });
-    expect(endAllowed(free.at(0.5, 0.5, "", "ROUNDTRIP_STATION", true))).toBe(true);
-    expect(endAllowed(free.at(2, 2, "", "ROUNDTRIP_STATION", true))).toBe(false);
+    expect(endAllowed(free.at(0.5, 0.5, "", true))).toBe(true);
+    expect(endAllowed(free.at(2, 2, "", true))).toBe(false);
+    expect(free.freeParking("")).toBe(true);
   });
 
   it("indexes many zones and huge ones", () => {
@@ -127,12 +127,12 @@ describe("Geofence", () => {
     }
     zones.push(zone([square(-50, -50, 50, 50)], [rule({ rideEndAllowed: false })]));
     const g = new Geofence({ zones, globalRules: [] });
-    expect(g.at(0.52, 0.02, "", "NONE", false)).toMatchObject({ rideStartAllowed: false });
-    expect(g.at(0.57, 0.02, "", "NONE", false)).toMatchObject({
+    expect(g.at(0.52, 0.02, "", false)).toMatchObject({ rideStartAllowed: false });
+    expect(g.at(0.57, 0.02, "", false)).toMatchObject({
       rideStartAllowed: true,
       rideEndAllowed: false,
     });
-    expect(g.at(60, 60, "", "NONE", false).rideEndAllowed).toBe(true);
+    expect(g.at(60, 60, "", false).rideEndAllowed).toBe(true);
   });
 
   // filling the grid's 200,000 entries can take over 5 s on a busy machine
@@ -152,10 +152,8 @@ describe("Geofence", () => {
     expect(g.largeCount).toBeGreaterThan(0);
     expect(g.largeCount).toBeLessThan(2000);
     // the first and the last zone (one in the grid, one in the overflow list) both apply
-    expect(g.at(-29.75, 0.25, "", "NONE", false).rideEndAllowed).toBe(false);
-    expect(g.at(-30 + 49 * 0.6 + 0.25, 39 * 0.6 + 0.25, "", "NONE", false).rideEndAllowed).toBe(
-      false,
-    );
-    expect(g.at(-29.95, 0.55, "", "NONE", false).rideEndAllowed).toBe(true);
+    expect(g.at(-29.75, 0.25, "", false).rideEndAllowed).toBe(false);
+    expect(g.at(-30 + 49 * 0.6 + 0.25, 39 * 0.6 + 0.25, "", false).rideEndAllowed).toBe(false);
+    expect(g.at(-29.95, 0.55, "", false).rideEndAllowed).toBe(true);
   });
 });

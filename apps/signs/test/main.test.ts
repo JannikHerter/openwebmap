@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Finding } from "../src/compare.ts";
-import { cellsOf, feature, onePerRoad } from "../src/main.ts";
+import { cellsOf, evidence, feature, onePerRoad } from "../src/main.ts";
+import type { Sighting } from "../src/sightings.ts";
 
 const finding = (over: Partial<Finding> = {}, photos = 3): Finding => ({
   wayId: 1,
@@ -49,6 +50,33 @@ describe("onePerRoad", () => {
       [2, 30, 5],
       [1, 70, 4],
     ]);
+  });
+});
+
+describe("evidence", () => {
+  const seen = (photo: string, takenAt: string, px: number, distanceM: number) => ({
+    sighting: { photo, takenAt, box: [0, 0, px, px] } as unknown as Sighting,
+    distanceM,
+  });
+  const order = (list: ReturnType<typeof seen>[]) => evidence(list).map((s) => s.sighting.photo);
+
+  it("shows the largest photo of the newest day that can be read, then the nearest", () => {
+    expect(
+      order([
+        seen("old and near", "2016-01-09T10:00:00.000Z", 300, 4),
+        seen("new", "2026-03-02T10:00:00.000Z", 90, 9),
+        seen("new, larger", "2026-03-02T09:00:00.000Z", 120, 12),
+        seen("newest, too small", "2026-05-01T10:00:00.000Z", 30, 40),
+      ]),
+    ).toEqual(["new, larger", "old and near", "new"]);
+  });
+
+  it("shows the nearest where none can be read", () => {
+    const small = [
+      seen("a", "2016-01-09T10:00:00.000Z", 40, 9),
+      seen("b", "2026-01-09T10:00:00.000Z", 20, 20),
+    ];
+    expect(order(small)).toEqual(["a", "b"]);
   });
 });
 

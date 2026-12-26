@@ -1,0 +1,349 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "873/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/420746_LMS-BR/72",
+        "tstore": "2026-11-26T14:18:16.130434Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Luisenstraße (Mitte)",
+        "section": "in beiden Richtungen zwischen Marienstraße und Schiffbauerdamm",
+        "total_lanes": 2,
+        "closed_lanes": 2,
+        "content": "Bauarbeiten, Vollsperrung für Kfz-Verkehr",
+        "validity": { "from": "2026-08-31T07:00", "to": "2028-08-31T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.379953, 52.520856] },
+          { "type": "LineString", "coordinates": [[13.379793, 52.521659], [13.380135, 52.519694]] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.378559, 52.52158],
+              [13.378934, 52.521456],
+              [13.379246, 52.521398],
+              [13.379546, 52.521345],
+              [13.379868, 52.5213]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "153/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/400896_LMS-BR/72",
+        "tstore": "2026-04-13T19:35:03.674981Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "Chausseestraße (Mitte)",
+        "section": "Richtung Müllerstraße zwischen  Zinnowitzer Straße und Habersaathstraße",
+        "content": "Tunneldeckensanierung U6, Fahrtrichtung für Kfz- und Radverkehr gesperrt. Umleitungen sind eingerichtet. Die Habersaathstraße ist von der Chausseestraße für den Kfz-Verkehr abgehängt (Sackgasse)",
+        "validity": { "from": "2026-03-05T07:00", "to": "2028-05-11T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.382094, 52.531328] },
+          { "type": "LineString", "coordinates": [[13.382161, 52.531292], [13.380203, 52.532869]] },
+          { "type": "LineString", "coordinates": [[13.380053, 52.532778], [13.380197, 52.532851]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "30/2025",
+        "lms_id": "LMS-BR/r_LMS-BR/376498_LMS-BR/72",
+        "tstore": "2026-10-22T17:35:08.382071Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "Goltzstraße (Lichtenrade)",
+        "section": "Richtung Horstwalder Straße zwischen Bahnhofstraße und Briesinger Straße",
+        "total_lanes": 1,
+        "closed_lanes": 1,
+        "content": "Umleitungsstrecke für gesperrte Bahnhofstraße, Fahrtrichtung gesperrt, Briesingstraße Richtung Bahnhofstraße gesperrt",
+        "validity": { "from": "2025-07-16T07:00", "to": "2030-06-28T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.408003, 52.386615] },
+          {
+            "type": "LineString",
+            "coordinates": [[13.400473, 52.383237], [13.399787, 52.384245], [13.398629, 52.38651]]
+          },
+          { "type": "LineString", "coordinates": [[13.408078, 52.386648], [13.400507, 52.383191]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "7/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/374530_LMS-BR/72",
+        "tstore": "2026-10-26T15:13:43.346978Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Mühlenstraße (Pankow)",
+        "section": "in beiden Richtungen zwischen Dolomitenstraße und Ötztaler Straße",
+        "total_lanes": 4,
+        "closed_lanes": 2,
+        "content": "Leitungsarbeiten, Farbahn auf einen Fahrstreifen je Richtung verengt. Die Dolomitenstraße ist von der Mühlenstraße abgehängt (Sackgasse)",
+        "validity": { "from": "2026-09-04T07:00", "to": "2027-01-15T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.408937, 52.563347] },
+          {
+            "type": "LineString",
+            "coordinates": [[13.409988, 52.562349], [13.409221, 52.563187], [13.408266, 52.563752]]
+          },
+          { "type": "LineString", "coordinates": [[13.408148, 52.563602], [13.408288, 52.563693]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "417/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/387548_LMS-BR/72",
+        "tstore": "2026-12-01T14:47:47.723132Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "Gustav-Adolf-Straße (Weißensee)",
+        "section": "Richtung Rennbahnstraße zwischen Gäblerstraße und Obersteiner Weg",
+        "total_lanes": 1,
+        "closed_lanes": 1,
+        "content": "Leitungsarbeiten, Fahrtrichtung für den Kfz-Verkehr gesperrt, Anbindung Gäblerstraße gesperrt. Im Anschluss folgen weitere Arbeiten",
+        "validity": { "from": "2025-10-22T07:00", "to": "2026-12-31T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.445785, 52.558456] },
+          { "type": "LineString", "coordinates": [[13.445764, 52.558442], [13.451375, 52.560895]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "1300/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/429982_LMS-BR/72",
+        "tstore": "2026-12-01T12:33:53.655242Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "Jägerstraße (Mitte)",
+        "section": "Richtung Mauerstraße Ecke Glinkastraße",
+        "total_lanes": 2,
+        "closed_lanes": 1,
+        "content": "Fahrtrichtung Mauerstraße vor der Kreuzung für den Kfz-Verkehr gesperrt (Einbahnstraße)",
+        "validity": { "from": "2026-12-01T07:00", "to": "2029-12-31T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.386589, 52.513704] },
+          {
+            "type": "LineString",
+            "coordinates": [[13.386406, 52.513404], [13.386363, 52.513684], [13.386782, 52.51372]]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "1162/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/427206_LMS-BR/72",
+        "tstore": "2026-12-04T06:17:59.046423Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "Mahlsdorfer Straße (Köpenick)",
+        "section": "in beiden Richtungen Höhe Wongrowitzer Steig",
+        "total_lanes": 1,
+        "closed_lanes": 0,
+        "content": "Leitungsbauarbeiten der BWB, Einfahrt in den Wongrowitzer Steig gesperrt",
+        "validity": { "from": "2026-11-02T07:00", "to": "2027-01-29T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.584734, 52.466622] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.584973, 52.466668],
+              [13.584844, 52.466579],
+              [13.584745, 52.466631],
+              [13.584479, 52.466676]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "1322/2026",
+        "lms_id": null,
+        "tstore": "2026-12-07T08:39:06.970281Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Borsigwalder Weg (Borsigwalde)",
+        "section": "in beiden Richtungen zwischen Eichstädter Weg und Conradstraße",
+        "total_lanes": 2,
+        "closed_lanes": 2,
+        "content": "Tiefbauarbeiten, Vollsperrung für den Kfz- und Radverkehr. Räuschstraße und Letschiner Weg sind von dem Borsigwalder Weg abgehängt (Sackgasse)",
+        "validity": { "from": "2026-12-08T07:00", "to": "2027-05-14T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.298435, 52.5852] },
+          { "type": "LineString", "coordinates": [[13.297963, 52.584838], [13.299074, 52.585728]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "1243/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/428701_LMS-BR/72",
+        "tstore": "2026-11-25T14:53:25.643601Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Platanenstraße (Niederschönhausen)",
+        "section": "in beiden Richtungen zwischen Wodanstraße und Zingerstraße",
+        "total_lanes": 2,
+        "closed_lanes": 2,
+        "content": "Havarie, Vollsperrung",
+        "validity": { "from": "2026-11-17T10:00", "to": null }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.383365, 52.582442] },
+          { "type": "LineString", "coordinates": [[13.38513, 52.583045], [13.381568, 52.581826]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "525/2025",
+        "lms_id": null,
+        "tstore": "2026-09-08T09:12:27.784302Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Tiergartentunnel (Tiergarten)",
+        "section": "in beiden Richtungen zwischen Reichpietschufer und Heidestraße",
+        "total_lanes": 4,
+        "closed_lanes": 4,
+        "content": "Vollsperrung, fehlende Tunnel Überwachung, in den werktäglichen Nächten (Mo/Di, Di/Mi, Mi/Do, Do/Fr,) jeweils von ca. 21:30 Uhr - ca. 05:45 Uhr",
+        "validity": { "from": "2026-08-13T21:30", "to": null }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.372086, 52.505213] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.372029, 52.505255],
+              [13.372373, 52.507396],
+              [13.370142, 52.513481],
+              [13.369884, 52.515935],
+              [13.371944, 52.520739],
+              [13.368126, 52.523976],
+              [13.367739, 52.527814],
+              [13.369455, 52.52891]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "525/2026",
+        "lms_id": "LMS-BR/r_LMS-BR/409870_LMS-BR/72",
+        "tstore": "2026-12-07T17:27:49.215903Z",
+        "subtype": "Sperrung",
+        "severity": "Vollsperrung",
+        "direction": "Beidseitig",
+        "street": "Westfälische Straße (Wilmersdorf)",
+        "section": "Richtung Halensee zwischen Brandenburgische Straße und Konstanzer Straße ",
+        "total_lanes": 2,
+        "closed_lanes": 2,
+        "content": "Bauarbeiten, Fahrtrichtung gesperrt",
+        "validity": { "from": "2026-05-28T07:00", "to": "2027-04-26T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.312522, 52.491355] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.312594, 52.491356],
+              [13.312259, 52.491304],
+              [13.311881, 52.491336],
+              [13.309556, 52.491973]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "346/2025",
+        "tstore": "2026-03-25T09:53:08.403900Z",
+        "subtype": "Sperrung",
+        "severity": "Fahrtrichtungssperrung",
+        "direction": "Einseitig",
+        "street": "A100 (Stadtring)",
+        "section": "Richtung Wedding Auffahrt Detmolder Straße",
+        "content": "Straßenschäden, Auffahrt gesperrt",
+        "validity": { "from": "2025-10-10T10:00", "to": "2030-12-01T17:00" }
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.315626, 52.479088] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.317487, 52.478709],
+              [13.317325, 52.478687],
+              [13.317008, 52.47872],
+              [13.316637, 52.4788],
+              [13.315331, 52.479176],
+              [13.31436, 52.47953],
+              [13.314163, 52.479555]
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

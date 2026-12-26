@@ -4,6 +4,10 @@
  * list doesn't: whether a source is for a whole country. After a new source or country:
  *
  *   node scripts/data/coverage.ts
+ *
+ * Two pull requests with a new source each must merge without a conflict in the table: git needs
+ * an unchanged line between two changed ones. So there is a line between the rows (which only an
+ * HTML table allows), and the sum, which every source changes, is printed instead of written.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -21,26 +25,34 @@ export const DOC = join(ROOT, "docs/data-sources/coverage.md");
 /** `part`: some regions, cities, roads or operators only, or not everything the column says. */
 type Cell = "whole" | "part" | undefined;
 
+// The lists below: one entry per line, sorted, so that two pull requests rarely add at the same place.
+
 /** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
+  a22: "Brenner motorway",
   autobahn: "motorways",
-  "bw-roadworks": "Baden-Württemberg",
-  "bw-incidents": "Baden-Württemberg",
-  hamburg: "Hamburg",
-  "hamburg-flow": "Hamburg",
-  verkeerscentrum: "Flanders",
-  gipod: "Flanders",
-  miv: "Flanders",
-  cita: "motorways",
-  "cita-flow": "motorways",
+  "barcelona-flow": "Barcelona",
+  berlin: "Berlin",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
+  brandenburg: "Brandenburg",
+  "bw-incidents": "Baden-Württemberg",
+  "bw-roadworks": "Baden-Württemberg",
+  "charente-maritime": "Charente-Maritime",
+  cita: "motorways",
+  "cita-flow": "motorways",
+  gipod: "Flanders",
+  hamburg: "Hamburg",
+  "hamburg-flow": "Hamburg",
+  miv: "Flanders",
   "rennes-flow": "Rennes",
-  "strasbourg-flow": "Strasbourg",
-  a22: "Brenner motorway",
-  "barcelona-flow": "Barcelona",
+  saxony: "Saxony",
+  "schleswig-holstein": "Schleswig-Holstein",
   sct: "Catalonia",
+  "strasbourg-flow": "Strasbourg",
+  verkeerscentrum: "Flanders",
+  zagreb: "Zagreb",
 };
 
 /**
@@ -49,45 +61,92 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  * fuel: `part` = the state's maximum prices.
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
-const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
-  sharing: { de: "part", be: "part", lu: "part" },
-  charging: { nl: "whole", lu: "whole", de: "part", ch: "whole", li: "whole", be: "part" },
-  fuel: { be: "part", lu: "part" },
-  parking: { de: "part", nl: "part", be: "part" },
-  air: { de: "whole", be: "whole" },
+const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
+  charging: {
+    be: "part",
+    ch: "whole",
+    de: "part",
+    fi: "whole",
+    fr: "part",
+    gr: "whole",
+    ie: "whole",
+    li: "whole",
+    lt: "whole",
+    lu: "whole",
+    nl: "whole",
+  },
+  fuel: {
+    be: "part",
+    lu: "part",
+  },
+  parking: {
+    be: "part",
+    de: "part",
+    nl: "part",
+  },
+  air: {
+    be: "whole",
+    de: "whole",
+  },
 };
 
 /**
- * MeteoAlarm's countries whose warnings carry an outline, all or some of them. The others' name
- * their area by a code, and we may not use its outlines yet (weather.md#meteoalarm).
+ * MeteoAlarm's countries whose warnings we can place, all or some of them: they carry an outline, or
+ * name an administrative area OSM has (weather.md#outlines-from-openstreetmap). The others' areas
+ * are codes whose outlines we may not use yet. "part" also for a country with a rule (be, ie, ro)
+ * until a real warning for its land was seen.
  */
 const WARNING_OUTLINES: Record<string, Cell> = {
-  no: "whole",
-  se: "whole",
-  ch: "whole",
-  li: "whole",
-  gb: "whole",
-  ee: "whole",
-  si: "whole",
   ad: "whole",
-  fr: "part",
+  be: "part",
+  bg: "whole",
+  ch: "whole",
+  cz: "whole",
+  ee: "whole",
+  fi: "part",
+  fr: "whole",
+  gb: "whole",
+  hr: "part",
+  hu: "whole",
+  ie: "part",
+  it: "whole",
+  li: "whole",
+  lt: "whole",
   lv: "part",
+  md: "part",
+  no: "whole",
+  pl: "part",
+  pt: "part",
+  ro: "part",
+  se: "whole",
+  si: "whole",
+  sk: "whole",
 };
 
 /**
  * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
- * Less than a tenth missing doesn't count (Serbia, Moldova).
+ * Less than a tenth missing doesn't count (Serbia, Moldova). A country that isn't listed counts as
+ * whole: measure a new one first.
  */
 const RADAR_GAPS: Record<string, Cell> = {
-  it: "part",
-  bg: "part",
   al: "part",
-  xk: "part",
-  gr: undefined,
-  mk: undefined,
+  bg: "part",
   cy: undefined, // outside the composite
+  tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
+  gr: undefined,
+  it: "part",
+  mk: undefined,
   va: undefined,
+  xk: "part",
+};
+
+/**
+ * Served countries whose aerial photos `imagery-coverage.json` alone would get wrong: it only has
+ * outlines of areas with photos, and a source's area can take in a neighbour.
+ */
+const PHOTO_NOTES: Record<string, Cell> = {
+  va: "whole", // in Lazio's
 };
 
 function regionLists(): { served: string[]; timetables: string[] } {
@@ -102,7 +161,7 @@ function regionLists(): { served: string[]; timetables: string[] } {
 }
 
 /** Realtime feeds with the operators' notices only, no delays. */
-const ALERTS_ONLY = new Set(["de"]);
+const ALERTS_ONLY = new Set(["de", "hu"]);
 
 interface Feed {
   country: string;
@@ -142,6 +201,15 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Feed)
     .filter((f) => !f.off && (!f.waits_for || yes.has(f.waits_for)));
+  // (one with a header is asked only by a box that has a name for it)
+  const sharing = new Set(
+    readFileSync(join(import.meta.dirname, "sharing-feeds.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { country: string; off?: string; header?: string })
+      .filter((s) => !s.off && !s.header)
+      .map((s) => s.country),
+  );
   const live = (f: Feed) => Boolean(f.rt?.length && f.rt_licence);
   const timetable = (c: string): Cell => {
     // the Swiss file has Liechtenstein's buses
@@ -152,7 +220,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    return own.every(live) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
+    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
@@ -169,6 +238,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     resolveSources(IMAGERY_SOURCES, outlines).flatMap((s) => s.source.regions),
   );
   const photos = (c: string): Cell => {
+    if (c in PHOTO_NOTES) return PHOTO_NOTES[c];
     const areas = Object.keys(outlines).filter((a) => a.slice(0, 2).toLowerCase() === c);
     const have = areas.filter((a) => withPhotos.has(a));
     return have.length ? (have.length === areas.length ? "whole" : "part") : undefined;
@@ -178,7 +248,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     cells: [
       timetable(c),
       delays(c),
-      NOTED.sharing[c],
+      sharing.has(c) ? "part" : undefined,
       traffic(c, "events", "closures"),
       traffic(c, "flow"),
       photos(c),
@@ -196,22 +266,33 @@ const SIGN = { whole: "✅", part: "◐" } as const;
 const START = "<!-- table: node scripts/data/coverage.ts -->";
 const END = "<!-- /table -->";
 
-export function table(): string {
+export function table(rows = coverage()): string {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
-  const rows = coverage();
-  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
-  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  // The <tr> and </tr> lines never change: git merges changes in two rows only with such lines between them.
+  const row = (cells: string[]) => ["<tr>", cells.join(""), "</tr>"];
   return [
-    line(["Country", ...COLUMNS]),
-    line(["---", ...COLUMNS.map(() => ":-:")]),
+    "<table>",
+    ...row(["Country", ...COLUMNS].map((c) => `<th>${c}</th>`)),
     ...rows
       .map((r) => ({ name: names.of(r.country.toUpperCase()) ?? r.country, cells: r.cells }))
       .sort((a, b) => a.name.localeCompare(b.name, "en"))
-      .map((r) => line([r.name, ...r.cells.map((c) => (c ? SIGN[c] : "–"))])),
-    line([
-      `**All ${rows.length}**`,
-      ...COLUMNS.map((_, i) => `${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
-    ]),
+      .flatMap((r) =>
+        row([
+          `<td>${r.name.replace("&", "&amp;")}</td>`,
+          ...r.cells.map((c) => `<td align="center">${c ? SIGN[c] : "–"}</td>`),
+        ]),
+      ),
+    "</table>",
+  ].join("\n");
+}
+
+/** How many countries have what. */
+function sum(): string {
+  const rows = coverage();
+  const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
+  return [
+    `Of ${rows.length} countries:`,
+    ...COLUMNS.map((c, i) => `  ${c}: ${count(i, "whole")} ✅ ${count(i, "part")} ◐`),
   ].join("\n");
 }
 
@@ -223,4 +304,7 @@ export function withTable(doc: string): string {
   return `${before}${START}\n\n${table()}\n\n${END}${after}`;
 }
 
-if (import.meta.main) writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+if (import.meta.main) {
+  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
+  console.log(sum());
+}

@@ -12,6 +12,7 @@ trap 'docker rm -f "$NAME" "$NAME-tls" "$NAME-files" >/dev/null 2>&1 || true; rm
 mkdir -p "$EMPTY/none" "$EMPTY/tiles/junctions" "$EMPTY/tiles/offline"
 echo '{"regions":[]}' >"$EMPTY/tiles/offline/regions.json"
 echo '{}' >"$EMPTY/tiles/junctions/cycling-10-104.json"
+head -c 5000 /dev/urandom >"$EMPTY/tiles/basemap.pmtiles"
 if [[ -n "${GATEWAY_IMAGE:-}" ]]; then
   # the image's own Caddyfile and app; its files are copied out to compare the answers with
   IMAGE="$GATEWAY_IMAGE"
@@ -61,18 +62,33 @@ for f in impressum datenschutz legal-notice privacy {nl,fr,tr,ar}/{legal-notice,
   if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 # the translations too must show a change at once (the `@page` matcher's /*/privacy)
-if curl -sI "http://$HTTP/nl/privacy" | grep -qi "^cache-control: no-cache"; then
+if curl -sI "http://$HTTP/nl/privacy" | grep -i "^cache-control: no-cache" >/dev/null; then
   echo "ok   /nl/privacy is not cached"
 else
   echo "FAIL /nl/privacy may be cached"; fail=1
 fi
 check /legal.css
+# on the page with the timetables' publishers (apps/transit/src/credits.ts)
+if curl -s "http://$HTTP/cynap-logo.png" | cmp -s - "$DIST/cynap-logo.png"; then
+  echo "ok   /cynap-logo.png"
+else
+  echo "FAIL /cynap-logo.png is not the logo"; fail=1
+fi
 # the licences of the libraries in the bundle (apps/web/third-party-licenses.ts), not the app
 if curl -s "http://$HTTP/third-party-licenses.txt" | cmp -s - "$DIST/third-party-licenses.txt"; then
   echo "ok   /third-party-licenses.txt"
 else
   echo "FAIL /third-party-licenses.txt is not the build's"; fail=1
 fi
+# where to report a security hole (apps/web/security-txt.ts); another /.well-known address is a 404
+got="$(curl -s -o "$EMPTY/security.txt" -w '%{http_code} %{content_type}' "http://$HTTP/.well-known/security.txt")"
+if [[ "$got" == "200 text/plain; charset=utf-8" ]] && cmp -s "$EMPTY/security.txt" "$DIST/.well-known/security.txt"; then
+  echo "ok   /.well-known/security.txt"
+else
+  echo "FAIL /.well-known/security.txt -> $got, or not the build's"; fail=1
+fi
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/.well-known/nope")"
+[[ "$code" == "404" ]] && echo "ok   /.well-known/nope -> 404" || { echo "FAIL /.well-known/nope -> $code"; fail=1; }
 # the embeddable map (embed.html) under /embed, the only page other sites may frame
 # every spelling the gateway lets be framed serves embed.html, never the app (Caddy cleans
 # /embed%2F. to /embed for its matchers, where try_files would find the app)
@@ -100,10 +116,24 @@ for p in / /EMBED /Embed.html /embed/ '/embed%2F'; do
 done
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
+# the page's own scripts draw the start map (apps/web/first-plugin.ts). The browser runs only
+# those whose hash the header names
+policy="$(curl -s -o /dev/null -w '%header{content-security-policy}' "http://$HTTP/")"
+if node -e '
+  const [page, policy] = process.argv.slice(1);
+  const html = require("fs").readFileSync(page, "utf8");
+  const inline = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map((found) => found[1]);
+  const hash = (text) => require("crypto").createHash("sha256").update(text).digest("base64");
+  process.exit(inline.length && inline.every((s) => policy.includes(`sha256-${hash(s)}`)) ? 0 : 1);
+' "$DIST/index.html" "$policy"; then
+  echo "ok   / runs its inline scripts"
+else
+  echo "FAIL / blocks its inline scripts: $policy"; fail=1
+fi
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
-if curl -sI "http://$HTTP/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
+if curl -sI "http://$HTTP/$sprite/light.json" | grep -i "cache-control:.*immutable" >/dev/null; then
   echo "ok   /$sprite/light.json is immutable"
 else
   echo "FAIL /$sprite/light.json is not cached as immutable"; fail=1
@@ -117,6 +147,25 @@ tile_cache() { # url path, expected status and Cache-Control
   got="$(curl -s -o /dev/null -w '%{http_code} %header{cache-control}' "http://$HTTP$1")"
   if [[ "$got" == "$2" ]]; then echo "ok   $1 -> $got"; else echo "FAIL $1 -> $got, not $2"; fail=1; fi
 }
+# a slice of an archive: the right bytes as a file of its own, whatever a browser's cache asks for
+slice="/tiles/basemap.pmtiles?s=1000-2999&b=x"
+tile_cache "$slice" "200 public, max-age=2592000, s-maxage=86400"
+if curl -s -H 'Range: bytes=5-6' -H 'If-Range: "x"' "http://$HTTP$slice" |
+  cmp -s - <(tail -c +1001 "$EMPTY/tiles/basemap.pmtiles" | head -c 2000); then
+  echo "ok   $slice has its bytes"
+else
+  echo "FAIL $slice has other bytes"; fail=1
+fi
+named="$(curl -s -o /dev/null -w '%header{x-owm-slice} %header{content-range}' "http://$HTTP$slice")"
+if [[ "$named" == "1000-2999 " ]]; then echo "ok   $slice names its bytes"; else
+  echo "FAIL $slice names its bytes as '$named' (with a Content-Range Firefox doesn't cache it)"; fail=1
+fi
+tile_cache "/tiles/basemap.pmtiles?s=0-1,5-6&b=x" "200 public, max-age=86400"
+# nothing hidden, such as a build that is still arriving
+mkdir -p "$EMPTY/tiles/.next"
+cp "$EMPTY/tiles/basemap.pmtiles" "$EMPTY/tiles/.next/basemap.pmtiles"
+tile_cache "/tiles/.next/basemap.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
+tile_cache "/tiles/none.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 # the region the apps read at every start: a server with older tiles has none, no error
@@ -124,6 +173,8 @@ tile_cache /tiles/region.json "204 no-cache"
 echo '{}' >"$EMPTY/tiles/region.json"
 tile_cache /tiles/region.json "200 no-cache"
 tile_cache /tiles/speed-signs.json "204 no-cache"
+# the same for the layer with sun and shade: a server without it doesn't offer it
+tile_cache /tiles/sky.json "204 no-cache"
 # the regions' list is a file; with a region's layouts it comes from the places service (none here)
 check /tiles/offline/regions.json
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/tiles/offline/regions.json?layout=belgie")"
@@ -184,6 +235,12 @@ plain="$(curl -s -o /dev/null -w '%{http_code}' http://$TLS_PLAIN/)"
 [[ "$plain" == "200" ]] && echo "ok   :8080 next to TLS -> 200" || { echo "FAIL :8080 next to TLS -> $plain"; fail=1; }
 redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: localhost' http://$TLS_REDIRECT/x)"
 [[ "$redirect" == "308 https://localhost/x" ]] && echo "ok   :80 -> $redirect" || { echo "FAIL :80 -> $redirect"; fail=1; }
+# HSTS over TLS, on an error too, and never on plain HTTP
+hsts() { curl -sk -o /dev/null -w '%header{strict-transport-security}' "${@:2}" "$1"; } # URL, curl's options
+got="$(hsts https://$HTTPS/) $(hsts https://$HTTPS/api/nope)"
+if [[ "$got" =~ ^max-age=[0-9]+\ max-age=[0-9]+$ ]]; then echo "ok   HSTS over TLS"; else echo "FAIL HSTS over TLS: '$got'"; fail=1; fi
+got="$(hsts http://$TLS_PLAIN/)$(hsts http://$TLS_REDIRECT/x -H 'Host: localhost')"
+[[ -z "$got" ]] && echo "ok   no HSTS on plain HTTP" || { echo "FAIL HSTS on plain HTTP: '$got'"; fail=1; }
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
@@ -192,6 +249,11 @@ for s in traffic places transit; do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/$s/v1/sources")"
   [[ "$code" == 50[23] ]] && echo "ok   /api/$s/v1/sources is passed on" || { echo "FAIL /api/$s/v1/sources -> $code"; fail=1; }
 done
+# the daily import loads some timetables from here (apps/transit/src/timetables.ts)
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/transit/v1/timetables/x.zip")"
+[[ "$code" == 50[23] ]] && echo "ok   /api/transit/v1/timetables is passed on" || { echo "FAIL /api/transit/v1/timetables -> $code"; fail=1; }
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
+# and the limits per client
+[[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-limits.ts" "$IMAGE" || fail=1
 exit $fail

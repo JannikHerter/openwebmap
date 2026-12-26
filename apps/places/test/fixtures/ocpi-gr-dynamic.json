@@ -1,0 +1,254 @@
+{
+  "Locations": [
+    {
+      "country_code": "GR",
+      "party_id": "PPC",
+      "id": "GR-PPC-Scs32627-L",
+      "name": "A37 Sklavenitis Glyfada",
+      "evses": [
+        {
+          "uid": "GR-PPC-E0000002803-1",
+          "evse_id": "GR*PPC*E0000002803*1",
+          "status": "AVAILABLE",
+          "connectors": [
+            {
+              "id": "112861",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-12-25T07:59:49"
+        },
+        {
+          "uid": "GR-PPC-E0000002803-2",
+          "evse_id": "GR*PPC*E0000002803*2",
+          "status": "AVAILABLE",
+          "connectors": [
+            {
+              "id": "112862",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-12-25T07:59:49"
+        }
+      ],
+      "last_updated": "2026-12-25T07:59:49"
+    },
+    {
+      "country_code": "GR",
+      "party_id": "PPC",
+      "id": "GR-PPC-Scs32624-L",
+      "name": "G304 AB Perissos",
+      "evses": [
+        {
+          "uid": "GR-PPC-E0000002033-2",
+          "evse_id": "GR*PPC*E0000002033*2",
+          "status": "CHARGING",
+          "connectors": [
+            {
+              "id": "112851",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:52"
+        },
+        {
+          "uid": "GR-PPC-E0000002033-1",
+          "evse_id": "GR*PPC*E0000002033*1",
+          "status": "CHARGING",
+          "connectors": [
+            {
+              "id": "112852",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:52"
+        },
+        {
+          "uid": "GR-PPC-E0000002073-2",
+          "evse_id": "GR*PPC*E0000002073*2",
+          "status": "CHARGING",
+          "connectors": [
+            {
+              "id": "112853",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002073-1",
+          "evse_id": "GR*PPC*E0000002073*1",
+          "status": "CHARGING",
+          "connectors": [
+            {
+              "id": "112854",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002584-1",
+          "evse_id": "GR*PPC*E0000002584*1",
+          "status": "CHARGING",
+          "connectors": [
+            {
+              "id": "119033",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002584-2",
+          "evse_id": "GR*PPC*E0000002584*2",
+          "status": "AVAILABLE",
+          "connectors": [
+            {
+              "id": "119034",
+              "_openapiTariffs": [
+                {
+                  "currency": "EUR",
+                  "type": "AD_HOC_PAYMENT",
+                  "elements": [
+                    {
+                      "price_components": [
+                        {
+                          "type": "ENERGY",
+                          "price": "0.4245",
+                          "vat": "6",
+                          "step_size": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "last_updated": "2026-02-19T13:56:53"
+        }
+      ],
+      "last_updated": "2026-12-25T07:37:37"
+    }
+  ]
+}
