@@ -91,7 +91,13 @@ describe("transit-feeds.jsonl", () => {
 
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
-    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+    for (const f of [
+      "transit-feeds.sh",
+      "transit-feeds.jsonl",
+      "sharing-feeds.py",
+      "sharing-feeds.jsonl",
+      "regions.sh",
+    ]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
     }
     const sh = execFileSync(

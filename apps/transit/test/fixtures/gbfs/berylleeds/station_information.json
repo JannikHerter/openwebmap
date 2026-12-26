@@ -1,0 +1,42 @@
+{
+  "last_updated": 1798186498,
+  "ttl": 120,
+  "version": "2.2",
+  "data": {
+    "stations": [
+      {
+        "station_id": "7151",
+        "name": "Town Hall",
+        "lat": 53.799708,
+        "lon": -1.549986,
+        "capacity": 10,
+        "rental_uris": {
+          "android": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7151&scheme_id=26",
+          "ios": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7151&scheme_id=26"
+        }
+      },
+      {
+        "station_id": "7160",
+        "name": "Infirmary Street",
+        "lat": 53.797849,
+        "lon": -1.548942,
+        "capacity": 5,
+        "rental_uris": {
+          "android": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7160&scheme_id=26",
+          "ios": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7160&scheme_id=26"
+        }
+      },
+      {
+        "station_id": "7153",
+        "name": "Westgate/Park Sq",
+        "lat": 53.799488,
+        "lon": -1.552656,
+        "capacity": 5,
+        "rental_uris": {
+          "android": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7153&scheme_id=26",
+          "ios": "https://beryl.app/gbfs?$deeplink_path=gbfs_bay&bay_id=7153&scheme_id=26"
+        }
+      }
+    ]
+  }
+}

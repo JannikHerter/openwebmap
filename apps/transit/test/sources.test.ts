@@ -24,7 +24,12 @@ const ageOf = (iso: string | undefined) => (iso ? (NOW - Date.parse(iso)) / 1000
 
 describe("transitSources", () => {
   it("has a line for a country's own feed, with the time in its data", () => {
-    const [nl, de] = transitSources([rt("nl-1", 30, 90), rt("de-1", null)], undefined, NOW);
+    const [nl, de] = transitSources(
+      [rt("nl-1", 30, 90), rt("de-1", null)],
+      undefined,
+      undefined,
+      NOW,
+    );
     expect(nl).toMatchObject({ id: "realtime-nl-1", country: "NL", itemCount: 1 });
     expect([ageOf(nl?.lastSuccessAt), ageOf(nl?.dataAt)]).toEqual([30, 90]);
     expect(de).toMatchObject({ id: "realtime-de-1", itemCount: 0, lastError: "HTTP 404" });
@@ -35,6 +40,7 @@ describe("transitSources", () => {
     const line = (...ages: Array<number | null>) =>
       transitSources(
         ages.map((a, i) => rt(`fr-operator-${i}`, a)),
+        undefined,
         undefined,
         NOW,
       )[0];
@@ -47,23 +53,55 @@ describe("transitSources", () => {
   });
 
   it("counts an operator that sends the same old file as stopped", () => {
-    const [fr] = transitSources([rt("fr-a-1", 20, 14 * DAY)], undefined, NOW);
+    const [fr] = transitSources([rt("fr-a-1", 20, 14 * DAY)], undefined, undefined, NOW);
     expect(ageOf(fr?.lastSuccessAt)).toBe(14 * DAY);
   });
 
-  it("has one line for the shared vehicles, and none without feeds", () => {
-    const feed = (feedId: string, lastUpdate?: string) => ({
+  describe("of the shared vehicles", () => {
+    const ago = (s: number) => new Date(NOW - s * 1000).toISOString();
+    const feed = (feedId: string, liveAgeS?: number, more: object = {}) => ({
       feedId,
-      vehicles: 1,
+      vehicles: 0,
       stations: 1,
       zones: 0,
-      ...(lastUpdate ? { lastUpdate } : { stale: true as const }),
+      lastUpdate: ago(1),
+      ...(liveAgeS !== undefined && { liveAt: ago(liveAgeS) }),
+      ...more,
     });
-    const at = "2026-12-24T11:59:00.000Z";
-    expect(transitSources(undefined, [feed("a", at), feed("b")], NOW)).toMatchObject([
-      { id: "sharing", itemCount: 1, feedCount: 2, lastSuccessAt: at },
-    ]);
-    expect(transitSources(undefined, [], NOW)).toEqual([]);
+    const lines = (feeds: Array<ReturnType<typeof feed>>) => {
+      const hosts = new Map(feeds.map((f) => [f.feedId, f.feedId.replace(/\d+$/, "")]));
+      return transitSources(undefined, feeds, hosts, NOW);
+    };
+
+    it("has a line per operator with several systems, and one for the others", () => {
+      const all = lines(["a.eu1", "b.eu1", "a.eu2", "a.eu3", "c.eu1"].map((id) => feed(id, 60)));
+      expect(all.map((s) => [s.id, s.itemCount, s.feedCount])).toEqual([
+        ["sharing-a.eu", 3, 3],
+        ["sharing-others", 2, 2],
+      ]);
+      expect(transitSources(undefined, [], undefined, NOW)).toEqual([]);
+    });
+
+    it("doesn't call a system dead because nobody looked at it for hours", () => {
+      const [a] = lines([1, 2, 3].map((i) => feed(`a.eu${i}`, 7 * 3600, { idle: true })));
+      expect(a).toMatchObject({ itemCount: 3, maxAgeS: DAY });
+      expect(a).not.toHaveProperty("lastError");
+      expect(ageOf(a?.lastSuccessAt)).toBe(7 * 3600);
+    });
+
+    it("counts one without vehicles and stations as failed, and one that has stopped", () => {
+      const [a] = lines([
+        feed("a.eu1", 60),
+        feed("a.eu2"),
+        feed("a.eu3", 2 * DAY, { idle: true }),
+        feed("a.eu4", 2000, { stale: true }),
+        feed("a.eu5"),
+      ]);
+      expect(a).toMatchObject({ itemCount: 1, feedCount: 5 });
+      expect(a?.lastError).toBe("no current data: a.eu2, a.eu3, a.eu4, a.eu5");
+      expect(ageOf(a?.lastSuccessAt)).toBe(2 * DAY);
+      expect(lines([feed("a.eu1")])[0]).not.toHaveProperty("lastSuccessAt");
+    });
   });
 
   it("is what /v1/sources answers", async () => {
