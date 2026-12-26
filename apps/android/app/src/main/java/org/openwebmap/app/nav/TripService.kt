@@ -26,10 +26,15 @@ import org.openwebmap.app.MainActivity
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.FollowedTrip
+import org.openwebmap.app.core.api.News
 import org.openwebmap.app.core.api.TripNews
 
 private const val CHANNEL = "followed"
 private const val CHANNEL_ALERTS = "followedAlerts"
+
+/** Notifications were switched on or off in the settings, all or one kind ([NotificationManager]'s, from Android 9 on). */
+internal const val ACTION_ALLOWED = "android.app.action.APP_BLOCK_STATE_CHANGED"
+private const val ACTION_CHANNEL_ALLOWED = "android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED"
 private const val NOTIFICATION_ID = 40
 private const val ALERT_ID = 41
 internal const val ACTION_OPEN_TRIP = "org.openwebmap.app.OPEN_TRIP"
@@ -64,6 +69,9 @@ class TripService : LifecycleService() {
     private var alert: TripNews? = null
     private var shown: TripNotice? = null
     private var alerted: TripNotice? = null
+
+    /** Whether the last notice could be seen. */
+    private var allowed = false
 
     private val container get() = (application as OwmApp).container
     private val following get() = container.following
@@ -119,7 +127,11 @@ class TripService : LifecycleService() {
         )
         ContextCompat.registerReceiver(
             this, received,
-            IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED).apply { addAction(ACTION_WAKE) },
+            IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED).apply {
+                addAction(ACTION_WAKE)
+                addAction(ACTION_ALLOWED)
+                addAction(ACTION_CHANNEL_ALLOWED)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         lifecycleScope.launch {
@@ -164,7 +176,10 @@ class TripService : LifecycleService() {
         val now = container.clock()
         if (now > trip.over) return following.stop()
         val notice = tripNotice(this, trip, now)
-        if (notice != shown) post(NOTIFICATION_ID, ongoing(notice))
+        // (one that was posted while notifications were off isn't there)
+        val before = shown.takeIf { allowed }
+        allowed = manager.areNotificationsEnabled()
+        if (notice != before) post(NOTIFICATION_ID, ongoing(notice))
         shown = notice
         tell(trip, now)
         val asks = following.nextAsk.value
@@ -181,9 +196,8 @@ class TripService : LifecycleService() {
         val at = System.currentTimeMillis() + ms
         var hold = false
         when {
-            // (nothing to wake the phone for: it can't tell them)
-            !manager.areNotificationsEnabled() -> timer.postDelayed(timed, ms)
-            far -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, seldom)
+            // (without notifications it can't tell them anything: no reason to stay awake, but they may allow them later)
+            far || !allowed -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, seldom)
             power.isDeviceIdleMode || !ringAt(at) -> {
                 hold = true
                 still.acquire(ms + AWAKE_MS)
@@ -217,7 +231,9 @@ class TripService : LifecycleService() {
     private fun tell(trip: FollowedTrip, now: Long) {
         if (saidOf != trip.trip.id) said.clear()
         saidOf = trip.trip.id
-        val news = if (trip.isFar(now)) emptyList() else trip.at(now).news(now)
+        val news = if (trip.isFar(now)) emptyList() else trip.at(now).news(now, said)
+        // (their trip works again: when it breaks once more, that is new)
+        said.removeAll { it.what == News.LOST && it !in news }
         val fresh = news.firstOrNull { it !in said }
         val current = fresh ?: alert?.takeIf { it in news }
         if (current == null) {
@@ -230,7 +246,11 @@ class TripService : LifecycleService() {
                 post(ALERT_ID, alerting(notice, sound = fresh != null))
                 alerted = notice
             }
-            said += current
+            if (canAlert(this)) {
+                // (a platform that changes back is new as well)
+                if (current.what == News.PLATFORM) said.removeAll { it.what == News.PLATFORM }
+                said += current
+            }
         }
         alert = current
     }
@@ -300,7 +320,13 @@ class TripService : LifecycleService() {
         /** What was said last stays when Android has ended the app in the middle of a trip. */
         fun clear(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
 
-        /** Starts the service for the trip that was just begun (from the app's screen). */
+        /** Whether a sound of a trip gets through. */
+        fun canAlert(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL_ALERTS)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        /** Starts the service for the trip that was just begun, or lets it look again (from the app's screen). */
         fun start(context: Context) {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, TripService::class.java))

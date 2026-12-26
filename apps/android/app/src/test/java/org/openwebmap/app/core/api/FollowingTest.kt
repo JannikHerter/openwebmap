@@ -120,6 +120,21 @@ class FollowingTest {
         assertEquals(listOf(News.PLATFORM), news("17:45", live(0, 0).let { listOf(moved(it[0]), it[1]) }))
         assertEquals(listOf(News.LOST), news("17:45", live(0, 0).let { listOf(moved(it[0]).copy(cancelled = true), it[1]) }))
         assertEquals(listOf(News.LOST), news("17:59", live(4, 0).let { listOf(it[0], moved(it[1])) }))
+        // the next one is cancelled: only when what they take instead starts with the same train
+        val broken = withLive(trip, live(0, 0).let { listOf(moved(it[0]), it[1].copy(cancelled = true)) })
+        fun news(way: List<TransitLeg>?): List<News> {
+            val plan = TransitPlan(listOfNotNull(way?.let { trip.copy(id = "way", legs = it) }))
+            val followed = FollowedTrip(broken, "", "", null, FollowAnswer(null, plan, own = false, at = 0))
+            return followed.at(at("17:45")).news(at("17:45")).map { it.what }
+        }
+        assertEquals(listOf(News.LOST), news(trip.legs.drop(3)))
+        assertEquals(listOf(News.LOST, News.PLATFORM), news(trip.legs.dropLast(1)))
+        assertEquals(listOf(News.LOST, News.PLATFORM), news(null))
+        // back to the timetable's platform: said to who was sent to another one, and only to them
+        val moment = FollowedTrip(withLive(trip, live(0, 0).map { it.copy(from = it.from.copy(track = "7")) }), "", "").at(at("17:45"))
+        val from = trip.legs.first { it.kind == LegKind.TRANSIT }.from
+        fun back(name: String) = moment.news(at("17:45"), setOf(TripNews(News.PLATFORM, "$name 99"))).map { it.about }
+        assertEquals(listOf(listOf("${from.name} 7"), emptyList()), listOf(back(from.name), back("Bonn")))
     }
 
     @Test

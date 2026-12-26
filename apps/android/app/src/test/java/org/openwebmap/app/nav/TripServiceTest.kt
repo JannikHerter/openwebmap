@@ -173,6 +173,45 @@ class TripServiceTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `what was said while notifications were off is said when they are allowed`() {
+        shadowOf(manager).setNotificationsEnabled(false)
+        cancelled = true
+        val service = follow()
+        // (the phone still looks again by itself, some minutes late, and doesn't stay awake for that)
+        assertTrue(alarms.scheduledAlarms.single().isAllowWhileIdle)
+        assertFalse(ShadowPowerManager.getLatestWakeLock()?.isHeld == true)
+        // (Android shows none of them; the stand-in keeps them all)
+        manager.cancelAll()
+        shadowOf(manager).setNotificationsEnabled(true)
+        app.sendBroadcast(Intent(ACTION_ALLOWED).setPackage(app.packageName))
+        idle()
+        assertEquals("ICE 118 is cancelled.", step)
+        assertEquals("ICE 118 is cancelled.", title(alert))
+        assertEquals(0, alert!!.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        assertNotNull(alarms.scheduledAlarms.single().onAlarmListener)
+        // once
+        manager.cancel(41)
+        service.startCommand(0, 2)
+        idle()
+        assertNull(alert)
+    }
+
+    @Test
+    fun `a train that is lost once more sounds once more`() {
+        follow()
+        cancelled = true
+        wakeAt("17:46")
+        assertNotNull(alert)
+        cancelled = false
+        wakeAt("17:47")
+        assertNull(alert)
+        cancelled = true
+        wakeAt("17:48")
+        assertEquals("ICE 118 is cancelled.", title(alert))
+        assertEquals(0, alert!!.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+    }
+
+    @Test
     fun `the evening before, the phone sleeps and nothing sounds`() {
         now = at("05:00")
         cancelled = true
