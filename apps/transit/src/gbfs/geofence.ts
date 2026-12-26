@@ -95,8 +95,9 @@ export class Geofence {
   readonly zoneCount: number;
   private readonly cells = new Map<number, number[]>();
   private readonly large: number[] = [];
-  /** Bounding boxes of the zones that some vehicle may not ride through (most feeds have none). */
-  private readonly noRide: BBox[];
+  /** Of `cells` and `large` the zones that some vehicle may not ride through; often none. */
+  private readonly noRideCells = new Map<number, number[]>();
+  private readonly noRideLarge: number[] = [];
   /** Zone ids stored in the grid cells (all cells together). */
   readonly cellEntries: number;
 
@@ -110,11 +111,14 @@ export class Geofence {
       else this.zones.push(z);
     }
     this.globalRules = [...global, ...(g?.globalRules ?? [])];
-    this.noRide = this.zones
-      .filter((z) => z.rules.some((r) => !r.rideThroughAllowed))
-      .map((z) => z.geometry.bbox);
     let entries = 0;
+    const add = (cells: Map<number, number[]>, k: number, i: number) => {
+      const list = cells.get(k);
+      if (list) list.push(i);
+      else cells.set(k, [i]);
+    };
     this.zones.forEach((z, i) => {
+      const noRide = z.rules.some((r) => !r.rideThroughAllowed);
       const [x0, y0, x1, y1] = z.geometry.bbox;
       const r0 = Math.floor(y0 / CELL_DEG);
       const r1 = Math.floor(y1 / CELL_DEG);
@@ -123,15 +127,15 @@ export class Geofence {
       const n = (r1 - r0 + 1) * (c1 - c0 + 1);
       if (n > MAX_CELLS_PER_ZONE || entries + n > MAX_CELL_ENTRIES) {
         this.large.push(i);
+        if (noRide) this.noRideLarge.push(i);
         return;
       }
       entries += n;
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           const k = cellKey(r, c);
-          const list = this.cells.get(k);
-          if (list) list.push(i);
-          else this.cells.set(k, [i]);
+          add(this.cells, k, i);
+          if (noRide) add(this.noRideCells, k, i);
         }
       }
     });
@@ -161,8 +165,14 @@ export class Geofence {
 
   /** As `at` says, without a look at the zones where none could forbid it. */
   rideThroughAllowed(lat: number, lon: number, vehicleTypeId: string): boolean {
+    const near = (i: number) => {
+      const z = this.zones[i] as GeofencingZone;
+      return bboxContains(z.geometry.bbox, lat, lon);
+    };
+    const cell = cellKey(Math.floor(lat / CELL_DEG), Math.floor(lon / CELL_DEG));
     if (
-      !this.noRide.some((b) => bboxContains(b, lat, lon)) &&
+      !this.noRideCells.get(cell)?.some(near) &&
+      !this.noRideLarge.some(near) &&
       this.defaults(vehicleTypeId, false).rideThroughAllowed
     )
       return true;

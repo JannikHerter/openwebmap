@@ -1735,9 +1735,12 @@ parameters and answer format, so the app didn't change.
   only the ones that can still win are looked at: per stop the most promising first, until the rest
   can't be faster any more: the tree of rides knows how soon anything at a distance is reached. The walks from the stops to the 32 vehicles most used are
   computed exactly, each tree only as long as a walk still counts (mostly 2 to 8 min instead of 14).
-  Where such a small tree ends more than 15 m from a stop and `/locate` knows a nearer street, the
-  long tree is asked after all: the stop may be on the other side of a railway. Geofences are
-  checked once for all types of an operator with the same rules.
+  Where such a small tree reaches a stop only from more than 15 m away, or not at all, and `/locate`
+  knows a nearer street, the long tree is asked after all: the stop may be on the other side of a
+  railway. Otherwise both find the same walk, as Valhalla lists every street that begins within the
+  time to its end (checked on 2026-12-26 around 7 points: none of 10,000 missing). Where a vehicle
+  may be parked near a destination in a no-parking zone is looked up once for all types of an
+  operator with the same rules.
 
   Opening Transit after the duration preview or changing a filter asks for a new plan.
   The service repeats the GBFS queries, range and geofence checks, stop selection and

@@ -97,6 +97,29 @@ describe("Geofence", () => {
     expect(at).not.toHaveBeenCalled();
   });
 
+  it("looks at no zone for a ride far from the many that forbid one", () => {
+    let looks = 0;
+    const zones = Array.from({ length: 1000 }, (_, i) => {
+      const at = 13 + i / 10_000;
+      const z = zone([square(at, 52, at + 0.0001, 52.0001)], [rule({ rideThroughAllowed: false })]);
+      const { bbox } = z.geometry;
+      const geometry = {
+        ...z.geometry,
+        get bbox() {
+          looks++;
+          return bbox;
+        },
+      };
+      return { ...z, geometry };
+    });
+    const g = new Geofence({ zones, globalRules: [] });
+    looks = 0;
+    for (let i = 0; i < 100; i++)
+      expect(g.rideThroughAllowed(52.2 + i / 2000, 13.05, "bike")).toBe(true);
+    expect(looks).toBe(0);
+    expect(g.rideThroughAllowed(52.00005, 13.05005, "bike")).toBe(false);
+  });
+
   it("gives vehicle types the same key only when the same rules apply to them", () => {
     const g = new Geofence({
       zones: [

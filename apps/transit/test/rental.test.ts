@@ -125,17 +125,21 @@ describe("RentalPlanner", () => {
     expect(legs?.[1]?.to.stopId).toBe("s");
   });
 
-  it("start side: a stop farther from the return station than those it is chosen by", async () => {
-    // The station is of no use to the stop 150 m before it, but to the one 610 m after it.
+  it.each([
+    // the station is of no use to the stop 150 m before it, but to the one 610 m after it
+    { stationM: 250, stopsM: [100, 860], found: { stopId: "860", duration: 660 } },
+    // right at the limit of 500 m, which two ways to measure see differently
+    { stationM: 750, stopsM: [1250.25], found: { stopId: "1250.25", duration: 720 } },
+  ])("start side: a stop far from its return station ($stationM m)", async (far) => {
     const bike = offset(O, 0, 12);
     const station: ReturnStation = {
       feedId: "dott",
       stationId: "dock",
       name: "Dock",
-      ...offset(O, 0, 250),
+      ...offset(O, 0, far.stationM),
       distanceM: 0,
     };
-    const stops = [100, 860].map((m) => ({ stopId: `${m}`, name: "S", ...offset(O, 0, m) }));
+    const stops = far.stopsM.map((m) => ({ stopId: `${m}`, name: "S", ...offset(O, 0, m) }));
     const v = new FakeValhalla([bike, station, ...stops]);
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] })).asMotis();
     const walkFrom = await walkAccess(motis, v, O, 900, false);
@@ -153,7 +157,7 @@ describe("RentalPlanner", () => {
       time: new Date("2026-12-02T07:30:00Z"),
       arriveBy: false,
     });
-    expect(start?.offsets).toEqual([{ stopId: "860", duration: 660, mode: "BIKE" }]);
+    expect(start?.offsets).toEqual([{ ...far.found, mode: "BIKE" }]);
   });
 
   it("direct: ends a free-floating ride outside a no-parking zone and walks the rest", async () => {
@@ -572,22 +576,36 @@ describe("the work for a city full of vehicles", () => {
     const stop = { stopId: "s", name: "S", ...offset(X, 0, 2000) };
     const scooter = offset(stop, 0, 20);
     const from = offset(X, 9000, 0);
-    const v = new FakeValhalla([X, stop, scooter, offset(from, 60, 0)]);
+    const dock = offset(X, 0, -400);
+    const v = new FakeValhalla([X, dock, stop, scooter, offset(from, 60, 0)]);
     const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
     const [walkFrom, walkTo] = await Promise.all([
       walkAccess(motis, v, from, 900, false),
       walkAccess(motis, v, X, 900, true),
     ]);
-    const vehicles = [pickup(scooter), pickup(offset(from, 60, 0))];
-    const planner = new RentalPlanner(fakeStore(vehicles), motis, v, 1);
+    // (two rides are looked for, to X and to a station near it)
+    const vehicles = [
+      pickup(scooter),
+      pickup(offset(from, 60, 0)),
+      pickup(scooter, { vehicleTypeId: "bike", returnConstraint: "ANY_STATION" }),
+    ];
+    const near = [{ feedId: "dott", stationId: "dock", name: "Dock", distanceM: 0, ...dock }];
+    const planner = new RentalPlanner(fakeStore(vehicles, near), motis, v, 1);
     const plan = { ...input, walkFrom, walkTo };
     let ride = () => {};
     const ridden = new Promise<void>((resolve) => {
       ride = resolve;
     });
     const real = v.expansion.bind(v);
+    // the first ends when it is told to, the other one later
+    let held = 0;
     const expansion = vi.spyOn(v, "expansion").mockImplementation(async (...args) => {
-      await ridden;
+      if (held++) await ridden;
+      else
+        await new Promise((_, fail) => {
+          const signal = (args as unknown[])[4] as AbortSignal | undefined;
+          signal?.addEventListener("abort", fail);
+        });
       return real(...args);
     });
     const stopsNear = vi.spyOn(motis, "stopsNear").mockRejectedValueOnce(new Error("no stops"));
@@ -604,16 +622,16 @@ describe("the work for a city full of vehicles", () => {
       return true;
     });
     await vi.waitFor(() => {
-      expect(expansion).toHaveBeenCalled();
+      expect(expansion).toHaveBeenCalledTimes(2);
       expect(stopsNear).toHaveBeenCalled();
     });
     await new Promise(setImmediate);
     expect([over, began]).toEqual([false, false]);
     ride();
     await expect(first).rejects.toThrow("no stops");
-    // the failed one asked for the ride, and for nothing after it
+    // the failed one asked for the rides, and for nothing after them
     expect((await second).dest?.offsets).toHaveLength(1);
-    expect(asked).toBe(1);
+    expect(asked).toBe(2);
   });
 
   it("looks farther where a small tree ends before the street of a stop", async () => {
