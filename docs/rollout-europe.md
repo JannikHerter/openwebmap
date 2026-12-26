@@ -539,6 +539,20 @@ Served from their data update on, both in one.
   `update-stack.sh` suggests a new basemap and terrain then: don't, the update brings them.
 - **Until the data is in,** the apps offer the 49. Only the page's text for search engines names the two already.
 - **Terrain comes again** although it is new, because the box now ends at 46.8° E instead of 44.9°. That is the step that needs the most room next to the graph.
+- **Memory:** working out the basemap's size takes 1.81 GB for the 51's box, 1.77 for the 49's (m, 2026-12-26, page cache included, three runs within 0.1 %). `MemoryMax=2G` is 2.15 GB,
+  so it fits. A box that is much larger wouldn't. The terrain's takes 0.06 GB, and the converter has 0.23 GB of its own when it starts on the tiles, of the 1 GB it may use.
+- **Disk,** GB = 10⁹ bytes, what each step asks for with the 10 GB it keeps free:
+
+  | Step | Free before it | How |
+  |---|---|---|
+  | `search` | 27 e | the 49's index is 17.0 m |
+  | `layers` | 16 e | the 49's are 6.2 m |
+  | `terrain` | 63 e | 27 GB whole m (`--dry-run`), 85 % more while it is rewritten, 5 % reserve |
+  | `graph`, plain | 68 e | the 49's is 58.0 m, the two add 0.34 m |
+  | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
+  | `offline` | 27 e | as for the 49 |
+
+  On 2026-12-26 87 GB were free on openwebmap.org, before the 49's offline regions: about 125 e after them and without `data/keep`.
 - **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
   never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
 - **The Wikipedia texts:** with `OFFLINE_WIKI=cached` the two new offline regions only get the texts that happen to be in the server's cache already.
@@ -559,6 +573,8 @@ Served from their data update on, both in one.
 | Layers, offline region, kept downloads | 140 e | 70 e |
 | **In use** | **~1,200 e** | **~400 e** |
 
+- **Cut alone** on a GitHub runner on 2026-12-26, box 39.9,38.8,46.8,43.6 (m): basemap 435 MB after slimming, shields 14, terrain 533. That has the coarse zooms and the
+  land between the two, so it is more than they add.
 - **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
   Armenia. Only Armenia's main road south (M2) stays open through one of them: the owner's decision of 2026-12-25.
 - **Time zones:** both keep UTC+4 all year. Abkhazia gets Moscow's clock (UTC+3): the source has both there. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
