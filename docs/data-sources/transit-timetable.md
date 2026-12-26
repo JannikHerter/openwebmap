@@ -172,6 +172,8 @@ on 31 December, Thiers on 2 January. Once their publisher has a new file, take t
 | 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips | Cantal's |
 | LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
 | X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |
+| X33 Bellegarde – Divonne | The Cars Région Express', which has it all year | The Swiss file's, which has the same trips now and none in March and June |
+| 272 Annecy – Geneva, 274 Sallanches – Geneva airport | Haute-Savoie's: 272 has two trips more on Saturdays and Sundays, 274 is the same | The Swiss file's |
 
 A few single school trips between Ardèche, Drôme and Isère are still in two of the files (three on 7 January).
 
