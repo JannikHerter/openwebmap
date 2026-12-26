@@ -156,16 +156,18 @@ class OfflineSearchTest {
 
     @Test
     fun `a doctor in another region puts off the far villages that only begin so`() {
-        // no doctor within 75 km of the map here: the villages' region doesn't know of one elsewhere
+        // the map near the doctors, as in their region …
         val country = open(File("src/test/resources/fixtures/offline/country.search.sqlite"))
-        val typed = SearchParams(q = "hno", bias = 10.0 to 49.9, zoom = 16, scale = 0.3, limit = 50, home = "de")
+        fun typed(lon: Double, lat: Double) = SearchParams(q = "hno", bias = lon to lat, zoom = 16, scale = 0.3, limit = 50, home = "de")
+        val doctors = country.begin(typed(9.7, 48.3))
+        // … and with none within 75 km, as in the villages'
         fun scores(calledNear: Boolean): Map<String?, Double> {
-            val begun = country.begin(typed)
+            val begun = country.begin(typed(10.0, 49.9))
             assertFalse(begun.calledNear)
             return begun.finish(typo = false, foundStreet = false, calledNear).associate { country.index.info(it.target.doc)?.osm to it.score }
         }
         val alone = scores(false)
-        val other = scores(true)
+        val other = scores(doctors.calledNear)
         for (village in 400..409) assertTrue(other.getValue("N$village") < alone.getValue("N$village") - 0.2)
         for (doctor in 200..209) assertEquals(alone.getValue("N$doctor"), other.getValue("N$doctor"), 1e-9)
     }
