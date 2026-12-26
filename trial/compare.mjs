@@ -42,6 +42,7 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
     add("address", url({ q: `${a}, ${town}`, lang: "de" }));
     add("address", url({ q: `${p.housenumber} ${p.street} ${town}`, lang: "en" }));
     add("address near", url({ q: a, lang: "de", ...near }));
+    add("address, houses only", url({ q: `${a}, ${town}`, lang: "de", layer: "house" })); add("address, typo, houses only", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de", layer: "house", ...near }));
     add("address, no such number", url({ q: `${p.street} ${900 + Math.floor(rnd() * 90)} ${town}`, lang: "de" }));
     for (let k = 3; k < a.length; k += 3) add("typing an address", url({ q: a.slice(0, k), lang: "de", ...near }));
     if (p.street.length > 4) add("address, typo", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de" }));
