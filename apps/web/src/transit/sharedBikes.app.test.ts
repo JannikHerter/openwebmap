@@ -230,6 +230,20 @@ test("without a first list the whole plan is shown as one, or its error", async 
   await waitFor(() => expect(down.$("[role=alert]")).not.toBeNull());
 });
 
+test("a way on foot found first is left when the search with shared bikes fails or has none", async () => {
+  const [trip] = connections.itineraries;
+  const walk = { ...trip, legs: trip?.legs.slice(0, 1) };
+  const none = { ...connections, itineraries: [], direct: [] };
+  for (const whole of [new Response("", { status: 503 }), none]) {
+    const app = await openTrip(SHARING, (url) =>
+      asksForBikes(url) ? whole : { ...none, direct: [walk] },
+    );
+    await waitFor(() => expect(app.counts()).toEqual([1]));
+    expect(app.line()).toBeUndefined();
+    expect(app.$("[role=alert]")).toBeNull();
+  }
+});
+
 test("a slow first search doesn't hold up the one with shared bikes for long", async () => {
   const first = later();
   const app = await openTrip(
@@ -336,6 +350,19 @@ test("beside a small card the way to the second list is a page too", async () =>
   await waitFor(() => expect($(".trip-card")).toBeNull());
   expect(atList()).toBe(false);
   expect(counts()).toEqual([3, 3]);
+});
+
+test("a small card closed after the way back to the trip doesn't lead to the second list again", async () => {
+  const { $, atList, jump, tap } = await openBoth();
+  await jump();
+  await tap();
+  await waitFor(() => expect($(".trip-card")).not.toBeNull());
+  await click($(".directions-panel [aria-label=Back]"));
+  await click($(".trip-card [aria-label=Close]"));
+  await waitFor(() => expect($(".trip-card")).toBeNull());
+  await act(async () => {});
+  expect(atList()).toBe(false);
+  expect($(".sharing-title")).not.toBe(document.activeElement);
 });
 
 test("another question or a refresh at the second list adds no page", async () => {

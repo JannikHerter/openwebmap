@@ -1037,7 +1037,8 @@ const HEAD_START_MS = 700;
  * `planTransit` for a list. Finding shared vehicles takes the service seconds, so the trips
  * without them are asked for too and go to `onFirst`, if there are any, before the whole plan is
  * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
- * first list with them (docs/data-sources/transit.md#trips-in-two-steps).
+ * first list with them (docs/data-sources/transit.md#trips-in-two-steps). When the first answer has
+ * only the walk, that is what is left if the whole plan fails or has none (it looks for shorter ones).
  */
 export async function planInSteps(
   q: TransitQuery,
@@ -1046,9 +1047,12 @@ export async function planInSteps(
 ): Promise<TransitPlan> {
   if (!asksForSharing(q)) return planTransit(q, signal);
   let late = false;
+  let onFoot: TransitPlan | undefined;
   const first = planOnce({ ...q, sharing: false }, signal).then(
     (plan) => {
-      if (!late && !signal.aborted && plan.itineraries.length) onFirst(plan);
+      if (late || signal.aborted) return;
+      if (plan.itineraries.length) onFirst(plan);
+      else if (plan.walk) onFoot = plan;
     },
     () => {}, // (the whole plan says what is wrong)
   );
@@ -1058,9 +1062,11 @@ export async function planInSteps(
   try {
     const plan = await planTransit(q, signal);
     late = true;
-    return plan;
+    return onFoot?.walk ? { walk: onFoot.walk, ...plan } : plan;
   } catch (err) {
     await first;
+    signal.throwIfAborted();
+    if (onFoot) return onFoot;
     throw err;
   }
 }

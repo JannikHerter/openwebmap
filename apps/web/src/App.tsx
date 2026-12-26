@@ -135,6 +135,8 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  /** The number of the entry shown, one more for each page: whether a popstate went forward. */
+  const nth = useRef((window.history.state as { nth?: number } | null)?.nth ?? 0);
   const stateRef = useRef(state);
   stateRef.current = state;
   // beside a small card the page is still the trip's, for the address and the title
@@ -202,7 +204,8 @@ function UrlSync() {
       pushes || replacesCopy
         ? lastPage.current
         : lastPage.current && (window.history.state as { under?: string } | null)?.under;
-    const entry = { owm: snapshotOf(state), ...(under ? { under } : {}) };
+    if (pushes) nth.current++;
+    const entry = { owm: snapshotOf(state), nth: nth.current, ...(under ? { under } : {}) };
     if (pushes) {
       window.history.pushState(entry, "", url);
     } else {
@@ -228,7 +231,9 @@ function UrlSync() {
         return;
       }
       onCopy.current = false;
-      const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
+      const entry = e.state as { owm?: HistorySnapshot; nth?: number; under?: string } | null;
+      const forward = (entry?.nth ?? 0) > nth.current;
+      nth.current = entry?.nth ?? 0;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
@@ -247,9 +252,12 @@ function UrlSync() {
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        // (forward to the list with shared vehicles, if the trip still has it)
+        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // it may have been left beside the card)
         const from =
-          now.sharing && now.itineraries.some(usesSharing) ? before.atSharing : undefined;
+          forward && now.sharing && now.itineraries.some(usesSharing)
+            ? before.atSharing
+            : undefined;
         lastPage.current =
           from === undefined ? pageKey({ ...now, view: "directions" }) : SHARING_PAGE;
         dispatch({ type: "closePlace" });
