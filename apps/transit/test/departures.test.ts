@@ -787,66 +787,6 @@ describe("station departures", () => {
     place: { ...row.place, scheduledDeparture: `2026-12-29T04:1${minutes}:00Z` },
   });
 
-  // SNCB, Bruxelles-Midi on 12 January 2027
-  const s10 = {
-    mode: "REGIONAL_RAIL",
-    routeShortName: "S10",
-    tripShortName: "2056",
-    tripId: "20270112_05:23_be-sncb_a",
-    headsign: "Alost",
-    tripFrom: { stopId: "be-sncb_termonde", name: "Termonde", lat: 51.0226, lon: 4.1012 },
-    tripTo: { stopId: "be-sncb_alost", name: "Alost", lat: 50.9427, lon: 4.0395 },
-    realTime: false,
-    place: {
-      stopId: "be-sncb_midi_9",
-      lat: 50.8357,
-      lon: 4.3365,
-      scheduledTrack: "9",
-      scheduledArrival: "2027-01-12T05:02:00Z",
-      scheduledDeparture: "2027-01-12T05:04:00Z",
-    },
-  };
-  const s10b = { ...s10, tripShortName: "3855", tripId: "20270112_05:23_be-sncb_b" };
-
-  it("shows a regional train once that its file has under two numbers", async () => {
-    expect(await board(s10, s10b)).toEqual([s10]);
-    const late = { ...s10b, realTime: true };
-    expect(await board(s10, late)).toEqual([late]);
-    // two reports: nobody knows which one is right
-    const other = { ...s10, realTime: true };
-    expect(await board(other, late)).toEqual([other, late]);
-    const alerts = [{ headerText: "Travaux" }];
-    const notices = [{ title: "Travaux" }];
-    expect(await board(s10, { ...s10b, alerts })).toEqual([{ ...s10, notices }]);
-    // the neighbour's listing has one of the two numbers
-    const ter = {
-      ...s10b,
-      tripId: "20270112_05:23_fr-sncf_c",
-      routeShortName: "K80",
-      place: { ...s10.place, stopId: "fr-sncf_midi" },
-    };
-    expect(await board(s10, ter, s10b)).toHaveLength(1);
-  });
-
-  it("leaves trains with two numbers alone that may be two", async () => {
-    const { scheduledTrack: _, ...noTrack } = s10.place;
-    for (const change of [
-      { place: { ...s10.place, scheduledTrack: "10" } },
-      { place: { ...s10.place, scheduledDeparture: "2027-01-12T05:05:00Z" } },
-      { tripId: "20270112_05:20_be-sncb_b" },
-      { tripTo: { ...s10.tripTo, stopId: "be-sncb_gand" } },
-      { routeShortName: "S35" },
-    ]) {
-      const b = { ...s10b, ...change };
-      expect(await board(s10, b)).toEqual([s10, b]);
-    }
-    const [a, b] = [s10, s10b].map((r) => ({ ...r, place: noTrack }));
-    expect(await board(a, b)).toEqual([a, b]);
-    // a number on the ticket
-    const [ice, two] = [s10, s10b].map((r) => ({ ...r, mode: "LONG_DISTANCE" }));
-    expect(await board(ice, two)).toHaveLength(2);
-  });
-
   it("shows a bus that two countries' files have once, with its colour", async () => {
     expect(await board(copy, own)).toEqual([own]);
     expect(await board(own, copy)).toEqual([own]);
