@@ -1,8 +1,8 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..1acd9c9 100644
+index 3880488..2d48037 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
-@@ -106,6 +106,17 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
+@@ -106,6 +106,18 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
  // limit as in loader/merge_duplicates.cc.
  constexpr auto const kSameStopDist = 600.0;  // [m]
  
@@ -10,17 +10,18 @@ index 3880488..1acd9c9 100644
 +// run this close to the feed's time. Not further: a feed can still have this
 +// morning's cancelled trains in the evening, and tomorrow's do run.
 +constexpr auto const kNear = i32_minutes{3 * 60};
-+// Predictions outside of this are another day's or wrong. Without them, the trip
-+// runs as planned. With them, it's missing in the search.
++// Predictions outside of this are another day's or wrong. Without them, the
++// trip runs as planned. With them, it's missing in the search.
 +constexpr auto const kMaxEarly = i32_minutes{60};
 +constexpr auto const kMaxLate = i32_minutes{12 * 60};
-+// The scheduled times a feed goes by (time - delay) may be this far off the trip's.
-+constexpr auto const kMaxOtherSchedule = i32_minutes{60};
++// The scheduled times a feed goes by (time - delay) may be this far off the
++// trip's.
++constexpr auto const kMaxOtherSchedule = i32_minutes{30};
 +
  struct delay_propagation {
    unixtime_t pred_time_;
    duration_t pred_delay_;
-@@ -145,7 +156,7 @@ delay_propagation update_event(timetable const& tt,
+@@ -145,7 +157,7 @@ delay_propagation update_event(timetable const& tt,
                                 event_type const ev_type,
                                 gtfsrt::TripUpdate_StopTimeEvent const& ev,
                                 std::optional<unixtime_t> const pred_time) {
@@ -29,7 +30,7 @@ index 3880488..1acd9c9 100644
      return update_delay(tt, rtt, r, stop_idx, ev_type,
                          std::chrono::duration_cast<unixtime_t::duration>(
                              std::chrono::seconds{ev.delay()}),
-@@ -626,6 +637,97 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +638,97 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
@@ -92,8 +93,8 @@ index 3880488..1acd9c9 100644
 +           times.scheduled_->last_ <= scheduled.last_ + kMaxOtherSchedule));
 +}
 +
-+// The day (as in start_date) on or next to `day` whose run of the trip is closest
-+// to `t`, if one is less than `max` away. On a tie it's `day`.
++// The day (as in start_date) on or next to `day` whose run of the trip is
++// closest to `t`, if one is less than `max` away. On a tie it's `day`.
 +std::optional<date::sys_days> get_closest_day(timetable const& tt,
 +                                              source_idx_t const src,
 +                                              gtfsrt::TripDescriptor td,
@@ -127,7 +128,7 @@ index 3880488..1acd9c9 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +740,15 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +741,16 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -135,16 +136,17 @@ index 3880488..1acd9c9 100644
 +    auto td = vp.trip();
 +    if (td.start_date().empty()) {
 +      set_start_date(
-+          td, get_closest_day(
-+                  tt, src, td, today,
-+                  std::chrono::time_point_cast<unixtime_t::duration>(message_time),
-+                  kNear)
-+                  .value_or(today));
++          td,
++          get_closest_day(
++              tt, src, td, today,
++              std::chrono::time_point_cast<unixtime_t::duration>(message_time),
++              kNear)
++              .value_or(today));
 +    }
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +992,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +994,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -153,7 +155,7 @@ index 3880488..1acd9c9 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,10 +1001,37 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,10 +1003,37 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
@@ -192,7 +194,7 @@ index 3880488..1acd9c9 100644
          resolve_rt(rtt, r, trip_id, src);
  
          if (sr == gtfsrt::TripDescriptor_ScheduleRelationship_CANCELED) {
-@@ -907,7 +1044,30 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -907,7 +1046,30 @@ statistics gtfsrt_update_msg(timetable const& tt,
          }
  
          return utl::continue_t::kContinue;
@@ -239,10 +241,10 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..4e4ad29
+index 0000000..67d7720
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,264 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
@@ -333,8 +335,8 @@ index 0000000..4e4ad29
 +std::string changed_days(update const& u,
 +                         sys_seconds const feed_time,
 +                         std::string_view const timezone = "Europe/Warsaw") {
-+  auto const tt = load(
-+      test_files(timezone), {2026_y / December / 20, 2027_y / January / 5});
++  auto const tt = load(test_files(timezone),
++                       {2026_y / December / 20, 2027_y / January / 5});
 +  auto rtt = rt::create_rt_timetable(tt, sys_days{2026_y / December / 25});
 +
 +  auto msg = transit_realtime::FeedMessage{};
@@ -369,18 +371,16 @@ index 0000000..4e4ad29
 +    auto td = transit_realtime::TripDescriptor{};
 +    td.set_trip_id(u.trip_id_);
 +    td.set_start_date(day);
-+    auto const [r, trip] =
-+        rt::gtfsrt_resolve_run(sys_days{2026_y / December / 25}, tt, &rtt,
-+                               source_idx_t{0}, td);
++    auto const [r, trip] = rt::gtfsrt_resolve_run(
++        sys_days{2026_y / December / 25}, tt, &rtt, source_idx_t{0}, td);
 +    if (!r.valid()) {
 +      continue;
 +    }
 +    if (r.is_rt()) {
-+      changed += fmt::format(
-+          "{}:{} ", day,
-+          (rtt.unix_event_time(r.rt_, 0U, event_type::kDep) -
-+           tt.event_time(r.t_, 0U, event_type::kDep))
-+              .count());
++      changed += fmt::format("{}:{} ", day,
++                             (rtt.unix_event_time(r.rt_, 0U, event_type::kDep) -
++                              tt.event_time(r.t_, 0U, event_type::kDep))
++                                 .count());
 +    } else if (!rtt.is_transport_active(r.t_.t_idx_, r.t_.day_)) {
 +      changed += fmt::format("{}:x ", day);
 +    }
@@ -390,8 +390,8 @@ index 0000000..4e4ad29
 +
 +}  // namespace
 +
-+// 1:30 on the 26th is 25:30 of the 25th. In Warsaw and Zagreb the UTC date is the
-+// 26th by then, in Sofia still the 25th.
++// 1:30 on the 26th is 25:30 of the 25th. In Warsaw and Zagreb the UTC date is
++// the 26th by then, in Sofia still the 25th.
 +TEST(rt, gtfsrt_day_night_bus_without_a_date) {
 +  for (auto const& [timezone, departure] :
 +       {std::pair{"Europe/Warsaw", kUtcMidnight + 30min},
@@ -399,8 +399,9 @@ index 0000000..4e4ad29
 +        std::pair{"Europe/Sofia", kUtcMidnight - 30min}}) {
 +    for (auto const feed_time :
 +         {departure - 45min, departure, departure + 40min}) {
-+      EXPECT_EQ("20261225:4 ", changed_days({.trip_id_ = "NIGHT", .delay_ = 240},
-+                                            feed_time, timezone))
++      EXPECT_EQ("20261225:4 ",
++                changed_days({.trip_id_ = "NIGHT", .delay_ = 240}, feed_time,
++                             timezone))
 +          << timezone;
 +      EXPECT_EQ("20261225:4 ",
 +                changed_days({.trip_id_ = "NIGHT", .time_ = departure + 4min},
@@ -432,10 +433,10 @@ index 0000000..4e4ad29
 +
 +// Nothing but the date says which day it is.
 +TEST(rt, gtfsrt_day_delay_with_a_date) {
-+  EXPECT_EQ("20261226:4 ", changed_days({.trip_id_ = "NIGHT",
-+                                         .date_ = "20261226",
-+                                         .delay_ = 240},
-+                                        kUtcMidnight + 30min));
++  EXPECT_EQ(
++      "20261226:4 ",
++      changed_days({.trip_id_ = "NIGHT", .date_ = "20261226", .delay_ = 240},
++                   kUtcMidnight + 30min));
 +}
 +
 +// By day as before, also hours late or for tomorrow.
@@ -450,14 +451,14 @@ index 0000000..4e4ad29
 +                                           .date_ = "20261225",
 +                                           .time_ = kUtcMidnight - 1h},
 +                                          kUtcMidnight + 1h));
-+  EXPECT_EQ("20261226:5 ",
-+            changed_days({.trip_id_ = "MORNING",
-+                          .time_ = kUtcMidnight + 5h + 35min},
-+                         noon));
++  EXPECT_EQ("20261226:5 ", changed_days({.trip_id_ = "MORNING",
++                                         .time_ = kUtcMidnight + 5h + 35min},
++                                        noon));
 +}
 +
-+// This morning's cancelled train is still in the feed in the evening: tomorrow's
-+// runs. And this evening's is known in the morning, when yesterday's is closer.
++// This morning's cancelled train is still in the feed in the evening:
++// tomorrow's runs. And this evening's is known in the morning, when yesterday's
++// is closer.
 +TEST(rt, gtfsrt_day_cancelled_without_a_date) {
 +  EXPECT_EQ("20261225:x ",
 +            changed_days({.trip_id_ = "MORNING", .cancelled_ = true},
@@ -488,12 +489,12 @@ index 0000000..4e4ad29
 +                                .time_ = departure + off},
 +                               departure));
 +  }
-+  EXPECT_EQ("", changed_days(
-+                    {.trip_id_ = "EVENING", .time_ = departure - 7h}, departure));
++  EXPECT_EQ("", changed_days({.trip_id_ = "EVENING", .time_ = departure - 7h},
++                             departure));
 +}
 +
-+// The feed went by another version of the timetable, where the ID is a trip four
-+// hours later: this one isn't 243 minutes late.
++// The feed went by another version of the timetable, where the ID is a trip
++// four hours later: this one isn't 243 minutes late.
 +TEST(rt, gtfsrt_day_id_of_another_trip) {
 +  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
 +  auto const with_delay = [&](int const delay) {
@@ -510,10 +511,10 @@ index 0000000..4e4ad29
 +}
 diff --git a/test/rt/gtfsrt_start_date_test.cc b/test/rt/gtfsrt_start_date_test.cc
 new file mode 100644
-index 0000000..84412ef
+index 0000000..7bb47a2
 --- /dev/null
 +++ b/test/rt/gtfsrt_start_date_test.cc
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,179 @@
 +#include "gtest/gtest.h"
 +
 +#include "nigiri/loader/gtfs/load_timetable.h"
@@ -593,8 +594,7 @@ index 0000000..84412ef
 +service_dates updated_days(std::string const& trip_id,
 +                           date::sys_seconds const feed_time,
 +                           std::string const& start_date = "") {
-+  auto const tt =
-+      load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
++  auto const tt = load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
 +  auto rtt = rt::create_rt_timetable(tt, date::sys_days{2019_y / May / 3});
 +
 +  auto msg = transit_realtime::FeedMessage{};
@@ -669,8 +669,7 @@ index 0000000..84412ef
 +
 +// The vehicle is seen at the last stop at 19:45 local on May 3.
 +TEST(rt, gtfsrt_no_start_date_vehicle_position) {
-+  auto const tt =
-+      load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
++  auto const tt = load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
 +  auto rtt = rt::create_rt_timetable(tt, date::sys_days{2019_y / May / 3});
 +  auto const seen = kMay1 + 3_days + 2h + 45min;
 +
