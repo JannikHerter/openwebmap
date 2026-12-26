@@ -42,6 +42,8 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
+import org.openwebmap.app.core.api.ridesOf
+import org.openwebmap.app.core.api.stepAt
 import org.openwebmap.app.core.geo.zoneAt
 import kotlin.math.roundToInt
 
@@ -70,8 +72,10 @@ internal fun FollowingPanel(vm: AppViewModel) {
         val shown = trip.shown
         val moment = trip.at(now)
         val answer = trip.answer
-        if (!moment.stuck) NextStep(moment, shown, now)
-        if (moment.lost != null || moment.way != null) OtherWay(vm, moment, shown, answered = answer?.plan != null)
+        // (above what they were told before when that doesn't work any more)
+        if (moment.lost != null) OtherWay(vm, moment, now, answered = answer?.plan != null)
+        if (!moment.stuck) StepCard(moment, shown, now)
+        if (moment.lost == null && moment.way != null) OtherWay(vm, moment, now, answered = true)
         if (!moment.stuck) There(shown, answer?.ownChances, Modifier.padding(horizontal = 16.dp))
         FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val step = moment.step
@@ -96,7 +100,7 @@ internal fun FollowingPanel(vm: AppViewModel) {
 }
 
 @Composable
-private fun NextStep(moment: TripMoment, trip: TransitItinerary, now: Long) {
+private fun StepCard(moment: TripMoment, trip: TransitItinerary, now: Long) {
     val context = LocalContext.current
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("followStep"),
@@ -112,9 +116,7 @@ private fun NextStep(moment: TripMoment, trip: TransitItinerary, now: Long) {
                     When(step.ride.on, off = false, now, large = true)
                 }
                 is TripStep.Alight -> {
-                    Text(stringResource(R.string.followGetOff), style = MaterialTheme.typography.titleMedium)
-                    Where(step.ride.off.to.name)
-                    When(step.ride.off, off = true, now, large = true)
+                    GetOff(step.ride, now)
                     // (one that will be missed is said below)
                     step.next?.takeIf { it != moment.lost }?.let {
                         LineTo(stringResource(R.string.followThen), it, Modifier.padding(top = 8.dp))
@@ -128,6 +130,13 @@ private fun NextStep(moment: TripMoment, trip: TransitItinerary, now: Long) {
             }
         }
     }
+}
+
+@Composable
+private fun GetOff(ride: Ride, now: Long) {
+    Text(stringResource(R.string.followGetOff), style = MaterialTheme.typography.titleMedium)
+    Where(ride.off.to.name)
+    When(ride.off, off = true, now, large = true)
 }
 
 /** The stop to go to or to get off at; read out when it changes. */
@@ -168,7 +177,7 @@ private fun When(leg: TransitLeg, off: Boolean, now: Long, large: Boolean) {
 
 /** What went wrong, and the way to take instead. */
 @Composable
-private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerary, answered: Boolean) {
+private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long, answered: Boolean) {
     val way = moment.way
     val lost = moment.lost
     val line = lost?.name.orEmpty().forDisplay(40)
@@ -177,7 +186,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerar
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.tertiary),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 when (moment.why) {
                     Lost.MISSED -> stringResource(R.string.followMissed, line)
@@ -193,7 +202,10 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerar
                 fontWeight = FontWeight.SemiBold,
             )
             if (way != null) {
-                TripRides(way, now = trip.end)
+                // (where to get off, for who sits in its first vehicle, and what to take then)
+                val aboard = (stepAt(ridesOf(way), now) as? TripStep.Alight)?.ride
+                if (aboard != null) GetOff(aboard, now)
+                TripRides(if (aboard == null) way else way.copy(legs = way.legs.drop(way.legs.indexOf(aboard.off) + 1)), now = way.end)
                 There(way, way.chances)
                 Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
             } else if (answered) {

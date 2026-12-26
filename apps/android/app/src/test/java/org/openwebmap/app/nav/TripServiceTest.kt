@@ -101,9 +101,10 @@ class TripServiceTest : ViewModelTestBase() {
         wakeAt("17:46")
         assertEquals("ICE 118 is cancelled.", title(alert))
         assertEquals(0, alert!!.flags and Notification.FLAG_ONLY_ALERT_ONCE)
-        // the next train still runs: it stays the next step
-        assertTrue(step!!, step!!.startsWith("Take RB 48 "))
-        assertTrue(alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString().isNotEmpty())
+        // and what to do instead, there as well
+        assertEquals(title(alert), step)
+        val text = alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, Regex("^ICE \\d+ .* · There at .*").matches(text))
         manager.cancel(41)
         wakeAt("17:47")
         assertNull("said twice", alert)

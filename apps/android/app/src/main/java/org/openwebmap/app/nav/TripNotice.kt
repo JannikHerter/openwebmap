@@ -12,6 +12,7 @@ import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
 import org.openwebmap.app.core.api.ridesOf
+import org.openwebmap.app.core.api.stepAt
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.ui.clockSpan
 import org.openwebmap.app.ui.clockTime
@@ -25,7 +26,8 @@ internal data class TripNotice(val title: String, val text: String, val at: Long
 internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNotice {
     val moment = trip.at(now)
     val there = there(context, trip.shown, trip.answer?.ownChances?.sure)
-    if (moment.stuck) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it) }.orEmpty())
+    // (with another way they aren't told to go on with the one that doesn't work any more)
+    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, now) }.orEmpty())
     return when (val step = moment.step) {
         TripStep.Walk -> TripNotice(context.getString(R.string.followWalk), there, trip.shown.end)
         is TripStep.Board -> TripNotice(boardText(context, step.ride), lines(step.ride.on.from.name.forDisplay(60), there), step.ride.on.start)
@@ -41,7 +43,7 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
 /** What is said with a sound about `what`. */
 internal fun tripAlert(context: Context, trip: FollowedTrip, now: Long, what: News): TripNotice {
     val moment = trip.at(now)
-    val way = moment.way?.let { wayText(context, it) }.orEmpty()
+    val way = moment.way?.let { wayText(context, it, now) }.orEmpty()
     val step = moment.step
     return when {
         what == News.LOST -> TripNotice(lostText(context, moment), way)
@@ -69,9 +71,16 @@ private fun there(context: Context, trip: TransitItinerary, sure: Long?): String
     ).joinToString(" · ")
 }
 
-private fun wayText(context: Context, way: TransitItinerary): String {
-    val first = ridesOf(way).firstOrNull()
-    return lines(first?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" }, there(context, way, way.chances?.sure))
+/** What to do on another way: where to get off, for who sits in its first vehicle, or what to take. */
+private fun wayText(context: Context, way: TransitItinerary, now: Long): String {
+    val rides = ridesOf(way)
+    val step = stepAt(rides, now)
+    val take = if (step is TripStep.Alight) step.next else rides.firstOrNull()
+    return lines(
+        (step as? TripStep.Alight)?.let { offText(context, it.ride) },
+        take?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" },
+        there(context, way, way.chances?.sure),
+    )
 }
 
 private fun time(context: Context, at: Long, stop: TransitStop) = clockTime(context, at, zoneAt(stop.lngLat))
