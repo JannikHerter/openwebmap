@@ -5,8 +5,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -43,7 +45,9 @@ private const val AWAKE_MS = 30_000L
  * trip.
  *
  * The phone sleeps in the pocket, and with it every `delay`. So an alarm wakes it for the next
- * question and for the next step. (Exact ones with a listener need no permission.)
+ * question and for the next step. (Exact ones with a listener need no permission.) Once it has lain
+ * still for a while, on the table of a train, Android holds alarms back too ("Doze"): then the
+ * service keeps it awake, as one in the foreground may.
  */
 class TripService : LifecycleService() {
     /** `startForeground` succeeded: only then may the service post updates or stop itself. */
@@ -63,10 +67,26 @@ class TripService : LifecycleService() {
     private val following get() = container.following
     private val manager get() = getSystemService(NotificationManager::class.java)
     private val alarms get() = getSystemService(AlarmManager::class.java)
-    private val awake by lazy {
-        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "openwebmap:trip").apply { setReferenceCounted(false) }
+    private val power get() = getSystemService(PowerManager::class.java)
+    private val timer = Handler(Looper.getMainLooper())
+
+    /** For a question, and while the phone would hold the alarm back. */
+    private val awake by lazy { lock("question") }
+    private val still by lazy { lock("still") }
+
+    private val alarm = AlarmManager.OnAlarmListener(::due)
+    private val timed = Runnable(::due)
+    private val idleChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (promoted) following.state.value?.let(::update)
+        }
     }
-    private val alarm = AlarmManager.OnAlarmListener {
+
+    private fun lock(why: String) =
+        power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "openwebmap:trip-$why").apply { setReferenceCounted(false) }
+
+    /** It is time for the next question or the next step. */
+    private fun due() {
         awake.acquire(AWAKE_MS)
         following.wake()
         following.state.value?.let(::update)
@@ -85,6 +105,9 @@ class TripService : LifecycleService() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERTS, getString(R.string.channelFollowAlerts), NotificationManager.IMPORTANCE_HIGH)
                 .apply { enableVibration(true) },
+        )
+        ContextCompat.registerReceiver(
+            this, idleChanged, IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         lifecycleScope.launch {
             combine(following.state, following.nextAsk) { trip, _ -> trip }.collect { trip ->
@@ -133,7 +156,25 @@ class TripService : LifecycleService() {
         val asks = following.nextAsk.value
         if (asks != null && awake.isHeld) awake.release()
         val next = minOf(trip.nextChange(now), asks ?: Long.MAX_VALUE)
-        alarms.setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + (next - now).coerceAtLeast(1_000), "trip", alarm, Handler(Looper.getMainLooper()))
+        wakeIn((next - now).coerceAtLeast(1_000))
+    }
+
+    private fun wakeIn(ms: Long) {
+        timer.removeCallbacks(timed)
+        if (power.isDeviceIdleMode) {
+            alarms.cancel(alarm)
+            still.acquire(ms + AWAKE_MS)
+            timer.postDelayed(timed, ms)
+        } else {
+            alarms.setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + ms, "trip", alarm, timer)
+            if (still.isHeld) still.release()
+        }
+    }
+
+    private fun sleep() {
+        timer.removeCallbacks(timed)
+        alarms.cancel(alarm)
+        if (still.isHeld) still.release()
     }
 
     /** A sound for what is new, once; what isn't so any more goes. */
@@ -162,7 +203,7 @@ class TripService : LifecycleService() {
 
     private fun finish() {
         promoted = false
-        alarms.cancel(alarm)
+        sleep()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         // not a plain stopSelf(): a start that is already on its way would crash the app
         // ("did not then call startForeground")
@@ -170,7 +211,8 @@ class TripService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        alarms.cancel(alarm)
+        sleep()
+        unregisterReceiver(idleChanged)
         if (awake.isHeld) awake.release()
         manager.cancel(NOTIFICATION_ID)
         manager.cancel(ALERT_ID)
