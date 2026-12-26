@@ -24,6 +24,8 @@ import kotlin.math.roundToInt
 import org.openwebmap.app.core.api.SharingLoad
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.SharingSummary
+import org.openwebmap.app.core.api.sharingRoom
 import org.openwebmap.app.core.api.sharingSummary
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -287,23 +289,23 @@ private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: S
 @Composable
 private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, modifier: Modifier, open: () -> Unit) {
     val summary = remember(search) { search.sharingSummary() }
+    // On a narrow phone the text can take two lines. The room for the longest one is there from the
+    // start, and stays the same for as long as the search does.
+    val room = remember(search.foundAt) { search.sharingRoom() }
     @Composable
-    fun found(trips: Int, shortestS: Double, soonerMin: Long) = listOfNotNull(
-        pluralStringResource(R.plurals.sharingTrips, trips, trips, formatDuration(shortestS, vm.strings)),
-        if (soonerMin > 0) stringResource(R.string.sharingSooner, formatDuration(soonerMin * 60.0, vm.strings)) else null,
+    fun found(of: SharingSummary) = listOfNotNull(
+        pluralStringResource(R.plurals.sharingTrips, of.trips, of.trips, formatDuration(of.shortestS, vm.strings)),
+        if (of.soonerMin > 0) stringResource(R.string.sharingSooner, formatDuration(of.soonerMin * 60.0, vm.strings)) else null,
     ).joinToString(" · ")
+    val others = listOf(R.string.sharingGone, R.string.sharingSearching, R.string.sharingUnknown, R.string.sharingNone).map { stringResource(it) }
+    val (gone, searching, unknown, none) = others
     val text = when {
-        summary != null && summary.trips > 0 -> found(summary.trips, summary.shortestS, summary.soonerMin)
-        summary != null -> stringResource(R.string.sharingGone)
-        load == SharingLoad.LOADING -> stringResource(R.string.sharingSearching)
-        load == SharingLoad.ERROR -> stringResource(R.string.sharingUnknown)
-        else -> stringResource(R.string.sharingNone)
+        summary != null -> if (summary.trips > 0) found(summary) else gone
+        load == SharingLoad.LOADING -> searching
+        load == SharingLoad.ERROR -> unknown
+        else -> none
     }
-    // On a narrow phone the result can take two lines. The room for it is there from the start,
-    // for one about as long as it gets (sharing is rarely slower than the shortest without) and
-    // for the longest of the other texts.
-    val usual = search.plan.itineraries.minOfOrNull { it.durationS } ?: 0.0
-    val rooms = listOf(stringResource(R.string.sharingUnknown), found(20, usual, if (search.arriveBy) 0 else (usual / 60).toLong() + 1))
+    val rooms = others + found(room)
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -322,7 +324,7 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
                 Box {
-                    for (room in rooms) Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                    for (longest in rooms) Text(longest, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }

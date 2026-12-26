@@ -89,17 +89,32 @@ data class SharingSummary(
     val soonerMin: Long,
 )
 
+private fun minute(ms: Long) = ms / 60_000
+
+private fun TransitSearch.working(trips: List<TransitItinerary>) = trips.map { live(it).trip }.filter { failureOf(it) == null }
+
+/** The minute one is there at the earliest ("Earlier" also has some that left before). */
+private fun TransitSearch.soonest(trips: List<TransitItinerary>) =
+    working(trips).filter { minute(it.start) >= minute(time) }.minOfOrNull { minute(it.end) }
+
 /** With the delays known by now; null while there is no second list, or nothing in it. */
 fun TransitSearch.sharingSummary(): SharingSummary? {
     val found = sharing?.plan?.itineraries?.takeIf { it.isNotEmpty() } ?: return null
-    fun minute(ms: Long) = ms / 60_000
-    fun works(trips: List<TransitItinerary>) = trips.map { live(it).trip }.filter { failureOf(it) == null }
-
-    /** When one is there at the earliest ("Earlier" also has some that left before). */
-    fun soonest(trips: List<TransitItinerary>) = works(trips).filter { minute(it.start) >= minute(time) }.minOfOrNull { minute(it.end) }
     val first = soonest(plan.itineraries)
     val shared = soonest(found)
     val sooner = if (arriveBy || first == null || shared == null) 0 else first - shared
-    val usable = works(found)
+    val usable = working(found)
     return SharingSummary(usable.size, usable.minOfOrNull { it.durationS } ?: 0.0, sooner.coerceAtLeast(0))
+}
+
+/**
+ * About as long a summary as this search can get, known with the first list: nobody is there before
+ * the time asked for, and the shortest trip with sharing is hardly longer than the one without.
+ */
+fun TransitSearch.sharingRoom(): SharingSummary {
+    // (as many digits as minutes can have, and the hours with them)
+    fun roomy(minutes: Long) = minutes - minutes % 60 + 58
+    val shortest = plan.itineraries.minOfOrNull { it.durationS } ?: 0.0
+    val first = soonest(plan.itineraries)
+    return SharingSummary(20, roomy((shortest / 60).toLong() + 10) * 60.0, if (arriveBy || first == null) 0 else roomy(first - minute(time)))
 }

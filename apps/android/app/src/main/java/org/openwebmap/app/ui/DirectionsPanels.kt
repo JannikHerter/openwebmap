@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -184,7 +185,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     }
     val sharing = ui.transitSearch?.sharing
     val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
-    Column(scroll.panel.verticalScroll(scroll.state).testTag("directionsPanel")) {
+    // While trips with shared vehicles may still come, the phone's sheet is as high as it can get:
+    // it would rise with them under a short list, and the map with it.
+    val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
+    Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {

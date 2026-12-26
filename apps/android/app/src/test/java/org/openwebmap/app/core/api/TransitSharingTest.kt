@@ -104,6 +104,18 @@ class TransitSharingTest {
     }
 
     @Test
+    fun `the room for the summary is for the longest there can be`() {
+        val asked = search(emptyList())
+        // 25 minutes the shortest, there 36 minutes after the time asked for
+        assertEquals(SharingSummary(20, 58 * 60.0, 58), asked.sharingRoom())
+        // from an hour earlier: up to 96 minutes sooner
+        assertEquals(118L, asked.copy(time = asked.time - 3_600_000).sharingRoom().soonerMin)
+        assertEquals(0L, asked.copy(arriveBy = true).sharingRoom().soonerMin)
+        val slow = asked.copy(plan = plan.copy(itineraries = plan.itineraries.map { it.copy(durationS = 55 * 60.0) }))
+        assertEquals(118 * 60.0, slow.sharingRoom().shortestS, 0.0)
+    }
+
+    @Test
     fun `the second list has only trips with a shared vehicle and pages of its own`() {
         val both = shared.copy(itineraries = plan.itineraries + shared.itineraries)
         val list = sharedTripsOf(both)

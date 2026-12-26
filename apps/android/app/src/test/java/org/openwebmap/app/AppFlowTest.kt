@@ -3657,6 +3657,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aShortListStaysInPlaceWhenTripsWithSharedBikesCome() {
+        // one card, all of it on the screen
+        fakeHttp().transitPlan = "transit-berlin.json"
+        val held = openTripWithSharing()
+        val tops = { listOf("panel", "sharingLine", "itinerary-0").map(::top) }
+        compose.waitForIdle()
+        val before = tops()
+        saveScreen("transit-sharing-short")
+        held.complete(true)
+        waitForTag("sharingTitle")
+        compose.waitForIdle()
+        assertEquals(before, tops())
+    }
+
+    @Test
     fun withoutTripsWithSharedBikesTheFirstListLooksForThemOnItsPages() {
         fakeHttp().sharedTrips = false
         val held = openTripWithSharing()
