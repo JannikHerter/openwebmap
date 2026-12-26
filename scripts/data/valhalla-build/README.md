@@ -164,8 +164,6 @@ the edges of these ways their speed, after the rules above and before the shortc
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
 - Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
   Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
-- A ramp up to a traffic light keeps its speed from the rules above, for the reason below: the first version made ramps with many lights worse
-  on both days (primary 9 → 24 % and 9 → 18 %, trunk 26 → 35 % and 18 → 22 % off, 9 stretches each).
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
 - A missing or damaged file stops the build.
 
@@ -174,7 +172,7 @@ about 18 s more per light, and the router adds next to nothing for one. With lea
 (47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
 `apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds. Only stretches wholly inside
-provinces nothing was learned from, limits above 50, all recorded minutes of the day. The graph was from before the exceptions for ramps (here and above). "Miss" is the median distance from the measured time, "change" the range (95 %) in
+provinces nothing was learned from, limits above 50, all recorded minutes of the day. The graphs were from before the ramps' rule above got its two exceptions. "Miss" is the median distance from the measured time, "change" the range (95 %) in
 which the difference lies, below 0 is better:
 
 | Dutch roads | Stretches | Miss, 24 December 2026 | Change, points | Miss, 25 December | Change, points |
@@ -192,6 +190,11 @@ which the difference lies, below 0 is better:
 limit there and we don't plan that. **Not shown:** a gain against loops in the road, and on trunk roads. Ramps of primary roads look worse, with too few
 stretches to be sure. It is the same roads twice, and both days are holidays: nothing here says how good it is on a working day. Roads
 above 50 with traffic lights have no cameras to compare with: we are nearer to the cars' positions there too, but those miss a part of the wait.
+
+**Ramps with traffic lights stay too fast**, with and without learned speeds: the router doesn't count the wait. On the 9 primary and 9 trunk ramps with many
+lights in those provinces the learned speeds were further off on both days (primary 9 → 24 % and 9 → 18 %, trunk 26 → 35 % and 18 → 22 %). But on the 305 ramps with a light
+in the provinces we learn from, each hidden in turn, they are as near or nearer (motorway 19 → 16 %, 250 stretches; trunk 26 → 25 %, 42), and keeping the
+old speed on the piece up to the light didn't help (18 and 25 %). So there is no rule for them.
 
 Edge by edge, 276,390 of 11.4 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
 135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main roads without a bike lane as before) and 6 of 263 truck trips.
