@@ -2,7 +2,7 @@
 //! `sif/dynamiccost.h`), without live or typical speeds. In whole milliseconds, so that every processor gets
 //! the same sum.
 
-use crate::block::{Edge, Node, Way, side};
+use crate::block::{Block, Dictionary, Edge, Limit, Node, side};
 use crate::turns::Turn;
 
 /// Cars, and cars with several people in them. A road only for the second kind isn't one for us (`is_hov_only`):
@@ -24,10 +24,23 @@ const TURN: [u32; 8] = [500, 750, 1000, 1500, 9500, 3500, 2500, 750];
 /// Tenths, by how dense the roads are around a junction.
 const DENSITY: [u32; 16] = [10, 10, 10, 10, 10, 11, 12, 13, 14, 16, 19, 22, 25, 28, 31, 35];
 
+/// How large the car is, by what a limit limits: height, width and length in centimetres, weight in hundredths of a
+/// tonne (`sif/dynamiccost.cc`).
+const SIZE: [(u32, u64); 4] = [(1, 160), (2, 190), (3, 270), (4, 80)];
+
+/// Whether a limit is one for cars that the car is too large for. (Limits by the hour need a time of departure.)
+fn too_large(x: &Limit) -> bool {
+    u64::from(x.kind >> 6) & CAR != 0
+        && SIZE.iter().any(|&(what, size)| x.kind & 63 == what && size > x.value)
+}
+
 /// One direction of a road, as far as a car cares.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Lane {
     pub open: bool,
+    /// A road that is too narrow or low for the car may be the first and the last one of a route, as in Valhalla:
+    /// whoever stands there got there.
+    pub fits: bool,
     pub destination_only: bool,
     pub internal: bool,
     pub toll: bool,
@@ -42,13 +55,19 @@ pub struct Lane {
 }
 
 impl Lane {
-    pub fn new(way: &Way, reversed: bool) -> Self {
-        let s = side(way, reversed);
+    /// Number `k` of the block's roads.
+    pub fn new(d: &Dictionary, b: &Block, k: u32) -> Self {
+        let e = &b.edges[k as usize];
+        let s = side(d.way(b, e.way), e.reversed);
         let bits = |w: u64, at: u32, n: u32| (w >> at) as u32 & ((1 << n) - 1);
         let surface = bits(s[0], 57, 3);
+        // (one bit per kind of vehicle says whether there are limits for it)
+        let limits = if s[2] >> 25 & CAR != 0 { b.limits_of(k) } else { &[] };
+        let for_all = |x: &Limit| x.kind >> 18 & 1 == 0;
         Lane {
             open: s[1] & 1 == 1 && surface != IMPASSABLE,
-            destination_only: s[2] & 1 == 1,
+            fits: !limits.iter().any(|x| too_large(x) && for_all(x)),
+            destination_only: s[2] & 1 == 1 || limits.iter().any(too_large),
             internal: bits(s[1], 48, 1) == 1,
             toll: bits(s[0], 60, 1) == 1,
             link: bits(s[2], 63, 1) == 1,
@@ -181,8 +200,37 @@ mod tests {
 
     #[test]
     fn a_road_for_carpools_only_is_closed() {
-        let open = |access: u64| Lane::new(&[90, access, 0, 0, 0, 0], false).open;
+        let open = |access| lane(access, 0, &[]).open;
         assert!(open(1) && open(CAR));
         assert!(!open(1 << 7) && !open(0));
+    }
+
+    /// A road with limits, for `limited` kinds of vehicles.
+    fn lane(access: u64, limited: u64, limits: &[(u32, u64)]) -> Lane {
+        let d = Dictionary { ways: vec![[90, access, limited << 25, 0, 0, 0]], ..Dictionary::default() };
+        let limits = limits.iter().map(|&(kind, value)| Limit { edge: 1, kind, value }).collect();
+        // (the limits of the road before it aren't its own)
+        let b = Block { edges: vec![Edge::default(); 2], limits, ..Block::default() };
+        assert!(Lane::new(&d, &b, 0).fits);
+        Lane::new(&d, &b, 1)
+    }
+
+    #[test]
+    fn a_road_that_a_car_does_not_fit_on() {
+        let cars = 1 << 6;
+        let (height, width, length, weight, axle) = (cars | 1, cars | 2, cars | 3, cars | 4, cars | 5);
+        // the lane in Luxembourg this was found on: 1.20 m wide
+        let l = lane(1, 1, &[(width, 120)]);
+        assert!(l.open && !l.fits);
+        for (what, size) in [(height, 160), (width, 190), (length, 270), (weight, 80)] {
+            assert!(lane(1, 1, &[(what, size)]).fits);
+            assert!(!lane(1, 1, &[(axle, 1), (what, size - 1)]).fits);
+        }
+        // for lorries only, or by the hour
+        assert!(lane(1, 1 << 3, &[(2 | 1 << 9, 120)]).fits);
+        assert!(lane(1, 1, &[(cars | 7, 120)]).fits);
+        // whoever has their destination there may
+        let l = lane(1, 1, &[(width | 1 << 18, 120)]);
+        assert!(l.fits && l.destination_only && !lane(1, 1, &[(width | 1 << 18, 200)]).destination_only);
     }
 }

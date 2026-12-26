@@ -2,7 +2,7 @@
 //! it comes to and has no hierarchy: the yardstick for faster searches, and the test that the blocks hold all
 //! a search needs. It follows Valhalla's `bidirectional_astar.cc` in what is allowed.
 
-use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
+use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm, side as side_of};
 use crate::car::{Lane, across, begins_u_turn, passable};
 use crate::turns::{Arm, Turn, turn};
 use owm_store::cell::Key;
@@ -66,6 +66,9 @@ pub struct Search<'a, B: Blocks> {
     areas: Vec<Area>,
     labels: [Vec<Label>; 2],
     heaps: [BinaryHeap<Reverse<(u32, u32)>>; 2],
+    /// Of those the ones that have only been in streets for residents, or in ones that lead nowhere, since their end
+    /// of the way. The other search may not turn into these streets: this one has to find the way out by itself.
+    inside: [BinaryHeap<Reverse<(u32, u32)>>; 2],
     /// Labels of roads reached with a memory.
     remembering: [HashMap<(Id, u32), u32>; 2],
     memories: Vec<Memory>,
@@ -125,6 +128,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             areas: Vec::new(),
             labels: Default::default(),
             heaps: Default::default(),
+            inside: Default::default(),
             remembering: Default::default(),
             memories: vec![Vec::new()],
             best: None,
@@ -157,11 +161,11 @@ impl<'a, B: Blocks> Search<'a, B> {
         for (k, &road) in roads.iter().enumerate() {
             let b = self.get(road.0)?;
             let e = b.edges[road.1 as usize];
-            let onto = Lane::new(self.d.way(&b, e.way), e.reversed);
+            let onto = Lane::new(self.d, &b, road.1);
             sum += onto.along(&e);
             let at = b.nodes.partition_point(|n| n.first <= road.1) as u32 - 1;
             let slot = (road.1 - b.nodes[at as usize].first) as usize;
-            let mut fine = onto.open;
+            let mut fine = onto.open && (onto.fits || k == 0 || k + 1 == roads.len());
             match self.remember(0, memory, &b, road, slot) {
                 Some(m) => memory = m,
                 None => (memory, fine) = (0, false),
@@ -171,7 +175,7 @@ impl<'a, B: Blocks> Search<'a, B> {
                 let j = self.junction((road.0, at))?;
                 let p = self.get(before.0)?;
                 let f = p.edges[before.1 as usize];
-                let lane = Lane::new(self.d.way(&p, f.way), f.reversed);
+                let lane = Lane::new(self.d, &p, before.1);
                 let came = self.end(before.0, &f, &p)?.map_or(0, |x| x.1);
                 let t = j.turn(came, slot);
                 sum += across(&j.node, &lane, &onto, &e, came, t, begun);
@@ -230,7 +234,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         for s in 0..j.count {
             let k = j.node.first + s as u32;
             let e = j.block.edges[k as usize];
-            let lane = Lane::new(self.d.way(&j.block, e.way), e.reversed);
+            let lane = Lane::new(self.d, &j.block, k);
             if lane.open && leads_on(&e, &j.block) {
                 let memory = self.remember(0, 0, &j.block, (from.0, k), s);
                 self.reach(
@@ -254,8 +258,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             let Some((start, slot)) = self.end(to.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let r = other.nodes[start.1 as usize].first + slot as u32;
-            let e = other.edges[r as usize];
-            let lane = Lane::new(self.d.way(&other, e.way), e.reversed);
+            let lane = Lane::new(self.d, &other, r);
             if lane.open {
                 let memory = self.remember(1, 0, &other, (start.0, r), 0);
                 self.reach(1, 0, (start.0, r), slot, NONE, memory.unwrap(), &lane, back.not_thru, false)?;
@@ -263,13 +266,17 @@ impl<'a, B: Blocks> Search<'a, B> {
         }
         loop {
             let next = [0, 1].map(|k: usize| self.heaps[k].peek().map_or(u32::MAX, |x| x.0.0));
-            let side = usize::from(next[1] < next[0]);
-            // no road that neither search has settled can be part of a better way
-            if next[side] == u32::MAX
-                || self.best.is_some_and(|b| next[0].saturating_add(next[1]) >= b.0)
-                || (self.best.is_none() && next[0].min(next[1]) == u32::MAX)
-            {
+            let mut side = usize::from(next[1] < next[0]);
+            if next[side] == u32::MAX {
                 break;
+            }
+            // no road that neither search has settled can be part of a better way
+            if let Some((best, ..)) = self.best.filter(|b| next[0].saturating_add(next[1]) >= b.0) {
+                // but for those that only one of them may come to
+                match [0, 1].into_iter().find(|&k| self.next_inside(k) < best) {
+                    Some(k) => side = k,
+                    None => break,
+                }
             }
             let Reverse((cost, l)) = self.heaps[side].pop().unwrap();
             let label = &mut self.labels[side][l as usize];
@@ -301,10 +308,22 @@ impl<'a, B: Blocks> Search<'a, B> {
         }))
     }
 
+    /// What the cheapest label costs that is still [inside](Self::inside).
+    fn next_inside(&mut self, side: usize) -> u32 {
+        while let Some(&Reverse((cost, l))) = self.inside[side].peek() {
+            let label = &self.labels[side][l as usize];
+            if !label.settled && label.cost == cost {
+                return cost;
+            }
+            self.inside[side].pop();
+        }
+        u32::MAX
+    }
+
     fn forwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
         let b = self.get(label.road.0)?;
         let e = b.edges[label.road.1 as usize];
-        let lane = Lane::new(self.d.way(&b, e.way), e.reversed);
+        let lane = Lane::new(self.d, &b, label.road.1);
         let Some((id, came)) = self.end(label.road.0, &e, &b)? else { return Ok(()) };
         let j = self.junction(id)?;
         let mut onward = false;
@@ -317,8 +336,8 @@ impl<'a, B: Blocks> Search<'a, B> {
             }
             let road = (id.0, j.node.first + s as u32);
             let next = j.block.edges[road.1 as usize];
-            let onto = Lane::new(self.d.way(&j.block, next.way), next.reversed);
-            if !onto.open
+            let onto = Lane::new(self.d, &j.block, road.1);
+            if !(onto.open && onto.fits)
                 || (s < 8 && e.restrictions >> s & 1 == 1)
                 || (onto.destination_only && !label.destination_only && !self.relaxed)
                 || !leads_on(&next, &j.block)
@@ -340,7 +359,7 @@ impl<'a, B: Blocks> Search<'a, B> {
     fn backwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
         let b = self.get(label.road.0)?;
         let e = b.edges[label.road.1 as usize];
-        let onto = Lane::new(self.d.way(&b, e.way), e.reversed);
+        let onto = Lane::new(self.d, &b, label.road.1);
         let slot = usize::from(label.slot);
         // the junction where the road starts
         let at = b.nodes.partition_point(|n| n.first <= label.road.1) as u32 - 1;
@@ -354,15 +373,17 @@ impl<'a, B: Blocks> Search<'a, B> {
                 continue;
             }
             let back = j.block.edges[j.node.first as usize + s];
-            if !Lane::new(self.d.way(&b, back.way), !back.reversed).open {
+            // (before the next block is read)
+            if side_of(self.d.way(&b, back.way), !back.reversed)[1] & 1 == 0 {
                 continue;
             }
             let Some((start, there)) = self.end(j.id.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let road = (start.0, other.nodes[start.1 as usize].first + there as u32);
             let before = other.edges[road.1 as usize];
-            let lane = Lane::new(self.d.way(&other, before.way), before.reversed);
-            if (slot < 8 && before.restrictions >> slot & 1 == 1)
+            let lane = Lane::new(self.d, &other, road.1);
+            if !(lane.open && lane.fits)
+                || (slot < 8 && before.restrictions >> slot & 1 == 1)
                 || (lane.destination_only && !label.destination_only && !self.relaxed)
             {
                 continue;
@@ -428,6 +449,9 @@ impl<'a, B: Blocks> Search<'a, B> {
             known
         };
         self.heaps[side].push(Reverse((cost, l)));
+        if !self.relaxed && (label.destination_only || !label.through) {
+            self.inside[side].push(Reverse((cost, l)));
+        }
         self.meet(side, l, area);
         Ok(())
     }
@@ -501,5 +525,108 @@ impl<'a, B: Blocks> Search<'a, B> {
                     next.slot == s
                 })
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct One(Rc<Block>);
+
+    impl Blocks for One {
+        type Miss = ();
+        fn block(&self, _: Key) -> Result<Rc<Block>, ()> {
+            Ok(self.0.clone())
+        }
+    }
+
+    const SIDE: u32 = 4;
+
+    /// A town of 4 by 4 junctions with streets of random length, some of them for residents only (way 1).
+    fn town(random: &mut impl FnMut(u32) -> u32) -> (Dictionary, Block) {
+        let way = |residents| [50, 1 | 1 << 12, residents, 50, 1 | 1 << 12, residents];
+        let d = Dictionary { ways: vec![way(0), way(1)], ..Dictionary::default() };
+        let mut b = Block { key: 1, ..Block::default() };
+        let next = |n: u32| {
+            let (x, y) = (n % SIDE, n / SIDE);
+            [
+                (x + 1 < SIDE, n + 1),
+                (y + 1 < SIDE, n + SIDE),
+                (x > 0, n.wrapping_sub(1)),
+                (y > 0, n.wrapping_sub(SIDE)),
+            ]
+            .into_iter()
+            .filter(|x| x.0)
+            .map(|x| x.1)
+        };
+        for n in 0..SIDE * SIDE {
+            let first = b.edges.len() as u32;
+            for (s, to) in next(n).enumerate() {
+                let back = next(to).position(|m| m == n).unwrap();
+                let mut e = Edge { to, back: back as u8, same_name: 1 << s, ..Edge::default() };
+                if to > n {
+                    (e.length, e.way) = (20 + random(200), u32::from(random(5) < 2));
+                } else {
+                    let other = b.edges[b.nodes[to as usize].first as usize + back];
+                    (e.length, e.way, e.reversed) = (other.length, other.way, true);
+                }
+                b.edges.push(e);
+            }
+            let count = b.edges.len() as u32 - first;
+            b.nodes.push(Node { first, count, access: 1, drivable: !0, ..Node::default() });
+        }
+        (d, b)
+    }
+
+    /// All ways that come to no junction twice, and use streets for residents at their start and end only.
+    fn walk(b: &Block, at: u32, to: u32, seen: u32, roads: &mut Vec<Id>, each: &mut impl FnMut(&[Id])) {
+        let kinds: Vec<u32> = roads.iter().map(|r| b.edges[r.1 as usize].way).collect();
+        if kinds.windows(2).filter(|w| w == &[0, 1]).count() > 1
+            || kinds.windows(2).filter(|w| w == &[1, 0]).count() > 1
+            || kinds.first() == Some(&0) && kinds.windows(2).any(|w| w == [1, 0])
+        {
+            return;
+        }
+        if at == to {
+            return each(roads);
+        }
+        let n = b.nodes[at as usize];
+        for k in n.first..n.first + n.count {
+            let next = b.edges[k as usize].to;
+            if seen >> next & 1 == 0 {
+                roads.push((1, k));
+                walk(b, next, to, seen | 1 << next, roads, each);
+                roads.pop();
+            }
+        }
+    }
+
+    #[test]
+    fn no_way_is_cheaper_than_the_one_found() {
+        let mut seed = 1u64;
+        let mut random = move |n: u32| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32 % n
+        };
+        let mut compared = 0;
+        for _ in 0..150 {
+            let (d, b) = town(&mut random);
+            let (from, to) = (random(SIDE * SIDE), random(SIDE * SIDE));
+            if from == to {
+                continue;
+            }
+            let blocks = One(Rc::new(b));
+            let mut cheapest = u32::MAX;
+            walk(&blocks.0, from, to, 1 << from, &mut Vec::new(), &mut |roads| {
+                let (cost, forbidden) = Search::new(&d, &blocks, false).price(roads).unwrap();
+                assert_eq!(forbidden, None);
+                cheapest = cheapest.min(cost);
+            });
+            let found = Search::new(&d, &blocks, false).run((1, from), (1, to)).unwrap();
+            assert_eq!(found.map_or(u32::MAX, |f| f.cost), cheapest);
+            compared += usize::from(cheapest < u32::MAX);
+        }
+        assert!(compared > 100);
     }
 }

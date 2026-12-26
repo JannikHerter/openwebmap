@@ -3,7 +3,7 @@
 //! - `shared`: 0 the dictionary and the tables of `roads`, 1 the tables of `shapes`
 //! - `roads`, `shapes`, `guide`: by the key of the cell ([`owm_store::cell`])
 
-use crate::convert::{Converter, More};
+use crate::convert::{Converter, More, Moved};
 use crate::valhalla::Archive;
 use owm_graph::VERSION;
 use owm_graph::block::{self, Block, CONTEXTS, Dictionary};
@@ -45,7 +45,7 @@ pub fn count(a: &Archive, c: &Converter) -> [Counter; 2] {
     for b in 0..c.blocks() {
         let mut x = c.block(b);
         block::count(&c.d, &mut x, &mut counters[0]).unwrap();
-        shapes::count(&x, &mut c.shapes(a, b, &x, &mut 0), &mut counters[1]).unwrap();
+        shapes::count(&x, &mut c.shapes(a, b, &x, &mut Moved::default()), &mut counters[1]).unwrap();
     }
     counters
 }
@@ -66,7 +66,7 @@ pub fn cells<'x>(
 ) -> impl Iterator<Item = io::Result<Cell>> + 'x {
     (0..c.blocks()).map(move |b| {
         let mut x = c.block(b);
-        let mut s = c.shapes(a, b, &x, &mut 0);
+        let mut s = c.shapes(a, b, &x, &mut Moved::default());
         let guide = c.guide(a, more, b, &x).to_bytes();
         let shapes = shapes::encode(&x, &t.shapes, &mut s).map_err(io::Error::other)?;
         let roads = block::encode(&c.d, &t.roads, &mut x).map_err(io::Error::other)?;
@@ -118,8 +118,7 @@ pub fn write<W: io::Write, S: io::Read + io::Write + io::Seek>(
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Checked {
     pub odd_turns: usize,
-    /// Roads whose shape doesn't end at their junctions.
-    pub odd_shapes: usize,
+    pub moved: Moved,
     pub points: usize,
     /// Roads that lead to no block.
     pub nowhere: usize,
@@ -128,14 +127,15 @@ pub struct Checked {
     pub guide: usize,
     pub text: usize,
     pub ways: usize,
-    /// Signs, lanes, limits
+    /// Signs, lanes
     pub things: usize,
 }
 
 impl std::ops::AddAssign for Checked {
     fn add_assign(&mut self, x: Self) {
         self.odd_turns += x.odd_turns;
-        self.odd_shapes += x.odd_shapes;
+        self.moved.ends += x.moved.ends;
+        self.moved.furthest = self.moved.furthest.max(x.moved.furthest);
         self.points += x.points;
         self.nowhere += x.nowhere;
         self.memory += x.memory;
@@ -189,7 +189,7 @@ impl<'a> Reader<'a> {
         }
         let mut n = Checked { odd_turns: x.odd_turns.len(), memory: x.size(), ..Checked::default() };
         let s = self.shapes(&x)?;
-        if s != c.shapes(a, b, &x, &mut n.odd_shapes) {
+        if s != c.shapes(a, b, &x, &mut n.moved) {
             return Err(failed("other shapes"));
         }
         let guide = self.stored("guide", key).ok().flatten().ok_or_else(|| failed("no guide"))?;

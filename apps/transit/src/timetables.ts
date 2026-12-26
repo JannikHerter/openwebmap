@@ -67,6 +67,8 @@ export async function servedTimetable(
     "last-modified": new Date(file.fileOf).toUTCString(),
     // (the import counts a feed's age from here)
     "x-confirmed": file.confirmed,
+    // (and takes it only if this is still the address on its list)
+    "x-source": file.source,
     link: `<${encodeURI(file.licenceUrl)}>; rel="license", <${file.id}.json>; rel="describedby"`,
   };
   if (request.headers.get("if-none-match") === etag)
