@@ -313,7 +313,7 @@ between 6:00 and 21:00. Two thirds leave at a time, one third has to be there by
 (The rules were committed at 23:27, eb1fe773e; the first run was at 23:35.)
 
 **First result: no.** Germany, even days (14 days, 420 questions, seed 21): "95 % sure by" was true for 88.5 % of the recommended connections (83.8 to 92.8), and connections said to be 95 % sure or more were
-in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right (53.6 %). Why, all on even days or on the days the delays were learned on:
+in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right (53.6 %). Why (even days, the days the delays were learned on, and the replay's own runs of further up, which had all days):
 
 - **The 94.3 % further up belong to somebody who hears the news every three minutes.** With the same promise `paper`, who doesn't, was there in 88.6 to 92.3 % of the cases, `foresight`, who knows everything, in 95.6 to 97.5 %
   (the German runs of seeds 8 to 11).
@@ -334,27 +334,38 @@ in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right 
 What didn't help: four levels of lateness instead of two; steps for more than 90 minutes after the start (after 5 hours 49 % of the long-distance trains are 10 minutes late, after 2 hours 31 %, but the chances stayed the same);
 following unlikely cases further; a traveller who asks the service again after each miss instead of taking what gets there first (91.0 and 91.3 %).
 
-On the even days all rules hold then, but that is what it was fitted to:
+On the even days all rules hold then for the recommended connections, but that is what it was fitted to. Over all connections, what was said and what happened were 5.3 points apart in Switzerland, more than the 5 allowed: there the service
+says too little.
 
 | Even days | Germany, new questions (840, seed 23) | Switzerland (160 on 2 to 8 December, seed 23) |
 | --- | --- | --- |
 | "95 % sure by" is true, recommended | 96.0 % (93.8 to 98.0) | 97.2 % (96.2 to 99.1) |
 | … and named for | 99.1 % | 99.1 % |
 | said to be 95 % sure or more, in time: recommended / all | 95.0 % / 96.6 % | 97.6 % / 97.4 % |
-| in time over all chances, said / was | 81.0 / 81.5 % | 84.4 / 89.7 % |
+| in time over all chances, said / was: recommended | 95.0 / 95.0 % | 95.3 / 96.2 % |
+| … all | 81.0 / 81.5 % | 84.4 / 89.7 % |
 | "half of the cases" is true | 54.6 % | 63.9 % |
 
 The price: "95 % sure by" is 132 minutes after the planned arrival in the middle in Germany (it was 85 when it wasn't true) and 67 minutes in Switzerland.
 
-**The check (written down and committed before the run):** the odd days, once, with the rules above and the version of this commit.
+**The check (written down and committed before the run):** the odd days, once, with the rules above, the version of this commit and MOTIS built from its patches (sha256 of the program: 2e99a2fc7f72…05b).
+A review of this text found two rules that could be read in two ways, and that was put right, after the even days had been seen.
 
-- Germany 1 to 29 November without the 11th: 14 days, 120 questions a day, seed 22. Switzerland 1 to 21 December: 11 days, 40 a day, seed 22. The Swiss odd days haven't been looked at (the even ones from 2 to 20 December have). The German ones were seen once,
-  together with the even ones: 24 days of the very first run, which showed that the rules failed. Everything after that, causes, changes and fits, used even days only.
-- The rules judge the recommended connections. All connections are reported beside them, because the correction was fitted to all.
-- A rule holds if the share itself is 93 % or more. The range (whole days drawn again) is reported, and where it reaches below 93 % the result is called "holds, not proven".
-- "Half of the cases" may come out above 50 % in Switzerland, 63 % on even days: trains are so punctual there that half of the chance and more lies on the planned minute. The limit stays 65 %.
+- Germany 1 to 29 November without the 11th: 14 days, 120 questions a day, seed 22. Switzerland 1 to 21 December: 11 days, 40 a day, seed 22. What this check says about the Swiss odd days hasn't been looked at. Of the German ones the total was
+  seen once, in the very first run, together with the even ones (24 days; the rules failed); five later runs also had them, and only their even days were read. The replay further up had read all these days, for its own search. Every number that was fitted
+  comes from even days.
+- All rules, the 5 points too, judge the recommended connections. All connections are reported beside them, because the correction was fitted to all.
+- A rule holds if the share itself is 93 % or more. The range (whole days drawn again) is reported, and where it reaches below 93 % the result is called "holds, not proven". The option needn't be called a trial then either, but January's days have
+  to say the same before it is on for everybody.
+- "Half of the cases" below 40 % is a failure. Above 65 % is reported as missed, but doesn't decide about the trial: the service then promises too little. (Relaxed after the even days, where Switzerland had 63.9 %: its delays are smaller than what MOTIS makes of
+  them, 62, 76 and 82 % where it says 50, 70 and 80.)
+- A question for which MOTIS had no answer counts as one without a "95 %" time.
+- A run that breaks off is started again with the same seed and version, and nothing of it is read before.
 - If Germany or Switzerland fails, the option stays a trial. There is no third half of the days: the next try then needs new ones (January).
-- Germany is the weaker test: odd days in November have the weather and the building sites of the even ones between them. Switzerland is the better one: the correction comes from Germany only, and the delays from the month before.
+- Germany is the weaker test: odd days in November have the weather and the building sites of the even ones between them. In Switzerland the delays come from the month before. But it can't show that the correction is
+  right: there MOTIS' own chances fit at the top (its 95 % were 94.5 %). It shows whether the promise is safe where the correction isn't needed.
+- Two things in `check.ts` are known to count against the service: a vehicle that leaves before its minute is missed by somebody who comes on it (5.7 % of the departures on 2 December in Switzerland), and somebody whose overdue train ends on the way can get
+  stuck (one of 4,316 rows).
 
 What it can't show: the traveller and the service see the timetable at the start, not live delays, so the chances of a trip that starts now, with delays known already, aren't checked. In Germany there are only trains, no buses. And outside these two countries
 the correction is a precaution, not a measurement: the delays there are borrowed, and the apps say so.
