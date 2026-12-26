@@ -126,7 +126,7 @@ openly · **N** = native app only.
 | Speed camera alerts | W, ME, H, A, OsmAnd | A, legally restricted | **Illegal to use while driving in DE** (§23 Abs. 1c StVO; CoMaps removed it for DE). NL/BE apps OK. LU publishes an official list |
 | Landmark-based instructions | G (US) | A | ✅ OSM POIs near maneuvers (heuristic) |
 | Arrival guidance: entrance, side of street, parking | G, A | A | ✅ side of street spoken and shown; parking occupancy on car parks. OSM `entrance`, parking; side of street is in Valhalla output |
-| Remember where I parked | G, A, OsmAnd | A | Set automatically when car navigation ends; localStorage |
+| Remember where I parked | G, A, OsmAnd | A | Set by hand or when car navigation ends, with a note and an end time; the Android app reminds; localStorage |
 | Voice in the right language per street (BE) | – (pitfall in OM/OsmAnd) | A | ✅ bilingual "Rue … - …straat" names spoken in one language. `name:nl` / `name:fr` per maneuver |
 | Immersive 3D navigation | G (US) | A / B | 3D buildings + OSM crossings/signals |
 | Traffic lights on route | CoMaps | A | ✅ count and map markers from Valhalla. `highway=traffic_signals` |

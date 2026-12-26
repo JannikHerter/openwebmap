@@ -1,4 +1,5 @@
-//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand.
+//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand and
+//! GET /along.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -7,226 +8,35 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use owm_search::Stop;
+use owm_search::api::{self, Params};
+
+use crate::ahead;
+use crate::along;
 use crate::brand;
+use crate::deadline;
 use crate::engine::Engine;
 use crate::format;
-use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
-fn decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() => {
-                let hex = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
-                out.push(hex(b[i + 1]) * 16 + hex(b[i + 2]));
-                i += 2;
-            }
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-pub fn parse_query(q: &str) -> Vec<(String, String)> {
-    q.split('&')
-        .filter(|p| !p.is_empty())
-        .map(|p| match p.split_once('=') {
-            Some((k, v)) => (decode(k), decode(v)),
-            None => (decode(p), String::new()),
-        })
-        .collect()
-}
-
-struct Params(Vec<(String, String)>);
-
-/// Most values taken of a repeatable parameter (osm_tag, layer, countrycode).
-const MAX_LIST: usize = 16;
-
-/// Photon's layers (AddressType names): unknown ones are a 400, as in Photon.
-fn layers(p: &Params) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for l in p.all("layer") {
-        if !crate::store::KINDS.contains(&l) {
-            return Err(format!("Unknown layer type '{l}'. Available layers: {:?}", crate::store::KINDS));
-        }
-        out.push(l.to_string());
-    }
-    Ok(out)
-}
-
-impl Params {
-    fn get(&self, k: &str) -> Option<&str> {
-        self.0.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
-    }
-    /// All values of a repeatable parameter, without repeats and at most MAX_LIST.
-    fn all(&self, k: &str) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for v in self.0.iter().filter(|(x, _)| x == k).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty()) {
-            if !out.contains(&v) {
-                out.push(v);
-                if out.len() == MAX_LIST {
-                    break;
-                }
-            }
-        }
-        out
-    }
-    fn num<T: std::str::FromStr>(&self, k: &str) -> Result<Option<T>, String> {
-        match self.get(k) {
-            None => Ok(None),
-            Some(v) => {
-                v.trim().parse::<T>().map(Some).map_err(|_| format!("Invalid value for '{k}' parameter."))
-            }
-        }
-    }
-    /// A finite number (Java's Double.parseDouble, as Photon uses, rejects "nan" and "inf").
-    fn float(&self, k: &str) -> Result<Option<f64>, String> {
-        match self.num::<f64>(k)? {
-            Some(v) if !v.is_finite() => Err(format!("Invalid value for '{k}' parameter.")),
-            v => Ok(v),
-        }
+/// The message of a request without an answer. (This index has everything at hand: it never
+/// stops.)
+fn message(e: api::Error) -> String {
+    match e {
+        api::Error::Request(m) => m,
+        api::Error::Stop(s) => stopped(s),
     }
 }
 
-fn lang(e: &Engine, p: &Params) -> String {
-    match p.get("lang") {
-        Some(l) if l == "default" || e.meta.languages.iter().chain(&e.meta.place_languages).any(|x| x == l) => {
-            l.to_string()
-        }
-        _ => "default".to_string(),
-    }
-}
-
-fn tags(p: &Params) -> Result<Vec<TagFilter>, String> {
-    p.all("osm_tag")
-        .into_iter()
-        .map(|t| TagFilter::parse(t).ok_or_else(|| "Invalid format for osm_tag parameter.".to_string()))
-        .collect()
-}
-
-fn lat_lon(p: &Params) -> Result<Option<(f64, f64)>, String> {
-    match (p.float("lon")?, p.float("lat")?) {
-        (Some(lon), Some(lat)) if (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat) => {
-            Ok(Some((lon, lat)))
-        }
-        (None, None) => Ok(None),
-        _ => Err("Invalid or incomplete 'lat'/'lon' parameters.".into()),
-    }
-}
-
-/// "minLon,minLat,maxLon,maxLat" (Photon's order), four finite numbers within the world.
-fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
-    let v: Vec<f64> = b
-        .split(',')
-        .map(|x| x.trim().parse::<f64>())
-        .collect::<Result<_, _>>()
-        .map_err(|_| "Invalid bbox")?;
-    if v.len() != 4
-        || v.iter().any(|x| !x.is_finite())
-        || v[0].abs() > 180.0
-        || v[2].abs() > 180.0
-        || v[1].abs() > 90.0
-        || v[3].abs() > 90.0
-    {
-        return Err("Invalid bbox".into());
-    }
-    Ok([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
+fn stopped(s: Stop) -> String {
+    format!("the index can't be read: {s:?}")
 }
 
 pub fn handle_search(e: &Engine, query: &str) -> Result<String, String> {
-    let p = Params(parse_query(query));
-    let q = p.get("q").unwrap_or("").to_string();
-    if q.trim().is_empty() {
-        return Err("q parameter is required".into());
-    }
-    let bbox = match p.get("bbox") {
-        Some(b) => Some(parse_bbox(b)?),
-        None => None,
-    };
-    let lang = lang(e, &p);
-    let sp = SearchParams {
-        q,
-        bias: lat_lon(&p)?,
-        zoom: p.float("zoom")?.map(|z| (z as i32).clamp(0, 18)).unwrap_or(12),
-        scale: p.float("location_bias_scale")?.map(|s| s.clamp(0.0, 1.0)).unwrap_or(0.4),
-        limit: p.num::<usize>("limit")?.unwrap_or(15).clamp(1, 50),
-        lang: lang.clone(),
-        tags: tags(&p)?,
-        bbox,
-        countries: p
-            .all("countrycode")
-            .iter()
-            .flat_map(|c| c.split(','))
-            .map(|c| c.trim().to_lowercase())
-            .collect(),
-        layers: layers(&p)?,
-        dedupe: p.get("dedupe") != Some("false"),
-        debug: matches!(p.get("debug"), Some("1" | "true")),
-    };
-    let hits = search::search(e, &sp);
-    Ok(format::collection(e, &hits, &lang))
+    ahead::search(e, query).map_err(message)
 }
 
 pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
-    let p = Params(parse_query(query));
-    let Some((lon, lat)) = lat_lon(&p)? else {
-        return Err("lat and lon are required".into());
-    };
-    let lang = lang(e, &p);
-    let mut rp = ReverseParams {
-        lon,
-        lat,
-        radius: p.float("radius")?.unwrap_or(1.0).clamp(0.0, search::MAX_RADIUS_KM),
-        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
-        tags: tags(&p)?,
-        layers: layers(&p)?,
-        extra: p
-            .all("osm_extra")
-            .iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
-            .collect::<Result<_, _>>()?,
-    };
-    let Some(steps) = p.get("radius_steps") else {
-        return Ok(format::collection(e, &search::reverse(e, &rp), &lang));
-    };
-    let minimum = p.num::<usize>("min_results")?.unwrap_or(rp.limit);
-    if rp.tags.is_empty() || !(1..=rp.limit).contains(&minimum) {
-        return Err("radius_steps requires osm_tag and min_results between 1 and limit".into());
-    }
-    let mut radii = Vec::new();
-    for step in steps.split(',') {
-        let km = step.parse::<f64>().unwrap_or(f64::NAN);
-        let previous = radii.last().copied().unwrap_or(rp.radius);
-        if radii.len() == 3 || !(km > previous && km <= search::MAX_RADIUS_KM) {
-            return Err("Expected up to three increasing radii after radius, in km".into());
-        }
-        radii.push(km);
-    }
-
-    // Raw hits are an upper bound on the rows after the client's filters. Only skip
-    // answers that cannot be enough. Each radius needs its own cells and match cap.
-    let mut hits = search::reverse(e, &rp);
-    for km in radii {
-        if hits.len() >= minimum || search::past_deadline() {
-            break;
-        }
-        let previous = rp.radius;
-        rp.radius = km;
-        let wider = search::reverse(e, &rp);
-        if search::past_deadline() {
-            // The wider search may be partial. Let the client try it with a fresh deadline.
-            rp.radius = previous;
-            break;
-        }
-        hits = wider;
-    }
-    let mut answer = format::collection_value(e, &hits, &lang);
-    answer["radius_km"] = rp.radius.into();
-    Ok(answer.to_string())
+    api::reverse(e, query).map_err(message)
 }
 
 /// The places inside a venue ("At this place" on the place card, venues.rs): `lat`, `lon`,
@@ -235,8 +45,8 @@ pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
 /// collection plus `venue`: the venue found (its id, name and the box of all its parts);
 /// none found: no features and no `venue`.
 pub fn handle_inside(e: &Engine, query: &str) -> Result<String, String> {
-    let p = Params(parse_query(query));
-    let Some((lon, lat)) = lat_lon(&p)? else {
+    let p = Params::new(query);
+    let Some((lon, lat)) = p.lat_lon()? else {
         return Err("lat and lon are required".into());
     };
     let osm = match p.get("osm") {
@@ -257,41 +67,56 @@ pub fn handle_inside(e: &Engine, query: &str) -> Result<String, String> {
         kind,
         limit: p.num::<usize>("limit")?.unwrap_or(50).clamp(1, crate::venues::MAX_LIMIT),
     };
-    let lang = lang(e, &p);
-    let Some(found) = crate::venues::inside(e, &ip) else {
-        return Ok(format::collection(e, &[], &lang));
-    };
-    let features: Vec<serde_json::Value> = found
-        .hits
-        .iter()
-        .map(|h| format::feature(e, h, &lang))
-        .filter(|f| !f.is_null())
-        .collect();
-    Ok(serde_json::json!({
-        "type": "FeatureCollection",
-        "features": features,
-        "venue": { "osm": found.venue.osm, "name": found.venue.name, "bbox": found.bbox, "parts": found.parts.len() },
-    })
-    .to_string())
+    let found = crate::venues::inside(e, &ip);
+    let hits = found.as_ref().map(|f| f.hits.as_slice()).unwrap_or_default();
+    let mut answer = format::collection_value(e, hits, &p.lang(e)).map_err(stopped)?;
+    if let Some(f) = &found {
+        answer["venue"] = serde_json::json!({
+            "osm": f.venue.osm, "name": f.venue.name, "bbox": f.bbox, "parts": f.parts.len(),
+        });
+    }
+    Ok(answer.to_string())
 }
 
 /// `/brand` (ours, not Photon's): the nearest stores of the chain the query names, nearest
 /// first, one per site; an empty collection when it names no chain, or none near the
 /// location asked about (see brand.rs).
 pub fn handle_brand(e: &Engine, query: &str) -> Result<String, String> {
-    let p = Params(parse_query(query));
+    let p = Params::new(query);
     let q = p.get("q").unwrap_or("").to_string();
     if q.trim().is_empty() {
         return Err("q parameter is required".into());
     }
-    let lang = lang(e, &p);
     let bp = brand::BrandParams {
         q,
-        bias: lat_lon(&p)?,
+        bias: p.lat_lon()?,
         limit: p.num::<usize>("limit")?.unwrap_or(10).clamp(1, 50),
     };
-    let hits = brand::stores(e, &bp);
-    Ok(format::collection(e, &hits, &lang))
+    format::collection(e, &brand::stores(e, &bp), &p.lang(e)).map_err(stopped)
+}
+
+/// `/along` (ours): the places along a route (along.rs). `line`: an encoded polyline with 5
+/// decimals; `within`: metres from it (default 1,500, at most 10,000); `osm_tag`, `osm_extra` as
+/// for /reverse; `q`: a chain or words of a name; `limit` (default 40, at most 100), `lang`. A
+/// Photon feature collection in the order the places come along the line, plus `total` (how many
+/// there are, `limit` of them spread over the line are answered) and `complete` (false: the time
+/// was up before the whole line was searched).
+pub fn handle_along(e: &Engine, query: &str) -> Result<String, String> {
+    let p = Params::new(query);
+    let line = along::decode_line(p.get("line").unwrap_or("")).ok_or("Invalid value for 'line' parameter.")?;
+    let ap = along::AlongParams {
+        line,
+        within_km: (p.float("within")?.unwrap_or(1500.0) / 1000.0).clamp(0.1, along::MAX_WITHIN_KM),
+        limit: p.num::<usize>("limit")?.unwrap_or(40).clamp(1, 100),
+        tags: p.tags()?,
+        extra: p.extra()?,
+        q: p.get("q").unwrap_or("").to_string(),
+    };
+    let found = along::along(e, &ap)?;
+    let mut answer = format::collection_value(e, &found.hits, &p.lang(e)).map_err(stopped)?;
+    answer["total"] = found.total.into();
+    answer["complete"] = found.complete.into();
+    Ok(answer.to_string())
 }
 
 /// Status, content type and body of a request (path and query string).
@@ -301,6 +126,7 @@ pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
         "/reverse" | "/reverse/" => Some(handle_reverse(engine, query)),
         "/inside" => Some(handle_inside(engine, query)),
         "/brand" => Some(handle_brand(engine, query)),
+        "/along" => Some(handle_along(engine, query)),
         "/status" => {
             Some(Ok(format!("{{\"status\":\"Ok\",\"import_date\":\"{}\"}}", engine.meta.data_timestamp)))
         }
@@ -387,7 +213,8 @@ impl Drop for OpenGuard {
     }
 }
 
-fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
+/// `more`: header lines, each with its line end.
+fn response(status: u16, body: &str, more: &str, keep_alive: bool, head: bool) -> Vec<u8> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -395,12 +222,13 @@ fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         414 => "URI Too Long",
+        429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",
         _ => "Error",
     };
     let mut out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{more}Connection: {}\r\n\r\n",
         body.len(),
         if keep_alive { "keep-alive" } else { "close" }
     )
@@ -411,15 +239,31 @@ fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
     out
 }
 
-fn error_body(msg: &str) -> String {
+pub(crate) fn error_body(msg: &str) -> String {
     serde_json::json!({ "message": msg }).to_string()
 }
 
 pub fn serve(engine: Arc<Engine>, addr: &str, limits: Limits) -> std::io::Result<()> {
-    let listener = TcpListener::bind(addr)?;
+    let slots = Slots::new(limits.workers);
     eprintln!("listening on {addr} ({} documents, {} workers)", engine.n_docs, limits.workers);
+    listen(addr, MAX_LINE, move |req| {
+        let (status, body) = answer(&engine, req, &slots, limits);
+        (status, body, String::new())
+    })
+}
+
+/// Status, body and more header lines (each with its line end).
+pub(crate) type Answer = (u16, String, String);
+
+/// Serves `answer` on `addr`. `max_line`: the longest request line or header line it takes.
+pub(crate) fn listen(
+    addr: &str,
+    max_line: usize,
+    answer: impl Fn(&Request) -> Answer + Send + Sync + 'static,
+) -> std::io::Result<()> {
+    let listener = TcpListener::bind(addr)?;
+    let answer = Arc::new(answer);
     let open = Arc::new(AtomicUsize::new(0));
-    let slots = Arc::new(Slots::new(limits.workers));
     // refused connections are closed a moment after their 503, once the client's request
     // arrived: closing a socket with unread data resets it, and the client would lose the 503
     let (reject_tx, reject_rx) = std::sync::mpsc::sync_channel::<(TcpStream, Instant)>(256);
@@ -447,17 +291,17 @@ pub fn serve(engine: Arc<Engine>, addr: &str, limits: Limits) -> std::io::Result
         if open.load(Ordering::Relaxed) >= max {
             // an answer, not a silent close: a proxy would mark us down
             let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
-            let _ = stream.write_all(&response(503, &error_body("too many connections"), false, false));
+            let _ = stream.write_all(&response(503, &error_body("too many connections"), "", false, false));
             let _ = stream.shutdown(std::net::Shutdown::Write);
             let _ = reject_tx.try_send((stream, Instant::now()));
             continue;
         }
         open.fetch_add(1, Ordering::Relaxed);
         let guard = OpenGuard(open.clone());
-        let (engine, slots, open) = (engine.clone(), slots.clone(), open.clone());
+        let (answer, open) = (answer.clone(), open.clone());
         let spawned = thread::Builder::new().stack_size(1 << 20).spawn(move || {
             let _guard = guard;
-            let _ = connection(&engine, &stream, &slots, limits, (&open, max));
+            let _ = connection(&stream, max_line, &*answer, (&open, max));
         });
         // on a failed spawn the closure (and the guard) was dropped already
         drop(spawned);
@@ -476,6 +320,20 @@ pub struct Request {
     pub method: String,
     pub target: String,
     pub keep_alive: bool,
+    /// the X- headers: name in lower case, value
+    extra: Vec<(String, String)>,
+}
+
+impl Request {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.extra.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(target: &str, headers: &[(&str, String)]) -> Request {
+        let extra = headers.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        Request { method: "GET".into(), target: target.into(), keep_alive: true, extra }
+    }
 }
 
 /// Why a request can't be served: the status to answer with (the connection is closed after).
@@ -486,10 +344,10 @@ pub enum BadRequest {
     Status(u16, &'static str),
 }
 
-/// One line up to CRLF/LF, at most MAX_LINE bytes.
-fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> Result<bool, std::io::Error> {
+/// One line up to CRLF/LF, at most `max` bytes.
+fn read_line<R: BufRead>(r: &mut R, max: usize, buf: &mut Vec<u8>) -> Result<bool, std::io::Error> {
     buf.clear();
-    let n = r.take(MAX_LINE as u64 + 1).read_until(b'\n', buf)?;
+    let n = r.take(max as u64 + 1).read_until(b'\n', buf)?;
     Ok(n > 0)
 }
 
@@ -499,6 +357,7 @@ fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> Result<bool, std::io::
 /// `before_read` is called before each line (to set the socket's remaining read timeout).
 pub fn read_request<R: BufRead>(
     r: &mut R,
+    max_line: usize,
     mut before_read: impl FnMut() -> bool,
 ) -> Result<Request, BadRequest> {
     let mut buf = Vec::with_capacity(256);
@@ -508,10 +367,10 @@ pub fn read_request<R: BufRead>(
         }
         _ => BadRequest::Closed,
     };
-    if !read_line(r, &mut buf).map_err(io)? {
+    if !read_line(r, max_line, &mut buf).map_err(io)? {
         return Err(BadRequest::Closed);
     }
-    if buf.len() > MAX_LINE || !buf.ends_with(b"\n") {
+    if buf.len() > max_line || !buf.ends_with(b"\n") {
         return Err(BadRequest::Status(414, "request line too long"));
     }
     let line = std::str::from_utf8(&buf).map_err(|_| BadRequest::Status(400, "request line is not UTF-8"))?;
@@ -524,8 +383,12 @@ pub fn read_request<R: BufRead>(
     if !matches!(version, "HTTP/1.1" | "HTTP/1.0") || !target.starts_with('/') {
         return Err(BadRequest::Status(400, "bad request line"));
     }
-    let mut req =
-        Request { method: method.to_string(), target: target.to_string(), keep_alive: version == "HTTP/1.1" };
+    let mut req = Request {
+        method: method.to_string(),
+        target: target.to_string(),
+        keep_alive: version == "HTTP/1.1",
+        extra: Vec::new(),
+    };
     let mut content_length: Option<&'static str> = None;
     for n in 0.. {
         if n > MAX_HEADERS {
@@ -534,10 +397,10 @@ pub fn read_request<R: BufRead>(
         if !before_read() {
             return Err(BadRequest::Status(408, "request timeout"));
         }
-        if !read_line(r, &mut buf).map_err(io)? {
+        if !read_line(r, max_line, &mut buf).map_err(io)? {
             return Err(BadRequest::Closed);
         }
-        if buf.len() > MAX_LINE || !buf.ends_with(b"\n") {
+        if buf.len() > max_line || !buf.ends_with(b"\n") {
             return Err(BadRequest::Status(431, "header line too long"));
         }
         let h =
@@ -551,7 +414,12 @@ pub fn read_request<R: BufRead>(
         if k.is_empty() || k.ends_with(|c: char| c.is_whitespace()) || h.starts_with([' ', '\t']) {
             return Err(BadRequest::Status(400, "bad header line"));
         }
-        let (k, v) = (k.to_ascii_lowercase(), v.trim().to_ascii_lowercase());
+        let k = k.to_ascii_lowercase();
+        if k.starts_with("x-") {
+            req.extra.push((k, v.trim().to_string()));
+            continue;
+        }
+        let v = v.trim().to_ascii_lowercase();
         match k.as_str() {
             "transfer-encoding" => return Err(BadRequest::Status(400, "request bodies are not supported")),
             "content-length" => {
@@ -599,11 +467,34 @@ fn max_connections() -> usize {
     soft.map_or(MAX_CONNECTIONS, |n| n.saturating_sub(128).clamp(16, MAX_CONNECTIONS))
 }
 
+fn answer(engine: &Engine, req: &Request, slots: &Slots, limits: Limits) -> (u16, String) {
+    let t = Instant::now();
+    let (path, query) = req.target.split_once('?').unwrap_or((req.target.as_str(), ""));
+    let answer = if path == "/status" {
+        route(engine, path, query)
+    } else {
+        match slots.acquire(limits.queue_wait) {
+            Some(_slot) => {
+                deadline::set(Some(Instant::now() + limits.deadline));
+                let r = route(engine, path, query);
+                deadline::set(None);
+                crate::keep::check();
+                r
+            }
+            None => (503, error_body("busy, try again")),
+        }
+    };
+    let ms = t.elapsed().as_millis();
+    if ms >= limits.log_slow_ms {
+        eprintln!("slow {ms} ms: {}", log_target(&req.target));
+    }
+    answer
+}
+
 fn connection(
-    engine: &Engine,
     stream: &TcpStream,
-    slots: &Slots,
-    limits: Limits,
+    max_line: usize,
+    answer: &impl Fn(&Request) -> Answer,
     (open, max): (&AtomicUsize, usize),
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
@@ -617,7 +508,7 @@ fn connection(
         let idle = if open.load(Ordering::Relaxed) > max / 2 { BUSY_IDLE } else { IDLE };
         stream.set_read_timeout(Some(idle))?;
         let mut started: Option<Instant> = None;
-        let req = read_request(&mut reader, || {
+        let req = read_request(&mut reader, max_line, || {
             let start = *started.get_or_insert_with(Instant::now);
             match HEADER_DEADLINE.checked_sub(start.elapsed()) {
                 Some(left) if !left.is_zero() => stream.set_read_timeout(Some(left)).is_ok(),
@@ -628,33 +519,17 @@ fn connection(
             Ok(r) => r,
             Err(BadRequest::Closed) => return Ok(()),
             Err(BadRequest::Status(code, msg)) => {
-                let _ = writer.write_all(&response(code, &error_body(msg), false, false));
+                let _ = writer.write_all(&response(code, &error_body(msg), "", false, false));
                 return Ok(());
             }
         };
-        let t = Instant::now();
         let head = req.method == "HEAD";
-        let (path, query) = req.target.split_once('?').unwrap_or((req.target.as_str(), ""));
-        let (status, body) = if req.method != "GET" && !head {
-            (405, error_body("method not allowed"))
-        } else if path == "/status" {
-            route(engine, path, query)
+        let (status, body, more) = if req.method != "GET" && !head {
+            (405, error_body("method not allowed"), String::new())
         } else {
-            match slots.acquire(limits.queue_wait) {
-                Some(_slot) => {
-                    search::set_deadline(Some(Instant::now() + limits.deadline));
-                    let r = route(engine, path, query);
-                    search::set_deadline(None);
-                    r
-                }
-                None => (503, error_body("busy, try again")),
-            }
+            answer(&req)
         };
-        writer.write_all(&response(status, &body, req.keep_alive, head))?;
-        let ms = t.elapsed().as_millis();
-        if ms >= limits.log_slow_ms {
-            eprintln!("slow {ms} ms: {}", log_target(&req.target));
-        }
+        writer.write_all(&response(status, &body, &more, req.keep_alive, head))?;
         if !req.keep_alive {
             return Ok(());
         }
@@ -683,7 +558,7 @@ mod tests {
     }
 
     fn parse(raw: &[u8]) -> Result<Request, BadRequest> {
-        read_request(&mut std::io::Cursor::new(raw.to_vec()), || true)
+        read_request(&mut std::io::Cursor::new(raw.to_vec()), MAX_LINE, || true)
     }
 
     #[test]
@@ -724,41 +599,11 @@ mod tests {
         many.push_str("\r\n");
         assert!(matches!(parse(many.as_bytes()), Err(BadRequest::Status(431, _))));
         // a header deadline that has passed
-        let r = read_request(&mut std::io::Cursor::new(b"GET / HTTP/1.1\r\nA: b\r\n\r\n".to_vec()), || false);
-        assert_eq!(r, Err(BadRequest::Status(408, "request timeout")));
-    }
-
-    #[test]
-    fn parameter_parsing() {
-        // "%+5" is no escape: a literal "%", "+" (space), "5"
-        assert_eq!(decode("%+5"), "% 5");
-        assert_eq!(decode("%41%4a"), "AJ");
-        let p = Params(parse_query(
-            "location_bias_scale=nan&radius=inf&zoom=12&layer=house&layer=house&layer=city",
-        ));
-        assert!(p.float("location_bias_scale").is_err());
-        assert!(p.float("radius").is_err());
-        assert_eq!(p.float("zoom").unwrap(), Some(12.0));
-        assert_eq!(layers(&p).unwrap(), vec!["house", "city"]);
-        assert!(layers(&Params(parse_query("layer=bogus"))).is_err());
-        let many = (0..1300).map(|_| "osm_tag=amenity:cafe").collect::<Vec<_>>().join("&");
-        assert_eq!(Params(parse_query(&many)).all("osm_tag").len(), 1);
-        assert!(
-            parse_bbox("1,2,3").is_err()
-                && parse_bbox("1,2,3,nan").is_err()
-                && parse_bbox("0,0,200,1").is_err()
+        let r = read_request(
+            &mut std::io::Cursor::new(b"GET / HTTP/1.1\r\nA: b\r\n\r\n".to_vec()),
+            MAX_LINE,
+            || false,
         );
-        assert_eq!(parse_bbox("7,50,6,51").unwrap(), [6.0, 50.0, 7.0, 51.0]);
-    }
-
-    #[test]
-    fn decodes_query_strings() {
-        let p = parse_query("q=K%C3%B6ln+Hbf&osm_tag=amenity%3Acafe&osm_tag=shop:bakery&x");
-        assert_eq!(p[0], ("q".to_string(), "Köln Hbf".to_string()));
-        assert_eq!(p[1].1, "amenity:cafe");
-        assert_eq!(p[2].1, "shop:bakery");
-        assert_eq!(p[3], ("x".to_string(), String::new()));
-        assert_eq!(decode("100%"), "100%");
-        assert_eq!(decode("%zz"), "%zz");
+        assert_eq!(r, Err(BadRequest::Status(408, "request timeout")));
     }
 }

@@ -6,6 +6,7 @@ import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
 import { fetchDepartureDuration, type Route } from "./valhalla.ts";
+import { staysS } from "./visits.ts";
 import "./departureComparison.css";
 
 type Departure = { at: number; seconds?: number | null };
@@ -25,6 +26,8 @@ export function DepartureComparison({ route }: { route: Route }) {
   const [rows, setRows] = useState<Departure[]>([]);
   const controller = useRef<AbortController | null>(null);
   const zoneAt = useZoneAt();
+  const waitsS = staysS(waypoints.map((w) => w?.visit));
+  const stayS = waitsS.reduce((sum, s) => sum + s, 0);
   useEffect(() => () => controller.current?.abort(), []);
 
   async function compare() {
@@ -42,6 +45,7 @@ export function DepartureComparison({ route }: { route: Route }) {
         at,
         signal,
         route.nearbyStops,
+        waitsS,
       ).catch(() => null);
       if (signal.aborted) return;
       setRows((current) => current.map((row) => (row.at === at ? { at, seconds } : row)));
@@ -72,7 +76,7 @@ export function DepartureComparison({ route }: { route: Route }) {
           // A different alternative can share the same departure and later estimates.
           const seconds = index === 0 ? route.timeS : estimate;
           const departure: Clock = [at, startZone];
-          const arrival: Clock = [at + (seconds ?? 0) * 1000, endZone];
+          const arrival: Clock = [at + ((seconds ?? 0) + stayS) * 1000, endZone];
           const shown = seconds != null ? [departure, arrival] : [departure];
           const time = shown.map((c, i) => clock(c, i ? departure : [Date.now()])).join(" – ");
           const elsewhere = shown.some(([ms, zone]) => zone && isElsewhere(ms, zone));

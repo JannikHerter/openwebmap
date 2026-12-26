@@ -1,4 +1,4 @@
-# The feed archive's recorder (apps/archive, ADR 0024). Build from the repository root:
+# The feed archive's recorder (apps/archive, ADR 0031). Build from the repository root:
 #   docker build -f infra/archive/Dockerfile .
 FROM node:24-slim
 

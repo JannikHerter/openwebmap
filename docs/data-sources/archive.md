@@ -1,7 +1,7 @@
 # The feed archive
 
 What the live feeds said, recorded so that we can learn from it: how fast each measured road is at which
-hour of the week, and how late public transport runs. Why it is built this way: [ADR 0024](../decisions/0024-feed-archive.md).
+hour of the week, and how late public transport runs. Why it is built this way: [ADR 0031](../decisions/0031-feed-archive.md).
 Code: `apps/archive`, and `apps/traffic/src/archive-feed.ts` for what it asks.
 
 ## Running it
@@ -58,6 +58,7 @@ the source's section in [traffic.md](traffic.md) or [transit.md](transit.md) nam
 | **Not recorded** `bw-incidents` | the file refers to "conditions of the RVWD" that we couldn't find |
 | **Not recorded** `dgt` | CC BY on one page, a ban on reuse on another |
 | **Not recorded** `barcelona-flow` | the city publishes its own archive since 2017 |
+| **Not recorded yet** `berlin`, `charente-maritime`, `zagreb`, `sct`, `saxony`, `brandenburg`, `schleswig-holstein` | newer than this list: nobody has read yet whether their licences let us keep the data |
 
 The questions to the publishers are in [licence-requests.md](licence-requests.md#feed-archive).
 

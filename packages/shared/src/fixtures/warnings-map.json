@@ -1,0 +1,154 @@
+{
+  "about": "Hand-written: an answer of /v1/warnings/map and what the map shows of it. Read by the web's warningsMap.test.ts and Android's WarningsMapTest. Areas: 0 is 8-12 E, 48-52 N with a hole at 9-10 E, 49-50 N; 1 is 11-13 E, 50-51 N. The gap is 4-6 E, 49-51 N.",
+  "now": "2026-12-25T12:00:00Z",
+  "answer": {
+    "shapes": [
+      [["_w|A_sN?_yF_yF??~xF~xF?", "ou~AoqP?o}@o}@??n}@n}@?"]],
+      [["_t`BonT?_|Bo}@??~{Bn}@?"]]
+    ],
+    "warnings": [
+      {
+        "id": "today",
+        "group": "WIND",
+        "severity": "moderate",
+        "source": "dwd",
+        "onset": "2026-12-25T10:00:00Z",
+        "expires": "2026-12-25T18:00:00Z",
+        "shape": 0
+      },
+      {
+        "id": "always",
+        "group": "FLOOD",
+        "severity": "moderate",
+        "source": "dwd",
+        "shape": 1
+      },
+      {
+        "id": "tomorrow",
+        "group": "SNOWFALL",
+        "severity": "extreme",
+        "source": "meteoalarm",
+        "issuer": "MeteoSwiss",
+        "issued": "2026-12-25T09:00:00Z",
+        "onset": "2026-12-26T06:00:00Z",
+        "expires": "2026-12-26T12:00:00Z",
+        "shape": 0
+      }
+    ],
+    "gaps": [
+      {
+        "country": "be",
+        "why": "areas",
+        "shape": [["ou~A_yF?_|B_|B??~{B~{B?"]]
+      }
+    ],
+    "checked": {
+      "dwd": "2026-12-25T11:57:00Z",
+      "meteoalarm": "2026-12-25T11:58:00Z"
+    }
+  },
+  "spans": {
+    "now": ["2026-12-25T12:00:00Z", "2026-12-25T12:00:01Z"],
+    "tonight": ["2026-12-25T19:00:00Z", "2026-12-25T23:00:00Z"],
+    "tomorrow": ["2026-12-25T23:00:00Z", "2026-12-26T23:00:00Z"]
+  },
+  "views": [
+    {
+      "name": "an area's edge",
+      "bounds": [7, 47, 8.5, 48.5],
+      "span": "now",
+      "state": null,
+      "gaps": []
+    },
+    {
+      "name": "wholly inside an area",
+      "bounds": [10.4, 48.4, 10.6, 48.6],
+      "span": "now",
+      "state": null,
+      "gaps": []
+    },
+    {
+      "name": "wholly inside its hole",
+      "bounds": [9.4, 49.4, 9.6, 49.6],
+      "span": "now",
+      "state": "empty",
+      "gaps": []
+    },
+    {
+      "name": "the area holds at another time only",
+      "bounds": [8.2, 48.2, 8.4, 48.4],
+      "span": "tonight",
+      "state": "empty",
+      "gaps": []
+    },
+    {
+      "name": "nowhere near",
+      "bounds": [20, 40, 21, 41],
+      "span": "tomorrow",
+      "state": "empty",
+      "gaps": []
+    },
+    {
+      "name": "in a country whose borders we don't have",
+      "bounds": [20, 54, 21, 55],
+      "known": false,
+      "span": "now",
+      "state": "notHere",
+      "gaps": []
+    },
+    {
+      "name": "in a country without areas",
+      "bounds": [4.4, 50, 5.4, 50.5],
+      "span": "now",
+      "state": "notHere",
+      "gaps": ["be"]
+    },
+    {
+      "name": "a corner of that country",
+      "bounds": [2, 50.5, 5, 56],
+      "span": "now",
+      "state": null,
+      "gaps": ["be"]
+    },
+    {
+      "name": "an edge across the view, no corner in it",
+      "bounds": [3, 49.5, 7, 50.5],
+      "span": "now",
+      "state": "notHere",
+      "gaps": ["be"]
+    },
+    {
+      "name": "both",
+      "bounds": [3, 47, 14, 53],
+      "span": "now",
+      "state": null,
+      "gaps": ["be"]
+    }
+  ],
+  "taps": [
+    {
+      "at": [11.5, 50.5],
+      "span": "now",
+      "warnings": ["always", "today"],
+      "gap": null
+    },
+    {
+      "at": [11.5, 50.5],
+      "span": "tomorrow",
+      "warnings": ["tomorrow", "always"],
+      "gap": null
+    },
+    {
+      "at": [9.5, 49.5],
+      "span": "now",
+      "warnings": [],
+      "gap": null
+    },
+    {
+      "at": [5, 50],
+      "span": "now",
+      "warnings": [],
+      "gap": "be"
+    }
+  ]
+}

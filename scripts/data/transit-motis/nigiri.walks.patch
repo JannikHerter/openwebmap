@@ -1,0 +1,295 @@
+diff --git a/include/nigiri/loader/add_walks.h b/include/nigiri/loader/add_walks.h
+new file mode 100644
+index 0000000..00d4270
+--- /dev/null
++++ b/include/nigiri/loader/add_walks.h
+@@ -0,0 +1,14 @@
++#pragma once
++
++#include "nigiri/timetable.h"
++
++namespace nigiri::loader {
++
++// OpenWebMap: walks over real streets between stops that no footpath links yet. The foot
++// profile (useRoutedTransfers in MOTIS) gets the default profile's footpaths and the walks that
++// the file NIGIRI_WALKS knows. NIGIRI_WALKS_WANTED lists the ones it lacks, for
++// scripts/data/transit-walks.py to ask Valhalla. Does nothing without these variables.
++// After build_footpaths().
++void add_walks(timetable&);
++
++}  // namespace nigiri::loader
+diff --git a/src/loader/add_walks.cc b/src/loader/add_walks.cc
+new file mode 100644
+index 0000000..ca85b4c
+--- /dev/null
++++ b/src/loader/add_walks.cc
+@@ -0,0 +1,249 @@
++#include "nigiri/loader/add_walks.h"
++
++#include <algorithm>
++#include <array>
++#include <charconv>
++#include <cmath>
++#include <cstdlib>
++#include <fstream>
++#include <string>
++#include <tuple>
++#include <vector>
++
++#include "geo/latlng.h"
++#include "geo/point_rtree.h"
++
++#include "utl/parallel_for.h"
++#include "utl/verify.h"
++
++#include "nigiri/loader/build_lb_graph.h"
++#include "nigiri/logging.h"
++#include "nigiri/stop.h"
++
++namespace nigiri::loader {
++
++namespace {
++
++constexpr auto const kMaxSeconds = 420U;  // longer ones helped 1 trip in 350
++constexpr auto const kSpeed = 1.2;  // m/s, as apps/transit walks
++constexpr auto const kSpare = 1U;  // min, so that a change isn't missed by seconds
++
++// A stop's position in 1e-5 degrees (1 m): the ids of stops change more often.
++struct point {
++  auto operator<=>(point const&) const = default;
++  std::int32_t lat_, lng_;
++};
++
++// Taken as equally long both ways: the smaller point first.
++struct walk {
++  point a_, b_;
++  std::uint32_t seconds_;  // 0: there is no way
++};
++
++bool before(walk const& x, walk const& y) {
++  return std::tie(x.a_, x.b_) < std::tie(y.a_, y.b_);
++}
++
++walk between(point const x, point const y) {
++  return x < y ? walk{x, y, 0U} : walk{y, x, 0U};
++}
++
++point to_point(geo::latlng const& x) {
++  return {static_cast<std::int32_t>(std::lround(x.lat_ * 1e5)),
++          static_cast<std::int32_t>(std::lround(x.lng_ * 1e5))};
++}
++
++// Per line "lat lng lat lng seconds" (further columns are the script's own), sorted.
++std::vector<walk> read_walks(char const* path) {
++  auto in = std::ifstream{path};
++  utl::verify(in.good(), "cannot read walks from {}", path);
++  auto walks = std::vector<walk>{};
++  auto line = std::string{};
++  while (std::getline(in, line)) {
++    auto v = std::array<std::int32_t, 5>{};
++    auto const* p = line.data();
++    auto const* const end = p + line.size();
++    for (auto& x : v) {
++      p = std::find_if(p, end, [](char const c) { return c != ' '; });
++      auto const r = std::from_chars(p, end, x);
++      utl::verify(r.ec == std::errc{}, "bad line in {}: {}", path, line);
++      p = r.ptr;
++    }
++    auto w = between({v[0], v[1]}, {v[2], v[3]});
++    w.seconds_ = static_cast<std::uint32_t>(std::max(v[4], 0));
++    walks.push_back(w);
++  }
++  std::sort(begin(walks), end(walks), before);
++  return walks;
++}
++
++struct link {
++  location_idx_t to_;
++  std::uint32_t seconds_;
++  bool known_;
++};
++
++bool contains(std::vector<link> const& links, location_idx_t const to) {
++  return std::binary_search(
++      begin(links), end(links), link{to, 0U, false},
++      [](link const& a, link const& b) { return a.to_ < b.to_; });
++}
++
++// From one stop, the walks to the nearest stop of some route to board or to get off, by target.
++// `*_all_` also has the unknown walks, as long as the straight line.
++struct nearest {
++  std::vector<link> board_, alight_, board_all_, alight_all_;
++};
++
++}  // namespace
++
++void add_walks(timetable& tt) {
++  auto const* known_path = std::getenv("NIGIRI_WALKS");
++  auto const* wanted_path = std::getenv("NIGIRI_WALKS_WANTED");
++  if (known_path == nullptr || wanted_path == nullptr) {
++    return;
++  }
++  auto const timer = scoped_timer{"walks between stops"};
++  auto const known = read_walks(known_path);
++  auto const& loc = tt.locations_;
++  auto const n = tt.n_locations();
++
++  using routes_t = std::vector<std::vector<route_idx_t>>;
++  auto board = routes_t(n), alight = routes_t(n);
++  for (auto r = route_idx_t{0U}; r != tt.n_routes(); ++r) {
++    auto const seq = tt.route_location_seq_[r];
++    for (auto i = 0U; i != seq.size(); ++i) {
++      auto const s = stop{seq[i]};
++      if (s.in_allowed() && i + 1U != seq.size()) {
++        board[to_idx(s.location_idx())].push_back(r);
++      }
++      if (s.out_allowed() && i != 0U) {
++        alight[to_idx(s.location_idx())].push_back(r);
++      }
++    }
++  }
++
++  auto const rtree = geo::make_point_rtree(loc.coordinates_);
++  auto found = std::vector<nearest>(n);
++  utl::parallel_for_run(n, [&](std::size_t const idx) {
++    auto const l = location_idx_t{idx};
++    auto const& pos = loc.coordinates_[l];
++    if ((board[idx].empty() && alight[idx].empty()) ||
++        (std::abs(pos.lat_) < 2.0 && std::abs(pos.lng_) < 2.0) /* no position */) {
++      return;
++    }
++
++    auto linked = hash_set<location_idx_t>{l};
++    for (auto const& fp : loc.footpaths_out_[kDefaultProfile][l]) {
++      linked.emplace(fp.target());
++    }
++
++    auto links = std::vector<link>{};
++    for (auto const i : rtree.in_radius(pos, kMaxSeconds * kSpeed)) {
++      auto const to = location_idx_t{i};
++      if (linked.contains(to) || (board[i].empty() && alight[i].empty())) {
++        continue;
++      }
++      auto const w = between(to_point(pos), to_point(loc.coordinates_[to]));
++      auto const it = std::lower_bound(begin(known), end(known), w, before);
++      if (w.a_ == w.b_) {
++        links.push_back({to, 0U, true});
++      } else if (it == end(known) || before(w, *it)) {
++        auto const straight = geo::distance(pos, loc.coordinates_[to]) / kSpeed;
++        links.push_back({to, static_cast<std::uint32_t>(straight), false});
++      } else if (it->seconds_ != 0U && it->seconds_ <= kMaxSeconds) {
++        links.push_back({to, it->seconds_, true});
++      }
++    }
++    std::sort(begin(links), end(links), [](link const& a, link const& b) {
++      return std::tie(a.seconds_, a.to_) < std::tie(b.seconds_, b.to_);
++    });
++
++    auto const pick = [&](routes_t const& routes, bool const all) {
++      auto reached = hash_set<route_idx_t>{};
++      for (auto const x : linked) {
++        reached.insert(begin(routes[to_idx(x)]), end(routes[to_idx(x)]));
++      }
++      auto picked = std::vector<link>{};
++      for (auto const& x : links) {
++        auto is_nearest = false;
++        if (all || x.known_) {
++          for (auto const r : routes[to_idx(x.to_)]) {
++            is_nearest |= reached.insert(r).second;
++          }
++        }
++        if (is_nearest) {
++          picked.push_back(x);
++        }
++      }
++      std::sort(begin(picked), end(picked),
++                [](link const& a, link const& b) { return a.to_ < b.to_; });
++      return picked;
++    };
++    found[idx] = {pick(board, false), pick(alight, false), pick(board, true),
++                  pick(alight, true)};
++  });
++
++  // A walk from a to b is of use when b is the nearest stop to board some route from a, and a
++  // the nearest one to get off some route for b. A city's stops would have hundreds otherwise.
++  auto n_added = 0U;
++  auto out = std::vector<std::vector<footpath>>(n), in = out;
++  auto wanted = std::vector<walk>{};
++  for (auto l = location_idx_t{0U}; l != n; ++l) {
++    for (auto const& x : found[to_idx(l)].board_) {
++      if (!contains(found[to_idx(x.to_)].alight_, l)) {
++        continue;
++      }
++      auto const d = std::max({duration_t{(x.seconds_ + 59U) / 60U + kSpare},
++                               duration_t{loc.transfer_time_[l]},
++                               duration_t{loc.transfer_time_[x.to_]}});
++      out[to_idx(l)].emplace_back(x.to_, d);
++      in[to_idx(x.to_)].emplace_back(l, d);
++      ++n_added;
++    }
++    for (auto const& x : found[to_idx(l)].board_all_) {
++      if (!x.known_ && contains(found[to_idx(x.to_)].alight_all_, l)) {
++        wanted.push_back(between(to_point(loc.coordinates_[l]),
++                                 to_point(loc.coordinates_[x.to_])));
++      }
++    }
++  }
++
++  // (left empty without walks: MOTIS then takes the default profile)
++  if (n_added != 0U) {
++    auto const write = [&](auto& profiles, std::vector<std::vector<footpath>>& added) {
++      for (auto l = location_idx_t{0U}; l != n; ++l) {
++        auto& fps = added[to_idx(l)];
++        for (auto const fp : profiles[kDefaultProfile][l]) {
++          fps.push_back(fp);
++        }
++        std::sort(begin(fps), end(fps), [](footpath const a, footpath const b) {
++          return std::tuple{a.duration(), a.target()} <
++                 std::tuple{b.duration(), b.target()};
++        });
++        profiles[kFootProfile].emplace_back(fps);
++      }
++    };
++    write(tt.locations_.footpaths_out_, out);
++    write(tt.locations_.footpaths_in_, in);
++    build_lb_graph<direction::kForward>(tt, kFootProfile);
++    build_lb_graph<direction::kBackward>(tt, kFootProfile);
++  }
++
++  std::sort(begin(wanted), end(wanted), before);
++  auto file = std::ofstream{wanted_path};
++  auto n_wanted = 0U;
++  for (auto i = 0U; i != wanted.size(); ++i) {
++    if (i == 0U || before(wanted[i - 1U], wanted[i])) {
++      auto const& [a, b, _] = wanted[i];
++      file << a.lat_ << ' ' << a.lng_ << ' ' << b.lat_ << ' ' << b.lng_ << '\n';
++      ++n_wanted;
++    }
++  }
++  file.close();
++  utl::verify(file.good(), "cannot write {}", wanted_path);
++  log(log_lvl::info, "loader.walks", "{} walks added, {} known, {} wanted",
++      n_added, known.size(), n_wanted);
++}
++
++}  // namespace nigiri::loader
+diff --git a/src/loader/init_finish.cc b/src/loader/init_finish.cc
+index 2dbf0bb..9cdd185 100644
+--- a/src/loader/init_finish.cc
++++ b/src/loader/init_finish.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "geo/box.h"
+ 
++#include "nigiri/loader/add_walks.h"
+ #include "nigiri/loader/build_footpaths.h"
+ #include "nigiri/loader/build_lb_graph.h"
+ #include "nigiri/loader/register.h"
+@@ -223,6 +224,7 @@ void finalize(timetable& tt, finalize_options const opt) {
+   rebuild_route_traffic_days(tt);
+   build_lb_graph<direction::kForward>(tt, kDefaultProfile);
+   build_lb_graph<direction::kBackward>(tt, kDefaultProfile);
++  add_walks(tt);
+   build_location_tree(tt);
+   assign_stops_to_flex_areas(tt);
+   assign_importance(tt);

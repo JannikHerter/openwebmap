@@ -61,6 +61,49 @@ deploy the change**, or let the style do without for a month. The archive says w
 from with MapLibre's own evaluator: the same features for every layer of every style, the same value
 for every property. `--styles=<dir>` adds the styles of a released app.
 
+## Tiles left out
+
+An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
+enlarge the coarser tile there. It starts with the first update that serves a country of `COARSE_AROUND` (Türkiye).
+
+**Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
+of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
+below zoom 10 stay only where they touch
+
+- the box around all the *other* served countries: what had full detail without this country keeps it, or
+- the country's own box and half a degree around it.
+
+`regions.sh` gives that as `COARSE_OUTSIDE` to `convert-tiles.sh`, which passes it on to `owm-tiles` for the basemap and the terrain
+(`apps/tiles/src/leave_out.rs`). Tiles that are left out are never downloaded from Protomaps. The terrain's extract comes whole and gets smaller when it is converted.
+The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). A real cut at the edge (Syria's coast, 36–37° E, 34.7–35.8° N): basemap 19.0 → 8.9 MB,
+terrain 18.8 → 11.8 MB, every tile with full detail byte for byte the same. `COARSE_AROUND=""` makes the whole map.
+
+**The switch waits for the web app.** `download.sh tiles` and `download-terrain.sh` ask the web app that runs (`WEB_URL`, by default the gateway on this
+machine) for `/coarser-tile.txt` before they leave anything out, and `swap-staged.sh` asks again before it puts such an archive into service.
+`region-update.sh` asks before each part, so search and layers of the new country don't go live alone. A web app that doesn't know the mark has no such
+file. Then they stop and say what to do. Where nothing listens (a first setup) the download goes on, and `swap-staged.sh` waits for a gateway that runs. With such an archive in service, don't go back to a web app from before 25 December 2026.
+A build host's tiles (`TILES_ON=build`) go live without that look, so `remote-build.sh` has them made whole.
+
+A left-out tile isn't simply missing: it is the eleven bytes `owm:coarser`, compressed like the
+archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can share one copy.
+
+| In the archive | Web app | Android app |
+|---|---|---|
+| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0: online, with a downloaded region and in the 3D view |
+| no entry (open sea) | empty, as before | empty, as before |
+| a tile that fails to load | an error as before: never replaced by a coarser one through this, and asked for again | as before |
+
+- **The web app must be deployed before the first such archive.** Versions before this say "The map can't be loaded right now" at zoom 17.
+  Released Android apps are fine.
+- **The coarser tile has to be there.** Leave out a tile only with a real one above it, and keep the basemap whole up to zoom 10 at least:
+  an area saved offline reaches 5 zooms up from the view, at most from zoom 15.
+- **Road shields** end at zoom 10 in such an area: their tiles are built from the basemap's roads, and there are none.
+- **Contour lines** end a tile before the edge on the web: each tile needs its eight neighbours.
+- What reads tiles itself (search in saved maps, contours, height profiles, the link preview's image) takes a left-out
+  tile for none.
+- Android's 3D view reads tiles in a WebView and has an answer of its own (`TerrainTiles.answer`): 404 for a left-out tile, zero bytes
+  for a missing one and for one that couldn't be read.
+
 ## POIs
 
 Each kind in `POI_KINDS` (361 of them) has a **POI category**, which sets the circle and label
@@ -276,6 +319,35 @@ paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car p
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
 
+## Names keep their direction
+
+MapLibre turns a name along a road over when its last letter is left of its first, and decides
+that anew in every frame. In navigation the map is turned with the road, so the road ahead runs
+straight up the screen, exactly between the two, and each tiny turn of the map turned its names
+over and back. Now a name keeps the direction it was drawn with until it reads more than 20°
+past the vertical. The first time a name is drawn nothing is different, so a still map looks as
+before. (Seen on the web when cycling, walking, or driving with 3D switched off: the 3D driving
+view shows no street names. The Android app has the same rule in its MapLibre,
+`apps/android/maplibre/patches/0024-*`.)
+
+**How it gets into MapLibre.** No release has an option for it (6.23.1, December 2026).
+`apps/web/maplibre-label-direction.ts` is a Vite plugin that changes MapLibre's file while Vite
+loads it: it finds the rule (`requiresOrientationChange` in MapLibre's `src/symbol/projection.ts`)
+by the parts the minifier leaves alone and calls our `turnsOver` instead. Every build goes through
+it, the dev server's and the e2e tests' too; for that the dev server doesn't pre-bundle MapLibre
+(`optimizeDeps.exclude`). A `pnpm patch` would do the same, but MapLibre ships minified: the patch
+would be a 700 kB line, to be made again for every version.
+
+**After a MapLibre upgrade** there is normally nothing to do. If the rule isn't found exactly
+once, the build, the dev server and `maplibre-label-direction.test.ts` (which runs MapLibre's own
+label code) stop with an error that names this section. Then compare `requiresOrientationChange`
+in the new version's `src/` with the pattern `RULE`. Once MapLibre has an option of its own (for
+MapLibre Native: maplibre/maplibre-native#4904), set that and delete the plugin.
+
+**What it doesn't do.** A name can still turn over when the zoom level changes or its tile is
+loaded again, because the new tile's copy of it starts afresh, and while turning at a junction,
+when it would otherwise read clearly upside down.
+
 ## Satellite
 
 Imagery begins at zoom 5 (`apps/places/src/imagery.ts`: a Sentinel-2 mosaic, from 11 aerial
@@ -298,6 +370,11 @@ the CPU draws the map.
 
 ## Changing the style
 
+The start map (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)) draws this style too,
+with an interpreter for the expressions the area, line and place name layers use. A new kind of
+expression there fails `src/first/style.test.ts`: add it to `src/first/expression.ts`. After a change
+of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts/first-map.ts`.
+
 1. Edit `palette.ts`, `layers.ts`, `pois.ts`, `shield-table.ts` or `shields.ts`.
 2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
    build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,
@@ -309,6 +386,8 @@ the CPU draws the map.
    web map reads the values from them.
    A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
    the deploy ([Slim tiles](#slim-tiles)).
+   New lines or symbols of a map layer: also in its legend (`src/map/legend.ts`,
+   [map-layers.md](data-sources/map-layers.md#legends-and-states)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash

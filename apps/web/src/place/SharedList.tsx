@@ -1,22 +1,23 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { t, tn } from "../lib/i18n.ts";
-import { readStored } from "../lib/storage.ts";
 import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
-import { useAppState, useDispatch } from "../state.tsx";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { fitPadding } from "../ui/layout.ts";
+import { fitPlaces } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
-import { type SavedPlace, useSaved } from "./saved.ts";
+import type { SavedPlace } from "./saved.ts";
+import { readSaved, useSaved } from "./savedStore.ts";
 import {
   encodeList,
   LIST_PARAM,
   LONG_LINK,
   linkOfJson,
+  MAX_SHARED_PLACES,
   placeKey,
   readSharedList,
   type SharedList,
@@ -66,7 +67,7 @@ function takeFromHash(): string | undefined {
   window.history.replaceState(
     window.history.state,
     "",
-    `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
+    `${window.location.origin}${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
   );
   return value;
 }
@@ -92,8 +93,7 @@ function open(value: string, fromLink: boolean) {
 }
 
 /** The user's own saved place for one of the list's, if any: its card then shows it saved. */
-const ownOr = (p: SavedPlace) =>
-  readStored<SavedPlace[]>("saved", []).find((s) => placeKey(s) === placeKey(p)) ?? p;
+const ownOr = (p: SavedPlace) => readSaved().find((s) => placeKey(s) === placeKey(p)) ?? p;
 
 export function closeSharedList() {
   session(null);
@@ -142,7 +142,9 @@ export function SharedListSection() {
   const { list } = current;
   const keys = new Set(saved.map(placeKey));
   const isSaved = (p: SavedPlace) => keys.has(placeKey(p));
-  const allSaved = list.places.every(isSaved);
+  const copied = withSavedCopy(saved, list, t("sharedList"));
+  // (with places that don't fit, the button says so)
+  const allSaved = copied.saved === saved && !copied.skipped;
   const n = list.places.length;
   return (
     <section className="place-list shared-list" aria-label={t("sharedList")}>
@@ -186,16 +188,16 @@ export function SharedListSection() {
           onClick={() => {
             // (from what is stored now: another tab may have saved something since)
             let copy: ReturnType<typeof withSavedCopy> | undefined;
-            setSaved((prev) => {
+            const kept = setSaved((prev) => {
               copy = withSavedCopy(prev, list, t("sharedList"));
               return copy.saved;
             });
-            if (!copy) return;
+            if (!copy || !kept) return setMessage(undefined);
             setMessage({
               list,
               text: copy.skipped
                 ? t("sharedListFull", { n: copy.added, skipped: copy.skipped })
-                : t("sharedListSaved", { name: list.name || t("sharedList"), n: copy.added }),
+                : t("sharedListSaved", { name: copy.name, n: copy.added }),
             });
           }}
         >
@@ -218,11 +220,11 @@ export function SharedListSection() {
 export function SharedListMarkers() {
   const map = useMap();
   const current = useSharedList();
-  const { view } = useAppState();
+  const state = useAppState();
   const dispatch = useDispatch();
   const list = current?.status === "ready" ? current.list : undefined;
   const fromLink = current?.status === "ready" && current.fromLink;
-  const visible = Boolean(list) && view !== "directions" && view !== "navigating";
+  const visible = Boolean(list) && !tripShown(state) && state.view !== "navigating";
 
   useEffect(() => {
     if (!map || !list || !visible) return;
@@ -248,26 +250,7 @@ export function SharedListMarkers() {
   useEffect(() => {
     if (!map || !list || !fromLink || shown.current === list) return;
     shown.current = list;
-    const lons = list.places.map((p) => p.lngLat[0]);
-    const lats = list.places.map((p) => p.lngLat[1]);
-    const [w, e, s, n] = [
-      Math.min(...lons),
-      Math.max(...lons),
-      Math.min(...lats),
-      Math.max(...lats),
-    ];
-    // (also a single place: clear of the list's card, like a wider list)
-    map.fitBounds(
-      [
-        [w, s],
-        [e, n],
-      ],
-      {
-        ...fitPadding(map, 60),
-        maxZoom: Math.max(map.getZoom(), 15),
-        duration: 0,
-      },
-    );
+    fitPlaces(map, list.places, 0);
   }, [map, list, fromLink]);
 
   return null;
@@ -302,7 +285,8 @@ export function ShareListDialog({
   }, []);
 
   // (by content: the places come new with every render of the card or panel behind)
-  const json = shared.length ? encodeList({ name: name ?? "", places: shared }) : "";
+  const tooMany = shared.length > MAX_SHARED_PLACES;
+  const json = shared.length && !tooMany ? encodeList({ name: name ?? "", places: shared }) : "";
   useEffect(() => {
     let cancelled = false;
     setLink(undefined);
@@ -367,6 +351,11 @@ export function ShareListDialog({
           />
           {t("shareListNotes")}
         </label>
+      ) : null}
+      {tooMany ? (
+        <p className="dialog-note warning">
+          {t("shareListTooMany", { n: shared.length, max: MAX_SHARED_PLACES })}
+        </p>
       ) : null}
       {link && link.length > LONG_LINK ? (
         <p className="dialog-note warning">{t("shareListLong")}</p>

@@ -37,4 +37,12 @@ export const TRAFFIC: Record<SourceId, "flow" | "events" | null> = {
   a22: "events",
   // the city publishes its own archive since 2017
   "barcelona-flow": null,
+  // open licences, but nobody has read yet whether they let us keep the data
+  berlin: null,
+  "charente-maritime": null,
+  zagreb: null,
+  sct: null,
+  saxony: null,
+  brandenburg: null,
+  "schleswig-holstein": null,
 };
