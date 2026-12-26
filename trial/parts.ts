@@ -45,7 +45,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
     const [z, day, arrive] = j, rows = await part(z.join(","), arrive, Date.parse(`${day}T00:00:00Z`), 86400);
     if (!rows.length) continue;
     nameTrains(rows); rows.sort((x, y) => at(x) - at(y));
-    const A = before(rows) as any[], B = departures(rows) as any[], kept = new Map(B.map((r) => [key(r), r]));
+    const A = before(rows) as any[], B = departures(rows, arrive) as any[], kept = new Map(B.map((r) => [key(r), r]));
     T.boards++; T.rows += A.length; T.rowsNew += B.length;
     const gone = A.filter((r) => !kept.has(key(r)));
     T.gone += gone.length;
