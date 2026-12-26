@@ -26,7 +26,9 @@ opt-level = 2
 # (the tests unpack a lot of blocks)
 [profile.dev.package.miniz_oxide]
 opt-level = 3
-# (… and heights; overflows still panic)
+# (… and map tiles and heights; overflows still panic)
+[profile.dev.package.owm-map]
+opt-level = 2
 [profile.dev.package.owm-heights]
 opt-level = 2
 [profile.dev.package.libwebp-sys]

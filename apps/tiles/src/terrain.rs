@@ -46,7 +46,7 @@ pub fn run(input: &Path, output: &Path, threads: usize, leave_out: Option<&Rule>
     let recipe = format!("terrain 1: z{ZOOM}, webp q{QUALITY} m{METHOD}");
     let metadata = mark(&reader.metadata()?, leave_out)?;
     let kept = AtomicU64::new(0);
-    let job = Job { output, metadata, recipe: &recipe, threads, leave_out };
+    let job = Job { output, metadata, recipe: &recipe, tiles: None, threads, leave_out };
     convert::run(&job, &reader, |z, _, _, bytes| {
         if z != ZOOM {
             return Ok(bytes.to_vec());

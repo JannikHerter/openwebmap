@@ -10,6 +10,6 @@ publish.workspace = true
 owm-heights = { path = "../../crates/owm-heights", features = ["write"] }
 owm-store = { path = "../../crates/owm-store", features = ["write"] }
 # reads the archive and its WebP tiles, and has the height steps of today's archive
-openwebmap-tiles = { path = "../../../apps/tiles", default-features = false }
+openwebmap-tiles = { path = "../../../apps/tiles", default-features = false, features = ["terrain"] }
 # GLO-30's files are TIFFs of deflated blocks
 miniz_oxide.workspace = true

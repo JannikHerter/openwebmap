@@ -35,9 +35,10 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
                          what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
                          blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the road graph in
-                         cells of a pack, which tools/graph-pack makes from Valhalla's graph; `owm-heights`
-                         makes terrain tiles from heights stored near their source's resolution, in packs that
-                         tools/height-pack makes and checks.
+                         cells of a pack, which tools/graph-pack makes from Valhalla's graph; `owm-map` is
+                         the basemap's tiles in little more than half of gzip's size, which tools/map-pack makes and checks;
+                         `owm-heights` makes terrain tiles from heights stored near their source's
+                         resolution, in packs that tools/height-pack makes and checks.
                          `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
                          changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`

@@ -34,6 +34,8 @@ pub struct Job<'a> {
     pub metadata: Vec<u8>,
     /// Names what `f` does, with its version and settings: another recipe starts afresh.
     pub recipe: &'a str,
+    /// The new tiles' compression and type as the header has them. None: like the input's.
+    pub tiles: Option<[u8; 2]>,
     pub threads: usize,
     /// Tiles that only get a mark (leave_out.rs).
     pub leave_out: Option<&'a Rule>,
@@ -232,7 +234,7 @@ where
 }
 
 /// The input's entries, a run that goes on into the next zoom as one per zoom.
-fn split_zooms(reader: &Reader) -> impl Iterator<Item = Result<Entry>> + Send + '_ {
+pub fn split_zooms(reader: &Reader) -> impl Iterator<Item = Result<Entry>> + Send + '_ {
     let mut entries = reader.entries();
     let mut rest: Option<Entry> = None;
     std::iter::from_fn(move || {
@@ -527,6 +529,9 @@ impl Writer {
             h.set_u64(at, v);
         }
         h.0[96] = 1; // clustered
+        if let Some(tiles) = job.tiles {
+            h.0[98..100].copy_from_slice(&tiles);
+        }
         self.data.write_all_at(&root, HEADER_BYTES as u64)?;
         self.data.write_all_at(&h.0, 0)?;
         self.data.sync_all()?;
@@ -657,7 +662,7 @@ mod tests {
     }
 
     fn job<'a>(output: &'a Path, recipe: &'a str) -> Job<'a> {
-        Job { output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3, leave_out: None }
+        Job { output, metadata: br#"{"a":1}"#.to_vec(), recipe, tiles: None, threads: 3, leave_out: None }
     }
 
     #[test]

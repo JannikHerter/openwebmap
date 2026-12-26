@@ -101,7 +101,7 @@ pub fn run(
     // the version: count it up when the same rules give other bytes
     let recipe = format!("slim 1, rules {:016x}", hash.finish());
     let metadata = slimmer.metadata(&reader.metadata()?, &recipe, leave_out)?;
-    let job = Job { output, metadata, recipe: &recipe, threads, leave_out };
+    let job = Job { output, metadata, recipe: &recipe, tiles: None, threads, leave_out };
     thread_local!(static TOOLS: RefCell<Tools> = RefCell::new(Tools::default()));
     convert::run(&job, reader, |z, _, _, stored| {
         TOOLS.with_borrow_mut(|t| {

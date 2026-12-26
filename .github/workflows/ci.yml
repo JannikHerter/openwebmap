@@ -82,7 +82,7 @@ jobs:
         with:
           fetch-depth: 2
       - id: changed
-        # (engine/tools/height-pack builds on apps/tiles)
+        # (engine/tools/map-pack and height-pack build on apps/tiles)
         run: scripts/ci/skip-unchanged.sh apps/geocoder engine apps/tiles
         env:
           PASSED: geocoder
