@@ -382,7 +382,9 @@ data class FollowedTrip(
             said?.aboard == false || (it == broken?.ride && broken.why != Lost.SKIPS && it.on.start - early <= now)
         }
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
-        return TripMoment(step, lost, why, way, current?.aboard == true, walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }, none = current?.none == true, maybeOn)
+        // (without a connection the answer is from a while ago, and they may still be where they were)
+        val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
+        return TripMoment(step, lost, why, way, current?.aboard == true, walk, none = current?.none == true, maybeOn)
     }
 
     /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */

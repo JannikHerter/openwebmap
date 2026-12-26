@@ -101,6 +101,10 @@ class FollowingTest {
         assertNull(stranded.otherWay(needed = true, at("18:30")))
         assertFalse(stranded.copy(plan = TransitPlan(emptyList(), walk)).none)
         assertNull(stranded.copy(own = true).walk)
+        // later without a connection: they may still be where they were
+        val said = Said(1, aboard = false)
+        val later = FollowedTrip(trip, "", "", said, stranded.copy(said = said)).at(walk.end + 3_600_000)
+        assertEquals(walk.end + 3_600_000 + (walk.durationS * 1000).toLong(), later.walk?.end)
         // got off for the next one, which hasn't left yet
         val inIt = stranded.copy(plan = TransitPlan(listOf(trip.copy(legs = trip.legs.drop(1)))), aboard = true)
         assertEquals(listOf(trip.id, null), listOf("17:58", "18:00").map { inIt.otherWay(needed = true, at(it))?.id })
