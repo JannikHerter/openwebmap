@@ -3,12 +3,14 @@
     python3 days_to_gtfs.py <ch|de> <folder with GTFS stops and transfers|-> <new folder> <day files…>
 
 A trip's id is <day>-<its number in the file>, which check.ts finds again. As in the replay (../src/world.rs): extra trips and stops
-aren't in it, nor what was closed all day, nor trips nobody reported.
+aren't in it, nor what was closed all day (but with FORESEEN=0: whoever looks at a day afterwards knows that, not the timetable), nor
+trips nobody reported.
 """
 
 import csv
 import io
 import math
+import os
 import subprocess
 import sys
 from collections import defaultdict
@@ -16,6 +18,7 @@ from pathlib import Path
 
 country, places, out, files = sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4:]
 CLOSED = 4
+FORESEEN = os.environ.get("FORESEEN") != "0"
 LONG = set("ICE IC EC TGV RJ RJX NJ EN ICD ECE FLX IRE D ES WB TLK EIC THA EST NZ".split())
 FAST = set("IR RE PE MEX FEX".split())
 
@@ -120,7 +123,7 @@ for path in files:
         if not usable(head, calls):
             continue
         missing = [hop for hop, gone in hops_of(head, calls) if gone]
-        if missing and all(hops[h][0] == hops[h][1] >= CLOSED for h in missing):
+        if FORESEEN and missing and all(hops[h][0] == hops[h][1] >= CLOSED for h in missing):
             # everybody knows it in the morning
             calls = [c for c in calls if not (c[4] and c[5])]
             closed += 1
