@@ -115,7 +115,7 @@ pub fn parse(text: &str) -> Result<(Many, Option<u64>), String> {
 }
 
 /// Google's encoded polyline, with six digits.
-fn polyline(line: &[Point], out: &mut String) {
+pub fn polyline(line: &[Point], out: &mut String) {
     let mut last = (0, 0);
     for p in line {
         for d in [p.1 - last.1, p.0 - last.0] {
@@ -150,10 +150,11 @@ pub fn write(release: &str, live: Option<u64>, a: &Answer) -> String {
     let Some(r) = a else { return out + "null}" };
     let _ = write!(
         out,
-        "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"",
+        "{{\"time\":{},\"length\":{},\"cost\":{},\"hours\":{},\"line\":\"",
         seconds(r.time),
         r.length,
-        seconds(r.cost)
+        seconds(r.cost),
+        r.hours
     );
     let mut line = String::new();
     polyline(&r.line, &mut line);
@@ -214,14 +215,14 @@ impl Job for Asked {
     }
 }
 
-/// The answer as text, with the release's name.
+/// The answer as text, with the release's name. None from files that don't belong together.
 fn named<T>(data: &Data, s: &Store, step: Step<T>, write: impl Fn(&str, &T) -> String) -> Step<Vec<u8>> {
     match step {
         Step::Load => Step::Load,
         Step::Failed => Step::Failed,
-        Step::Done(a) => match data.release(s) {
-            Ok(release) => Step::Done(write(&release, &a).into_bytes()),
-            Err(_) => Step::Failed,
+        Step::Done(a) => match (data.release(s), data.fits(s)) {
+            (Ok(release), Ok(true)) => Step::Done(write(&release, &a).into_bytes()),
+            _ => Step::Failed,
         },
     }
 }

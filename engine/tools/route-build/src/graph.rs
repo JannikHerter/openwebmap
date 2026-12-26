@@ -1,6 +1,6 @@
 //! Writes the pack `graph` from blocks, or from a pack of `graph-pack`.
 
-use crate::packs::{Files, Pack, entry, keyed, open};
+use crate::packs::{Files, Pack, close, describe, entry, keyed, open};
 use graph_pack::pack::{self, Cell, Trained};
 use owm_graph::block::{self, BORDER, Block, CONTEXTS, Dictionary};
 use owm_graph::rans::Counter;
@@ -100,8 +100,8 @@ fn cells_of(
 }
 
 /// Writes `graph.pack` in the format of `graph-pack`, with the section `places`, and the manifest.
-/// `release`: letters, digits, dots and dashes. `bbox`: for the manifest.
-pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
+/// `release`: letters, digits, dots and dashes. `notes`: more fields for the manifest.
+pub fn write(g: &Source, folder: &str, release: &str, notes: &str) {
     let mut counters = [Counter::new(CONTEXTS), Counter::new(shapes::CONTEXTS)];
     g.d.count(&mut counters[0]);
     let mut crossings = Crossings::default();
@@ -127,11 +127,11 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
     });
     let mut p = open(&format!("{folder}/graph.pack"));
     pack::write(&mut p, g.d, &t, release, cells, [Cursor::default(), Cursor::<Vec<u8>>::default()]).unwrap();
-    places.finish(p, &keys, folder, release, bbox);
+    places.finish(p, &keys, folder, release, notes);
 }
 
 /// The same from a finished pack of `graph-pack`: only what it doesn't have is worked out.
-pub fn copy(pack: &str, folder: &str, bbox: &str) {
+pub fn copy(pack: &str, folder: &str, notes: &str) {
     let to = format!("{folder}/graph.pack");
     let same = std::fs::canonicalize(&to).is_ok_and(|to| to == std::fs::canonicalize(pack).unwrap());
     if same {
@@ -170,7 +170,7 @@ pub fn copy(pack: &str, folder: &str, bbox: &str) {
     }
     let data = files.data.clone();
     let release = files.ask(&mut retry(move |s| data.release(s))).unwrap().0;
-    places.finish(p, &keys, folder, &release, bbox);
+    places.finish(p, &keys, folder, &release, notes);
 }
 
 /// By map cell and small cell the blocks whose roads pass through (their places among all).
@@ -185,7 +185,7 @@ impl Nearby {
     }
 
     /// Writes the section `places`, the last one of the pack, and the manifest.
-    fn finish(self, mut p: Pack, keys: &[Key], folder: &str, release: &str, bbox: &str) {
+    fn finish(self, mut p: Pack, keys: &[Key], folder: &str, release: &str, notes: &str) {
         let places = self.0.into_iter().map(|(key, cells)| {
             let blocks: BTreeSet<u32> = cells.values().flatten().copied().collect();
             let blocks: Vec<u32> = blocks.into_iter().collect();
@@ -196,8 +196,7 @@ impl Nearby {
             (key, Places { blocks, cells }.to_bytes())
         });
         keyed(&mut p, "places", places);
-        let built = p.finish().unwrap();
-        let manifest = format!("{{\"release\":\"{release}\",\"box\":[{bbox}],{}}}\n", entry("graph", &built));
-        std::fs::write(format!("{folder}/manifest.json"), manifest).unwrap();
+        let built = close(p, &format!("{folder}/graph.pack"));
+        describe(folder, &format!("{{\"release\":\"{release}\",{notes},{}}}\n", entry("graph", &built)));
     }
 }

@@ -198,13 +198,21 @@ pub fn arm(d: &Dictionary, b: &Block, node: &Node, slot: usize) -> Arm {
     }
 }
 
+/// Bit of [`Edge::rare`]: lower or narrower than a usual car, [`CAR`].
+pub const NARROW: u32 = 62;
+/// Bit of [`Edge::rare`]: whether and how a car may use the road, or go on from it, depends on the hour.
+pub const HOURS: u32 = 63;
+/// Height and width in centimetres that Valhalla takes for a car when nobody says another one.
+pub const CAR: [u64; 2] = [160, 190];
+
 const SIGNAL: u32 = 28;
 const STOP: u32 = 31;
 
 /// Valhalla's rare bits next to each other: country crossing, the two masks of turn restrictions over
 /// several roads and their flag, then from bit 26 lane connectivity, turn lanes, [`SIGNAL`]…
 /// Bit 37 says that the dead end flag isn't what the end junction says. From bit 38 on: 1 + the road that
-/// Valhalla takes for the other direction, where that isn't the right one (twin roads).
+/// Valhalla takes for the other direction, where that isn't the right one (twin roads). The last two bits,
+/// [`NARROW`] and [`HOURS`], sum up what the guide says in detail: a search has to know that much.
 pub fn pack_rare(w: &[u64; 6], odd_dead_end: bool) -> u64 {
     let f = |v: u64, at: u32, n: u32| u64::from(bits(v, at, n));
     f(w[0], 63, 1)

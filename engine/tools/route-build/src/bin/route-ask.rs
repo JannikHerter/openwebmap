@@ -18,7 +18,7 @@ use owm_route::snap::metres;
 use owm_route::states::BlockKey;
 use owm_route::vehicle::Vehicle;
 use owm_store::retry;
-use route_build::packs::Files;
+use route_build::packs::{Files, number};
 use route_build::util::{Rng, pct};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
@@ -44,7 +44,7 @@ enum Theirs {
 }
 
 /// Points of a line in Valhalla's writing, six digits after the point.
-fn polyline(text: &str) -> Vec<Point> {
+fn points(text: &str) -> Vec<Point> {
     let (mut out, mut bytes, mut at) = (Vec::new(), text.bytes(), [0i32; 2]);
     loop {
         for x in &mut at {
@@ -89,17 +89,15 @@ fn shared(line: &[Point], other: &[Point]) -> f64 {
     all.iter().filter(close).count() as f64 * 100.0 / all.len() as f64
 }
 
-/// Asks a server for a route.
-fn valhalla(host: &str, vehicle: &Vehicle, live: bool, a: Point, b: Point, bbox: &[f64]) -> Theirs {
-    let place =
-        |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
+/// Who travels, as the web app says it.
+fn options(vehicle: &Vehicle, live: bool) -> String {
     // as the web app asks (apps/web/src/directions/valhalla.ts)
     let bike = |x: &str| {
         format!(
             "\"costing\":\"bicycle\",\"costing_options\":{{\"bicycle\":{{\"use_ferry\":0.5,\"bicycle_type\":{x}}}}}"
         )
     };
-    let options = match vehicle.name() {
+    match vehicle.name() {
         "bike-city" => bike("\"Hybrid\""),
         "bike-road" => bike("\"Road\",\"use_roads\":0.6"),
         "bike-mountain" => bike("\"Mountain\",\"avoid_bad_surfaces\":0"),
@@ -110,24 +108,55 @@ fn valhalla(host: &str, vehicle: &Vehicle, live: bool, a: Point, b: Point, bbox:
         // (with a time it searches by other rules: `Mode::keeps_out`)
         _ => "\"date_time\":{\"type\":0},\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}"
             .into(),
-    };
-    let body =
-        format!("{{\"locations\":[{},{}],{options},\"directions_type\":\"none\"}}", place(a), place(b));
+    }
+}
+
+fn post(host: &str, action: &str, body: &str) -> String {
     let mut answer = String::new();
     std::net::TcpStream::connect(host)
         .and_then(|mut s| {
-            write!(s, "POST /route HTTP/1.0\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}", body.len())?;
+            let n = body.len();
+            write!(s, "POST /{action} HTTP/1.0\r\nHost: x\r\nContent-Length: {n}\r\n\r\n{body}")?;
             s.read_to_string(&mut answer)
         })
         .expect("the server doesn't answer");
-    let Some((_, sum)) = answer.rsplit_once("\"summary\":") else {
+    answer
+}
+
+/// The field of a route's summary; the last one is that of the whole trip.
+fn summed(answer: &str, name: &str) -> Option<f64> {
+    let v = answer.rsplit_once("\"summary\":")?.1.split_once(&format!("\"{name}\":"))?.1;
+    v.split([',', '}']).next()?.parse().ok()
+}
+
+/// What a server's own rules make of our way.
+fn priced(host: &str, vehicle: &Vehicle, live: bool, line: &[Point]) -> Option<f64> {
+    let mut text = String::new();
+    owm_route::ask::polyline(line, &mut text);
+    let body = format!(
+        "{{\"encoded_polyline\":\"{}\",\"shape_match\":\"map_snap\",{},\"directions_type\":\"none\"}}",
+        text.replace('\\', "\\\\"),
+        options(vehicle, live)
+    );
+    summed(&post(host, "trace_route", &body), "cost")
+}
+
+/// Asks a server for a route.
+fn valhalla(host: &str, vehicle: &Vehicle, live: bool, a: Point, b: Point, bbox: &[f64]) -> Theirs {
+    let place =
+        |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
+    let body = format!(
+        "{{\"locations\":[{},{}],{},\"directions_type\":\"none\"}}",
+        place(a),
+        place(b),
+        options(vehicle, live)
+    );
+    let answer = post(host, "route", &body);
+    if !answer.contains("\"summary\":") {
         let error = answer.split_once("\"error\":\"").and_then(|x| x.1.split_once('"'));
         return Theirs::None(error.unwrap_or_else(|| panic!("the server says {answer}")).0.into());
-    };
-    let get = |name: &str| -> f64 {
-        let v = sum.split_once(&format!("\"{name}\":")).unwrap().1;
-        v.split([',', '}']).next().unwrap().parse().unwrap()
-    };
+    }
+    let get = |name: &str| summed(&answer, name).unwrap();
     let inside = get("min_lon") > bbox[0]
         && get("min_lat") > bbox[1]
         && get("max_lon") < bbox[2]
@@ -137,7 +166,7 @@ fn valhalla(host: &str, vehicle: &Vehicle, live: bool, a: Point, b: Point, bbox:
     }
     // (a backslash is a letter of its writing, a quotation mark isn't)
     let line = answer.split_once("\"shape\":\"").and_then(|x| x.1.split_once('"')).unwrap().0;
-    let line = polyline(&line.replace("\\\\", "\\"));
+    let line = points(&line.replace("\\\\", "\\"));
     Theirs::Route { seconds: get("time"), metres: get("length") * 1000.0, cost: get("cost"), line }
 }
 
@@ -196,7 +225,7 @@ fn main() {
                     files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
                 let edge = &block.edges[e as usize];
                 let node = block.nodes[block.nodes.partition_point(|n| n.first <= e) - 1];
-                let lane = vehicle.mode().lane(d.way(&block, edge.way), edge.reversed);
+                let lane = vehicle.mode().lane(d.way(&block, edge.way), edge);
                 println!(
                     "  {b:x}/{e}: {length} m, {:.1} s, {:.1} km/h, class {}, kind {}, junction kind {} flags {:b}, residents {}, nowhere {}",
                     f64::from(*time) / 1000.0,
@@ -216,6 +245,11 @@ fn main() {
     let manifest = std::fs::read_to_string(format!("{}/manifest.json", args[1])).unwrap();
     let bbox = manifest.split_once("\"box\":[").unwrap().1.split_once(']').unwrap().0;
     let bbox: Vec<f64> = bbox.split(',').map(|v| v.parse().unwrap()).collect();
+    if let Some(host) = option("--valhalla") {
+        // the two only agree on the same roads
+        let theirs = number(&post(&host, "status", "{}"), "tileset_last_modified");
+        assert_eq!(number(&manifest, "tiles"), theirs, "the server has other roads than these files");
+    }
     // places next to junctions anywhere in the graph
     let n: usize = option("--routes").map_or(100, |v| v.parse().unwrap());
     let tree = files.data.clone();
@@ -307,6 +341,7 @@ fn main() {
     let mut again = 0;
     let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
     let (mut slower, mut longer, mut dearer, mut same) = (vec![], vec![], vec![], vec![]);
+    let (mut hours, mut agreed, mut better) = (0, 0, 0);
     let (mut only_ours, mut only_theirs, mut neither, mut outside, mut elsewhere) = (0, 0, 0, 0, 0);
     for &(a, b) in &asked {
         if !has("--warm") {
@@ -382,22 +417,27 @@ fn main() {
                 (Theirs::Route { seconds, metres, cost, line }, Some(_)) => (seconds, metres, cost, line),
             };
         let r = route.unwrap();
+        hours += usize::from(r.hours);
         let percent = |ours: u32, theirs: f64| (f64::from(ours) / theirs.max(1.0) - 1.0) * 100.0;
         slower.push(percent(r.time, seconds * 1000.0));
         longer.push(percent(r.length, length));
         dearer.push(percent(r.cost, cost * 1000.0));
         same.push(shared(&r.line, &line));
+        let price = priced(&host, &vehicle, live.is_some(), &r.line).unwrap_or(f64::INFINITY);
+        agreed += usize::from(percent(r.cost, price * 1000.0).abs() <= 1.0);
+        better += usize::from(price < cost * 0.99);
         let ends = [(r.line[0], line[0]), (r.line[r.line.len() - 1], line[line.len() - 1])];
         let apart = ends.map(|(p, q)| metres(p, q));
         elsewhere += usize::from(apart.iter().any(|&m| m > 50));
         let last = same.len() - 1;
         if slower[last].abs() > 5.0 || same[last] < 80.0 || apart.iter().any(|&m| m > 50) {
             println!(
-                "  {a:?} → {b:?}: {} s, {} m, cost {}; the server {seconds} s, {length:.0} m, cost {cost:.0}; {:.0} % on its way, ends {apart:?} m apart",
+                "  {a:?} → {b:?}: {} s, {} m, cost {}; the server {seconds} s, {length:.0} m, cost {cost:.0}, and ours would cost it {price:.0}; {:.0} % on its way{}, ends {apart:?} m apart",
                 r.time / 1000,
                 r.length,
                 r.cost / 1000,
-                same[last]
+                same[last],
+                if r.hours { ", depends on the hour" } else { "" }
             );
         }
     }
@@ -435,9 +475,12 @@ fn main() {
         );
         let on = |x: f64| same.iter().filter(|&&s| s >= x).count();
         println!(
-            "  on the server's way: {} all along (99 %), {} mostly (80 %); {elsewhere} begin or end more than 50 m from the server's",
+            "  on the server's way: {} all along (99 %), {} mostly (80 %); {elsewhere} begin or end more than 50 m from the server's; {hours} depend on the hour",
             on(99.0),
             on(80.0)
+        );
+        println!(
+            "  the server gives our way the same cost (1 %) {agreed} times; by its own rules ours is more than 1 % better than its answer {better} times"
         );
         show("% longer time", &slower);
         show("% more metres", &longer);

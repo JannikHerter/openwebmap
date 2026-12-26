@@ -44,6 +44,9 @@ pub struct Route {
     pub time: u32,
     /// Metres.
     pub length: u32,
+    /// Whether it leads over a road that is closed at certain hours, or where a turn is forbidden then. All of them
+    /// count as open here, so without one the route is the best one at any hour; with one a server has to say.
+    pub hours: bool,
     pub line: Vec<Point>,
     /// Block and number of each road, its part of `length` and, with the junction before it, of `time`.
     pub roads: Vec<((BlockKey, u32), u32, u32)>,
@@ -884,6 +887,9 @@ impl RouteJob {
             cost: best.0 - ZERO,
             time: sum(&times),
             length: sum(&lengths),
+            hours: way
+                .iter()
+                .any(|&v| road(&g, v).map_or_else(|| middle.state(v).hours, |r| roads.lane(r).hours)),
             line,
             roads: way.iter().zip(lengths.iter().zip(&times)).map(|(&v, (&l, &t))| (name(v), l, t)).collect(),
             work,

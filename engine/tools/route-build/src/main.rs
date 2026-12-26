@@ -10,7 +10,7 @@
 
 use graph_pack::{convert, order, valhalla};
 use owm_route::vehicle::Vehicle;
-use route_build::{graph, tree};
+use route_build::{graph, speeds, tree};
 use std::fs::File;
 
 fn main() {
@@ -19,11 +19,12 @@ fn main() {
     let number = |name: &str, default: usize| option(name).map_or(default, |v| v.parse().unwrap());
     let bbox: Vec<f64> = args[2].split(',').map(|v| v.parse().unwrap()).collect();
     let folder = &args[3];
+    let notes = |text: String| format!("\"box\":[{}]{text}", args[2]);
     std::fs::create_dir_all(folder).unwrap();
     if args[1].ends_with(".pack") {
         let late = ["--name", "--block", "--limits"].into_iter().find(|&o| args.iter().any(|a| a == o));
         assert!(late.is_none(), "{} is for graph-pack: this graph is finished", late.unwrap());
-        graph::copy(&args[1], folder, &args[2]);
+        graph::copy(&args[1], folder, &notes(String::new()));
     } else {
         let file = File::open(&args[1]).unwrap();
         // the file isn't written while this runs
@@ -34,7 +35,8 @@ fn main() {
             convert::use_limits(&a, &mut g);
         }
         println!("{} junctions, {} directed roads", g.nodes.len(), g.edges.len());
-        let o = order::order(&g, number("--block", 1024));
+        let block = number("--block", 1024);
+        let o = order::order(&g, block);
         let c = convert::Converter::new(&a, &g, &o, 4096);
         let more = convert::More::new(&a, &g);
         let source = graph::Source {
@@ -44,7 +46,9 @@ fn main() {
             shapes: &|b, x| c.shapes(&a, b, x, &mut 0),
             guide: &|b, x| c.guide(&a, &more, b, x).to_bytes(),
         };
-        graph::write(&source, folder, &option("--name").unwrap_or("try".into()), &args[2]);
+        // with these two the roads of a block can be found in Valhalla's files again
+        let made = format!(",\"tiles\":{},\"block\":{block}", speeds::written(&file));
+        graph::write(&source, folder, &option("--name").unwrap_or("try".into()), &notes(made));
     }
     let o = tree::Options::default();
     tree::write(

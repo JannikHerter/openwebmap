@@ -41,6 +41,8 @@ pub struct Converter<'a> {
     pub cut_off: usize,
     /// Of each road into another block its place among the roads between the two.
     ranks: HashMap<u32, u32>,
+    /// By (tile, edge): see [`limits`].
+    limits: HashMap<(u32, u32), u64>,
 }
 
 /// The roads between two blocks, sorted by what both of them know and no edit elsewhere changes: where the road
@@ -185,6 +187,26 @@ fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)
     (out, cut_off)
 }
 
+/// Which roads have [`block::NARROW`] or [`block::HOURS`] because of what Valhalla calls access restrictions.
+fn limits(a: &Archive, g: &Graph) -> HashMap<(u32, u32), u64> {
+    let tiles: BTreeSet<u32> = g.edges.iter().map(|e| e.tile).collect();
+    let mut out = HashMap::new();
+    for t in tiles.iter().map(|k| &a.tiles[k]) {
+        // type (6 bits), vehicles (12, the first is a car), whether it isn't for those who live there
+        for (e, kind, value) in t.limits().filter(|x| x.1 >> 6 & 1 == 1) {
+            let except = kind >> 18 & 1 == 1;
+            let bit = match kind & 63 {
+                k @ (1 | 2) if !except && value < block::CAR[k as usize - 1] => block::NARROW,
+                // open at certain hours, closed then, or only for those who live there then
+                6..=8 => block::HOURS,
+                _ => continue,
+            };
+            *out.entry((t.key, e)).or_default() |= 1u64 << bit;
+        }
+    }
+    out
+}
+
 /// The commonest first, at most so many.
 fn by_frequency<T: Copy + Ord>(counts: &HashMap<T, u64>, most: usize) -> Vec<T> {
     let mut v: Vec<(T, u64)> = counts.iter().map(|(&t, &n)| (t, n)).collect();
@@ -261,7 +283,7 @@ impl<'a> Converter<'a> {
             if forward(&e.w) == 1 || e.opposite == NONE {
                 *k.ways.entry(way(g, e)).or_default() += 1;
             }
-            *k.rare.entry(block::pack_rare(&e.w, false)).or_default() += 1;
+            *k.rare.entry(block::pack_rare(&e.w, false) | self.limits(e)).or_default() += 1;
         }
         for n in &g.nodes[..g.own] {
             *k.access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
@@ -285,6 +307,7 @@ impl<'a> Converter<'a> {
             longer,
             cut_off,
             ranks: ranks(a, g, o),
+            limits: limits(a, g),
         };
         c.use_tables(a, d);
         c
@@ -300,6 +323,11 @@ impl<'a> Converter<'a> {
             });
         }
         self.d = d;
+    }
+
+    /// The bits of [`Edge::rare`] that say whether a car may use a road.
+    fn limits(&self, e: &crate::valhalla::Edge) -> u64 {
+        self.limits.get(&(e.tile, e.index)).copied().unwrap_or(0)
     }
 
     pub fn key(&self, b: usize) -> Key {
@@ -356,7 +384,7 @@ impl<'a> Converter<'a> {
                     restrictions: bits(e.w[0], 46, 8) as u8,
                     heading: if s < ARMS { (n.w[3] >> (8 * s)) as u8 } else { 0 },
                     same_name: bits(e.w[2], 32, 8) as u8,
-                    rare: block::pack_rare(&e.w, odd_dead_end) | odd_back << 38,
+                    rare: block::pack_rare(&e.w, odd_dead_end) | odd_back << 38 | self.limits(e),
                 });
             }
             out.nodes.push(Node {
@@ -378,6 +406,9 @@ impl<'a> Converter<'a> {
                 out.extra_rules.push(*rule);
                 self.d.rules.len() + out.extra_rules.len() - 1
             });
+            if !r.backwards && rule[0] >> 46 & 1 == 1 && rule[2] >> 4 & 1 == 1 {
+                out.edges[r.edge as usize].rare |= 1 << block::HOURS;
+            }
             out.longer.push(Longer { rule: number as u16, ..r.clone() });
         }
         // the turns that the rules don't give
@@ -551,7 +582,7 @@ impl<'a> Converter<'a> {
                     | u64::from(e.curvature) << 60;
                 // both directions of a loop name the lower slot
                 let back = if e.to == p as u32 { e.back.min(s as u8) } else { e.back };
-                let odd = e.rare >> 38;
+                let odd = e.rare >> 38 & 0xff;
                 let mut slots = (s as u64) << 32 | if odd > 0 { odd - 1 } else { u64::from(back) } << 39;
                 if to == NONE {
                     slots = was.w[5] & (0x3fff << 32); // the neighbouring block knows it

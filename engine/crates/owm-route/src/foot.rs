@@ -1,7 +1,7 @@
 //! What a walker pays, by the rules of Valhalla's `pedestrian` costing (`sif/pedestriancost.cc`) with the options the
 //! apps use, on foot and in a wheelchair. In whole numbers, as in [`crate::cost`].
 
-use crate::cost::{ALLEY, FERRY, LIVING_STREET, Lane, RAIL_FERRY, SERVICE, STEPS, TRACK};
+use crate::cost::{ALLEY, FERRY, LADDER, LIVING_STREET, Lane, RAIL_FERRY, SERVICE, STEPS, TRACK};
 use owm_graph::block::{Edge, Node};
 use owm_graph::turns::Turn;
 
@@ -9,7 +9,6 @@ const DRIVEWAY: u32 = 4;
 const SIDEWALK: u32 = 24;
 const FOOTWAY: u32 = 25;
 const ELEVATOR: u32 = 33;
-const LADDER: u32 = 36;
 
 /// By weighted grade, from 10 % down to 15 % up, in hundredths: how much longer it takes …
 const GRADE_TIME: [u32; 16] = [133, 122, 108, 97, 88, 92, 100, 110, 120, 133, 143, 157, 183, 203, 223, 250];
@@ -61,7 +60,8 @@ impl Foot {
     /// From one road onto the next, in milliseconds: see [`crate::cost::Car::across`].
     pub fn across(&self, n: &Node, from: &Lane, onto: &Lane, e: &Edge, slot: usize, turn: Turn) -> u32 {
         match onto.kind {
-            STEPS | LADDER => return if self.wheelchair { 600_000 } else { 30_000 },
+            // (closed to wheelchairs)
+            STEPS | LADDER => return 30_000,
             // (Valhalla counts an elevator's floors where it is a junction, which the graph doesn't have)
             ELEVATOR => return 5_000,
             _ if n.kind == 14 => return 5_000,

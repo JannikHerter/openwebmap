@@ -13,7 +13,7 @@
 use crate::cch::{self, Metric};
 use crate::graph::{Cells, Crossings, add_cells};
 use crate::hierarchy::{self, Hierarchy, Layout, Task, Ways, Weighted};
-use crate::packs::{Files, entry, hierarchy as name_of, keyed, open, section};
+use crate::packs::{Files, close, describe, entry, hierarchy as name_of, keyed, open, section};
 use crate::split::{Split, split};
 use owm_graph::block::BORDER;
 use owm_graph::shapes::Point;
@@ -493,8 +493,8 @@ struct FastRoads {
     carries: BTreeMap<Carry, u64>,
     /// From, to, and what the turn costs, how long it takes and what a measured speed before it takes off.
     turns: Vec<(u64, u64, [u32; 3])>,
-    /// Length, speed and factor of the road, and the factor with a measured speed.
-    states: Vec<(u64, [u32; 4])>,
+    /// Length, speed and factor of the road, the factor with a measured speed, and [`FastState::hours`].
+    states: Vec<(u64, [u32; 5])>,
 }
 
 impl FastRoads {
@@ -524,7 +524,8 @@ impl FastRoads {
             let road = states.states[s as usize].road;
             let (lane, e) = (roads.lane(road), roads.edge(road).1);
             let factors = [Live::Unknown, Live::Speed(1)].map(|live| vehicle.factor(&lane, e, live));
-            self.states.push((number(s), [e.length, vehicle.speed(&lane, e), factors[0], factors[1]]));
+            let speed = vehicle.speed(&lane, e);
+            self.states.push((number(s), [e.length, speed, factors[0], factors[1], lane.hours.into()]));
         }
     }
 
@@ -572,7 +573,7 @@ impl FastRoads {
                 ..Fast::default()
             };
             for &i in &order {
-                let (s, [length, speed, factor, measured]) = states[i];
+                let (s, [length, speed, factor, measured, hours]) = states[i];
                 f.states.push(FastState {
                     edge: (s >> 24) as u32 & 0xf_ffff,
                     phase: if s & 1 == 1 { Phase::In } else { Phase::Out },
@@ -582,6 +583,7 @@ impl FastRoads {
                     speed,
                     factor,
                     measured: Some(measured).filter(|&m| m != factor),
+                    hours: hours == 1,
                 });
                 for &(_, t, [cost, wait, less]) in out(s) {
                     f.turns.push(FastTurn {
@@ -886,7 +888,8 @@ pub fn write(folder: &str, o: &Options) {
     let turns = out.fast.turns.len();
     let fast = out.fast.blocks(&plan.keys);
     let pack = name_of(&o.vehicle);
-    let mut p = open(&format!("{folder}/{pack}.pack"));
+    let path = format!("{folder}/{pack}.pack");
+    let mut p = open(&path);
     for (name, parts) in ["up", "down"].into_iter().zip(out.parts) {
         section(&mut p, name, parts);
     }
@@ -896,7 +899,10 @@ pub fn write(folder: &str, o: &Options) {
         x.no_entry.sort_unstable();
         x.to_bytes()
     });
+    let data = files.data.clone();
+    let graph = files.ask(&mut retry(move |s| data.graph_crc(s))).unwrap().0;
     keyed(&mut p, "links", plan.keys.iter().copied().zip(links));
+    p.meta(graph.to_le_bytes().to_vec());
     keyed(&mut p, "near", near);
     for (name, ways) in ["ways-up", "ways-down"].into_iter().zip(out.ways) {
         keyed(&mut p, name, ways.into_iter().flatten());
@@ -908,7 +914,7 @@ pub fn write(folder: &str, o: &Options) {
     let shapes: Vec<_> = fast.iter().map(|(key, _, own)| (*key, lines(&mut files, *key, own))).collect();
     keyed(&mut p, "fast", fast.into_iter().map(|(k, f, _)| (k, f)));
     keyed(&mut p, "fast-shapes", shapes);
-    let built = p.finish().unwrap();
+    let built = close(p, &path);
     let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
     // in place of the one there was
     let entries = manifest.trim_end().strip_suffix("}}").unwrap().split("},");
@@ -916,6 +922,6 @@ pub fn write(folder: &str, o: &Options) {
     let mut entries: Vec<String> = entries.filter(|e| !e.starts_with(&own)).map(String::from).collect();
     entries.push(entry(&pack, &built).trim_end_matches('}').into());
     let manifest = format!("{}}}}}\n", entries.join("},"));
-    std::fs::write(format!("{folder}/manifest.json"), manifest).unwrap();
+    describe(folder, &manifest);
     plan.say(&format!("hierarchy {:.2} MB", built.len as f64 / 1e6));
 }

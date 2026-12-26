@@ -12,6 +12,8 @@ pub const ALLEY: u32 = 5;
 pub const LIVING_STREET: u32 = 10;
 pub const SERVICE: u32 = 11;
 pub const STEPS: u32 = 26;
+pub const ESCALATOR: u32 = 34;
+pub const LADDER: u32 = 36;
 pub const FERRY: u32 = 41;
 pub const RAIL_FERRY: u32 = 42;
 const IMPASSABLE: u32 = 7;
@@ -83,6 +85,9 @@ pub struct Lane {
     pub sidewalk: bool,
     /// Of a hiking path, by its SAC scale: 0 = none, 1 = T1 … 6 = T6
     pub difficulty: u32,
+    /// For a car it depends on the hour whether it is open, or which way one may go on from it. It counts as open
+    /// here, so a route without such roads is right at any hour, and one with them says so.
+    pub hours: bool,
 }
 
 impl Lane {
@@ -112,6 +117,7 @@ impl Lane {
             dismount: bits(s[1], 41, 1) == 1,
             sidewalk: bits(s[1], 42, 2) != 0,
             difficulty: bits(s[1], 34, 3),
+            hours: false,
         }
     }
 }

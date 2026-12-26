@@ -1,8 +1,9 @@
-//! What is known about roads right now, as text: a line for each with the block's key, the road's number in it, and
-//! the speed in km/h or `closed`. Nobody writes that yet, so this makes it from the file that our traffic service
+//! What is known about roads right now, as text: when it was known (UTC in milliseconds) and which graph it is about
+//! ([`owm_route::data::Data::graph_crc`]), then a line for each road with the block's key, the road's number in it,
+//! and the speed in km/h or `closed`. Nobody writes that yet, so this makes it from the file that our traffic service
 //! writes for Valhalla.
 
-use crate::packs::Files;
+use crate::packs::{self, Files};
 use crate::util::Rng;
 use graph_pack::{order, valhalla};
 use owm_route::cost::Live;
@@ -14,17 +15,22 @@ use std::fmt::Write;
 
 pub type Known = Vec<(BlockKey, u32, Live)>;
 
-pub fn read(text: &str) -> Option<Known> {
+/// When, about which graph, and what.
+pub fn read(text: &str) -> Option<(u64, u32, Known)> {
     let line = |l: &str| {
         let mut words = l.split(' ');
         let (key, road, speed) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?);
         Some((key, road, if speed == "closed" { Live::Closed } else { Live::Speed(speed.parse().ok()?) }))
     };
-    text.lines().map(line).collect()
+    let (head, roads) = text.split_once('\n')?;
+    let (at, graph) = head.split_once(' ')?;
+    Some((at.parse().ok()?, graph.parse().ok()?, roads.lines().map(line).collect::<Option<_>>()?))
 }
 
-pub fn write(known: &Known) -> String {
-    let mut out = String::new();
+pub fn write(at: u64, files: &mut Files, known: &Known) -> String {
+    let data = files.data.clone();
+    let graph = files.ask(&mut retry(move |s| data.graph_crc(s))).unwrap().0;
+    let mut out = format!("{at} {graph}\n");
     for (key, road, live) in known {
         let _ = match live {
             Live::Closed => writeln!(out, "{key} {road} closed"),
@@ -73,35 +79,45 @@ pub fn traffic(path: &str) -> HashMap<Place, Live> {
     out
 }
 
-/// Of the roads in a folder's graph, which was made from the same `valhalla_tiles.tar` and box.
+/// When a `valhalla_tiles.tar` was written, in seconds: Valhalla's name for it too (`tileset_last_modified`).
+pub fn written(tiles: &std::fs::File) -> u64 {
+    let at = tiles.metadata().unwrap().modified().unwrap();
+    at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+/// Of the roads in a folder's graph, which has to be made from the same `valhalla_tiles.tar` and box.
 pub fn of_valhalla(tiles: &str, bbox: [f64; 4], now: &HashMap<Place, Live>, folder: &str) -> Known {
     let file = std::fs::File::open(tiles).unwrap();
+    let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
+    let of = |name| packs::number(&manifest, name);
+    assert_eq!(of("tiles"), Some(written(&file)), "a graph made from other tiles");
     // the file isn't written while this runs
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
     let g = valhalla::Graph::read(&valhalla::Archive::new(&map), bbox);
-    let o = order::order(&g, 1024);
+    let o = order::order(&g, of("block").unwrap() as usize);
     let mut files = Files::graph(&format!("{folder}/graph.pack"));
     let mut blocks = files.keys().into_iter();
     // the roads left in the block
-    let mut left = (0, 0, 0);
+    let mut left = (0, 0, Vec::new());
     let mut out = Vec::new();
     for e in o.nodes.iter().flat_map(|&n| {
         let n = &g.nodes[n as usize];
         n.first..n.first + n.count
     }) {
-        while left.1 == left.2 {
+        while left.1 == left.2.len() {
             let key = blocks.next().expect("a graph made from other tiles");
             let data = files.data.clone();
             let block = files.ask(&mut retry(move |s| data.block(s, key))).unwrap().0;
-            left = (key, 0, block.edges.len() as u32);
+            left = (key, 0, block.edges.iter().map(|e| e.length).collect());
         }
         let e = &g.edges[e as usize];
+        assert_eq!(left.2[left.1], valhalla::length(&e.w) as u32, "another road");
         if let Some(&live) = now.get(&(e.tile, e.index)) {
-            out.push((left.0, left.1, live));
+            out.push((left.0, left.1 as u32, live));
         }
         left.1 += 1;
     }
-    assert!(left.1 == left.2 && blocks.next().is_none(), "a graph made from other tiles");
+    assert!(left.1 == left.2.len() && blocks.next().is_none(), "a graph made from other tiles");
     out
 }
 
@@ -116,7 +132,7 @@ pub fn invent(files: &mut Files, share: f64) -> Known {
             files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
         let slow = (rng.f() < share).then(|| 0.2 + 0.6 * rng.f());
         for (road, e) in (0..).zip(&block.edges) {
-            let lane = Mode::Car.lane(d.way(&block, e.way), e.reversed);
+            let lane = Mode::Car.lane(d.way(&block, e.way), e);
             if rng.f() < share / 50.0 {
                 out.push((key, road, Live::Closed));
             } else if let Some(slow) = slow.filter(|_| lane.class <= 3) {

@@ -14,6 +14,8 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     assert!(o.part == usize::MAX, "not in parts yet");
     let start = Instant::now();
     let mut files = Files::of(folder, &o.vehicle);
+    let data = files.data.clone();
+    assert!(files.ask(&mut retry(move |s| data.fits(s))).unwrap().0, "a hierarchy of another graph");
     let keys = files.keys();
     let split = split(&mut files, &keys, o.vehicle.mode(), o.part, 2);
     let blocks = vec![(0..keys.len() as u32).collect()];

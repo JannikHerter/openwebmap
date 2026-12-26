@@ -312,7 +312,7 @@ fn build(seed: u64, part: usize, vehicle: Vehicle) -> (Town, String) {
         shapes: &|b, _| t.shapes[b].clone(),
         guide: &|_, _| vec![0; 4],
     };
-    graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
+    graph::write(&source, &folder, "town", "\"box\":[6,49.5,6.05,49.55]");
     tree::write(&folder, &options(vehicle, part));
     (t, folder)
 }

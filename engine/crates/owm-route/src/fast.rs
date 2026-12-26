@@ -25,6 +25,8 @@ pub struct FastState {
     pub factor: u32,
     /// The factor once a speed was measured, if it is another one.
     pub measured: Option<u32>,
+    /// [`crate::cost::Lane::hours`]
+    pub hours: bool,
 }
 
 impl FastState {
@@ -91,12 +93,15 @@ impl Fast {
         let mut last = FastState::default();
         for (i, s) in (0..).zip(&self.states) {
             put_near(&mut o[0], s.edge, last.edge);
-            let plain = s.phase == Phase::Out && !s.begun && s.carry.is_empty();
+            let plain = s.phase == Phase::Out && !s.begun && s.carry.is_empty() && !s.hours;
             let turns = self.turns_of(i);
             let other = s.measured.is_some();
             put(&mut o[1], (turns.len() as u32) << 2 | u32::from(other) << 1 | u32::from(!plain));
             if !plain {
-                put(&mut o[7], u32::from(s.phase == Phase::In) | u32::from(s.begun) << 1);
+                put(
+                    &mut o[7],
+                    u32::from(s.phase == Phase::In) | u32::from(s.begun) << 1 | u32::from(s.hours) << 2,
+                );
                 put(&mut o[7], s.carry.len() as u32);
                 for &(b, n, done) in &s.carry {
                     o[7].extend(b.to_le_bytes());
@@ -162,6 +167,7 @@ impl Fast {
                 let flags = b.get()?;
                 s.phase = if flags & 1 == 1 { Phase::In } else { Phase::Out };
                 s.begun = flags & 2 == 2;
+                s.hours = flags & 4 == 4;
                 for _ in 0..b.count()? {
                     let key = u64::from_le_bytes(b.bytes(8)?.try_into().ok()?);
                     s.carry.push((key, b.get()?, b.bytes(1)?[0]));

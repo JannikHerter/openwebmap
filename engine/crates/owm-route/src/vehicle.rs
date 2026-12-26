@@ -2,9 +2,9 @@
 //! depends on the [`Mode`].
 
 use crate::bike::{Bike, Kind};
-use crate::cost::{self, Car, Lane, Live, RAIL_FERRY, STEPS, ms};
+use crate::cost::{self, Car, ESCALATOR, LADDER, Lane, Live, RAIL_FERRY, STEPS, ms};
 use crate::foot::Foot;
-use owm_graph::block::{Edge, Node, Way};
+use owm_graph::block::{Edge, HOURS, NARROW, Node, Way};
 use owm_graph::turns::{Arm, Turn};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,15 +28,20 @@ impl Mode {
         }
     }
 
-    pub fn lane(self, way: &Way, reversed: bool) -> Lane {
+    pub fn lane(self, way: &Way, e: &Edge) -> Lane {
         let own = if self == Mode::Car { 1 } else { self.access() };
-        let mut lane = Lane::new(way, reversed, own);
+        let mut lane = Lane::new(way, e.reversed, own);
         lane.open &= match self {
-            Mode::Car | Mode::Bike => true,
+            Mode::Car => e.rare >> NARROW & 1 == 0,
+            Mode::Bike => true,
             Mode::Foot => lane.difficulty <= 1,
-            // no worse than fine gravel
-            Mode::Wheelchair => lane.difficulty == 0 && lane.surface <= 3,
+            // no worse than fine gravel. Valhalla takes stairs and escalators too if the way round is long: then the
+            // app asks again without them
+            Mode::Wheelchair => {
+                lane.difficulty == 0 && lane.surface <= 3 && !matches!(lane.kind, STEPS | ESCALATOR | LADDER)
+            }
         };
+        lane.hours = self == Mode::Car && e.rare >> HOURS & 1 == 1;
         lane
     }
 

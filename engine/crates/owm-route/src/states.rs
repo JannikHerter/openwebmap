@@ -130,7 +130,7 @@ impl Roads {
 
     pub fn lane(&self, road: u32) -> Lane {
         let (b, e) = self.edge(road);
-        self.mode.lane(self.d.way(b, e.way), e.reversed)
+        self.mode.lane(self.d.way(b, e.way), e)
     }
 
     /// `None` where the block after it isn't here, or where the graph ends.
@@ -225,7 +225,8 @@ impl<'a> Junction<'a> {
     }
 }
 
-/// Whether a restriction over several roads holds for somebody who doesn't say when they leave.
+/// Whether a restriction over several roads holds at any hour. Of the others the road they begin on says so:
+/// [`owm_graph::block::HOURS`].
 pub fn holds(mode: Mode, r: &Rule) -> bool {
     let (timed, kind) = (r[0] >> 46 & 1 == 1, r[2] & 15);
     let probability = r[2] >> 40 & 127;
@@ -316,7 +317,7 @@ impl<'a> Graph<'a> {
             return known;
         }
         let (block, e) = self.r.edge(road);
-        let lane = self.r.mode.lane(self.r.d.way(block, e.way), e.reversed);
+        let lane = self.r.mode.lane(self.r.d.way(block, e.way), e);
         if !lane.open || !self.r.leads_on(road) {
             return NONE;
         }
@@ -366,7 +367,7 @@ impl<'a> Graph<'a> {
             let road = self.states[t as usize].road;
             let slot = (road - first) as usize;
             let e = &j.block.edges[j.node.first as usize + slot];
-            let onto = r.mode.lane(r.d.way(j.block, e.way), e.reversed);
+            let onto = r.mode.lane(r.d.way(j.block, e.way), e);
             let turn = j.turn(came, slot);
             let along = vehicle.along(&onto, e, live(road));
             let mut across = vehicle.across(j.node, &from, before, &onto, e, came, turn, s.begun);
@@ -465,7 +466,7 @@ impl<'a> Graph<'a> {
                 continue;
             }
             let next = &j.block.edges[j.node.first as usize + slot];
-            let onto = r.mode.lane(r.d.way(j.block, next.way), next.reversed);
+            let onto = r.mode.lane(r.d.way(j.block, next.way), next);
             let Some(carry) = self.carry(&s, slot) else {
                 self.banned += 1;
                 continue;
