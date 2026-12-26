@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current region: **49 countries of Europe**, all but Belarus, Georgia, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
@@ -31,10 +31,13 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript). The ranking itself is in
-                         engine/crates/owm-search, which reads an index through a trait.
+                         engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
+                         what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
                          blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the road graph in
                          cells of a pack, which tools/graph-pack makes from Valhalla's graph.
+                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
+                         changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -82,6 +85,7 @@ pnpm translations       # what the languages that may miss texts miss (docs/i18n
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out <f.json>   # how long people wait for search, routes, trips …; --compare two runs (docs/development.md#what-do-users-wait-for)
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, only for drawing and frame times and on a quiet machine (docs/development.md#in-real-time-bench)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
@@ -94,10 +98,13 @@ scripts/data/refresh-transit.sh # public transport timetables: download + import
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
 node scripts/data/terrain-credits.ts   # the terrain's publishers on the legal pages, after a Mapterhorn release (download-terrain.sh warns)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
+node scripts/data/warning-areas.ts      # the outlines of districts and regions that weather warnings name, when a country's districts change (docs/data-sources/weather.md#outlines-from-openstreetmap)
+node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
+node apps/web/scripts/first-map.ts                  # the map the page brings with it (src/first/overview.mvt), after a change of the default view or of the style at zoom 5-7
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
@@ -112,13 +119,15 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
 scripts/dev/update-stack.sh              # the shared Docker stack to origin/main, CI's images (docs/development.md#the-docker-stack)
+scripts/backup.sh server|key|check|restore   # encrypted copy of the few files that can't be rebuilt (docs/hosting.md#backup)
 scripts/dev/stack-version.sh             # which commit the stack runs, how far behind origin/main
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
 ```
 
-First-time data setup is described in `docs/development.md`.
+First-time data setup is described in `docs/development.md`. `scripts/quickstart.sh <country>` does it for one
+country; never run it on this machine, it is for a computer without a stack (`quickstart.yml` runs it on GitHub).
 
 In a fresh git worktree run `scripts/dev/setup-worktree.sh` first: it installs the
 dependencies and links the big `data/` folders to the main checkout's, so the data stays
@@ -145,6 +154,8 @@ build, update-region) only there: through the links they change what the Docker 
   warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
   Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
+- Name an action in a workflow by commit, with the version as a comment
+  (docs/development.md#pinned-actions). Dependencies are updated by one Dependabot pull request a week.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
 - Feed parsers are **pure functions** with unit tests against fixtures in
@@ -285,8 +296,8 @@ reviewed, the specs it touches pass here, its required checks are green and you 
 UI tests included, and merges them. Then wait for the merge (`watch_pull_request` in T3 Code): often 10 to
 20 minutes, an hour or more when CI is busy. The status `merge train` says where it is.
 
-- The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
-  without a word.
+- The pull request must not be a draft (`gh pr ready <n>`): the train ignores those without a word. One that
+  builds on another open pull request waits for it: the status says for which.
 - If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
   set the label again. If it still has the label after a failed train, it is tested again automatically.
   If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.
@@ -324,7 +335,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
    doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
-3. Register it in `apps/traffic/src/main.ts`, add its id to `SourceId` in `packages/shared`.
+3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
 4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
    location referencing, quirks).
 

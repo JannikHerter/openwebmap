@@ -74,7 +74,19 @@ services:
       dockerfile: infra/geocoder/Dockerfile
     image: openwebmap/geocoder:local
     user: "${UID:-1000}:${GID:-1000}"
-    command: ["serve", "--index", "/data/index", "--listen", "0.0.0.0:2322"]
+    command:
+      [
+        "serve",
+        "--index",
+        "/data/index",
+        "--listen",
+        "0.0.0.0:2322",
+        "--keep-mb",
+        "${GEOCODER_KEEP_MB:-300}",
+      ]
+    # the right to keep the pages that searches use in memory, up to --keep-mb (docs/hosting.md)
+    ulimits:
+      memlock: -1
     volumes:
       - ../data/geocoder:/data:ro
     ports:
@@ -89,6 +101,36 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # What one client may ask of routing, search and the map's tiles (ADR 0030,
+  # docs/hosting.md#limits-per-client). The gateway asks it before it passes such a request on, and
+  # passes everything on when it doesn't answer. The geocoder's image, without an index.
+  limits:
+    build:
+      context: ..
+      dockerfile: infra/geocoder/Dockerfile
+    image: openwebmap/geocoder:local
+    # points at once / points back per second, for each client (apps/geocoder/src/limits.rs)
+    command:
+      - "limits"
+      - "--route"
+      - "${LIMIT_ROUTE:-3000/100}"
+      - "--search"
+      - "${LIMIT_SEARCH:-2400/80}"
+      - "--tiles"
+      - "${LIMIT_TILES:-10000/200}"
+    environment:
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
+    mem_limit: "${LIMITS_MEMORY:-32m}"
+    # (stops at once: as the container's first process it wouldn't hear SIGTERM)
+    init: true
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "geocoder", "health", "127.0.0.1:2324"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # Photon, the previous search backend: fallback only (`--profile photon`, index from
   # scripts/data/import-photon.sh). The gateway uses it when the geocoder is down.
@@ -194,16 +236,27 @@ services:
       # weather warnings of the countries without a feed of their own here, from MeteoAlarm
       # (docs/data-sources/weather.md#meteoalarm); 0 leaves them out
       PLACES_METEOALARM: "${PLACES_METEOALARM:-1}"
-      # 1: also place the warnings that name their area only by a code (Belgium's), with
-      # EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
+      # 1: also place the warnings that name their area by a code OSM has no area for
+      # (Spain's zones, the sea), with EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
       PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
       # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
-      # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
+      # live charging in Switzerland and Liechtenstein (docs/data-sources/charging.md#switzerland);
+      # 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
+      # live charging in France, Finland, Lithuania, Ireland and Greece
+      # (docs/data-sources/charging.md#national-access-points); 0 turns one off
+      PLACES_CHARGING_IRVE: "${PLACES_CHARGING_IRVE:-1}"
+      PLACES_CHARGING_FINTRAFFIC: "${PLACES_CHARGING_FINTRAFFIC:-1}"
+      PLACES_CHARGING_VIALIETUVA: "${PLACES_CHARGING_VIALIETUVA:-1}"
+      PLACES_CHARGING_TII: "${PLACES_CHARGING_TII:-1}"
+      PLACES_CHARGING_YME: "${PLACES_CHARGING_YME:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
       # a secret in .env; empty leaves them out
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"
+      # Dutch weather warnings (docs/data-sources/weather.md#knmi-nl): a free key of our own, a
+      # secret in .env; empty shares KNMI's anonymous one, which is often refused
+      KNMI_API_KEY: "${KNMI_API_KEY:-}"
       # what the data publishers see; they ask for a way to contact the operator (MobiData BW:
       # an address). Empty: the project's page on GitHub
       PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
@@ -279,13 +332,23 @@ services:
       TRANSIT_MOTIS_URL: "http://motis:8080"
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # who we are for Entur, the publisher of Norway's scooters and cars ("<company>-<application>").
+      # Empty: those systems are off and Entur isn't asked (docs/data-sources/transit.md)
+      TRANSIT_ENTUR_CLIENT_NAME: "${TRANSIT_ENTUR_CLIENT_NAME:-}"
+      # the mail address sharedmobility.ch asks for, Switzerland's shared bikes and scooters. Empty:
+      # they are off and it isn't asked
+      TRANSIT_SHAREDMOBILITY_CONTACT: "${TRANSIT_SHAREDMOBILITY_CONTACT:-}"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
       TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
       TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
+      # publishers' files this server fetched for the import (owm-transit-fetch.timer)
+      TRANSIT_SERVED_DIR: "/transit/served/public"
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
       TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
+      # the outlines of airports and their terminals (build-venues.sh), reloaded when it changes
+      TRANSIT_VENUES_FILE: "/geocoder/venues.geojsonl"
       # The timetable of the MOTIS above, for reusing a hike search across length edits
       # on versions whose one-to-all uses only that timetable (motis.ts).
       TRANSIT_HIKE_TIMETABLE: "/transit/live/tt.bin"
@@ -300,17 +363,23 @@ services:
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
+      # MOTIS' searches for plans at once, and those for far trips among them; the others wait.
+      # For 8 cores: MOTIS runs one per core, two stay free for boards and live delays, and two
+      # of the 6 for trips in cities (apps/transit/src/line.ts)
+      TRANSIT_MOTIS_SEARCHES: "${TRANSIT_MOTIS_SEARCHES:-6}"
+      TRANSIT_MOTIS_FAR_SEARCHES: "${TRANSIT_MOTIS_FAR_SEARCHES:-4}"
       # per-client limits (apps/transit/src/config.ts)
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
       TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-10}"
-      TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.1}"
+      TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.2}"
       # as for traffic
       RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
     volumes:
       - ../data/transit:/transit:ro
       - ../data/tiles:/tiles:ro
+      - ../data/geocoder:/geocoder:ro
       # (a volume, not a folder in data/: Docker makes it with the image's permissions)
       - transit-realtime:/realtime
     ports:
@@ -348,6 +417,8 @@ services:
       # How many of those may be over 100 km, the slowest: one fewer, so that they can't keep
       # the shorter ones waiting
       VALHALLA_FAR_SEARCHES: "${VALHALLA_FAR_SEARCHES:-3}"
+      # Who counts what each client asks (`limits`, docs/hosting.md#limits-per-client)
+      LIMITS_UPSTREAM: "${LIMITS_UPSTREAM:-limits:2324}"
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"

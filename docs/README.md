@@ -1,9 +1,10 @@
 # Documentation
 
+- [Coverage by country](data-sources/coverage.md) — timetables, traffic, imagery and other local data
 - [architecture.md](architecture.md) — components and data flow
 - [development.md](development.md) — local setup, data, troubleshooting
 - [hosting.md](hosting.md) — cheap and scalable public deployment, costs
-- [rollout-europe.md](rollout-europe.md) — putting the changes of 2026-12-23 into service, adding a country, what fits on the server
+- [rollout-europe.md](rollout-europe.md) — European coverage, adding a country and server capacity
 - [android.md](android.md) — the Android app and Android Auto: structure, building, tests
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need
 - [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
@@ -12,10 +13,18 @@
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy
 - [data-sources/terrain.md](data-sources/terrain.md) — terrain (Mapterhorn), sizes, licences
 - [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)
+- [data-sources/transit-timetable.md](data-sources/transit-timetable.md) — how the timetable is built and licensed
+- [data-sources/fuel.md](data-sources/fuel.md) — station prices and national maximum prices
+- [data-sources/lez.md](data-sources/lez.md) — low-emission zones on car routes
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
+- [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
+- [data-sources/addresses.md](data-sources/addresses.md) — house numbers from official registers
+- [data-sources/overture-places.md](data-sources/overture-places.md) — additional shops, practices and offices
+- [data-sources/venues.md](data-sources/venues.md) — places inside stations, malls and other venues
+- [data-sources/worship-names.md](data-sources/worship-names.md) — names for places of worship
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text

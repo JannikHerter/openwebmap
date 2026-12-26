@@ -9,8 +9,10 @@ use crate::weights::Weights;
 pub struct View {
     /// name in the request language (with Photon's fallbacks), normalized
     pub name: Option<String>,
-    /// default and alt names (normalized, split at ';')
+    /// default, alt and short names (normalized, split at ';')
     pub secondary: Vec<String>,
+    /// those of them that are short names (short_name: "KaDeWe", "TUM")
+    pub short: Vec<String>,
     /// the default name, the one on the map (normalized)
     pub local: Option<String>,
     /// the names in the other indexed languages (normalized)
@@ -31,13 +33,29 @@ pub struct Query {
     pub norm: String,
     pub multi_term: bool,
     pub full: bool,
+    /// typed without small letters ("TUM")
+    pub capitals: bool,
 }
 
 impl Query {
     pub fn new(raw: &str) -> Query {
-        Query { norm: norm_phrase(raw), multi_term: raw.contains(','), full: raw.ends_with(' ') }
+        Query {
+            norm: norm_phrase(raw),
+            multi_term: raw.contains(','),
+            full: raw.ends_with(' '),
+            capitals: !raw.chars().any(char::is_lowercase),
+        }
+    }
+
+    /// The same query in other words (normalized).
+    pub fn with(&self, norm: String) -> Query {
+        Query { norm, ..*self }
     }
 }
+
+/// Up to so many letters a short name only counts as one in capitals: "tum" and "ber" are as
+/// likely the start of another name.
+const SHORT_LETTERS: usize = 4;
 
 fn len(s: &str) -> f64 {
     s.chars().count() as f64
@@ -145,6 +163,13 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
     if query.is_empty() {
         return 0.0;
     }
+    // one of the place's other names, whole
+    let other_exact = || {
+        r.secondary.iter().chain(&r.others).any(|n| query == n).then(|| {
+            let start = !q.capitals && query.chars().count() <= SHORT_LETTERS;
+            if start && r.short.iter().any(|n| query == n) { w.short_start } else { 0.95 }
+        })
+    };
     if let Some(name) = &r.name {
         if !q.multi_term {
             if query == name {
@@ -158,9 +183,10 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
                 return w.local_exact;
             }
             // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
-            // Clemenceaulaan", its name in French), before the start of this one
-            if r.secondary.iter().chain(&r.others).any(|n| query == n) {
-                return 0.95;
+            // Clemenceaulaan", its name in French), before the start of this one (but "burg" is
+            // the start of "Burg (Spreewald)" more than its short name)
+            if let Some(exact) = other_exact().filter(|s| *s >= 0.95) {
+                return exact;
             }
             if let Some(rest) = name.strip_prefix(query) {
                 if rest.starts_with(' ') {
@@ -176,23 +202,27 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
     // reranker, which gets this from OpenSearch's text score); exactly before the start of
     // another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
     if !q.multi_term {
-        if r.secondary.iter().chain(&r.others).any(|n| query == n) {
-            return 0.95;
+        let exact = other_exact().unwrap_or(0.0);
+        if exact >= 0.95 {
+            return exact;
         }
         // a name the place no longer has: not an exact match, or a well-known place far away
         // once called "Löwen" comes before the hotel "Löwen" next to the map
         if r.old.iter().any(|n| query == n) {
             return w.old_exact;
         }
-        for n in r.secondary.iter().chain(&r.others).chain(&r.old) {
+        for n in r.secondary.iter().chain(&r.others).chain(&r.old).filter(|n| query != *n) {
             if let Some(rest) = n.strip_prefix(query) {
                 if rest.starts_with(' ') {
-                    return 0.85;
+                    return exact.max(0.85);
                 }
                 if !q.full {
-                    return 0.75;
+                    return exact.max(0.75);
                 }
             }
+        }
+        if exact > 0.0 {
+            return exact;
         }
     }
     let qlen = len(query);
@@ -303,6 +333,32 @@ mod tests {
         let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
         assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
         assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
+    }
+
+    #[test]
+    fn short_names() {
+        let v = |name: &str, short: &str| View {
+            secondary: vec![norm_phrase(name), norm_phrase(short)],
+            short: vec![norm_phrase(short)],
+            ..view(name)
+        };
+        let store = v("Kaufhaus des Westens", "KaDeWe");
+        // as exact as a name in another language, however it is typed
+        assert_eq!(rerank(&Query::new("KaDeWe"), &store), 0.95);
+        assert_eq!(rerank(&Query::new("kadewe"), &store), 0.95);
+        assert_eq!(rerank(&Query::new("KaDe"), &store), 0.75);
+        // … with the town
+        let store = View { terms: vec!["berlin".into()], ..store };
+        assert!(rerank(&Query::new("KaDeWe Berlin"), &store) > 0.6);
+        // a few letters are one in capitals, else the start of a name ("Tumblingerstraße")
+        let uni = v("Technische Universität München", "TUM");
+        assert_eq!(rerank(&Query::new("TUM"), &uni), 0.95);
+        assert_eq!(rerank(&Query::new("tum"), &uni), rerank(&Query::new("tum"), &view("Tumblingerstraße")));
+        assert_eq!(rerank(&Query::new("Tum"), &uni), 0.8);
+        // … which never counts less than without it
+        assert_eq!(rerank(&Query::new("burg"), &v("Burg (Spreewald)", "Burg")), 0.9);
+        let eth = View { name: Some("swiss federal institute of technology".into()), ..v("ETH Zürich", "ETH") };
+        assert_eq!(rerank(&Query::new("eth"), &eth), 0.85);
     }
 
     #[test]

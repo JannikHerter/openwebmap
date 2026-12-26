@@ -1,3 +1,4 @@
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { PMTiles, type RangeResponse, type Source } from "pmtiles";
 import { IndexCache } from "../map/pmtiles.ts";
 import { rangeKey } from "./ranges.ts";
@@ -63,13 +64,18 @@ const archives = new Map<string, PMTiles>();
 export async function savedTile(tileUrl: string, signal: AbortSignal) {
   const [, url, z, x, y] = /^pmtiles:\/\/(.+)\/(\d+)\/(\d+)\/(\d+)$/.exec(tileUrl) ?? [];
   if (!url) return undefined;
+  // left out in one version, another may have it
+  let coarser: { data: Uint8Array } | undefined;
   for (const version of await savedVersions(url).catch(() => [])) {
     const source = new SavedSource(url, version);
     const archive = archives.get(source.getKey()) ?? new PMTiles(source, new IndexCache());
     archives.set(source.getKey(), archive);
     const tile = await archive.getZxy(Number(z), Number(x), Number(y), signal).catch(() => {});
     signal.throwIfAborted();
-    if (tile?.data.byteLength) return { data: new Uint8Array(tile.data) };
+    if (!tile?.data.byteLength) continue;
+    const saved = { data: new Uint8Array(tile.data) };
+    if (!isCoarserTile(saved.data)) return saved;
+    coarser = saved;
   }
-  return undefined;
+  return coarser;
 }
