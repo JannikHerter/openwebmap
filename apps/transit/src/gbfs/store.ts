@@ -78,8 +78,11 @@ const MAX_AREA_CELL_ENTRIES = 200_000;
 const MAX_WAIT_MS = 4000;
 /** Feeds without a recent look at them may have vehicles this much further away. */
 const COLD_MARGIN_DEG = 0.05;
-/** Unpacked size of the files whose systems stay built; as objects they are about twice that. */
-const MAX_BUILT_BYTES = 16e6;
+/**
+ * Unpacked size of the files whose systems stay built; as objects they are about twice that. Oslo's
+ * five systems alone have 14 MB: with 16 MB each city pushed the last one's systems out.
+ */
+const MAX_BUILT_BYTES = 32e6;
 /** Building a system lets other requests through after this long. */
 const SLICE_MS = 5;
 /** Stations or vehicles between two looks at the clock. */

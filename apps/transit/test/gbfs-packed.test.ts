@@ -82,6 +82,39 @@ describe("GbfsStore.near", () => {
     expect(before.pickupsNear(50, 8, 50_000)).toHaveLength(3);
   });
 
+  it("keeps two large cities built in turns, and never builds one nobody asks for", async () => {
+    const store = new GbfsStore({ now: () => NOW });
+    const info = {
+      systemId: "s",
+      name: "",
+      shortName: "",
+      operator: "",
+      purchaseUrl: "",
+      rentalApps: {},
+    };
+    // (files as large as Oslo's five systems and a larger Berlin's have together)
+    const cities = { oslo: [60, 5, 2.8e6], berlin: [52, 2, 5e6], rome: [42, 2, 5e6] } as const;
+    for (const [city, [lat, n, size]] of Object.entries(cities)) {
+      const systemInformation = { ...info, url: "x".repeat(size) };
+      for (let i = 0; i < n; i++)
+        store.update(`${city}${i}`, packFeed(system(lat, 10, 1, { systemInformation })));
+    }
+    // A pickup's `rental` is made once per built system: the same object means it wasn't built again.
+    const rentals = async (lat: number) =>
+      (await store.near([{ lat, lon: 10, radiusM: 1000 }]))
+        .pickupsNear(lat, 10, 1000)
+        .map((p) => p.rental);
+    const [oslo, berlin] = [await rentals(60), await rentals(52)];
+    expect([oslo.length, berlin.length]).toEqual([5, 2]);
+    for (const [lat, first] of [
+      [60, oslo],
+      [52, berlin],
+    ] as const)
+      for (const [i, r] of (await rentals(lat)).entries()) expect(r).toBe(first[i]);
+    const { built } = store as unknown as { built: Map<string, unknown> };
+    expect([...built.keys()].filter((id) => id.startsWith("rome"))).toEqual([]);
+  });
+
   it("answers the same with room for hardly any built system", async () => {
     const [roomy, tight] = [{}, { maxBuiltBytes: 1 }].map((o) => {
       const store = new GbfsStore({ now: () => NOW, ...o });
