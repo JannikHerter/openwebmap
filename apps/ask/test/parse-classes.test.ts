@@ -2149,6 +2149,7 @@ it("knows a vegan breakfast from a breakfast and vegan dishes", () => {
     ...["veganes Frühstück", "vegan brunch", "veganistisch ontbijt", "petit-déjeuner végétalien"],
     ...["vegan options for breakfast", "veganer Mittagstisch"],
     ...["breakfast with vegan options", "petit-déjeuner végan"],
+    ...["Hotel, in dem das Frühstück auch vegan ist", "hotel with a breakfast that is vegan"],
   ])
     expect(ofMeal(question), question).toEqual(["vegan"]);
   expect(ofMeal("vegan und glutenfrei frühstücken")).toEqual(["vegan", "glutenFree"]);

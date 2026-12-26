@@ -502,7 +502,9 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
   const open =
     !!meals.length &&
     !ONLY_ASK.has(wish.id) &&
-    tagSays(place, traitFromTags(wish.id, place.tags))?.verdict !== "no";
+    tagSays(place, traitFromTags(wish.id, place.tags))?.verdict !== "no" &&
+    // ("keine veganen Gerichte")
+    !place.facts.some((f) => f.type === "trait" && f.trait === wish.id && !f.value);
   if (
     (check.verdict !== "yes" && !open) ||
     !(dish?.length || cake || meals.length) ||
@@ -524,7 +526,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       !other(d) &&
       (diet === "glutenFree" ? isGlutenFree(d.quote) : d[diet]) &&
       (meals.length
-        ? meals.some(([, served]) => served(d)) && !ON_THE_SIDE.test(d.name)
+        ? meals.some(([, served]) => served(d)) && !isOnTheSide(d.name)
         : isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) && isIt(d.quote)),
   );
   const line = dish?.length ? withDish(called, dish)[0] : called[0];
@@ -548,9 +550,20 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
 /** "Beilagensalat vegan", "Portion veganer Aufstrich": no meal of its own. */
 const ON_THE_SIDE =
   /beilage|(?<!\p{L})(portion|extra|dazu|side|zusatz|supplement|topping|dip|so(ß|ss)e|sauce|dressing)(?!\p{L})|aufstrich|spread/iu;
+/** "Vegane Butter", "Hafermilch vegan", "Latte vegan" */
+const SPREADS =
+  /(butter|margarine|marmelade|konfit[üu]re|jam|honig|honey|milch|milk|melk|lait|latte|kaffee|coffee|koffie|caf[ée]|cappuccino|tee|tea|thee|th[ée]|saft|juice|sap|jus)$/iu;
+/** (what comes "with" it doesn't count: "Frühstücksteller vegan mit Aufstrichen") */
+const isOnTheSide = (name: string) => {
+  const [dish = ""] = name.split(/\s(?:mit|with|met|avec|inkl|incl)(?!\p{L})/iu);
+  const words = dish
+    .split(/[^\p{L}]+/u)
+    .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
+  return ON_THE_SIDE.test(dish) || (words.length < 3 && SPREADS.test(words.at(-1) ?? ""));
+};
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
 /** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */
-const UP_TO = `(?:(?!(?:und|and|en|et|sowie|oder|or|nicht|kein\\p{L}*|not|no|pas|geen|niet|ohne|without)(?!\\p{L}))(?:[\\p{L}'’-]+|\\p{L}+e[rs]?,) |${DIETS_SAID},? (?:(?:und|and|en|et|oder|or) )?){0,10}?`;
+const UP_TO = `(?:(?!(?:und|and|en|et|sowie|oder|or|nicht|kein\\p{L}*|not|no|pas|geen|niet|ohne|without|selten|nie|niemals|kaum|bald|rarely|never|seldom|hardly|soon|zelden|nooit|rarement|jamais)(?!\\p{L}))(?:[\\p{L}'’-]+|(?!(?:immer|hier|aber|unser|euer),)\\p{L}+e[nrs]?,) |${DIETS_SAID},? (?:(?:und|and|en|et|oder|or) )?){0,10}?`;
 /**
  * "Unser Mittagstisch bietet vegane Gerichte", "Frühstücksbuffet mit einer Auswahl an veganen
  * Produkten", "vegan options for breakfast", but not "neben Frühstück auch vegane Burger".
@@ -559,14 +572,18 @@ const ofMeal = (quote: string, diet: keyof typeof DIET, meal: string) => {
   const said = quote.replace(GLUTEN_FREE, "glutenfree");
   const its = DIET[diet].source.replace("^", "");
   const m = new RegExp(
-    `(?<!(?:neben|außer|besides|beside|naast|outre|statt|und|and|en|et) (?:\\p{L}+ )?)(?<!\\p{L})${meal} (?:(?:mit|with|met|avec|bietet|bieten|gibt|haben|hat|servieren|serviert|wir|offers?|includes?|has|we|there|biedt|bevat|propose|comprend|ist|is|est|sind|are) )${UP_TO}(?<!\\p{L})${its}|(?<!\\p{L})${its}\\p{L}* ${UP_TO}(?:for|at|zum|beim|bij|voor|au|pour le) ${meal}`,
+    `(?<!(?:neben|außer|nach|vor|besides|beside|after|before|naast|outre|apr[èe]s|avant|statt|und|and|en|et) (?:\\p{L}+ )?)(?<!\\p{L})${meal} (?:(?:mit|with|met|avec|bietet|bieten|gibt|haben|hat|servieren|serviert|wir|offers?|includes?|has|we|there|biedt|bevat|propose|comprend|ist|is|est|sind|are) )${UP_TO}(?<!\\p{L})${its}|(?<!\\p{L})${its}\\p{L}* ${UP_TO}(?:for|at|zum|beim|bij|voor|au|pour le) ${meal}`,
     "iu",
   ).exec(said);
   // ("Frühstück mit Käse, vegane Burger")
-  return !!m && !/\p{Lu}[\p{L}-]*,/u.test(m[0]);
+  if (!m || /\p{Lu}[\p{L}-]*,/u.test(m[0])) return false;
+  // ("Unser Frühstück mit veganer Butter", "vegane Butter zum Frühstück")
+  const last = new RegExp(`${its}$`, "iu").exec(m[0])?.index ?? 0;
+  const next = /^\p{L}+\s+(\p{L}+)/u.exec(said.slice(m.index + last))?.[1];
+  return !next || !isOnTheSide(next);
 };
 const BESIDES =
-  /(?<!\p{L})(?:[Nn]eben|[Aa]ußer|[Bb]esides|[Nn]aast|[Oo]utre) (?!(?:\p{L}+ )?(?:[Vv][eé]g|[Gg]luten))(?:\p{Ll}\p{L}* )*\p{L}+/gu;
+  /(?<!\p{L})(?:[Nn]eben|[Aa]ußer|[Bb]esides|[Nn]aast|[Oo]utre|[Nn]ach|[Vv]or|[Aa]fter|[Bb]efore|[Aa]pr[èe]s|[Aa]vant) (?!(?:\p{L}+ )?(?:[Vv][eé]g|[Gg]luten))(?:\p{Ll}\p{L}* )*\p{L}+/gu;
 function saysBoth(quote: string, diet: keyof typeof DIET, isIt: (text: string) => boolean) {
   const plain = quote
     .replace(GLUTEN_FREE, "glutenfree")

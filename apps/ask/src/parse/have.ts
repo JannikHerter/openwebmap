@@ -6,7 +6,7 @@
 
 const AND = /^\s*(?<and>(?:(?:und|and|en|et|oder|or|of|ou|aber|but)\s+)?)/u.source;
 /** "gibt es dort auch …?", "which ones also have …?" */
-const FILLER =
+export const FILLER =
   /(?<=\s)(?:auch|also|as\s+well|aussi|[ée]galement|ook|noch|still|encore|nog|eigentlich|denn|[üu]berhaupt|actually|bitte|please|too(?=\s*(?:[?!.]|$)))(?!\p{L})\s*/giu;
 /** "geöffnet", "auf": "welche haben sonntags offen?" is about the hours. */
 const OPEN =
@@ -34,7 +34,7 @@ const FORMS: Array<[RegExp, string]> = [
     /(?:bei|in)\s+(?:welche[mnr]?|denen|wem|ihnen)(?:\s+(?:davon|von\s+(?:denen|ihnen)))?\s+gibt(?:\s+es|['’]?s)\s+/u,
     "mit",
   ],
-  [/gibt(?:\s+es|['’]?s)\s+bei\s+(?:denen|ihnen)\s+/u, "mit"],
+  [/(?:gibt(?:\s+es|['’]?s)|ist|sind)\s+(?:bei|in)\s+(?:denen|ihnen)\s+(?!es\s)/u, "mit"],
   [/(?:at|in)\s+which(?:\s+ones?|\s+of\s+(?:them|these|those))?\s+(?:is|are)\s+there\s+/u, "with"],
   [/(?:bij|in)\s+welke(?:\s+daarvan)?\s+(?:is|zijn)\s+er\s+/u, "met"],
   [
@@ -108,8 +108,8 @@ export function kindWith(question: string): string | undefined {
 }
 
 /** What a house has of its own. */
-const ITS_OWN =
-  "(?:fr[üu]hst[üu]ck(?:sbuffet)?|brunch|mittagstisch|mittagsmen[üu]|kindermen[üu]|parkpl[äa]tze?|parkhaus|tiefgarage|toiletten?|wcs?|pool|sauna|wlan|wi-?fi|terrasse|terrace|terras|breakfast|lunch menu|kids menu|parking(?: lot| spaces?)?|car park|toilets?|restrooms?|bathrooms?|ontbijt|parkeerplaats(?:en)?|zwembad|petit[- ]d[ée]jeuner|toilettes|piscine)";
+const FOOD = "essen|speisen|gerichte|food|dishes|eten|gerechten|nourriture|cuisine";
+const ITS_OWN = `(?:${FOOD}|parken|parkeren|fr[üu]hst[üu]ck(?:sbuffet)?|brunch|mittagstisch|mittagsmen[üu]|kindermen[üu]|parkpl[äa]tze?|parkhaus|tiefgarage|toiletten?|wcs?|pool|sauna|wlan|wi-?fi|terrasse|terrace|terras|breakfast|lunch menu|kids menu|parking(?: lot| spaces?)?|car park|toilets?|restrooms?|bathrooms?|ontbijt|parkeerplaats(?:en)?|zwembad|petit[- ]d[ée]jeuner|toilettes|piscine)(?!\\p{L})`;
 /** "kann man da …?", "does it serve …?", "on peut y …?": what one can do at the places shown. */
 const CAN = new RegExp(
   `${AND}(?:${[
@@ -143,9 +143,9 @@ const CAN = new RegExp(
     "(?<fr6>(?:(?:le|la|un)\\s+)?[\\p{L}-]+)\\s+(?<paid6>(?:inclus|compris)(?:es?)?)",
     "(?:is|are)\\s+there\\s+(?<en8>.+?)\\s+there(?:\\s*(?<do5>(?:,\\s*)?(?:and|or)\\s.+?))",
     // "ist das Frühstück vegan?", "is the parking free?": the house's own
-    `(?:ist|sind)\\s+(?:das|der|die)\\s+(?<deb>${ITS_OWN}(?:\\s+.+?)?)`,
-    `(?:is|are)\\s+(?:the|its|their)\\s+(?<en9>${ITS_OWN}(?:\\s+.+?)?)`,
-    `(?:is|zijn)\\s+(?:de|het)\\s+(?<nl7>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:ist|sind)\\s+(?:(?:das|der|die|deren|ihre?)\\s+)?(?<deb>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:is|are)\\s+(?:(?:the|its|their)\\s+)?(?<en9>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:is|zijn)\\s+(?:(?:de|het|hun)\\s+)?(?<nl7>${ITS_OWN}(?:\\s+.+?)?)`,
     `(?:est-ce\\s+que\\s+)?(?:le|la|les)\\s+(?<fr7>${ITS_OWN})\\s+(?:est|sont)(?:-(?:ils?|elles?))?\\s+(?<do6>.+?)`,
     "(?:is|are)\\s+there\\s+(?<en3>(?:some|any)thing\\s+.+?)\\s+there",
     "(?:est-ce\\s+qu['’]\\s*)?(?:on\\s+peut|peut-on|je\\s+peux|puis-je|nous\\s+pouvons|pouvons-nous)\\s+(?:y\\s+|s['’]\\s?y\\s+|m['’]\\s?y\\s+)(?<fr>.+?)",
@@ -167,16 +167,20 @@ const BREAKFASTS =
 const JOINED = /(?:\s*,\s*|\s*(?<!\p{L}))(?:(?:und|and|en|et|sowie|&)(?!\p{L})\s*)|\s*,\s*/iu;
 const EATS =
   /(?<!\p{L})(?:essen|trinken|speisen|eat|drink|dine|eten|drinken|manger|boire)(?!\p{L})/iu;
+/** "the food vegan", "Parken kostenlos", "the toilets open" */
+const ABOUT_FOOD = new RegExp(`^(?:${FOOD})\\s+(?=\\S)`, "iu");
+const ABOUT_PARKING = /^(?:parken|parkeren|parking)(?=\s+\S)/iu;
+const ITS = new RegExp(`^${ITS_OWN}`, "iu");
 const EITHER = /\s*(?<!\p{L})(?:oder|or|of|ou)(?!\p{L})\s*/iu;
 
 /**
- * "Kann man da parken?" as "mit Parkplatz", one text for each wish. `eats`: it is about eating there. No text at all when we have no
- * words for it. `left`: "included" says more than we know. `undefined` when the question isn't about
+ * "Kann man da parken?" as "mit Parkplatz", one text for each wish. `eats`: it is about eating there. `own`: about something the house
+ * has, whose hours we don't know. No text at all when we have no words for it. `left`: "included" says more than we know. `undefined` when the question isn't about
  * what one can do there.
  */
 export function asCan(
   asked: string,
-): { wishes: Array<{ text: string; eats: boolean }>; left: string[] } | undefined {
+): { wishes: Array<{ text: string; eats: boolean; own: boolean }>; left: string[] } | undefined {
   if (asked.length > LONGEST) return undefined;
   const groups = CAN.exec(asked.replace(FILLER, ""))?.groups;
   if (!groups) return undefined;
@@ -200,15 +204,21 @@ export function asCan(
   const [lang, by] = (
     { de: ["de", "mit"], en: ["en", "with"], nl: ["nl", "met"], fr: ["fr", "avec"] } as const
   )[name.slice(0, 2) as "de"];
-  const said = (what: string) => {
-    if (PARKS.test(what))
-      return `${by} ${{ de: "Parkplatz", nl: "parkeerplaats", fr: "parking", en: "parking" }[lang]}?`;
+  const spot = { de: "Parkplatz", nl: "parkeerplaats", fr: "parking", en: "parking" }[lang];
+  const own = /^(deb|en9|nl7|fr7)$/.test(name);
+  const said = (asks: string) => {
+    const what = own ? asks.replace(ABOUT_FOOD, "").replace(ABOUT_PARKING, spot) : asks;
+    if (PARKS.test(what)) return `${by} ${spot}?`;
     if (BREAKFASTS.test(what))
       return `${by} ${{ de: "Frühstück", nl: "ontbijt", fr: "petit-déjeuner", en: "breakfast" }[lang]}?`;
     const it = TAKES.map((re) => re.exec(what)?.groups?.it).find(Boolean);
     return `${by} ${it ?? what}?`;
   };
-  const wishes = all.split(JOINED).map((what) => ({ text: said(what), eats: EATS.test(what) }));
+  const wishes = all.split(JOINED).map((what) => ({
+    text: said(what),
+    eats: EATS.test(what),
+    own: own && ITS.test(what),
+  }));
   return { wishes, left };
 }
 

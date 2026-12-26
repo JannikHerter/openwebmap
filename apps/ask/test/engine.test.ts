@@ -542,6 +542,24 @@ describe("answers come from stored facts only", () => {
     });
     add("n6", [breakfast], [dish("Portion Aufstrich", 3, { ...vegan, course: "breakfast" })]);
     expect(fits("veganes Frühstück")).toEqual(["n2", "n3", "n4"]);
+    // (a spread or a drink is no breakfast, a plate that comes with one is)
+    for (const [i, [name, is]] of [
+      ["Vegane Butter", false],
+      ["Marmelade vegan", false],
+      ["Hafermilch vegan", false],
+      ["Latte vegan", false],
+      ["Frühstücksteller vegan mit Aufstrichen", true],
+      ["Avocadobrot mit veganem Dip", true],
+    ].entries() as IterableIterator<[number, [string, boolean]]>) {
+      add(`s${i}`, [breakfast], [dish(name, 7, { ...vegan, course: "breakfast" })]);
+      expect(fits("veganes Frühstück")?.includes(`s${i}`), name).toBe(is);
+    }
+    // (the tag says yes, the website no)
+    const no = trait("vegan", false, "keine veganen Gerichte");
+    add("s9", [breakfast, no], [dish("Porridge", 7, { ...vegan, course: "breakfast" })], {
+      "diet:vegan": "yes",
+    });
+    expect(fits("veganes Frühstück")).not.toContain("s9");
     // (of gluten-free food a website's word is no proof)
     add("n7", [breakfast], [dish("Porridge glutenfrei", 7, { course: "breakfast" })]);
     expect(fits("glutenfreies Frühstück")).toEqual([]);
@@ -556,6 +574,12 @@ describe("answers come from stored facts only", () => {
       ["Mittagstisch und vegane Gerichte", false],
       ["Unser Mittagstisch ist nicht vegan", false],
       ["Unser Frühstück bietet vegane Gerichte", false],
+      ["Mittagstisch mit frischen, regionalen veganen Speisen", true],
+      ["Unser Mittagstisch mit veganer Butter", false],
+      ["Vegane Butter zum Mittagstisch", false],
+      ["Mittagstisch gibt es immer, vegane Küche erst abends", false],
+      ["Unser Mittagstisch ist selten vegan", false],
+      ["Nach dem Mittagstisch gibt es vegane Burger", false],
     ].entries() as IterableIterator<[number, [string, boolean]]>) {
       const id = `n${10 + i}`;
       add(id, [says("lunchMenu", "Mittagstisch"), says("vegan", said)], []);
