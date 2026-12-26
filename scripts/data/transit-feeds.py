@@ -141,7 +141,8 @@ LICENCES = {
 
 # The licences under which our server may pass a publisher's file on (`fetch`), and how: "whole", as it
 # came, or "prepared", only after transit-prepare-feed.py. One goes in here once someone has read in
-# it that others may be given the file (docs/data-sources/transit.md#feeds).
+# it that others may be given the file (docs/data-sources/transit.md#feeds). "prepared" runs without the
+# feed's own options (rail_class …), which the import then gets too late: not for a feed that has some.
 PASSED_ON = {
     # "umnožavanje (reproduciranje), distribuiranje, stavljanje na raspolaganje trećima te izmjene uz
     # obavezno navođenje izvora informacije" (Narodne novine 67/2017, article 4)

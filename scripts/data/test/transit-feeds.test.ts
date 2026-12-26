@@ -69,6 +69,13 @@ describe("transit-feeds.jsonl", () => {
     for (const f of passed) {
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
+      // prepared before it is passed on (PASSED_ON), so its own options would come too late
+      if (f.licence === "HR-OD-1.0") continue;
+      const own = /^(rail_|bus_class|headsigns|trip_transfers|filler_transfer)/;
+      expect(
+        Object.keys(f).filter((k) => own.test(k)),
+        f.id,
+      ).toEqual([]);
     }
   });
 

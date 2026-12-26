@@ -91,6 +91,8 @@ case "${1:-install}" in
     ;;
   fetch-off)
     systemctl --user disable --now "$FETCH.timer" 2>/dev/null || true
+    # (one that runs now would make the folder again)
+    systemctl --user stop "$FETCH.service" 2>/dev/null || true
     rm -f "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
     systemctl --user daemon-reload
     # (at once, not only when they are three days old)
@@ -99,6 +101,7 @@ case "${1:-install}" in
     ;;
   remove)
     systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
+    systemctl --user stop "$FETCH.service" 2>/dev/null || true # (as fetch-off)
     rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$UPLOAD.path" \
       "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer" \
       "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
