@@ -24,6 +24,8 @@ pub struct Truth {
     pub place: Vec<String>,
     pub municipality: Vec<String>,
     pub postcode: String,
+    /// The post's town, where the register names it beside the village.
+    pub post: Vec<String>,
 }
 
 pub struct Register {
@@ -73,7 +75,9 @@ fn reduce(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         match c {
-            'à' | 'á' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'à' | 'á' | 'â' | 'ã' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            // ("Aaby" and "Åby")
+            'å' => out.push_str("aa"),
             'ä' | 'æ' => out.push_str("ae"),
             'ç' | 'č' | 'ć' => out.push('c'),
             'ď' => out.push('d'),
@@ -125,14 +129,14 @@ pub fn held_back(at: Spot) -> bool {
 
 impl Register {
     /// Reads lines of `lon lat number street place municipality postcode` with tabs between, and `|` between
-    /// spellings.
+    /// spellings. The post's town may follow.
     pub fn read(from: impl BufRead) -> io::Result<Register> {
         let names = |s: &str| s.split('|').filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>();
         let mut r = Register { list: Vec::new(), grid: Grid::default(), places: BTreeSet::new() };
         for line in from.lines() {
             let line = line?;
             let f: Vec<&str> = line.split('\t').collect();
-            let [lon, lat, n, street, place, municipality, postcode] = f[..] else { continue };
+            let [lon, lat, n, street, place, municipality, postcode, ref post @ ..] = f[..] else { continue };
             let (Ok(lon), Ok(lat)) = (lon.parse(), lat.parse()) else { continue };
             let truth = Truth {
                 at: spot(lon, lat),
@@ -141,6 +145,7 @@ impl Register {
                 place: names(place),
                 municipality: names(municipality),
                 postcode: postcode.replace(' ', ""),
+                post: post.first().map_or(Vec::new(), |p| names(p)),
             };
             r.places.extend(truth.place.iter().map(|p| Box::from(&*plain(p))));
             r.grid.add(Bounds { min: truth.at, max: truth.at }, r.list.len() as u32);
@@ -150,14 +155,15 @@ impl Register {
         Ok(r)
     }
 
-    /// Of each postcode with 20 addresses or more: the names of the municipality and of the village most of them are in.
+    /// Of each postcode with 20 addresses or more: the names of the municipality, village and post's town
+    /// most of them are in.
     pub fn postcode_towns(&self) -> BTreeMap<&str, Vec<String>> {
         type Count<'a> = BTreeMap<&'a [String], u32>;
-        let mut all: BTreeMap<&str, (u32, [Count; 2])> = BTreeMap::new();
+        let mut all: BTreeMap<&str, (u32, [Count; 3])> = BTreeMap::new();
         for t in self.list.iter().filter(|t| !t.postcode.is_empty()) {
             let (n, counts) = all.entry(&t.postcode).or_default();
             *n += 1;
-            for (count, names) in counts.iter_mut().zip([&t.municipality, &t.place]) {
+            for (count, names) in counts.iter_mut().zip([&t.municipality, &t.place, &t.post]) {
                 *count.entry(names).or_default() += u32::from(!names.is_empty());
             }
         }
@@ -238,7 +244,9 @@ impl Register {
     /// The fields of the places in a row that are another locality of the register.
     pub fn false_places(&self, row: &Row, witnesses: &[&Truth]) -> Vec<usize> {
         let fine = |names: &[String]| {
-            witnesses.iter().any(|w| same_place(names, &w.place) || same_place(names, &w.municipality))
+            witnesses
+                .iter()
+                .any(|w| [&w.place, &w.municipality, &w.post].iter().any(|t| same_place(names, t)))
         };
         let known = |n: &String| self.places.contains(&*plain(n));
         // a place has its name in many languages: it is wrong when none of them is right
@@ -271,7 +279,7 @@ impl Register {
         if agreed(|t| &t.place) {
             out[3] = verdict(same_place(&places, &first.place), !row.parts[CITY].is_empty());
             let shown = &row.parts[CITY];
-            let right = same_place(shown, &first.place) || same_place(shown, &first.municipality);
+            let right = [&first.place, &first.municipality, &first.post].iter().any(|t| same_place(shown, t));
             out[4] = verdict(right, !shown.is_empty());
             out[5] = verdict(self.false_places(row, witnesses).is_empty(), true);
         }
@@ -295,5 +303,42 @@ pub fn count(table: &mut Table, sort: Sort, verdict: &Verdict) {
             Some(Err(true)) => score.missing += 1,
             None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A village whose letters go to another one's post office, and that other village.
+    const VILLAGES: &str = "15.0\t46.0\t7\t\tZgornji Log\tSevnica\t8290\tLoka - Polje|Loka\n\
+                            15.2\t46.0\t1\t\tLoka\tSevnica\t1434\tLoka\n\
+                            15.4\t46.0\t1\t\tBlanca\tSevnica\t8283";
+
+    fn shows(town: &str) -> Verdict {
+        let register = Register::read(VILLAGES.as_bytes()).unwrap();
+        let mut row = Row {
+            id: "N1".into(),
+            sort: Sort::House,
+            at: spot(15.0, 46.0),
+            country: "si".into(),
+            number: Some("7".into()),
+            postcode: None,
+            parts: Default::default(),
+            places: vec![(CITY, vec![town.into()])],
+        };
+        row.parts[CITY] = vec![town.into()];
+        register.judge(&row, &register.witnesses(&row))
+    }
+
+    #[test]
+    fn the_town_shown_can_be_the_posts() {
+        let (shown, no_false_place) = (4, 5);
+        for town in ["Zgornji Log", "Sevnica", "Loka", "Loka-Polje"] {
+            assert_eq!([shows(town)[shown], shows(town)[no_false_place]], [Some(Ok(())); 2], "{town}");
+        }
+        // the village is still another one
+        assert_eq!(shows("Loka")[3], Some(Err(false)));
+        assert_eq!([shows("Blanca")[shown], shows("Blanca")[no_false_place]], [Some(Err(false)); 2]);
     }
 }

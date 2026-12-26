@@ -245,7 +245,7 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
 
     // a part of the city that is longer than its border here says; the line between two cities; an island
     let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
-    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=12, name=Au")), (true, true));
     let mut line = river(12_000.0, "");
     line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
     assert_eq!(is_in(8, &line), (false, false));
@@ -295,6 +295,26 @@ fn where_the_post_names_the_town_the_village_is_a_part() {
     let far = |more: &str| point(9, (3_900.0, 0.0), &format!("addr:housenumber=3, addr:city=Postby{more}"));
     assert!(!village(&ask("dk", &map(), &[], &far(""))));
     assert!(village(&ask("dk", &map(), &[], &far(", addr:village=Landsby"))));
+}
+
+#[test]
+fn a_town_keeps_its_written_name() {
+    let town = point(1, (300.0, 0.0), "place=town, name=Købing Falster, alt_name=Købing F");
+    let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Vej, addr:city=Købing F");
+    let answer = |country: &str, more: &[Thing]| {
+        let things = [&[town.clone(), house.clone()], more].concat();
+        let answer = ask(country, &things, &[], &house);
+        (answer.town.unwrap().0, answer.parts.into_iter().map(|p| p.1).collect::<Vec<_>>())
+    };
+    let (written, mapped) = (Named::Text("Købing F".into()), Named::Object(Id::Node(1)));
+    for country in ["dk", "lu"] {
+        assert_eq!(answer(country, &[]), (written.clone(), vec![mapped.clone()]));
+    }
+    // where the town is the municipality, it is the one on the map
+    assert_eq!(answer("de", &[]), (mapped, vec![]));
+    // a farther place that shows the name is the one that is meant
+    let other = point(2, (4_000.0, 0.0), "place=village, name=Købing F");
+    assert_eq!(answer("dk", &[other]).0, Named::Object(Id::Node(2)));
 }
 
 #[test]

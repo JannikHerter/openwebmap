@@ -615,8 +615,11 @@ impl<'a> Case<'a> {
                 let larger = |(role, a): &(Role, &Area)| {
                     *role < Role::Municipality && self.municipality.is_none_or(|m| m.id != a.id)
                 };
+                let is_post = self.custom == Town::Post;
                 let settlement = k.and_then(|k| {
-                    let other = || self.settlement(k, here).or_else(|| self.settlement(k, |_| true));
+                    let posts = || self.settlement(k, |s| s.shown.contains(&k)).filter(|_| is_post);
+                    let any = || self.settlement(k, here).or_else(|| self.settlement(k, |_| true));
+                    let other = || posts().or_else(any);
                     let shows = self.settlement(k, |s| here(s) && s.shown.contains(&k));
                     shows.or_else(|| if border.is_none_or(larger) { other() } else { None })
                 });
@@ -639,9 +642,14 @@ impl<'a> Case<'a> {
                                     || titled(&name, its_name)))
                 });
                 // (the post's town says nothing about the village)
-                vague |= whole.is_some() || self.custom == Town::Post;
-                written = settlement.filter(|_| whole.is_some());
+                vague |= whole.is_some() || is_post;
+                // ("Nykøbing F" is Nykøbing Falster on the map: a post's town or a village is shown as people write it)
+                let as_written = |s: &&Settlement| {
+                    self.custom != Town::Municipality && k.is_none_or(|k| !s.shown.contains(&k))
+                };
+                written = settlement.filter(|s| whole.is_some() || as_written(s));
                 let named = match (whole, settlement, border) {
+                    (None, Some(s), _) if as_written(&s) => Named::Text(name),
                     (Some(a), ..) => Named::Object(a.id),
                     (None, Some(s), _) => Named::Object(s.id),
                     (None, None, Some((_, a))) => Named::Object(a.id),
@@ -709,7 +717,7 @@ impl<'a> Case<'a> {
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
         }
         found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
-        // "Gmünd", if the town is now Gmünd in Kärnten
+        // "Gmünd", if the town is now Gmünd in Kärnten; Nykøbing Falster, if it is now "Nykøbing F"
         found.extend(written.map(|s| (Role::Suburb, Named::Object(s.id))));
         let town = answer.town.as_ref().map(|t| t.0.clone());
         for (role, name) in found {
