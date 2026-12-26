@@ -46,6 +46,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
+                         street photos (Panoramax) and Flanders' sign register against the router's
+                         limits. By hand, no service; docs/data-sources/street-signs.md.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.

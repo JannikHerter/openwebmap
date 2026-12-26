@@ -14,6 +14,7 @@
     "./errors": "./src/errors.ts",
     "./feeds": "./src/feeds.ts",
     "./geo": "./src/geo.ts",
+    "./lambert72": "./src/lambert72.ts",
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",
     "./place-kinds": "./src/place-kinds.ts",

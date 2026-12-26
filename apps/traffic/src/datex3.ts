@@ -1,5 +1,5 @@
 import type { Position } from "@openwebmap/shared";
-import { lambert72ToWgs84 } from "./lambert72.ts";
+import { lambert72ToWgs84 } from "@openwebmap/shared/lambert72";
 import { linkName, parseTpegStretch, type TpegStretch } from "./tpeg.ts";
 import {
   child,

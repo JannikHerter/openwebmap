@@ -4,7 +4,7 @@ import type { Position } from "@openwebmap/shared";
  * Map projections → longitude/latitude, for feeds that give metres on a national grid. Only the
  * two families the grids of Europe use, on the GRS80 ellipsoid. The datums built on it (ETRS89,
  * LKS-94, ISN93, RGF93) are WGS84 to within a metre: nothing for map matching. An older datum
- * (Belgium's BD72, `lambert72.ts`) needs a datum shift on top.
+ * (Belgium's BD72, `@openwebmap/shared/lambert72`) needs a datum shift on top.
  * Verified against PROJ's cs2cs in the tests.
  */
 
