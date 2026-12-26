@@ -535,6 +535,14 @@ const val MAX_QUERY_CHARS = 200
 const val MAX_QUERY_WORDS = 20
 const val MAX_RADIUS_KM = 50.0
 
+/** How far a house may be from the village typed with it (`nearVillage`). */
+private const val VILLAGE_KM = 10.0
+
+/** Villages of one name that are looked at. */
+private const val VILLAGES = 8
+private val PLACES = setOf("city", "district", "locality")
+private val STREETS = setOf("street")
+
 private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY1, CTX_FUZZY2 }
 
 /** Per candidate: the best query that found it (3 whole name words … 0 only as a street with numbers). */
@@ -801,6 +809,15 @@ class OfflineSearch(val index: RegionIndex) {
                 // (those left out for their postcode may still be typo matches: the street, without the house)
                 if (r.postcode == null) seen += rfound.keys
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+            }
+        }
+        // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
+        // (not when a street with every word lacks the number)
+        if (house && postcodes.isEmpty() && p.tags.isEmpty() && !foundHere && hits0.none { it.target.isHn }) {
+            val near = nearVillage(p, ctx, readings, bias)
+            if (near.isNotEmpty()) {
+                strong = true
+                hits0 = (hits0 + near).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
         // a house with the whole address: the postcodes alone, which have less of it, come after it
@@ -1440,6 +1457,67 @@ class OfflineSearch(val index: RegionIndex) {
             val words = wordSet(names.values)
             quarter.all { it in words }
         }
+    }
+
+    /** This is one of its names (`typed` is folded). */
+    private fun isName(names: Map<String, String>, typed: String): Boolean =
+        names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }.any { normPhrase(it) == typed }
+
+    /**
+     * The houses "street number village" may mean when no address has all of these words: official
+     * registers and the post write a village that OSM's addresses only know as a part of its
+     * municipality. The village is a place of its own, so the house is on the street of that name
+     * around it. (search.rs `near_village`)
+     */
+    private fun nearVillage(
+        p: SearchParams,
+        ctx: Ctx,
+        readings: List<Triple<Int, String, List<String>>>,
+        bias: Bias?,
+    ): List<Hit> {
+        fun ofKind(ids: IntArray, kinds: Set<String>) = ids.filter { KINDS.getOrNull(index.kind(it)) in kinds }
+        val asked = HashSet<Pair<List<String>, List<String>>>()
+        for ((i, hn, rest) in readings) {
+            val n = rest.size
+            val most = min(3, n - 1)
+            // the words after the number, else up to three at the end ("15 Rue Haute Autelbas") or at the start
+            val splits = when {
+                i == 0 -> (1..most).map { rest.dropLast(it) to rest.takeLast(it) }
+                i < n -> listOf(rest.take(i) to rest.drop(i))
+                else -> (1..most).map { rest.drop(it) to rest.take(it) }
+            }
+            for ((street, village) in splits) {
+                if (!asked.add(street to village)) continue
+                val typed = village.joinToString(" ")
+                val places = ofKind(intersectAll(village.map(ctx.sets::nameWordOrSame)), PLACES)
+                    .filter { index.flags(it) and F_HIDDEN == 0 }.take(VILLAGES)
+                    .filter { id -> index.info(id)?.let { isName(it.names, typed) } == true }
+                if (places.isEmpty()) continue
+                val streets = ofKind(intersectAll(street.map(ctx.sets::namePrefixOrSame)), STREETS)
+                    .filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
+                val found = HashMap<Int, Found>()
+                for (id in places) {
+                    val near = firstIn(streets, cellsAroundN(index.lon(id), index.lat(id), 12, 2), W.K_LOCAL)
+                    addFound(found, near, near.size, 2, true)
+                }
+                if (found.isEmpty()) continue
+                // the address without its village
+                val sctx = Ctx(QueryWords.spaced(street + hn), false, 0, emptyList(), Sets())
+                val name = street.joinToString(" ")
+                val hits = score(p, sctx, RerankQuery("$name $hn"), found, listOf(Triple(street.size, hn, street)), bias, false, false).hits
+                val best = hits.firstOrNull()?.score ?: continue
+                val near = hits.filter { h ->
+                    if (!h.target.isHn || index.info(h.target.doc)?.let { isName(it.names, name) } != true) return@filter false
+                    val house = index.housenumbers(h.target.doc)[h.target.hn]
+                    val km = places.minOf { distKm(house.lon, house.lat, index.lon(it), index.lat(it)) }
+                    // (the nearest first, whatever their streets' importance)
+                    h.score = best - W.SPLIT - 0.05 * km
+                    km <= VILLAGE_KM
+                }
+                if (near.isNotEmpty()) return near
+            }
+        }
+        return emptyList()
     }
 
     /** A house with one of these postcodes (each in one word; a Dutch one also without its letters). */

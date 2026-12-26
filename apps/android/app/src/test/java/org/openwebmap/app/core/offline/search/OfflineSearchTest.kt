@@ -199,6 +199,36 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a village that the address does not have is typed`() {
+        // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
+        val file = File("src/test/resources/fixtures/offline/near-village.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun places(q: String, vararg at: Pair<String, String>): List<JsonObject> {
+            val answer = local.answer("/api", listOf("q" to q) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        for ((q, id) in listOf(
+            "Hendolfstraat 15 Steenhuffel" to "11",
+            "Hendolfstraat 15, Steenhuffel" to "11",
+            "15 Hendolfstraat Steenhuffel" to "11",
+            "Steenhuffel, Hendolfstraat 15" to "11",
+            "Hendolfstraat 15 Heilige Kruis" to "21",
+            "15 Hendolfstraat Heilige Kruis" to "21",
+            // the town that the address has, whose street lacks the number: not the next town's house
+            "Hendolfstraat 99 Londerzeel" to "10",
+        )) {
+            assertEquals(q, id, places(q).firstOrNull()?.s("osm_id"))
+        }
+        // whatever the map shows
+        assertEquals("11", places("Hendolfstraat 15 Steenhuffel", "lat" to "51.0", "lon" to "5.3", "zoom" to "14").first().s("osm_id"))
+        // the only number 77 is far from the village, the only 33 on a street of another name
+        for (q in listOf("Hendolfstraat 77 Steenhuffel", "Hendolfstraat 33 Steenhuffel")) {
+            assertTrue(q, places(q).none { it.s("type") == "house" })
+        }
+    }
+
+    @Test
     fun `the municipality of a village is typed`() {
         // search.rs `the_municipality_of_a_village_is_typed`: Ougrée is a village of Seraing, Jambes one of Namur, which
         // is a province too

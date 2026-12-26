@@ -962,6 +962,22 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
+    // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
+    // (not when a street with every word lacks the number)
+    let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
+    if house
+        && postcodes.is_empty()
+        && p.tags.is_empty()
+        && !hits.iter().any(is_house)
+        && !found.values().any(|f| f.hn)
+    {
+        let near = near_village(e, p, &ctx, &readings, bias.as_ref())?;
+        if !near.is_empty() {
+            strong = true;
+            hits.extend(near);
+            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
+    }
     // a house with the whole address: the postcodes alone, which have less of it, come after it
     // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
     if house {
@@ -2208,6 +2224,133 @@ fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Re
         }
     }
     Ok(Err(highest))
+}
+
+/// This is one of its names (`typed` is folded).
+fn is_name(names: &Names, typed: &str) -> bool {
+    let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - "));
+    names.map(text::norm_phrase).any(|n| n == typed)
+}
+
+/// How far a house may be from the village typed with it, in km.
+const VILLAGE_KM: f64 = 10.0;
+/// Villages of one name that are looked at.
+const VILLAGES: usize = 8;
+
+/// The houses "street number village" may mean when no address has all of these words: official registers and
+/// the post write a village that OSM's addresses only know as a part of its municipality. The village is a place
+/// of its own, so the house is on the street of that name around it.
+fn near_village(
+    e: &dyn Index,
+    p: &SearchParams,
+    ctx: &Ctx,
+    readings: &[(usize, String, Vec<String>)],
+    bias: Option<&Bias>,
+) -> Answer<Vec<Hit>> {
+    let layers =
+        |l: &[&str]| Filter { layers: l.iter().map(|l| l.to_string()).collect(), ..ctx.filter.clone() };
+    let (places, streets) = (layers(&["city", "district", "locality"]), layers(&["street"]));
+    let missing = Missing::default();
+    let mut asked: HashSet<(&[String], &[String])> = HashSet::new();
+    for (i, hn, rest) in readings {
+        let n = rest.len();
+        // the words after the number, else up to three at the end ("15 Rue Haute Autelbas") or at the start
+        let splits: Vec<(&[String], &[String])> = match *i {
+            0 => (1..=3.min(n.saturating_sub(1))).map(|k| (&rest[..n - k], &rest[n - k..])).collect(),
+            i if i < n => vec![(&rest[..i], &rest[i..])],
+            _ => (1..=3.min(n.saturating_sub(1))).map(|k| (&rest[k..], &rest[..k])).collect(),
+        };
+        for (street, village) in splits {
+            if e.out_of_time() {
+                return Ok(Vec::new());
+            }
+            if !asked.insert((street, village)) {
+                continue;
+            }
+            let ask = Ask { filter: &places, ..ctx.ask(ctx.needs(village, Part::NameWord)) };
+            let mut ids = missing.now(e.first_k(&ask, VILLAGES))?.unwrap_or_default().ids;
+            if ctx.home.is_some() {
+                let home = Ask { country: ctx.home, ..ask };
+                ids.extend(missing.now(e.first_k(&home, VILLAGES))?.unwrap_or_default().ids);
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let typed = village.join(" ");
+            let mut at: Vec<(f64, f64)> = Vec::new();
+            let mut found: HashMap<u32, Found> = HashMap::new();
+            for id in ids {
+                let (Some(d), Some(info)) =
+                    (missing.now(e.doc(id))?.flatten(), missing.now(e.info(id))?.flatten())
+                else {
+                    continue;
+                };
+                if !is_name(&info.n, &typed) {
+                    continue;
+                }
+                let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
+                at.push((lon, lat));
+                let words = ctx.needs(street, Part::NamePrefix);
+                let cells = Some(Cells::around(lon, lat, 12, 2));
+                let ask = Ask { streets: true, filter: &streets, cells, ..ctx.ask(words) };
+                add(
+                    &mut found,
+                    missing.now(e.first_k(&ask, e.weights().k_local))?.unwrap_or_default().ids,
+                    2,
+                    true,
+                );
+            }
+            if found.is_empty() {
+                continue;
+            }
+            // the address without its village
+            let one = [(street.len(), hn.clone(), street.to_vec())];
+            let (words, street) = ([street, std::slice::from_ref(hn)].concat(), street.join(" "));
+            let sctx = Ctx {
+                e,
+                seps: vec![' '; words.len()],
+                words,
+                same: Vec::new(),
+                whole: false,
+                last_partial: false,
+                typing: 0,
+                phrases: Vec::new(),
+                filter: ctx.filter.clone(),
+                cells: Vec::new(),
+                has_bias: ctx.has_bias,
+                home: ctx.home,
+            };
+            let q = rerank::Query::new(&format!("{street} {hn}"));
+            let scored = score(e, p, &sctx, &q, &found, &one, bias, false, false)?;
+            let best = scored.hits.first().map_or(0.0, |h| h.score);
+            let mut hits = Vec::new();
+            for mut h in scored.hits {
+                let Target::Hn(house) = h.target else { continue };
+                let Some(house) = missing.now(e.house(house))?.flatten() else { continue };
+                let Some(info) = missing.now(e.info(house.street))?.flatten() else { continue };
+                if !is_name(&info.n, &street) {
+                    continue;
+                }
+                let (lon, lat) = (model::dec_coord(house.lon), model::dec_coord(house.lat));
+                let km = at.iter().map(|&(x, y)| dist_km(lon, lat, x, y)).fold(f64::MAX, f64::min);
+                if km > VILLAGE_KM {
+                    continue;
+                }
+                // (the nearest first, whatever their streets' importance)
+                let score = best - e.weights().split - 0.05 * km;
+                if let Some(d) = &mut h.debug {
+                    d.push_str(&format!("; {km:.1} km from {typed:?}: {:+.3}", score - h.score));
+                }
+                h.score = score;
+                hits.push(h);
+            }
+            missing.check()?;
+            if !hits.is_empty() {
+                return Ok(hits);
+            }
+        }
+    }
+    missing.check()?;
+    Ok(Vec::new())
 }
 
 /// A house whose own quarter has these words in its name ("fener", "Fener Mah.").
