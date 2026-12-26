@@ -1351,7 +1351,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 |---|---|---|
 | Traffic | continuous | traffic service |
 | Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-worship-names.sh` (names for churches without one: [worship-names.md](data-sources/worship-names.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
-| Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
+| Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section, and trips to an airport go to the middle of its area; the transit service reads the file too and takes a new one by itself). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
@@ -1440,8 +1440,8 @@ Before that the box can load the few timetables whose publishers don't answer Gi
    has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
    out on 2026-12-11. A draft is visible only to people who can write to the repository, so
    the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
-   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
-   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   every feed again. A trial of a pull request or a branch only reads it
+   ([below](#updating-data)). Which files are accepted, what happens to a feed that breaks the import and
    when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
@@ -1486,8 +1486,13 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload,
-once it has the `ready-to-merge` label. A run from the Actions tab
-(`workflow_dispatch` on main) uploads as well.
+once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
+from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
+ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
+stops at any request that would change it. Its summary begins with the feeds it asks for. A green trial says nothing about whether the other
+publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
+the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
+(`workflow_dispatch`) on main uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been

@@ -12,6 +12,9 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
+    transit-feeds.py trial FILE         a trial import's download: only the feeds that aren't in FILE (see
+                                        new) or have no stored file. The others' stored files are only
+                                        checked again
     transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
@@ -92,6 +95,7 @@ publisher last confirmed it, its trips per day, and what went wrong.
 """
 
 import collections
+import concurrent.futures
 import csv
 import datetime as dt
 import hashlib
@@ -597,6 +601,8 @@ def fetch_from(address, feed, old, seconds, checks):
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
+        if served and re.findall(r"^x-source:\s*(\S+)\s*$", headers, re.I | re.M) != [feed["url"]]:
+            raise Away("download: a file of another address than the list's")
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         # our server may have asked the publisher some days ago
         confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
@@ -677,6 +683,7 @@ def download_feeds(feeds):
                     if left < 5:
                         raise Bad("download: no time left")
                     new, line = fetch(feed, old, left, checks)
+                    new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
             with lock:
@@ -781,7 +788,7 @@ def serve():
             name, text = LICENCES[f["licence"]]
             entries[fid] = {
                 "id": fid, "how": how, "made": made, **about,
-                "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
                 "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
                 "fileOf": st["date"], "confirmed": st["checked"],
             }
@@ -925,14 +932,78 @@ def required():
     return 1 if missing else 0
 
 
-def new(before):
-    """A feed that main already has comes from its last good file when a publisher is away for a day.
-    A new one is left out, and the apps promise a timetable that isn't there: on 2026-12-26 GitHub's
-    runners couldn't load Warsaw's file at all, from anywhere else it came."""
+def listed_in(before):
+    """The feeds and addresses of another branch's list ("shell")."""
     with open(before, encoding="utf-8") as f:
         old = {tuple(line[5:].split("|")[:2]) for line in f if line.startswith("feed ")}
     if not old:
         raise SystemExit(f"{before}: no feeds")
+    return old
+
+
+def from_there(feed, st):
+    """Whether a stored file came from the address the list has now."""
+    if "listed" in st:
+        return st["listed"] == feed["url"]
+    # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved):", feed["url"])
+    return bool(resolved) or st.get("source") in (None, feed["url"])
+
+
+def trial(before):
+    """The download of a trial import (a pull request's, a branch's). It starts from the files of the last
+    daily import (transit-store.py) and asks no publisher about them: on 2026-12-26 some ten trials
+    loaded all 473 feeds anew, and Serbia's portal answered 403 in the end. Our own check runs over
+    every stored file all the same, as a change of it can refuse files that were good before."""
+    old, state = listed_in(before), load_state()
+    if not state:
+        raise SystemExit("the files of the last daily import aren't here, and a trial doesn't load every feed anew. Was the "
+                         "daily import storing them just now? Then run the job again. A pull request of a fork "
+                         "can't read them: start this workflow on a branch of the repository instead")
+    kept, load = [], set()
+    for f in active():
+        # (the stored file can be older than main's address)
+        if (f["id"], f["url"]) in old and from_there(f, state.get(f["id"], {})) and os.path.exists(zip_of(f["id"])):
+            kept.append(f["id"])
+        else:
+            load.add(f["id"])
+
+    # (so nobody takes a green trial as proof that a publisher answers, or for its newest file. Before
+    # anything can fail)
+    days = {fid: (state.get(fid, {}).get("checked") or "?")[:10] for fid in kept}
+    newest = max(days.values(), default="?")
+    older = [f"{fid} ({day})" for fid, day in days.items() if day != newest]
+    said = (f"This trial asks only for these feeds: {', '.join(f['id'] for f in active() if f['id'] in load) or 'none'}. "
+            f"The other {len(kept)} are stored files of the daily import, last confirmed on {newest}"
+            + (f", but {', '.join(older)}" if older else "") + ".\n")
+    print(f"==> {said}", flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(said + "\n")
+
+    def again(fid):
+        c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        return ((c.stderr.strip().splitlines() or ["check failed"])[-1][:200]) if c.returncode else None
+
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+        for fid, why in zip(kept, pool.map(again, kept)):
+            # (what went wrong in the daily import isn't this branch's fault)
+            st = state.setdefault(fid, {})
+            st.pop("error", None)
+            if why:
+                st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
+                print(f"    {fid}: {st['error']}")
+    save_state(state)
+    if load:  # (none would mean all)
+        download(load)
+
+
+def new(before):
+    """A feed that main already has comes from its last good file when a publisher is away for a day.
+    A new one is left out, and the apps promise a timetable that isn't there: on 2026-12-26 GitHub's
+    runners couldn't load Warsaw's file at all, from anywhere else it came."""
+    old = listed_in(before)
     state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
     # A file that loaded, but that our scripts or MOTIS couldn't take: the import goes on without the
     # feed, or from its zip as it is, with only a warning in the log. On 2026-12-26 a change of
@@ -947,9 +1018,11 @@ def new(before):
         why = re.match(r"import: (.*)|file: (unreadable: (?!BadZipFile).*)", state.get(f["id"], {}).get("error", ""), re.S)
         if why:
             bad[f["id"]] = why[1] or why[2]
-    missing = [fid for fid in added if fid not in bad and not os.path.exists(zip_of(fid))]
+    # (an error although there is a file: the one of its address before)
+    missing = [fid for fid in added if fid not in bad
+               and (not os.path.exists(zip_of(fid)) or state.get(fid, {}).get("error"))]
     for fid in missing:
-        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
+        print(f"{fid} is new or has a new address, and didn't load: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
     print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
     if missing:
         print("Was a publisher only away for a moment? Then run the job again.")
@@ -1053,6 +1126,8 @@ def main(argv):
         imported()
     elif command == "required":
         return required()
+    elif command == "trial" and len(args) == 1:
+        trial(args[0])
     elif command == "new" and len(args) == 1:
         return new(args[0])
     elif command == "report" and len(args) <= 1:

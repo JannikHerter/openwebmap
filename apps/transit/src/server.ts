@@ -97,7 +97,7 @@ export function createApp(deps: AppDeps): Hono {
   // (some 20 MB each, and the import asks once a day)
   const fileLimit = deps.fileLimit ?? new RateLimiter(5, 1 / 60);
   const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
-  const planDeps: PlanDeps = { ...deps, forOldApps: forOldApps(sharingCredits) };
+  const oldApps = forOldApps(sharingCredits);
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {
@@ -136,7 +136,8 @@ export function createApp(deps: AppDeps): Hono {
     try {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
-      const res = await plan({ ...planDeps, turn }, params, signal);
+      // (`deps` as it is now: main.ts replaces the car parks and airports when their files change)
+      const res = await plan({ ...deps, forOldApps: oldApps, turn }, params, signal);
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
