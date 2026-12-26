@@ -46,7 +46,15 @@ the web not even their code is loaded.
 
 ## Measured
 
-EUROPE_TABLE
+All 49 countries, OSM of 24 December 2026: 21.2 million trees (3 % with the width of their crown) and
+1.4 million rows, about **178 MB** (132 MB trees, 46 MB rows). The fullest tile has 29 kB, 99 % are below
+2.3 kB. That is from a trial that built both layers apart, with the same settings. The build itself ran
+on Austria: 5.05 MB in 28,497 tiles, 27 s, and the extract it reads became 4 % larger.
+
+How many trees there are depends on who maps: 18 % of the built-up tiles have 20 or more, from 1 % in
+Romania to 47 % in the Netherlands ([the table per
+country](../research/2026-12-street-details.md#what-osm-has)). A street without trees on the map may have
+trees.
 
 ## Getting them onto a server
 
