@@ -783,7 +783,9 @@ export async function plan(
           )
         : others),
     ];
-    return rest ? [rest, ...ways.filter((it) => !isSameTrip(it, rest))] : ways;
+    // (in a wheelchair a way with steps is no way on)
+    const open = ways.filter((it) => !it.legs.some((l) => l.steps));
+    return rest ? [rest, ...open.filter((it) => !isSameTrip(it, rest))] : open;
   };
   /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
   const withChancesId = async (found: MotisPlan): Promise<MotisPlan> => {

@@ -342,7 +342,7 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
 }
 
 /** The service checks the first and last walks, even ones too short for LegChips. */
-function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
+export function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
   const onFoot = itinerary.legs.length === 1;
   return itinerary.legs.map((leg, i) => {

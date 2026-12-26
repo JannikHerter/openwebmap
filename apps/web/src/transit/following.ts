@@ -1,4 +1,4 @@
-import type { TransitItinerary, TransitLeg } from "./motis.ts";
+import type { TransitItinerary, TransitLeg, TripChances } from "./motis.ts";
 
 /**
  * A trip while it runs: where somebody on it is by the clock, and what to do next. Works without a
@@ -33,8 +33,20 @@ export interface FollowedTrip {
   /** The plan's it is from, for what else one can do on the way. */
   query: string;
   said?: Said | undefined;
-  /** When it ends by the times known last, epoch ms. */
+  /** When all of it is over by the times known last, epoch ms. */
   end?: number;
+  live?: LiveRides | undefined;
+}
+
+/** The trip's rides as they were known last: also for a page that is opened again in a tunnel. */
+export interface LiveRides {
+  rides: TransitLeg[];
+  /** What the service said of each: it holds that while there is no live data, so it is sent back. */
+  heard?: unknown[] | undefined;
+  /** When, epoch ms. */
+  at: number;
+  /** Some of it is what was known then. */
+  since?: number | undefined;
 }
 
 /** Who was told that they will miss a train isn't told otherwise for a minute more or less. */
@@ -76,6 +88,23 @@ export function followedRides({ legs }: TransitItinerary): FollowedRide[] | unde
   return rides.length ? rides : undefined;
 }
 
+/** What a plan of `at` knew of its rides. */
+export function liveOf({ legs }: TransitItinerary, at: number): LiveRides {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const rides = legs.filter((leg) => leg.kind === "transit");
+  const late = (time: number, planned = "") =>
+    time === Date.parse(planned) ? undefined : { time: iso(time), at: iso(at) };
+  const heard = rides.map(({ ride, start, end }) => ({
+    departure: late(start, ride?.departure),
+    arrival: late(end, ride?.arrival),
+  }));
+  return { rides, heard, at };
+}
+
+/** When all of it is over: the train that they sit in may be there after one that they miss was to be. */
+export const overAt = ({ legs, end }: TransitItinerary) =>
+  legs.reduce((over, leg) => Math.max(over, leg.end), end);
+
 /** The trip with the times of now: `live` has its rides, without their way on the map. */
 export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitItinerary {
   let ride = 0;
@@ -91,7 +120,8 @@ export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitIti
     const now = live[ride++];
     if (!now) return leg;
     out = now.end;
-    const { departureDelayMin: _departure, arrivalDelayMin: _arrival, ...planned } = leg;
+    const { departureDelayMin: _d, arrivalDelayMin: _a, ...timed } = leg;
+    const { departureLive: _from, arrivalLive: _to, ...planned } = timed;
     const { from, to, start, end, durationS, realTime, cancelled, intermediateStops } = now;
     return {
       ...planned,
@@ -100,6 +130,8 @@ export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitIti
       to: { ...leg.to, ...to },
       ...(now.departureDelayMin === undefined ? {} : { departureDelayMin: now.departureDelayMin }),
       ...(now.arrivalDelayMin === undefined ? {} : { arrivalDelayMin: now.arrivalDelayMin }),
+      ...(now.departureLive === undefined ? {} : { departureLive: now.departureLive }),
+      ...(now.arrivalLive === undefined ? {} : { arrivalLive: now.arrivalLive }),
     };
   });
   const end = legs.at(-1)?.end ?? trip.end;
@@ -175,27 +207,46 @@ export function stepAt(rides: Ride[], now: number, known: Known = {}): Step {
 const vehiclesOf = ({ legs }: TransitItinerary) =>
   legs.flatMap(({ ride }) => (ride ? [`${ride.tripId} ${ride.toParentId ?? ride.toStopId}`] : []));
 
+/** The times at which one changes on it. */
+const timesOf = ({ legs }: TransitItinerary) =>
+  legs.flatMap(({ ride, start, end }) => (ride ? [`${start} ${end}`] : []));
+
+/** An answer's ways. `own`: the first of them is what is left of their trip. */
+interface Ways {
+  ways: TransitItinerary[];
+  own: boolean;
+}
+
 /**
  * What was known of the ways before, for the same ones as they are now. `gotOff`: those of before began
- * in a vehicle that they have left since.
+ * in a vehicle that they have left since. How sure an arrival is goes with its times. A suggestion stays
+ * until its way loses against their trip: it must not come and go with each minute.
  */
-export function knownStill<T>(
-  before: TransitItinerary[],
-  known: Map<string, T>,
-  ways: TransitItinerary[],
+export function knownStill(
+  before: Ways,
+  known: Map<string, TripChances>,
+  { ways, own }: Ways,
   gotOff: boolean,
-): Map<string, T> {
-  const key = (vehicles: string[]) => vehicles.join("|");
-  const old = new Map(
-    before.flatMap((way) => {
-      const its = known.get(way.id);
-      return its ? [[key(vehiclesOf(way).slice(gotOff ? 1 : 0)), its]] : [];
-    }),
-  );
+): Map<string, TripChances> {
+  const from = gotOff ? 1 : 0;
+  const key = (way: TransitItinerary, of: typeof timesOf, skip = 0) =>
+    of(way).slice(skip).join("|");
+  const old = new Map(before.ways.map((way) => [key(way, vehiclesOf, from), way]));
+  /** How much later than with their trip one is there. */
+  const both = own && before.own;
+  const behind = (way: TransitItinerary, all: TransitItinerary[]) =>
+    way.end - (both ? (all[0]?.end ?? 0) : 0);
   return new Map(
     ways.flatMap((way) => {
-      const its = old.get(key(vehiclesOf(way)));
-      return its ? [[way.id, its]] : [];
+      const was = old.get(key(way, vehiclesOf));
+      const its = was && known.get(was.id);
+      if (!its) return [];
+      const { chances, recommended = false } = its;
+      const same = key(was, timesOf, from) === key(way, timesOf);
+      const holds = behind(way, ways) - behind(was, before.ways) <= STEADY_MS;
+      return [
+        [way.id, { ...(same && chances ? { chances } : {}), recommended: recommended && holds }],
+      ];
     }),
   );
 }

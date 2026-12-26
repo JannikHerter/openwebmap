@@ -83,6 +83,7 @@ async function on(
     query?: Record<string, string>;
     rides?: object[];
     told?: object;
+    known?: object[] | undefined;
     steps?: boolean;
     rental?: PlanDeps["rental"];
     /** A stop besides the stations: "N". */
@@ -132,6 +133,7 @@ async function on(
     start: at(-10),
     said: o.said,
     told: o.told,
+    known: o.known,
   };
   const trip = parseFollowed(JSON.stringify(body));
   if (!trip) throw new Error("not a trip");
@@ -173,6 +175,44 @@ describe("following a trip", () => {
     expect(await live()).toEqual([false, two().realTime]);
     (stops.find((s) => s.name === "C") as MotisPlace).arrivalTimestampReason = "PROPAGATED";
     expect(await live()).toEqual([true, two().realTime]);
+  });
+
+  it("a train stays as late as it was while there is no live data", async () => {
+    const heard = await on(40, [one(7), two()]);
+    expect([heard.since, heard.plan?.chancesId]).toEqual([undefined, expect.any(String)]);
+    // (the publisher is down: the timetable's times)
+    const gap = await on(45, [one(), two()], { known: heard.known });
+    expect(gap.rides?.[0]).toMatchObject({
+      endTime: at(67).replace("Z", ".000Z"),
+      realTime: false,
+    });
+    expect(gap).toMatchObject({ broken: { ride: 1, why: "missed" }, since: at(40).replace("Z", ".000Z") }); // biome-ignore format: a row
+    // (from where it is by then; and nobody can say how sure that is)
+    expect(minutes(gap.asked?.from)).toEqual({ C: 24, Z: 54 });
+    expect(gap.plan?.chancesId).toBeUndefined();
+    // also for as long as that lasts, and they are in it until it is there
+    const longer = await on(65, [one(), two()], { known: gap.known });
+    expect(longer).toMatchObject({ at: { ride: 0, aboard: true }, since: gap.since });
+    // what is live again counts
+    const back = await on(50, [one(3), two()], { known: gap.known });
+    expect([back.broken, back.since, back.rides?.[0]?.endTime]).toEqual([undefined, undefined, at(63)]); // biome-ignore format: a row
+    // (and nothing of a train that nobody has said anything about)
+    expect((await on(45, [one(), two()], { known: [{}, {}] })).since).toBeUndefined();
+  });
+
+  it("a train that was cancelled doesn't run again because the live data is gone", async () => {
+    const known = (await on(40, [one(), { ...two(), cancelled: true }])).known;
+    const gap = await on(45, [one(), two()], { known });
+    expect(gap).toMatchObject({
+      broken: { ride: 1, why: "cancelled" },
+      since: at(40).replace("Z", ".000Z"),
+    });
+    expect((await on(46, [one(), two(2)], { known: gap.known })).broken).toBeUndefined();
+    // nor does it stop again where it was said not to
+    const past = one();
+    (past.intermediateStops?.[1] as MotisPlace).cancelled = true;
+    const skips = (await on(40, [past, two()])).known;
+    expect((await on(45, [one(), two()], { known: skips })).broken).toEqual({ ride: 0, why: "skipped" }); // biome-ignore format: a row
   });
 
   it("plans from the stops the train still gets to", async () => {
@@ -532,8 +572,10 @@ describe("following a trip", () => {
   it("staying in the train ends with a walk that they can do", async () => {
     const far = vehicle("1", [["A", 0], ["C", 60], ["D", 85]]); // biome-ignore format: a row
     const wheelchair = { query: { pedestrianProfile: "WHEELCHAIR" }, steps: true };
-    const steps = (await on(40, [far, two()], wheelchair)).plan?.itineraries[1]?.legs.at(-1);
-    expect(steps).toMatchObject({ mode: "WALK", steps: true });
+    expect((await on(40, [far, two()])).plan?.itineraries).toHaveLength(2);
+    // (what is left of their own trip stays)
+    const { plan: stepFree } = await on(40, [far, two()], wheelchair);
+    expect(stepFree?.itineraries.map(names)).toEqual(["1 A-C, walk C-C, 2 C-D, walk D-END"]);
     // (a shared bike from Z isn't a walk of five minutes)
     const dest = { offsets: [{ stopId: "Z", duration: 300, mode: "BIKE" as const }], legsFor: () => undefined }; // biome-ignore format: a row
     const rental = { plan: async () => ({ dest, direct: [] }) } as unknown as PlanDeps["rental"];
@@ -565,5 +607,9 @@ describe("following a trip", () => {
     ])
       expect(parseFollowed(JSON.stringify(bad))).toBeUndefined();
     expect(parseFollowed("{")).toBeUndefined();
+    const heard = { time: at(5), at: at(1) };
+    const known = (it: unknown) => parseFollowed(JSON.stringify({ ...body, known: it }))?.known;
+    expect(known([{ departure: heard, arrival: { time: "soon" }, x: 1 }, null])).toEqual([{ departure: heard }, {}]); // biome-ignore format: a row
+    expect(known([{ departure: heard }])).toBeUndefined();
   });
 });

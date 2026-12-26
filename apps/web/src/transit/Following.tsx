@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatDuration, formatTime } from "../lib/format.ts";
+import { formatDate, formatDateTime, formatDuration, formatTime, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useDispatch } from "../state.tsx";
@@ -11,6 +11,9 @@ import {
   followedRides,
   isOpen,
   knownStill,
+  type LiveRides,
+  liveOf,
+  overAt,
   type Ride,
   ridesOf,
   type Said,
@@ -35,10 +38,13 @@ import {
   TransitAttribution,
   TripRides,
   trackLabel,
+  WalkWarnings,
 } from "./TransitPanel.tsx";
 import "./following.css";
 
-interface Answer extends Awaited<ReturnType<typeof fetchFollowed>> {
+interface Answer extends Omit<Awaited<ReturnType<typeof fetchFollowed>>, "rides"> {
+  /** As this answer or, when it doesn't know them (another timetable), one before has them. */
+  live?: LiveRides | undefined;
   /** Something else is wrong than before, and which way is best then is being worked out. */
   pending?: boolean;
   at: number;
@@ -55,6 +61,11 @@ interface Answer extends Awaited<ReturnType<typeof fetchFollowed>> {
 }
 
 const MIN = 60_000;
+
+/** Long before they leave and when they should be there nothing is urgent. */
+const AHEAD_MS = 90 * MIN;
+const LATE_MS = 30 * MIN;
+const SELDOM_MS = 30 * MIN;
 
 /** Runs `look` every `ms` and when somebody comes back to the page, not while nobody looks. */
 function whileLooking(look: () => void, ms: number) {
@@ -78,9 +89,9 @@ const waysOf = ({ plan, own }: Answer) => plan?.itineraries.slice(own ? 1 : 0) ?
 
 /** The chances of an answer are worked out again when it says something else, or after this long. */
 const SAME_CHANCES_MS = 5 * MIN;
-const digest = ({ rides, plan, own, aboard, warned }: Answer) =>
+const digest = ({ live, plan, own, aboard, warned }: Answer) =>
   JSON.stringify([
-    rides?.map((l) => [l.start, l.end, l.cancelled, l.to.cancelled]),
+    live?.rides.map((l) => [l.start, l.end, l.cancelled, l.to.cancelled]),
     plan?.itineraries.map((it) => [it.id, it.end]),
     ...[own, aboard, warned],
   ]);
@@ -90,8 +101,8 @@ function stillKnown(before: Answer, next: Answer): Pick<Answer, "known" | "known
   const gotOff = before.aboard && !next.aboard;
   if (before.said !== next.said || (!gotOff && before.own !== next.own)) return {};
   if (!before.aboard && next.aboard) return {};
-  const [old, ways] = [before.plan?.itineraries ?? [], next.plan?.itineraries ?? []];
-  const known = knownStill(old, before.known ?? new Map(), ways, gotOff);
+  const ways = ({ plan, own }: Answer) => ({ ways: plan?.itineraries ?? [], own });
+  const known = knownStill(ways(before), before.known ?? new Map(), ways(next), gotOff);
   // (their trip works again: whether another way is better than it has to be worked out)
   if (before.broken && !next.broken)
     for (const [id, its] of known) known.set(id, { ...its, recommended: false });
@@ -99,15 +110,22 @@ function stillKnown(before: Answer, next: Answer): Pick<Answer, "known" | "known
 }
 
 /** How the trip does, asked for every minute until it is long over. */
-function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
+function useAnswer(
+  { trip, query }: FollowedTrip,
+  live: LiveRides | undefined,
+  said: Said | undefined,
+) {
   const [answer, setAnswer] = useState<Answer>();
   const [failed, setFailed] = useState(false);
   const newest = useRef<Answer>(undefined);
+  /** The times known last. */
+  const latest = useRef(live);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     const show = (next: Answer) => {
       newest.current = next;
+      latest.current = next.live;
       setAnswer(next);
     };
     let last = 0;
@@ -115,9 +133,11 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
     const ask = async () => {
       const now = Date.now();
       const before = newest.current;
-      const { end } = before?.rides ? withLive(trip, before.rides) : trip;
+      const shown = latest.current ? withLive(trip, latest.current.rides) : trip;
+      const over = overAt(shown);
       // (somebody may look at it every few seconds)
-      if (now > Math.max(end, trip.end) + OVER_MS || now - last < 20_000) return;
+      const urgent = now > shown.start - AHEAD_MS && now < over + LATE_MS;
+      if (now > over + OVER_MS || now - last < (urgent ? 20_000 : SELDOM_MS)) return;
       // (one after the other: an older answer must not come after a newer one)
       if (asking) return;
       asking = true;
@@ -126,6 +146,7 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
         const question = JSON.stringify({
           ...{ query, said, start: new Date(trip.start).toISOString() },
           rides: followedRides(trip) ?? [],
+          known: latest.current?.heard,
           told: {
             missed: before?.warned,
             better:
@@ -134,15 +155,20 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
               waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
           },
         });
-        const found = await fetchFollowed(question, signal);
+        const { rides, ...found } = await fetchFollowed(question, signal);
         if (signal.aborted) return;
         setFailed(false);
-        const live = ridesOf(found.rides ? withLive(trip, found.rides) : trip);
-        const broken = brokenAt(live, { said, warned: before?.warned });
+        const { heard, since } = found;
+        const at = Date.now();
+        const live = rides ? { rides, heard, since, at } : latest.current;
+        const broken = brokenAt(ridesOf(live ? withLive(trip, live.rides) : trip), {
+          said,
+          warned: before?.warned,
+        });
         const warned = broken?.why === "missed" ? broken.ride.index : undefined;
         const problem = JSON.stringify([broken?.why, broken?.ride.index, found.own, found.aboard]);
         const next: Answer = {
-          ...{ ...found, at: Date.now(), said, warned, problem },
+          ...{ ...found, live, at, said, warned, problem },
           broken: !!broken || said?.aboard === false,
         };
         const asked = found.plan?.chances;
@@ -159,8 +185,8 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
         show({ ...next, ...old, pending: before?.problem !== problem || before.pending === true });
         const known = await fetchChances(asked, signal).catch(() => undefined);
         // (none: asked for again the next time)
-        const latest = known ? { known, knownAt: now } : { ...old, knownAt: 0 };
-        if (!signal.aborted) show({ ...next, ...latest });
+        const newer = known ? { known, knownAt: now } : { ...old, knownAt: 0 };
+        if (!signal.aborted) show({ ...next, ...newer });
       } catch {
         if (!signal.aborted) setFailed(true);
       } finally {
@@ -189,15 +215,24 @@ function wayOf(answer: Answer, needed: boolean, now: number): TransitItinerary |
 }
 
 /** "There 13:20 · 95% sure by 13:50" */
-function There({ trip, chances }: { trip: TransitItinerary; chances?: Chances | undefined }) {
+function There({
+  trip,
+  chances,
+  now,
+}: {
+  trip: TransitItinerary;
+  chances?: Chances | undefined;
+  now: number;
+}) {
   const zoneAt = useZoneAt();
   const end = endsOf(trip, zoneAt)[1];
   const { sure } = chances ?? {};
   return (
     <p className="follow-there">
-      <strong>{t("followThere", { time: formatTime(...end) })}</strong>
-      {sure ? ` · ${t("chancesSure", { time: journeyTime([sure, end[1]], end) })}` : ""}
-      {sure && chances?.guessed ? ` · ${t("chancesGuess")}` : ""}
+      <strong>{t("followThere", { time: journeyTime(end, [now, end[1]]) })}</strong>
+      {sure
+        ? ` · ${t(chances?.guessed ? "chancesGuess" : "chancesSure", { time: journeyTime([sure, end[1]], end) })}`
+        : ""}
     </p>
   );
 }
@@ -208,13 +243,16 @@ function When({ leg, off = false, now }: { leg: TransitLeg; off?: boolean; now: 
   const stop = off ? leg.to : leg.from;
   const at = off ? leg.end : leg.start;
   const min = Math.round((at - now) / MIN);
+  const timeZone = zoneAt(stop.lngLat);
+  const day = [at, timeZone] as [number, string];
   return (
     <span className="follow-when">
+      {sameDay(day, [now, timeZone]) ? null : <span>{formatDate(...day)}</span>}
       <RtTime
         ms={at}
-        timeZone={zoneAt(stop.lngLat)}
+        timeZone={timeZone}
         delayMin={off ? leg.arrivalDelayMin : leg.departureDelayMin}
-        realTime={leg.realTime}
+        realTime={(off ? leg.arrivalLive : leg.departureLive) ?? leg.realTime}
       />
       {stop.track ? (
         <span className={stop.trackChanged ? "track changed" : "track"}>
@@ -277,7 +315,7 @@ function NextStep({
       {off && step.next && step.next !== lost ? <Then ride={step.next} now={now} /> : null}
       {first && first.kind !== "transit" && now < first.start ? (
         <p className="follow-then">
-          {t("followLeave", { time: formatTime(first.start, zoneAt(first.from.lngLat)) })}
+          {t("followLeave", { time: today(first.start, zoneAt(first.from.lngLat), now) })}
         </p>
       ) : null}
     </>
@@ -297,14 +335,18 @@ function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean;
       ) : null}
       {legs.some((l) => l.kind === "transit") ? (
         <div className="leg-stops">
-          <TripRides trip={{ ...trip, legs }} day={endsOf(trip, zoneAt)[1]} />
+          <TripRides trip={{ ...trip, legs }} day={[now, endsOf(trip, zoneAt)[1][1]]} />
         </div>
       ) : walk ? (
         <p className="follow-then">{t("walkFor", { duration: formatDuration(walk) })}</p>
       ) : null}
+      <WalkWarnings itinerary={trip} />
     </>
   );
 }
+
+/** A time, with its date when that isn't today there. */
+const today = (at: number, zone: string, now: number) => journeyTime([at, zone], [now, zone]);
 
 const nameOf = ({ on }: Ride) => on.line ?? on.headsign ?? on.to.name;
 
@@ -327,18 +369,20 @@ export function Following(followed: FollowedTrip) {
     return () => rememberOpen(false);
   }, []);
   // (this page may have been closed for another one since they said it)
-  const [said, setSaid] = useState((kept?.trip.id === trip.id ? kept : followed).said);
+  const [before] = useState(kept?.trip.id === trip.id ? kept : followed);
+  const [said, setSaid] = useState(before.said);
   const now = useNow();
-  const { answer, failed } = useAnswer(followed, said);
+  const { answer, failed } = useAnswer(followed, before.live, said);
   /** What it suggests is about what they say now. */
   const current = answer?.said === said ? answer : undefined;
-  const shown = answer?.rides ? withLive(trip, answer.rides) : trip;
-  const { end } = shown;
+  // (without an answer yet: as they were when this page was open last)
+  const live = answer ? answer.live : before.live;
+  const shown = live ? withLive(trip, live.rides) : trip;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only for what is kept
   useEffect(() => {
     // (an answer may still come while the page closes)
-    if (!ended.current) keep({ trip, query, said, end });
-  }, [trip, query, said, end]);
+    if (!ended.current) keep({ trip, query, said, live, end: overAt(shown) });
+  }, [trip, query, said, live]);
   const rides = ridesOf(shown);
   const known = { said, warned: answer?.warned };
   const step = stepAt(rides, now, known);
@@ -374,6 +418,16 @@ export function Following(followed: FollowedTrip) {
         : broken
           ? t("followMissing", { line: nameOf(broken.ride), stop: broken.ride.on.from.name })
           : t("followBetter");
+  // How old the times are, where they aren't of now
+  const heardAt = live?.since ?? live?.at ?? now;
+  const time = sameDay([heardAt], [now]) ? formatTime(heardAt) : formatDateTime(heardAt);
+  const isOld = !!answer && (!!live?.since || live?.at !== answer.at);
+  const hint =
+    failed || isOld
+      ? !live
+        ? t("followTimetable")
+        : t(failed ? "followStale" : "followHeld", { time })
+      : null;
   // above what they were told before when that doesn't work any more
   const otherWay =
     lost || way ? (
@@ -382,7 +436,7 @@ export function Following(followed: FollowedTrip) {
         {way ? (
           <>
             <WayOn trip={way} aboard={current?.aboard === true} now={now} />
-            <There trip={way} chances={chancesOf(way)} />
+            <There trip={way} chances={chancesOf(way)} now={now} />
             <button
               type="button"
               className="action primary"
@@ -393,7 +447,10 @@ export function Following(followed: FollowedTrip) {
                 if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
                 // (it starts in the vehicle they sit in, whatever is reported about that)
                 const inIt = current?.aboard ? { said: { ride: 0, aboard: true } } : {};
-                dispatch({ type: "followTrip", trip: way, query: params.toString(), ...inIt });
+                const live = liveOf(way, current?.since ?? current?.at ?? now);
+                dispatch({
+                  ...{ type: "followTrip", trip: way, query: params.toString(), live, ...inIt },
+                });
               }}
             >
               {t("followTakeWay")}
@@ -405,7 +462,7 @@ export function Following(followed: FollowedTrip) {
         {walk ? (
           <p className="follow-walk">
             {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
-            {t("followThere", { time: formatTime(walkEnd, endsOf(walk, zoneAt)[1][1]) })}
+            {t("followThere", { time: today(walkEnd, endsOf(walk, zoneAt)[1][1], now) })}
           </p>
         ) : null}
       </div>
@@ -419,7 +476,7 @@ export function Following(followed: FollowedTrip) {
         </div>
       )}
       {lost ? null : otherWay}
-      {stuck ? null : <There trip={shown} chances={chancesOf(own)} />}
+      {stuck ? null : <There trip={shown} chances={chancesOf(own)} now={now} />}
       <div className="follow-actions">
         {maybeOn ? (
           <button
@@ -452,11 +509,7 @@ export function Following(followed: FollowedTrip) {
           {t("followEnd")}
         </button>
       </div>
-      {failed && answer ? (
-        <p className="hint">{t("followStale", { time: formatTime(answer.at) })}</p>
-      ) : failed || (answer && !answer.rides) ? (
-        <p className="hint">{t("followTimetable")}</p>
-      ) : null}
+      {hint ? <p className="hint">{hint}</p> : null}
       <ItineraryDetails itinerary={shown} />
       <TransitAttribution timetable sharing={false} />
     </section>
