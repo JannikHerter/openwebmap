@@ -306,6 +306,8 @@ describe("swap-staged.sh transit", () => {
       "swap-staged.sh",
       "refresh-transit.sh",
       "transit-feeds.sh",
+      "sharing-feeds.py",
+      "sharing-feeds.jsonl",
       "transit-feeds.py",
       "transit-feeds.jsonl",
       "transit-hosts.json",

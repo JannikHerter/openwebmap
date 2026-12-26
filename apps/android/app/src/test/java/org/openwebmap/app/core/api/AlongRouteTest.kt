@@ -1,14 +1,24 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
+
+private val FUEL = AlongQuery(listOf("amenity:fuel"))
 
 /** Search along the route (a port of the web app's directions/alongRoute.test.ts, plus the requests). */
 class AlongRouteTest {
@@ -76,13 +86,144 @@ class AlongRouteTest {
         } + "]}",
     )
 
+    /** The geocoder's `/along`: `answer` with how many there are. */
+    private fun along(total: Int, complete: Boolean, vararg places: Pair<String, LngLat>) =
+        ok(answer(*places).body.dropLast(1) + ""","total":$total,"complete":$complete}""")
+
+    @Test
+    fun `one question for the whole route`() = runTest {
+        http.on("/api/search/along") { along(90, true, "Esso" to LngLat(6.998, 50.18), "Aral" to LngLat(7.002, 50.05), "Far" to LngLat(7.1, 50.1)) }
+        val found = searchAlongRoute(geocoder, line, FUEL)
+        assertEquals(listOf("Aral", "Esso"), found.places.map { it.place.name })
+        assertEquals(90 to true, found.total to found.complete)
+        val asked = http.requests.single()
+        assertEquals(listOf("amenity:fuel", "1550", "40", null), listOf("osm_tag", "within", "limit", "q").map(asked::param))
+        assertEquals(listOf(line.first(), line.last()), org.openwebmap.app.core.geo.decodePolyline(asked.param("line")!!, 5))
+    }
+
+    @Test
+    fun `while driving, the server is asked for the part ahead, a car for more chargers`() = runTest {
+        http.on("/api/search/along") { along(2, true, "Behind" to LngLat(7.0, 50.09), "Ahead" to LngLat(7.0, 50.15)) }
+        val found = searchAlongRoute(geocoder, line, FUEL, aheadOfM = 11_120.0, carChargersOnly = true)
+        assertEquals(listOf("Ahead"), found.places.map { it.place.name })
+        val asked = http.requests.single()
+        assertEquals(50.1, org.openwebmap.app.core.geo.decodePolyline(asked.param("line")!!, 5).first().lat, 1e-3)
+        assertEquals("100", asked.param("limit"))
+    }
+
+    @Test
+    fun `a long route's line fits into a request and says how far off it may be`() {
+        assertEquals(50.0, lineToSend(line).second, 0.0)
+        // 3,000 km of bends every kilometre
+        val long = List(6000) { LngLat(it * 0.007, 50 + 0.002 * kotlin.math.sin(it.toDouble()) + kotlin.math.sin(it / 100.0)) }
+        val (sent, offM) = lineToSend(long)
+        assertTrue(java.net.URLEncoder.encode(sent, "UTF-8").length <= 5500)
+        assertTrue(offM > 50)
+        val near = org.openwebmap.app.core.geo.decodePolyline(sent, 5)
+        for (i in long.indices step 50) assertTrue(org.openwebmap.app.core.geo.snapToLine(near, long[i])!!.distanceM <= offM * 1.5)
+    }
+
+    @Test
+    fun `a chain is asked for by name, a kind of place by its tags`() {
+        assertEquals(AlongQuery(name = "Lidl"), alongQuery("Lidl"))
+        assertEquals(AlongQuery(org.openwebmap.app.core.model.Category.FUEL.osmTags), alongQuery("Tankstelle"))
+        assertTrue(alongQuery("Pizza").extra.single().startsWith("cuisine:pizza"))
+    }
+
+    @Test
+    fun `a server without the question is asked around points, and gaps are said`() = runTest {
+        http.on("/api/search/along") { org.openwebmap.app.core.api.HttpResponse(404, "") }
+        http.on("/api/search/reverse") { answer("Aral" to LngLat(7.002, 50.05)) }
+        assertTrue(searchAlongRoute(geocoder, line, FUEL).complete)
+        // 480 km: 14 circles of 12 km don't cover them
+        val far = listOf(LngLat(13.4, 52.5), LngLat(6.4, 52.5))
+        assertEquals(false, searchAlongRoute(geocoder, far, FUEL).complete)
+        // no connection: the phone's own places, if it has some
+        http.on("/api/search/along") { throw ApiException("no connection") }
+        assertEquals(listOf("Aral"), searchAlongRoute(geocoder, line, FUEL).places.map { it.place.name })
+    }
+
+    // what a stop costs (web: "what a stop costs")
+
+    private fun at(alongM: Double) = AlongPlace(place("$alongM", LngLat(7.0, 50 + alongM / 111_195)), alongM, 0.0)
+
+    @Test
+    fun `asks the router for places near each other together, never across a stop`() {
+        val places = listOf(1, 2, 3, 30, 60, 61).map { at(it * 1000.0) }
+        fun groups(vararg stopsM: Double) = groupAlong(places, 50_000.0, stopsM.toList()).map { g -> g.map { (it.alongM / 1000).toInt() } }
+        assertEquals(listOf(listOf(1, 2, 3, 30), listOf(60, 61)), groups())
+        assertEquals(listOf(listOf(1, 2), listOf(3, 30), listOf(60, 61)), groups(2_500.0))
+        // a matrix of 10 × 10 is the most the router answers
+        assertEquals(listOf(9, 9, 2), groupAlong(List(20) { at(it.toDouble()) }, 50_000.0, emptyList()).map { it.size })
+    }
+
+    private fun maneuver(from: Int, to: Int, timeS: Double, stop: Int? = null) =
+        Maneuver(type = 1, instruction = "", stop = stop, lengthM = 0.0, timeS = timeS, beginShapeIndex = from, endShapeIndex = to)
+
+    /** 1,000 s to each place and on from it, 1,500 s without one: what each place adds, and the ends asked for. */
+    private suspend fun detours(
+        maneuvers: List<Maneuver>, vararg alongM: Double, missed: Int? = null, router: FakeHttp = FakeHttp(),
+        options: RouteOptions = RouteOptions(),
+    ): Pair<List<Double?>, List<String>> {
+        router.on("/api/route/sources_to_targets") { r ->
+            val (from, to) = listOf("sources", "targets").map { r.json[it]!!.jsonArray.size }
+            fun time(i: Int, j: Int) = if (i == missed) null else if (i == 0 && j == to - 1) 1500 else 1000
+            ok("""{"sources_to_targets":${List(from) { i -> List(to) { j -> """{"time":${time(i, j)}}""" } }}}""")
+        }
+        val route = Route(id = "0", mode = TravelMode.CAR, shape = line, maneuvers = maneuvers, lengthM = 22_000.0, timeS = 1500.0)
+        val known = mutableMapOf<String, Double?>()
+        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), options) { id, seconds -> known[id] = seconds }
+        fun lat(p: kotlinx.serialization.json.JsonElement) = "%.2f".format(java.util.Locale.ROOT, p.jsonObject["lat"]!!.jsonPrimitive.double)
+        return known.values.toList() to router.to("/api/route/sources_to_targets").map { lat(it.json["sources"]!!.jsonArray.first()) + " - " + lat(it.json["targets"]!!.jsonArray.last()) }
+    }
+
+    @Test
+    fun `a stop costs the way there and on, minus the way without it`() = runTest {
+        assertEquals(listOf(500.0) to listOf("50.00 - 50.18"), detours(listOf(maneuver(0, 20, 1500.0)), 5_000.0))
+        // up to the trip's own stops: going to them costs nothing more
+        val trip = listOf(maneuver(0, 10, 900.0), maneuver(10, 10, 0.0, stop = 1), maneuver(10, 20, 900.0))
+        assertEquals(listOf("50.00 - 50.10", "50.10 - 50.20"), detours(trip, 9_000.0, 13_000.0).second)
+        // compared with the chosen route where that is slower than the router's, not only timed differently
+        assertEquals(listOf(100.0), detours(listOf(maneuver(0, 20, 1900.0)), 12_000.0).first)
+        assertEquals(listOf(500.0), detours(listOf(maneuver(0, 20, 1600.0)), 12_000.0).first)
+    }
+
+    @Test
+    fun `a route is asked for where the matrix misses the way to a service area`() = runTest {
+        val router = FakeHttp()
+        router.on("/api/route/route") { ok("""{"trip":{"summary":{"time":2100,"length":30},"legs":[{"shape":"??okhB?"}]}}""") }
+        val route = listOf(maneuver(0, 20, 1500.0))
+        assertEquals(listOf(600.0, 500.0), detours(route, 5_000.0, 6_000.0, missed = 1, router = router).first)
+        assertEquals(3, router.to("/api/route/route").single().json["locations"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `compares like with like for a driver with a motorway speed of their own`() = runTest {
+        // the route's time has it, the matrix doesn't: 400 s slower is the driver, not the route
+        val own = RouteOptions(speeds = mapOf(TravelMode.CAR to 90.0))
+        assertEquals(listOf(500.0), detours(listOf(maneuver(0, 20, 1900.0)), 5_000.0, options = own).first)
+    }
+
+    @Test
+    fun `a driver gets the next ones, and those far ahead only when there are few`() = runTest {
+        val far = listOf(LngLat(7.0, 45.0), LngLat(7.0, 50.0))
+        // one after 5 km, and of a line that goes farther only the one after 500 km
+        http.on("/api/search/along") { r ->
+            val end = org.openwebmap.app.core.geo.decodePolyline(r.param("line")!!, 5).last()
+            answer(if (end.lat > 49.9) "Far" to LngLat(7.0, 49.5) else "Next" to LngLat(7.0, 45.05))
+        }
+        suspend fun names(enough: Int) = searchNextAlongRoute(geocoder, far, FUEL, 0.0, enough).places.map { it.place.name }
+        assertEquals(listOf("Next"), names(enough = 1))
+        assertEquals(listOf("Next", "Far"), names(enough = 2))
+    }
+
     @Test
     fun `asks the search index around each sample point for the kind of place, and lists what is near the line`() = runTest {
         http.on("/api/search/reverse") { r ->
             if (r.param("lat")!!.toDouble() < 50.1) answer("Aral" to LngLat(7.002, 50.05), "Shell" to LngLat(7.2, 50.05))
             else answer("Esso" to LngLat(6.998, 50.18), "Aral" to LngLat(7.002, 50.05))
         }
-        val found = searchAlongRoute(geocoder, line, listOf("amenity:fuel"))
+        val found = searchAlongRoute(geocoder, line, FUEL).places
 
         assertEquals(listOf("Aral", "Esso"), found.map { it.place.name })
         val asked = http.to("/api/search/reverse")
@@ -96,10 +237,10 @@ class AlongRouteTest {
         http.on("/api/search/reverse") { r ->
             if (r.param("lat")!!.toDouble() < 50.1) throw ApiException("timeout") else answer("Esso" to LngLat(6.998, 50.18))
         }
-        assertEquals(listOf("Esso"), searchAlongRoute(geocoder, line, listOf("amenity:fuel")).map { it.place.name })
+        assertEquals(listOf("Esso"), searchAlongRoute(geocoder, line, FUEL).places.map { it.place.name })
         http.on("/api/search/reverse") { throw TooManyRequestsException() }
         try {
-            searchAlongRoute(geocoder, line, listOf("amenity:fuel"))
+            searchAlongRoute(geocoder, line, FUEL).places
             fail("expected an ApiException")
         } catch (e: ApiException) {
             assertTrue(e.tooManyRequests)
@@ -128,7 +269,7 @@ class AlongRouteTest {
         http.on("/api/search/reverse") { r ->
             if (r.param("lat")!!.toDouble() < 50.1) answer(*behind.toTypedArray()) else answer("Esso" to LngLat(6.998, 50.18), *behind.toTypedArray())
         }
-        val found = searchAlongRoute(geocoder, line, listOf("amenity:fuel"), aheadOfM = 11_000.0)
+        val found = searchAlongRoute(geocoder, line, FUEL, aheadOfM = 11_000.0).places
         assertEquals(listOf("Esso"), found.map { it.place.name })
         // the search points lie ahead too
         assertTrue(http.to("/api/search/reverse").all { it.param("lat")!!.toDouble() >= 50.098 })
@@ -141,7 +282,7 @@ class AlongRouteTest {
         val outAndBack = listOf(LngLat(7.0, 50.0), there, LngLat(7.0, 50.0))
         val legM = org.openwebmap.app.core.geo.distanceM(outAndBack[0], there)
         http.on("/api/search/reverse") { answer("Esso" to LngLat(7.002, 50.0005)) }
-        val found = searchAlongRoute(geocoder, outAndBack, listOf("amenity:fuel"), aheadOfM = 2 * legM - 1_000.0)
+        val found = searchAlongRoute(geocoder, outAndBack, FUEL, aheadOfM = 2 * legM - 1_000.0).places
         assertEquals(listOf("Esso"), found.map { it.place.name })
         // where it comes on the way back, not on the way out
         assertTrue(found.single().alongM > 2 * legM - 1_000.0)
@@ -155,7 +296,7 @@ class AlongRouteTest {
         http.on("/api/search/reverse") {
             answer("Behind" to LngLat(7.05 - 0.007, 50.0003), "Ahead" to LngLat(7.05 + 0.028, 50.0003))
         }
-        val found = searchAlongRoute(geocoder, road, listOf("amenity:fuel"), aheadOfM = legM / 2)
+        val found = searchAlongRoute(geocoder, road, FUEL, aheadOfM = legM / 2).places
         assertEquals(listOf("Ahead"), found.map { it.place.name })
     }
 }

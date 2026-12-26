@@ -101,6 +101,13 @@ export function LayersPanel({
         ]
       : []),
     {
+      id: "warnings",
+      icon: "warning",
+      label: t("wxWarnings"),
+      on: layers.warnings,
+      toggle: () => setLayers({ warnings: !layers.warnings }),
+    },
+    {
       id: "contours",
       icon: "contours",
       label: t("layerContours"),

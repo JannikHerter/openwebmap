@@ -1,0 +1,382 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/420746_LMS-BR/72",
+        "tstore": "2026-08-31T05:00:00.847Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "31.08.2028 23:59" },
+        "street": "Berlin, Luisenstraße zwischen Marienstraße und Schiffbauerdamm",
+        "content": "gesperrt, Bauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.3798, 52.5217] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.3798, 52.5217],
+              [13.37983, 52.52146],
+              [13.37986, 52.52131],
+              [13.37988, 52.52116],
+              [13.37997, 52.52076],
+              [13.37999, 52.52068],
+              [13.38011, 52.52006],
+              [13.38017, 52.51979]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/376498_LMS-BR/72",
+        "tstore": "2025-07-16T05:00:00.457Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "28.06.2030 23:59" },
+        "street": "Berlin, Goltzstraße, stadtauswärts zwischen Bahnhofstraße und Briesingstraße",
+        "content": "gesperrt, Baustelle"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.40801, 52.38665] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.40801, 52.38665],
+              [13.407481, 52.386397],
+              [13.40657, 52.38596],
+              [13.40576, 52.38558],
+              [13.40437, 52.38497],
+              [13.40324, 52.38444],
+              [13.40212, 52.38389],
+              [13.40053, 52.38317]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/409870_LMS-BR/72",
+        "tstore": "2026-05-28T06:22:09.983Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "26.04.2027 23:59" },
+        "street": "Berlin, Westfälische Straße zwischen Konstanzer Straße und Brandenburgische Straße",
+        "content": "gesperrt, Wartungsarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.30936, 52.49204] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.30936, 52.49204],
+              [13.309952, 52.491876],
+              [13.311, 52.49159],
+              [13.31179, 52.49139],
+              [13.31193, 52.49136],
+              [13.31225, 52.49135],
+              [13.31254, 52.4914],
+              [13.31265, 52.49143]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/374530_LMS-BR/72",
+        "tstore": "2025-07-01T06:30:12.017Z",
+        "subtype": "Baustelle",
+        "severity": null,
+        "validity": { "from": "", "to": "15.01.2027 23:59" },
+        "street": "Berlin, Mühlenstraße zwischen Ötztaler Straße und Dolomitenstraße",
+        "content": "Fahrbahn auf einen Fahrstreifen verengt, Baustelle"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.40999, 52.56237] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.40999, 52.56237],
+              [13.40964, 52.56276],
+              [13.40955, 52.56285],
+              [13.4094, 52.563],
+              [13.40929, 52.5631],
+              [13.40916, 52.56321],
+              [13.40899, 52.56333],
+              [13.40836, 52.56369]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/387548_LMS-BR/72",
+        "tstore": "2025-10-22T05:00:00.707Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "26.02.2027 23:59" },
+        "street": "Berlin, Gustav-Adolf-Straße zwischen Gäblerstraße und Große Seestraße",
+        "content": "gesperrt, Tiefbauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.445815, 52.558464] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.445815, 52.558464],
+              [13.446388, 52.558718],
+              [13.44742, 52.55917],
+              [13.44829, 52.55955],
+              [13.44874, 52.55975],
+              [13.44909, 52.5599],
+              [13.45022, 52.56039],
+              [13.45147, 52.56093]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/427206_LMS-BR/72",
+        "tstore": "2026-11-02T06:00:01.193Z",
+        "subtype": "Gefahr",
+        "severity": null,
+        "validity": { "from": "", "to": "29.01.2027 23:59" },
+        "street": "Berlin, Mahlsdorfer Straße in Höhe Wongrowitzer Steig",
+        "content": "Abbiegen nicht möglich, Tiefbauarbeiten, Baustelle"
+      },
+      "geometry": { "type": "Point", "coordinates": [13.58479, 52.4666] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/429982_LMS-BR/72",
+        "tstore": "2026-12-01T06:00:00.287Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "01.12.2026 07:00", "to": "31.12.2029 23:59" },
+        "street": "Berlin, Jägerstraße in Höhe Glinkastraße",
+        "content": "gesperrt, Bauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.386371, 52.5137] },
+          { "type": "LineString", "coordinates": [[13.386371, 52.5137], [13.38637, 52.5137]] }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/400896_LMS-BR/72",
+        "tstore": "2026-03-05T06:00:00.263Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "11.05.2028 23:59" },
+        "street": "Berlin, Chausseestraße zwischen Zinnowitzer Straße und Habersaathstraße",
+        "content": "gesperrt, Bauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.38226, 52.53129] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.38226, 52.53129],
+              [13.3819, 52.53158],
+              [13.38178, 52.53168],
+              [13.38169, 52.53175],
+              [13.38157, 52.53183],
+              [13.38143, 52.53188],
+              [13.38092, 52.53229],
+              [13.3802, 52.53286]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/430910_LMS-BR/72",
+        "tstore": "2026-12-11T06:00:00.700Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "11.12.2026 07:00", "to": "31.03.2027 18:00" },
+        "street": "Berlin, Heerstraße zwischen Insterburgallee und Teufelsseestraße",
+        "content": "Vollsperrung, Bauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.25416, 52.50808] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.25416, 52.50808],
+              [13.25428, 52.50814],
+              [13.25442, 52.50816],
+              [13.255836, 52.508243],
+              [13.25716, 52.50832],
+              [13.25729, 52.5083],
+              [13.25733, 52.50826],
+              [13.25742, 52.50781]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/417792_LMS-BR/72",
+        "tstore": "2026-07-31T10:49:06.003Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "31.12.2027 23:59" },
+        "street": "Berlin, Kolmarer Straße zwischen Mülhauser Straße und Knaackstraße",
+        "content": "gesperrt, Bauarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.41863, 52.53319] },
+          {
+            "type": "LineString",
+            "coordinates": [[13.41863, 52.53319], [13.419063, 52.533586], [13.41969, 52.53416]]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "AdbNO/r_AdbNO/26965_AdB-NO",
+        "tstore": "2026-10-07T04:38:02.473Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "" },
+        "street": "A100 Stadtring Berlin, Wedding Richtung Wilmersdorf Einfahrt Siemensdamm",
+        "content": "gesperrt, Instandsetzungsarbeiten"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.28238, 52.53377] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.28238, 52.53377],
+              [13.28325, 52.53357],
+              [13.28461, 52.5334],
+              [13.28584, 52.5334],
+              [13.28653, 52.53328],
+              [13.28683, 52.533],
+              [13.2867, 52.53256],
+              [13.2862, 52.53206]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/432162_LMS-BR/61",
+        "tstore": "2026-12-24T21:48:26.143Z",
+        "subtype": "",
+        "severity": null,
+        "validity": { "from": "", "to": "" },
+        "street": "A24 Schwerin Richtung Pritzwalk zwischen Meyenburg und Pritzwalk",
+        "content": "Gefahr besteht nicht mehr"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [12.20324, 53.23331] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [12.20324, 53.23331],
+              [12.21954, 53.22714],
+              [12.25896, 53.20666],
+              [12.28141, 53.19191],
+              [12.32433, 53.17309],
+              [12.35326, 53.16994],
+              [12.38006, 53.16399],
+              [12.40259, 53.15176]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/393786_LMS-BR/72",
+        "tstore": "2025-12-19T14:53:27.163Z",
+        "subtype": "Sperrung",
+        "severity": null,
+        "validity": { "from": "", "to": "" },
+        "street": "B1 Berlin, Gertraudenstraße zwischen Breite Straße und Axel-Springer-Straße",
+        "content": "gesperrt für LKW über 3,5 t"
+      },
+      "geometry": {
+        "type": "GeometryCollection",
+        "geometries": [
+          { "type": "Point", "coordinates": [13.405638, 52.514083] },
+          {
+            "type": "LineString",
+            "coordinates": [
+              [13.405638, 52.514083],
+              [13.40457, 52.5133],
+              [13.40365, 52.51266],
+              [13.40314, 52.51231],
+              [13.40271, 52.51201],
+              [13.40211, 52.51165],
+              [13.40171, 52.51148],
+              [13.40118, 52.51133]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LMS-BR/r_LMS-BR/432170_LMS-BR/72",
+        "tstore": "2026-12-25T01:16:34.077Z",
+        "subtype": "Gefahr",
+        "severity": null,
+        "validity": { "from": "", "to": "" },
+        "street": "Berlin, Rathausstraße in Höhe Ullsteinstraße",
+        "content": "Ampelanlage außer Betrieb, bitte vorsichtig fahren"
+      },
+      "geometry": { "type": "Point", "coordinates": [13.37862, 52.4511] }
+    }
+  ]
+}

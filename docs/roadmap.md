@@ -63,7 +63,8 @@
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
 - Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
-  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+  from EUMETNET's MeteoAlarm; those for the sea and for zones of a service's own (Spain, Greece …) wait
+  for its answer about the area outlines
   ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
@@ -76,7 +77,10 @@
 - The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
   Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
   ([which countries, and why not the others](rollout-europe.md#which-countries))
-  (2026-12-23, live after its own data build)
+  (2026-12-23, live since 2026-12-24)
+- Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
+  No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
+  (2026-12-25, live after its own data build)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

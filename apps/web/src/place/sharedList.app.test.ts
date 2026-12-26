@@ -115,11 +115,10 @@ test("the sharer's own link: all of it saved already, whatever form the ids have
 });
 
 test("a shared list cut short by a messenger says so", async () => {
-  // shared from a place's card: a phone's home screen doesn't show the lists
-  await openApp("/?place=6.95812,50.94128&name=K%C3%B6lner%20Dom&osm=w4532022", {
-    stored: { saved: SAVED },
-    mobile: true,
-  });
+  // shared from the lists' own view: a phone's home screen doesn't show them
+  await openApp("/", { stored: { saved: SAVED }, mobile: true });
+  await click(button("Saved places"));
+  await click(await screen.findByRole("button", { name: /^Köln/ }));
   await click(button("Share list"));
   const link = await (await shareDialog()).link();
   const { list, dots } = await openLink(link.slice(0, -10));
