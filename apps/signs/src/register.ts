@@ -25,6 +25,7 @@ export function feature(f: Finding<RegisterSign>, edited?: string) {
       map: f.mapKph ?? null,
       sign: f.signKph,
       zone: f.zone,
+      road: f.line,
       code: f.sign.code,
       facing: Math.round(f.sign.facing),
       last: f.sign.lastSeen.slice(0, 10),

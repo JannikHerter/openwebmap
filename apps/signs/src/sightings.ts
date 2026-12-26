@@ -35,6 +35,8 @@ export interface Sighting {
   lngLat: Position;
   code: string;
   box: PhotoSign["box"];
+  /** Width and height of the full photo, which the box is measured in. */
+  size: [number, number];
   /** Clockwise from north. */
   bearing: number;
   /** Apparent width and height. */
@@ -95,6 +97,7 @@ export function sightings(photo: Photo): Sighting[] {
       lngLat: photo.lngLat,
       code,
       box,
+      size: [w, photo.height],
       bearing: azimuth * RAD + side,
       width,
       height,

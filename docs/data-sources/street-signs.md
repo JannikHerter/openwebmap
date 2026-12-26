@@ -89,6 +89,43 @@ What goes wrong, and why a person has to look:
 - **Yards and car parks** with road-sized signs, and signs at a junction where the road ends.
 - **Old photos.** The sign may be gone, so look at `last`.
 
+## Checking the findings in the web app
+
+Layers → **Speed limits to check** shows the findings as dots, and asks one question each: does
+the sign's limit apply on this road, for every car at any time? An arrow on the map shows the road
+that is meant. The card cuts the sign out of its photo, with the space below it, where a panel would
+hang, and says when that photo was taken. Yes and No need that photo on the screen, or
+somebody who says they know the place. (A register's sign has no photo.)
+
+```bash
+node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson \
+  --answers sign-answers.json --answers sign-answers-2.json
+```
+
+- **The list** is one file, `data/tiles/speed-signs.json` (`SignChecks` in `packages/shared`), served
+  as `/tiles/speed-signs.json`. A server without it doesn't offer the layer. To try a list without
+  touching the shared data: `OWM_TILES=<its folder> pnpm dev:web:agent`. All findings of December
+  2026 (5,147) are 395 KB compressed, loaded when the layer is on. It carries its licence and
+  credits, and the layer shows them and links the list.
+- **Answers stay in the browser** (`localStorage`, `owm:sign-opinions`). "Save answers" writes them to
+  `sign-answers.json`; the next `publish.ts` takes any number of these files. When the browser has
+  no room for them, the card says so, and the file still has all of them.
+- **An answer belongs to one sign** (`sameSign`, `packages/shared/src/signs.ts`): the same limit on
+  the same road, at most 15 m away and for the same direction, and in a register the same entry.
+  So it finds its sign in a later list, and doesn't count for the sign across the road. When two
+  signs of a list could be meant and neither is the very one, it counts for none, and both are asked again.
+  When lists put one sign on two roads, each road is a question with answers of its own.
+- **One answer is an opinion.** The sign stays a question for everybody else. Only when two people
+  say yes and nobody says no, it is shown to everybody as a speed sign; after two people's no
+  it is asked nobody any more. On their own map, people see their own answer before that of the others. A
+  random id in the file (`person`) keeps two files of one person from counting twice: the newest (`saved`)
+  replaces the others, because an answer may have been taken back. Whoever makes the list has to know whom
+  the files are from: the id proves nothing.
+- **A confirmed sign is only drawn on the map.** Routes and the limit shown while driving still
+  come from OpenStreetMap: the finding knows where the sign stands, not where its limit ends.
+- The photos and their credit come through `apps/places` (`/v1/street`), like the street photo
+  viewer's. When Panoramax' catalogue is down, the card says so.
+
 ## Licences
 
 Read on 2026-12-26 at their publishers. A list joins all three sources, so **it may only be passed on

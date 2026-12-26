@@ -84,6 +84,7 @@ const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
@@ -729,6 +730,7 @@ export function App() {
   const [driving3d, setDriving3d] = useState(false);
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
+  const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -790,6 +792,9 @@ export function App() {
           <StreetSky />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
+          </ErrorBoundary>
+          <ErrorBoundary>
+            {speedSigns && !watchingLive && view !== "navigating" ? <SignChecks /> : null}
           </ErrorBoundary>
           <IndoorLevels />
           <ErrorBoundary>

@@ -24,6 +24,8 @@ export interface MapLayers {
   transit: boolean;
   /** Where open street-level photos exist (Panoramax and Wikimedia Commons). */
   streetPhotos: boolean;
+  /** Roads whose speed limit on the map differs from the sign beside them. */
+  speedSigns: boolean;
   /** The whole earth as a globe when zoomed out. */
   globe: boolean;
   /** Aerial photos of an earlier year (Netherlands only), 0 = the current ones. */
@@ -47,6 +49,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   indoor: false,
   transit: false,
   streetPhotos: false,
+  speedSigns: false,
   globe: false,
   imageryYear: 0,
 };
@@ -65,6 +68,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     indoor: stored.indoor === true,
     transit: stored.transit === true,
     streetPhotos: stored.streetPhotos === true,
+    speedSigns: stored.speedSigns === true,
     globe: stored.globe === true,
     imageryYear: IMAGERY_YEARS.includes(stored.imageryYear as never)
       ? (stored.imageryYear as number)

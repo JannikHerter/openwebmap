@@ -236,6 +236,13 @@ export function useSheetHeight(onChange: () => void): void {
 }
 
 /**
+ * The sheet went down for a question about a sign (signs/SignChecks.tsx): that must not take the
+ * map back to the place or the route. (When it comes up again, for a new place, the map follows.)
+ */
+export const questionOpen = () =>
+  document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
+
+/**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
  * appears, the sheet is collapsed), but not under a card opened over the trip. Nor after it, when
  * the user had zoomed in on a part of the trip to tap there: closing the card leaves them there,
@@ -260,6 +267,7 @@ export function useTripRefit(
   const onSheetChange = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
+      if (questionOpen()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
       if (viewRef.current === "directions" && !kept) fit(300);
     }, 150);

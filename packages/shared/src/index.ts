@@ -522,6 +522,78 @@ export interface StreetViewpointsResponse {
   pictures: StreetPicture[];
 }
 
+// --- Speed limits to check (data/tiles/speed-signs.json, written by apps/signs) --------------
+
+/** A road whose limit on the map differs from the sign beside it. */
+export interface SignCheck {
+  /** Of the sign and the road it is asked about (`signId`). */
+  id: string;
+  /** OSM way. */
+  way: number;
+  name?: string;
+  /** km/h on the map; null = none entered. */
+  map: number | "unlimited" | null;
+  /** km/h on the sign. */
+  sign: number;
+  zone?: true;
+  lngLat: [number, number];
+  /** Where the traffic it speaks to drives, in degrees clockwise from north. */
+  heading: number;
+  /** The road the question is about, from the sign on: a polyline of precision 5. */
+  road: string;
+  /** The day it was last seen or, from a register, put up. */
+  last: string;
+  /** The day somebody last edited the road in OSM, if that was after `last`. */
+  edited?: string;
+  /** How many photos show it; from a register: undefined. */
+  photos?: number;
+  /** The photo to look at, and the sign in it in pixels of the full photo (left, top, right, bottom). */
+  photo?: StreetPictureRef & {
+    box: [number, number, number, number];
+    size: [number, number];
+    taken: string;
+  };
+  /** Two people looked at it and nobody disagreed: the sign is right. */
+  confirmed?: true;
+  /** Two people turned it down: not shown. It stays in the list so that their answers stay with it. */
+  refused?: true;
+}
+
+export interface SignChecks {
+  /** The day the list was made. */
+  made: string;
+  /** What the list may be used under, and who has to be named with it. */
+  license: string;
+  sources: string[];
+  photographers: string[];
+  signs: SignCheck[];
+}
+
+/** What a person said about a sign. "right": its limit holds there, for every car at all times. */
+export type SignAnswer = "right" | "wrong" | "unclear";
+
+/** An answer, with what it was about: a later list may have another sign on that road (`sameSign`). */
+export interface SignAnswered
+  extends Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat" | "heading"> {
+  answer: SignAnswer;
+  /** What the person went by: the sign in its photo, or because they know the place. */
+  by: "photo" | "place";
+  on: string;
+}
+
+/** One person's answers, as the web app keeps them. */
+export interface SignAnswers {
+  /** A random id: two files of one person are not two opinions. */
+  person: string;
+  answers: SignAnswered[];
+}
+
+/** All of a person's answers at one time. A newer file replaces an older one: some may be taken back. */
+export interface SignAnswersFile extends SignAnswers {
+  /** ISO time. */
+  saved: string;
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */

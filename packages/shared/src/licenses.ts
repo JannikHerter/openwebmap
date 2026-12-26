@@ -105,7 +105,8 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
-    re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,
+    // (Panoramax writes "etalab-2.0")
+    re: /\b(?:Licence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?|etalab-2\.0)(?![\w.])/gi,
     url: (m) => ({
       text: m[0],
       url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",

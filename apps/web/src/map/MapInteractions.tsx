@@ -34,6 +34,13 @@ export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: numb
   return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
 }
 
+/** A dot at the point that opens something of its own: the lines and areas around it yield. */
+export function dotAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  if (trafficReportAt(map, point)) return true;
+  if (!map.getLayer("owm-signs-hit")) return false;
+  return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-signs-hit"] }).length > 0;
+}
+
 // MapLibre hit-tests the full line, including gaps between walking dots.
 export const ROUTE_ALTERNATIVES = ["owm-route-alt", "owm-walk-alt-casing"];
 
@@ -49,6 +56,8 @@ export const OVERLAY_LAYERS = [
   "owm-street-tile-pictures",
   "owm-street-tile-picture-hit",
   "owm-street-hit",
+  // it opens the question about the sign
+  "owm-signs-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
