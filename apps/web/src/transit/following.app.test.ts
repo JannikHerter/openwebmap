@@ -428,6 +428,9 @@ test("what is suggested has the times of now, also when nothing is known about i
   );
   // (how sure it was is about the times of before)
   expect(app.text(".follow-way")).not.toContain("95%");
+  busy = false;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toContain("95% sure"));
 });
 
 test("a train that runs although it is reported as cancelled", async () => {

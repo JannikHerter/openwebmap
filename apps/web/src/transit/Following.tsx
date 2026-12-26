@@ -19,6 +19,7 @@ import {
   type Said,
   type Step,
   stepAt,
+  timesOf,
   withLive,
 } from "./following.ts";
 import {
@@ -92,7 +93,7 @@ const SAME_CHANCES_MS = 5 * MIN;
 const digest = ({ live, plan, own, aboard, warned }: Answer) =>
   JSON.stringify([
     live?.rides.map((l) => [l.start, l.end, l.cancelled, l.to.cancelled]),
-    plan?.itineraries.map((it) => [it.id, it.end]),
+    plan?.itineraries.map((it) => [it.id, it.end, timesOf(it)]),
     ...[own, aboard, warned],
   ]);
 

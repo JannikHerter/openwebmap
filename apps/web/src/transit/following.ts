@@ -208,7 +208,7 @@ const vehiclesOf = ({ legs }: TransitItinerary) =>
   legs.flatMap(({ ride }) => (ride ? [`${ride.tripId} ${ride.toParentId ?? ride.toStopId}`] : []));
 
 /** The times at which one changes on it. */
-const timesOf = ({ legs }: TransitItinerary) =>
+export const timesOf = ({ legs }: TransitItinerary) =>
   legs.flatMap(({ ride, start, end }) => (ride ? [`${start} ${end}`] : []));
 
 /** An answer's ways. `own`: the first of them is what is left of their trip. */
