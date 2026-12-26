@@ -9,7 +9,7 @@ use std::time::Instant;
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
-use owm_search::pack::area::{Area, LISTED, REACH, height, tag_word, write as area_write};
+use owm_search::pack::area::{Area, REACH, height, listed, tag_word, write as area_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
@@ -955,9 +955,10 @@ fn plan<I: Iterator<Item = u32>>(
             Some(p) => list.extend(mine.iter().map(|w| (words[*w as usize].as_str(), *i, *w == p))),
         }
         let d = input.doc(*i);
-        if d.flags & (model::F_STREET | model::F_POSTCODE) == 0 {
+        if d.flags & model::F_POSTCODE == 0 {
             let kv = &input.e.meta.kv[d.kv as usize];
-            if kv.split_once('=').is_some_and(|(k, _)| LISTED.contains(&k)) {
+            // (a bus stop is a `highway` too, and to the index therefore a street)
+            if kv.split_once('=').is_some_and(|(k, v)| listed(k, Some(v))) {
                 tags.push((tag_word(kv), *i));
             }
         }
@@ -1390,14 +1391,20 @@ mod tests {
         let mut host =
             Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
                 .unwrap();
+        let mut wrong = Vec::new();
         for tag in &tags {
             let q = format!("lon=6.91&lat=50.905&radius=10&limit=5&osm_tag={tag}");
             let server = found(&server::handle_reverse(&e, &q).unwrap());
-            assert!(!server.is_empty(), "{tag}");
             let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
-            assert_eq!((answers[0].0, found(&answers[0].1)), (200, server), "{tag}");
+            let pack = (answers[0].0, found(&answers[0].1));
+            if server.is_empty() || pack != (200, server.clone()) {
+                wrong.push(format!("{tag}: {server:?}, {pack:?}"));
+            }
         }
-        for tags in ["boundary:forest", "amenity:cafe&osm_tag=boundary:forest", ":forest"] {
+        assert!(wrong.is_empty(), "{wrong:?}");
+        for tags in
+            ["boundary:forest", "amenity:cafe&osm_tag=boundary:forest", ":forest", "highway:residential"]
+        {
             let q = format!("/reverse?lon=6.91&lat=50.905&radius=10&osm_tag={tags}");
             assert_eq!(host.round(&[q]).unwrap().0[0].0, 400, "{tags}");
         }
