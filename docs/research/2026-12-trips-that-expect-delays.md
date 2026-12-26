@@ -13,6 +13,8 @@ the rules, written before the results, the data and the code.
 
 "95 % sure by" was true 97.6 and 94.3 % of the time.
 
+This assumes that a line on which nothing runs all day is known to be closed in the morning. A review asked what happens if nobody knows: the strategy then wins 2.6 and 5.2 minutes instead of 2.7 and 4.8.
+
 Not compared: what the service recommends since #800. That weighs missed changes too, but once, at the start.
 
 ## What it means for the product
