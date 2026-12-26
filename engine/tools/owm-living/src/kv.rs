@@ -217,6 +217,14 @@ impl Kv {
         Ok(None)
     }
 
+    /// Bytes of a block, 0 if there is none.
+    pub fn size(&self, key: Key) -> usize {
+        match self.changed.get(&key) {
+            Some(changed) => changed.as_ref().map_or(0, |data| data.len()),
+            None => self.packs.iter().rev().find_map(|p| p.find(key)).map_or(0, |place| place.len as usize),
+        }
+    }
+
     /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
     pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };

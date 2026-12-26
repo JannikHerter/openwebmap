@@ -21,6 +21,7 @@ pub mod lines;
 pub mod model;
 pub mod mvt;
 pub mod osc;
+pub mod parts;
 pub mod pbf;
 pub mod places;
 pub mod pmtiles;

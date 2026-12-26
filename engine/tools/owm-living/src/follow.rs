@@ -14,6 +14,7 @@ use crate::apply::apply;
 use crate::base::Base;
 use crate::kv::Section;
 use crate::osc::{self, Change};
+use crate::parts::parts;
 use crate::places;
 use crate::region::{Picked, Region};
 use crate::store::{Store, compare};
@@ -75,9 +76,8 @@ impl std::fmt::Display for Taken {
     }
 }
 
-/// So many changes are taken at a time. All cells they touch are open meanwhile, and a day of a large country touches
-/// ten thousand. What comes out is the same.
-const PART: usize = 10_000;
+/// So much of the store's blocks is open at a time while changes are applied (`parts`).
+const OPEN: usize = 32 << 20;
 
 /// Blocks of about so many bytes wait for the commit in memory, more are written before it.
 const WAITING: usize = 256 << 20;
@@ -86,15 +86,14 @@ const WAITING: usize = 256 << 20;
 pub fn take(
     store: &mut Store,
     base: Option<&Base>,
-    mut changes: Vec<Change>,
+    changes: Vec<Change>,
     sequence: u64,
 ) -> io::Result<Taken> {
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     let first_zoom = store.kv.tiles.as_ref().map(|t| t.first_zoom);
     let mut touched = BTreeSet::new();
-    while !changes.is_empty() {
-        let rest = changes.split_off(changes.len().min(PART));
-        let delta = apply(store, std::mem::replace(&mut changes, rest))?;
+    for part in parts(store, changes, OPEN)? {
+        let delta = apply(store, part)?;
         places::update(store, &delta)?;
         taken.objects += delta.before.len();
         if first_zoom.is_some() {
