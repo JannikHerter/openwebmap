@@ -306,6 +306,7 @@ fn land_beside_the_squares_that_are_there() {
     // … but not higher than what is beside it
     let island = missing(&|i| 1000 * i32::from(i + 2 >= border)).unwrap();
     assert!(island.starts_with("12/2161/419 exact"), "{island}");
+    assert!(missing(&|i| -i32::from(i + 2 >= border)).is_some(), "below 0, beside a hill");
     // one pixel wide, and one metre high
     let error = missing(&|i| i32::from(i == 100)).unwrap();
     assert!(error.starts_with("12/2161/419 exact\n1 tiles"), "{error}");
