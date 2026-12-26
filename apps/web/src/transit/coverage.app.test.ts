@@ -21,9 +21,16 @@ test("public transport in Belgium says why there is no connection, or not all of
   ).toBeTruthy();
 });
 
+test("a trip in Italy says that a train may exist though none is shown", async () => {
+  const MILAN_ROME = "/?dir=9.19,45.4642;12.4964,41.9028&names=Milano|Roma&mode=transit";
+  const { $ } = await openApp(MILAN_ROME, { routes: { ...driveRoutes, [PLAN]: connections } });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(await screen.findByText(/Italy: most trains are missing here/)).toBeTruthy();
+});
+
 test("public transport in Czechia says that many timetables are missing", async () => {
   const PRAGUE_BRNO = "/?dir=14.4353,50.083;16.6128,49.1908&names=Praha|Brno&mode=transit";
-  const note = /Czechia: only the timetables of some regions and cities are included so far/;
+  const note = /Czechia: only some timetables are included so far/;
   await openApp(PRAGUE_BRNO, { routes: driveRoutes });
   expect(await screen.findByText("No route found.")).toBeTruthy();
   expect(await screen.findByText(note)).toBeTruthy();
@@ -101,4 +108,15 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   plan = new Response("", { status: 404 });
   await click(button("Refresh route"));
   expect(await screen.findByText("No route found.")).toBeTruthy();
+});
+
+test("a server with too many plans to make says so", async () => {
+  let plan: Response | object = new Response("", { status: 503 });
+  const { $ } = await openApp("/?dir=6.9583,50.9413;6.7942,51.2199&names=A|B&mode=transit", {
+    routes: { ...driveRoutes, [PLAN]: () => plan },
+  });
+  expect(await screen.findByText(/Many trips are being planned right now/)).toBeTruthy();
+  plan = connections;
+  await click(button("Try again"));
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
 });

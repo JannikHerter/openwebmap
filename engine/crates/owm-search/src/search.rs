@@ -16,12 +16,13 @@ use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::sort::{keep_first, sort, sort_by};
 use crate::text;
+use crate::town;
 use crate::translit;
 use crate::weights::Weights;
 
 /// Ordered so that ties between equal scores break the same way every time (candidate maps
 /// iterate in a random order).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Target {
     Doc(u32),
     Hn(u64),
@@ -146,7 +147,7 @@ impl ExtraFilter {
 }
 
 /// Whether the document passes every extra-tag filter (reads its stored details only if asked).
-fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> {
+pub fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> {
     if filters.is_empty() {
         return Ok(true);
     }
@@ -339,8 +340,14 @@ fn hn_number(s: &str) -> Option<(u32, &str)> {
 /// that covers the house number `want` (normalized, one number). It covers its ends and what lies
 /// between: the letters ("8a-8c": 8b, and the house at 8) and the numbers, of the ends' side
 /// of the street when both are numbers of one side ("12-16": 14, not 13, which is across the
-/// street). More than 20 numbers are a block, not one house's address.
+/// street). More than 20 numbers are a block, not one house's address. "30/31" and "12/14" are one
+/// house on two plots, as Poland writes it, and cover both. ("12/3" and "14/1" are a flat and a second
+/// house at that number; a flat "3/4" is next to number 4.)
 fn hn_range_covers(range: &str, want: &str) -> bool {
+    if let Some((a, b)) = range.split_once('/') {
+        let (Some((lo, "")), Some((hi, ""))) = (hn_number(a), hn_number(b)) else { return false };
+        return (lo + 1..=lo + 2).contains(&hi) && (want == a || want == b);
+    }
     let Some((a, b)) = range.split_once('-') else { return false };
     let (Some(lo), Some(want)) = (hn_number(a), hn_number(want)) else { return false };
     // "5a-c": the end is another letter of the same number
@@ -390,14 +397,17 @@ fn hn_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
     // "110 00" and "SW1A 2AA" have words that look like house numbers. They are none when
     // another word is one (a postcode in one word, "10115", may be: "Rue du 9 mai 1944").
     let part_of_postcode = |i: usize| postcodes.iter().any(|&(at, n)| n > 1 && (at..at + n).contains(&i));
-    let other_number = (0..words.len()).any(|i| is_hn_word(&words[i]) && !in_postcode(i));
+    let streets = rules.street_numbers(q);
+    let other_number = (0..words.len()).any(|i| is_hn_word(&words[i]) && !in_postcode(i) && !streets[i]);
     // readings of "18/2" and "15-17" don't count towards the limit below: "Straße 7 12 13059
     // Berlin" still reads 12 as the number of "Straße 7"; nor do those without the
     // postcode-looking words: "Allée de la Jeunesse Sacrifiée 1940-1945 22A" and "Rue du 9 mai
     // 1944 50B, 5880 Hesperange" still read the number after the name's
     let mut uncounted = 0;
     for (i, w) in words.iter().enumerate() {
-        if !is_hn_word(w) || (other_number && part_of_postcode(i)) {
+        // (a street's own number, "1974. Sokak 22": read as a house number it finds every street
+        // with a 22 in its name)
+        if !is_hn_word(w) || streets[i] || (other_number && part_of_postcode(i)) {
             continue;
         }
         let digits = w.chars().all(|c| c.is_ascii_digit());
@@ -489,11 +499,11 @@ struct Found {
 
 /// Goes on where something still has to be loaded, so that one pass asks for everything it can.
 #[derive(Default)]
-struct Missing(Cell<bool>);
+pub(crate) struct Missing(Cell<bool>);
 
 impl Missing {
     /// The answer, or None if it isn't there yet.
-    fn now<T>(&self, answer: Answer<T>) -> Answer<Option<T>> {
+    pub(crate) fn now<T>(&self, answer: Answer<T>) -> Answer<Option<T>> {
         match answer {
             Ok(t) => Ok(Some(t)),
             Err(Stop::Miss) => {
@@ -509,7 +519,7 @@ impl Missing {
     }
 
     /// `Stop::Miss` if anything was missing.
-    fn check(&self) -> Answer<()> {
+    pub(crate) fn check(&self) -> Answer<()> {
         if self.any() { Err(Stop::Miss) } else { Ok(()) }
     }
 }
@@ -557,7 +567,7 @@ impl Ctx<'_> {
 }
 
 /// The other ways to write a word.
-fn others<'a>(same: &'a [(String, Vec<String>)], w: &str) -> &'a [String] {
+pub(crate) fn others<'a>(same: &'a [(String, Vec<String>)], w: &str) -> &'a [String] {
     same.iter().find(|(x, _)| x == w).map(|(_, o)| o.as_slice()).unwrap_or(&[])
 }
 
@@ -603,10 +613,9 @@ fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
 }
 
 /// Wider cell blocks (level, radius in cells) tried in turn for a common name until
-/// `NEAR_WANTED` matches near the location bias were found: ~±15, ±40, ±60, ±110, ±300 km
-/// at 51°.
+/// `Weights::near_wanted` matches near the location bias were found: ~±15, ±40, ±60, ±110,
+/// ±300 km at 51°.
 const WIDER_CELLS: [(u32, u32); 5] = [(12, 2), (10, 1), (10, 2), (10, 4), (7, 1)];
-const NEAR_WANTED: usize = 3;
 
 /// The candidates of a query (its words in `ctx`): which of the cheap questions found each.
 struct Gather<'a> {
@@ -639,14 +648,14 @@ impl Gather<'_> {
                 add(&mut self.found, ids.ids, rank, hn);
             }
         }
-        let mut near = 0;
+        // each once: the blocks around the map overlap
+        let mut near: HashSet<u32> = HashSet::new();
         let mut first_count = 0;
         for (i, cells) in ctx.cells.iter().enumerate() {
             // After the first block and its parent, local_levels only asks for finer
             // 3×3 blocks inside the first one. A complete first block already has
-            // those ids. Still count repeats while they could change whether we widen.
-            if i >= 2 && first_count < kl && (first_count == 0 || near >= NEAR_WANTED) && !self.missing.any()
-            {
+            // those ids.
+            if i >= 2 && first_count < kl && !self.missing.any() {
                 break;
             }
             let around = Ask { cells: Some(*cells), ..ask.clone() };
@@ -654,7 +663,7 @@ impl Gather<'_> {
             if i == 0 {
                 first_count = ids.len();
             }
-            near += ids.len();
+            near.extend(&ids);
             add(&mut self.found, ids, rank, hn);
         }
         // a name too common for the global cut ("Bahnhofstraße": thousands) with none of it
@@ -662,12 +671,12 @@ impl Gather<'_> {
         // most important ones far away compete)
         if let (true, Some((lon, lat))) = (ctx.has_bias && !self.missing.any(), self.bias) {
             for (z, r) in WIDER_CELLS {
-                if near >= NEAR_WANTED || e.out_of_time() {
+                if near.len() >= e.weights().near_wanted || e.out_of_time() {
                     break;
                 }
                 let wide = Ask { cells: Some(Cells::around(lon, lat, z, r)), ..ask.clone() };
                 let Some(First { ids, .. }) = self.missing.now(e.first_k(&wide, kl))? else { break };
-                near += ids.len();
+                near.extend(&ids);
                 add(&mut self.found, ids, rank, hn);
             }
         }
@@ -697,7 +706,8 @@ fn gather(
     }
     // postcodes typed with a city or a street ("97080 Würzburg"): the postcode itself
     let query = ctx.query();
-    for (i, n) in e.rules().postcodes(&query) {
+    let postcodes = e.rules().postcodes(&query);
+    for &(i, n) in &postcodes {
         for country in std::iter::once(None).chain(ctx.home.map(Some)) {
             if let Some(ids) = g.missing.now(e.postcodes(&words[i..i + n], country, 5))? {
                 add(&mut g.found, ids, 3, false);
@@ -715,7 +725,10 @@ fn gather(
         // hidden streets too
         let streets = |words: Vec<_>| Ask { streets: true, ..ctx.ask(words) };
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
-        let complete = g.run(any.clone(), 0, k_global / 2, k_local * 2)?;
+        // (streets with the postcode typed before those that only fit without it: of the many
+        // "Kerkstraat" that have a number 2, the one in 1910)
+        let with_postcode = postcodes.iter().any(|&(i, n)| words[i..i + n].iter().all(|w| rest.contains(w)));
+        let complete = g.run(any.clone(), u8::from(with_postcode), k_global / 2, k_local * 2)?;
         // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
         // important of a wide area
         if let (Some((lon, lat)), true, false) = (p.bias, ctx.has_bias, complete) {
@@ -797,13 +810,13 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     let short = raw.chars().count() < 4 || raw.chars().all(char::is_alphabetic);
     let gathered = gather(&ctx, p, short);
     missing.check()?;
-    let (found, readings) = gathered?;
+    let (mut found, readings) = gathered?;
     let bias = match (has_bias, p.bias) {
         (true, Some((lon, lat))) => Some(Bias::new(lon, lat, p.zoom, p.scale)),
         _ => None,
     };
     let q = rerank::Query::new(raw);
-    let first = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false)?;
+    let first = score_in_town(e, p, &ctx, &q, &mut found, &readings, bias.as_ref(), short)?;
     let (mut hits, mut strong, near) = (first.hits, first.strong, first.near);
     // the candidates scored so far (no typo candidates among them)
     let mut seen: HashSet<u32> = found.keys().copied().collect();
@@ -837,7 +850,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         if !sfound.is_empty() {
             // with the original's comma (the reranker's "multi term" query)
             let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
-            let scored = score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false)?;
+            let scored = score_in_town(e, p, &sctx, &sq, &mut sfound, &sreadings, bias.as_ref(), short)?;
             let mut more = scored.hits;
             for h in &mut more {
                 h.score -= w.split;
@@ -858,19 +871,21 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // matched well as typed, or no house was found for a house number
     let postcodes = e.rules().postcodes(&typed);
     let house = readings.iter().any(|(i, ..)| !postcodes.iter().any(|&(at, n)| (at..at + n).contains(i)));
+    // a numbered street alone: "2198. Sokak" elsewhere is a match, but the one here may be "2198 Sk."
+    let numbered = !house && e.rules().street_numbers(&typed).contains(&true);
     let missing_house = |hits: &[Hit], strong: bool| {
-        !strong || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
+        !strong || numbered || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
+    let mut rewritten: Vec<Target> = Vec::new();
     if missing_house(&hits, strong) {
         let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
-            others
-                .insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None, whole: false });
+            others.insert(0, Rewrite { words: Words::new(&l), ..Default::default() });
         }
         // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
         // typed: the scores decide, and between equals the whole number
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
-        let (mut enough, mut found_house) = (strong, hits.iter().any(is_house));
+        let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
         for r in others {
             if (enough && (!house || found_house)) || e.out_of_time() {
                 break;
@@ -892,9 +907,29 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 has_bias,
                 home,
             };
-            let (rfound, rreadings) = gather(&rctx, p, false)?;
+            let (mut rfound, rreadings) = gather(&rctx, p, false)?;
             let rq = rerank::Query::new(&format!("{}{rraw}", if q.multi_term { "," } else { "" }));
-            let mut scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false)?;
+            let mut scored = score_in_town(e, p, &rctx, &rq, &mut rfound, &rreadings, bias.as_ref(), false)?;
+            if !r.quarter.is_empty() {
+                let mut there = Vec::new();
+                for h in scored.hits {
+                    if in_quarter(e, &h, &r.quarter)? {
+                        there.push(h);
+                    }
+                }
+                scored.strong &= !there.is_empty();
+                scored.hits = there;
+            }
+            if let Some(postcode) = &r.postcode {
+                let mut there = Vec::new();
+                for h in scored.hits {
+                    if has_postcode(e, &h, std::slice::from_ref(postcode))? {
+                        there.push(h);
+                    }
+                }
+                scored.strong &= !there.is_empty();
+                scored.hits = there;
+            }
             if r.whole {
                 scored.hits.retain(is_house);
                 scored.strong &= !scored.hits.is_empty();
@@ -904,17 +939,50 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             }
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
-                if hits.iter().any(|x| x.target == h.target) {
-                    continue;
-                }
                 h.score -= less;
                 if let Some(d) = &mut h.debug {
                     d.push_str(&format!("; in other words: {rraw:?} - {}", thousandths(less)));
                 }
-                hits.push(h);
+                // (found as typed too, each word in another of its names: the better counts)
+                let typed = hits.iter().position(|x| x.target == h.target);
+                if typed.is_some_and(|i| hits[i].score >= h.score) {
+                    continue;
+                }
+                if is_house(&h) {
+                    rewritten.push(h.target);
+                }
+                match typed {
+                    Some(i) => hits[i] = h,
+                    None => hits.push(h),
+                }
             }
             strong |= scored.strong;
-            seen.extend(rfound.keys());
+            // (those left out for their postcode may still be typo matches: the street, without the house)
+            if r.postcode.is_none() {
+                seen.extend(rfound.keys());
+            }
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
+    }
+    // a house with the whole address: the postcodes alone, which have less of it, come after it
+    // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
+    if house {
+        let typed: Vec<String> = postcodes.iter().map(|&(at, n)| words[at..at + n].concat()).collect();
+        let mut best = None;
+        for h in &hits {
+            if rewritten.contains(&h.target) || has_postcode(e, h, &typed)? {
+                best = Some(h.score);
+                break;
+            }
+        }
+        if let Some(best) = best {
+            for h in hits.iter_mut().filter(|h| h.score >= best) {
+                if let Target::Doc(id) = h.target {
+                    if e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
+                        h.score = best - 0.001;
+                    }
+                }
+            }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
@@ -1270,12 +1338,12 @@ impl Idf {
 }
 
 fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
-    let mut secondary = Vec::new();
-    for k in ["default", "alt"] {
-        if let Some(n) = info.n.get(k) {
-            secondary.extend(n.split(';').map(text::norm_phrase).filter(|s| !s.is_empty()));
-        }
-    }
+    let list = |k: &str| {
+        let names = info.n.get(k).into_iter().flat_map(|n| n.split(';'));
+        names.map(text::norm_phrase).filter(|s| !s.is_empty()).collect::<Vec<String>>()
+    };
+    let short = list("short");
+    let secondary = [list("default"), list("alt"), short.clone()].concat();
     let cc = e.country(d);
     let mut country_names = Vec::new();
     if let Some(c) = e.country_names(cc) {
@@ -1288,18 +1356,21 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     let name = localized(&info.n, lang, true).map(|n| text::norm_phrase(n));
     let mut others: Vec<String> = Vec::new();
     for (k, v) in &info.n {
-        if k == "default" || k == "alt" || k == "old" {
+        if matches!(k.as_str(), "default" | "alt" | "old" | "short") {
             continue;
         }
-        let n = text::norm_phrase(v);
-        if Some(&n) != name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
-            others.push(n);
+        let names = if k == "official" { list(k) } else { vec![text::norm_phrase(v)] };
+        for n in names {
+            if Some(&n) != name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
+                others.push(n);
+            }
         }
     }
     let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
     View {
         name,
         secondary,
+        short,
         old,
         local: info.n.get("default").map(|n| text::norm_phrase(n)).filter(|n| !n.is_empty()),
         others,
@@ -1310,6 +1381,40 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         country_names,
         importance: e.importance(d),
     }
+}
+
+/// How much of the query a result on a street explains, by the street's name that explains the
+/// most: a street has a name per language, and people type the one on the sign ("Gedimino pr. 16"
+/// with the app in German, where the street is Gediminas-Prospekt). `vw.street` is that name then.
+fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -> f64 {
+    let mut rr = rerank::rerank(w, q, vw);
+    if names.len() < 2 && !names.values().any(|n| n.contains(';')) {
+        return rr;
+    }
+    // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
+    // Via Giuseppe Garibaldi isn't quite the street that is just called that)
+    let mut others: Vec<(String, f64)> = names
+        .iter()
+        .filter(|(k, _)| *k != "old")
+        .flat_map(|(k, n)| {
+            let own = matches!(k.as_str(), "alt" | "loc" | "reg" | "short" | "official");
+            let share = if own { 0.9 } else { 1.0 };
+            n.split(';').map(move |n| (text::norm_phrase(n), share))
+        })
+        .filter(|(n, _)| !n.is_empty() && vw.street.as_ref() != Some(n))
+        .collect();
+    sort_by(&mut others, |a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    others.dedup_by(|b, a| a.0 == b.0);
+    for (name, share) in others {
+        let shown = vw.street.replace(name);
+        let other = share * rerank::rerank(w, q, vw);
+        if other > rr {
+            rr = other;
+        } else {
+            vw.street = shown;
+        }
+    }
+    rr
 }
 
 fn word_set<'a>(it: impl Iterator<Item = &'a String>) -> HashSet<String> {
@@ -1357,7 +1462,8 @@ fn score(
         tx: f64,
         rr: f64,
         sel: f64,
-        /// taken off the final score: the typos in a house's address
+        /// taken off the final score: for being far away (`far_typed`), and the typos in a house's
+        /// address
         less: f64,
         /// every query word matched (word or prefix)
         all: bool,
@@ -1404,14 +1510,22 @@ fn score(
             None => w.abroad_weak * unknown,
         }
     };
+    let qlen = q.norm.chars().count();
     // less from 8 letters on, nothing from 12: that is hardly the start of another name
-    let short_name = 1.0 - ramp(q.norm.chars().count() as f64, 8.0, 4.0);
-    // what a name typed in full loses for being far away while the word may go on
-    let far_typed = |km: f64, rr: f64, imp: f64| -> f64 {
-        if rr < 0.95 || !ctx.last_partial {
+    let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
+    // on a wide map all in view is near
+    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
+    // what a little-known place loses for being far away while the word may go on, unless the
+    // query names its city ("aok hof")
+    let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+        // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
+        // with the continent in view, nothing whose name isn't complete yet is too far away
+        let begun = rr < 0.95 && (far_spot_km >= w.far_km || geo && qlen > w.short_len);
+        if !ctx.last_partial || begun || city {
             return 0.0;
         }
-        w.far_typed * ramp(km, w.far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
+        let far_km = if geo { w.far_km } else { far_spot_km };
+        w.far_typed * ramp(km, far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
     };
     let sel = |text: f64, rr: f64, imp: f64, lon: f64, lat: f64, other: bool| {
         let mut s = w.sel_text * text + w.sel_rerank * rr + w.sel_factor * wimp * imp;
@@ -1426,8 +1540,10 @@ fn score(
     // Pre-selection without the documents' details (which query found it, importance, location):
     // those are the largest part of an index and rarely in memory.
     let query = ctx.query();
-    let postcodes: Vec<String> =
-        e.rules().postcodes(&query).into_iter().map(|(i, n)| ctx.words[i..i + n].concat()).collect();
+    let postcodes = e.rules().postcodes(&query);
+    let postcode_words: HashSet<&String> =
+        postcodes.iter().flat_map(|&(i, n)| &ctx.words[i..i + n]).collect();
+    let postcodes: Vec<String> = postcodes.iter().map(|&(i, n)| ctx.words[i..i + n].concat()).collect();
     let pc_query = !postcodes.is_empty();
     let mut docs: Vec<(u32, Found, Doc)> = Vec::with_capacity(found.len());
     for (&id, fl) in found {
@@ -1475,6 +1591,9 @@ fn score(
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
     let mut off_phrase: HashSet<u32> = HashSet::new();
     let mut part_cache: HashMap<u32, Vec<String>> = HashMap::new();
+    // an address: which of its streets and houses are in the town typed
+    let mut in_town = (!fuzzy && !readings.is_empty())
+        .then(|| town::Found::new(readings, (&postcode_words, &postcodes), &ctx.same));
     for (_, id, fl, d) in pre {
         let fl = &fl;
         let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
@@ -1490,6 +1609,9 @@ fn score(
         }
         if !codes {
             info.n.retain(|k, _| k != "iata" && k != "icao");
+        }
+        if fuzzy {
+            only_typed_right(&mut info.n, &ctx.words);
         }
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
@@ -1507,19 +1629,30 @@ fn score(
         // A whole word or prefix in the name wins before address words are consulted.
         // For those names, avoid building a second set from the street and every locality.
         let mut ctx_words = HashSet::new();
-        if fuzzy || !ctx.words.iter().all(|w| name_words.iter().any(|n| n.starts_with(w.as_str()))) {
+        let unseen = |k: &str| k == "short" || k == "official";
+        let shown_first = !fuzzy && !ctx.same.is_empty() && info.n.keys().any(|k| unseen(k));
+        if fuzzy
+            || shown_first
+            || !ctx.words.iter().all(|w| name_words.iter().any(|n| n.starts_with(w.as_str())))
+        {
             ctx_words = word_set(info.s.iter().flat_map(|s| s.values()));
             for t in &info.r {
                 ctx_words.extend(t.split(' ').map(str::to_string));
             }
         }
-        let (m, corrected) = matches(&ctx.words, &ctx.same, ctx.last_partial, &name_words, &ctx_words, fuzzy);
+        let (mut m, mut corrected) =
+            matches(&ctx.words, &ctx.same, ctx.last_partial, &name_words, &ctx_words, fuzzy);
+        // in other words ("st" for "saint") the names on the map decide when they have them all:
+        // "Rue Saint-Antoine", officially "rue St. Antoinne"
+        if shown_first {
+            let shown = word_set(info.n.iter().filter(|(k, _)| !unseen(k)).map(|(_, n)| n));
+            let by_shown = matches(&ctx.words, &ctx.same, ctx.last_partial, &shown, &ctx_words, false);
+            if !by_shown.0.iter().any(|k| matches!(k, Match::None)) {
+                (m, corrected) = by_shown;
+            }
+        }
         // reranked as written in the name ("bd" in "Boulevard …")
-        let as_named = (!fuzzy && corrected != ctx.words).then(|| rerank::Query {
-            norm: corrected.join(" "),
-            multi_term: q.multi_term,
-            full: q.full,
-        });
+        let as_named = (!fuzzy && corrected != ctx.words).then(|| q.with(corrected.join(" ")));
         // (a house number typed is no typo of a postcode)
         let as_named = as_named.or_else(|| {
             (fuzzy && fl.hn && corrected != ctx.words).then(|| {
@@ -1529,7 +1662,7 @@ fn score(
                         w.clone_from(typed);
                     }
                 }
-                rerank::Query { norm: words.join(" "), multi_term: q.multi_term, full: q.full }
+                q.with(words.join(" "))
             })
         });
         let q = as_named.as_ref().unwrap_or(q);
@@ -1552,46 +1685,55 @@ fn score(
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
                 // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
-                let whole_street = info
-                    .n
-                    .values()
-                    .flat_map(|n| n.split(';'))
-                    .flat_map(|n| n.split(" - "))
-                    .map(text::norm_phrase)
-                    .any(|n| !n.is_empty() && qq.contains(&format!(" {n} ")));
+                let whole_street = whole_name(&info.n, &qq);
                 let street_sel = if whole_street { w.sel_city } else { 0.0 };
-                let mut his: Vec<u64> = Vec::new();
+                let mut his: Vec<(u64, usize)> = Vec::new();
+                let mut highest = 0;
                 let mut done: Vec<usize> = Vec::new();
-                for (n, want) in &hn_wanted {
+                for (reading, (n, want)) in hn_wanted.iter().enumerate() {
                     if !done.contains(n)
                         && let Some(i) = missing.now(find_hn(e, first, count, want))?.flatten()
                     {
-                        his.push(i);
+                        his.push((i, reading));
                         done.push(*n);
                     }
                 }
                 // a number typed that the street has no house of its own for: the range that
                 // covers it ("8B": the house "8A-8C"), after every reading as written ("12 a":
                 // the street's 12, not the "10-14" that covers 12a)
-                for (n, want) in &hn_wanted {
+                for (reading, (n, want)) in hn_wanted.iter().enumerate() {
                     if !done.contains(n) {
                         let other = match countries::two_numbers(e.country(&d)) {
                             true => missing.now(find_hn_of_two(e, first, count, want))?.flatten(),
                             false => None,
                         };
                         let other = match other {
-                            None => missing.now(find_hn_range(e, first, count, want))?.flatten(),
+                            None => match missing.now(find_hn_range(e, first, count, want))? {
+                                Some(Ok(i)) => Some(i),
+                                Some(Err(n)) => {
+                                    highest = n.max(highest);
+                                    None
+                                }
+                                None => None,
+                            },
                             some => some,
                         };
                         if let Some(i) = other {
-                            his.push(i);
+                            his.push((i, reading));
                             done.push(*n);
                         }
                     }
                 }
                 sort(&mut his);
-                his.dedup();
-                for i in his {
+                his.dedup_by_key(|h| h.0);
+                let has: Vec<usize> =
+                    (0..hn_wanted.len()).filter(|&r| done.contains(&hn_wanted[r].0)).collect();
+                if let (true, Some(town)) = (has.len() < hn_wanted.len(), &mut in_town) {
+                    // (a conscription number, "1234/12", says nothing about the street)
+                    let highest = if countries::two_numbers(e.country(&d)) { 0 } else { highest };
+                    town.lacks(id, &info.n, &qq, has, highest);
+                }
+                for (i, reading) in his {
                     if let Some(h) = missing.now(e.house(i))?.flatten() {
                         let mut vw = view(e, &d, &info, &p.lang);
                         vw.street = vw.name.take();
@@ -1612,15 +1754,17 @@ fn score(
                         }
 
                         let (hlon, hlat) = (model::dec_coord(h.lon), model::dec_coord(h.lat));
-                        let rr = rerank::rerank(w, q, &vw);
+                        let rr = rerank_street(w, q, &mut vw, &info.n);
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
-                        let (hloc, hdist) = missing.now(e.house_parts(i))?.unwrap_or_default();
+                        let hparts = <[_; 2]>::from(missing.now(e.house_parts(i))?.unwrap_or_default());
                         let hcity = city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
-                            || [hloc, hdist]
-                                .iter()
-                                .flatten()
-                                .any(|n| names_in_query(n.values(), q, &street_name));
+                            || hparts.iter().flatten().any(|n| names_in_query(n.values(), q, &street_name));
+                        if let Some(town) = &mut in_town {
+                            let house = (Target::Hn(i), hlon, hlat, h.postcode.clone());
+                            let street = (id, &info, &name_words, whole_street);
+                            town.house(e, &missing, house, reading, street, &hparts)?;
+                        }
                         // houses have (almost) no importance of their own, as in Photon: of
                         // many "Schulstraße 29" the nearest wins
                         let himp = w.hn_imp * imp;
@@ -1637,7 +1781,7 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less,
+                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
                             all: true,
                             other: false,
                             group: None,
@@ -1648,6 +1792,9 @@ fn score(
                     }
                 }
             }
+        }
+        if let (true, true, Some(town)) = (fl.hn, d.flags & model::F_HAS_HN == 0, &mut in_town) {
+            town.lacks(id, &info.n, &qq, Vec::new(), 0);
         }
         if hidden || cov <= 0.0 {
             continue;
@@ -1664,7 +1811,7 @@ fn score(
             _ => (lon, lat),
         };
         let other = d.kind == 8;
-        let vw = view(e, &d, &info, &p.lang);
+        let mut vw = view(e, &d, &info, &p.lang);
         // a postcode document whose postcode was typed ("97080 Würzburg", "1012 AB")
         let pc_hit = d.flags & model::F_POSTCODE != 0
             && info.n.get("default").is_some_and(|n| {
@@ -1677,7 +1824,10 @@ fn score(
         let rr = if fuzzy && corrected != ctx.words {
             typo_rerank(w, &ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
         } else {
-            rerank::rerank(w, q, &vw)
+            match &info.s {
+                Some(street) => rerank_street(w, q, &mut vw, street),
+                None => rerank::rerank(w, q, &vw),
+            }
         };
         let name_n = vw.local.unwrap_or_default();
         let all = m
@@ -1693,6 +1843,10 @@ fn score(
                 .chain(&vw.others)
                 .chain(&vw.old)
                 .any(|n| n.starts_with(&q.norm));
+        let away = place(&d, lon, lat);
+        // also when it has the city in its own name ("IHK Ulm")
+        let there = city_named(e, &missing, &info, q, "", &mut part_cache)?;
+        let far = far_typed(away.0, geographic(k), there, rr, imp);
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1704,15 +1858,15 @@ fn score(
             sel: sel(text_sel, rr, imp, lon, lat, other)
                 + if starts { w.sel_start } else { 0.0 }
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
-                - w.sel_factor * border(place(&d, lon, lat), lon, lat, imp),
-            less: 0.0,
+                - w.sel_factor * (border(away, lon, lat, imp) + far),
+            less: far,
             all,
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
             city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
-            place: place(&d, lon, lat),
+            place: away,
         });
     }
     missing.check()?;
@@ -1723,6 +1877,16 @@ fn score(
             c.sel += w.sel_city;
         }
     }
+    // houses of other towns, whose district has the name of the town typed, after the street there
+    let best_house = cands
+        .iter()
+        .filter(|c| matches!(c.target, Target::Hn(_)))
+        .max_by(|a, b| a.sel.total_cmp(&b.sel).then(b.target.cmp(&a.target)))
+        .map(|c| c.target);
+    let (before, look) = match &mut in_town {
+        Some(town) => town.before(e, best_house)?,
+        None => Default::default(),
+    };
     // an address or a good name match: no typo search
     let strong = cands.iter().any(|c| matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong));
     // near the map (anywhere without location bias): an address, or a fair name match
@@ -1735,20 +1899,27 @@ fn score(
     // reserve for when duplicates are removed
     // Photon's index has one document per way, so for a short prefix its candidates are
     // crowded with nearby street segments; we merged those, and keep fewer for short queries
-    let qlen = q.norm.chars().count();
     let ext = if qlen <= w.short_len { w.ext_short } else { w.ext };
     // a few letters typed: what is near the map matters more than how well-known a place is
     let imp_factor =
         if bias.is_some() && ctx.last_partial && qlen <= w.prefix_len { w.imp_prefix } else { 1.0 };
     let keep = ((p.limit.max(6) as f64) * ext).round() as usize;
-    let keep = keep.max(p.limit);
-    let head = keep.min(cands.len());
+    let mut keep = keep.max(p.limit);
     // the two best-known places of exactly that name are ranked whatever is around the map:
     // "Krakau" isn't crowded out by the streets and stops called so in the next towns
     let mut known: Vec<usize> =
         (0..cands.len()).filter(|&i| cands[i].rr >= 0.95 && cands[i].imp >= w.known_from).collect();
     sort_by(&mut known, |&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
     known.truncate(w.best_known);
+    // … and the best street of the town typed, in addition to the others
+    let street = (0..cands.len())
+        .filter(|&i| matches!(cands[i].target, Target::Doc(id) if before.streets.contains(&id)))
+        .max_by(|&a, &b| cands[a].sel.total_cmp(&cands[b].sel).then(b.cmp(&a)));
+    if let Some(i) = street.filter(|i| !known.contains(i)) {
+        known.push(i);
+        keep += usize::from(i >= keep);
+    }
+    let head = keep.min(cands.len());
     sort(&mut known);
     for i in known {
         // to the front: the last ones of the head become the first of the reserve
@@ -1846,8 +2017,8 @@ fn score(
             let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
-            let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.rr, c.imp);
-            let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
+            let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
+            let s = text + c.rr + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
                 let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.rr, imp, loc, addr, away, c.sel].map(thousandths);
                 let home = home_cc.unwrap_or("");
@@ -1857,7 +2028,40 @@ fn score(
         })
         .collect();
     sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
-    Ok(Scored { hits, strong, near, off_phrase })
+    street_first(&mut hits, &before);
+    Ok(Scored { hits, strong, near, off_phrase, look })
+}
+
+/// Puts the best street of the town typed before the houses of other towns (`town`): it takes the
+/// place of the best of them, but stays after houses that are as typed. Those on a street of
+/// another name only count if they come before the best one too.
+fn street_first(hits: &mut [Hit], before: &town::Before) {
+    let elsewhere = |h: &Hit| before.houses.contains(&h.target);
+    let Some(first) = hits.iter().position(elsewhere) else { return };
+    let house = hits[first].score;
+    let is_street = |h: &Hit| matches!(h.target, Target::Doc(id) if before.streets.contains(&id));
+    let Some(at) = hits.iter().position(is_street).filter(|&i| hits[i].score <= house) else { return };
+    let Target::Doc(street) = hits[at].target else { return };
+    let as_typed = |i: usize, h: &Hit| i < first || !before.unlike.contains(&(street, h.target));
+    let here = hits[..at].iter().enumerate();
+    let here = here.filter(|(i, h)| matches!(h.target, Target::Hn(_)) && !elsewhere(h) && as_typed(*i, h));
+    // (before others with the same score)
+    let score = here.map(|(_, h)| h.score - 0.001).fold(house + 0.0005, f64::min).max(hits[at].score);
+    let less = house - score + 0.001;
+    for (i, h) in hits.iter_mut().enumerate() {
+        let (was, note) = (h.score, if i == at { "in the town typed" } else { "another town" });
+        if i == at {
+            h.score = score;
+        } else if elsewhere(h) {
+            h.score -= less;
+        } else {
+            continue;
+        }
+        if let Some(d) = &mut h.debug {
+            d.push_str(&format!("; {note}: {:+.3}", h.score - was));
+        }
+    }
+    sort_by(hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
 }
 
 /// A number with three decimals. (Rust's own way, exact to any digit, is 5 kB more to download.)
@@ -1877,6 +2081,20 @@ fn airport_codes_count(p: &SearchParams) -> bool {
             && q.chars().any(|c| c.is_ascii_uppercase()))
 }
 
+/// A typo search corrects words to those of a place's names, but not to its abbreviations and
+/// official names, which nobody sees: "hhu düseldorf" is the university, but "Verdun" not the
+/// town Verden (Aller), "Verden" for short.
+fn only_typed_right(names: &mut Names, words: &[String]) {
+    for k in ["short", "official"] {
+        let Some(all) = names.remove(k) else { continue };
+        let typed = |n: &&str| text::norm_phrase(n).split(' ').all(|w| words.iter().any(|q| q == w));
+        let typed: Vec<&str> = all.split(';').filter(typed).collect();
+        if !typed.is_empty() {
+            names.insert(k.into(), typed.join(";"));
+        }
+    }
+}
+
 /// What `score` found: the hits, whether one matched well (no typo search), whether one near the
 /// map did, and the candidates left out for not having the words written apart next to each
 /// other (`Ctx.phrases`).
@@ -1885,6 +2103,50 @@ struct Scored {
     strong: bool,
     near: bool,
     off_phrase: HashSet<u32>,
+    /// the houses found are elsewhere, and no candidate is their street in the town typed
+    look: Option<town::Look>,
+}
+
+/// `score`, with the streets of the town typed that the cheap questions left out: they ask for the
+/// most important streets with numbers, whose county may be called like the town.
+#[allow(clippy::too_many_arguments)]
+fn score_in_town(
+    e: &dyn Index,
+    p: &SearchParams,
+    ctx: &Ctx,
+    q: &rerank::Query,
+    found: &mut HashMap<u32, Found>,
+    readings: &[(usize, String, Vec<String>)],
+    bias: Option<&Bias>,
+    short: bool,
+) -> Answer<Scored> {
+    let scored = score(e, p, ctx, q, found, readings, bias, short, false)?;
+    let filtered = !p.tags.is_empty() || !(p.layers.is_empty() || p.layers.iter().any(|l| l == "street"));
+    let Some(look) = scored.look.as_ref().filter(|_| !filtered && !e.out_of_time()) else {
+        return Ok(scored);
+    };
+    let layer = |l: &str| Filter { layers: vec![l.into()], ..ctx.filter.clone() };
+    let (city, street) = (layer("city"), layer("street"));
+    let country = Some(look.country.as_str());
+    let towns = Ask { filter: &city, country, ..ctx.ask(ctx.needs(&look.town, Part::NameWord)) };
+    let missing = Missing::default();
+    let mut more = Vec::new();
+    for id in e.first_k(&towns, 2)?.ids {
+        let Some(town) = missing.now(e.doc(id))?.flatten() else { continue };
+        let (lon, lat) = (model::dec_coord(town.lon), model::dec_coord(town.lat));
+        let mut words = ctx.needs(&look.street, Part::NamePrefix);
+        words.extend(ctx.needs(&look.town, Part::Anywhere));
+        let cells = Some(Cells::around(lon, lat, 12, 2));
+        let streets = Ask { filter: &street, country, cells, ..ctx.ask(words) };
+        more.extend(missing.now(e.first_k(&streets, e.weights().k_local))?.unwrap_or_default().ids);
+    }
+    missing.check()?;
+    more.retain(|id| found.get(id).is_none_or(|f| !f.hn));
+    if more.is_empty() {
+        return Ok(scored);
+    }
+    add(found, more, 2, true);
+    score(e, p, ctx, q, found, readings, bias, short, false)
 }
 
 /// Index of the house number `want` (normalized) in a street's block (sorted by normalized number).
@@ -1915,31 +2177,67 @@ fn find_hn_of_two(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<O
 
 /// Index of a house number range in a street's block that covers the house number `want`
 /// (normalized; `hn_range_covers`): for a number the street has no house of its own for
-/// (`find_hn`), the house of a range ("8B" in "8A-8C"). Reads the block from the start.
-fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Option<u64>> {
+/// (`find_hn`), the house of a range ("8B" in "8A-8C"). Reads the block from the start. Without such
+/// a range: the highest number of the street (0: it has none that is just a number).
+fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Result<u64, u32>> {
+    let mut highest = 0;
     if hn_number(want).is_none() {
-        return Ok(None);
+        return Ok(Err(highest));
     }
     for i in first..first + count as u64 {
-        if e.house_number(i)?.is_some_and(|t| hn_range_covers(&t, want)) {
-            return Ok(Some(i));
+        if let Some(t) = e.house_number(i)? {
+            if hn_range_covers(&t, want) {
+                return Ok(Ok(i));
+            }
+            highest = highest.max(hn_number(&t).map_or(0, |n| n.0));
         }
     }
-    Ok(None)
+    Ok(Err(highest))
+}
+
+/// A house whose own quarter has these words in its name ("fener", "Fener Mah.").
+fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
+    let Target::Hn(i) = h.target else { return Ok(false) };
+    let (part, district) = e.house_parts(i)?;
+    Ok([part, district].iter().flatten().any(|n| {
+        let words = word_set(n.values());
+        quarter.iter().all(|w| words.contains(w))
+    }))
+}
+
+/// A house with one of these postcodes (each in one word; a Dutch one also without its letters).
+fn has_postcode(e: &dyn Index, h: &Hit, postcodes: &[String]) -> Answer<bool> {
+    let Target::Hn(i) = h.target else { return Ok(false) };
+    let Some(house) = e.house(i)?.filter(|_| !postcodes.is_empty()) else { return Ok(false) };
+    let pc = match house.postcode {
+        None => e.info(house.street)?.and_then(|street| street.pc),
+        own => own,
+    };
+    let pc = pc.map(|pc| text::norm_postcode(&pc)).unwrap_or_default();
+    Ok(postcodes.iter().any(|p| pc.starts_with(p.as_str())))
 }
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because
 /// the result's own name has them ("Berliner Dom Berlin" names the city; "Berlin Hbf" doesn't).
+/// One of them alone ("Bad Homburg") asks for the city, not for what is in it.
 fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query, own: &str) -> bool {
     if !q.norm.contains(' ') {
         return false;
     }
     let qq = format!(" {} ", q.norm);
     let own = format!(" {own} ");
-    names.into_iter().map(|n| text::norm_phrase(n)).any(|n| {
-        let pat = format!(" {n} ");
-        !n.is_empty() && qq.contains(&pat) && !own.contains(&pat)
-    })
+    let names: Vec<String> = names.map(|n| format!(" {} ", text::norm_phrase(n))).collect();
+    !names.contains(&qq) && names.iter().any(|n| n != "  " && qq.contains(n) && !own.contains(n))
+}
+
+/// One of a street's names is in the query (normalized, between spaces) as a whole.
+pub(crate) fn whole_name(names: &Names, query: &str) -> bool {
+    names
+        .values()
+        .flat_map(|n| n.split(';'))
+        .flat_map(|n| n.split(" - "))
+        .map(text::norm_phrase)
+        .any(|n| !n.is_empty() && query.contains(&format!(" {n} ")))
 }
 
 /// The query names the result's locality, district or city (county and state don't count).
@@ -1985,8 +2283,27 @@ fn feature_class(osm: &str, key: &str) -> Option<&'static str> {
     }
 }
 
+/// Villages, mountains, rivers, stations and sights: whoever types their name often means one far
+/// away. Not so for what is in every town (a doctor, an office, a shop, a street).
+fn geographic(key: &str) -> bool {
+    matches!(
+        key,
+        "place"
+            | "boundary"
+            | "natural"
+            | "water"
+            | "waterway"
+            | "mountain_pass"
+            | "railway"
+            | "aeroway"
+            | "tourism"
+            | "historic"
+            | "man_made"
+    )
+}
+
 /// The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m.
-fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
+pub(crate) fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
     e.is_some_and(|[w, n, e, s]| {
         let g = 0.002;
         let gx = g / lat.to_radians().cos().max(0.1);
@@ -2565,6 +2882,24 @@ mod tests {
     }
 
     #[test]
+    fn a_streets_own_number_is_no_house_number() {
+        let rules = Rules::of(&["tr", "sk"]);
+        let numbers = |s: &str| -> Vec<String> {
+            let mut n: Vec<String> = hn_readings(&Words::new(s), &rules).into_iter().map(|r| r.1).collect();
+            n.dedup();
+            n
+        };
+        assert_eq!(numbers("1974. Sokak 22"), ["22"]);
+        assert_eq!(numbers("13051 sokak 2, Balıkesir"), ["2"]);
+        assert_eq!(numbers("641/1. Sk. No:8 Diyarbakır"), ["8"]);
+        assert_eq!(numbers("4800/A Sokak 5"), ["5"]);
+        assert!(numbers("20. Sokak, Burhaniye").is_empty());
+        // … but "SK" may be the country
+        assert_eq!(numbers("Hlavná 12 SK Bratislava"), ["12"]);
+        assert_eq!(numbers("Hlavná 12, 811 01 SK"), ["12"]);
+    }
+
+    #[test]
     fn house_number_readings_elsewhere() {
         let rules = Rules::of(&["cz", "gb", "hu", "bg", "is"]);
         let r = |s: &str| hn_readings(&Words::new(s), &rules);
@@ -2616,6 +2951,17 @@ mod tests {
         assert!(hn_range_covers("12-15", "13"));
         // no range: a sub-number, the wrong way round, a block, not a number
         assert!(!hn_range_covers("14/1", "14"));
+        // one house on two plots, but no flat
+        assert!(
+            hn_range_covers("30/31", "30")
+                && hn_range_covers("30/31", "31")
+                && hn_range_covers("12/14", "14")
+        );
+        assert!(
+            !hn_range_covers("12/14", "13")
+                && !hn_range_covers("31/5", "31")
+                && !hn_range_covers("5/31", "31")
+        );
         assert!(!hn_range_covers("12-1", "5"));
         assert!(!hn_range_covers("1-99", "51"));
         assert!(!hn_range_covers("12-h", "12"));
@@ -2691,6 +3037,9 @@ mod address_vectors {
                 "Münzgasse 9/1 Tübingen",
                 "Bd de Waterloo 12 bte 3, 1000 Bruxelles",
                 "Mariahilfer Straße 12/3/5, 1060 Wien",
+                "Hospitaalstraat 31, 9940 Sleidinge",
+                "Hospitaalstraat 31 a Sleidinge 9940",
+                "9940 Sleidinge, Hospitaalstraat 31",
                 "Hauptstraße 8A-8C",
                 "Haupt Straße 12 a",
                 "St. Gallen",
@@ -2722,6 +3071,7 @@ mod address_vectors {
             &[
                 "Flat 3, 10 Downing Street, London SW1A 2AA",
                 "10 Downing St SW1A2AA",
+                "1 High Street, Horsforth, Leeds LS18 4AP",
                 "1 Grafton Street, Dublin, D02 X285",
                 "Vesterbro Gade 12, 2. tv, 1620 København",
                 "Sveavägen 44, 114 55 Stockholm",
@@ -2730,6 +3080,25 @@ mod address_vectors {
                 "Gl. Kongevej 5",
                 "Storgata 12, Bø",
                 "Storgata 12, H0201, 2406 Elverum",
+            ],
+        ),
+        (
+            "tr sk",
+            &[
+                "1974 Sokak 22, 07160 Antalya",
+                "Fener Mah. 1974. Sk. No:22/3 07160 Muratpaşa/Antalya",
+                "641/1. Sk. No:8 Diyarbakır",
+                "68-37. Sokak 2, Sivas",
+                "4800/A sokak 5",
+                "13051 sokak 2",
+                "13051 Sk.",
+                "3 Nolu Cadde 2 Milas",
+                "Atatürk Cad. No:12/D Kat:2 Daire:5 Kadıköy/İstanbul",
+                "Lara Cad. No:5, Eski Fener Mah. Antalya",
+                "ATATÜRK CD. 12/A IĞDIR",
+                "19 Mayıs Mah. 6. Cd. No:6 Çerkezköy",
+                "Hlavná 12, 811 01 SK",
+                "Hlavná 12 SK",
             ],
         ),
         (
@@ -2767,10 +3136,17 @@ mod address_vectors {
                 let mut words = |r: crate::countries::Rewrite| {
                     let same: std::collections::BTreeMap<_, _> = r.same.into_iter().collect();
                     let whole = r.whole.then(|| whole_readings(&r.words, &rules));
-                    serde_json::json!({
+                    let mut v = serde_json::json!({
                         "whole": whole, "words": r.words.words, "seps": r.words.seps.iter().collect::<String>(), "same": same,
                         "country": r.country,
-                    })
+                    });
+                    if !r.quarter.is_empty() {
+                        v["quarter"] = serde_json::json!(r.quarter);
+                    }
+                    if let Some(postcode) = r.postcode {
+                        v["postcode"] = serde_json::json!(postcode);
+                    }
+                    v
                 };
                 all.push(serde_json::json!({
                     "in": q,

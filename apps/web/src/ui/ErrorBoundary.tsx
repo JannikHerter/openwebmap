@@ -7,7 +7,7 @@ import { t } from "../lib/i18n.ts";
  * failed load, so trying again means reloading the page.
  */
 export class ErrorBoundary extends Component<
-  { children: ReactNode; inline?: boolean },
+  { children: ReactNode; inline?: boolean; onFail?: () => void },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -18,6 +18,7 @@ export class ErrorBoundary extends Component<
 
   override componentDidCatch(error: unknown): void {
     console.error("view failed", error);
+    this.props.onFail?.();
   }
 
   override render(): ReactNode {

@@ -18,6 +18,10 @@
 //! - `two_numbers`: houses have two numbers, "1234/12" (Czech conscription and street number),
 //!   and either is used alone.
 //! - `blocks`: words that are part of a house number ("бл. 62").
+//! - `numbered`: words behind a street's own number, where streets have numbers for names
+//!   ("1974. Sokak", "641/1 Sk."): that number is no house number and no postcode.
+//! - `quarters`: words behind the name of a quarter in an address ("Fener Mah."): a street through
+//!   several quarters has one of them in the index, so its houses are asked for theirs.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
@@ -45,6 +49,8 @@ struct Country {
     two_numbers: bool,
     blocks: Vec<String>,
     flats: Vec<String>,
+    numbered: Vec<String>,
+    quarters: Vec<String>,
 }
 
 impl Country {
@@ -61,6 +67,8 @@ impl Country {
             two_numbers: row["two_numbers"] == true,
             blocks: list("blocks"),
             flats: list("flats"),
+            numbered: list("numbered"),
+            quarters: list("quarters"),
         }
     }
 }
@@ -177,7 +185,7 @@ pub fn is_hn_word(w: &str) -> bool {
 const NUMBER_WORDS: [&str; 12] = ["n", "no", "nr", "nro", "num", "numero", "c", "cp", "br", "бр", "αρ", "д"];
 
 /// Words before a flat's, floor's or staircase's number ("Flat 3", "byt 5", "piso 2").
-const UNIT_WORDS: [&str; 26] = [
+const UNIT_WORDS: [&str; 28] = [
     "flat",
     "apt",
     "apartment",
@@ -204,6 +212,8 @@ const UNIT_WORDS: [&str; 26] = [
     "bus",
     "bte",
     "ap",
+    "kat",
+    "daire",
 ];
 
 /// Suffixes of a house number that are written apart ("12 bis").
@@ -218,12 +228,14 @@ pub struct Rules {
     glued: HashSet<String>,
     blocks: HashSet<String>,
     flats: Vec<String>,
+    numbered: HashSet<String>,
+    quarters: HashSet<String>,
     /// `country_words`
     countries: BTreeMap<String, String>,
 }
 
 /// A query rewritten for a second search: its words, and other ways to write some of them.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rewrite {
     pub words: Words,
     pub same: Vec<(String, Vec<String>)>,
@@ -231,6 +243,10 @@ pub struct Rewrite {
     pub country: Option<String>,
     /// "35/5" is one house's number, not number 35 (or 5) with a flat
     pub whole: bool,
+    /// left out of the words: only houses in this quarter
+    pub quarter: Vec<String>,
+    /// the town is left out of the words: only houses with this postcode (in one word)
+    pub postcode: Option<String>,
 }
 
 impl Rules {
@@ -249,6 +265,8 @@ impl Rules {
             r.glued.extend(c.glued.iter().map(fold));
             r.blocks.extend(c.blocks.iter().map(fold));
             r.flats.extend(c.flats.iter().cloned());
+            r.numbered.extend(c.numbered.iter().map(fold));
+            r.quarters.extend(c.quarters.iter().map(fold));
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
             for group in c.kinds.iter().chain(&c.same) {
@@ -286,11 +304,52 @@ impl Rules {
         })
     }
 
+    /// Which words are a street's own number: the 1974 of "1974. Sokak 22", 641 and 1 in "641/1 Sk.",
+    /// 4800 and a in "4800/A Sokak".
+    pub fn street_numbers(&self, w: &Words) -> Vec<bool> {
+        let mut out = vec![false; w.words.len()];
+        let digit = |i: usize| w.words[i].starts_with(|c: char| c.is_ascii_digit());
+        let split = |i: usize| {
+            let part = |j: usize, n: usize| {
+                w.words.get(j).is_some_and(|x| x.len() == n && x.bytes().all(|b| b.is_ascii_digit()))
+            };
+            part(i, 3) && part(i + 1, 2) && w.seps[i + 1] == ' '
+        };
+        let house = |i: usize| is_hn_word(&w.words[i]) && w.words[i].len() < 5 && !split(i) && !split(i - 1);
+        for (i, x) in w.words.iter().enumerate().skip(1) {
+            // ("SK" may be the country, "Hlavná 12, 811 01 SK": two letters only before a house number)
+            let street = self.numbered.contains(x) && (x.len() > 2 || (i + 1..w.words.len()).any(house));
+            if !street || !matches!(w.seps[i], ' ' | '.') {
+                continue;
+            }
+            let mut at = i - 1;
+            let letter = w.words[at].chars().count() == 1
+                && at > 0
+                && matches!(w.seps[at], '/' | '-')
+                && digit(at - 1);
+            if !digit(at) && !letter {
+                continue;
+            }
+            out[at] = true;
+            while at > 0 && matches!(w.seps[at], '/' | '-') && digit(at - 1) {
+                at -= 1;
+                out[at] = true;
+            }
+        }
+        out
+    }
+
     /// The postcodes among the words: (first word, number of words).
     pub fn postcodes(&self, w: &Words) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
+        let streets = self.street_numbers(w);
         let mut i = 0;
         while i < w.words.len() {
+            // ("13051 Sokak")
+            if streets[i] {
+                i += 1;
+                continue;
+            }
             let n = self.postcodes.iter().find_map(|p| {
                 let n = p.matches(w, i)?;
                 // "1234/12" is a house number
@@ -348,8 +407,8 @@ impl Rules {
             }
             out
         };
-        let mut add = |w: Words, whole: bool| {
-            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole };
+        let mut add = |w: Words, whole: bool, quarter: Vec<String>, postcode: Option<String>| {
+            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole, quarter, postcode };
             let new = r.words.words != typed.words || !r.same.is_empty();
             if new
                 && !out
@@ -366,13 +425,14 @@ impl Rules {
             .any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
         for whole in [true, false].into_iter().filter(|w| pair || !w) {
             let plain = self.without_extras(q, whole);
-            add(plain.clone(), whole);
+            add(plain.clone(), whole, Vec::new(), None);
             let mut short = Words::default();
             for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
                 short.push(w.clone(), *s);
             }
-            if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
-                add(short, whole);
+            let short = Some(short).filter(|s| has_name(&s.words));
+            if let Some(short) = &short {
+                add(short.clone(), whole, Vec::new(), None);
             }
             let mut glued = Words::default();
             for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
@@ -382,8 +442,64 @@ impl Rules {
                     _ => glued.push(w.clone(), *s),
                 }
             }
-            add(glued, whole);
+            add(glued, whole, Vec::new(), None);
+            if let Some((rest, quarter)) = self.without_quarter(&plain) {
+                add(rest, whole, quarter, None);
+            }
+            for q in [Some(plain), short].into_iter().flatten() {
+                if let Some((rest, postcode)) = self.without_town(&q) {
+                    add(rest, whole, Vec::new(), Some(postcode));
+                }
+            }
         }
+    }
+
+    /// "Fener Mah. Lara Cad. 5": the address without its quarter, and the quarter's name.
+    fn without_quarter(&self, q: &Words) -> Option<(Words, Vec<String>)> {
+        let digit = |i: usize| q.words[i].starts_with(|c: char| c.is_ascii_digit());
+        let end = (1..q.words.len()).find(|&i| self.quarters.contains(&q.words[i]))?;
+        let mut at = end;
+        while at > 0 && end - at < 4 && (at == end || q.seps[at] != ',') && !digit(at - 1) {
+            at -= 1;
+        }
+        // ("19 Mayıs Mah. …" begins with a number, "Lara Cad. 5 Fener Mah." doesn't)
+        if at == 1 && digit(0) && q.seps[1] != ',' {
+            at = 0;
+        }
+        let mut rest = Words::default();
+        for i in (0..q.words.len()).filter(|i| !(at..=end).contains(i)) {
+            rest.push(q.words[i].clone(), q.seps[i]);
+        }
+        (at < end && !rest.words.is_empty()).then(|| (rest, q.words[at..end].to_vec()))
+    }
+
+    /// "Hospitaalstraat 31, 9940 Sleidinge": the address without its town, and the postcode. The
+    /// post's town is often a village that the map only knows as part of a municipality.
+    fn without_town(&self, q: &Words) -> Option<(Words, String)> {
+        let digit = |i: &usize| q.words[*i].starts_with(|c: char| c.is_ascii_digit());
+        let &(at, n) = self.postcodes(q).last()?;
+        // behind the postcode, up to a comma or a number ("9940 Sleidinge, Hospitaalstraat 31")
+        let behind =
+            at + n..(at + n..q.words.len()).find(|i| q.seps[*i] == ',' || digit(i)).unwrap_or(q.words.len());
+        // or before it, from the comma behind the house number, or right behind that if the street
+        // is before it ("31 High Street, Sleidinge 9940", "Hospitaalstraat 31 Sleidinge 9940")
+        let town = if behind.is_empty() {
+            let number = (0..at).rev().find(digit)?;
+            let comma = (number + 1..at).find(|i| q.seps[*i] == ',');
+            // (the "a" of "31 a" is the number's)
+            let word = (number + 1..at).find(|i| q.words[*i].chars().count() > 1);
+            comma.or(word.filter(|_| number > 0))?..at
+        } else {
+            behind
+        };
+        let mut rest = Words::default();
+        for i in (0..q.words.len()).filter(|i| !town.contains(i)) {
+            rest.push(q.words[i].clone(), q.seps[i]);
+        }
+        let street = (0..q.words.len()).filter(|i| !town.contains(i) && !(at..at + n).contains(i));
+        let street: Vec<String> = street.map(|i| q.words[i].clone()).collect();
+        let number = street.iter().any(|w| is_hn_word(w));
+        (!town.is_empty() && number && has_name(&street)).then(|| (rest, q.words[at..at + n].concat()))
     }
 
     /// Without what an address says besides street, house number, postcode and town; with
@@ -406,6 +522,7 @@ impl Rules {
         let digit = |x: &str| x.starts_with(|c: char| c.is_ascii_digit());
         let pcs = self.postcodes(&w);
         let in_pc = |i: usize| pcs.iter().any(|&(a, n)| (a..a + n).contains(&i));
+        let streets = self.street_numbers(&w);
         let mut keep = vec![true; w.words.len()];
         let mut flat = false;
         let mut i = 0;
@@ -413,8 +530,8 @@ impl Rules {
             let x = w.words[i].as_str();
             let next = w.words.get(i + 1).map(String::as_str);
             let number_next = next.is_some_and(digit) && !in_pc(i + 1);
-            if in_pc(i) {
-                // (never a flat's number)
+            if in_pc(i) || streets[i] {
+                // (never a flat's number, and nothing behind a street's is one)
             } else if (x == "sn" && !q.words.iter().any(|y| y == "sn"))
                 || x == "snc"
                 || (i > 0 && self.flats.iter().any(|p| Pattern::part_matches(p, x)))
@@ -442,7 +559,10 @@ impl Rules {
                 // (none behind the 17 of "Rua 17 de Setembro 2, 1º Esq.")
                 flat = (i + 1..end).any(|j| digit(&w.words[j]));
                 if flat {
-                    keep[i + 1..end].fill(false);
+                    // ("27/D Kat:2": the letter belongs to the number)
+                    let letter = w.words.get(i + 1).is_some_and(|y| y.chars().count() == 1 && !digit(y))
+                        && matches!(w.seps[i + 1], '/' | '-');
+                    keep[i + 1 + usize::from(letter)..end].fill(false);
                     i = end - 1;
                 }
             }
@@ -456,6 +576,11 @@ impl Rules {
         }
         out
     }
+}
+
+/// Whether one of the words may be a street's name: no number and no single letter.
+fn has_name(words: &[String]) -> bool {
+    words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic))
 }
 
 /// Whether word `i` is the second half of a number written with a slash or dash ("35/5", "94-90").
@@ -531,8 +656,18 @@ mod tests {
     /// `Country::new` leaves out what it doesn't know: a slip in the table would go unseen.
     #[test]
     fn the_table_has_only_known_fields() {
-        const LISTS: [&str; 8] =
-            ["postcodes", "languages", "omit", "kinds", "same", "glued", "blocks", "flats"];
+        const LISTS: [&str; 10] = [
+            "postcodes",
+            "languages",
+            "omit",
+            "kinds",
+            "same",
+            "glued",
+            "blocks",
+            "flats",
+            "numbered",
+            "quarters",
+        ];
         let table: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(TABLE).unwrap();
         assert_eq!(table.len(), super::table().len());
         for (cc, row) in table {
@@ -668,6 +803,33 @@ mod tests {
         assert_eq!(found(&["de"], "Damrak 1, 1012 LG Amsterdam"), Vec::<String>::new());
     }
 
+    #[test]
+    fn addresses_without_their_town() {
+        let without =
+            |q: &str| Rules::of(&all()).without_town(&Words::new(q)).map(|(w, pc)| (w.words.join(" "), pc));
+        for (q, rest, pc) in [
+            ("Hospitaalstraat 31, 9940 Sleidinge", "hospitaalstraat 31 9940", "9940"),
+            ("Hospitaalstraat 31 9940 Sleidinge", "hospitaalstraat 31 9940", "9940"),
+            ("9940 Sleidinge, Hospitaalstraat 31", "9940 hospitaalstraat 31", "9940"),
+            ("Hospitaalstraat 31 a Sleidinge 9940", "hospitaalstraat 31 a 9940", "9940"),
+            ("12 Rue du 8 Mai 1945, 57100 Thionville", "12 ru du 8 mai 1945 57100", "57100"),
+            ("1 High Street, Horsforth, Leeds LS18 4AP", "1 high street ls18 4ap", "ls184ap"),
+            ("Marszałkowska 10, 00-950 Warszawa", "marszalkowska 10 00 950", "00950"),
+        ] {
+            assert_eq!(without(q), Some((rest.into(), pc.into())), "{q}");
+        }
+        // no town, no number, no street, or no telling where the town begins
+        for q in [
+            "Hospitaalstraat 31, 9940",
+            "1300 Wavre",
+            "9940 Sleidinge 31",
+            "1 High Street Leeds LS18 4AP",
+            "Hospitaalstraat 31, Sleidinge",
+        ] {
+            assert_eq!(without(q), None, "{q}");
+        }
+    }
+
     fn rewritten(q: &str) -> Vec<String> {
         Rules::of(&all()).rewrites(&Words::new(q)).into_iter().map(|r| r.words.words.join(" ")).collect()
     }
@@ -705,6 +867,43 @@ mod tests {
             ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()])
         );
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
+    }
+
+    #[test]
+    fn numbered_streets() {
+        let rules = Rules::of(&["tr", "sk"]);
+        let first = |q: &str| rules.rewrites(&Words::new(q))[0].words.words.join(" ");
+        assert_eq!(first("1974. Sk. No:22 Antalya"), "1974 sk 22 antalya");
+        assert_eq!(first("641/1. Sk. No:8 Diyarbakır"), "641 1 sk 8 diyarbakir");
+        assert_eq!(
+            first("Fener Mah. 1974. Sk. No:22 D:3 07160 Antalya"),
+            "fener mah 1974 sk 22 07160 antalya"
+        );
+        // without the quarter's "Mah.", which OSM's names often don't have
+        let all: Vec<String> = rules
+            .rewrites(&Words::new("Fener Mah. 1974. Sk. No:22 Antalya"))
+            .iter()
+            .map(|r| r.words.words.join(" "))
+            .collect();
+        assert!(all.contains(&"fener 1974 sk 22 antalya".to_string()), "{all:?}");
+        // … then without the quarter, which the house has to be in
+        let quarter = |q: &str| {
+            let r = rules.rewrites(&Words::new(q)).into_iter().find(|r| !r.quarter.is_empty()).unwrap();
+            (r.words.words.join(" "), r.quarter.join(" "))
+        };
+        let of = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(quarter("Fener Mah. 1974. Sk. No:22 Antalya"), of("1974 sk 22 antalya", "fener"));
+        assert_eq!(quarter("19 Mayıs Mah. Lara Cad. No:5 Antalya"), of("lara cad 5 antalya", "19 mayis"));
+        assert_eq!(
+            quarter("Lara Cad. No:5, Eski Fener Mah. Antalya"),
+            of("lara cad 5 antalya", "eski fener")
+        );
+        // a letter of the number stays, the floor and flat don't
+        assert_eq!(first("Lara Cad. No:27/D Kat:2 Daire:5 Antalya"), "lara cad 27 d antalya");
+        let postcodes = |q: &str| rules.postcodes(&Words::new(q)).len();
+        assert_eq!(postcodes("13051 Sokak 2, Bandırma"), 0);
+        assert_eq!(postcodes("13051 Sokak 2, 10200 Bandırma"), 1);
+        assert_eq!(postcodes("Hlavná 12, 811 01 SK"), 1);
     }
 
     #[test]
