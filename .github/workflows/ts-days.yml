@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       # what the compiler made last time (only this branch)
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: new/.home/.buildcache, key: "ts-days-${{ github.run_id }}", restore-keys: ts-days- }
       - name: Sources
         run: |
@@ -41,13 +41,14 @@ jobs:
       - name: The data, meanwhile
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p dl set rt/day rt/night; (gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-ef.tar.zst*' -D dl && cat dl/set-ef* | tar -C set --zstd -x --wildcards '*tt.bin' && rm -r dl; find set -name tt.bin | xargs ls -l) >dl.log 2>&1 &
+          mkdir -p dl set rt/day rt/night; (gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-ef.tar.zst*' -D dl && cat dl/set-ef* | tar -C set --zstd -x --wildcards '*tt.bin' '*config.yml' && rm -r dl; find set -type f | xargs ls -l) >dl.log 2>&1 &
           gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p rt-fr.tar -O - | tar -C rt/day -x; gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p rt-night26.tar -O - | tar -C rt/night -x
           for d in day night; do find rt/$d -type f | head -2; find rt/$d -name '*.zst' -exec zstd -dq --rm {} +; mkdir rt/$d.f; find rt/$d -type f ! -name '*.head' ! -name '*.txt' -exec mv {} rt/$d.f/ \;; ls rt/$d.f | wc -l; done; wait; cat dl.log
       - name: nigiri and its tests
         run: |
           ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
           ls -d new/.home/.*; du -sh new/.home/.buildcache || true
+          [[ $(cat trial/days.run) == *tests* ]] || exit 0
           for i in 0 1 2 3; do ./run.sh new "cd deps/nigiri && GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ../../build/deps/nigiri/nigiri-test" >test-$i.log 2>&1 || touch bad & done; wait
           grep -ahE '^\[  (FAILED|PASSED)|tests ran|Failure' -A8 test-?.log | head -300; grep -ah 'gtfsrt_day\|start_date' test-?.log | grep OK; [[ ! -e bad ]]
       - name: Tools, new and without the patch
@@ -60,11 +61,16 @@ jobs:
       - if: "!cancelled()"
         uses: actions/upload-artifact@v7
         with: { name: tools, path: bin, retention-days: 3 }
+      - if: "!cancelled()"
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: new/.home/.buildcache, key: "ts-days-${{ github.run_id }}" }
       - name: Real copies, before and after
         if: "!cancelled()"
         run: |
-          tt=$(find set -name tt.bin); mkdir -p out; bin/convert-new "$tt" tt.bin && rm "$tt"
-          for x in day:24 night:26; do for b in old new; do echo "== $x $b"; bin/apply-$b tt.bin ${x#*:} rt/${x%:*}.f out/${x%:*}-$b.txt | tail -12; done; done
+          tt=$(find set -name tt.bin); mkdir -p out
+          python3 -c 'import sys, yaml; print(*yaml.safe_load(open(sys.argv[1]))["timetable"]["datasets"], sep="\n")' "$(find set -name config.yml | head -1)" >tags.txt; wc -l tags.txt; head -3 tags.txt
+          bin/convert-new "$tt" tt.bin && rm "$tt"
+          for x in day:24 night:26; do for b in old new; do echo "== $x $b"; bin/apply-$b tt.bin ${x#*:} rt/${x%:*}.f out/${x%:*}-$b.txt tags.txt | tail -12; done; done
           for d in day night; do python3 -I trial/days.py out/$d-old.txt out/$d-new.txt; done
       - if: "!cancelled()"
         uses: actions/upload-artifact@v7

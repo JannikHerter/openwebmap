@@ -24,9 +24,10 @@ int main(int, char** v) {
   auto* p = static_cast<std::uint8_t*>(mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0));
   auto& tt = *cista::deserialize<timetable, cista::kDefaultMode>(p, p + len); tt.resolve();
   auto const day = date::sys_days{date::year{2026} / 12 / std::stoi(v[2])};
-  auto src = std::map<std::string, source_idx_t>{};
-  for (auto s = source_idx_t{0U}; s != tt.n_sources(); ++s) { auto n = std::filesystem::path{std::string{tt.source_file_names_[s].view()}}.filename().string(); src[n.substr(0, n.find('.'))] = s; }
-  printf("%zu sources, first %s; timetable %s\n", src.size(), src.begin()->first.c_str(), date::format("%F", tt.internal_interval_days().from_).c_str());
+  // MOTIS numbers the feeds in the order of their tags
+  auto tags = std::vector<std::string>{}; { auto in = std::ifstream{v[5]}; auto l = std::string{}; while (std::getline(in, l)) tags.push_back(l); } std::sort(tags.begin(), tags.end());
+  auto src = std::map<std::string, source_idx_t>{}; for (auto i = 0U; i != tags.size(); ++i) src[tags[i]] = source_idx_t{static_cast<cista::base_t<source_idx_t>>(i)};
+  printf("%zu tags, %zu sources; timetable from %s\n", tags.size(), static_cast<std::size_t>(tt.n_sources()), date::format("%F", tt.internal_interval_days().from_).c_str());
   struct feed { std::string tag, data; source_idx_t s; }; auto fs = std::vector<feed>{}; auto paths = std::vector<std::filesystem::path>{};
   for (auto const& e : std::filesystem::directory_iterator{v[3]}) paths.push_back(e.path());
   std::sort(paths.begin(), paths.end());
@@ -37,7 +38,7 @@ int main(int, char** v) {
   for (auto round = 0; round != 3; ++round) { auto const t0 = std::chrono::steady_clock::now(); auto x = rt::create_rt_timetable(tt, day);
     for (auto const& f : fs) { auto const st = rt::gtfsrt_update_buf(tt, x, f.s, f.tag, f.data); if (round == 0) o << "F\t" << f.tag << "\t" << st.total_entities_ << "\t" << st.total_entities_success_ << "\t" << st.total_entities_fail_ << "\t" << st.trip_resolve_error_ << "\n"; }
     printf("round %d: %.0f ms, %zu feeds, %u changed trips\n", round, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), fs.size(), x.n_rt_transports()); rtt = std::move(x); }
-  auto const name = [&](trip_idx_t const t) { auto const i = tt.trip_ids_[t][0]; return std::string{tt.source_file_names_[tt.trip_id_src_[i]].view()} + "\t" + std::string{tt.trip_id_strings_[i].view()}; };
+  auto const name = [&](trip_idx_t const t) { auto const i = tt.trip_ids_[t][0]; return tags.at(to_idx(tt.trip_id_src_[i])) + "\t" + std::string{tt.trip_id_strings_[i].view()}; };
   for (auto t = rt_transport_idx_t{0U}; t != rtt.n_rt_transports(); ++t) { auto const fr = rt::frun::from_rt(tt, &rtt, t); if (!fr.is_scheduled()) { o << "A\t" << to_idx(t) << "\n"; continue; }
     auto lo = 1e9, hi = -1e9, first = 0., last = 0.; auto any = false;
     for (auto i = stop_idx_t{0U}; i != fr.size(); ++i) for (auto const ev : {event_type::kArr, event_type::kDep}) if (ev == event_type::kArr ? i != 0U : i + 1U != fr.size()) { auto const d = static_cast<double>((fr[i].time(ev) - fr[i].scheduled_time(ev)).count()); if (!any) first = d; any = true; last = d; lo = std::min(lo, d); hi = std::max(hi, d); }
