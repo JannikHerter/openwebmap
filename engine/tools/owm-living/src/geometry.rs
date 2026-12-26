@@ -281,8 +281,11 @@ impl Window {
     }
 }
 
-/// `a + (b - a) * num / den`, rounded down.
+/// `a + (b - a) * num / den`, rounded down. From `b` to `a` it is the same point: a ring that turns round looks
+/// the same, and no tile is drawn again for it.
 fn between(a: i64, b: i64, num: i64, den: i64) -> i64 {
+    // `div_euclid` rounds up when it divides by less than nothing
+    let (num, den) = if den < 0 { (-num, -den) } else { (num, den) };
     a + ((b - a) as i128 * num as i128).div_euclid(den as i128) as i64
 }
 
@@ -560,6 +563,17 @@ mod tests {
         assert_eq!(area2(&clip_ring(&square(0, 0, 15), &w)), 2 * 25);
         assert_eq!(area2(&clip_ring(&square(0, 0, 100), &w)), 2 * 100, "a tile inside a polygon is full");
         assert!(clip_ring(&square(30, 30, 5), &w).is_empty());
+    }
+
+    #[test]
+    fn a_ring_is_cut_at_the_same_points_in_both_directions() {
+        // no side goes through whole numbers where it leaves the window
+        let ring = path(&[(3, 14), (31, 3), (47, 22), (24, 41), (3, 14)]);
+        let w = Window { min: (10, 10), max: (40, 30) };
+        let back: Path = ring.iter().rev().copied().collect();
+        let cut = clip_ring(&ring, &w);
+        assert!(cut.len() > ring.len(), "{cut:?}");
+        assert_eq!(from_first_corner(&cut), from_first_corner(&clip_ring(&back, &w)));
     }
 
     #[test]
