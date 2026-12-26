@@ -85,6 +85,8 @@ pub struct PackWriter<W> {
     at: u64,
     sections: Vec<Open>,
     level: u8,
+    /// hash of the CRCs that only stand in the blocks themselves
+    own: u128,
 }
 
 /// What a manifest says about a pack.
@@ -93,13 +95,13 @@ pub struct Built {
     pub len: u64,
     /// where the root starts: a reader's first request is `root..len`
     pub root: u64,
-    /// hash of the root, and through its CRCs of everything in the pack
+    /// hash of everything in the pack, through its CRCs
     pub id: u128,
 }
 
 impl<W: Write> PackWriter<W> {
     pub fn new(out: W) -> Self {
-        PackWriter { out, at: 0, sections: Vec::new(), level: 9 }
+        PackWriter { out, at: 0, sections: Vec::new(), level: 9, own: FNV }
     }
 
     /// Starts the next section; the blocks that follow belong to it.
@@ -200,10 +202,16 @@ impl<W: Write> PackWriter<W> {
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;
         s.count += 1;
-        self.out.write_all(&(crc32(&rest) ^ number).to_le_bytes())?;
-        self.out.write_all(&rest)?;
-        self.at += SHEET as u64;
+        self.with_crc(crc32(&rest) ^ number, &rest)?;
         Ok(Some(number))
+    }
+
+    fn with_crc(&mut self, crc: u32, rest: &[u8]) -> io::Result<()> {
+        self.own = fnv128(self.own, &crc.to_le_bytes());
+        self.out.write_all(&crc.to_le_bytes())?;
+        self.out.write_all(rest)?;
+        self.at += 4 + rest.len() as u64;
+        Ok(())
     }
 
     /// Says that a key has no block (any more): hides the one of the packs below.
@@ -281,7 +289,7 @@ impl<W: Write> PackWriter<W> {
                 put_keys(table, &s.first_keys);
             }
         }
-        let id = fnv128(&root_bytes[table_at..]);
+        let id = fnv128(self.own, &root_bytes[table_at..]);
         Trailer::append(&mut root_bytes, self.at, self.at + table_at as u64);
         self.out.write_all(&root_bytes)?;
         self.out.flush()?;
@@ -289,8 +297,9 @@ impl<W: Write> PackWriter<W> {
     }
 }
 
-fn fnv128(data: &[u8]) -> u128 {
-    data.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| {
-        (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B)
-    })
+const FNV: u128 = 0x6c62272e07bb014262b821756295c58d;
+
+/// Goes on with a hash that began as [`FNV`].
+fn fnv128(hash: u128, data: &[u8]) -> u128 {
+    data.iter().fold(hash, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B))
 }

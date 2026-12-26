@@ -438,7 +438,7 @@ impl<'a> Searcher<'a> {
     ///
     /// With `details=0` the answer lacks the tags that don't stand with the places (websites, phone
     /// numbers, …): two round trips less, three for places of areas whose headers aren't loaded. The
-    /// same question without it has them.
+    /// same question without it has them. A place without an OSM id has a `pack_id` then.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
         {
@@ -1615,6 +1615,10 @@ impl Index for Searcher<'_> {
 
     fn rules(&self) -> &Rules {
         &self.pack.rules
+    }
+
+    fn lists(&self, tag: &TagFilter) -> bool {
+        tag.key.as_deref().is_some_and(|k| area::LISTED.contains(&k))
     }
 
     fn country_names(&self, code: &str) -> Option<&Names> {

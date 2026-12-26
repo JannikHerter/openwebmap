@@ -20,6 +20,7 @@ pub mod rerank;
 pub mod search;
 mod sort;
 pub mod text;
+mod town;
 pub mod translit;
 mod unicode;
 pub mod weights;

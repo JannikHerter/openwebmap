@@ -10,7 +10,7 @@ use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::index::Index;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
-use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
+use owm_search::pack::area::{Area, LISTED, REACH, height, tag_word, write as area_write};
 use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
@@ -276,6 +276,8 @@ struct Plan {
 }
 
 pub struct Report {
+    /// `Built::id`: changes with every byte that a reader sees. A published file is named after it
+    pub id: u128,
     pub sections: Vec<(&'static str, u64, u64)>,
     /// more lines: what the sizes are made of
     pub notes: Vec<String>,
@@ -482,7 +484,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     log(&format!("{} areas", plans.len()));
 
     let mut sections = Vec::new();
-    let mut w = PackWriter::new(io::BufWriter::new(std::fs::File::create(out)?));
+    // (under its name only when it is finished: a reader may have an older file of that name open)
+    let partial = out.with_added_extension("partial");
+    let mut w = PackWriter::new(io::BufWriter::new(std::fs::File::create(&partial)?));
 
     // the houses
     w.section("houses", VERSION, Kind::Sheets, Codec::Deflate);
@@ -872,12 +876,13 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let built = w.finish()?;
     sections.push(("all", 0, built.len));
     // (whatever a reader refuses of the root is an error here)
-    let file = std::sync::Arc::new(std::fs::File::open(out)?);
+    let file = std::sync::Arc::new(std::fs::File::open(&partial)?);
     let mut reader = crate::measure::Host::open(file, crate::measure::STORE, Default::default())?;
     reader.measured(&["/api?q=a&limit=1".into()])?;
+    std::fs::rename(&partial, out)?;
     log(&format!("done, the root is {} bytes", built.len - built.root));
     io::stderr().flush()?;
-    Ok(Report { sections, notes })
+    Ok(Report { id: built.id, sections, notes })
 }
 
 /// A street that has houses.
@@ -914,8 +919,8 @@ const STREET: u32 = 1 << 31;
 /// Tags that only the place on the screen needs: links, contacts, texts, ids in other collections
 /// ("contact:website", "wheelchair:description", "overture:id"). They are a third of what a search
 /// would load, so they stand apart (`owm_search::pack::details`). What filters ask for stays with the
-/// place. (An app that asks with `details=0` lacks `overture:id` too, which names a place that isn't in
-/// OSM: it has to ask again before it saves one.)
+/// place. (`overture:id` too: with the places it is 13 % of what a search loads. With `details=0` a place
+/// that isn't in OSM has a `pack_id` instead: an app has to ask again before it saves or shares one.)
 fn stands_apart(key: &str) -> bool {
     const APART: [&str; 12] = [
         "website",
@@ -1019,7 +1024,7 @@ fn plan<I: Iterator<Item = u32>>(
         let d = input.doc(*i);
         if d.flags & (model::F_STREET | model::F_POSTCODE) == 0 {
             let kv = &input.e.meta.kv[d.kv as usize];
-            if TAGS.iter().any(|t| kv.starts_with(t)) {
+            if kv.split_once('=').is_some_and(|(k, _)| LISTED.contains(&k)) {
                 tags.push((tag_word(kv), *i));
             }
         }
@@ -1073,22 +1078,6 @@ fn plan<I: Iterator<Item = u32>>(
     }
     Plan { cell, buckets, common, vocabulary, first_id }
 }
-
-/// Kinds of places that "around here" asks for.
-const TAGS: [&str; 12] = [
-    "amenity=",
-    "shop=",
-    "tourism=",
-    "leisure=",
-    "historic=",
-    "natural=",
-    "railway=",
-    "highway=",
-    "aeroway=",
-    "public_transport=",
-    "healthcare=",
-    "craft=",
-];
 
 struct Written {
     area: Area,
@@ -1405,6 +1394,35 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Two shops at one point that aren't in OSM: `details=0` lacks their ids, but tells them apart.
+    #[test]
+    fn places_without_an_osm_id_are_told_apart() {
+        let place = |i: u32| {
+            let what = r#""osm_key":"shop","osm_value":"books","address_type":"other","importance":0.01"#;
+            let more = format!(r#""name":{{"name":"Leseeck{i}"}},"extra":{{"overture:id":"abc{i}"}}"#);
+            let at = r#""country_code":"de","centroid":[9.8,51.4]"#;
+            format!(r#"{{"type":"Place","content":[{{"place_id":{},{what},{more},{at}}}]}}"#, 70_000 + i)
+                + "\n"
+        };
+        let places = PLACES.to_string() + &(0..2).map(place).collect::<String>();
+        let dir = packed_of("overture", &places, &["overture:id"]);
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        let mut shown = |more: &str| -> Vec<[Value; 2]> {
+            let q = format!("/reverse?lon=9.8&lat=51.4&limit=5&osm_tag=shop:books{more}");
+            let v: Value = serde_json::from_str(&host.round(&[q]).unwrap().0[0].1).unwrap();
+            let list = v["features"].as_array().unwrap().iter().map(|f| &f["properties"]);
+            list.map(|p| [p["pack_id"].clone(), p["extra"]["overture:id"].clone()]).collect()
+        };
+        let mut with = shown("");
+        with.sort_by_key(|p| p[1].to_string());
+        assert_eq!(with, [[Value::Null, "abc0".into()], [Value::Null, "abc1".into()]]);
+        let without = shown("&details=0");
+        assert!(without.len() == 2 && without.iter().all(|p| p[0].is_u64() && p[1].is_null()), "{without:?}");
+        assert_ne!(without[0], without[1]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The same in an area of many blocks of such tags, for places found by their names too. Without
     /// the tags less is loaded, not only shown.
     #[test]
@@ -1568,6 +1586,52 @@ mod tests {
             }
         }
         assert_eq!(most, 5);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every kind of place that the apps ask for is found around a point, and a kind that no area lists
+    /// is an error, not an empty answer.
+    #[test]
+    fn every_kind_of_the_apps_is_found_nearby() {
+        let table: Value =
+            serde_json::from_str(include_str!("../../../../packages/shared/src/place-kinds.json")).unwrap();
+        let mut tags = BTreeSet::new();
+        for kind in table["kinds"].as_array().unwrap() {
+            tags.insert(kind["id"].as_str().unwrap().replace('=', ":"));
+            tags.extend(
+                kind["tags"].as_array().into_iter().flatten().map(|t| t.as_str().unwrap().to_string()),
+            );
+        }
+        assert!(tags.len() > 200);
+        let mut places: String = PLACES.lines().take(3).map(|l| format!("{l}\n")).collect();
+        for (i, tag) in tags.iter().chain([&"boundary:forest".to_string()]).enumerate() {
+            let (k, v) = tag.split_once(':').unwrap();
+            let at = [6.9 + (i % 20) as f64 * 0.001, 50.9 + (i / 20) as f64 * 0.001];
+            let place = serde_json::json!({ "type": "Place", "content": [{
+                "place_id": 1000 + i, "object_type": "N", "object_id": 1000 + i, "osm_key": k, "osm_value": v,
+                "categories": [format!("osm.{k}.{v}")], "address_type": "house", "importance": 0.1,
+                "name": { "name": format!("Nummer {i}") }, "address": { "city": "Köln" }, "postcode": "50667",
+                "country_code": "de", "centroid": at,
+            }] });
+            places += &format!("{place}\n");
+        }
+        let dir = packed_of("kinds", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let mut host =
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                .unwrap();
+        for tag in &tags {
+            let q = format!("lon=6.91&lat=50.905&radius=10&limit=5&osm_tag={tag}");
+            let server = found(&server::handle_reverse(&e, &q).unwrap());
+            assert!(!server.is_empty(), "{tag}");
+            let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+            assert_eq!((answers[0].0, found(&answers[0].1)), (200, server), "{tag}");
+        }
+        for tags in ["boundary:forest", "amenity:cafe&osm_tag=boundary:forest", ":forest"] {
+            let q = format!("/reverse?lon=6.91&lat=50.905&radius=10&osm_tag={tags}");
+            assert_eq!(host.round(&[q]).unwrap().0[0].0, 400, "{tags}");
+        }
+        assert!(!dir.join("pack.partial").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
