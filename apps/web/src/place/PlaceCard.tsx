@@ -9,6 +9,7 @@ import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
+import { parkHere } from "../parking/parked.ts";
 import { cardLocalName, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
 import { SunOutside } from "../sky/SunOutside.tsx";
@@ -316,6 +317,16 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             <span>{t("addPlaceHere")}</span>
           </button>
         ) : null}
+        {place.isPin || isCarPark(place) ? (
+          <button
+            type="button"
+            className="action"
+            onClick={() => dispatch({ type: "showPlace", place: parkHere(place.lngLat) })}
+          >
+            <Icon name="parking" />
+            <span>{t("parkedHere")}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={`action${isSaved ? " active" : ""}`}
@@ -615,7 +626,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
 
       {inside ? <AtThisPlace inside={inside} /> : null}
 
-      <PlaceReviews place={place} />
+      <PlaceReviews key={`reviews-${place.id}`} place={place} />
 
       {overture ? (
         <p className="place-source muted">

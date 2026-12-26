@@ -72,6 +72,7 @@ internal data class MotisRental(
     val fromStationName: String? = null,
     val rentalUriWeb: String? = null,
     val url: String? = null,
+    val credit: JsonElement? = null,
 )
 
 @Serializable
@@ -215,6 +216,9 @@ data class IfMissed(
 /** Not before midnight any more; planned for the night (0:00 to 5:00) and an hour later or more. */
 enum class Stranded { MIDNIGHT, NIGHT }
 
+/** The run of a ride and the planned times on it (epoch ms), to ask how it goes now (LiveTrip.kt). */
+data class Run(val id: String, val start: Long, val end: Long)
+
 data class TransitLeg(
     val kind: LegKind,
     val from: TransitStop,
@@ -234,9 +238,12 @@ data class TransitLeg(
     val rentalElectric: Boolean = false,
     /** The operator's page for renting it (https only). */
     val rentalUrl: String? = null,
+    /** Whom to name for its data, if the server says. */
+    val rentalCredit: Credit? = null,
     val vehicle: VehicleKind? = null,
     /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
     val mode: String? = null,
+    val run: Run? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
     /** "RE 1", "S 6", "ICE 104", "132". */
@@ -504,6 +511,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             rentalFormFactor = r?.formFactor,
             rentalElectric = r?.propulsionType == "ELECTRIC_ASSIST" || r?.propulsionType == "ELECTRIC",
             rentalUrl = listOfNotNull(r?.rentalUriWeb, r?.url).firstOrNull { it.startsWith("https://") },
+            rentalCredit = (r?.credit as? JsonObject)?.credit(),
         )
     }
     if (street == null) {
@@ -512,6 +520,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
+            run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
             agency = leg.agencyName?.takeIf { it.isNotEmpty() },
@@ -703,9 +712,17 @@ fun List<Credit>.line(): String = joinToString(" · ") { if (it.licence.isEmpty(
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-private fun JsonObject.credits(key: String): List<Credit> = (this[key] as? JsonArray).orEmpty().mapNotNull { c ->
-    val credit = c as? JsonObject
-    credit?.text("name")?.takeIf { it.isNotBlank() }?.let { Credit(it, credit.text("licence").orEmpty()) }
+private fun JsonObject.credit(): Credit? = text("name")?.takeIf { it.isNotBlank() }?.let { Credit(it, text("licence").orEmpty()) }
+
+private fun JsonObject.credits(key: String): List<Credit> = (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.credit() }
+
+/**
+ * Whose shared vehicles these connections use, each publisher once: as their legs say, else as the
+ * last answer did (web: `sharingCredits`). Empty without a shared vehicle.
+ */
+fun TransitCredits.sharingOf(itineraries: List<TransitItinerary>): List<Credit> {
+    val credits = itineraries.flatMap { it.legs }.filter { it.kind == LegKind.RENTAL }.map { it.rentalCredit }
+    return if (credits.any { it == null }) sharing else credits.filterNotNull().distinct()
 }
 
 /** An answer's credits, or the app's own when it names no timetable's publisher (web: `parseTransitCredits`). */
@@ -788,7 +805,13 @@ data class TransitSearch(
     val arriveBy: Boolean,
     val fewerTransfers: Boolean,
     val preferredModes: Set<VehicleKind> = emptySet(),
+    /** When it was searched for, epoch ms. */
+    val foundAt: Long = time,
+    /** How the connections that were opened go now, by id. [plan] stays as it was found. */
+    val live: Map<String, LiveTrip> = emptyMap(),
 ) {
+    fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
+
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
 
@@ -864,6 +887,8 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         val drive = q.parkRide && !q.wheelchair
         if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
         if (q.sharing) add("postTransitModes" to "WALK,RENTAL")
+        // we name the publisher on each rental leg (without this only those old apps name come)
+        if (q.sharing) add("credits" to "1")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
@@ -942,6 +967,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 "fromPlace" to latLon(from), "toPlace" to latLon(to),
                 "preTransitModes" to "", "postTransitModes" to "",
                 "directModes" to "RENTAL", "maxDirectTime" to "3600",
+                "credits" to "1",
             ),
         )
         keep(answer.credits)
@@ -1014,6 +1040,16 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
         keep(res.credits)
         return parseDepartures(res, query.arrivals)
+    }
+
+    /** The trip as it goes now, one small request for each ride still to come. */
+    suspend fun refresh(live: LiveTrip, now: Long): LiveTrip = refreshTrip(live, now) { id ->
+        try {
+            // (without its line on the map: 1 kB instead of 3)
+            get<MotisItinerary>("/api/transit/v6/trip", listOf("tripId" to id, "detailedLegs" to "false", "language" to language()))
+        } catch (_: TransitException) {
+            null
+        }
     }
 
     suspend fun trip(departure: Departure): TripStops? {

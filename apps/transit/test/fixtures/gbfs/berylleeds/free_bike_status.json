@@ -1,0 +1,86 @@
+{
+  "last_updated": 1798186494,
+  "ttl": 120,
+  "version": "2.2",
+  "data": {
+    "bikes": [
+      {
+        "bike_id": "925fca1226de46a5a02851de5fa1e9ef",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.7996940612793,
+        "lon": -1.550018310546875,
+        "station_id": "7151",
+        "current_range_meters": 41000
+      },
+      {
+        "bike_id": "7f44087cedb44ce0a04a769e9897d8ac",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "scooter",
+        "lat": 53.79970932006836,
+        "lon": -1.5499310493469238,
+        "station_id": "7151",
+        "current_range_meters": 19000
+      },
+      {
+        "bike_id": "4bfa7d0f3d5b44cebd3fd401d094c329",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.79953384399414,
+        "lon": -1.5524635314941406,
+        "station_id": "7153",
+        "current_range_meters": 47000
+      },
+      {
+        "bike_id": "e6ea08feacaf42a18608c1a6043d2f9d",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.79951477050781,
+        "lon": -1.552607536315918,
+        "station_id": "7153",
+        "current_range_meters": 36000
+      },
+      {
+        "bike_id": "33e41f3287e0440fa106ad5fbdb38640",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.79806900024414,
+        "lon": -1.5494312047958374,
+        "station_id": "7160",
+        "current_range_meters": 51000
+      },
+      {
+        "bike_id": "df7fd3ae63984a96ad86182ac6f87615",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.79841232299805,
+        "lon": -1.5482243299484253,
+        "current_range_meters": 50000
+      },
+      {
+        "bike_id": "39c9aa451efe48b487524d65e64eede7",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.797908782958984,
+        "lon": -1.5496690273284912,
+        "current_range_meters": 28000
+      },
+      {
+        "bike_id": "7e7265bd9c6340a6b5fea2ad34f17e2d",
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "bbe",
+        "lat": 53.79762649536133,
+        "lon": -1.5495953559875488,
+        "current_range_meters": 37000
+      }
+    ]
+  }
+}
