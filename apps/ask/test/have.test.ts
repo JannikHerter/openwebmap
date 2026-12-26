@@ -876,3 +876,47 @@ it("reads a Sunday brunch in one word, and two people", () => {
   // (a café may have such bread, too)
   expect(ask("breakfast with gluten-free bread").left).toEqual(["bread"]);
 });
+
+it("knows out of town from out in the open", () => {
+  for (const [question, left] of [
+    ["restaurant outside Ulm", "outside"],
+    ["a restaurant just outside of Ulm", "outside"],
+    ["hotel buiten Ulm", "buiten"],
+    ["restaurant en dehors d'Ulm", "dehors"],
+    ["swimming pool outside Ulm", "outside"],
+  ] as Array<[string, string]>) {
+    expect(ask(question).left, question).toContain(left);
+    expect(ask(question).query?.stops[0]?.traits, question).toEqual([]);
+  }
+  for (const open of ["restaurant outside in Ulm", "eat outside in Ulm", "manger dehors à Ulm"])
+    expect(ask(open), open).toMatchObject({
+      left: [],
+      query: { stops: [{ traits: [{ id: "outdoorSeating" }] }] },
+    });
+});
+
+it("reads what is asked, and not what is missing elsewhere", () => {
+  const clause = "Im Hotel gibt es kein Frühstück";
+  const { query, left } = ask(`${clause}, wo kann ich in Ulm frühstücken?`);
+  expect(left).toEqual([clause]);
+  expect(query?.stops).toEqual(ask("wo kann ich in Ulm frühstücken?").query?.stops);
+  expect(ask("Hier gibt es kein Café, wo ist das nächste?").query?.stops[0]?.find).toEqual([
+    "amenity=cafe",
+  ]);
+});
+
+it("doesn't put a dinner in the morning, wherever its hour stands", () => {
+  for (const question of [
+    "restaurant om half acht voor diner in Ulm",
+    "restaurant demain à 8h pour diner",
+    "waar kunnen we om 8 uur dineren",
+  ])
+    expect(ask(question).query?.stops[0]?.time?.at, question).toMatch(/^(19|20):/);
+});
+
+it("asks for music that is missed, and against music somebody states", () => {
+  const live = (then: string) => after("Bar in Ulm", then).query?.stops[0]?.traits;
+  expect(live("gibt es keine Livemusik?")).toEqual([{ id: "liveMusic" }]);
+  expect(live("there is no live music")).toEqual([{ id: "liveMusic", not: true }]);
+  expect(after("Restaurant in Ulm", "es gibt keins mit Terrasse").left).toEqual(["keins"]);
+});

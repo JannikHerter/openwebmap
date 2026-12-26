@@ -19,7 +19,7 @@ const WEBSITE =
   /website|webseite|videos?\b|formular|internetseite|internetauftritt|screenreader|bfsg|bitv|wcag|inhalte|erkl[äa]rung|dokument|pdf|accessibility statement|toegankelijkheidsverklaring/i;
 
 const FEAST =
-  "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|valentinstag|christmas|easter|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen|pfingst(en|\\p{L}*)|pentec[ôo]te|pinkster(en|dag|maandag|zondag)|whitsun\\p{L}*|whit (sun|mon)day|moederdag|vaderdag|f[êe]te des (m|p)[èe]res)(?!\\p{L})";
+  "(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|weihnacht\\p{L}*|heilig(morgen|abend)|silvester|neujahr\\p{L}*|muttertag|vatertag|valentinstag|christmas|easter( (sun|mon|satur)day| weekend)?|new year|(mother|father).?s day|no[ëe]l|p[âa]ques|kerst(mis)?|pasen|pfingst(en|\\p{L}*)|pentec[ôo]te|pinkster(en|dag|maandag|zondag)|whitsun\\p{L}*|whit (sun|mon)day|moederdag|vaderdag|f[êe]te des (m|p)[èe]res)(?!\\p{L})";
 /** "Osterbrunch", "Christmas breakfast" */
 const COMPOUND =
   "((oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|pfingst\\p{L}*|moederdag|vaderdag|valentins(tags)?)[- ]?|christmas |valentine.?s (day )?|easter ((sun|mon|satur)day |weekend )?|new year.?s (day |eve )?|(mother|father).?s day |kerst|paas|(whitsun\\p{L}*|whit (sun|mon)day|pinkster\\p{L}*) )";
@@ -29,9 +29,19 @@ const SERIES =
 /** "closed on Christmas Day", "am Neujahrstag erst ab 10 Uhr", "an Ostern geschlossen": on other days there is one. */
 const closedThen = (meal: string) =>
   `((closed|geschlossen|zu|ferm[ée]\\p{L}*|gesloten) (am|an|on|at|over|à|op|le|le jour de) (\\S+ )?${FEAST}|${FEAST}( \\p{L}+)?( ?:)? (geschlossen|closed|gesloten|ferm[ée])|(?<!(${meal})\\S* (am|an|on|at|zu|op|à) )${FEAST} (erst|only from|pas vanaf))`;
+/** The meal and its days, said in one breath: "Jeden Sonntag Brunch", "Breakfast daily 8-11". */
+const weekly = (meal: string) =>
+  `.*(?<!\\p{L})(${SERIES}(?!\\p{L})[^,;.]*(${meal})|(${meal})[^,;.]*(?<!\\p{L})${SERIES}(?!\\p{L}))`;
 /** "Weißwurstfrühstück am Heiligmorgen", "Osterbrunch": on one day of the year, if no others are said. */
 const onceAYear = (meal: string) =>
-  `^(?!.*(?<!\\p{L})${SERIES}(?!\\p{L})).*(${COMPOUND}(${meal})|(${meal})\\S* (de|du|van|voor|met) (${FEAST}|la f[êe]te des))|^(?!.*(?<!\\p{L})(${SERIES}|auch|außer|immer|also|except|aussi|sauf|ook|behalve)(?!\\p{L}))(?!.*${closedThen(meal)}).*(?<!\\p{L})((am|an|zum|zu|on|at|for|à|op|jede[nrs]?|every|chaque|elke) (\\S+ )?${FEAST}|${FEAST}[^:]{0,20}:\\s)`;
+  [
+    // ("Osterbrunch", but "jeden Sonntag Brunch, Osterbrunch mit Anmeldung")
+    `^(?!${weekly(meal)}).*(${COMPOUND}(${meal})|(?<!\\p{L})${FEAST}( [-–])? (${meal})|(${meal})\\S* (de|du|van|voor|met) (${FEAST}|la f[êe]te des))`,
+    // ("Brunch an Ostern", but "auch an Ostern")
+    `^(?!${weekly(meal)})(?!.*(?<!\\p{L})(auch|außer|immer|also|except|aussi|sauf|ook|behalve) ((am|an|zum|zu|on|at|for|à|op|le) )?(\\S+ )?${FEAST})(?!.*${closedThen(meal)}).*(?<!\\p{L})(am|an|zum|zu|on|at|for|à|op|jede[nrs]?|every|chaque|elke) (\\S+ )?${FEAST}`,
+    // ("Muttertag: Brunch von 10 bis 14 Uhr", but "Breakfast daily, Christmas: closed")
+    `(?<!\\p{L})${FEAST}[^:]{0,20}:\\s.*(${meal})`,
+  ].join("|");
 
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {
@@ -69,7 +79,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     yes: /fr[üu]hst[üu]ck(en|skarte|sbuffet|sb[üu]ff?et|szeit|sangebot)?\b|\bbreakfast\b|\bontbijt|petit[- ]d[ée]jeuner/i,
     no: /kein fr[üu]hst[üu]ck|nur ohne fr[üu]hst[üu]ck|no breakfast/i,
     not: new RegExp(
-      `gebet|im jahr|abstand|alltagsbegriffe|${onceAYear("fr[üu]hst|breakfast|ontbijt")}`,
+      `gebet|im jahr|abstand|alltagsbegriffe|${onceAYear("fr[üu]hst|breakfast|ontbijt|petit[ -]d[ée]j")}`,
       "iu",
     ),
   },

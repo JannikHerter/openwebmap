@@ -1249,6 +1249,14 @@ describe("traits", () => {
     expect(traits("Unser Sonntagsbrunch")).toEqual({ brunch: true });
     for (const once of ["Whitsun brunch", "Brunch on Whit Monday", "Tweede pinksterdag brunch"])
       expect(traits(once), once).toEqual({});
+    // (what else the line says of other days makes no weekly one of it)
+    for (const once of [
+      ...["Ostersonntag: Brunch, auch vegetarisch", "Am Ostersonntag Brunch, Mo-Fr Mittagstisch"],
+      ...["Easter Sunday: brunch with live music, also for kids", "Muttertag: Brunch außer Haus"],
+      ...["Muttertag: Frühstück ab 8 Uhr, auch zum Mitnehmen", "Brunch an Ostern, immer schön"],
+    ])
+      expect(traits(once), once).not.toHaveProperty(/rühst/.test(once) ? "breakfast" : "brunch");
+    expect(traits("Brunch, auch an Ostern")).toEqual({ brunch: true });
     for (const daily of [
       ...["Breakfast daily 8-11, Christmas: closed", "Ontbijt elke dag, Kerst: gesloten"],
       ...["Petit-déjeuner tous les jours, Noël : fermé"],

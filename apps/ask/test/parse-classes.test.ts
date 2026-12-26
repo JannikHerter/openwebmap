@@ -1524,10 +1524,12 @@ it("asks for the cake's price in a café with cake, and for the coffee's otherwi
   for (const [question, of] of [
     ["Café mit Kuchen unter 5 €", "main"],
     ["café with cake under €5", "main"],
-    ["Kaffee und Kuchen unter 5 €", "coffee"],
     ["Kaffee unter 3 €", "coffee"],
   ])
     expect(sure(question as string)?.price?.of, question).toBe(of);
+  // (the two together: neither's price says that)
+  for (const both of ["Kaffee und Kuchen unter 5 €", "koffie met gebak onder de 5 euro"])
+    expect(parseRules(both).left, both).toEqual(["5"]);
 });
 
 it("reads the English article in a follow-up, and a Dutch menu's 'Indisch'", () => {
