@@ -193,6 +193,8 @@ export function closedForNow(
   }
 }
 
+/** Later than that nobody begins with breakfast or brunch. */
+const MORNING_ENDS = "15:00";
 /** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
 const OPEN_END_MIN = 120;
 /** The library's own remark. Other vague hours ("by appointment") may be none at all. */
@@ -201,6 +203,7 @@ const OPEN_END = /^Specified as open end/;
 const ONLY_BY =
   /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
+/** `morning`: for breakfast "on Saturday" it isn't enough to open in the evening. */
 export function openThen(
   value: string,
   time: AskTime,
@@ -208,8 +211,9 @@ export function openThen(
   place: { lon: number; lat: number },
   holidays: Holidays,
   after?: After,
+  morning = false,
 ): OpenThen {
-  const said = openIn(value, time, now, place, holidays, after);
+  const said = openIn(value, time, now, place, holidays, after, morning);
   // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
   // the state, nobody knows
   if (holidays.state || !/PH/.test(value)) return said;
@@ -217,7 +221,8 @@ export function openThen(
     const state = holidayState(span.from, holidays);
     if (
       state &&
-      openIn(value, time, now, place, { ...holidays, state }, after).verdict !== said.verdict
+      openIn(value, time, now, place, { ...holidays, state }, after, morning).verdict !==
+        said.verdict
     )
       return { verdict: "unknown" };
   }
@@ -294,6 +299,7 @@ function openIn(
   place: { lon: number; lat: number },
   holidays: Holidays,
   after?: After,
+  morning = false,
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
@@ -316,6 +322,8 @@ function openIn(
       parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
       return { verdict: "unknown" };
     }
+    const noon = at(day, MORNING_ENDS);
+    const end = morning && span.from < noon ? noon : span.to;
     const next = plusDays(day, 1);
     const lasts = (i: (typeof intervals)[number]) => i.to.getTime() - i.from.getTime();
     const hours =
@@ -343,7 +351,7 @@ function openIn(
     for (const i of intervals) {
       const hit = span.all
         ? i.from <= span.from && (span.to > span.from ? i.to >= span.to : i.to > span.from)
-        : i.from < span.to && i.to > span.from;
+        : i.from < end && i.to > span.from;
       if (!hit) continue;
       const sure = span.all ? reaches(i, span.to) : reaches(i, later(i.from, span.from));
       if (sure) verdict = "yes";

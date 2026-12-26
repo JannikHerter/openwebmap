@@ -1625,6 +1625,15 @@ it("asks about lunch on the day before", () => {
     ["Bar in Ulm am Samstag um 23 Uhr", "wo kann man zu Abend essen?", { day: "sa", at: "19:00" }],
     ["Zoo in Ulm am Sonntag", "welche Lokale haben Kuchen?", { day: "su" }],
     ["Zoo in Ulm am Sonntag", "irgendwo Eis", { day: "su" }],
+    [
+      "Museum in Ulm am Sonntag",
+      "wo kann man um 15 Uhr einen Kaffee trinken?",
+      { day: "su", at: "15:00" },
+    ],
+    ["Zoo in Ulm on Sunday", "wo bekommt man um 15 Uhr ein Eis?", { day: "su", at: "15:00" }],
+    ["Restaurant in Ulm on Sunday", "where can we go to the cinema at 9pm?", { day: "su" }],
+    ["Restaurant in Ulm tonight at 8", "somewhere for a drink", { day: "today", at: "20:00" }],
+    ["restaurant in Ulm open now", "irgendwo eine Bar", { day: "today", at: "now" }],
     ["Pizza in Ulm am Sonntag", "Restaurant in Ulm zum Mittagessen", { day: "today" }],
   ] as const) {
     const { query, left } = after(first, then);
@@ -1680,6 +1689,49 @@ it("carries no price, dish or meal on to another one", () => {
   expect(after("Italiener in Ulm", "what's open for lunch?").query?.stops).toMatchObject([
     { cuisine: ["italian", "pizza"], time: { at: "12:30" } },
   ]);
+});
+
+it("carries on what the guests need", () => {
+  const ids = (first: string, then: string) => {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toMatchObject({ text: "Ulm" });
+    return query?.stops[0]?.traits.map((t) => t.id).sort();
+  };
+  for (const [first, then, traits] of [
+    ["Wheelchair accessible restaurant in Ulm tonight", "somewhere for a drink", ["wheelchair"]],
+    ["Dog friendly restaurant in Ulm", "is there a bar somewhere?", ["dogs"]],
+    ["Restaurant in Ulm mit Hund", "irgendwo ein Parkplatz", []],
+    ["Vegan breakfast in Ulm", "what's open for lunch on Sunday?", ["vegan"]],
+    ["Vegan breakfast in Ulm", "what's open for breakfast on Sunday?", ["breakfast", "vegan"]],
+    ["Glutenfreie Pizza in Ulm", "was hat zum Mittagessen offen?", ["glutenFree"]],
+    ["Halal burger in Ulm", "somewhere for lunch", ["halal"]],
+    ["Vegan restaurant in Ulm", "irgendwo Döner", []],
+    ["Breakfast in Ulm with a terrace", "what's open for breakfast?", TERRACE],
+    ["Bar in Ulm with live music", "what's open for lunch?", []],
+    ["Restaurant mit Kinderkarte in Ulm", "was hat zum Mittagessen offen?", ["kidsMenu"]],
+  ] as const)
+    expect(ids(first, then), `${first} › ${then}`).toEqual(traits);
+  const [brunch] =
+    after("Brunch in Ulm unter 25 Euro", "what's open for brunch on Sunday?").query?.stops ?? [];
+  expect(brunch).toMatchObject({ price: { max: 25 }, time: { day: "su" } });
+  // (nobody has breakfast at the hour of dinner)
+  const [early] =
+    after("Restaurant in Ulm tonight at 8", "what's open for breakfast?").query?.stops ?? [];
+  expect(early?.time).toEqual({ day: "today" });
+});
+const TERRACE = ["breakfast", "outdoorSeating"];
+
+it("reads that near us is near me", () => {
+  for (const then of [
+    "irgendwo bei uns in der Nähe zu Mittag essen",
+    "somewhere near us for lunch",
+    "ergens bij ons in de buurt lunchen",
+  ])
+    expect(after("Museum in Ulm am Sonntag", then).query?.where, then).toEqual({ kind: "me" });
+  expect(
+    after("Museum in Ulm am Sonntag", "show us somewhere nearby for lunch").query?.where,
+  ).toMatchObject({ text: "Ulm" });
 });
 
 it('reads "which places" as "which ones", and at no zoo as any place to eat', () => {

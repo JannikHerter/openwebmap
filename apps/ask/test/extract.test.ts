@@ -372,7 +372,8 @@ Gutschein 50,00 €`,
     const sure = ["Tuna Platte", "Mix Platte", "Ebi Platte", "Unagi Platte"];
     // (the address at the foot of the page "costs" 5.70: whose is the 5.50?)
     expect(names(text("W W W.SUSHI - KARTE . D E"), "pdf")).toEqual(sure);
-    expect(names(text("https://sushi.example"), "pdf")).toEqual(sure);
+    for (const foot of ["https://sushi.example", "gasthof-linde.de", "Mail: info@linde.example"])
+      expect(names(text(foot), "pdf"), foot).toEqual(sure);
     expect(names(text("https://sushi.example"), "html")).toEqual([...sure, "Gekochter Tofu"]);
     expect(names(text("Sojabohnen"), "pdf")).toEqual([...sure, "Gekochter Tofu", "Sojabohnen"]);
   });

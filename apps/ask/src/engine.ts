@@ -136,7 +136,17 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
-function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
+/** Who has breakfast on Saturday has to be open before the evening. */
+const isMorning = ({ traits }: AskStop) =>
+  traits.some((t) => (t.id === "breakfast" || t.id === "brunch") && !t.not && !t.optional);
+
+function checkOpen(
+  place: Known,
+  time: AskTime,
+  clock: Clock,
+  kitchen: boolean,
+  morning = false,
+): Says {
   const read = (value: string, evidence: AskEvidence): Says => {
     const then = openThen(
       value,
@@ -145,6 +155,7 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
       place,
       clock.holidays(place.lon, place.lat),
       clock.after,
+      morning,
     );
     return {
       verdict: then.verdict,
@@ -165,7 +176,7 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
   const always = said.evidence || kitchen ? undefined : ALWAYS_THERE(place.tags);
   if (always) return { verdict: "yes", likely: "always", evidence: fromTag(place, always) };
   if (!kitchen || said.evidence) return said;
-  const open = checkOpen(place, time, clock, false);
+  const open = checkOpen(place, time, clock, false, morning);
   // a closed place has a closed kitchen, and a snack bar is open to sell food
   if (open.verdict === "no") return open;
   if (open.verdict === "yes" && place.tags.amenity === "fast_food")
@@ -399,10 +410,19 @@ function elsewhen(place: Known, stop: AskStop, clock: Clock): (d: Dish) => boole
   const some = (d: Dish) => !!stop.time && (d.course === "special" || ON_DAYS.test(d.name));
   return (d) => (late && isLunch(d)) || (early && d.course === "dinner") || some(d);
 }
+/** "Blumenkohl Steak", "Sellerieschnitzel": whoever wants a steak means none of vegetables. */
+const MEATLESS =
+  /(?:blumenkohl|sellerie|kohlrabi|k[üu]rbis|aubergine\p{L}*|zucchini|gem[üu]se|pilz|soja|tofu|seitan|vegan\p{L}*|vegetari\p{L}*|veggie|cauliflower|celeriac|vegetable|mushroom|portobello|bloemkool|knolselderij|groente|chou-fleur|c[ée]leri)[\s-]*(?:steak|schnitzel)/iu;
+const STEAK = /(?:steak|schnitzel)s?$/iu;
+const isMeatless = (d: Dish, { dish = [], traits }: AskStop) =>
+  MEATLESS.test(d.name) &&
+  dish.some((w) => STEAK.test(w)) &&
+  !dish.some((w) => MEATLESS.test(w)) &&
+  !traits.some((t) => t.id === "vegan" || t.id === "vegetarian");
 /** Never a no: a dish that isn't on the menu we read may be on another one. */
 function checkDish(place: Known, dish: string[], stop: AskStop, clock: Clock): Says {
   const { now } = clock;
-  const known = place.dishes.filter((d) => fresh(d.seen, now));
+  const known = place.dishes.filter((d) => fresh(d.seen, now) && !isMeatless(d, stop));
   const other = elsewhen(place, stop, clock);
   const menu = known.filter((d) => !other(d));
   const only = withDish(known, dish).filter(other);
@@ -683,7 +703,7 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
   // (and what lunch costs is a price for lunch only)
   const noon = isLunchtime(place, stop, clock) === true;
   const early = isEarly(place, stop, clock);
-  const known = place.dishes.filter((d) => fresh(d.seen, now));
+  const known = place.dishes.filter((d) => fresh(d.seen, now) && !isMeatless(d, stop));
   const holds = (d: Dish) =>
     d.course !== "special" &&
     !ON_DAYS.test(d.name) &&
@@ -1219,12 +1239,12 @@ export class Engine {
     if (stop.time) {
       out.push({
         wish: { type: "open", time: stop.time },
-        ...checkOpen(place, stop.time, clock, false),
+        ...checkOpen(place, stop.time, clock, false, isMorning(stop)),
       });
       if (stop.time.kitchen)
         out.push({
           wish: { type: "kitchen", time: stop.time },
-          ...checkOpen(place, stop.time, clock, true),
+          ...checkOpen(place, stop.time, clock, true, isMorning(stop)),
         });
     }
     for (const nearby of stop.nearby)

@@ -127,6 +127,66 @@ function ask(
   };
 }
 
+/** What is said of one place. */
+function check(tags: Record<string, string>, dishes: Dish[], stop: Partial<AskStop>) {
+  const own = new Store(":memory:", true);
+  own.setMeta("area", "[9.9,48.3,10.1,48.5]");
+  own.add({ id: "n1", lon: 10, lat: 48.4, tags: { name: "Eins", ...tags } }, [], dishes);
+  const query: AskQuery = {
+    stops: [{ find: ["amenity=restaurant"], traits: [], nearby: [], ...stop }],
+    where: { kind: "map" },
+    notUnderstood: [],
+  };
+  const answer = new Engine(own).answer({ query, around: [10, 48.4], radiusM: 2000 }, clock);
+  const [first] = answer.stops;
+  own.close();
+  return Object.fromEntries(
+    [...(first?.fits ?? []), ...(first?.closest ?? [])].flatMap((p) =>
+      p.checks.map((c) => [c.wish.type, c]),
+    ),
+  );
+}
+
+describe("what is asked for", () => {
+  it("has breakfast on Saturday only where it is open before the evening", () => {
+    const open = (hours: string, id: "breakfast" | "wifi", time: AskStop["time"]) =>
+      check({ amenity: "restaurant", [id]: "yes", opening_hours: hours }, [], {
+        traits: [{ id }],
+        ...(time ? { time } : {}),
+      }).open?.verdict;
+    const club = "We-Sa 17:00-24:00; Su 09:00-14:00";
+    expect(open(club, "breakfast", { day: "sa" })).toBe("no");
+    expect(open(club, "breakfast", { day: "su" })).toBe("yes");
+    expect(open(club, "breakfast", { day: "weekend" })).toBe("yes");
+    expect(open(club, "wifi", { day: "sa" })).toBe("yes");
+    expect(open("Mo-Su 10:00-18:00", "breakfast", { day: "sa" })).toBe("yes");
+    expect(open("24/7", "breakfast", { day: "sa" })).toBe("yes");
+    // (it is three in the afternoon: what is asked about today is the rest of it)
+    expect(open(club, "breakfast", { day: "today" })).toBe("no");
+    expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("yes");
+  });
+
+  it("takes no steak of vegetables for a steak", () => {
+    const menu = [
+      dish("Rumpsteak", 31.8),
+      dish("Blumenkohl Steak", 17.4, { vegetarian: true }),
+      dish("Sellerieschnitzel", 13),
+    ];
+    const price: AskPrice = { max: 18, of: "main" };
+    const says = (stop: Partial<AskStop>, dishes = menu) => {
+      const { dish: d, price: p } = check({ amenity: "restaurant" }, dishes, stop);
+      return [d?.verdict, d?.detail?.dish, p?.verdict];
+    };
+    expect(says({ dish: ["steak"], price })).toEqual(["yes", "Rumpsteak", "no"]);
+    expect(says({ dish: ["schnitzel"], price })).toEqual(["unknown", undefined, "unknown"]);
+    expect(says({ dish: ["sellerieschnitzel"], price })[2]).toBe("yes");
+    expect(says({ dish: ["steak"], price, traits: [{ id: "vegetarian" }] }).slice(1)).toEqual([
+      "Blumenkohl Steak",
+      "yes",
+    ]);
+  });
+});
+
 describe("answers come from stored facts only", () => {
   it("shows the fact behind every yes, with its source, words and day", () => {
     const { fits, closest, looked, checksOf } = ask({

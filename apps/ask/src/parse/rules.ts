@@ -2852,7 +2852,7 @@ function onTheDay(
   if (time.day === stop.time.day && time.at === stop.time.at) return read;
   if (JSON.stringify(query.where) !== JSON.stringify(previous.where)) return read;
   // ("where is a pharmacy open at 8pm?": the pharmacy has nothing to do with the Sunday)
-  if (!stop.find.every((f) => W.EATING.includes(f))) return read;
+  if (!stop.find.every(isOuting)) return read;
   // ("restaurant near me for lunch" is a question of its own, and so is "Döner zum Mittagessen",
   // where no town was named before. But "is there lunch nearby?" after a museum in Ulm isn't.)
   const own = readRules(question, undefined, lexicon).query?.where.kind;
@@ -2862,6 +2862,12 @@ function onTheDay(
       : own === "map" || own === "me";
   return goesOn ? { left, query: { ...query, stops: [{ ...stop, time }] } } : read;
 }
+/** What belongs to the plans for a day: a coffee, the cinema, but no errand. */
+const isOuting = (find: string) =>
+  FOODISH.has(find) ||
+  /^(amenity=(ice_cream|cinema|theatre|nightclub)|shop=ice_cream|leisure=|sport=|tourism=)/.test(
+    find,
+  );
 const DIET_WORD = {
   vegan: "(?:v[ée]gan|v[ée]g[ée]talien)\\p{L}*",
   vegetarian: "(?:vegetari|v[ée]g[ée]tarien|veggie)\\p{L}*",
@@ -3024,13 +3030,13 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   }
   // ("Museum in Ulm on Sunday", "what's open for lunch?": the restaurants, the museum isn't)
   if (previous?.stops.length && !can && isAnyMeal(read) && WHATS_OPEN.test(question)) {
-    // ("Italiener" are asked for lunch, but no pizza, no breakfast and no bar)
-    const stays =
-      last?.find.some((f) => DINES.test(f)) &&
-      !last.dish &&
-      !last.traits.some((t) => IS_MEAL.has(t.id) || MEALS.has(t.id));
-    const its = keepsAll(previous, read.query) ? read : staysWith(previous, read, question, true);
-    if (stays && its) return its;
+    if (keepsAll(previous, read.query)) return read;
+    const [asked, before] = [read.query?.stops[0], previous.stops.slice(0, -1)];
+    const its =
+      asked &&
+      last?.find.some((f) => W.EATING.includes(f)) &&
+      staysWith({ ...previous, stops: [...before, forMeal(last, asked)] }, read, question, true);
+    if (its) return its;
     if (read.query && !read.left.length)
       return { ...read, query: elsewhere(previous, read.query, question) };
   }
@@ -3177,29 +3183,39 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
   const where = isOpen ? previous.where : any.where;
   const [stop, last] = [any.stops[0], previous.stops.at(-1)];
   if (!stop || !last) return { ...any, where };
+  const along = last.traits.filter(
+    (t) => ALONG.has(t.id) && !stop.traits.some((n) => n.id === t.id),
+  );
   // ("irgendwo Eis": on the same day. When a car park is open hardly anybody writes down)
   if (stop.find.join() !== W.EATING.join() && !stop.find.every(isRestaurant)) {
-    const day =
-      last.time && stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream")
-        ? { day: last.time.day }
-        : undefined;
+    const sells = stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream");
+    const day = last.time && sells ? sameEvening(last.find, last.time) : undefined;
     const time = stop.time ? sameDay(last, stop.time, question) : day;
-    return { ...any, where, stops: [{ ...stop, ...(time ? { time } : {}) }] };
+    const traits = [...(sells ? along : []), ...stop.traits];
+    return { ...any, where, stops: [{ ...stop, traits, ...(time ? { time } : {}) }] };
   }
   const early = stop.traits.some((t) => MORNING.has(t.id));
   const was = early && last.time ? { day: last.time.day } : last.time;
   const time = stop.time ? sameDay(last, stop.time, question) : was;
   const price = stop.price ?? (early || last.dish || !isMeal(last.find) ? undefined : last.price);
-  const kept = last.traits.filter(
-    (t) => ALONG.has(t.id) && !stop.traits.some((n) => n.id === t.id),
+  // ("Vegan breakfast", "somewhere for dinner", but not "somewhere for a steak")
+  const isAnyFood = !stop.dish && !stop.cuisine && !stop.traits.some((t) => DIETS.has(t.id));
+  const diets = last.traits.flatMap(({ ofMeal: _, ...t }) =>
+    isAnyFood && DIETS.has(t.id) ? [t] : [],
   );
   const next = {
     ...stop,
     ...(time ? { time } : {}),
     ...(price ? { price } : {}),
-    traits: [...kept, ...stop.traits],
+    traits: [...along, ...diets, ...stop.traits],
   };
   return { ...any, where, stops: [next] };
+}
+/** "Restaurant tonight at 8", "somewhere for a drink": tonight, but after lunch at one any time. */
+function sameEvening(find: string[], { kitchen: _, ...was }: AskTime): AskTime {
+  const at = was.at ?? was.until;
+  const isLate = !!at && (at >= "17:00" || at < "05:00") && find.some((f) => W.EATING.includes(f));
+  return was.at === "now" || isLate ? was : { day: was.day };
 }
 const TODAY =
   /(?<!\p{L})(?:heut|today|tonight|this\s+(?:morning|noon|lunch|afternoon|evening)|(?:right\s+)?now(?!\p{L})|jetzt|gerade|vandaag|van(?:avond|middag|morgen|ochtend|nacht)|nu(?!\p{L})|aujourd|ce\s+(?:midi|soir|matin)|cet(?:te)?\s+(?:apr|nuit)|maintenant)/iu;
@@ -3223,7 +3239,8 @@ const isNearIt = (previous: AskQuery, { where }: AskQuery, question: string) =>
   previous.where.kind !== "map" &&
   NEARBY_SAID.test(question) &&
   !OF_ME.test(question);
-const OF_ME = /(?<!\p{L})(?:mir|mich|meine[rm]?|me|mij|mijn|moi|hier|here|ici)(?!\p{L})/iu;
+const OF_ME =
+  /(?<!\p{L})(?:mir|mich|meine[rm]?|me|mij|mijn|moi|hier|here|ici|(?:bei|um) uns|unsere[rm]?|(?:near|around|by|to) us|(?:bij|om) ons|onze|(?:de|chez) nous)(?!\p{L})/iu;
 const ALONG = new Set<TraitId>(["dogs", "wheelchair", "wheelchairToilet"]);
 /** "these places", "this hotel", "diese Läden": they, it. "At these places": there. */
 const THE_PLACES = (
@@ -3311,6 +3328,35 @@ const ABOUT_ONE =
 /** "are the toilets open?" */
 const OF_DOORS =
   /(?<!\p{L})(?:ge[öo]ffnet|offen|geschlossen|open(?:ed)?|closed|geopend|gesloten|ouverte?s?|ferm[ée]e?s?)(?!\p{L})/iu;
+/**
+ * "Vegan breakfast", "what's open for dinner?": still vegan, but no breakfast any more. Nor does a
+ * pizza, a bar or its price say anything about another meal, "Italian" does.
+ */
+function forMeal(last: AskStop, { traits: asked, time }: AskStop): AskStop {
+  const isSame = (id: TraitId) =>
+    asked.some((t) => t.id === id) || (id === "lunchMenu" && time?.at === "12:30");
+  if (last.traits.some((t) => MEALS.has(t.id) && isSame(t.id))) return last;
+  const { dish, cuisine, price, time: was, ...more } = last;
+  const other = last.traits.some((t) => MEALS.has(t.id));
+  const isBar = !last.find.some((f) => DINES.test(f));
+  const dines = !dish && !isBar;
+  // ("Brunch um 11": that is no hour for lunch, nor is tonight one for breakfast)
+  const early = asked.some((t) => MORNING.has(t.id));
+  const timed = early || other || isBar ? was && { day: was.day } : was;
+  return {
+    ...more,
+    find: dines ? last.find : W.EATING,
+    // (the bar had live music, but the guests are still vegan)
+    traits: last.traits.flatMap(({ ofMeal, ...t }) =>
+      MEALS.has(t.id) || (isBar && !ALONG.has(t.id) && !DIETS.has(t.id))
+        ? []
+        : [{ ...t, ...(ofMeal && !other ? { ofMeal } : {}) }],
+    ),
+    ...(cuisine && !dish ? { cuisine } : {}),
+    ...(price && dines && !other ? { price } : {}),
+    ...(timed ? { time: timed } : {}),
+  };
+}
 /** It is still the same search, and nothing that was wished for is gone. */
 function keepsAll(previous: AskQuery, query: AskQuery | undefined): boolean {
   const [was, now] = [previous.stops.at(-1), query?.stops.at(-1)];
@@ -4390,7 +4436,7 @@ function onDay({ at, ...rest }: Partial<AskTime> = {}, day: AskTime["day"]): Ask
 /** "near me", "hier in der Nähe": "nearby" may be about the place before. */
 const aboutMe = (p: Piece) =>
   !!has(p, "nearMe") &&
-  /(^| )(mir|mich|meiner|me|mij|moi|hier|here|ici)( |$)/.test(fold(rawOf([p])));
+  /(^| )(mir|mich|meiner|unserer|me|us|mij|ons|moi|nous|hier|here|ici)( |$)/.test(fold(rawOf([p])));
 const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
 
 /**

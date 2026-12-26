@@ -492,7 +492,7 @@ export const WARM =
   "etwas warmes|was warmes|warmes|warm|warm essen|warmes essen|warme küche|warme speisen|etwas warmes zu essen|something warm|something hot|hot food|hot meal|warm food|warm meal|iets warms|warm eten|warme keuken|quelque chose de chaud|manger chaud|repas chaud|plat chaud";
 
 export const NEAR_ME =
-  "within walking distance|in walking distance|walking distance|in fußnähe|fußläufig|fußläufig erreichbar|op loopafstand|à deux pas|näher bei mir|näher an mir|closer to me|dichter bij mij|plus près de moi|in der nähe|in meiner nähe|hier in der nähe|ganz in der nähe|in der umgebung|hier|um mich herum|bei mir|near me|nearby|near here|around here|around me|close by|close to me|here|in the area|in de buurt|bij mij in de buurt|hier in de buurt|dichtbij|près d ici|près de moi|autour de moi|ici|dans le coin|à proximité";
+  "within walking distance|in walking distance|walking distance|in fußnähe|fußläufig|fußläufig erreichbar|op loopafstand|à deux pas|näher bei mir|näher an mir|closer to me|dichter bij mij|plus près de moi|in der nähe|in meiner nähe|hier in der nähe|ganz in der nähe|in der umgebung|hier|um mich herum|bei mir|near me|nearby|near here|around here|around me|close by|close to me|here|in the area|in de buurt|bij mij in de buurt|hier in de buurt|dichtbij|près d ici|près de moi|autour de moi|ici|dans le coin|à proximité|near us|close to us|around us|in unserer nähe|bij ons in de buurt|près de nous|autour de nous|près de chez nous|près de chez moi";
 export const NEAREST =
   "nächste|nächster|nächstes|nächsten|nächstgelegene|am nächsten|nearest|closest|dichtstbijzijnde|le plus proche|la plus proche|plus proche";
 /** "something closer?", after an answer. */

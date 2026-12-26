@@ -87,8 +87,9 @@ const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|s
 const NOT_FOOD =
   /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert(?!men[üu]|teller)|concerts?\b|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt|\bvvk\b|vorverkauf|abendkasse|erm[äa](ß|ss)igt|^\W*erm\.|^\W*(jan|feb|m[äa]r|mrz|apr|mai|jun|jul|aug|sept?|okt|nov|dez)\.?$/i;
 
-/** "W W W.EXAMPLE.DE", "https://…": nobody pays for that. */
-const WEB_ADDRESS = /(?<!\p{L})(?:https?:\/\/|w\s?w\s?w\s?\.)/iu;
+/** "W W W.EXAMPLE.DE", "https://…", "info@example.de": nobody pays for that. */
+const WEB_ADDRESS =
+  /(?<!\p{L})(?:https?:\/\/|w\s?w\s?w\s?\.|[\p{L}\d.-]+@[\p{L}\d-]+\.\p{L}{2})|(?<![\p{L}\d.-])[\p{L}\d-]{3,}\.(?:de|at|ch|nl|fr|eu|com|net|org|info)(?![\p{L}\d])/iu;
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
 
 /** Not a price but opening hours, a day or allergens: "11.30 - 14.00", "12.00 Uhr", "ab 15.00", "7.30pm", "am 24.12.". */
