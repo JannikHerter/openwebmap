@@ -106,6 +106,8 @@ import math
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -389,35 +391,44 @@ SILENT_FILES = 2
 silent, silent_lock = collections.Counter(), threading.Lock()
 
 
+def connects(url, wait):
+    """Whether the server takes a connection now, and speaks TLS if it should (a refusal is an answer too)."""
+    to = urllib.parse.urlparse(url)
+    try:
+        with socket.create_connection((to.hostname, to.port or (443 if to.scheme == "https" else 80)), wait) as s:
+            if to.scheme == "https":
+                ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
+    except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def curl(url, *args):
-    """Asks for `url`. Returns (the answer, the HTTP status), raises Away. A server that takes no
-    connection at all, for SILENT_FILES files in a row with four tries each, isn't asked again in this
-    run. One that is slow, or refuses a file, is."""
+    """What curl prints for `url`, or raises Away. A server isn't asked again in this run once two files in a
+    row timed out on it and it took no connection right after either: one that is slow, or refuses a file, is.
+    (curl itself doesn't say it: its times are those of the last try, and 0 for a connection it used again.)"""
     host = urllib.parse.urlparse(url).netloc
     if silent[host] >= SILENT_FILES:
         raise Away(f"not tried, {host} doesn't answer today")
     wait = int(os.environ.get("TRANSIT_CONNECT_SECONDS") or 30)
     r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
-                        "--connect-timeout", str(wait), "-A", UA, *args,
-                        "-w", "%{stderr}\n%{time_connect}\n%{http_code}", url],
+                        "--connect-timeout", str(wait), "-A", UA, *args, url],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    # (the first server's: one that passes on to another that is away has answered)
-    error, connected, status = (r.stderr.decode(errors="replace").rsplit("\n", 2) + ["1", "?"])[:3]
+    away = r.returncode == 28 and not connects(url, wait)  # (28: a timeout)
     with silent_lock:
-        if connected.strip("0."):  # (seconds)
-            silent[host] = 0
-        elif r.returncode == 28:  # (a timeout)
-            silent[host] += 1
-            if silent[host] == SILENT_FILES:
-                print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
+        silent[host] = silent[host] + 1 if away else 0
+        if silent[host] == SILENT_FILES:
+            print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
     if r.returncode:
-        raise Away(" ".join(error.split())[-200:] or f"curl {r.returncode}")
-    return r.stdout, status
+        raise Away(" ".join(r.stderr.decode(errors="replace").split())[-200:] or f"curl {r.returncode}")
+    return r.stdout
 
 
 def get(url):
     try:
-        return curl(url, "--max-time", "60")[0]
+        return curl(url, "--max-time", "60")
     except Away as e:
         raise Bad(f"address: {e}") from e
 
@@ -471,15 +482,16 @@ def resolve(url):
             return address.replace("{}", max(versions))
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
+            why = ""
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
                 folder = base.replace("{year}", f"{day:%Y}").replace("{month}", f"{day:%m}")
                 try:
                     names = re.findall(rf'href="({name})"', get(folder).decode(errors="replace"))
-                except Bad:  # (no folder yet on the first of the month)
-                    names = []
+                except Bad as e:  # (no folder yet on the first of the month)
+                    names, why = [], f" ({e})"
                 if names:
                     return folder + max(names)
-            raise Bad(f"address: nothing named {name} in {base}")
+            raise Bad(f"address: nothing named {name} in {base}{why}")
         else:
             return url.replace("{timetable_year}", str(timetable_year(now)))
         files = [r for r in files if (r.get("format") or "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
@@ -678,7 +690,7 @@ def fetch_from(address, feed, old, seconds, checks):
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
     args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
-            "-o", part, "-D", head, "--remote-time"]
+            "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
     served = address != feed["url"]
     if same:
         # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
@@ -687,7 +699,7 @@ def fetch_from(address, feed, old, seconds, checks):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
         try:
-            status = curl(url, *args)[1]
+            status = curl(url, *args).decode()
         except Away as e:
             raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:

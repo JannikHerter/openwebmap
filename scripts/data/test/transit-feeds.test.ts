@@ -635,22 +635,39 @@ print(s.getsockname()[1], flush=True); sys.stdin.read()`,
         files[`/${id}.zip`] = { body: gtfs(30), slow: true };
       list(
         ...["a", "b", "c", "d", "e"].map((id) => ({ id, url: `http://127.0.0.1:${port}/${id}` })),
-        { id: "f", url: `ckan:http://127.0.0.1:${port}#set` },
+        { id: "f", url: `index:http://127.0.0.1:${port}/#f.zip` },
         ...["none1", "none2", "none3", "slow1", "slow2", "slow3"].map((id) => ({ id })),
       );
       const { out } = await run(["download"], { TRANSIT_CONNECT_SECONDS: "1" });
       expect(out).toContain("12 feeds: 3 up to date, 9 failed");
       // (two at a time: the third may have begun before the second gave up)
-      const tried = out.match(/FAILED: download: .*timed out/g) ?? [];
+      const tried = out.match(/FAILED: download: .*curl: \(28\)/g) ?? [];
       expect([2, 3]).toContain(tried.length);
       expect(
-        out.match(/FAILED: (download|address): not tried, 127\.0\.0\.1:\d+ doesn't/g),
+        out.match(
+          /FAILED: (download: |address: nothing named .*)not tried, 127\.0\.0\.1:\d+ doesn't/g,
+        ),
       ).toHaveLength(6 - tried.length);
       expect(out.match(/none\d: FAILED: download: .*404/g)).toHaveLength(3);
       expect(state().e.error).toMatch(/not tried/);
     } finally {
       away.kill();
     }
+  });
+
+  it("asks a server again that takes connections but sends nothing in time", () => {
+    const out = python(
+      `import runpy, socket, sys
+feeds = runpy.run_path(sys.argv[1])
+s = socket.create_server(("127.0.0.1", 0))
+for i in range(4):
+    try:
+        feeds["curl"](f"http://127.0.0.1:{s.getsockname()[1]}/{i}", "--max-time", "1", "--retry", "0")
+    except feeds["Away"] as e:
+        print(e)`,
+      join(SCRIPTS, "transit-feeds.py"),
+    );
+    expect(out.match(/^curl: \(28\)/gm)).toHaveLength(4);
   });
 
   it("finds today's address: timetable year, a portal's newest file, a directory", async () => {
