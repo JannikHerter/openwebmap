@@ -320,7 +320,10 @@ impl<'a> Case<'a> {
                 && w.street_key.or(w.place_key).is_some_and(|s| street.contains(&s))
                 && match &self.thing.shape {
                     Shape::Point(p) => w.bounds.has(*p) && inside(&w.rings, *p),
-                    Shape::Lines(l) | Shape::Area(l) => meets(w) && covers(&w.rings, l, WALL / self.metres),
+                    Shape::Lines(l) => meets(w) && covers(&w.rings, l, WALL / self.metres),
+                    Shape::Area(l) => {
+                        meets(w) && inside(&w.rings, self.at) && covers(&w.rings, l, WALL / self.metres)
+                    }
                 }
         });
         let size = |b: Bounds| u64::from(b.max.x - b.min.x) * u64::from(b.max.y - b.min.y);
@@ -369,12 +372,14 @@ impl<'a> Case<'a> {
         let mut roads: Vec<(f64, &Road)> =
             near.into_iter().filter_map(|(d, r)| Some((self.length(d * self.metres, r)?, r))).collect();
         roads.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut opposite = Vec::new();
         for (far, r) in &roads {
             // the name on this side of the road, and the one on the other: the houses there have that
             let sides = r
                 .sides
                 .map(|[left, right]| if is_left(self.at, &r.lines) { (left, right) } else { (right, left) });
             let across = sides.map(|(here, there)| (here.1, there.1)).filter(|(here, there)| here != there);
+            opposite.extend(across.map(|(_, there)| there));
             let mut known = false;
             for c in all.iter_mut().filter(|c| r.keys.contains(&c.key) && across.is_none_or(|s| s.1 != c.key))
             {
@@ -393,6 +398,8 @@ impl<'a> Case<'a> {
                 });
             }
         }
+        // what only the houses across the road have
+        all.retain(|c| c.road.is_some() || !opposite.contains(&c.key));
         let cost = |c: &Candidate| {
             c.house.or(c.unnamed).unwrap_or(self.rules.silent) - if c.next { self.rules.next } else { 0.0 }
                 + self.rules.road_weight * c.road.map_or(reach, |r| r.0.min(reach))

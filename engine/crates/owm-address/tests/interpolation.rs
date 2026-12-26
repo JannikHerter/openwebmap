@@ -170,6 +170,10 @@ fn a_letter_is_the_same_in_capitals() {
     line.tags = Tags::new([("addr:interpolation", "alphabetic")]);
     assert_eq!(Evidence::new(&houses[..2], &[]).houses_along(&line).len(), 1);
     assert!(Evidence::new(&houses, &[]).houses_along(&line).is_empty());
+    // there and back: on which side is it?
+    let houses = [end(1, 0.0, "7a"), end(2, 60.0, "7C"), end(3, 130.0, "7A")];
+    line.shape = Shape::Lines(vec![[0.0, 60.0, 130.0].map(at).to_vec()]);
+    assert!(Evidence::new(&houses, &[]).houses_along(&line).is_empty());
 }
 
 #[test]

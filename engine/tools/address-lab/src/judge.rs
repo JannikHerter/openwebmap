@@ -24,8 +24,10 @@ pub struct Truth {
     pub place: Vec<String>,
     pub municipality: Vec<String>,
     pub postcode: String,
-    /// The post's town, where the register names it beside the village.
+    /// The post's town exactly as on a letter, where the register says it.
     pub post: Vec<String>,
+    /// Shorter names of it, without what tells two post offices of a town apart.
+    pub post_short: Vec<String>,
 }
 
 pub struct Register {
@@ -130,7 +132,7 @@ pub fn held_back(at: Spot) -> bool {
 
 impl Register {
     /// Reads lines of `lon lat number street place municipality postcode` with tabs between, and `|` between
-    /// spellings. The post's town may follow.
+    /// spellings. The post's town may follow, and shorter names of it.
     pub fn read(from: impl BufRead) -> io::Result<Register> {
         let names = |s: &str| s.split('|').filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>();
         let mut r = Register { list: Vec::new(), grid: Grid::default(), places: BTreeSet::new() };
@@ -147,6 +149,7 @@ impl Register {
                 municipality: names(municipality),
                 postcode: postcode.replace(' ', ""),
                 post: post.first().map_or(Vec::new(), |p| names(p)),
+                post_short: post.get(1).map_or(Vec::new(), |p| names(p)),
             };
             r.places.extend(truth.place.iter().map(|p| Box::from(&*plain(p))));
             r.grid.add(Bounds { min: truth.at, max: truth.at }, r.list.len() as u32);
@@ -188,7 +191,9 @@ impl Register {
             .map(|t| (distance2(at, t.at), t))
             .filter(|(d, _)| *d <= reach * reach)
             .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // (the order of the register's lines says nothing)
+        let text = |t: &Truth| (t.numbers.clone(), t.street.clone(), t.place.clone(), t.postcode.clone());
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| text(a.1).cmp(&text(b.1))));
         near
     }
 
@@ -213,12 +218,11 @@ impl Register {
                 let own: Vec<String> = numbers.iter().map(|n| number(n)).collect();
                 let has = |t: &Truth| t.numbers.iter().any(|n| own.contains(n));
                 let same: Vec<_> = self.around(at, 60.0).into_iter().filter(|(_, t)| has(t)).collect();
-                match same[..] {
-                    // two streets' number 5 at the same distance: nobody knows which it is
-                    [a, b, ..] if b.0 < 4.0 * a.0 && b.1.street != a.1.street => Vec::new(),
-                    [a, ..] => vec![a.1],
-                    [] => Vec::new(),
-                }
+                let Some(first) = same.first() else { return Vec::new() };
+                // two streets' number 5 at about the same distance: nobody knows which it is
+                let near = 4.0 * first.0.max(units(at, 1.0).powi(2));
+                let sure = same.iter().all(|(d, t)| *d > near || t.street == first.1.street);
+                if sure { vec![first.1] } else { Vec::new() }
             }
             Sort::Poi => self.around(at, 20.0).into_iter().map(|(_, t)| t).collect(),
             Sort::Street => {
@@ -243,6 +247,10 @@ impl Register {
             let c: Vec<char> = plain(s).chars().collect();
             c.windows(2).map(|w| (w[0], w[1])).collect::<BTreeSet<_>>()
         };
+        // (a village alone isn't its "Oberwelten, Hauptstraße" spelled differently)
+        if same(answer, &truth.place) {
+            return false;
+        }
         let answer: Vec<_> = answer.iter().map(|a| pairs(a)).collect();
         let like = |t: &Truth| {
             let of = |a: &BTreeSet<_>, b: &BTreeSet<_>| {
@@ -264,7 +272,7 @@ impl Register {
     pub fn false_places(&self, row: &Row, witnesses: &[&Truth]) -> Vec<usize> {
         let fine = |field: usize, names: &[String]| {
             witnesses.iter().any(|w| {
-                let post = field == CITY && same_place(names, &w.post);
+                let post = field == CITY && (same_place(names, &w.post) || same_place(names, &w.post_short));
                 post || same_place(names, &w.place) || same_place(names, &w.municipality)
             })
         };
@@ -299,7 +307,9 @@ impl Register {
         if agreed(|t| &t.place) {
             out[3] = verdict(same_place(&places, &first.place), !row.parts[CITY].is_empty());
             let shown = &row.parts[CITY];
-            let right = [&first.place, &first.municipality, &first.post].iter().any(|t| same_place(shown, t));
+            let right = [&first.place, &first.municipality, &first.post, &first.post_short]
+                .iter()
+                .any(|t| same_place(shown, t));
             out[4] = verdict(right, !shown.is_empty());
             out[5] = verdict(self.false_places(row, witnesses).is_empty(), true);
         }
@@ -335,7 +345,7 @@ mod tests {
     use super::*;
 
     /// A village whose letters go to another one's post office, and that other village.
-    const VILLAGES: &str = "15.0\t46.0\t7\t\tZgornji Log\tSevnica\t8290\tLoka - Polje|Loka\n\
+    const VILLAGES: &str = "15.0\t46.0\t7\t\tZgornji Log\tSevnica\t8290\tLoka - Polje\tLoka\n\
                             15.2\t46.0\t1\t\tLoka\tSevnica\t1434\tLoka\n\
                             15.4\t46.0\t1\t\tBlanca\tSevnica\t8283";
 
@@ -357,6 +367,34 @@ mod tests {
         };
         row.parts[CITY] = vec![town.into()];
         register.judge(&row, &register.witnesses(row.sort, row.at, &["7".into()], &[]))
+    }
+
+    #[test]
+    fn two_streets_at_one_spot_judge_nothing_in_any_order() {
+        let mut lines = [
+            "15.0\t46.0\t5\tRing\tLog\t\t",
+            "15.0\t46.0\t5\tWeg\tLog\t\t",
+            "15.0\t46.0002\t5\tRing\tLog\t\t",
+        ];
+        let five = |lines: &[&str]| {
+            let register = Register::read(lines.join("\n").as_bytes()).unwrap();
+            let found = register.witnesses(Sort::House, spot(15.0, 46.0), &["5".into()], &[]);
+            found.into_iter().map(|t| t.street[0].clone()).collect::<Vec<_>>()
+        };
+        for _ in 0..3 {
+            lines.rotate_left(1);
+            assert!(five(&lines).is_empty());
+        }
+        lines.sort();
+        assert_eq!(five(&[lines[0], lines[2]]), ["Ring"]);
+    }
+
+    #[test]
+    fn a_village_alone_is_no_street() {
+        let line = "15.0\t46.0\t5\tHauptstraße|Oberwelten, Hauptstraße\tOberwelten\t\t";
+        let register = Register::read(line.as_bytes()).unwrap();
+        let means = |street: &str| register.means(&[street.into()], &register.list[0]);
+        assert_eq!(["Oberwelten", "Hauptstrasze", "Oberwelten Hauptstr"].map(means), [false, true, true]);
     }
 
     #[test]
@@ -382,9 +420,9 @@ mod tests {
         // the village is still another one
         assert_eq!(shows("Loka", "")[3], Some(Err(false)));
         assert_eq!(shows("Loka", "Loka")[no_false_place], Some(Err(false)));
-        // only that one is on its letters
-        assert_eq!(shows("Loka", "")[7], Some(Ok(())));
-        assert_eq!(shows("Sevnica", "")[7], Some(Err(false)));
+        // only one is on its letters, and whole
+        assert_eq!(shows("Loka-Polje", "")[7], Some(Ok(())));
+        assert_eq!(["Loka", "Sevnica"].map(|t| shows(t, "")[7]), [Some(Err(false)); 2]);
         let verdict = shows("Blanca", "");
         assert_eq!([verdict[shown], verdict[no_false_place]], [Some(Err(false)); 2]);
     }

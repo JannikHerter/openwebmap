@@ -98,6 +98,13 @@ fn a_road_has_the_name_of_the_side() {
     };
     assert_eq!(side(7.0), ("Rue Haute".into(), "1000".into()));
     assert_eq!(side(-7.0), ("Rue Basse".into(), "1180".into()));
+    // the next house with this side's name is much farther than the one across the road
+    let far = [
+        town[0].clone(),
+        point(1, (-55.0, 9.0), "addr:housenumber=4, addr:street=Rue Haute"),
+        point(2, (0.0, -2.0), "addr:housenumber=5, addr:street=Rue Basse"),
+    ];
+    assert_eq!(street(&ask("be", &far, &[], &shop(0.0, 2.0))), Some("Rue Haute"));
     // also where nobody on this side says it
     assert_eq!(street(&ask("be", &town[..2], &[], &shop(0.0, -7.0))), Some("Rue Basse"));
 }

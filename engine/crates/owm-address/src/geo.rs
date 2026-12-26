@@ -126,8 +126,8 @@ pub fn covers(area: &[Vec<Spot>], what: &[Vec<Spot>], near: f64) -> bool {
     let closed = |ring: &Vec<Spot>| ring.len() > 3 && ring.first() == ring.last();
     // a yard in the middle of it
     let holds = |p: Spot| what.iter().all(closed) && inside(what, p) && lines_distance2(p, what) > near;
-    what.iter().all(|line| has(line[0]) && line.windows(2).all(within))
-        && !area.iter().filter_map(|r| r.first()).any(|p| holds(*p))
+    what.iter().all(|line| line.iter().all(|p| has(*p)) && line.windows(2).all(within))
+        && !area.iter().flatten().any(|p| holds(*p))
 }
 
 /// The edges of an outline, sorted into strips from west to east: whether a point is inside depends only on those in its
@@ -328,6 +328,17 @@ mod tests {
         assert!(!fits(&u, ring(&[(70, 5), (80, 5), (80, 85), (70, 85)])));
         assert!(!fits(&yard, square(10, 10, 80)));
         assert!(fits(&yard, square(5, 5, 25)));
+        // a yard is one wherever its outline starts, also if a corner of it is on the wall of what is around it
+        for start in 0..4 {
+            let mut corners = [(30, 30), (60, 30), (60, 60), (30, 60)];
+            corners.rotate_left(start);
+            assert!(!fits(
+                &[square(0, 0, 90), ring(&corners)],
+                ring(&[(29, 10), (80, 10), (80, 80), (29, 80)])
+            ));
+        }
+        // a line that ends outside
+        assert!(!covers(&l, &[vec![Spot { x: 20, y: 20 }, Spot { x: 20, y: 95 }]], 2.0));
         // walls that are drawn a little apart
         assert!(fits(&l, ring(&[(0, 0), (91, 1), (91, 31), (0, 29)])));
         assert!(!fits(&l, ring(&[(0, 0), (95, 0), (95, 30), (0, 30)])));

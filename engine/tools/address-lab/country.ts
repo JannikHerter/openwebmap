@@ -8,7 +8,8 @@
 //
 // The sum is the score of the whole country, however large the pieces are (MOST: as many addresses as one may have). For that
 // each piece gets what lies around it as well, farther than any rule looks (`Thing::reach`), all large borders, the
-// register farther than the judge looks, and the names of all places in the register.
+// register farther than the judge looks, and the names of all places in the register. osmium takes what has a point in a box,
+// so a road without a point for 14 km or a village 80 km wide could be missing: score.txt says how far that is from what there is.
 import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";

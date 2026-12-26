@@ -295,9 +295,8 @@ the same day.
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"), and "Aaby" is "Åby". The same for both sides.
 - **Town shown**: is the town on the card one that people there use: the register's place, its municipality or the post's town? Whoever always says the
   municipality is right by this measure, so it can only show a wrong town, not which of the three is the best one.
-- **Post's town**: is it exactly the one that a letter has? Only where the register says it: Brandenburg, Baden-Württemberg, Sachsen, Berlin,
-  France, Belgium, Luxembourg, the Netherlands, Denmark, Switzerland, Liechtenstein and Slovenia. The registers of Austria and Czechia don't, nor do those of
-  Nordrhein-Westfalen, Rheinland-Pfalz and Sachsen-Anhalt.
+- **Post's town**: is it exactly the one that a letter has? Only where the register says it: Brandenburg, Sachsen, France, Belgium,
+  Luxembourg, the Netherlands, Denmark, Switzerland, Liechtenstein and Slovenia. The registers of Austria, Czechia and the other German states don't.
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
 - Only `name` (with its `name:suffix`) and `name:<language>` of an object count as named, because the dump shows no others.

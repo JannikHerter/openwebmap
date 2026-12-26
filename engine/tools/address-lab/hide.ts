@@ -17,16 +17,30 @@ const NUMBERS = new Set(["addr:housenumber", "addr:conscriptionnumber", "addr:st
 const chosen = (text: string, n: number) =>
   createHash("sha256").update(`${SEED}|${text}`).digest().readUInt32BE(0) % n === 0;
 
+// "ü" is "ue": what `names::key` of the rules takes for one letter, so that a neighbour the rules listen to isn't left
+const LETTERS: [RegExp, string][] = [
+  [/[äæ]/g, "ae"],
+  [/å/g, "aa"],
+  [/[öøœ]/g, "oe"],
+  [/ü/g, "ue"],
+  [/ß/g, "ss"],
+  [/ł/g, "l"],
+  [/[đð]/g, "d"],
+  [/þ/g, "th"],
+];
+
 /** The name of a street as OPL writes it (" " is %20%, "é" itself), reduced to letters and digits. */
-const plain = (tag: string) =>
-  tag
+function plain(tag: string): string {
+  const text = tag
     .slice(tag.indexOf("=") + 1)
     .replaceAll(/%([0-9a-f]+)%/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .normalize("NFC")
+    .toLowerCase();
+  return LETTERS.reduce((name, [from, to]) => name.replaceAll(from, to), text)
     .normalize("NFKD")
-    .toLowerCase()
     .replaceAll(/[^\p{L}\p{N}]/gu, "")
-    .replaceAll("ß", "ss")
     .replaceAll("strasse", "str");
+}
 
 /** What a line of OPL (https://osmcode.org/opl-file-format/) becomes, and why. */
 export function hide(line: string): { line: string; why: string; taken: string[] } | undefined {
@@ -36,7 +50,9 @@ export function hide(line: string): { line: string; why: string; taken: string[]
   // OPL writes ":" as it is and "=" "," and " " in a tag as %xx%
   const address = tags.filter((t) => t.startsWith("addr:"));
   if (address.length === 0) return;
-  const street = address.find((t) => t.startsWith("addr:street=") || t.startsWith("addr:place="));
+  const named = (key: string) => address.find((t) => t.startsWith(`${key}=`));
+  // the place only where there is no street, whatever the order
+  const street = named("addr:street") ?? named("addr:place");
   const why =
     street && chosen(plain(street), 20)
       ? "street"

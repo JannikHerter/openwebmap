@@ -14,7 +14,7 @@ use owm_address::answer::{Rules, numbers};
 use owm_address::change::{changed, felt};
 use owm_address::country::Role;
 use owm_address::evidence::{Size, centre, middle};
-use owm_address::geo::{Bounds, Spot, metres_per_unit, units};
+use owm_address::geo::{Bounds, Spot, distance2, length, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
 use owm_address::postcodes::Postcodes;
@@ -270,7 +270,7 @@ fn spelled(store: &str) -> io::Result<()> {
 }
 
 /// How many answers are held at once: they are bigger than what is asked about.
-const BATCH: usize = 200_000;
+const BATCH: usize = 100_000;
 
 /// The list of postcodes: country, postcode, x, y, the names of its town and of what is around. With a register: how often the
 /// town is the municipality or the village most of the register's addresses with the postcode are in, by our rule (where most of its
@@ -546,7 +546,8 @@ struct Case {
     register: Register,
     /// What the dump says about the objects the register knows something about.
     rows: BTreeMap<Id, Row>,
-    /// How many objects of the dump there are of each sort, and how many of them the register can't judge.
+    /// How many objects of the dump there are of each sort, and how many of them the register can't judge. Of [`Sort::Other`],
+    /// which aren't asked about: how many aren't on the map.
     alone: BTreeMap<Sort, [u64; 2]>,
     things: Vec<Thing>,
     evidence: Evidence,
@@ -565,13 +566,13 @@ fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Re
     step("the register");
     let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
     // (those far from any address are only counted)
-    let mut far: BTreeMap<Id, Sort> = BTreeMap::new();
+    let mut far: BTreeSet<Id> = BTreeSet::new();
     row::read_dump(open(dump)?, |row, _| {
-        let Some(id) = id(&row.id).filter(|_| row.sort != Sort::Other) else { return };
+        let Some(id) = id(&row.id) else { return };
         if register.is_near(row.at) {
             rows.insert(id, row);
         } else {
-            far.insert(id, row.sort);
+            far.insert(id);
         }
     })?;
     step("the dump");
@@ -579,25 +580,32 @@ fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Re
     // building has the building's number
     let sorts = RefCell::new(BTreeMap::new());
     let (things, groups) = osm::read(Path::new(store), |id, t| {
-        let theirs = rows.get(&id).map(|r| r.sort).or(far.get(&id).copied());
-        if let Some(theirs) = theirs {
-            sorts.borrow_mut().insert(id, row::sort(theirs, t));
+        if rows.contains_key(&id) || far.contains(&id) {
+            sorts.borrow_mut().insert(id, row::sort(t));
         }
         uses(t).any() || rows.contains_key(&id)
     })?;
     step("the store");
     let (sorts, by_id) = (sorts.into_inner(), things.iter().map(|t| (t.id, t)).collect::<HashMap<_, _>>());
     let mut alone: BTreeMap<Sort, [u64; 2]> = BTreeMap::new();
-    for sort in far.keys().filter_map(|id| sorts.get(id)) {
-        alone.entry(*sort).or_default().iter_mut().for_each(|n| *n += 1);
+    // (an outline without its lines, at the edge of an extract, is no object either)
+    let gone = rows
+        .keys()
+        .filter(|id| !by_id.contains_key(id))
+        .chain(far.iter().filter(|id| !sorts.contains_key(id)));
+    let gone = gone.count() as u64;
+    alone.insert(Sort::Other, [gone; 2]);
+    for sort in far.iter().filter_map(|id| sorts.get(id)) {
+        let [all, left] = alone.entry(*sort).or_default();
+        (*all, *left) = (*all + 1, *left + u64::from(*sort != Sort::Other));
     }
     rows.retain(|id, row| {
-        // (one that isn't in the store is counted by `compare`)
-        let (Some(sort), Some(thing)) = (sorts.get(id), by_id.get(id)) else { return true };
+        let (Some(sort), Some(thing)) = (sorts.get(id), by_id.get(id)) else { return false };
         row.sort = *sort;
         let judged = !speak(&register, row, thing).is_empty();
         let [all, left] = alone.entry(*sort).or_default();
-        (*all, *left) = (*all + 1, *left + u64::from(!judged));
+        // (of what isn't asked about, `left` are those that aren't on the map)
+        (*all, *left) = (*all + 1, *left + u64::from(!judged && *sort != Sort::Other));
         judged
     });
     step("which rows to judge");
@@ -682,22 +690,20 @@ fn compare(
         change(&mut rules, rule)?;
     }
     let mut misses = BufWriter::new(File::create(misses)?);
-    let mut result = Tables { alone, ..Tables::default() };
+    let mut result = Tables { alone, widest: widest(&things), ..Tables::default() };
     let Tables { tables, whys, .. } = &mut result;
-    let mut gone = 0;
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
-    let judged = in_parallel(&list, |(id, theirs)| {
-        let thing = by_id.get(id)?;
-        let answer = evidence.ask(&rules, thing, country)?;
-        let ours = row::ours(theirs, thing, &answer, &by_id);
-        let witnesses = speak(&register, theirs, thing);
-        Some((answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours))
+    // (an answer is bigger than what is asked about)
+    let judged = list.chunks(BATCH).flat_map(|batch| {
+        in_parallel(batch, |(id, theirs)| {
+            let thing = by_id[id];
+            let answer = evidence.ask(&rules, thing, country).unwrap_or_default();
+            let ours = row::ours(theirs, thing, &answer, &by_id);
+            let witnesses = speak(&register, theirs, thing);
+            (answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours)
+        })
     });
-    for ((id, theirs), judged) in list.iter().zip(judged) {
-        let Some((answer, a, b, ours)) = judged else {
-            gone += 1;
-            continue;
-        };
+    for ((id, theirs), (answer, a, b, ours)) in list.iter().zip(judged) {
         let back = usize::from(held_back(theirs.at));
         count(&mut tables[back][0], theirs.sort, &a);
         count(&mut tables[back][1], theirs.sort, &b);
@@ -748,10 +754,7 @@ fn compare(
             )?;
         }
     }
-    eprintln!(
-        "answers, {:.1} s; {gone} objects of the dump aren't in the store",
-        start.elapsed().as_secs_f64()
-    );
+    eprintln!("{:6.1} s: the answers", start.elapsed().as_secs_f64());
     if let Some(file) = option("counts=") {
         result.write(file)?;
     }
@@ -768,6 +771,29 @@ struct Tables {
     whys: BTreeMap<(Sort, usize, String), Score>,
     /// As in [`Case`].
     alone: BTreeMap<Sort, [u64; 2]>,
+    /// Kilometres: the longest piece of a road between two points, and the widest border or settlement that a piece of a country only
+    /// gets if one of its points is near (`country.ts`).
+    widest: [f64; 2],
+}
+
+/// See [`Tables::widest`].
+fn widest(things: &[Thing]) -> [f64; 2] {
+    let mut widest = [0.0_f64; 2];
+    for t in things {
+        let (Shape::Lines(lines) | Shape::Area(lines)) = &t.shape else { continue };
+        let (u, Some(first)) = (uses(&t.tags), lines.iter().flatten().next()) else { continue };
+        let km = metres_per_unit(*first) / 1000.0;
+        let large = t.tags.get("admin_level").and_then(|l| l.parse::<u8>().ok()).is_some_and(|l| l <= 7);
+        if u.road || u.witness {
+            let pieces = lines.iter().flat_map(|l| l.windows(2));
+            let longest = pieces.map(|w| distance2(w[0], w[1])).fold(0.0, f64::max).sqrt();
+            widest[0] = widest[0].max(longest * km);
+        }
+        if (u.area && !large) || u.settlement {
+            widest[1] = widest[1].max(length(lines) * km);
+        }
+    }
+    widest
 }
 
 impl Tables {
@@ -785,6 +811,8 @@ impl Tables {
         self.alone.iter().try_for_each(|(sort, [all, left])| {
             line(5, *sort, 0, "", &Score { right: all - left, wrong: 0, missing: *left })
         })?;
+        let metres = self.widest.map(|km| (km * 1000.0) as u64);
+        line(6, Sort::Other, 0, "", &Score { right: metres[0], wrong: metres[1], missing: 0 })?;
         out.flush()
     }
 
@@ -795,6 +823,11 @@ impl Tables {
             let n = |at: usize| f.get(at).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
             let (table, field) = (n(0) as usize, n(2) as usize);
             let sort = [Sort::House, Sort::Poi, Sort::Street, Sort::Other][n(1) as usize % 4];
+            if table == 6 {
+                let [road, area] = self.widest;
+                self.widest = [road.max(n(4) as f64 / 1000.0), area.max(n(5) as f64 / 1000.0)];
+                continue;
+            }
             if table == 5 {
                 let [all, left] = self.alone.entry(sort).or_default();
                 (*all, *left) = (*all + n(4) + n(6), *left + n(6));
@@ -832,6 +865,12 @@ impl Tables {
             let share = 100.0 * *left as f64 / (*all).max(1) as f64;
             println!("  {:6} {left:9} of {all:9} {share:7.2} %", format!("{sort:?}"));
         }
+        let [all, gone] = self.alone.get(&Sort::Other).copied().unwrap_or_default();
+        println!("  not asked about: {} places, land and water, {gone} not in the extract", all - gone);
+        let [road, area] = self.widest;
+        println!(
+            "  a road has a point every {road:.1} km (has to be under 14), a border below the counties or a settlement is {area:.1} km wide (under 80)"
+        );
         println!("which rule is how often right");
         for ((sort, field, why), s) in self.whys.iter().filter(|w| w.1.all() > 0) {
             println!(

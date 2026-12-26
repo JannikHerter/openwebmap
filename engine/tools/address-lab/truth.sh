@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads an official address register and writes it in the judge's form: lon, lat, number, street, place,
-# municipality, postcode, and the post's town where it says one, with tabs between and | between spellings. Sources and
+# municipality, postcode, and the post's town where it says one, exactly and in shorter forms, with tabs between and | between spellings. Sources and
 # licences: docs/data-sources/addresses.md.
 #
 #   truth.sh <region> <out.tsv> [<folder for downloads>]      regions: see the case below
@@ -36,7 +36,7 @@ hauskoordinaten() { # the German states' common format, without a header; the co
       $(names column14 "regexp_replace(column14, '\s*\([^)]*\)\$', '')"),
       $(names "${5:-regexp_replace(column12, '\s*\([^)]*\)\$', '')}"),
       $(names "${4:-column10}" "regexp_replace(${4:-column10}, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"),
-      $3, $([[ $3 == *column20* ]] && names column21 "concat_ws(' ', column21, column22)" || echo "''") FROM p"
+      $3, ${6:-''} FROM p"
 }
 
 case $region in
@@ -81,7 +81,7 @@ case $region in
   de-bb) # as OpenAddresses keeps it: the state hands it out only through a shop, for nothing
     get https://data.openaddresses.io/cache/uploads/jeffdefacto/2026-08-04-8nmor/adressen-bb.txt.zip bb.zip
     unzip -p "$raw/bb.zip" adressen-bb.txt | tail -n +2 > "$raw/bb.txt"
-    hauskoordinaten "$raw/bb.txt" 25833 "coalesce(column20, '')" ;;
+    hauskoordinaten "$raw/bb.txt" 25833 "coalesce(column20, '')" "" "" "trim(concat_ws(' ', column21, column22))" ;; # "Brandenburg", "an der Havel"
   de-bw)
     get https://opengeodata.lgl-bw.de/data/hk/hk_bw.zip bw.zip
     unzip -qo "$raw/bw.zip" adressen-bw.txt -d "$raw"
@@ -104,7 +104,7 @@ case $region in
         FROM $(csv "$raw/ch.csv" ';' true) WHERE ADR_STATUS = 'real' AND ADR_NUMBER <> '' AND ADR_NUMBER NOT LIKE '%.%')
       SELECT ST_X(p), ST_Y(p), ADR_NUMBER, $(names "replace(STN_LABEL, ' / ', '|')"),
         $(names town "regexp_replace(town, ' [A-Z]{2}\$', '')"), $(names COM_NAME "regexp_replace(COM_NAME, ' \([A-Z]{2}\)\$', '')"),
-        regexp_extract(ZIP_LABEL, '^[0-9]+'), $(names town "regexp_replace(town, ' [A-Z]{2}\$', '')") FROM a" ;;
+        regexp_extract(ZIP_LABEL, '^[0-9]+'), town FROM a" ;;
   at)
     get https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip at.zip
     unzip -qo "$raw/at.zip" -d "$raw"
@@ -140,10 +140,9 @@ case $region in
     case $region in
       si) # "Prapreče - del": the part of a village that is in this municipality; "Ljubljana - Polje", "Koper - Capodistria": post offices
         sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode,
-          $(names post "regexp_replace(post, ' - .*', '')") FROM '$raw/a.parquet'" ;;
+          coalesce(post, ''), coalesce(regexp_replace(post, ' - .*', ''), '') FROM '$raw/a.parquet'" ;;
       dk) # the post's town, and that without its district ("Esbjerg Ø"); it doesn't say the municipality
-        sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode,
-          $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')") FROM '$raw/a.parquet'" ;;
+        sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode, place FROM '$raw/a.parquet'" ;;
       nl) # its municipalities are the land register's areas
         get "https://api.pdok.nl/kadaster/brk-bestuurlijke-gebieden/ogc/v1/collections/gemeentegebied/items?f=json&limit=500" nl.json
         sql "WITH m AS (SELECT naam, geom FROM ST_Read('$raw/nl.json'))

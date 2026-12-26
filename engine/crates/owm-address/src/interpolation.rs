@@ -145,7 +145,7 @@ impl Evidence {
                 continue;
             }
             let tags = Tags::new(tags.iter().copied().chain([("addr:housenumber", &*number)]));
-            let address = (street.is_some(), name, number);
+            let address = (street.is_some(), name, number.to_ascii_lowercase());
             houses.push((address, Thing { id: line.id, tags, shape: Shape::Point(at) }));
         }
     }
@@ -156,7 +156,7 @@ fn is_one_of(number: &str, written: &str) -> bool {
     split_numbers(written).iter().any(|n| n.eq_ignore_ascii_case(number))
 }
 
-/// Is it on a street, the key of that or of the place, and the number.
+/// Is it on a street, the key of that or of the place, and the number in small letters.
 type Address = (bool, Option<Word>, String);
 
 struct End<'a> {
