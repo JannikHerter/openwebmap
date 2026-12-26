@@ -1248,10 +1248,11 @@ vehicle type, the pick-up station and the operator's web link.
 
 **Only walking hides connections, not a shared vehicle.** MOTIS leaves out every trip that takes as long as the
 fastest direct one, and so did we: in Prague a bike of 14 min hid all trams of 15 and 16, and one trip was left.
-Now every trip is only held to the walk, as without sharing (`fastestDirect` in `plan.ts`). A ride to or from a
-stop that takes as long as riding the whole way isn't offered (`shorterRides`, before MOTIS plans). A connection can
-still come with a ride to its stop instead of a walk, or to another stop with a better line: MOTIS leaves out a
-trip when another one leaves no earlier, arrives no later and has no more changes, however one gets to the stop.
+Now every trip on the first page is only held to the walk, as without sharing (`fastestDirect` in `plan.ts`). A
+ride to or from a stop that takes as long as riding the whole way isn't offered (`shorterRides`, before MOTIS
+plans). Later pages know no direct trips and leave out neither. A connection can still come with a ride to its stop
+instead of a walk, or to another stop with a better line: MOTIS leaves out a trip when another one leaves no
+earlier, arrives no later and has no more changes, however one gets to the stop.
 
 On web and Android, **Rent a bike or scooter** in Bike or Transit asks only for direct
 rides now (`directModes=RENTAL`, empty pre/post modes). Both walks count toward the
