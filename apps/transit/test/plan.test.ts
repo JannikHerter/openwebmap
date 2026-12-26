@@ -95,7 +95,9 @@ describe("plan", () => {
     motis.stops.push(rack);
     valhalla.points.push(rack);
     valhalla.streetM = 60;
-    const parking = vi.fn(async () => [rack]);
+    const parking = Buffer.alloc(8);
+    parking.writeFloatLE(rack.lat);
+    parking.writeFloatLE(rack.lon, 4);
     const q = new URLSearchParams({
       fromPlace: `${from.lat},${from.lon}`,
       toPlace: `${X.lat},${X.lon}`,
@@ -127,7 +129,6 @@ describe("plan", () => {
     expect(motis.lastPlan?.to.every((o) => o.mode === "WALK")).toBe(true);
     expect(motis.lastPlan?.query.get("additionalTransferTime")).toBe("5");
     expect(motis.lastPlan?.query.get("transitModes")).toBe("BUS");
-    expect(parking).toHaveBeenCalledTimes(1);
     expect(valhalla.calls.filter((c) => c.includes("bicycle"))).toEqual(["expansion bicycle fwd"]);
     q.set("pedestrianProfile", "WHEELCHAIR");
     await ask();

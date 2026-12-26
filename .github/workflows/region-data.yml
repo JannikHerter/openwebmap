@@ -252,7 +252,7 @@ jobs:
               m "indoor, junctions, car parks" scripts/data/build-overlays.sh indoor junctions carparks
               m "low-emission zones" scripts/data/download.sh lez
               keep overlays/{indoor,junctions}.mbtiles tiles/{junctions-cycling,junctions-hiking,carparks}.json \
-                tiles/lez.geojson tiles/lez.geojson.br
+                tiles/bike-parking.bin tiles/lez.geojson tiles/lez.geojson.br
               [[ ! -d data/tiles/junctions ]] || keep tiles/junctions ;;
             places)
               m "worship names" scripts/data/build-worship-names.sh

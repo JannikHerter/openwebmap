@@ -312,6 +312,14 @@ export function LineChip({
   );
 }
 
+// Between two stops MOTIS includes the minimum change time and any extra minutes in WALK.
+const isChange = (leg: TransitLeg) => leg.kind === "walk" && leg.from.stopId && leg.to.stopId;
+function streetIcon(leg: TransitLeg) {
+  if (isChange(leg)) return "clock";
+  if (leg.kind === "rental") return rentalIcon(leg);
+  return leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk";
+}
+
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
@@ -333,6 +341,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const spoken = legs
     .map((l) => {
       const min = Math.round(l.durationS / 60);
+      if (isChange(l)) return t("transferMin", { min });
       if (l.kind === "bike")
         return t("bikeAndPark", { place: l.to.name, duration: formatDuration(l.durationS) });
       if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
@@ -360,27 +369,18 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
               <span
                 className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
                 title={
-                  l.kind === "rental"
-                    ? (l.rental?.system ?? "")
-                    : l.kind === "bike"
-                      ? t("bike")
-                      : l.kind === "car"
-                        ? t("car")
-                        : t("walk")
+                  isChange(l)
+                    ? t("transferMin", { min: Math.round(l.durationS / 60) })
+                    : l.kind === "rental"
+                      ? (l.rental?.system ?? "")
+                      : l.kind === "bike"
+                        ? t("bike")
+                        : l.kind === "car"
+                          ? t("car")
+                          : t("walk")
                 }
               >
-                <Icon
-                  name={
-                    l.kind === "rental"
-                      ? rentalIcon(l)
-                      : l.kind === "bike"
-                        ? "bike"
-                        : l.kind === "car"
-                          ? "car"
-                          : "walk"
-                  }
-                  size={14}
-                />
+                <Icon name={streetIcon(l)} size={14} />
                 <span>{Math.round(l.durationS / 60)}</span>
               </span>
             )}
@@ -1055,13 +1055,15 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
     last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
   return (
     <li className="leg walk-leg">
-      <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
+      <Icon name={streetIcon(leg)} size={18} />
       <span>
-        {leg.kind === "bike"
-          ? t("bikeAndPark", { place: leg.to.name, duration: formatDuration(leg.durationS) })
-          : leg.kind === "car"
-            ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
-            : t("walkFor", { duration: formatDuration(leg.durationS) })}
+        {isChange(leg)
+          ? t("transferMin", { min: Math.round(leg.durationS / 60) })
+          : leg.kind === "bike"
+            ? t("bikeAndPark", { place: leg.to.name, duration: formatDuration(leg.durationS) })
+            : leg.kind === "car"
+              ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
+              : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
         {leg.nearbyExit ? (
           <span className="station-exit">

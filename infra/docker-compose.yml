@@ -347,8 +347,6 @@ services:
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
       TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
-      # OSM bike parking near the start of a transit trip
-      TRANSIT_GEOCODER_URL: "http://geocoder:2322"
       # the outlines of airports and their terminals (build-venues.sh), reloaded when it changes
       TRANSIT_VENUES_FILE: "/geocoder/venues.geojsonl"
       # The timetable of the MOTIS above, for reusing a hike search across length edits

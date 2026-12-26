@@ -994,6 +994,7 @@
     <string name="noTransitWithExclusions">Aucune liaison trouvée avec ces exclusions. Essayez de réautoriser un mode.</string>
     <string name="bikeToStop">À vélo jusqu’à l’arrêt</string>
     <string name="bikeToStopNote">Votre vélo reste sur place. Nous privilégions les arrêts près des stationnements vélo cartographiés. Vérifiez les places et les tarifs.</string>
+    <string name="changeTime">Correspondance · %1$s</string>
     <string name="bikeAndPark">À vélo jusqu’à %1$s, stationnement compris · %2$s</string>
     <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
     <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>

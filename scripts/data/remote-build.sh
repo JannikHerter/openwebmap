@@ -219,7 +219,7 @@ if [[ $TILES_ON == build ]]; then
 fi
 if [[ $BUILD_STEPS == *" overlays "* ]]; then
   TILE_FILES+=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles
-    junctions-cycling.json junctions-hiking.json carparks.json hiking-routes.json)
+    junctions-cycling.json junctions-hiking.json carparks.json bike-parking.bin hiking-routes.json)
 fi
 [[ $BUILD_STEPS == *" download "* ]] && TILE_FILES+=(lez.geojson)
 PULL_TAG="owm-serve-pull"

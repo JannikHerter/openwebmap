@@ -19,7 +19,6 @@ function atLeast(value: number, min: number, fallback: number): number {
 export const config = {
   port: Number(env("TRANSIT_PORT", "8096")),
   host: env("TRANSIT_HOST", "0.0.0.0"),
-  geocoderUrl: env("TRANSIT_GEOCODER_URL", "http://localhost:2322"),
   /** MOTIS (without its own street graph: street_routing: false). */
   motisUrl: env("TRANSIT_MOTIS_URL", "http://localhost:8095"),
   /** Only when MOTIS and this service share its timetable file (compose). */

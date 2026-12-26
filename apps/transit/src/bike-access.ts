@@ -1,36 +1,40 @@
+import { readFile } from "node:fs/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes } from "./access.ts";
 import { TtlCache } from "./cache.ts";
-import { type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
+import { type LatLon, METRES_PER_DEG_LAT, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { PlanOffset } from "./motis.ts";
 import { type AccessSide, type PlanDeps, raceAbort } from "./plan.ts";
 
-/** One nearby search in our own OSM index. A rack nearby is a hint, not a reservation. */
-export async function bikeParkingNear(base: string, from: LatLon): Promise<LatLon[]> {
-  const url = new URL("/reverse", base);
-  url.search = new URLSearchParams({
-    lat: String(from.lat),
-    lon: String(from.lon),
-    radius: "4",
-    limit: "100",
-    osm_tag: "amenity:bicycle_parking",
-  }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(500) });
-  if (!response.ok) return [];
-  const { features } = (await response.json()) as {
-    features: {
-      geometry: { coordinates: [number, number] };
-      properties: { osm_value?: string; extra?: { access?: string } };
-    }[];
-  };
-  return features.flatMap(({ properties, geometry }) => {
-    const [lon, lat] = geometry.coordinates;
-    const access = properties.extra?.access;
-    return properties.osm_value === "bicycle_parking" &&
-      (!access || ["public", "yes", "permissive"].includes(access))
-      ? [{ lat, lon }]
-      : [];
-  });
+/** Sorted by latitude in transit-carparks.py. Eight bytes per rack, no JS object per point. */
+export async function loadBikeParking(path: string) {
+  try {
+    const data = await readFile(path);
+    if (data.length !== 4 + 8 * data.readUInt32LE())
+      throw new Error("Incomplete bike parking file");
+    return data.subarray(4);
+  } catch (e) {
+    console.error("Bike parking unavailable:", e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}
+
+function hasParking(data: Buffer | undefined, stop: LatLon) {
+  if (!data) return false;
+  const delta = 150 / METRES_PER_DEG_LAT;
+  let lo = 0;
+  let hi = data.length / 8;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (data.readFloatLE(mid * 8) < stop.lat - delta) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo * 8; i < data.length; i += 8) {
+    const lat = data.readFloatLE(i);
+    if (lat > stop.lat + delta) break;
+    if (nearDistanceM(stop, { lat, lon: data.readFloatLE(i + 4) }) <= 150) return true;
+  }
+  return false;
 }
 
 const RIDE_S = 12 * 60;
@@ -43,10 +47,9 @@ async function rides(
 ): Promise<AccessSide | undefined> {
   const rideS = Math.min(RIDE_S, maxS - 180);
   if (rideS <= 0) return;
-  const [tree, stops, parking] = await Promise.all([
+  const [tree, stops] = await Promise.all([
     valhalla.expansion(from, "bicycle", rideS),
     motis.stopsNear(from, valhalla.bikeSpeed * rideS),
-    bikeParking?.(from).catch(() => []) ?? [],
   ]);
   if (!tree) return;
   const offsets: PlanOffset[] = [];
@@ -55,7 +58,7 @@ async function rides(
     if (!reach || reach.timeS > rideS) continue;
     // Lock up and walk onto the platform. Allow two more minutes to find a spot
     // where we don't know one. Never claim that a particular rack is available.
-    const parkS = parking.some((p) => nearDistanceM(stop, p) <= 150) ? 180 : 300;
+    const parkS = hasParking(bikeParking, stop) ? 180 : 300;
     const duration = ceilMinutes(reach.timeS) + parkS;
     if (duration <= maxS) offsets.push({ stopId: stop.stopId, duration, mode: "BIKE" });
   }
@@ -94,7 +97,8 @@ export async function bikeAccess(deps: PlanDeps, from: LatLon, maxS: number, sig
     if (running >= 2) return;
     running++;
     job = rides(deps, from, maxS)
-      .catch(() => {
+      .catch((e) => {
+        console.error("Bike access failed, planning on foot:", e instanceof Error ? e.message : e);
         recent.delete(key);
         return undefined;
       })

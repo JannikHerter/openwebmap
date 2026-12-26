@@ -2071,6 +2071,8 @@ Both apps remember these choices on the device. Extra time per transfer adds 5 o
 to the time MOTIS already needs for each change (`additionalTransferTime`, in minutes).
 A minimum alone would do nothing at a station whose transfer already takes that long.
 The default sends nothing. A ride that continues under another number needs no change.
+MOTIS counts this allowance in the walk between two stops. Both apps show its duration
+as time to change and keep the distance when known.
 
 In Modes, the first row still sorts the results. The second excludes whole kinds of transport
 from the search. Both apps use the same groups as the departure boards (e.g. buses include
@@ -2248,10 +2250,12 @@ and only in ordinary directions, without a wheelchair, a bike aboard or a drive 
 Sharing can still help at the other end.
 
 `apps/transit/src/bike-access.ts` adds one Valhalla bicycle tree (up to 12 minutes) and
-one nearby search in our geocoder (`TRANSIT_GEOCODER_URL`, up to 100 OSM
-`amenity=bicycle_parking` points within 4 km). The ride goes to the stop. Allow 3 minutes
+checks the OSM racks from the same region build as the car parks below. The export
+includes unnamed `amenity=bicycle_parking` too. It writes `data/tiles/bike-parking.bin`
+in latitude order (4 bytes for the count, then 8 per location), reloaded like the car parks. The ride goes to
+the stop. Allow 3 minutes
 to lock up and board if a rack with public or unspecified access is within 150 m of the stop,
-5 otherwise, including when search is down. These minutes count towards the 15-minute limit.
+5 otherwise, including before the first region build with racks. These minutes count towards the 15-minute limit.
 The parking data is incomplete. We don't route to a particular rack or know if it's open,
 free or has space. The service keeps at most two trees for a minute for the preview and
 later pages, and falls back to walking if two other trees are being built.
@@ -2259,11 +2263,13 @@ later pages, and falls back to walking if two other trees are being built.
 Checked on the local stack on 2026-12-26 for 29 December 08:00 UTC, ten trips in and
 between cities in Germany and the Netherlands. With the option off, all 942 walk offsets
 of the first searches and all 58 trips (times and legs) matched the previous version.
-With it on, the earliest arrival improved by 13–20 minutes on four trips and stayed the
-same on six. Two passes each in opposite order, five connections requested, longer walks
-and missed changes included. Median CPU per plan went from 451 to 504 ms, median elapsed
-time from 215 to 220 ms. CPU includes Node and the local Valhalla, MOTIS and geocoder
-containers, so other work on the machine can count too.
+We used the Berlin OSM extract (25,033 bike parking locations, 200 kB), so the other
+cities got the five-minute allowance. In Berlin, 267 bike offsets got two minutes shorter
+and another 117 fit within the limit. Across all ten trips cycling improved the earliest
+arrival by 10–14 minutes on three and left seven unchanged. Two passes each in opposite
+order, five connections requested, longer walks and missed changes included. Median CPU
+per plan went from 465 to 561 ms, median elapsed time from 238 to 252 ms. CPU includes
+Node and the local Valhalla and MOTIS containers, so other work on the machine can count too.
 
 ## Park and ride
 
