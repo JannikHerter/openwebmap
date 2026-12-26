@@ -508,6 +508,9 @@ struct Found {
     /// house numbers
     rank: u8,
     hn: bool,
+    /// a street found only without the word after the number's dash ("Hauptstraße 5-Köln", in Bonn): it fits only
+    /// if it has a house "5-Köln"
+    joined: bool,
 }
 
 /// Goes on where something still has to be loaded, so that one pass asks for everything it can.
@@ -592,6 +595,13 @@ fn auto_distance(w: &str) -> u8 {
         3..=6 => 1,
         _ => 2,
     }
+}
+
+/// The readings, those with an addition ("5-köln") last and marked: what only they find is `Found::joined`.
+fn joined_last(readings: &[(usize, String, Vec<String>)]) -> impl Iterator<Item = (bool, &(usize, String, Vec<String>))> {
+    [false, true].into_iter().flat_map(move |joined| {
+        readings.iter().filter(move |(_, hn, _)| has_addition(hn) == joined).map(move |r| (joined, r))
+    })
 }
 
 fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
@@ -730,7 +740,11 @@ fn gather(
     // streets for "street number" readings
     let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
-    for (i, _, rest) in &readings {
+    let mut plain: Option<HashSet<u32>> = None;
+    for (joined, (i, _, rest)) in joined_last(&readings) {
+        if joined && plain.is_none() {
+            plain = Some(g.found.keys().copied().collect());
+        }
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
@@ -769,6 +783,9 @@ fn gather(
         }
     }
     g.missing.check()?;
+    if let Some(plain) = plain {
+        g.found.iter_mut().for_each(|(id, f)| f.joined = !plain.contains(id));
+    }
     Ok((g.found, readings))
 }
 
@@ -1022,17 +1039,16 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // street, so the streets are asked for without it, and then for the house. Not when a street
     // has the other words as typed: then it lacks the number, and a street with a similar name
     // that has it is another address ("Neue Straße 22 Querfurt", not Neuwerkstraße 22 in Erfurt).
-    if typos && house && !found.values().any(|f| f.hn) {
-        let mut asked: Vec<(&Vec<String>, bool)> = Vec::new();
+    if typos && house && !found.values().any(|f| f.hn && !f.joined) {
+        let mut asked: Vec<&Vec<String>> = Vec::new();
         let mut streets: HashMap<u32, Found> = HashMap::new();
-        for (_, hn, rest) in &readings {
+        for (joined, (_, _, rest)) in joined_last(&readings) {
             // ("12 a": what is found without the "a" includes what is found with it)
-            // (not "Haupstrase 5-Köln", where all streets of the name would leave no room for Köln's)
-            let known = asked.iter().any(|(a, addition)| !addition && a.iter().all(|w| rest.contains(w)));
-            if known || asked.iter().filter(|(_, addition)| !addition).count() == 2 || rest.iter().all(|w| auto_distance(w) == 0) {
+            let known = asked.iter().any(|a| a.iter().all(|w| rest.contains(w)));
+            if known || (asked.len() == 2 && !joined) || rest.iter().all(|w| auto_distance(w) == 0) {
                 continue;
             }
-            asked.push((rest, has_addition(hn)));
+            asked.push(rest);
             let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
             for word in rest {
                 match auto_distance(word) {
@@ -1055,7 +1071,9 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                     pools: pools(),
                 })?;
                 if !ids.is_empty() {
-                    add(&mut streets, ids, 1, true);
+                    for id in ids {
+                        streets.entry(id).or_insert(Found { rank: 1, hn: true, joined });
+                    }
                     break;
                 }
             }
@@ -1503,9 +1521,6 @@ fn score(
         }
         hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), text::norm_housenumber(hn)));
     }
-    // the numbers typed with an addition ("13-ZW"), by their word's place
-    let additions: Vec<(usize, &str)> =
-        readings.iter().filter(|(_, hn, _)| has_addition(hn)).map(|(i, hn, _)| (*i, hn.as_str())).collect();
     let codes = airport_codes_count(p);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &missing, &ctx.words)?;
@@ -1677,12 +1692,14 @@ fn score(
                 (m, corrected) = by_shown;
             }
         }
-        // "Hauptstraße 5-Köln": a street outside Köln only fits if it has a house "5-Köln", not for its number 5
-        if let Some((_, want)) = additions.iter().find(|(i, _)| fl.hn && matches!(m.get(i + 1), Some(Match::None))) {
+        if fl.joined {
             let Some((first, count)) = info.h else { continue };
-            match missing.now(find_hn(e, first, count, want))? {
-                Some(Some(_)) => {}
-                _ => continue,
+            let mut has = false;
+            for (_, hn, _) in readings.iter().filter(|(_, hn, _)| has_addition(hn)) {
+                has |= missing.now(find_hn(e, first, count, hn))?.flatten().is_some();
+            }
+            if !has {
+                continue;
             }
         }
         // reranked as written in the name ("bd" in "Boulevard …")

@@ -555,7 +555,15 @@ const val MAX_RADIUS_KM = 50.0
 private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY1, CTX_FUZZY2 }
 
 /** Per candidate: the best query that found it (3 whole name words … 0 only as a street with numbers). */
-private class Found(var rank: Int, var hn: Boolean)
+private class Found(
+    var rank: Int,
+    var hn: Boolean,
+    /**
+     * a street found only without the word after the number's dash ("Hauptstraße 5-Köln", in Bonn): it
+     * fits only if it has a house "5-Köln"
+     */
+    var joined: Boolean = false,
+)
 
 class OfflineSearch(val index: RegionIndex) {
     private val nDocs = index.docs
@@ -757,7 +765,7 @@ class OfflineSearch(val index: RegionIndex) {
         var strong = first.strong
         // the candidates scored so far (no typo candidates among them)
         val seen = HashSet(found.keys)
-        val foundHere = found.values.any { it.hn }
+        val foundHere = found.values.any { it.hn && !it.joined }
 
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
@@ -911,7 +919,12 @@ class OfflineSearch(val index: RegionIndex) {
         // streets for "street number" readings (hidden streets too)
         val readings = if (ctx.whole) wholeReadings(ctx.query, index.rules) else hnReadings(ctx.query, index.rules)
         val asked = HashSet<Pair<Int, List<String>>>()
-        for ((i, _, rest) in readings) {
+        // (those with an addition last: what only they find is `Found.joined`)
+        val (additions, others) = readings.partition { (_, hn, _) -> hasAddition(hn) }
+        var plain: Set<Int>? = null
+        for ((at, reading) in (others + additions).withIndex()) {
+            val (i, _, rest) = reading
+            if (at == others.size) plain = HashSet(found.keys)
             // ("18/2" and "18-2" are numbers of the same streets)
             if (!asked.add(i to rest)) continue
             val each = intersectAll(rest.map(sets::nameOrCtxOrSame))
@@ -946,6 +959,7 @@ class OfflineSearch(val index: RegionIndex) {
                 run(pool(named, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             }
         }
+        plain?.let { for ((id, f) in found) f.joined = id !in it }
         return found to readings
     }
 
@@ -1101,14 +1115,16 @@ class OfflineSearch(val index: RegionIndex) {
         cells: List<Block>,
     ): HashMap<Int, Found> {
         val streets = HashMap<Int, Found>()
-        val asked = ArrayList<Pair<List<String>, Boolean>>()
-        for ((_, hn, rest) in readings) {
-            if (asked.count { (_, addition) -> !addition } == 2) break
+        val asked = ArrayList<List<String>>()
+        val (additions, others) = readings.partition { (_, hn, _) -> hasAddition(hn) }
+        for ((at, reading) in (others + additions).withIndex()) {
+            val rest = reading.third
+            val joined = at >= others.size
+            if (asked.size == 2 && !joined) continue
             val (long, short) = rest.partition { autoDistance(it) > 0 }
             // ("12 a": what is found without the "a" includes what is found with it)
-            // (not "Haupstrase 5-Köln", where all streets of the name would leave no room for Köln's)
-            if (long.isEmpty() || asked.any { (a, addition) -> !addition && rest.containsAll(a) }) continue
-            asked += rest to hasAddition(hn)
+            if (long.isEmpty() || asked.any(rest::containsAll)) continue
+            asked += rest
             val near = long.map(ctx.sets::nearNameOrCtx)
             val must = short.map(ctx.sets::nameOrCtx)
             // with all words, else without one: that lets every street of the town in
@@ -1117,8 +1133,10 @@ class OfflineSearch(val index: RegionIndex) {
                 for (m in must) ids = intersect(ids, m)
                 ids = filtered(ids.filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray(), p, includes, true)
                 if (ids.isEmpty()) continue
+                val before = HashSet(streets.keys)
                 addFound(streets, ids, W.K_GLOBAL, 1, true)
                 for (c in cells.take(W.FUZZY_ON - 1)) addFound(streets, firstIn(ids, c, W.K_LOCAL), W.K_LOCAL, 1, true)
+                if (joined) for ((id, f) in streets) if (id !in before) f.joined = true
                 break
             }
         }
@@ -1625,8 +1643,6 @@ class OfflineSearch(val index: RegionIndex) {
             if (ctx.words.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
             hnWanted += hnOf.getOrElse(i) { i } to normHousenumber(hn)
         }
-        // the numbers typed with an addition ("13-ZW"), by their word's place
-        val additions = readings.filter { (_, hn, _) -> hasAddition(hn) }.map { (i, hn, _) -> i to hn }
         val codes = airportCodesCount(p)
         val wimp = if (bias != null) p.scale else 1.0
         val idf = ctx.frequencies
@@ -1740,9 +1756,7 @@ class OfflineSearch(val index: RegionIndex) {
                 null
             }
             val (m, corrected) = byShown ?: matches(ctx.words, ctx.same, ctx.lastPartial, nameWords, ctxWords, fuzzy)
-            // "Hauptstraße 5-Köln": a street outside Köln only fits if it has a house "5-Köln", not for its number 5
-            val whole = if (fl.hn) additions.firstOrNull { (i, _) -> m.getOrNull(i + 1) == Match.NONE } else null
-            if (whole != null && findHn(id, whole.second) == null) continue
+            if (fl.joined && readings.none { (_, hn, _) -> hasAddition(hn) && findHn(id, hn) != null }) continue
             val q = when {
                 corrected == ctx.words -> query
                 // reranked as written in the name ("bd" in "Boulevard …")

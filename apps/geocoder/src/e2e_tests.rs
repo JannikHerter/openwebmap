@@ -795,11 +795,12 @@ fn a_dash_after_the_house_number() {
     };
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
-        r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
         street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
         street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
+        street(50, "fr", [2.35, 48.85], "Rue Haute", "Paris", &["13", "13bis", "15"]),
     ];
     let dir = TempDir::new("addition");
     let opts = options(&dir);
@@ -812,6 +813,10 @@ fn a_dash_after_the_house_number() {
         ("Hauptstraße+5-Köln", vec![31]),
         ("Haubtstraße+5-Köln", vec![31]),
         ("Haubtstraße+5-Köln+50667", vec![31]),
+        ("Hauptstraße+5-Kolx", vec![31]),
+        // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+        ("Rue+Haute+13-bis+Paris", vec![52]),
+        ("Rue+Haute+15-bis+Paris", vec![53]),
         // a number that isn't there: none of another town, nor the number alone of a street elsewhere
         ("Hauptstraße+9-Köln", vec![]),
         ("Hoofdstraat+15-HS,+Haarlem", vec![]),

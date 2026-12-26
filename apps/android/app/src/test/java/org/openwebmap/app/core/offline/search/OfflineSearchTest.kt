@@ -226,6 +226,10 @@ class OfflineSearchTest {
             "Hauptstraße 5-Köln" to listOf("31"),
             "Haubtstraße 5-Köln" to listOf("31"),
             "Haubtstraße 5-Köln 50667" to listOf("31"),
+            "Hauptstraße 5-Kolx" to listOf("31"),
+            // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+            "Rue Haute 13-bis Paris" to listOf("52"),
+            "Rue Haute 15-bis Paris" to listOf("53"),
             // a number that isn't there: none of another town, nor the number alone of a street elsewhere
             "Hauptstraße 9-Köln" to emptyList(),
             "Hoofdstraat 15-HS, Haarlem" to emptyList(),

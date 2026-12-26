@@ -75,5 +75,5 @@ the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen a
 district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).
 
 `offline/number-addition.search.sqlite` is made the same way from `offline/number-addition.jsonl` (the
-dump of the geocoder's test `a_dash_after_the_house_number`: two street names in two towns each, numbers
-made up; box 4,50,8,53).
+dump of the geocoder's test `a_dash_after_the_house_number`: streets of the same names in two towns,
+numbers made up; box 2,48,8,53).
