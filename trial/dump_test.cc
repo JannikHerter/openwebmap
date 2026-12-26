@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include "gtest/gtest.h"
 #include "nigiri/timetable.h"
@@ -20,6 +21,7 @@ TEST(owm, dump) {
   auto const* now = &*x; auto const* given = &*y;
   auto out = std::ofstream{std::getenv("OWM_OUT")};
   auto in = std::ifstream{std::getenv("OWM_PAIRS")}; auto line = std::string{};
+  auto pairs = std::set<std::pair<location_idx_t, location_idx_t>>{};
   while (std::getline(in, line)) {
     auto s = std::stringstream{line}; std::string src, fid, a, b, sec;
     std::getline(s, src, '\t'); std::getline(s, fid, '\t'); std::getline(s, a, '\t'); std::getline(s, b, '\t'); std::getline(s, sec, '\t');
@@ -27,12 +29,18 @@ TEST(owm, dump) {
     for (auto const* tt : {now, given}) {
       auto const i = source_idx_t{static_cast<unsigned>(std::stoul(src))};
       auto const f = tt->find(location_id{a, i}), t = tt->find(location_id{b, i});
+      if (tt == now && f && t) pairs.emplace(*f, *t);
       for (auto const p : {0U, 1U}) out << '\t' << (f && t ? len(*tt, p, *f, *t) : -2);
     }
     out << '\n';
   }
   // every change of the one that is another in the other (the same files: the same places in both)
   if (now->n_locations() == given->n_locations()) {
+    for (auto l = location_idx_t{0U}; l != now->n_locations(); ++l) {   // the time to change at the place itself
+      if (now->locations_.ids_[l].view() != given->locations_.ids_[l].view()) { out << "X\tother places\t" << to_idx(l) << '\n'; break; }
+      auto const a = static_cast<int>(now->locations_.transfer_time_[l].count()), b = static_cast<int>(given->locations_.transfer_time_[l].count());
+      if (a != b) out << "T\t" << to_idx(now->locations_.src_[l]) << '\t' << now->locations_.ids_[l].view() << '\t' << a << '\t' << b << '\n';
+    }
     for (auto const p : {0U, 1U}) {
       auto n = std::map<unsigned, std::array<std::uint64_t, 6>>{};
       for (auto l = location_idx_t{0U}; l != now->n_locations(); ++l) {
@@ -45,6 +53,11 @@ TEST(owm, dump) {
         for (auto const& [t, d] : m) {
           ++c[0];
           if (d.first == d.second) continue;
+          if (!pairs.contains({l, t})) {   // no time of the file's for it: which places, and their own times to change
+            auto const own = [&](timetable const& x, location_idx_t const i) { return static_cast<int>(x.locations_.transfer_time_[i].count()); };
+            out << "D\t" << p << '\t' << to_idx(now->locations_.src_[l]) << '\t' << now->locations_.ids_[l].view() << '\t' << now->locations_.ids_[t].view() << '\t'
+                << d.first << '\t' << d.second << '\t' << own(*now, l) << '\t' << own(*given, l) << '\t' << own(*now, t) << '\t' << own(*given, t) << '\n';
+          }
           ++c[d.second == -1 ? 1 : d.first == -1 ? 2 : d.second > d.first ? (d.second == d.first + 1 ? 3 : 4) : 5];
         }
       }

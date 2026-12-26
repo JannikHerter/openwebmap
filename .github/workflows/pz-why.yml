@@ -1,0 +1,58 @@
+name: Trial - why, and three checks of the files
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/why.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-why, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 50 }
+  files:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir out; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          python3 -I scripts/data/transit-store.py restore; F=data/transit/feeds
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/data/transit-prepare-feed.py?ref=t3/transit-paris" -H 'Accept: application/vnd.github.raw' >prepare.py; grep -c 'def train_codes' prepare.py
+          gh release download trial-transit-countries -p pz-near-ch.tsv.zst -O - | zstd -dcq >near.tsv; wc -l near.tsv
+          mapfile -t o < <(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^prepare de|//p' | tr '|' '\n')
+          mkdir -p data/transit/build/feeds; python3 -I scripts/data/transit-prepare-feed.py $F/de.gtfs.zip data/transit/build/feeds/de --first-day "$(date -u +%F)" --days 60 "${o[@]}" | tail -2
+          (python3 -I trial/own.py data/transit/build/feeds de; python3 -I trial/own.py $F $(cd $F && ls ./*.gtfs.zip | sed 's/^..//; s/\.gtfs\.zip$//' | grep -vx de)) 2>&1 | tee out/own.txt
+          python3 -I trial/ch.py $F/ch.gtfs.zip near.tsv 2>&1 | tee out/ch.txt
+          python3 -I trial/codes.py prepare.py $F/*.gtfs.zip 2>&1 | tee out/codes.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-files, path: out, retention-days: 1 }
+  why:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p out w; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          bash trial/nigiri.sh; mkdir tests; cp data/transit/motis-src/motis/build/deps/nigiri/nigiri-test tests/; rm -rf data/transit/motis-src
+          for s in now2 given2; do gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D p; cat p/*.zst.* | tar -C w --zstd -x "pz-$s/tt.bin"; rm -r p; done
+          gh run download 51988901790 -R "$GITHUB_REPOSITORY" -n pz-changes -D c; zstd -dcq c/pairs.tsv.zst >pairs.tsv
+          gh run download 51988901790 -R "$GITHUB_REPOSITORY" -n pz-set-now2 -D s
+          img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          docker run --rm -u 0 -v "$PWD:/r" --entrypoint sh -e OWM_NOW=/r/w/pz-now2/tt.bin -e OWM_GIVEN=/r/w/pz-given2/tt.bin -e OWM_PAIRS=/r/pairs.tsv -e OWM_OUT=/r/out/changes.tsv "$img" -c 'mkdir -p /w/motis/deps/nigiri; /r/tests/nigiri-test --gtest_filter=owm.dump' | tail -5
+          sudo chown -R "$(id -u)" out; grep -av '^P' out/changes.tsv >out/diff.tsv; rm out/changes.tsv
+          python3 -I trial/why.py out/diff.tsv s/config.yml | tee out/why.txt | cut -c1-2000
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-why, path: out, retention-days: 1 }
