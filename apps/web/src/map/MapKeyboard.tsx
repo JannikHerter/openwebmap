@@ -2,6 +2,7 @@ import type { MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
+import { SAVED_LAYER, savedAt } from "../place/savedOnMap.ts";
 import { tidyName } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
@@ -58,7 +59,9 @@ export function visibleCentre(map: MapLibreMap): { x: number; y: number } | unde
 }
 
 function kindOf(layer: string): MapItemKind {
-  return layer === EVENT_LAYER ? "event" : POI_LAYERS.includes(layer) ? "poi" : "place";
+  if (layer === EVENT_LAYER) return "event";
+  if (layer === SAVED_LAYER) return "saved";
+  return POI_LAYERS.includes(layer) ? "poi" : "place";
 }
 
 function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
@@ -77,6 +80,9 @@ function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
       ...(p.rampOnly ? { rampOnly: true } : {}),
     });
     detail = t("a11yTrafficReport");
+  } else if (kind === "saved") {
+    name = String(p.name);
+    detail = t("saved");
   } else if (kind === "poi") {
     detail = p.kind ? kindLabel(`amenity=${String(p.kind)}`) : undefined;
     name = p.name ? tidyName(String(p.name)) : detail;
@@ -107,7 +113,7 @@ function inSight(map: MapLibreMap, point: { x: number; y: number }): boolean {
 
 /**
  * A click at the point opens this item, by the click handlers' own rules (the topmost report;
- * no overlay, then the nearest POI; a town's label without a POI): otherwise its number would
+ * no overlay, then a saved place, then the nearest POI; a town's label without a POI): otherwise its number would
  * open something else than what was heard (a neighbour, an overlay's popup, a pin).
  */
 function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number }): boolean {
@@ -118,6 +124,8 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
     return top !== undefined && toItem(map, top)?.id === item.id;
   }
   if (map.queryRenderedFeatures(at, { layers: present(OVERLAY_LAYERS) }).length) return false;
+  const mine = savedAt(map, point);
+  if (item.kind === "saved" || mine) return item.kind === "saved" && mine?.id === item.id;
   const poi = poiAt(map, point);
   // the same one, not another of the same name (bicycle parking) the zoom moved there
   // (by where it is drawn, within 2 px: each tile zoom rounds the coordinates a little)
@@ -135,7 +143,9 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
 
 /** The things drawn in view (traffic reports, places, towns), numbered. */
 function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: string } {
-  const layers = [EVENT_LAYER, ...POI_LAYERS, ...PLACE_LAYERS].filter((l) => map.getLayer(l));
+  const layers = [EVENT_LAYER, SAVED_LAYER, ...POI_LAYERS, ...PLACE_LAYERS].filter((l) =>
+    map.getLayer(l),
+  );
   const candidates = map
     .queryRenderedFeatures({ layers })
     .flatMap((f) => toItem(map, f) ?? [])

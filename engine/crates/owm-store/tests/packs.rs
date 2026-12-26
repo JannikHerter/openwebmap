@@ -100,6 +100,16 @@ fn same_blocks_same_bytes() {
     assert_eq!(built.len, file.len() as u64);
     assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
     assert_ne!(built.id, delta().1.id);
+    // also of sheets, whose CRC isn't in the root
+    let sheet = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("sheets", 1, Kind::Sheets, Codec::Raw);
+        w.sheet(data).unwrap();
+        w.finish().unwrap()
+    };
+    let (a, b) = (sheet(b"abc"), sheet(b"abd"));
+    assert_eq!((a.len, a.root), (b.len, b.root));
+    assert_ne!(a.id, b.id);
 }
 
 #[test]

@@ -84,13 +84,23 @@ class PmTilesTest {
     }
 
     @Test
+    fun `a tile left out on purpose is none`() = runTest {
+        val archive = Archive(deepTile = "owm:coarser")
+        val reader = PmTilesReader { offset, length ->
+            archive.bytes.copyOfRange(offset.toInt(), (offset + length).toInt())
+        }
+        assertNull(reader.tile(12, 2132, 1371))
+        assertEquals("zero", reader.tile(0, 0, 0)!!.decodeToString())
+    }
+
+    @Test
     fun `not an archive is said so`() = runTest {
         val reader = PmTilesReader { _, length -> ByteArray(length) }
         assertThrows(PmTilesException::class.java) { kotlinx.coroutines.runBlocking { reader.header() } }
     }
 
     /** A small archive as the PMTiles v3 spec lays it out: header, root, leaves, tile data. */
-    private class Archive {
+    private class Archive(deepTile: String = "deep") {
         val rootOffset = 127L
         var leafOffset = 0L
         val bytes: ByteArray
@@ -100,7 +110,7 @@ class PmTilesTest {
             fun put(b: String): Pair<Long, Int> = (data.size().toLong() to b.length).also { data.write(b.toByteArray()) }
             val zero = put("zero")
             val z1 = put("z1")
-            val deep = put("deep")
+            val deep = put(deepTile)
             val leaf = directory(listOf(PmEntry(zxyToTileId(12, 2132, 1371), deep.first, deep.second, 1)))
             val root = directory(
                 listOf(

@@ -70,7 +70,7 @@ function PriceRows({
 }
 
 /**
- * A fuel station's prices (FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
+ * A fuel station's prices (ES, FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
  * Luxembourg, the official maximum prices. Refreshed every 2 minutes while the card is open.
  */
 export function FuelInfo({ place }: { place: Place }) {
