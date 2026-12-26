@@ -3,8 +3,8 @@
 use crate::order::Order;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length};
 use owm_graph::block::{
-    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, MOST_WAYS, Node, Rule, TABLE, Way,
-    mask, side,
+    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Limit, Longer, MOST_WAYS, Node, Rule,
+    TABLE, Way, mask, side,
 };
 use owm_graph::guide::{self, Guide, What};
 use owm_graph::shapes::Shapes;
@@ -41,8 +41,26 @@ pub struct Converter<'a> {
     pub cut_off: usize,
     /// Of each road into another block its place among the roads between the two.
     ranks: HashMap<u32, u32>,
-    /// By (tile, edge): see [`limits`].
-    limits: HashMap<(u32, u32), u64>,
+    limits: Limits,
+}
+
+/// Ends of shapes that Valhalla has somewhere else than the road's junction: they are moved onto it.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Moved {
+    pub ends: usize,
+    /// In millionths of a degree.
+    pub furthest: u32,
+}
+
+impl Moved {
+    pub fn report(&self) -> String {
+        let Moved { ends, furthest } = self;
+        // (a degree of latitude, the longest one is)
+        let metres = f64::from(*furthest) * 0.1113;
+        format!(
+            "positions: junctions to a millionth of a degree (at most 6 cm away); {ends} ends of shapes moved onto their junction, by {furthest} millionths at most ({metres:.2} m)"
+        )
+    }
 }
 
 /// The roads between two blocks, sorted by what both of them know and no edit elsewhere changes: where the road
@@ -109,30 +127,38 @@ pub struct More<'a> {
     /// By (tile, node).
     names: Signs<'a>,
     lanes: HashMap<(u32, u32), &'a [u8]>,
-    limits: HashMap<(u32, u32), Vec<(u32, u64)>>,
 }
 
 type Signs<'a> = HashMap<(u32, u32), Vec<(u16, &'a [u8])>>;
 
 impl<'a> More<'a> {
     pub fn new(a: &Archive<'a>, g: &Graph) -> Self {
-        let mut m = More {
-            signs: HashMap::new(),
-            names: HashMap::new(),
-            lanes: HashMap::new(),
-            limits: HashMap::new(),
-        };
-        let tiles: std::collections::BTreeSet<u32> = g.edges.iter().map(|e| e.tile).collect();
-        for t in tiles.iter().map(|k| &a.tiles[k]) {
+        let mut m = More { signs: HashMap::new(), names: HashMap::new(), lanes: HashMap::new() };
+        for t in tiles(g).iter().map(|k| &a.tiles[k]) {
             for (node, k, kind, x) in t.signs() {
                 let signs = if node { &mut m.names } else { &mut m.signs };
                 signs.entry((t.key, k)).or_default().push((kind, x));
             }
             t.lanes().for_each(|(e, x)| _ = m.lanes.insert((t.key, e), x));
-            t.limits().for_each(|(e, k, v)| m.limits.entry((t.key, e)).or_default().push((k, v)));
         }
         m
     }
+}
+
+/// The tiles that the graph's roads are in.
+fn tiles(g: &Graph) -> BTreeSet<u32> {
+    g.edges.iter().map(|e| e.tile).collect()
+}
+
+/// Limits for vehicles, by (tile, edge): kind and value.
+type Limits = HashMap<(u32, u32), Vec<(u32, u64)>>;
+
+fn limits(a: &Archive, g: &Graph) -> Limits {
+    let mut out = Limits::new();
+    for t in tiles(g).iter().map(|k| &a.tiles[k]) {
+        t.limits().for_each(|(e, k, v)| out.entry((t.key, e)).or_default().push((k, v)));
+    }
+    out
 }
 
 /// The restrictions over several roads, both ways round and by block, their rules not numbered yet.
@@ -185,26 +211,6 @@ fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)
     }
     out.values_mut().for_each(|v| v.sort());
     (out, cut_off)
-}
-
-/// Which roads have [`block::NARROW`] or [`block::HOURS`] because of what Valhalla calls access restrictions.
-fn limits(a: &Archive, g: &Graph) -> HashMap<(u32, u32), u64> {
-    let tiles: BTreeSet<u32> = g.edges.iter().map(|e| e.tile).collect();
-    let mut out = HashMap::new();
-    for t in tiles.iter().map(|k| &a.tiles[k]) {
-        // type (6 bits), vehicles (12, the first is a car), whether it isn't for those who live there
-        for (e, kind, value) in t.limits().filter(|x| x.1 >> 6 & 1 == 1) {
-            let except = kind >> 18 & 1 == 1;
-            let bit = match kind & 63 {
-                k @ (1 | 2) if !except && value < block::CAR[k as usize - 1] => block::NARROW,
-                // open at certain hours, closed then, or only for those who live there then
-                6..=8 => block::HOURS,
-                _ => continue,
-            };
-            *out.entry((t.key, e)).or_default() |= 1u64 << bit;
-        }
-    }
-    out
 }
 
 /// The commonest first, at most so many.
@@ -283,7 +289,7 @@ impl<'a> Converter<'a> {
             if forward(&e.w) == 1 || e.opposite == NONE {
                 *k.ways.entry(way(g, e)).or_default() += 1;
             }
-            *k.rare.entry(block::pack_rare(&e.w, false) | self.limits(e)).or_default() += 1;
+            *k.rare.entry(block::pack_rare(&e.w, false)).or_default() += 1;
         }
         for n in &g.nodes[..g.own] {
             *k.access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
@@ -325,11 +331,6 @@ impl<'a> Converter<'a> {
         self.d = d;
     }
 
-    /// The bits of [`Edge::rare`] that say whether a car may use a road.
-    fn limits(&self, e: &crate::valhalla::Edge) -> u64 {
-        self.limits.get(&(e.tile, e.index)).copied().unwrap_or(0)
-    }
-
     pub fn key(&self, b: usize) -> Key {
         self.o.keys[b]
     }
@@ -346,13 +347,16 @@ impl<'a> Converter<'a> {
             let n = &g.nodes[o.nodes[p as usize] as usize];
             let first = out.edges.len() as u32;
             for (s, e) in g.out(o.nodes[p as usize] as usize).iter().enumerate() {
+                let edge = first + s as u32;
+                let limits = self.limits.get(&(e.tile, e.index)).into_iter().flatten();
+                out.limits.extend(limits.map(|&(kind, value)| Limit { edge, kind, value }));
                 let q = if e.to == NONE { NONE } else { o.position[e.to as usize] };
                 let (to, back) = if q >= from && q < to && e.opposite != NONE {
                     (q - from, (e.opposite - g.nodes[e.to as usize].first) as u8)
                 } else {
                     let cell = if e.to == NONE || e.opposite == NONE { 0 } else { o.cell(e.to) };
                     let rank = if cell == 0 { 0 } else { self.ranks[&(n.first + s as u32)] };
-                    out.border.push(Border { cell, rank, edge: first + s as u32 });
+                    out.border.push(Border { cell, rank, edge });
                     (BORDER | (out.border.len() - 1) as u32, 0)
                 };
                 let dead_end = to & BORDER == 0 && bits(g.nodes[e.to as usize].w[1], 49, 4) as u8 == DEAD_END;
@@ -384,7 +388,7 @@ impl<'a> Converter<'a> {
                     restrictions: bits(e.w[0], 46, 8) as u8,
                     heading: if s < ARMS { (n.w[3] >> (8 * s)) as u8 } else { 0 },
                     same_name: bits(e.w[2], 32, 8) as u8,
-                    rare: block::pack_rare(&e.w, odd_dead_end) | odd_back << 38 | self.limits(e),
+                    rare: block::pack_rare(&e.w, odd_dead_end) | odd_back << 38,
                 });
             }
             out.nodes.push(Node {
@@ -406,9 +410,6 @@ impl<'a> Converter<'a> {
                 out.extra_rules.push(*rule);
                 self.d.rules.len() + out.extra_rules.len() - 1
             });
-            if !r.backwards && rule[0] >> 46 & 1 == 1 && rule[2] >> 4 & 1 == 1 {
-                out.edges[r.edge as usize].rare |= 1 << block::HOURS;
-            }
             out.longer.push(Longer { rule: number as u16, ..r.clone() });
         }
         // the turns that the rules don't give
@@ -428,8 +429,9 @@ impl<'a> Converter<'a> {
         out
     }
 
-    /// Positions and shapes of a block. Counts the roads whose shape doesn't begin and end at its junctions.
-    pub fn shapes(&self, a: &Archive, b: usize, block: &Block, odd: &mut usize) -> Shapes {
+    /// Positions and shapes of a block, in millionths of a degree as Valhalla's shapes; its junctions have one more
+    /// digit, which is rounded.
+    pub fn shapes(&self, a: &Archive, b: usize, block: &Block, moved: &mut Moved) -> Shapes {
         let (g, o) = (self.g, self.o);
         let from = o.blocks[b];
         let node = |p: u32| &g.nodes[o.nodes[p as usize] as usize];
@@ -450,7 +452,10 @@ impl<'a> Converter<'a> {
                     }
                     let ends = [Some(node(p)), (e.to != NONE).then(|| &g.nodes[e.to as usize])];
                     for (end, at) in ends.iter().zip([line[0], line[line.len() - 1]]) {
-                        *odd += usize::from(end.is_some_and(|n| round(n) != at));
+                        let to = end.map_or(at, round);
+                        let far = to.0.abs_diff(at.0).max(to.1.abs_diff(at.1));
+                        moved.ends += usize::from(far > 0);
+                        moved.furthest = moved.furthest.max(far);
                     }
                     let start = s.points.len() as u32;
                     s.points.extend_from_slice(&line[1..line.len() - 1]);
@@ -462,7 +467,7 @@ impl<'a> Converter<'a> {
         s
     }
 
-    /// Names, signs, lanes and limits of a block's roads.
+    /// Names, signs and lanes of a block's roads.
     pub fn guide(&self, a: &Archive, more: &More, b: usize, block: &Block) -> Guide {
         let (g, o) = (self.g, self.o);
         let mut out = Guide::default();
@@ -510,9 +515,6 @@ impl<'a> Converter<'a> {
             }
             if let Some(t) = more.lanes.get(&key) {
                 out.more.push((k as u32, What::Lanes(number(t))));
-            }
-            for &(kind, value) in more.limits.get(&key).into_iter().flatten() {
-                out.more.push((k as u32, What::Limit(kind, value)));
             }
         }
         out.texts = vec![Vec::new(); texts.len()];
@@ -563,6 +565,10 @@ impl<'a> Converter<'a> {
             }
             block::turns(&self.d, got, p, &mut turns);
             for (s, (e, was)) in edges.iter().zip(g.out(id)).enumerate() {
+                let limits = got.limits_of(n.first + s as u32).iter().map(|x| (x.kind, x.value));
+                if !limits.eq(self.limits.get(&(was.tile, was.index)).into_iter().flatten().copied()) {
+                    return Err(format!("block {b} junction {p} road {s} has other limits"));
+                }
                 let common = side(self.d.way(got, e.way), e.reversed);
                 let mut x = block::unpack_rare(e.rare);
                 let to = if e.to & BORDER != 0 { NONE } else { o.nodes[(from + e.to) as usize] };
@@ -582,7 +588,7 @@ impl<'a> Converter<'a> {
                     | u64::from(e.curvature) << 60;
                 // both directions of a loop name the lower slot
                 let back = if e.to == p as u32 { e.back.min(s as u8) } else { e.back };
-                let odd = e.rare >> 38 & 0xff;
+                let odd = e.rare >> 38;
                 let mut slots = (s as u64) << 32 | if odd > 0 { odd - 1 } else { u64::from(back) } << 39;
                 if to == NONE {
                     slots = was.w[5] & (0x3fff << 32); // the neighbouring block knows it

@@ -558,7 +558,8 @@ impl FastRoads {
             let (lane, e) = (roads.lane(road), roads.edge(road).1);
             let factors = [Live::Unknown, Live::Speed(1)].map(|live| vehicle.factor(&lane, e, live));
             let speed = vehicle.speed(&lane, e);
-            self.states.push((number(s), [e.length, speed, factors[0], factors[1], lane.hours.into()]));
+            self.states
+                .push((number(s), [e.length, speed, factors[0], factors[1], roads.hours(road).into()]));
         }
     }
 

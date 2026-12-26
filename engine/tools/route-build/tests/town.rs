@@ -1,7 +1,7 @@
 //! An artificial town, from its blocks to the files and back to routes: every route must be as good as a search
 //! over the whole town finds it, and break no rule.
 
-use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, HOURS, Longer, NARROW, Node, walk};
+use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Limit, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Live;
 use owm_route::live::Frame;
@@ -52,7 +52,8 @@ fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64
     let who = |open| u64::from(open) | 1 << 7 | slow(open);
     let access = who(open) | who(back) << 12;
     let (surface, lane) = (if open { 1 } else { 4 }, class / 2);
-    [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents)]
+    // (some have a limit for cars)
+    [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents) | 1 << 25]
 }
 
 /// The blocks are numbered as their keys sort: four by four, and four of those.
@@ -81,7 +82,7 @@ fn town(seed: u64) -> Town {
     }
     let d = Dictionary {
         ways,
-        rare: vec![0, 1 << NARROW, 1 << HOURS],
+        rare: vec![0],
         access: vec![0xfff],
         // for cars, and for all
         rules: vec![[0, 0, 1 << 4], [0, 0, 0b1_0000_0111 << 4]],
@@ -210,10 +211,12 @@ fn town(seed: u64) -> Town {
                 grade: 4 + s.length as u8 % 5,
                 restrictions,
                 heading: s.heading,
-                // a few streets are too small for cars, and at some it depends on the hour
-                rare: d.rare.get(s.length as usize % 40).copied().unwrap_or(0),
                 ..Edge::default()
             };
+            // a few streets are too narrow for cars, and at some it depends on the hour
+            if let Some(&(kind, value)) = [(2, 150), (6, 0), (2, 250)].get(s.length as usize % 40) {
+                block.limits.push(Limit { edge: first + k as u32, kind: 1 << 6 | kind, value });
+            }
             block.edges.push(edge);
         }
         let count = block.edges.len() as u32 - first;
@@ -256,14 +259,19 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
     };
     let way: Vec<u32> =
         r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
-    let hours = way.iter().any(|&r| roads.edge(r).1.rare >> HOURS & 1 == 1);
+    let limit = |road: u32, kind: u32| {
+        let (b, k) = roads.place(road);
+        let x = roads.blocks[b as usize].limits.iter().find(|x| x.edge == k && x.kind & 63 == kind);
+        x.map(|x| x.value)
+    };
+    let hours = way.iter().any(|&r| limit(r, 6).is_some());
     assert_eq!(r.hours, who == 1 && hours, "whether it depends on the hour");
     let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
     for (i, &road) in way.iter().enumerate() {
         let (_, e) = roads.edge(road);
         let w = d.ways[e.way as usize];
         assert_eq!(if e.reversed { w[4] } else { w[1] } & who, who, "against a one-way street");
-        assert!(who != 1 || e.rare >> NARROW & 1 == 0, "a car in a street that is too small");
+        assert!(who != 1 || limit(road, 2) != Some(150), "a car in a street that is too narrow");
         let Some(&next) = way.get(i + 1) else { continue };
         let (at, came) = roads.end(road).unwrap();
         assert_eq!(at, roads.start(next), "a gap");

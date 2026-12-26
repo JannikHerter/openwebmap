@@ -936,9 +936,7 @@ impl RouteJob {
             cost: best.0 - ZERO,
             time: sum(&times),
             length: sum(&lengths),
-            hours: way
-                .iter()
-                .any(|&v| road(&g, v).map_or_else(|| middle.state(v).hours, |r| roads.lane(r).hours)),
+            hours: way.iter().any(|&v| road(&g, v).map_or_else(|| middle.state(v).hours, |r| roads.hours(r))),
             line,
             roads: way.iter().zip(lengths.iter().zip(&times)).map(|(&v, (&l, &t))| (name(v), l, t)).collect(),
             work,

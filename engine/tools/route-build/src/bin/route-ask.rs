@@ -230,7 +230,7 @@ fn main() {
                     files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
                 let edge = &block.edges[e as usize];
                 let node = block.nodes[block.nodes.partition_point(|n| n.first <= e) - 1];
-                let lane = vehicle.mode().lane(d.way(&block, edge.way), edge);
+                let lane = vehicle.mode().lane(&d, &block, e);
                 println!(
                     "  {b:x}/{e}: {length} m, {:.1} s, {:.1} km/h, class {}, kind {}, junction kind {} flags {:b}, residents {}, nowhere {}",
                     f64::from(*time) / 1000.0,

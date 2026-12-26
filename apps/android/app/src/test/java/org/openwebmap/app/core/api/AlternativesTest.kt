@@ -86,6 +86,20 @@ class AlternativesTest {
     }
 
     @Test
+    fun `finds every kilometre of a long ferry, and nothing 100 m beside it`() {
+        fun lonM(lat: Double) = 111_320 * cos(lat * PI / 180)
+        val (a, b) = listOf(km(0, 0), km(200, 240))
+        val index = RouteIndex(listOf(a, b), doubleArrayOf(0.0, 300_000.0))
+        for (i in 0..300) {
+            val f = i / 300.0
+            val lat = a.lat + (b.lat - a.lat) * f
+            val lon = a.lon + (b.lon - a.lon) * f
+            assertEquals(i * 1000.0, index.nearest(LngLat(lon, lat))!!.alongM, 0.5)
+            assertNull(index.nearest(LngLat(lon + 100 / lonM(lat), lat)))
+        }
+    }
+
+    @Test
     fun `spreads each maneuver's time over its length`() {
         val line = timeline(route(listOf(km(0, 0), km(1, 0), km(3, 0)), 36.0)) // 10 m/s
         assertEquals(3000.0, line.metres[2], 5.0)
@@ -138,6 +152,16 @@ class AlternativesTest {
     @Test
     fun `finds no road of its own on the same route`() {
         assertEquals(Comparison(0.0, emptyList()), compare(Prepared(straight), Prepared(straight)))
+    }
+
+    @Test
+    fun `finds a long, slanted ferry shared, so nearly the same trip is no choice`() {
+        val ferry = route(listOf(km(0, 0), km(20, 0), km(200, 240), km(220, 240)))
+        assertEquals(Comparison(0.0, emptyList()), compare(Prepared(ferry), Prepared(ferry)))
+        // another street for 4 km on the way to the port
+        val street = route(listOf(km(0, 0), km(5, 0), km(5, 1), km(7, 1), km(7, 0), km(20, 0), km(200, 240), km(220, 240)))
+        assertEquals(4_000.0, compare(Prepared(street), Prepared(ferry)).ownM, 50.0)
+        assertEquals(Rejection.SIMILAR, rejection(Prepared(street), listOf(Prepared(ferry))))
     }
 
     @Test
@@ -357,6 +381,15 @@ class AlternativesTest {
         // off at km 400, 1 km north and back to km 400.05: 2 km for 50 m
         val loop = route(listOf(km(0, 0), km(400, 0), km(400, 1), km(400.05, 1.0), km(400.05, 0.0), km(800, 0)), 100.0)
         assertEquals(Rejection.DETOUR, rejection(Prepared(loop), listOf(long)))
+    }
+
+    @Test
+    fun `drops a route from or to somewhere else, however quick`() {
+        // 1.2 km from the start: the router took another road there
+        val later = route(listOf(km(1.2, 0.0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)), 90.0)
+        val short = route(listOf(km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(18.8, 0.0)), 90.0)
+        assertEquals(Rejection.ELSEWHERE, rejection(Prepared(later), listOf(best)))
+        assertEquals(Rejection.ELSEWHERE, rejection(Prepared(short), listOf(best)))
     }
 
     @Test

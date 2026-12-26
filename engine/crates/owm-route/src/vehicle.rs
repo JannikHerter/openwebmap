@@ -4,7 +4,8 @@
 use crate::bike::{Bike, Kind};
 use crate::cost::{self, Car, ESCALATOR, LADDER, Lane, Live, RAIL_FERRY, STEPS, ms};
 use crate::foot::Foot;
-use owm_graph::block::{Edge, HOURS, NARROW, Node, Way};
+use owm_graph::block::{Block, Dictionary, Edge, Node, Rule, Way, side};
+use owm_graph::car;
 use owm_graph::turns::{Arm, Turn};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,12 +29,39 @@ impl Mode {
         }
     }
 
-    pub fn lane(self, way: &Way, e: &Edge) -> Lane {
+    /// Number `k` of a block's roads.
+    pub fn lane(self, d: &Dictionary, b: &Block, k: u32) -> Lane {
+        let e = &b.edges[k as usize];
+        let way = d.way(b, e.way);
+        let mut lane = self.usual(way, e.reversed);
+        // (one bit per kind of vehicle says whether there are limits for it)
+        if self == Mode::Car && side(way, e.reversed)[2] >> 25 & self.access() != 0 {
+            // Not at the ends of a route either, where Valhalla would take such a road: it begins on the next one
+            let limited = car::Lane::new(d, b, k);
+            lane.open &= limited.fits;
+            lane.destination_only = limited.destination_only;
+        }
+        lane
+    }
+
+    /// Whether it depends on the hour if a car may use a road, or which way it may go on from it. It counts as
+    /// open and allowed.
+    pub fn hours(self, d: &Dictionary, b: &Block, k: u32) -> bool {
+        let limited = |kind: u32| matches!(kind & 63, 6..=8) && u64::from(kind >> 6) & self.access() != 0;
+        let timed = |r: &Rule| r[0] >> 46 & 1 == 1 && self.restricted(r[2] >> 4 & 0xfff);
+        self == Mode::Car
+            && (b.limits_of(k).iter().any(|x| limited(x.kind))
+                || b.longer
+                    .iter()
+                    .any(|x| x.edge == k && !x.backwards && d.rules.get(x.rule as usize).is_some_and(timed)))
+    }
+
+    /// A way without the limits that single roads have.
+    pub fn usual(self, way: &Way, reversed: bool) -> Lane {
         let own = if self == Mode::Car { 1 } else { self.access() };
-        let mut lane = Lane::new(way, e.reversed, own);
+        let mut lane = Lane::new(way, reversed, own);
         lane.open &= match self {
-            Mode::Car => e.rare >> NARROW & 1 == 0,
-            Mode::Bike => true,
+            Mode::Car | Mode::Bike => true,
             Mode::Foot => lane.difficulty <= 1,
             // no worse than fine gravel. Valhalla takes stairs and escalators too if the way round is long: then the
             // app asks again without them
@@ -41,7 +69,6 @@ impl Mode {
                 lane.difficulty == 0 && lane.surface <= 3 && !matches!(lane.kind, STEPS | ESCALATOR | LADDER)
             }
         };
-        lane.hours = self == Mode::Car && e.rare >> HOURS & 1 == 1;
         lane
     }
 

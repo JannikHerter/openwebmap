@@ -43,7 +43,7 @@ fn main() {
             d: &c.d,
             count: c.blocks(),
             block: &|b| c.block(b),
-            shapes: &|b, x| c.shapes(&a, b, x, &mut 0),
+            shapes: &|b, x| c.shapes(&a, b, x, &mut Default::default()),
             guide: &|b, x| c.guide(&a, &more, b, x).to_bytes(),
         };
         // with these two the roads of a block can be found in Valhalla's files again

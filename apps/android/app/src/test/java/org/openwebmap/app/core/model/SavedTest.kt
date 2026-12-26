@@ -141,42 +141,50 @@ class SavedTest {
     }
 
     @Test
-    fun `stores trimmed notes and lists and groups by list`() {
-        var saved = listOf(SavedPlace(dom), SavedPlace(office))
-        saved = withDetails(saved, "w1", note = "  Tower closes at 5  ", list = " Trip  2027 ")
-        assertEquals(SavedPlace(dom, note = "Tower closes at 5", list = "Trip 2027"), saved[0])
-        assertEquals(listOf(SavedGroup(null, listOf(SavedPlace(office))), SavedGroup("Trip 2027", listOf(saved[0]))), groupByList(saved))
-        assertEquals(listOf("Trip 2027"), listNames(saved))
-        // only the note: the list stays
-        assertEquals("Trip 2027", withDetails(saved, "w1", note = "x")[0].list)
-        saved = withDetails(saved, "w1", note = "", list = "")
-        assertEquals(SavedPlace(dom), saved[0])
+    fun `trims a note, and empty text removes it`() {
+        val saved = withNote(listOf(SavedPlace(dom), SavedPlace(office)), "w1", "  Tower closes at 5  ")
+        assertEquals(listOf(SavedPlace(dom, note = "Tower closes at 5"), SavedPlace(office)), saved)
+        assertEquals(listOf(SavedPlace(dom), SavedPlace(office)), withNote(saved, "w1", " "))
+        assertSame(saved, withNote(saved, "w1", "Tower closes at 5"))
+    }
+
+    @Test
+    fun `gives a place one label, home, work or the user's own`() {
+        var saved = withOwnLabel(emptyList(), office, " 🏋️  Gym ")!!
+        assertEquals(listOf(SavedPlace(office, ownLabel = "🏋️ Gym")), saved)
+        saved = withLabel(saved, office, PlaceLabel.WORK)!!
+        assertEquals(listOf(SavedPlace(office, PlaceLabel.WORK)), saved)
+        saved = withOwnLabel(saved, office, "Gym")!!
+        assertEquals(listOf(SavedPlace(office, ownLabel = "Gym")), saved)
+        assertEquals(listOf(SavedPlace(office)), withOwnLabel(saved, office, ""))
+        // nothing typed for a place that isn't saved: not saved for it
+        assertEquals(emptyList<SavedPlace>(), withOwnLabel(emptyList(), office, " "))
     }
 
     @Test
     fun `saves the place, keeps one home and takes the label back on a second tap`() {
-        var saved = withLabel(emptyList(), dom, PlaceLabel.HOME)
+        var saved = withLabel(emptyList(), dom, PlaceLabel.HOME)!!
         assertEquals(listOf(SavedPlace(dom, PlaceLabel.HOME)), saved)
-        saved = withLabel(saved, office, PlaceLabel.HOME)
+        saved = withLabel(saved, office, PlaceLabel.HOME)!!
         assertNull(saved.first { it.place.id == "w1" }.label)
         assertEquals(PlaceLabel.HOME, saved.first { it.place.id == "n2" }.label)
-        saved = withLabel(saved, office, PlaceLabel.HOME)
+        saved = withLabel(saved, office, PlaceLabel.HOME)!!
         assertFalse(saved.any { it.label != null })
         assertEquals(2, saved.size)
     }
 
     @Test
     fun `home and work are two labels, and a place can change from one to the other`() {
-        var saved = withLabel(emptyList(), dom, PlaceLabel.HOME)
-        saved = withLabel(saved, office, PlaceLabel.WORK)
+        var saved = withLabel(emptyList(), dom, PlaceLabel.HOME)!!
+        saved = withLabel(saved, office, PlaceLabel.WORK)!!
         assertEquals(mapOf("w1" to PlaceLabel.HOME, "n2" to PlaceLabel.WORK), saved.associate { it.place.id to it.label })
-        saved = withLabel(saved, office, PlaceLabel.HOME)
+        saved = withLabel(saved, office, PlaceLabel.HOME)!!
         assertEquals(mapOf("w1" to null, "n2" to PlaceLabel.HOME), saved.associate { it.place.id to it.label })
     }
 
     @Test
     fun `a new place goes first, and one saved already stays where it is`() {
-        val saved = withSaved(listOf(SavedPlace(office)), dom)
+        val saved = withSaved(listOf(SavedPlace(office)), dom)!!
         assertEquals(listOf("w1", "n2"), saved.map { it.place.id })
         assertSame(saved, withSaved(saved, office.copy(name = "Büro")))
     }
@@ -184,37 +192,22 @@ class SavedTest {
     private fun places(prefix: String, n: Int) = List(n) { SavedPlace(Place(id = "$prefix$it", name = "$prefix$it", lngLat = LngLat(6.0, 50.0))) }
 
     @Test
-    fun `imports only what fits, so the next save drops none of it`() {
-        val own = places("own", 90)
-        val (saved, added, skipped) = mergePlaces(own, places("imp", 200) + own[0])
-        assertEquals(MAX_SAVED, saved.size)
-        assertEquals(10, added)
-        assertEquals(190, skipped)
-        assertEquals(own, saved.take(90))
-        val next = withSaved(saved, dom)
-        assertEquals(MAX_SAVED, next.size)
-        assertEquals(90, next.count { it.place.id.startsWith("own") })
-        assertEquals(9, next.count { it.place.id.startsWith("imp") })
+    fun `a full list takes no new place, and never drops one for it`() {
+        val room = places("own", MAX_SAVED - 1)
+        val full = withSaved(room, dom)!!
+        assertEquals(listOf(SavedPlace(dom)) + room, full)
+        assertNull(withSaved(full, office))
+        assertNull(withLabel(full, office, PlaceLabel.HOME))
+        // a place on it can still become home
+        assertEquals(listOf(SavedPlace(dom, PlaceLabel.HOME)) + room, withLabel(full, dom, PlaceLabel.HOME))
     }
 
     @Test
-    fun `drops one place at most from a list over the limit`() {
-        // imported before imports kept to the limit
-        val over = places("p", 290)
-        val next = withSaved(over, dom)
-        assertEquals(290, next.size)
-        assertEquals("w1", next[0].place.id)
-        assertFalse(next.any { it.place.id == "p289" })
-    }
-
-    @Test
-    fun `drops the oldest place when full, but never home or work`() {
-        val many = List(100) { SavedPlace(numbered(it), if (it == 99) PlaceLabel.WORK else null) }
-        val next = withSaved(many, dom)
-        assertEquals(100, next.size)
-        assertEquals("w1", next[0].place.id)
-        assertTrue(next.any { it.label == PlaceLabel.WORK })
-        assertFalse(next.any { it.place.id == "n98" })
+    fun `imports only what fits`() {
+        val own = places("own", MAX_SAVED - 10)
+        val merged = mergePlaces(own, places("imp", 200) + own[0])
+        assertEquals(own + places("imp", 10), merged.saved)
+        assertEquals(10 to 190, merged.added to merged.skipped)
     }
 
     @Test

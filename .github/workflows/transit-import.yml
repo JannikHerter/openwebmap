@@ -13,7 +13,11 @@ name: Transit import
 # (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
 # TRANSIT_UPLOAD_KEY in the environment transit-upload (deployments from main only). Until
 # TRANSIT_UPLOAD_TARGET is set, the schedule doesn't run (the box still imports itself).
-# A pull request that changes the import runs it too, without the upload.
+# A pull request that changes the import runs it too, without the upload, once it has the
+# `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either). Such a
+# trial takes the files of the last daily import and loads only the feeds that main's list doesn't have
+# or that have no file yet: the publishers aren't asked about the others (transit-feeds.py trial). So merge main
+# into a branch before you start it there: a feed that main has changed since would count as the branch's.
 
 on:
   schedule:
@@ -36,6 +40,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/transit-import.yml
       - scripts/ci/runner-swap.sh
@@ -48,6 +53,8 @@ on:
       - scripts/data/refresh-transit.sh
       - scripts/data/transit-exits.py
       - scripts/data/regions.sh
+      - scripts/data/sharing-feeds.jsonl
+      - scripts/data/sharing-feeds.py
       - scripts/data/transit-feeds.jsonl
       - scripts/data/transit-feeds.py
       - scripts/data/transit-feeds.sh
@@ -69,7 +76,13 @@ defaults:
 
 # (for the whole run, so a backup's "due" asks only once the run before it has finished)
 concurrency:
-  group: transit-import-${{ github.ref }}
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    transit-import-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && github.ref || github.run_id }}
   # (a new push to a pull request replaces its running import; the daily runs wait)
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -78,7 +91,11 @@ jobs:
   # uploaded since 05:00 UTC (the monitor's day); a run from the Actions tab or a pull request
   # always does
   due:
-    if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
+    if: >-
+      (github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != '') &&
+      (github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -136,11 +153,15 @@ jobs:
       # container the kernel killed Europe's import at half of that, and nothing else runs here
       # (docs/data-sources/transit.md#import-memory)
       TRANSIT_IMPORT_MEM: none
+      # not the daily import, but a try of a pull request or a branch
+      TRANSIT_TRIAL: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && '1' || '' }}
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # (a pull request is tested merged with main: HEAD^1 is that main)
+          fetch-depth: 2
       # Cache just the image, keyed by the pinned sources, images and patches.
       - id: motis
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -163,15 +184,38 @@ jobs:
           path: motis.tar
           key: ${{ steps.motis.outputs.cache-primary-key }}
       # the feeds' last good files and what is known about them (ETags, trips per day), so an
-      # unchanged feed isn't downloaded again. Not on pull requests (a fork's token can't see
-      # drafts): they download every feed. Without the store so does this run
+      # unchanged feed isn't downloaded again. Without the store the daily run downloads every feed,
+      # a trial stops
       - name: Restore the last good feeds
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/data/transit-store.py restore || echo "::warning::the store of the feeds could not be read"
+        run: |
+          python3 -I scripts/data/transit-store.py restore || {
+            [[ -z $TRANSIT_TRIAL ]] || exit 1
+            echo "::warning::the store of the feeds could not be read"
+          }
+      # (a few publishers' servers don't answer the runners: our own server passes those files on,
+      # docs/data-sources/transit.md#feeds)
       - name: Download the feeds
+        if: ${{ !env.TRANSIT_TRIAL }}
+        env:
+          TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
         run: scripts/data/download-transit.sh
+      - name: Download the feeds that main doesn't have
+        if: env.TRANSIT_TRIAL
+        env:
+          TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
+        run: |
+          # (HEAD^1 is a pull request's target branch, and that needn't be main)
+          main=HEAD^1
+          if [[ $GITHUB_BASE_REF != main ]]; then
+            git fetch -q --depth=1 origin main
+            main=FETCH_HEAD
+          fi
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$main" scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
+          python3 -I scripts/data/transit-feeds.py trial "$RUNNER_TEMP/base-feeds.txt"
       - name: Swap for the import
         run: scripts/ci/runner-swap.sh
       # nothing for a few countries; for hundreds of feeds a compressed disk
@@ -204,6 +248,11 @@ jobs:
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
           echo "look=$rc" >>"$GITHUB_OUTPUT"
+      # the daily import has an older file of a feed that doesn't load, but none of a new one. And a
+      # feed that this pull request's scripts can't unpack is only a warning in the import's log
+      - name: Did the new feeds load, and could every feed be unpacked?
+        if: env.TRANSIT_TRIAL
+        run: python3 -I scripts/data/transit-feeds.py new "$RUNNER_TEMP/base-feeds.txt" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       # (the job "due" looks for this step by its name: scripts/data/transit-uploaded-since.sh)
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -241,5 +290,5 @@ jobs:
           key: transit-walks-${{ github.run_id }}
       - if: steps.report.outputs.look != '0'
         run: |
-          echo "::error::feeds need a look (too old, or many failed at once), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
+          echo "::error::feeds need a look (too old, many failed at once, or realtime names merged trips), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
           exit 1

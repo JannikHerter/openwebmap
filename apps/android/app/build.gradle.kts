@@ -167,8 +167,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.9.0"
+        versionCode = 11
+        versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
@@ -253,6 +253,8 @@ android {
         // that the others are complete
         disable += setOf("MissingTranslation", "ExtraTranslation")
         warningsAsErrors = true
+        // what a push to a pull request leaves to the merge train and main (ci.yml, docs/development.md#ci-runners)
+        ignoreTestSources = providers.gradleProperty("owm.quick").isPresent
     }
 
     testOptions {
@@ -268,6 +270,7 @@ android {
                 // (a library belongs to one class loader, and Robolectric makes its own)
                 it.systemProperty("org.robolectric.packagesToNotAcquire", "org.openwebmap.app.core.engine.Native")
                 it.inputs.dir("src/androidTest/assets").withPropertyName("recordedAnswers").withPathSensitivity(PathSensitivity.RELATIVE)
+                if (providers.gradleProperty("owm.quick").isPresent) it.filter.excludeTestsMatching("*.AppFlowTabletTest")
                 // Three processes at a time: a fourth only adds another start of Robolectric
                 // (~4 s of CPU each) on the 4 cores CI has. They live for seconds, so compiling
                 // code quickly pays off more than compiling it well (C1 only), and a collector
@@ -304,7 +307,7 @@ aboutLibraries {
     }
     license {
         strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
-        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause")
+        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC")
     }
 }
 

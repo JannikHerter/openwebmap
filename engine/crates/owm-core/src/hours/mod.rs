@@ -187,21 +187,31 @@ impl<'a> Hours<'a> {
         })
     }
 
+    /// A time on a day's clock. None if the sun doesn't rise or set then.
+    fn minute(&self, time: Time, day: Day, ahead: usize) -> Option<i32> {
+        Some(match time {
+            Time::At(minutes) => minutes,
+            Time::Sun(sun, plus) => {
+                plus + sun::minute(sun, day, self.at.lon, self.at.lat, self.clock.offsets[ahead])?
+            }
+        })
+    }
+
     /// The minutes of a day a time covers, or those of the night after it (`night`: `day` is the
     /// day after the rule's). None if the sun doesn't rise or set, or not in that order.
     fn on_day(&self, span: &Span, day: Day, ahead: usize, night: bool) -> Option<(i32, i32)> {
-        let minute = |time| match time {
-            Time::At(minutes) => Some(minutes),
-            Time::Sun(sun, plus) => {
-                Some(plus + sun::minute(sun, day, self.at.lon, self.at.lat, self.clock.offsets[ahead])?)
-            }
-        };
-        let after_midnight = |time| match time {
-            Time::At(minutes) => Some(minutes - DAY),
-            sun => minute(sun),
+        // Whether it goes on after midnight is known once the sun's times are: "dawn-05:00" is an hour
+        // in June and a night in December.
+        let overnight = |day, ahead| {
+            span.overnight
+                && match (span.from, span.to) {
+                    (Time::At(_), Time::At(_)) => true,
+                    (from, Time::At(to)) => self.minute(from, day, ahead).is_some_and(|from| to - DAY < from),
+                    (from, to) => self.minute(from, day, ahead) > self.minute(to, day, ahead),
+                }
         };
         let (from, to) = if night {
-            if !span.overnight {
+            if !overnight(day - 1, ahead.saturating_sub(1)) {
                 return None;
             }
             let from = match span.from {
@@ -209,9 +219,19 @@ impl<'a> Hours<'a> {
                 Time::At(from) if from >= DAY => from - DAY,
                 _ => 0,
             };
-            (from, after_midnight(span.to)?)
+            let to = match span.to {
+                Time::At(minutes) => minutes - DAY,
+                sun => self.minute(sun, day, ahead)?,
+            };
+            (from, to)
         } else {
-            (minute(span.from)?, if span.overnight { DAY } else { minute(span.to)? })
+            let to = match span.to {
+                _ if overnight(day, ahead) => DAY,
+                // (written as the next day's, but the sun was up before)
+                Time::At(minutes) if span.overnight => minutes - DAY,
+                time => self.minute(time, day, ahead)?,
+            };
+            (self.minute(span.from, day, ahead)?, to)
         };
         (from < to).then_some((from, to))
     }

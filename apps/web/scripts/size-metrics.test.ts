@@ -69,10 +69,12 @@ it("takes the Brotli copy's size where the build wrote one", () => {
     "embed.html": `<script type="module" src="/assets/small-S.js"></script>`,
     "assets/main-A.js": big,
     "assets/main-A.js.br": "12345",
+    "index.html.br": "1234567",
     // too small for a copy: compressed here
     "assets/small-S.js": "export const s=1;",
   });
   expect(webMetrics(dir)).toEqual({
+    "web.initial.page": 7,
     "web.initial.js": 5,
     "web.initial.css": 0,
     "web.initial.files": 1,

@@ -96,6 +96,24 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds a house by street, number and postcode when it has another town`() {
+        fun first(q: String) = ask("/api", "q" to q).firstOrNull()?.let { "${it.s("street")} ${it.s("housenumber")}" }
+        assertEquals("Münzgasse 32", first("Münzgasse 32, 72070 Unterstadt"))
+        assertEquals("Münzgasse 32", first("72070 Unterstadt, Münzgasse 32"))
+        // (it has another postcode)
+        assertTrue(ask("/api", "q" to "Münzgasse 32, 10115 Unterstadt").none { it.s("housenumber") == "32" })
+    }
+
+    @Test
+    fun `an address says its street's other names`() {
+        val hit = ask("/api", "q" to "Kleine Reutlinger Straße 16", marktplatz, marktplatzLat).first()
+        assertEquals("Reutlinger Straße", hit.s("street"))
+        assertEquals("16", hit.s("housenumber"))
+        assertEquals(listOf("Kleine Reutlinger Straße"), hit["street_names"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertFalse("street_names" in ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first())
+    }
+
+    @Test
     fun `finds a house whose city is not its street's by street, number and city`() {
         // search.rs `house_whose_city_is_not_its_streets`: the shop and the house next to it have
         // Rollingen as their city, the street Mersch (a hidden street of their own), and the
@@ -114,6 +132,70 @@ class OfflineSearchTest {
             val first = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()
             assertEquals(q, id, first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
         }
+    }
+
+    @Test
+    fun `the nearest in the country comes before what is called so far away`() {
+        // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
+        // near Berlin, villages in Slovakia whose name begins so
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
+        fun ids(q: String): List<String?> {
+            val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
+            val answer = local.answer("/api", query)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals(setOf("1", "2", "3", "4", "5"), ids("hno").take(5).toSet())
+        assertEquals("103", ids("Hnojné 3").first())
+        // nothing in the city the query names is too far away, also with the city in its own name
+        assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
+        // the village, not the stop in it
+        assertEquals("303", ids("il-marsa").first())
+    }
+
+    @Test
+    fun `the street in the town typed comes before another town's house with the number`() {
+        // search.rs `a_street_without_the_number_in_the_town_typed`: a village's district is called
+        // like the town, whose street of the same name lacks the number
+        val file = File("src/test/resources/fixtures/offline/other-town.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for ((q, id) in listOf(
+            "Gartenstraße 17 Tübingen" to "10",
+            "Gartenstraße 17, 72074 Tübingen" to "10",
+            "Gartenstraße 16 Tübingen" to "11",
+            // half of a double number
+            "Gartenstraße 31 Tübingen" to "13",
+            "Lindenweg 5 Tübingen" to "30",
+            "Gartenstr. 17 Tübingen" to "10",
+            // (not the village's number 17, once its 18 comes after the street)
+            "Straße 17 Juni 18 Tübingen" to "90",
+            "Straße 17 Juni 16 Tübingen" to "91",
+            // the village's postcode, its name, the district's whole name
+            "Gartenstraße 17, 72119 Tübingen" to "21",
+            "Gartenstraße 17 Ammerbuch" to "21",
+            "Gartenstraße 17 Landkreis Tübingen" to "21",
+            // a house in the town itself, whatever a street's name has of the words
+            "St. Georgen 7 Tübingen" to "61",
+            // no street typed: the one that begins like the town, not any street there
+            "9 Tübingen" to "71",
+            // the house is on a street of the town that goes on into the village
+            "Talweg 6 Tübingen" to "83",
+            // the town has no such street, or it ends long before that number
+            "Mühlgasse 4 Tübingen" to "51",
+            "Gartenstraße 300 Tübingen" to "23",
+            "Kirchstr. 5 Tübingen" to "102",
+            "Schulstr. 9 Tübingen" to "110",
+        )) {
+            assertEquals(q, id, ids(q).first())
+        }
+        assertEquals(listOf("10", "21"), ids("Gartenstraße 17 Tübingen").take(2))
     }
 
     @Test
@@ -179,6 +261,85 @@ class OfflineSearchTest {
         // … also while it is being typed: "rwe" starts within one edit of "rewe"
         val typing = ask("/api", "q" to "Rwe", marktplatz, marktplatzLat)
         assertTrue(typing.map { it.s("name") }.toString(), typing.any { it.s("name")?.lowercase()?.contains("rewe") == true })
+    }
+
+    @Test
+    fun `finds an address with a typo in the street or the town`() {
+        // e2e_tests.rs `address_with_a_typo`: the house number is no word of the street, so a typo
+        // in the street or the town used to end without the house
+        for (q in listOf(
+            "Münzgsase 32 Tübingen",
+            "Münzgasse 32 Tübignen",
+            "32 Münzgasse Tübignen",
+            "Munzgsase 32, Tübingen",
+            // a word that no address has: the others are enough
+            "Münzgsase 32 Tübingen Hinterhof",
+        )) {
+            val hit = ask("/api", "q" to q).first()
+            assertEquals(q, listOf("Münzgasse", "32"), listOf(hit.s("street"), hit.s("housenumber")))
+        }
+        // a number that the street doesn't have: no other house instead
+        assertEquals(emptyList<Any>(), houses("Münzgsase 999 Tübingen"))
+        // the town is only in the addresses: no place in the region has its name
+        val local = open(File("src/test/resources/fixtures/offline/hn-city.search.sqlite"))
+        assertTrue(local.index.nameWord("rollingen").isEmpty())
+        val rollingen = OfflineGeocoder { listOf(local) }
+        for (q in listOf("Rue de Luxembourg 187, Rollignen", "Rue de Luxembuorg 187, Rollingen")) {
+            val first = Json.parseToJsonElement(rollingen.answer("/api", listOf("q" to q)).body).jsonObject["features"]!!.jsonArray.first()
+            assertEquals(q, "2001", first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
+        }
+    }
+
+    /** The house numbers of streets found, not the places found by a name of their own (an answer shows both alike). */
+    private fun houses(q: String) = region.search(SearchParams(q = q)).filter { it.target.isHn }.map {
+        region.index.info(it.target.doc)!!.names["default"]!! to region.index.housenumbers(it.target.doc)[it.target.hn].text
+    }
+
+    @Test
+    fun `what the search for the houses of misspelled streets leaves alone`() {
+        // e2e_tests.rs `address_with_a_typo_or_not`
+        // no typo: the street lacks the number, and a similar one that has it is another address
+        assertEquals("Hirschgasse" to "12", houses("Hirschgasse 12 Tübingen").first())
+        assertEquals(emptyList<Any>(), houses("Kirchgasse 12 Tübingen"))
+        // a short word is needed as typed
+        assertEquals(emptyList<Any>(), houses("Zx Münzgsase 32 Tübingen"))
+        // a word of the street's name is needed, not only its town …
+        assertEquals(emptyList<Any>(), houses("B 5 Tübignen"))
+        assertEquals(emptyList<Any>(), houses("Biererstraße 5, 72070 Tübingen Altstadt"))
+        // … a short one as a whole
+        val am = houses("Am 5 Tübignen")
+        assertTrue(am.toString(), am.isNotEmpty() && am.all { (street, number) -> street.startsWith("Am ") && number == "5" })
+        // a street that isn't there is no other street with a common word of its name
+        for (q in listOf("Am Kleinen Quoxelbrink 5 Tübignen", "5 Am Kleinen Quoxelbrink Tübignen", "Hechinger Straße 2, 72070 Tübingen Altstadt")) {
+            assertEquals(q, emptyList<Any>(), houses(q))
+        }
+        assertEquals("Am Kleinen Ämmerle" to "5", houses("Am Kleinen Ämmrele 5 Hinterhof Tübingen").first())
+        // a number may be part of a name: the house doesn't end the search
+        assertEquals("Uhlandstraße" to "8", houses("Uhlandstrase 8 Tübingen").first())
+        val names = ask("/api", "q" to "Uhlandstrase 8 Tübingen").map { it.s("name") }
+        assertTrue(names.toString(), "Uhlandstraße 8" in names)
+        // the fewer letters to correct, the better
+        assertEquals(listOf("Kirchgasse" to "13", "Hirschgasse" to "13"), houses("Virchgasse 13 Tübingen"))
+        assertEquals(listOf("Hirschgasse" to "13", "Kirchgasse" to "13"), houses("Girschgasse 13 Tübingen"))
+    }
+
+    @Test
+    fun `a street one region has as typed ends the search for similar streets in the others`() {
+        // a region that doesn't know Kirchgasse, which has no 12, but Hirschgasse, which has one
+        val copy = File.createTempFile("without", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(copy, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM nw WHERE w = 'kirchgasse'")
+        }
+        val other = open(copy)
+        fun streets(vararg regions: OfflineSearch): List<String?> {
+            val answer = OfflineGeocoder { regions.toList() }.answer("/api", listOf("q" to "Kirchgasse 12 Tübingen"))
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+                .filter { it.s("housenumber") == "12" }.map { it.s("street") }
+        }
+        assertTrue("Hirschgasse" in streets(other))
+        assertEquals(emptyList<String?>(), streets(region, other))
+        assertEquals(emptyList<String?>(), streets(other, region))
     }
 
     @Test
@@ -316,7 +477,7 @@ class OfflineSearchTest {
         val pending = region.begin(typed)
         assertFalse(pending.strong)
         // without the typo retry nothing (as when another region found it as typed) …
-        assertTrue(region.begin(typed).finish(typo = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
+        assertTrue(region.begin(typed).finish(typo = false, foundStreet = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
         // … with it the church
         val found = ask("/api", "q" to "Sitftskicrhe", marktplatz, marktplatzLat)
         assertEquals("Stiftskirche St. Georg", found.first().s("name"))

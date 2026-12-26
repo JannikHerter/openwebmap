@@ -131,8 +131,8 @@ pub fn invent(files: &mut Files, share: f64) -> Known {
         let (block, d) =
             files.ask(&mut retry(move |s| Ok((data.block(s, key)?, data.shared(s)?.0)))).unwrap().0;
         let slow = (rng.f() < share).then(|| 0.2 + 0.6 * rng.f());
-        for (road, e) in (0..).zip(&block.edges) {
-            let lane = Mode::Car.lane(d.way(&block, e.way), e);
+        for road in 0..block.edges.len() as u32 {
+            let lane = Mode::Car.lane(&d, &block, road);
             if rng.f() < share / 50.0 {
                 out.push((key, road, Live::Closed));
             } else if let Some(slow) = slow.filter(|_| lane.class <= 3) {

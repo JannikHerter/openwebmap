@@ -248,7 +248,7 @@ const opened = (() => {
   window.history.replaceState(
     window.history.state,
     "",
-    `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
+    `${window.location.origin}${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
   );
   return { id, key };
 })();

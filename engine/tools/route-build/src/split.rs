@@ -5,7 +5,7 @@
 
 use crate::dissect::{Part, components, halve};
 use crate::packs::Files;
-use owm_graph::block::{BORDER, Edge};
+use owm_graph::block::BORDER;
 use owm_route::states::{BlockKey, NONE};
 use owm_route::vehicle::Mode;
 use owm_store::retry;
@@ -37,9 +37,9 @@ fn junctions(files: &mut Files, keys: &[BlockKey], mode: Mode) -> (Vec<u32>, Pai
         // latitude first, in 1e-7 degrees
         position.extend(s.positions.iter().map(|p| (10 * p.1, 10 * p.0)));
         let open = |k: u32| {
-            let e = &b.edges[k as usize];
-            // (what only this direction has could be otherwise in the other one)
-            let any = |reversed| mode.lane(d.way(&b, e.way), &Edge { reversed, rare: 0, ..*e }).open;
+            let way = d.way(&b, b.edges[k as usize].way);
+            // (without the limits: what only this direction has could be otherwise in the other one)
+            let any = |reversed| mode.usual(way, reversed).open;
             any(true) || any(false)
         };
         for (n, node) in (0..).zip(&b.nodes) {
