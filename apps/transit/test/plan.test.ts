@@ -132,7 +132,11 @@ describe("plan", () => {
       quick.signal.aborted ? cancelled : planned,
       full.signal.aborted ? cancelled : planned,
     ]);
-    expect(valhalla.calls).toEqual(["expansion pedestrian fwd", "expansion pedestrian rev"]);
+    // (the walk the whole way, which trips are compared with, is asked for by each plan)
+    expect(valhalla.calls.filter((c) => c !== "route pedestrian")).toEqual([
+      "expansion pedestrian fwd",
+      "expansion pedestrian rev",
+    ]);
     expect(rent).toHaveBeenCalledTimes(abort === "both" ? 0 : 1);
   });
 
@@ -279,6 +283,173 @@ describe("plan", () => {
         rent.mockRestore();
       }
     });
+  });
+
+  // The bike takes 10 min, walking 31: more than the 20 the apps ask for with shared vehicles
+  it.each([
+    { byBus: 15, access: "WALK", sharing: true, shown: true },
+    { byBus: 40, access: "WALK", sharing: true, shown: false },
+    { byBus: 15, access: "BIKE", sharing: true, shown: true },
+    { byBus: 40, access: "BIKE", sharing: true, shown: false },
+    { byBus: 15, access: "WALK", sharing: false, shown: true },
+    { byBus: 40, access: "WALK", sharing: false, shown: false },
+  ])(
+    "a shared bike hides no trip that is quicker than walking: $byBus min, $access to the stop, sharing $sharing",
+    async (c) => {
+      const from = { lat: 46, lon: 7 + c.byBus / 100 };
+      const to = offset(from, 0, 2200);
+      const stop = (stopId: string, at: { lat: number; lon: number }) => ({
+        ...{ stopId, name: stopId, modes: ["BUS"], ...at },
+      });
+      const stops = [stop("s1", offset(from, 0, 200)), stop("s2", offset(to, 0, -200))];
+      const motis = new FakeMotis(stops, (...sides) => {
+        const { itineraries, ...res } = motisAnswer(...sides);
+        const trips = itineraries.map((it) => ({
+          ...it,
+          duration: c.byBus * 60,
+          legs: it.legs.map((l, i) => (i ? l : { ...l, mode: c.access })),
+        }));
+        return { ...res, itineraries: trips };
+      }).asMotis();
+      const valhalla = new FakeValhalla(stops);
+      const rental = new RentalPlanner(new GbfsStore(), motis, valhalla);
+      const leg = streetLeg(
+        "RENTAL",
+        { name: "START", ...from },
+        { name: "END", ...to },
+        T0,
+        600,
+        2200,
+        [],
+      );
+      const { startTime, endTime, duration } = leg;
+      const ride = { startTime, endTime, duration, transfers: 0, legs: [leg] };
+      vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
+      const modes = c.sharing ? "WALK,RENTAL" : "WALK";
+      const res = await plan(
+        { motis, valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 },
+        new URLSearchParams({
+          fromPlace: `${from.lat},${from.lon}`,
+          toPlace: `${to.lat},${to.lon}`,
+          time: iso(T0),
+          preTransitModes: modes,
+          postTransitModes: modes,
+          directModes: modes,
+          maxDirectTime: c.sharing ? "1200" : "3600",
+          numItineraries: "1",
+        }),
+      );
+      expect(res.itineraries).toHaveLength(c.shown ? 1 : 0);
+      expect(res.direct.map((d) => d.legs[0]?.mode)).toEqual(
+        c.sharing ? ["RENTAL", "WALK"] : ["WALK"],
+      );
+    },
+  );
+
+  // 2.2 km: 31 min on foot, 13 by shared bike. The walk to the first stop takes 10 or 14 min, a
+  // bit longer than the ride there (`pre`), the one from the last stop 10.
+  // Of the trips with one bus, MOTIS answers only the one that gets to it (and from it) soonest.
+  it.each([
+    {
+      rides: "shorter than riding all the way",
+      toStop: 700,
+      pre: 7,
+      post: 7,
+      access: ["BIKE", "BIKE"],
+    },
+    {
+      rides: "one as long as riding all the way",
+      toStop: 1000,
+      pre: 13,
+      post: 7,
+      access: ["WALK", "BIKE"],
+    },
+  ])("the bus stays with rides to and from its stops: $rides", async (c) => {
+    const from = { lat: 47, lon: 7 + c.pre / 100 };
+    const to = offset(from, 0, 2200);
+    const stops = [
+      { stopId: "s1", name: "s1", modes: ["BUS"], ...offset(from, 0, c.toStop) },
+      { stopId: "s2", name: "s2", modes: ["BUS"], ...offset(to, 0, -700) },
+    ];
+    const soonest = (offsets: PlanOffset[]) =>
+      [...offsets].sort((a, b) => a.duration - b.duration)[0] as PlanOffset;
+    const motis = new FakeMotis(stops, (pre, post) => {
+      const [a, b] = [soonest(pre), soonest(post)];
+      const res = motisAnswer([a], [b]);
+      const itineraries = res.itineraries.map((it) => ({
+        ...it,
+        duration: a.duration + 300 + b.duration,
+        legs: it.legs.map((l, i) => ({ ...l, mode: [a.mode, "BUS", b.mode][i] as string })),
+      }));
+      return { ...res, itineraries };
+    });
+    const valhalla = new FakeValhalla(stops);
+    const rental = new RentalPlanner(new GbfsStore(), motis.asMotis(), valhalla);
+    const [A, B] = [
+      { name: "START", ...from },
+      { name: "END", ...to },
+    ];
+    const leg = streetLeg("RENTAL", A, B, T0, 780, 2200, []);
+    const { startTime, endTime, duration } = leg;
+    const side = (stopId: string, min: number) => ({
+      offsets: [{ stopId, duration: min * 60, mode: "BIKE" as const }],
+      legsFor: () => undefined,
+    });
+    vi.spyOn(rental, "plan").mockResolvedValue({
+      direct: [{ startTime, endTime, duration, transfers: 0, legs: [leg] }],
+      start: side("s1", c.pre),
+      dest: side("s2", c.post),
+    });
+    const res = await plan(
+      { motis: motis.asMotis(), valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 },
+      new URLSearchParams({
+        fromPlace: `${from.lat},${from.lon}`,
+        toPlace: `${to.lat},${to.lon}`,
+        time: iso(T0),
+        preTransitModes: "WALK,RENTAL",
+        postTransitModes: "WALK,RENTAL",
+        directModes: "WALK,RENTAL",
+        numItineraries: "1",
+      }),
+    );
+    const legs = res.itineraries[0]?.legs ?? [];
+    expect([legs[0]?.mode, legs.at(-1)?.mode]).toEqual(c.access);
+  });
+
+  it("looks for public transport where only a shared bike takes less than 5 minutes", async () => {
+    const from = { lat: 45, lon: 7 };
+    const to = offset(from, 0, 700); // 10 min on foot
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] }));
+    const stops = [
+      { stopId: "s1", name: "s1", modes: ["BUS"], ...offset(from, 0, 50) },
+      { stopId: "s2", name: "s2", modes: ["BUS"], ...offset(to, 0, -50) },
+    ];
+    motis.stops.push(...stops);
+    const valhalla = new FakeValhalla(stops);
+    const rental = new RentalPlanner(new GbfsStore(), motis.asMotis(), valhalla);
+    const leg = streetLeg(
+      "RENTAL",
+      { name: "START", ...from },
+      { name: "END", ...to },
+      T0,
+      240,
+      700,
+      [],
+    );
+    const { startTime, endTime, duration } = leg;
+    const ride = { startTime, endTime, duration, transfers: 0, legs: [leg] };
+    vi.spyOn(rental, "plan").mockResolvedValue({ direct: [ride] });
+    await plan(
+      { motis: motis.asMotis(), valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 },
+      new URLSearchParams({
+        fromPlace: `${from.lat},${from.lon}`,
+        toPlace: `${to.lat},${to.lon}`,
+        time: iso(T0),
+        directModes: "WALK,RENTAL",
+        numItineraries: "1",
+      }),
+    );
+    expect(motis.lastPlan?.from.map((o) => o.stopId)).toEqual(["s1"]);
   });
 
   it("looks for the way on to the destination when a change is missed, only if asked to", async () => {
@@ -615,7 +786,7 @@ describe("direct filters (as MOTIS)", () => {
 
   it("drops itineraries that walk as long as walking the whole way", () => {
     const fast = fastestDirect([itin(900, [leg("WALK", "START", "END", 900)])]);
-    expect(fast).toEqual({ all: 900, walk: 900, rental: Number.POSITIVE_INFINITY });
+    expect(fast).toEqual({ all: 900, walk: 900 });
     const t = (a: number, b: number, total: number) =>
       itin(total, [
         leg("WALK", "START", "S1", a),
@@ -625,6 +796,26 @@ describe("direct filters (as MOTIS)", () => {
     expect(slowerThanDirect(t(240, 660, 899), fast)).toBe(true); // 4 + 11 min ≥ 15
     expect(slowerThanDirect(t(240, 300, 1000), fast)).toBe(true); // longer than walking
     expect(slowerThanDirect(t(240, 300, 700), fast)).toBe(false);
+  });
+
+  it("holds trips with rides to the walk only", () => {
+    const fast = fastestDirect([
+      itin(1800, [leg("WALK", "START", "END", 1800)]),
+      itin(600, [leg("RENTAL", "START", "END", 600)]),
+    ]);
+    expect(fast).toEqual({ all: 1800, walk: 1800 });
+    // before its legs are filled in, MOTIS calls a shared bike BIKE
+    const rides = (ride: number, total: number) =>
+      itin(total, [
+        leg("BIKE", "START", "S1", ride),
+        leg("BUS", "S1", "S2", 300),
+        leg("BIKE", "S2", "END", ride),
+      ]);
+    expect(slowerThanDirect(rides(420, 1140), fast)).toBe(false);
+    expect(slowerThanDirect(rides(420, 1800), fast)).toBe(true);
+    // park and ride: a drive longer than the direct ride
+    const drive = [leg("CAR", "START", "S1", 840), leg("BUS", "S1", "S2", 300)];
+    expect(slowerThanDirect(itin(1140, drive), fast)).toBe(false);
   });
 
   it("prunes offsets that can't beat the fastest direct trip", () => {
