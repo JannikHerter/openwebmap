@@ -738,9 +738,9 @@
     <string name="wxFire">wildfire risk</string>
     <string name="wxDrought">drought</string>
     <string name="wxIssued">issued %1$s</string>
-    <string name="wxOsmArea">Area named by the service: %1$s.</string>
-    <string name="wxOsmOutline">The outline comes from administrative boundaries in OpenStreetMap.</string>
-    <string name="wxAreasMissing">Not all areas of this warning are drawn on the map, but it holds for all of them.</string>
+    <string name="wxOsmArea">Area in the warning: %1$s.</string>
+    <string name="wxOsmOutline">Outline from OpenStreetMap.</string>
+    <string name="wxAreasMissing">The warning also holds for areas that are not on the map.</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
