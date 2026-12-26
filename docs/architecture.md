@@ -922,9 +922,14 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### The region
 
-Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
-every European country's inputs and box; the downloads, the map's box
-and the offline regions follow from it. The apps learn it from the server:
+`SERVED` in [regions.sh](../scripts/data/regions.sh) sets the default countries for a build.
+`OWM_COUNTRIES` can select a different set. The build looks up their inputs and bounding
+boxes in `EUROPE_TABLE` to determine the downloads, map bounds and offline regions.
+[Timetables and local feeds](data-sources/coverage.md) have their own coverage.
+
+The apps read the region actually deployed on the server from
+[`/tiles/region.json`](https://openwebmap.org/tiles/region.json). A seven-country build
+might return the following JSON.
 
 ```json
 {"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
@@ -964,9 +969,9 @@ router's `admins`, a stop's id.
 
 ### Basemap: Protomaps PMTiles
 
-A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
-LU). One static file,
-cacheable by any CDN; no tile server process.
+The build extracts the [region](#the-region) from Protomaps' daily planet archive and
+[slims the tiles](map-style.md#slim-tiles). The result is one static file that a CDN can
+cache. [Storage requirements](rollout-europe.md#disk) depend on the region.
 
 #### Tile cache
 
