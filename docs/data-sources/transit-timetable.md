@@ -48,9 +48,8 @@ Before the import, per file
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
-   So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
-   MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
-   stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
+   So are, in files where the list says so (`trip_transfers`), transfers between two single trips at
+   one stop: MOTIS would apply their time to everybody there. Between two stops they stay, after the row for everybody. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 5. In files whose trips no realtime data names, trips that are the same in everything but their days become one trip that
    runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
@@ -72,11 +71,17 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
    ([Walks between stops](transit.md#walks-between-stops)).
 6. **Transfer times are computed anew**, from these walks and the files' own transfers:
    - Every time between two stops is raised to both stops' own change time. That is the smallest one
-     the file gives, or 2 min.
-   - In a group of more than two linked stops the shortest chain counts, up to 15 min. So a
-     publisher's 10 min from A to B become 4 when A–C–B takes 4, and a longer transfer is gone.
-   - A transfer given in one direction counts in both. "Transfer not possible" (type 3) isn't read, so
-     a walk can link such stops.
+     the file gives, rounded down here (up only for a change at the stop itself), or 2 min.
+   - In a group of more than two linked stops the shortest chain counts, up to 15 min. But never less than
+     the time a file gives for that change
+     ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)): 10 min from A to B stay 10,
+     even when A–C–B takes 4. So a time can only get longer than the publisher's: by rounding up to whole minutes, by the 2 min, or by the
+     walk below. Where the file allows certain trips or lines a shorter change there, that time is the minimum for
+     everybody, because MOTIS can't tell them apart. A time for them alone makes none.
+   - In such a group ways of more than 15 min aren't built. (Two stops linked only with each other keep theirs.) Where a shorter one exists, it gets the time that the file gives, even one over 15 min.
+   - A transfer given in one direction links both, but its time is the minimum only in that direction. If the file
+     doesn't give the way back, that one can be shorter over other stops. "Transfer not possible" (type 3)
+     isn't read, so a walk can link such stops.
    - No transfer is shorter than the walk in a straight line (`adjust_footpaths`).
 7. **Bikes on board**: where a file says nothing, regional trains, S-Bahn, metro, trams and ferries take
    them ([transit.md](transit.md#bikes)).
