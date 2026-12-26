@@ -8,7 +8,7 @@ use miniz_oxide::deflate::stream::deflate;
 use miniz_oxide::{MZFlush, MZStatus};
 
 use crate::bytes::put_varint;
-use crate::crc::crc32;
+use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
 
 /// Directories up to this size are read together with the root.
@@ -190,7 +190,7 @@ impl<W: Write> PackWriter<W> {
         }
         let link = Link { at: self.at - s.start, len: bytes.len() as u32 };
         let rest = bytes.get(4..).ok_or_else(|| io::Error::other("a block without room for its CRC"))?;
-        self.with_crc(crc32(rest) ^ link.at as u32, rest)?;
+        self.with_crc(rest)?;
         Ok(link)
     }
 
@@ -212,11 +212,12 @@ impl<W: Write> PackWriter<W> {
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;
         s.count += 1;
-        self.with_crc(crc32(&rest) ^ number, &rest)?;
+        self.with_crc(&rest)?;
         Ok(Some(number))
     }
 
-    fn with_crc(&mut self, crc: u32, rest: &[u8]) -> io::Result<()> {
+    fn with_crc(&mut self, rest: &[u8]) -> io::Result<()> {
+        let crc = own_crc(rest, self.at);
         self.own = fnv128(self.own, &crc.to_le_bytes());
         self.out.write_all(&crc.to_le_bytes())?;
         self.out.write_all(rest)?;

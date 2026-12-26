@@ -58,7 +58,7 @@ use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]

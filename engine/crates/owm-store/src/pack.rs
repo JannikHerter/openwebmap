@@ -28,7 +28,7 @@
 //! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length)
 //! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number
 //!
-//! Their blocks start with the CRC of the rest, exclusive-or their place or number. It isn't in the
+//! Their blocks start with the CRC of the rest, mixed with their place in the file. It isn't in the
 //! links: a reader loads many of them for each one it follows, and a CRC doesn't get smaller.
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.

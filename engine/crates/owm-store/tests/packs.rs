@@ -142,6 +142,42 @@ fn another_good_block_is_not_the_one_asked_for() {
 }
 
 #[test]
+fn a_block_of_another_section_is_not_the_one_asked_for() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    let mut links = Vec::new();
+    for (name, data) in [("a", b"abc"), ("b", b"abd")] {
+        w.section(name, 1, Kind::Linked, Codec::Raw);
+        links.push(w.linked(data).unwrap());
+    }
+    for (name, data) in [("c", b"abc"), ("d", b"abd")] {
+        w.section(name, 1, Kind::Sheets, Codec::Raw);
+        assert_eq!(w.sheet(data).unwrap(), Some(0));
+    }
+    let built = w.finish().unwrap();
+    // the first blocks of both sections have the same link, the first sheets the same number
+    assert_eq!(links[0], links[1]);
+    let len = links[0].len as usize;
+    assert_eq!(built.root as usize, 2 * (len + SHEET));
+    let mut swapped = file.clone();
+    swapped[..2 * len].rotate_left(len);
+    swapped[2 * len..built.root as usize].rotate_left(SHEET);
+    assert_ne!(swapped, file);
+    for (bytes, good) in [(&file, true), (&swapped, false)] {
+        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
+        for name in ["a", "b", "c", "d"] {
+            let store = Store::new(1 << 20);
+            let id = store.open(built.len, built.root);
+            let block = |s: &Store| match name {
+                "a" | "b" => s.linked(id, name, links[0]).map(Some),
+                _ => s.sheet(id, name, 0),
+            };
+            assert_eq!(drive(&store, &mut retry(block), 0, read).is_some(), good, "{name}");
+        }
+    }
+}
+
+#[test]
 fn damage_is_noticed() {
     let (store, files, data) = setup();
     let mut job = retry(|s: &Store| s.block(&data, "dense", 700));
