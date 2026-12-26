@@ -483,7 +483,7 @@ impl<'a> Graph<'a> {
                 Phase::In if into => Phase::In,
                 _ => Phase::Out,
             };
-            onward |= if s.phase == Phase::Out { out } else { into };
+            onward |= out;
             let turn = j.turn(came, slot);
             let begun = r.mode.begins_u_turn(j.node, &onto, next, turn);
             let t = self.state(road, phase, begun, carry);
