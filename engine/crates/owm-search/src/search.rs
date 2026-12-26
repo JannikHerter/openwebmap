@@ -1365,6 +1365,14 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         }
     }
     let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
+    // each once: a municipality called like its county is there twice (`towns_around`), but explains one
+    // "Utrecht" of "Dorpsstraat 5, Utrecht, Utrecht", as in the town itself
+    let mut terms: Vec<String> = Vec::with_capacity(info.r.len());
+    for t in &info.r {
+        if !terms.contains(t) {
+            terms.push(t.clone());
+        }
+    }
     View {
         name,
         secondary,
@@ -1374,7 +1382,7 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         others,
         housenumber: info.hn.as_deref().map(text::norm_phrase),
         street: info.s.as_ref().and_then(|s| localized(s, lang, false)).map(|s| text::norm_phrase(s)),
-        terms: info.r.clone(),
+        terms,
         country_code: cc.to_string(),
         country_names,
         importance: e.importance(d),

@@ -513,7 +513,7 @@ struct Parsed {
 
 /// The names of the dump's municipalities (`countries::municipality`): what tells a village's
 /// municipality from the other names in an address's context, such as another street's. Kept as
-/// hashes, 8 bytes instead of a text: a planet has millions.
+/// hashes, 8 bytes instead of a text.
 #[derive(Default)]
 struct Municipalities {
     /// the county and state of each municipality of a name (0 = the dump says none)
@@ -536,7 +536,8 @@ impl Municipalities {
 
     fn add(&mut self, p: &Place) {
         let (Some(level), Some(own)) = (p.level, countries::municipality(&p.country)) else { return };
-        let names = p.names.values().map(|n| Self::hash(&p.country, n));
+        // (often the same in many languages)
+        let names: HashSet<u64> = p.names.values().map(|n| Self::hash(&p.country, n)).collect();
         match level.cmp(&own) {
             CmpOrdering::Less => self.larger.extend(names),
             CmpOrdering::Equal => {
@@ -557,16 +558,12 @@ impl Municipalities {
         self.larger.extend(other.larger);
     }
 
-    /// The locality, district or city of an address is a municipality: one of that name is in the address's
-    /// county or, where one of the two has no county, in its state. (Halle in Zoersel is a village,
-    /// though there is a town of Halle in another province.)
-    fn is_in(&self, country: &str, parts: &[Option<Names>; 5]) -> bool {
-        let [county, state] = Self::within(country, [COUNTY, STATE].map(|i| parts[i].as_ref()));
+    /// A municipality of this name (its hash) is in this county or, where one of the two has no county, in
+    /// this state. (Halle in Zoersel is a village, though there is a town of Halle in another province.)
+    fn is_in(&self, name: u64, [county, state]: [u64; 2]) -> bool {
         let same = |a: u64, b: u64| a == 0 || b == 0 || a == b;
-        parts[..=CITY].iter().flatten().filter_map(|n| n.get("default")).any(|n| {
-            self.places.get(&Self::hash(country, n)).is_some_and(|all| {
-                all.iter().any(|[c, s]| if *c != 0 && county != 0 { *c == county } else { same(*s, state) })
-            })
+        self.places.get(&name).is_some_and(|all| {
+            all.iter().any(|[c, s]| if *c != 0 && county != 0 { *c == county } else { same(*s, state) })
         })
     }
 
@@ -588,9 +585,17 @@ impl Municipalities {
             .map(|n| (n, Self::hash(country, n)))
             .filter(|(_, h)| self.places.contains_key(h))
             .collect();
-        if found.is_empty() || self.is_in(country, &parts()?) {
+        if found.is_empty() {
             return Ok(Vec::new());
         }
+        let parts = parts()?;
+        let at = Self::within(country, [COUNTY, STATE].map(|i| parts[i].as_ref()));
+        let mut own = parts[..=CITY].iter().flatten().filter_map(|n| n.get("default"));
+        if own.any(|n| self.is_in(Self::hash(country, n), at)) {
+            return Ok(Vec::new());
+        }
+        // ("other" has names of streets too, and one of them is a town's somewhere)
+        found.retain(|(_, h)| self.is_in(*h, at));
         if found.iter().any(|(_, h)| !self.larger.contains(h)) {
             found.retain(|(_, h)| !self.larger.contains(h));
         }

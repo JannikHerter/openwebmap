@@ -810,6 +810,11 @@ fn the_municipality_of_a_village_is_typed() {
         (47, "Rue Grande", "9", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
         (48, "Rue Grande", "2", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
         (49, "Rue Grande", "9", 0.00001, r#""city":"Dinant","county":"Namur""#, 4.91),
+        // Antwerpen is also an arrondissement, and Halle here the name of a street
+        (52, "Rue Large", "9", 0.00001, r#""city":"Borgerhout","county":"Antwerpen","other":["Antwerpen","Halle"]"#, 4.4),
+        // town and province typed: the house in the village has the name twice, the one in the town once
+        (53, "Rue Basse", "5", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
+        (54, "Rue Basse", "5", 0.00001, r#""city":"Namur","county":"Namur""#, 4.86),
         // a municipality called like its province: a house there, and one elsewhere in the province
         (15, "Rue de Dave", "4", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#, 4.88),
         (16, "Rue de Dave", "4", 0.00001, r#""city":"Anseremme","county":"Namur","other":["Dinant","Rue Basse"]"#, 4.91),
@@ -831,6 +836,7 @@ fn the_municipality_of_a_village_is_typed() {
         line.replace(r#""country_code""#, &format!(r#""address":{{"county":"{county}"}},"country_code""#))
     };
     dump.push(of(municipality("be", 40, "Halle", 8), "Vlaams-Brabant"));
+    dump.extend([municipality("be", 50, "Antwerpen", 7), of(municipality("be", 51, "Antwerpen", 8), "Antwerpen")]);
     dump.push(of(municipality("be", 41, "Zoersel", 8), "Antwerpen"));
     dump.push(municipality("fr", 42, "Givet", 8));
     // (no border: a park with the level of the town that owns it)
@@ -887,6 +893,9 @@ fn the_municipality_of_a_village_is_typed() {
         ("q=Rue+Longue+9+Seraing", 13),
         ("q=Rue+Longue+9+Ougr%C3%A9e+Seraing", 13),
         ("q=Rue+de+Dave+4+Namur", 15),
+        ("q=Rue+Basse+5+Namur", 54),
+        ("q=Rue+Basse+5+Namur+Namur", 54),
+        ("q=Rue+Basse+5,+Namur,+Namur,+Belgique", 54),
         ("q=Rue+Courte+Namur", 43),
         // a town's name alone is the town
         ("q=Wavre-Sainte-Catherine", 30),
@@ -910,6 +919,7 @@ fn the_municipality_of_a_village_is_typed() {
     assert!(has(r#""jambes","namur","wallonie","namur"]"#), "{terms:?}");
     // (the municipality is the suburb)
     assert!(has(r#""recogne","wallonie"]"#), "{terms:?}");
+    assert!(has(r#""borgerhout","wallonie","antwerpen"]"#), "{terms:?}");
     assert!(has(r#""halle","wallonie","zorsel"]"#), "{terms:?}");
     assert!(has(r#""spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#), "{terms:?}");
     assert!(!has(r#""seraing","morlanwelz"]"#) && !has(r#""morlanwelz","seraing"]"#), "{terms:?}");
