@@ -7,6 +7,7 @@ import type {
   SharingPoint,
   SharingZone,
 } from "@openwebmap/shared/sharing";
+import type { Turn } from "../motis.ts";
 import type { SharingCredits } from "../sharing-credits.ts";
 import { MAX_STATUS_AGE_S } from "./packed.ts";
 import { type Circle, circleBox, type GbfsStore, type GbfsSystem, type GbfsView } from "./store.ts";
@@ -107,7 +108,7 @@ function stations(view: GbfsView, circle: Circle, now: number, card?: URLSearchP
       if (status?.isInstalled && recent(at, now)) {
         point.at = at;
         if (status.isRenting && !status.unknownCount) point.available = status.numVehiclesAvailable;
-        if (status.isReturning && status.numDocksAvailable !== undefined)
+        if (status.isReturning && !status.unknownDocks && status.numDocksAvailable !== undefined)
           point.docks = status.numDocksAvailable;
       }
       points.push(point);
@@ -183,6 +184,7 @@ export async function sharingMap(
   circle: Circle,
   query: URLSearchParams,
   signal: AbortSignal,
+  turn: Turn = (read) => read(),
 ): Promise<SharingMap> {
   const empty = { points: [], providers: [] };
   const card = query.has("card");
@@ -190,16 +192,18 @@ export async function sharingMap(
   const allowed = (id: string) => canDisplay(credits, id);
   // A card looks at static station information first. Other operators in the same street
   // (and places without a confident match) need no poll at all.
+  // Reserve space for unpacking the view, never while waiting for the poller.
+  const read = () => turn(() => store.near([circle], allowed), signal);
   let wanted = selected;
   if (card) {
-    const found = stations(await store.near([circle], allowed), circle, Date.now(), query);
+    const found = stations(await read(), circle, Date.now(), query);
     if (found.length !== 1) return empty;
     wanted = found[0]?.provider ?? null;
   }
   if (signal.aborted) return empty;
   await store.freshen([circle], (id) => allowed(id) && (!wanted || id === wanted));
   if (signal.aborted) return empty;
-  const view = await store.near([circle], allowed);
+  const view = await read();
   const now = Date.now();
   const points = stations(view, circle, now, card ? query : undefined);
   if (card && (points.length !== 1 || points[0]?.provider !== wanted)) return empty;

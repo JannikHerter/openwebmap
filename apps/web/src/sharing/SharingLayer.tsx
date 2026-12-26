@@ -1,5 +1,5 @@
 import type { SharingMap } from "@openwebmap/shared/sharing";
-import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent, Popup } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../lib/i18n.ts";
@@ -116,13 +116,15 @@ export function SharingLayer() {
   );
   useEffect(() => {
     if (!map || !data || measure) return;
-    const box = new gl.Popup({ maxWidth: popupMaxWidth(280) });
-    keepPopupInView(box, map);
-    box.on("close", () => setPopup(undefined));
+    let box: Popup | undefined;
     const tap = (e: MapLayerMouseEvent) => {
       const index = Number(e.features?.[0]?.properties.index);
       const p = data.points[index];
       if (!p) return;
+      box?.remove();
+      box = new gl.Popup({ maxWidth: popupMaxWidth(280) });
+      keepPopupInView(box, map);
+      box.on("close", () => setPopup(undefined));
       const element = document.createElement("div");
       box.setLngLat([p.lon, p.lat]).setDOMContent(element).addTo(map);
       setPopup({ index, element });
@@ -130,7 +132,7 @@ export function SharingLayer() {
     map.on("click", DOTS, tap);
     return () => {
       map.off("click", DOTS, tap);
-      box.remove();
+      box?.remove();
     };
   }, [map, data, measure]);
   const point = popup && data?.points[popup.index];

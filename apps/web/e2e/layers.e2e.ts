@@ -167,6 +167,7 @@ test("the layers of our own servers are drawn", {
               kind: "bike",
               available: 7,
             },
+            { lat: 52.525, lon: 13.371, provider: "w", station: "Park", kind: "bike" },
           ],
           zones:
             new URL(route.request().url()).searchParams.get("provider") === "w"
@@ -176,11 +177,33 @@ test("the layers of our own servers are drawn", {
       }),
     );
     await openLayers(page);
+    for (const layer of [
+      "Hiking routes",
+      "Cycle routes",
+      "Public transport",
+      "Contour lines",
+      "Indoor maps",
+    ])
+      await toggle(layer);
     await toggle("Shared vehicles");
     await closeLayers(page);
     await drawn(page, "owm-sharing-points");
     await page.getByLabel("Riding and parking zones").selectOption("w");
     await drawn(page, "owm-sharing-zones");
+    // MapLibre still runs the first popup's close listener on the second click.
+    for (const [lon, name] of [
+      [13.3694, "Market"],
+      [13.371, "Park"],
+    ] as const) {
+      const point = await page.evaluate((lon) => {
+        const map = (window as unknown as DevMap).__owmMap;
+        const { x, y } = map.project([lon, 52.525]);
+        const rect = map.getCanvas().getBoundingClientRect();
+        return { x: rect.x + x, y: rect.y + y };
+      }, lon);
+      await page.mouse.click(point.x, point.y);
+      await expect(page.locator(".sharing-reading")).toContainText(name);
+    }
   });
 });
 

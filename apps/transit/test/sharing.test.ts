@@ -1,5 +1,5 @@
 import type { SharingMap } from "@openwebmap/shared/sharing";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { parseStationStatus } from "../src/gbfs/parse.ts";
 import { restrictions } from "../src/gbfs/sharing.ts";
@@ -56,7 +56,7 @@ function setup(extra: ParsedFeed = {}) {
   });
   const ask = (query: string) => app.request(`/api/v1/sharing?lat=50&lon=8&${query}`);
   const get = async (q: string) => (await (await ask(`credits=1&${q}`)).json()) as SharingMap;
-  return { asked, ask, get };
+  return { asked, ask, get, store, app };
 }
 it("only wakes a unique nearby match, distinguishes an empty station from missing data", async () => {
   const { asked, get, ask } = setup();
@@ -174,4 +174,28 @@ it("the small no-parking area in Stuttgart takes priority over the surrounding c
   expect(
     zones?.some(([w, s, e, n]) => w <= lon && lon <= e && s <= lat + 0.002 && lat + 0.002 <= n),
   ).toBe(false);
+});
+
+it("two abandoned pans waiting for cold feeds do not block the next view", async () => {
+  const { app, store } = setup();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  store.pollOnDemand(async () => {
+    if (++calls <= 2) await held;
+  }, 1200);
+  const url = "/api/v1/sharing?lat=50&lon=8&radius=500&credits=1";
+  const old = new AbortController();
+  const pan = () => app.request(url, { signal: old.signal });
+  const abandoned = [pan(), pan()];
+  try {
+    await vi.waitFor(() => expect(calls).toBe(2));
+    old.abort();
+    expect((await app.request(url)).status).toBe(200);
+  } finally {
+    release();
+    await Promise.all(abandoned);
+  }
 });

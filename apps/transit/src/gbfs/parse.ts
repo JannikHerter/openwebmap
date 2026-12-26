@@ -552,7 +552,10 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
     const reported = parseTimestamp(s.last_reported);
     if (reported !== undefined) st.reportedAt = reported;
     const free = docks ? asNumber(s.num_docks_available) : undefined;
-    if (free !== undefined && Number.isSafeInteger(free) && free >= 0) st.numDocksAvailable = free;
+    if (free !== undefined) {
+      st.numDocksAvailable = asCount(free) ?? 0;
+      if (!Number.isSafeInteger(free) || free < 0) st.unknownDocks = true;
+    }
     if (Array.isArray(s.vehicle_types_available)) {
       st.vehicleTypesAvailable = [];
       for (const vt of s.vehicle_types_available) {

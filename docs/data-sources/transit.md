@@ -1414,7 +1414,8 @@ the screen. The list of the five must not grow: those apps name nobody else.
 
 The web and Android apps ask `/api/transit/v1/sharing?credits=1&lat=…&lon=…`. A server without
 that route leaves the place card as it was and the optional layer says it failed to load. Deploy
-the transit service and gateway first, then the apps. No import or feed-list change is needed.
+the transit service and gateway first, then the apps. Existing search indexes work. The next regular search import
+also keeps `ref` and `network` on these two kinds of rental place when present in the dump.
 
 - On a **place card**, `card=bike` or `card=car` first looks at the stations the store already has.
   The fleet must fit the place. Within 25 m, the operator, network or brand must match the system
@@ -1425,8 +1426,9 @@ the transit service and gateway first, then the apps. No import or feed-list cha
 - **Shared vehicles** starts off. From zoom 14 a settled view asks for the nearest 300 stations
   and free vehicles within 1,500 m of its centre, then 800, 400 and 200 m at zooms 15, 16 and 17+.
   A selected `provider` wakes only that system. Both views use [the planner's poller](#on-demand),
-  including its 20 minutes of activity and its idle interval. The service allows two requests
-  at a time and ten per client followed by one per two seconds. No answer is cached. The apps
+  including its 20 minutes of activity and its idle interval. Two map views can unpack feeds
+  at once. Waiting for the publisher takes no slot. Each client can make ten requests followed
+  by one per two seconds. No answer is cached. The apps
   clear it on hiding, leaving and refreshing once a minute. A status must have 90 seconds of
   its 15 minutes left for transport and display. For station counts an earlier `last_reported`
   wins over the file time too, so counts can be missing even when planning works.

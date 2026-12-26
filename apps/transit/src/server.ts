@@ -166,7 +166,7 @@ export function createApp(deps: AppDeps): Hono {
 
   // Separate from the plan queue. At most two views hold unpacked systems at a time.
   const mapLimit = new RateLimiter(10, 0.5);
-  let reading = 0;
+  const mapReads = new Line(3, 1, 16); // two near slots (Line reserves one for far trips)
   app.get("/api/v1/sharing", async (c) => {
     c.header("cache-control", "no-store");
     const q = new URL(c.req.url).searchParams;
@@ -178,8 +178,6 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "invalid view" }, 400);
     if (!mapLimit.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many requests" }, 429, { "retry-after": "2" });
-    if (reading >= 2) return c.json({ error: "busy" }, 503);
-    reading++;
     try {
       return c.json(
         await sharingMap(
@@ -188,10 +186,13 @@ export function createApp(deps: AppDeps): Hono {
           { lat, lon, radiusM },
           q,
           c.req.raw.signal,
+          turnsIn(mapReads, "near", Date.now() + MAX_WAIT_MS),
         ),
       );
-    } finally {
-      reading--;
+    } catch (e) {
+      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      throw e;
     }
   });
 
