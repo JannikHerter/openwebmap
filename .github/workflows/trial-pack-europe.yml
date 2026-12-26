@@ -16,16 +16,10 @@ jobs:
         with: { fetch-depth: 0 }
       - name: The programs, the index
         run: |
-          (cd engine && cargo --version) && (cd engine/tools/search-pack && cargo --version)
-          git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$(cat trial/new)" -- engine/crates/owm-search engine/tools/search-pack engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/pack.rs
-          export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin data
-          (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -3)
-          cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/new.wasm
-          (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30); cp target/release/search-pack bin/new
-          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; rm -rf target
+          git worktree add -q "$RUNNER_TEMP/code" "$(cat trial/new)"; mkdir -p files bin data
+          (cd "$RUNNER_TEMP/code/engine/tools/search-pack" && cargo build --release --locked --target-dir "$RUNNER_TEMP/target" 2>&1 | tail -30); cp "$RUNNER_TEMP/target/release/search-pack" bin/new; rm -rf "$RUNNER_TEMP/target"
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           sudo docker image prune -af > /dev/null
-          gh run download "$(cat trial/pack-run)" -n pack -D files; rm files/*.pack
           for i in 0 1 2 3 4 5; do
             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
           done | zstd -dc --long=31 | tar -x -C data
@@ -40,7 +34,7 @@ jobs:
       # kept for some days, so that a change of the reader needn't build it again
       - name: Its parts
         run: |
-          cp bin/geocoder bin/new files/new.wasm files/pairs.json files/build.txt "$RUNNER_TEMP/"; rm -rf data
+          rm -rf data
           split -b 4500M -d -a 1 files/europe.pack files/part. && rm files/europe.pack; ls -l files; df -h . | tail -1
         shell: bash
       - uses: actions/upload-artifact@v7
@@ -49,24 +43,6 @@ jobs:
         with: { name: europe-1, path: files/part.1, compression-level: 0, retention-days: 7 }
       - uses: actions/upload-artifact@v7
         with: { name: europe-2, path: files/part.2, compression-level: 0, retention-days: 7 }
-      - name: Typing
-        if: false
-        run: |
-          jobs=
-          for net in slow fast; do DETAILS=1 NET=$net CASES="as it is,only round trips" node trial/sim.mjs files/new.wasm files/europe.pack files/pairs.json times-$net.json > result-$net.md & jobs="$jobs $!"; done
-          for j in $jobs; do wait $j || failed=1; done
-          for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
-          [ -z "$failed" ]
-        shell: bash {0}
-      - name: Does it find as much as the server?
-        if: false
-        run: |
-          bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 3 2> server.log &
-          bin/new serve --pack files/europe.pack --listen 127.0.0.1:2332 --workers 2 2> new.log &
-          for p in 2331 2332; do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 180 || { tail -n +1 *.log; exit 1; }; done
-          node trial/europe.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 3000 > europe.md; code=$?
-          head -c 30000 europe.md | tee -a "$GITHUB_STEP_SUMMARY"; exit $code
-        shell: bash {0}
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: europe, path: "times-*.json\nresult-*\neurope.*\nfiles/build.txt\nerr.txt\n*.log" }
