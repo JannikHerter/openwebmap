@@ -19,12 +19,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The zoom Mapterhorn stores in half-metre steps. Those above it have coarser ones already.
 const ZOOM: u8 = 12;
-const WEBP: u8 = 4;
+/// In the header: tiles of this type.
+pub const WEBP: u8 = 4;
 /// libwebp's lossless effort: the next step takes three times as long for 1-2 % (docs/data-sources/terrain.md).
 const QUALITY: f32 = 50.0;
 const METHOD: i32 = 4;
 /// Heights are in units of 1/256 m. Terrarium stores them in R, G and B, from -32768 m up.
-const METRE: i32 = 256;
+pub const METRE: i32 = 256;
 const HALF: i32 = METRE / 2;
 const ZERO: i32 = 32768 * METRE;
 /// Pixels a side of the blocks that are flat or not. (WebP also adapts to blocks.)
@@ -35,7 +36,7 @@ const FLAT_RISE: i32 = METRE;
 const FLAT_STEPS: [i32; 10] =
     [0, HALF, 3 * HALF, 3 * HALF, 5 * HALF, 5 * HALF, 5 * HALF, 7 * HALF, 7 * HALF, 9 * HALF];
 /// In the metadata of a converted archive (download-terrain.sh looks for it).
-const MARK: &str = r#""owm:height_steps":"coarse""#;
+pub const MARK: &str = r#""owm:height_steps":"coarse""#;
 
 pub fn run(input: &Path, output: &Path, threads: usize, leave_out: Option<&Rule>) -> Result<()> {
     let reader = Reader::open(input)?;
@@ -76,24 +77,35 @@ fn mark(json: &[u8], leave_out: Option<&Rule>) -> Result<Vec<u8>> {
 
 /// The tile in coarser steps, or None if its heights aren't multiples of half a metre.
 fn coarser(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    let (mut rgb, width, height) = decode(bytes)?;
-    let old: Vec<i32> = rgb
-        .chunks_exact(3)
-        .map(|p| (i32::from(p[0]) << 16 | i32::from(p[1]) << 8 | i32::from(p[2])) - ZERO)
-        .collect();
-    // (-32768 m has nothing below it to merge with)
-    if old.iter().any(|h| h % HALF != 0 || *h == -ZERO) {
-        return Ok(None);
+    let (old, width) = heights(bytes)?;
+    coarser_heights(&old, width).map(|new| tile(&new, width)).transpose()
+}
+
+/// A tile's heights in units of 1/256 m, and how many are in a row.
+pub fn heights(tile: &[u8]) -> Result<(Vec<i32>, usize)> {
+    let (rgb, width, _) = decode(tile)?;
+    let height = |p: &[u8]| (i32::from(p[0]) << 16 | i32::from(p[1]) << 8 | i32::from(p[2])) - ZERO;
+    Ok((rgb.chunks_exact(3).map(height).collect(), width as usize))
+}
+
+/// The tile with these heights.
+pub fn tile(heights: &[i32], width: usize) -> Result<Vec<u8>> {
+    if heights.iter().any(|h| !(-ZERO..ZERO).contains(h)) {
+        return Err("a height that no tile can hold".into());
     }
-    let new = merge(&old, width as usize, height as usize);
-    for (p, h) in rgb.chunks_exact_mut(3).zip(new) {
-        p.copy_from_slice(&(h + ZERO).to_be_bytes()[1..]);
-    }
-    let out = encode(&rgb, width, height)?;
+    let rgb: Vec<u8> = heights.iter().flat_map(|h| (h + ZERO).to_be_bytes().into_iter().skip(1)).collect();
+    let out = encode(&rgb, width as i32, (heights.len() / width) as i32)?;
     if decode(&out)?.0 != rgb {
         return Err("the new tile doesn't decode to its heights".into());
     }
-    Ok(Some(out))
+    Ok(out)
+}
+
+/// A tile's heights in the steps of our archive, or None if they aren't multiples of half a metre.
+pub fn coarser_heights(old: &[i32], width: usize) -> Option<Vec<i32>> {
+    // (-32768 m has nothing below it to merge with)
+    let fits = old.iter().all(|h| h % HALF == 0 && *h != -ZERO);
+    fits.then(|| merge(old, width, old.len() / width))
 }
 
 fn merge(old: &[i32], width: usize, height: usize) -> Vec<i32> {

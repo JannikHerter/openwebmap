@@ -11,7 +11,8 @@ name = "owm-tiles"
 path = "src/main.rs"
 required-features = ["terrain", "remote"]
 
-# engine/tools/map-pack only wants archives on the disk, without these two and what they need
+# engine/tools/map-pack only wants archives on the disk, without these two and what they need, height-pack
+# terrain tiles too
 [features]
 default = ["terrain", "remote"]
 terrain = ["dep:libwebp-sys"]

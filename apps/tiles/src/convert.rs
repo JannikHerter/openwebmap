@@ -598,7 +598,7 @@ impl Write for OffsetWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pmtiles::{zoom_of, zoom_start, zxy};
+    use crate::pmtiles::{tile_id, zoom_of, zoom_start, zxy};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Dir(PathBuf);
@@ -677,6 +677,10 @@ mod tests {
             (19078479, (12, 3423, 1763)),
         ] {
             assert_eq!(zxy(id), want);
+        }
+        for id in (0..zoom_start(6)).chain((zoom_start(6)..zoom_start(16)).step_by(999_983)) {
+            let (z, x, y) = zxy(id);
+            assert_eq!(tile_id(z, x, y), id);
         }
         assert_eq!(zoom_of(zoom_start(12) - 1), 11);
     }

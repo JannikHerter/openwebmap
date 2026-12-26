@@ -1,5 +1,5 @@
 //! Reading PMTiles archives and rewriting them tile by tile. The program is in main.rs; `engine/tools/map-pack` uses
-//! the same reading, writing and resuming.
+//! the same reading, writing and resuming, `engine/tools/height-pack` the reading and the terrain tiles.
 
 pub mod convert;
 mod filter;

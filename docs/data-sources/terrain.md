@@ -76,6 +76,21 @@ visible in the hillshade), libwebp's highest efforts (1–2 % for three times th
 The archive's metadata has `owm:height_steps` when it was rewritten. A run that was killed goes on
 where it was.
 
+## Heights in a pack
+
+`engine/crates/owm-heights` stores heights instead of tiles and makes the tiles from them
+([ADR 0026](../decisions/0026-engine-on-the-device.md); nothing serves them yet). Where Mapterhorn
+only has GLO-30, the pack has GLO-30's own samples; where it has a national model, the pixels of
+z12, either exactly as we serve them today or in coarser steps. `engine/tools/height-pack` makes a
+pack and compares each of its tiles with the published ones.
+
+**Near 50, 60, 70, 80 and 85° north and south** Mapterhorn's tiles are further off GLO-30 than ours.
+GLO-30's columns get wider there, and Mapterhorn puts the files of a whole z6 tile (as far as two
+places tell) on one grid with the mean of their pixel sizes, by taking the nearest sample. That
+moves heights sideways by up to half a column and shows as vertical stripes in the hillshade. In two
+z8 tiles across 50 and 70° N (December 2026) that was up to 14 m in the pixels compared with
+GLO-30's files, against 2.25 m for ours. `height-pack check` has a row of its own for such tiles.
+
 ## In the web app
 
 - **Terrain** layer: `hillshade` (multidirectional) right above the land/water fills, below
