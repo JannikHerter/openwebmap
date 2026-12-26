@@ -1,4 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { type Credit, namedCredits } from "@openwebmap/shared/transit-attribution";
 import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
@@ -137,6 +138,8 @@ export interface MotisLeg {
     toStationName?: string;
     rentalUriWeb?: string;
     url?: string;
+    /** Whose data says where it stands. */
+    credit?: unknown;
   };
 }
 
@@ -253,10 +256,14 @@ export interface TransitLeg {
     electric?: boolean;
     /** The operator's page for this vehicle or station (opened by the user). */
     url?: string;
+    /** Whom to name for its data, if the server says. */
+    credit?: Credit;
   };
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
+  /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
+  run?: { id: string; start: number; end: number };
   from: TransitStop;
   to: TransitStop;
   /** Epoch milliseconds (realtime when known). */
@@ -611,6 +618,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
+    const [credit] = namedCredits([r.credit]);
     out.rental = {
       system: r.systemName ?? "",
       ...(r.formFactor ? { formFactor: r.formFactor } : {}),
@@ -620,6 +628,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         ? { electric: true }
         : {}),
       ...(url ? { url } : {}),
+      ...(credit ? { credit } : {}),
     };
   }
   if (!street) {
@@ -636,6 +645,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         ...(leg.from.parentId?.trim() ? { fromParentId: leg.from.parentId } : {}),
         ...(leg.to.parentId?.trim() ? { toParentId: leg.to.parentId } : {}),
       };
+    }
+    if (leg.tripId) {
+      const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
+      out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };
     }
     const line = lineLabel(leg);
     if (line) out.line = line;
@@ -966,6 +979,8 @@ export function planUrl(query: TransitQuery): string {
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
   if (q.cursor) params.set("pageCursor", q.cursor.replace(LONG_WALK, ""));
   if (q.sharing) {
+    // we name the publisher on each rental leg (without this only those old apps name come)
+    params.set("credits", "1");
     params.set("preTransitModes", "WALK,RENTAL");
     params.set("postTransitModes", "WALK,RENTAL");
   }
@@ -1041,6 +1056,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
     postTransitModes: "",
     directModes: "RENTAL",
     maxDirectTime: "3600",
+    credits: "1",
   });
   const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
   const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
@@ -1205,6 +1221,12 @@ export async function fetchBoard(
   }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
   return parseDepartures(res, arrivals);
+}
+
+/** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
+export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {
+  const params = new URLSearchParams({ tripId, detailedLegs: "false", language });
+  return getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
 }
 
 export async function fetchTripStops(departure: Departure, signal: AbortSignal) {
