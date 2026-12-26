@@ -27,10 +27,13 @@ def load(d):
     # the numbers of buses and trams with a line name aren't shown
     dumb = {x["route_id"] for x in dicts(d, "routes.txt") if x["route_short_name"].strip() and x["route_type"].strip() != "2" and not 100 <= int(x["route_type"]) < 200}
     r = rows(d, "trips.txt"); h = next(r); rt, nr = h.index("route_id"), h.index("trip_short_name"); t, s, b = h.index("trip_id"), h.index("service_id"), h.index("block_id") if "block_id" in h else -1
+    # (columns nobody reads: the Swiss file's "original_trip_id" has the trip's number in it again, "hints" is no GTFS)
+    blank = [i for i, c in enumerate(h) if c in ("original_trip_id", "hints")]
     days, m = collections.defaultdict(list), 0
     for x in r:
         k, v = x[t], x[s]; m += 1; x[t] = x[s] = ""
         if b >= 0: x[b] = ""
+        for c in blank: x[c] = ""
         if x[rt] in dumb: x[nr] = ""
         days[v].append(hash((tuple(x), calls.get(k, 0))))
     return n, m, on, days
