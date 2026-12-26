@@ -574,7 +574,7 @@ What is different from the update to 49:
   Going back needs no change of `regions.sh`: the closed lines of a country that isn't in the release don't count.
   After `graph-back` the 51's graph waits in `data/valhalla-next` and takes 58 GB e, so the 49's search (31 GB) doesn't fit next to it. Once the old graph answers routes, delete it first:
   `scripts/data/packed-files.sh drop data/valhalla-next`. To go forward again it is downloaded again.
-- **No other release until you are sure of the 51.** GitHub keeps three: the 49's, its search and the 51's. One more, a search alone too (step 7), deletes the 49's,
+- **No other release until you are sure of the 51.** GitHub keeps three: the 49's, its search and the 51's. One more, a search alone too (step 7 of the update to 49), deletes the 49's,
   and after the step `basemap` that is the only way back to its graph. If the 51's build is rejected, delete its release before the next one.
 
 **What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
