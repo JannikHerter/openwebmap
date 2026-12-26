@@ -17,6 +17,8 @@ export interface BasemapOptions {
   palette: Palette;
   dark: boolean;
   driving3d?: boolean;
+  /** Full-detail, tilted map outside navigation and aerial imagery. */
+  detailed3d?: boolean;
   /** Road number shields: from tiles on the web, from expressions on Android. */
   shields: LayerSpecification[];
   /** Label language (en, de, nl, fr). */
@@ -756,13 +758,29 @@ function buildingLayer(o: BasemapOptions): LayerSpecification {
     type: "fill",
     source,
     "source-layer": "buildings",
-    minzoom: 13,
+    minzoom: o.detailed3d ? 14 : 13,
     filter: ["in", KIND, ["literal", ["building", "building_part"]]],
-    paint: {
-      "fill-color": p.building,
-      "fill-opacity": linear(13, 0, 14, 1),
-      "fill-outline-color": p.buildingOutline,
-    },
+    // The 3D building covers its footprint. Move the fill a few metres east-southeast,
+    // away from the sun, for a short ground shadow without a second layer or mesh.
+    paint: o.detailed3d
+      ? {
+          "fill-color": o.dark ? "rgba(0,0,12,.44)" : "rgba(35,51,78,.23)",
+          "fill-translate": [
+            "interpolate",
+            ["exponential", 2],
+            ["zoom"],
+            14,
+            ["literal", [1.14, 0.3]],
+            20,
+            ["literal", [73, 19]],
+          ],
+          "fill-antialias": false,
+        }
+      : {
+          "fill-color": p.building,
+          "fill-opacity": linear(13, 0, 14, 1),
+          "fill-outline-color": p.buildingOutline,
+        },
   };
 }
 
@@ -859,11 +877,14 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
         "text-padding": 2,
         "text-max-width": 4,
       },
-      paint: {
-        "text-color": p.label.housenumber,
-        "text-halo-color": p.building,
-        "text-halo-width": 1,
-      },
+      // Numbers can sit over light and dark walls in one view.
+      paint: o.detailed3d
+        ? { "text-color": p.label.road, ...halo }
+        : {
+            "text-color": p.label.housenumber,
+            "text-halo-color": p.building,
+            "text-halo-width": 1,
+          },
     },
     {
       id: "roads_labels_minor",
@@ -960,8 +981,8 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       paint: { "text-color": p.label.subplace, ...halo },
     },
     // below the basemap's POIs: those are placed first
-    ...(o.extraPoiSource ? [poiLayer(o.extraPoiSource, p, dark, text, true)] : []),
-    poiLayer(source, p, dark, text),
+    ...(o.extraPoiSource ? [poiLayer(o.extraPoiSource, p, dark, text, "extra")] : []),
+    poiLayer(source, p, dark, text, o.detailed3d ? "tilted" : "flat"),
     ...o.shields,
     {
       id: "places_subplace",

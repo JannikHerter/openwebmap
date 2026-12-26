@@ -13,6 +13,7 @@ import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
+import { maplibreBuildings } from "./maplibre-buildings.ts";
 import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
@@ -302,9 +303,11 @@ export default defineConfig({
       ),
     },
   },
+  worker: { plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
     maplibreLabelDirection(),
+    maplibreBuildings(),
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),
