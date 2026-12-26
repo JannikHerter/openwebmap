@@ -201,15 +201,27 @@ http://:8080 {$OWM_SITE} {
 		}
 	}
 
-	# "Ask the map" (apps/ask, ADR 0024): questions and the places that fit. 502 where the
-	# service isn't running: the app then shows no sign of it. Questions are POST bodies, so no
-	# log or cache in between sees them.
+	# "Ask the map" (apps/ask, ADR 0024): questions and the places that fit. Questions are POST
+	# bodies, so no log or cache in between sees them. Where it is off, which is the default, the
+	# gateway says so itself, and the app shows no sign of it: every visit asks, and Caddy writes
+	# each 502 to its log with the visitor's address.
+	@askOff {
+		path /api/ask/*
+		expression `"{$ASK_UPSTREAM:off}" == "off"`
+	}
+	handle @askOff {
+		header Cache-Control no-store
+		header Content-Type application/json
+		@status path /api/ask/v1/status
+		respond @status `{"off":true}`
+		respond 404
+	}
 	handle_path /api/ask/* {
 		# (a route's line is the biggest thing it is sent)
 		request_body {
 			max_size 96KB
 		}
-		reverse_proxy {$ASK_UPSTREAM} {
+		reverse_proxy {$ASK_UPSTREAM:off} {
 			header_up X-Client-IP {client_ip}
 		}
 	}

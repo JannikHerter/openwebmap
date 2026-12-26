@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import type { AskQuery } from "@openwebmap/shared/ask";
+import type { AskQuery, AskStop } from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { describe, expect, it } from "vitest";
 import { Budget } from "../src/model/budget.ts";
@@ -252,16 +252,30 @@ describe("rules first, then the model", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("takes the address out of the question before, too", async () => {
-    const where = { kind: "route" as const, to: "Lange Straße 12" };
+  it("sends of the question before only what was understood, and no name", async () => {
+    // "restaurant near 12 High Street": its words, taken apart, were never to go out
+    const previous = {
+      ...QUERY,
+      where: { kind: "route" as const, to: "Lange Straße", from: "my mother" },
+      stops: [{ ...(QUERY.stops[0] as AskStop), name: "Linde" }],
+      notUnderstood: ["12", "High", "Street", "48.39", "9.99"],
+    } as AskQuery;
     const { r, sent } = reader(() =>
-      reply({ ...QUERY, where: { kind: "route", to: "[address 1]" } }),
+      reply({
+        ...QUERY,
+        stops: [{ ...(QUERY.stops[0] as AskStop), name: "[name 3]" }],
+        where: { kind: "route", to: "[name 1]", from: "[name 2]" },
+        notUnderstood: ["jukebox"],
+      }),
     );
-    const previous = { ...QUERY, where } as AskQuery;
-    const { query } = await r.read({ question: "and kosher?", previous, model: true }, "a");
-    expect(JSON.stringify(sent[0]?.messages)).toContain("[address 1]");
-    expect(JSON.stringify(sent[0]?.messages)).not.toContain("Straße");
-    expect(query?.where).toEqual(where);
+    const { query } = await r.read({ question: "and with a jukebox?", previous, model: true }, "a");
+    const out = JSON.stringify(sent[0]?.messages);
+    for (const word of ["12", "High", "Street", "Lange", "mother", "Linde", "48.39"])
+      expect(out, word).not.toContain(word);
+    expect(query?.where).toEqual(previous.where);
+    expect(query?.stops[0]?.name).toBe("Linde");
+    // (and it is still said that nobody understood them)
+    expect(query?.notUnderstood).toEqual([...previous.notUnderstood, "jukebox"]);
   });
 
   it("gives back no query that the service itself would refuse", async () => {
@@ -299,6 +313,24 @@ describe("rules first, then the model", () => {
       query: { notUnderstood: ["kosher"] },
     });
     expect(poor.sent).toHaveLength(0);
+  });
+
+  it("lets no visitor use up the day for everybody", async () => {
+    const { claude } = recorded(() => {
+      throw new Anthropic.APIConnectionTimeoutError();
+    });
+    const most = claude.most(`${hard} 1`);
+    const r = new Reader({
+      lexicon: { isDish: () => false },
+      model: claude,
+      budget: new Budget(join(folder(), "b.json"), 10 * most, () => new Date("2026-12-24T10:00Z")),
+      visitors: new RateLimiter(10, 0.001, true),
+      shares: new RateLimiter(1.5 * most, 0, true),
+    });
+    const ask = (n: number, who: string) => r.read({ question: `${hard} ${n}`, model: true }, who);
+    expect(await ask(1, "a")).toMatchObject({ model: "failed" });
+    expect(await ask(2, "a")).toMatchObject({ model: "visitor" });
+    expect(await ask(3, "b")).toMatchObject({ model: "failed" });
   });
 
   it("counts the most a request can cost if nobody knows what it did", async () => {

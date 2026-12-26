@@ -5,7 +5,7 @@ import type { Lexicon } from "../parse/rules.ts";
 import { parseRules } from "../parse/rules.ts";
 import { readQuery, shorten } from "../query.ts";
 import type { Budget } from "./budget.ts";
-import { redact, redactAll, restore } from "./redact.ts";
+import { outline, redact, restore } from "./redact.ts";
 
 export interface Spent {
   /** Dollars; missing: unknown, then the most it could cost counts. */
@@ -28,10 +28,18 @@ export interface ReaderOptions {
   model?: QuestionModel;
   budget?: Budget;
   visitors?: RateLimiter;
+  /** Dollars of the day's budget that one visitor may have, by what a question can cost. */
+  shares?: RateLimiter;
   log?: (line: string) => void;
 }
 
 const KEPT = 5000;
+/** Whether it looks for what the question before did; a new search leaves that behind. */
+const goesOn = (query: AskQuery, previous?: AskQuery): previous is AskQuery =>
+  !!previous &&
+  query.stops.some((stop) =>
+    previous.stops.some((was) => was.find.some((f) => stop.find.includes(f))),
+  );
 /** So many questions at the model at the same time; the next ones have to do without. */
 const AT_ONCE = 8;
 
@@ -64,17 +72,20 @@ export class Reader {
       by: "rules" as const,
       model,
     });
-    const { model, budget, visitors } = this.o;
+    const { model, budget, visitors, shares } = this.o;
     if (!model || !budget) return without("off");
     if (!request.model) return without("consent");
 
     const { text, taken } = redact(question);
-    // (what the question before was about can hold an address too)
-    const before = previous && redactAll(previous, taken);
+    // (nobody agreed to send the words of the question before, only this one's)
+    const before = previous && outline(previous, taken);
     const whole = (read: AskQuery) => {
       const back = restore(read, taken);
       // (a long link in the place of a name makes it no query any more)
-      const query = readQuery({ ...back, notUnderstood: shorten(back.notUnderstood) });
+      // (what wasn't understood of the question before never went out: it is still said)
+      const old = goesOn(back, previous) ? previous.notUnderstood : [];
+      const notUnderstood = shorten([...new Set([...old, ...back.notUnderstood])]);
+      const query = readQuery({ ...back, notUnderstood });
       return query ? { query, by: "model" as const } : without("unrelated");
     };
     const known = this.kept.get(this.key(text, before));
@@ -82,8 +93,12 @@ export class Reader {
     if (this.running >= AT_ONCE) return without("failed");
     if (visitors && !visitors.take(visitor)) return without("visitor");
     const most = model.most(text, before);
+    if (shares && !shares.take(visitor, Date.now(), most)) return without("visitor");
     const settle = budget.book(most);
-    if (!settle) return without("budget");
+    if (!settle) {
+      shares?.give(visitor, most);
+      return without("budget");
+    }
     this.running++;
     let reading: Reading;
     try {
@@ -93,7 +108,9 @@ export class Reader {
     } finally {
       this.running--;
     }
-    settle(reading.cost ?? most);
+    const cost = reading.cost ?? most;
+    settle(cost);
+    shares?.give(visitor, most - cost);
     if ("failed" in reading) {
       this.o.log?.(`${model.name}: ${reading.failed}`);
       return without("failed");

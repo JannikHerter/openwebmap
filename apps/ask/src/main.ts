@@ -29,6 +29,10 @@ if (existsSync(config.store)) {
           model: new Claude({ model: model.name, messages: messagesFor(model.key) }),
           budget: new Budget(model.budgetFile, model.usdPerDay, () => new Date()),
           visitors: new RateLimiter(model.visitorBurst, model.visitorPerDay / 86_400),
+          shares: new RateLimiter(
+            model.usdPerDay * model.visitorShare,
+            (model.usdPerDay * model.visitorShare) / 86_400,
+          ),
         }
       : {}),
   });

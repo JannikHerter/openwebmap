@@ -1173,7 +1173,7 @@
   "askConsentTitle": "Send this question to a language model?",
   "askConsentText": "Our own rules don't understand all of it. A language model from Anthropic, a company in the USA, may. It would get the text of your question: not your location, no account, no identifier.",
   "askConsentNames": "Names or addresses in the text go along. You can change it first.",
-  "askConsentPrevious": "What was understood of the question before goes along too, as it follows on it.",
+  "askConsentPrevious": "As this question follows on the one before, this of it goes along too: {words}. Not the names of places in it, and not what we didn't understand.",
   "askConsentField": "Text that is sent",
   "askSend": "Send this question",
   "askAlways": "Always allow",

@@ -1,3 +1,5 @@
+import type { AskQuery, AskWhere } from "@openwebmap/shared/ask";
+
 /**
  * Takes out of a question what the language model doesn't need and what may say who somebody is:
  * addresses with a house number, phone numbers, e-mail addresses, links. A word in brackets
@@ -58,9 +60,34 @@ export function redact(question: string, taken = new Map<string, string>()): Red
   return { text, taken };
 }
 
-/** The same for every text in a query. */
-export const redactAll = <T>(value: T, taken: Map<string, string>): T =>
-  everyText(value, (s) => redact(s, taken).text);
+/**
+ * What the model may know of the question before, which its user may not have agreed to send: what
+ * was understood of it. A name, of a place or of a street, is "[name 1]", and what wasn't
+ * understood stays here: "12", "High" and "Street" were an address before the rules took it apart.
+ */
+export function outline(query: AskQuery, taken: Map<string, string>): AskQuery {
+  const name = (was: string) => {
+    const known = [...taken].find(([, w]) => w === was)?.[0];
+    const mark = known ?? `[name ${taken.size + 1}]`;
+    taken.set(mark, was);
+    return mark;
+  };
+  const place = (where: AskWhere): AskWhere => ({
+    ...where,
+    ...("text" in where ? { text: name(where.text) } : {}),
+    ...("to" in where ? { to: name(where.to) } : {}),
+    ...("from" in where && where.from !== undefined ? { from: name(where.from) } : {}),
+  });
+  return {
+    ...query,
+    where: place(query.where),
+    stops: query.stops.map((stop) => ({
+      ...stop,
+      ...(stop.name !== undefined ? { name: name(stop.name) } : {}),
+    })),
+    notUnderstood: [],
+  };
+}
 
 /** Puts back what was taken out, wherever a text of `value` has its placeholder. */
 export const restore = <T>(value: T, taken: Map<string, string>): T =>

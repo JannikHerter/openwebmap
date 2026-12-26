@@ -1173,7 +1173,7 @@
   "askConsentTitle": "Envoyer cette question à un modèle de langage ?",
   "askConsentText": "Nos propres règles ne la comprennent pas entièrement. Un modèle de langage d'Anthropic, une entreprise américaine, le pourrait peut-être. Il recevrait le texte de votre question : ni votre position, ni compte, ni identifiant.",
   "askConsentNames": "Les noms ou adresses du texte sont transmis aussi. Vous pouvez d'abord le modifier.",
-  "askConsentPrevious": "Comme elle fait suite à la question précédente, ce qui a été compris de celle-ci est transmis aussi.",
+  "askConsentPrevious": "Comme elle fait suite à la question précédente, ceci en est transmis aussi : {words}. Pas les noms de lieux qu'elle contient, ni ce que nous n'avons pas compris.",
   "askConsentField": "Texte envoyé",
   "askSend": "Envoyer cette question",
   "askAlways": "Toujours autoriser",

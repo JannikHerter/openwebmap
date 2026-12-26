@@ -5,7 +5,8 @@ import { currentView } from "../map/MapView.tsx";
 import type { Bounds } from "../search/pivot.ts";
 
 // Whether the server can answer questions ("Ask the map", apps/ask). One without the service
-// answers with an error: then nothing in the app shows that there is such a thing.
+// answers `{"off":true}` (the gateway), or with an error: then nothing in the app shows that
+// there is such a thing.
 
 /** After a failure (offline, a restart) the next look asks again, but not more often than this. */
 const RETRY_MS = 60_000;

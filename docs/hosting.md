@@ -791,14 +791,17 @@ ASK_HOLIDAYS=de/DE-BW              # whose public holidays count
 
 and add `--profile ask` to the compose commands. It may use 320 MB (`ASK_MEMORY`; with the facts for Ulm
 it took 211 MB under load), and only reads the file: after a
-new one, restart it. To switch it off, stop the container: the app then shows no sign of it.
+new one, restart it. To switch it off, take `ASK_UPSTREAM` out again: the gateway then answers "off" itself,
+and the app shows no sign of it. Don't only stop the container: every visitor's app asks for the status, and Caddy
+writes each failed request to its log with the visitor's IP address, which the privacy page calls rare.
 
 **The language model is a second switch.** Without `ASK_ANTHROPIC_API_KEY` nothing leaves the server. Before setting it:
 
 1. The privacy pages need the section about Anthropic, in all six languages
    ([what it must say](research/2026-12-website-facts-law.md#5-anthropic)).
 2. Make a key of its own for the server, in a workspace with a monthly limit. That limit is the safety net; the daily one is
-   ours: `ASK_MODEL_USD_PER_DAY` (0.5). `data/ask/budget.json` has what today has cost.
+   ours: `ASK_MODEL_USD_PER_DAY` (0.5). `data/ask/budget.json` has what today has cost. One visitor gets at most
+   a fifth of it (`ASK_MODEL_VISITOR_SHARE`), counted in dollars.
 3. `ASK_MODEL` picks the model. Only those with a price in `apps/ask/src/model/claude.ts` work, as the limit needs it.
 
 ## Embeds

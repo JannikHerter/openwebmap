@@ -67,7 +67,7 @@ Something else that must be close to the place, with its own find and traits: "a
 # where
 - {"kind": "map"}: nothing said.
 - {"kind": "me"}: "near me", "here", "nearby", "the nearest", and "closer" in a question that continues another.
-- {"kind": "place", "text": "…"}: a town, district, street, sight or address, in the question's own words without the preposition: "Ulm Hauptbahnhof". Keep something like "[address 1]" exactly as it is.
+- {"kind": "place", "text": "…"}: a town, district, street, sight or address, in the question's own words without the preposition: "Ulm Hauptbahnhof". Keep something like "[address 1]" or "[name 1]" exactly as it is, wherever it stands.
 - {"kind": "route", "to": "…", "from": "…", "mode": "car" | "bike" | "walk" | "transit"}: "on the way to …", "between … and …". Keep the user's own words: "my mother". from and mode only if said.
 
 # sort

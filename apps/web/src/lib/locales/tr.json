@@ -1173,7 +1173,7 @@
   "askConsentTitle": "Bu soru bir dil modeline gönderilsin mi?",
   "askConsentText": "Kendi kurallarımız sorunun tamamını anlamıyor. ABD'li Anthropic şirketinin bir dil modeli anlayabilir. Ona sorunuzun metni gider: konumunuz, bir hesap veya bir kimlik bilgisi gitmez.",
   "askConsentNames": "Metindeki adlar veya adresler de gider. Önce metni değiştirebilirsiniz.",
-  "askConsentPrevious": "Önceki sorunun devamı olduğu için o sorudan anlaşılanlar da gider.",
+  "askConsentPrevious": "Önceki sorunun devamı olduğu için ondan şunlar da gider: {words}. İçindeki yer adları ve anlamadıklarımız gitmez.",
   "askConsentField": "Gönderilecek metin",
   "askSend": "Bu soruyu gönder",
   "askAlways": "Her zaman izin ver",

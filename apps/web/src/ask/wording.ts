@@ -22,7 +22,7 @@ import type { Place } from "../search/photon.ts";
  * from websites stays plain text here and on the page.
  */
 
-type FormatDistance = (meters: number) => string;
+export type FormatDistance = (meters: number) => string;
 
 const TRAIT: Record<TraitId, MessageKey> = {
   quiet: "askQuiet",

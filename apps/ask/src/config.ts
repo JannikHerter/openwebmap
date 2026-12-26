@@ -30,5 +30,7 @@ export const config = {
     /** Questions per visitor that go to the model: so many at once, so many in a day. */
     visitorBurst: Number(env("ASK_MODEL_VISITOR_BURST", "10")),
     visitorPerDay: Number(env("ASK_MODEL_VISITOR_PER_DAY", "40")),
+    /** ... and how much of the day's dollars, whatever they cost: with a dear model a few are a lot. */
+    visitorShare: Number(env("ASK_MODEL_VISITOR_SHARE", "0.2")),
   },
 };
