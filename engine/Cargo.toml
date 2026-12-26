@@ -40,3 +40,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# what the Android app carries, once per processor. Panics unwind here: the JNI functions catch
+# them, so that a mistake of ours costs one answer and not the app.
+[profile.phone]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

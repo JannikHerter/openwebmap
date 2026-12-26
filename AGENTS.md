@@ -33,10 +33,6 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
                          Photon per category (TypeScript). The ranking itself is in
                          engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
                          what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
-engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
-                         blocks, by byte range; `owm-search` is the search's ranking.
-                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
-                         changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -49,6 +45,12 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
+engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours so
+                         far), behind `owm-ffi`, WebAssembly in the web app and a native library in the
+                         Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
+                         static files of blocks, by byte range; `owm-search` is the search's ranking (ADR 0026).
+                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
+                         changes, and the map tiles made from it.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
@@ -100,6 +102,7 @@ scripts/data/build-offline.sh   # the regions the Android app downloads for offl
 node scripts/data/warning-areas.ts      # the outlines of districts and regions that weather warnings name, when a country's districts change (docs/data-sources/weather.md#outlines-from-openstreetmap)
 node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
+(cd engine && cargo test)     # the shared logic's tests (rustup); the apps' builds compile it themselves, in Docker without Rust
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
@@ -139,7 +142,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/` and `apps/tiles`. They build in Docker
+- Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
+  (opening hours so far): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+- The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good

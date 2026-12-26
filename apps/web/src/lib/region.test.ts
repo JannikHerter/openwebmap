@@ -1,7 +1,7 @@
 import { REGION_BOX } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "./geo.ts";
-import { germanStateCode, inCountries, loadCountryAt, unservedCountry } from "./region.ts";
+import { inCountries, loadCountryAt, unservedCountry } from "./region.ts";
 
 describe("unservedCountry", () => {
   it("names the first stop's country without our roads, once the borders are loaded", async () => {
@@ -11,17 +11,6 @@ describe("unservedCountry", () => {
     expect(unservedCountry([berlin, kyiv], lookup)).toBe("ua");
     expect(unservedCountry([berlin, [4, 56]], lookup)).toBeUndefined(); // the North Sea
     expect(unservedCountry([kyiv], undefined)).toBeUndefined();
-  });
-});
-
-describe("germanStateCode", () => {
-  it("reads state names in the languages the search answers in", () => {
-    expect(germanStateCode("Nordrhein-Westfalen")).toBe("DE-NW");
-    expect(germanStateCode("North Rhine-Westphalia")).toBe("DE-NW");
-    expect(germanStateCode("Beieren")).toBe("DE-BY");
-    for (const saxony of ["Saxe", "Sajonia", "Sassonia", "Saksonia", "Saxónia", "Sasko"])
-      expect(germanStateCode(saxony)).toBe("DE-SN");
-    expect(germanStateCode("Noord-Holland")).toBeUndefined();
   });
 });
 

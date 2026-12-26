@@ -768,6 +768,29 @@ A geocoder of your own (a test index served next to the stack, on its own port) 
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
 
+### Shared logic (`engine/`)
+
+What both apps work out the same way is moving into Rust, area by area
+([ADR 0025](decisions/0025-shared-logic-in-rust.md)). So far: opening hours (`engine/crates/owm-core/src/hours`).
+The web app loads it as WebAssembly (`apps/web/src/engine/core.ts`), the Android app as a native library
+(`core/engine/Core.kt`).
+
+You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
+`engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
+`~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
+While `pnpm dev:web` runs, saving a Rust file reloads the page.
+
+```bash
+engine/build.sh wasm|host|android <folder>   # what the builds call
+(cd engine && cargo test)                    # its tests, a few seconds; needs rustup
+(cd engine && cargo clippy -p owm-core -p owm-ffi --all-targets -- -D warnings && cargo fmt -p owm-core -p owm-ffi)   # CI's geocoder job checks both
+node scripts/data/holidays.ts                # the holiday calendars, after an update of the opening_hours package
+```
+
+The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
+what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
+each of them is larger than all of the logic. Watch the size: `web.core` in the [budgets](#performance-budgets).
+
 ### The kinds of place the search knows
 
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a

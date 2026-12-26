@@ -30,6 +30,8 @@ data class Place(
     val kind: String? = null,
     /** ISO country code, lower case ("de"). */
     val country: String? = null,
+    /** The state, as the search names it, where the public holidays depend on it (Germany). */
+    val state: String? = null,
     /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */

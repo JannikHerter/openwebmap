@@ -147,6 +147,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "owm-core"
+version = "0.1.0"
+
+[[package]]
+name = "owm-ffi"
+version = "0.1.0"
+dependencies = [
+ "owm-core",
+ "owm-store",
+]
+
+[[package]]
 name = "owm-living"
 version = "0.1.0"
 dependencies = [

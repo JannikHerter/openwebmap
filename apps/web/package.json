@@ -28,7 +28,6 @@
     "lucide-react": "1.77.0",
     "maplibre-contour": "0.1.1",
     "maplibre-gl": "6.19.0",
-    "opening_hours": "3.16.0",
     "pbf": "5.2.0",
     "pmtiles": "4.5.0",
     "react": "19.3.1",
@@ -47,6 +46,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "happy-dom": "21.0.4",
     "lightningcss": "1.33.0",
+    "opening_hours": "3.16.0",
     "vite": "8.3.8"
   }
 }
