@@ -275,7 +275,9 @@ def urlopen(req, timeout):
     asked.append(now)
     answer = answers.pop(0) if answers else {}
     if isinstance(answer, dict):
-        return io.BytesIO(json.dumps(answer).encode())
+        res = io.BytesIO(json.dumps(answer).encode())
+        res.headers = {"Retry-After": answer.get("retry")}
+        return res
     if isinstance(answer, Exception):
         raise answer
     raise urllib.error.HTTPError(req.full_url, 429, "Too many requests", {"Retry-After": answer}, None)
@@ -299,6 +301,7 @@ later = gaps(400)
 assert later[0] > 3 and later[-1] == 0.5
 assert gaps(1, {"error": {"code": "maxlag"}}) == [5]
 assert 0.9 < wiki.delay <= 1
+assert gaps(1, {"error": {"code": "maxlag"}, "retry": "40"}) == [40]
 # a dropped connection doesn't end a job of days
 assert gaps(1, ConnectionResetError(), wiki.http.client.IncompleteRead(b"")) == [5, 10]
 `;
