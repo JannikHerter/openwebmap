@@ -20,7 +20,9 @@ that drives 140 km/h at most: a top speed below 100 km/h is refused, because the
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla.
-2. Search around both ends up to the hierarchy, then climb it from both sides.
+2. Search around both ends up to the hierarchy, then climb it from both sides. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
+   more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs at least as much as the best way
+   found, they can't matter. Otherwise the search reads more of them.
 3. The hierarchy names the blocks of the graph the best way passes.
 4. Search exactly in those blocks. That gives the roads and the line.
 
