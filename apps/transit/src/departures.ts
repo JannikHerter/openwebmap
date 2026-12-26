@@ -462,6 +462,46 @@ function wholeOne(group: Listing[], whole: Set<StopTime>, arrivals: boolean): Li
   return arrivals && !reported(all.row) && beyond(all, first, "tripFrom") > BORDER_M ? first : all;
 }
 
+/**
+ * One file may have one regional train under two numbers (SNCB's S10 2056 and 3855, 70 trains a day). Two trains of one
+ * line can't leave the same platform in the same minute, so rows that also have the same first departure, first stop and last
+ * stop are one train to people, and the apps don't show its number. Long-distance trains stay: their number is on the
+ * ticket. Trains with two line names stay too (IC and S35): people look for either. Kept is the row with a delay or
+ * cancellation; with two of them all stay.
+ */
+function oncePerNumber(rows: StopTime[]): StopTime[] {
+  const trains = new Map<string, Listing[]>();
+  for (const row of rows) {
+    const { place: p, tripFrom, tripTo } = row;
+    const start = row.tripId?.match(/^\d{8}_\d\d:\d\d_/)?.[0];
+    const l = listing(row);
+    if (!l || l.far || !start || !row.routeShortName) continue;
+    if (!p.scheduledTrack || !tripFrom?.stopId || !tripTo?.stopId) continue;
+    const key = JSON.stringify([
+      row.mode,
+      row.routeShortName,
+      start,
+      // (the ids start with the file's)
+      tripFrom.stopId,
+      tripTo.stopId,
+      p.stopId,
+      p.scheduledTrack,
+      p.scheduledArrival,
+      p.scheduledDeparture,
+    ]);
+    trains.set(key, [...(trains.get(key) ?? []), l]);
+  }
+  const instead = new Map<StopTime, StopTime | undefined>();
+  for (const group of trains.values()) {
+    const [first] = group;
+    const live = group.filter((l) => reported(l.row));
+    if (!first || group.length < 2 || live.length > 1) continue;
+    const kept = live[0] ?? first;
+    replace(instead, group, kept, kept);
+  }
+  return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
+}
+
 const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
 /** Two files' positions of one local stop: under 80 m apart in 438 of 439 pairs (transit.md). */
 const SAME_STOP_M = 150;
@@ -588,7 +628,8 @@ function oncePerRide(rows: StopTime[]): StopTime[] {
 
 /** A board of departures or arrivals as people expect it: each train, bus and tram once. */
 export function departures(rows: StopTime[], arrivals = false): StopTime[] {
-  return oncePerRide(oncePerTrain(oncePerFeed(rows), arrivals));
+  // (first the other files' listings: one of the two numbers is theirs too)
+  return oncePerRide(oncePerNumber(oncePerTrain(oncePerFeed(rows), arrivals)));
 }
 
 /** A delay, a cancellation or "on time". */
