@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -351,7 +352,8 @@ internal class PanelScroll(val state: ScrollState) {
 
     private suspend fun MutableFloatState.known() = snapshotFlow { floatValue }.first { !it.isNaN() }
 
-    val line = Modifier.at(linePx)
+    private var lineHeight = 0
+    val line = Modifier.at(linePx).onSizeChanged { lineHeight = it.height }
 
     /** For the list's heading: a screen reader goes on from here. */
     val heading = Modifier.at(headingPx).focusRequester(focus).focusable()
@@ -359,7 +361,12 @@ internal class PanelScroll(val state: ScrollState) {
     /** How far the panel is scrolled past the line: what is above that can have another height with Back (an open card). */
     fun fromLine() = state.value - linePx.floatValue.roundToInt()
 
-    suspend fun toLine(from: Int) = state.animateScrollTo((linePx.known().roundToInt() + from).coerceAtLeast(0))
+    /** The line where it was, or in the middle if the panel got too low for that (a turned phone). */
+    suspend fun toLine(from: Int) {
+        val at = linePx.known().roundToInt()
+        val room = (state.viewportSize - lineHeight).coerceAtLeast(0)
+        state.animateScrollTo((at - (if (-from > room) room / 2 else -from)).coerceAtLeast(0))
+    }
 
     suspend fun toShared(animate: Boolean) {
         val at = headingPx.known().roundToInt()

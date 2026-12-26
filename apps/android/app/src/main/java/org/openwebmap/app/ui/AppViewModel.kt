@@ -1263,6 +1263,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // from the list with shared bikes to where one was in the first one (web: its own history page)
         if (s.panel == Panel.DIRECTIONS && s.transitSearch?.sharing?.from != null) {
             updateSharing { it.copy(from = null) }
+            _ui.update { it.copy(collapsed = false) }
             return true
         }
         if (s.stack.size <= 1) return false
