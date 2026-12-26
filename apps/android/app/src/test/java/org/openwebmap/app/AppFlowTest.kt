@@ -3983,7 +3983,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aMeteoAlarmWarningIsCredited() {
         fakeHttp().warnings = """{"warnings":[{"id":"meteoalarm:x:0","group":"SNOW_ICE","severity":"moderate",
-            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss",
+            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss","osmArea":"Surselva, Davos","areasMissing":true,
             "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
             "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
         launch()
@@ -3997,6 +3997,9 @@ open class AppFlowTest : AppTest() {
         waitForText("Danger of road icing")
         waitForText("<b>slippery</b> icy roads")
         waitForText("Stay informed.")
+        waitForText(app.getString(R.string.wxOsmArea, "Surselva, Davos"))
+        waitForText(app.getString(R.string.wxOsmOutline))
+        waitForText(app.getString(R.string.wxAreasMissing))
         waitForText(app.getString(R.string.wxSourceMeteoalarm))
         waitForText(app.getString(R.string.wxMeteoalarmDelay))
     }
@@ -4044,7 +4047,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { levels() == listOf(2) }
 
         // a tap: the publisher's texts, and the area as published
-        fakeHttp().warningAreas = """{"warnings":[$tomorrow,"headline":"Violent storm","lang":"en"}],
+        fakeHttp().warningAreas = """{"warnings":[$tomorrow,"headline":"Violent storm","lang":"en","areasMissing":true}],
             "areas":[[[[[6.001,50.0],[8.0,50.0],[8.0,52.0],[6.001,50.0]]]]]}"""
         tapMap(COLOGNE)
         waitForTag("warningsAt")
@@ -4052,6 +4055,8 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.size == 1 }
         tap("weatherWarning")
         waitForText("Violent storm")
+        // (also where the outline isn't from OSM)
+        waitForText(app.getString(R.string.wxAreasMissing))
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
         compose.waitUntil(5_000) { shown("warningsAt") == 0 }
         assertNull(vm.ui.value.place)

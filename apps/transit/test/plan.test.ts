@@ -2,6 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
 import type { IfMissed } from "../src/changes.ts";
+import { packFeed } from "../src/gbfs/packed.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import { distanceM } from "../src/geo.ts";
 import type { MotisItinerary, MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
@@ -15,7 +16,7 @@ import {
   streetLeg,
   withoutSteps,
 } from "../src/plan.ts";
-import { RentalPlanner } from "../src/rental.ts";
+import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -133,6 +134,151 @@ describe("plan", () => {
     ]);
     expect(valhalla.calls).toEqual(["expansion pedestrian fwd", "expansion pedestrian rev"]);
     expect(rent).toHaveBeenCalledTimes(abort === "both" ? 0 : 1);
+  });
+
+  describe("with shared bikes nobody waits for any more", () => {
+    // each test its own places: walks are cached between plans
+    let north = 0;
+    /** Lets everything that can go on now do so (no clock: a few turns of the event loop). */
+    const settled = async () => {
+      for (let i = 0; i < 20; i++) await setImmediate();
+    };
+    /** One plan at a time has its turn: the first asked for holds it until `release`. */
+    const setup = async () => {
+      const from = offset({ lat: 47, lon: 7 }, 5000 * north++, 0);
+      const to = offset(from, 0, 3000);
+      const bike = offset(from, 0, 100);
+      const store = new GbfsStore({ now: () => T0 });
+      store.update(
+        "bikes",
+        packFeed({
+          vehicleStatusAt: T0,
+          vehicleStatus: [
+            { id: "1", ...bike, vehicleTypeId: "bike", isReserved: false, isDisabled: false },
+          ],
+          vehicleTypes: [
+            {
+              ...{ id: "bike", name: "Bike", formFactor: "BICYCLE", propulsionType: "HUMAN" },
+              returnConstraint: "NONE",
+            },
+          ],
+        }),
+      );
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const held = {
+        freshen: async () => {},
+        near: async (...q: Parameters<GbfsStore["near"]>) => {
+          await released;
+          return store.near(...q);
+        },
+      };
+      const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+      const valhalla = new FakeValhalla([bike, to]);
+      const rental = new RentalPlanner(held, motis, valhalla, 1);
+      const deps = { motis, valhalla, rental, maxPrePostS: 1800, maxDirectS: 7200 };
+      const ask = (minute: number, signal?: AbortSignal) =>
+        plan(
+          deps,
+          new URLSearchParams({
+            fromPlace: `${from.lat},${from.lon}`,
+            toPlace: `${to.lat},${to.lon}`,
+            time: iso(T0 + minute * 60_000),
+            ...{ preTransitModes: "", postTransitModes: "", directModes: "RENTAL" },
+          }),
+          signal,
+        );
+      const first = ask(0);
+      await settled();
+      const walks = valhalla.calls.length; // (for all plans of the test)
+      return { ask, first, release, asked: () => valhalla.calls.length - walks };
+    };
+    const byBike = (p: MotisPlan) => p.direct.some((d) => d.legs.some((l) => l.mode === "RENTAL"));
+    const aborted = { name: "AbortError" };
+
+    it("asks Valhalla for nothing when its turn comes, and plans the trip afresh later", async () => {
+      const one = await setup();
+      one.release();
+      expect(byBike(await one.first)).toBe(true);
+      const perPlan = one.asked();
+      expect(perPlan).toBeGreaterThan(0);
+
+      const { ask, first, release, asked } = await setup();
+      const gone = Array.from({ length: 5 }, () => new AbortController());
+      const waits = Promise.allSettled(gone.map((c, i) => ask(1 + i, c.signal)));
+      await settled();
+      for (const c of gone) c.abort();
+      expect(await waits).toMatchObject(gone.map(() => ({ status: "rejected", reason: aborted })));
+      release();
+      expect(byBike(await first)).toBe(true);
+      await settled();
+      expect(asked()).toBe(perPlan);
+      expect(byBike(await ask(1))).toBe(true);
+      expect(asked()).toBeGreaterThan(perPlan);
+    });
+
+    it("answers the other one of two who wait", async () => {
+      const { ask, first, release } = await setup();
+      const gone = new AbortController();
+      const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
+      const other = ask(1);
+      await settled();
+      gone.abort();
+      await waits;
+      release();
+      expect(byBike(await other)).toBe(true);
+      await first;
+    });
+
+    it("answers who joins before its turn", async () => {
+      const { ask, first, release } = await setup();
+      const gone = new AbortController();
+      const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
+      await settled();
+      gone.abort();
+      await waits;
+      const joins = ask(1);
+      await settled();
+      release();
+      expect(byBike(await joins)).toBe(true);
+      await first;
+    });
+
+    it("answers who asks the moment it is skipped, and those after them", async () => {
+      const { ask, first, release } = await setup();
+      release();
+      await first;
+      const jobs: Array<{ wanted: () => boolean; fail: () => void; answer: () => void }> = [];
+      const ride = await first;
+      const rent = vi.spyOn(RentalPlanner.prototype, "plan").mockImplementation(
+        (_, wanted = () => true) =>
+          new Promise<RentalTrip>((resolve, reject) => {
+            const fail = () => reject(new Error("skipped"));
+            jobs.push({ wanted, fail, answer: () => resolve({ direct: ride.direct }) });
+          }),
+      );
+      try {
+        const gone = new AbortController();
+        const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
+        await settled();
+        gone.abort();
+        await waits;
+        expect(jobs[0]?.wanted()).toBe(false);
+        const next = ask(1); // before the skipped one has failed
+        await settled();
+        jobs[0]?.fail();
+        await settled();
+        const after = ask(1);
+        await settled();
+        expect(jobs).toHaveLength(2); // the two share one
+        jobs[1]?.answer();
+        expect((await Promise.all([next, after])).map(byBike)).toEqual([true, true]);
+      } finally {
+        rent.mockRestore();
+      }
+    });
   });
 
   it("looks for the way on to the destination when a change is missed, only if asked to", async () => {

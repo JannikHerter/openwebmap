@@ -33,6 +33,14 @@ export interface Named {
 const NUMBER_AS_LINE = /^[1-9]\d*$/;
 
 /**
+ * The same with the class in front: Slovenia's "EC 115" and "LP 3164". With one digit it may be a line
+ * ("IC 1"), of a regional train with two ("RE 20"). `departures` also counts a file's trains by it.
+ */
+const TRAIN_AS_LINE = /^[A-Z]{2,4} [1-9]\d+$/;
+const REGIONAL_AS_LINE = /^[A-Z]{2,4} [1-9]\d{2,}$/;
+const REGIONAL = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN"]);
+
+/**
  * "TGV 6607" instead of "601A": what stands on the ticket and on the station's boards. The train is
  * known by its number, as the apps show "ICE 104" for DELFI's. Here and not in the apps, so that
  * released Android apps have it too. MOTIS names a trip after its line, whatever file it is from.
@@ -48,6 +56,12 @@ export function nameTrains(rows: Iterable<Named>): void {
       row.displayName = `${row.agencyName} ${line}`;
       continue;
     }
+    const named = CLASS[row.mode]
+      ? TRAIN_AS_LINE
+      : REGIONAL.has(row.mode)
+        ? REGIONAL_AS_LINE
+        : undefined;
+    if (!row.tripShortName && named?.test(line)) row.tripShortName = line;
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
     const stopId = (row.from ?? row.place)?.stopId;
     const product = stopId?.match(PRODUCT)?.[1]?.replace("Train", "OUIGO");
