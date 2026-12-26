@@ -2510,16 +2510,26 @@ impl<T> TopK<T> {
 /// Largest radius served (km): the app asks for at most 25 (meeting point fallback).
 pub const MAX_RADIUS_KM: f64 = 50.0;
 
+/// Whether [`reverse`] looks at lists of places instead of the points around.
+fn by_tags(p: &ReverseParams) -> bool {
+    // with include filters the index's tag terms and map cells find the few matching places
+    // faster than scanning every point (house numbers included) around
+    // … and so do layer filters without houses (layer=country: few documents, many points)
+    let houses = p.layers.is_empty() || p.layers.iter().any(|l| l == "house");
+    p.tags.iter().any(|t| t.kind != TagKind::Exclude && t.key.as_deref() != Some("place")) || !houses
+}
+
+/// A tag asked for whose places the index has no list of: [`reverse`] would leave them out.
+pub fn unlisted<'a>(e: &dyn Index, p: &'a ReverseParams) -> Option<&'a TagFilter> {
+    p.tags.iter().find(|t| t.kind != TagKind::Exclude && !e.lists(t)).filter(|_| by_tags(p))
+}
+
 /// Nearest documents and house numbers within the radius (Photon's /reverse: distance order).
 /// Cells are scanned nearest first, keeping only the `limit` nearest, until no cell can hold
 /// anything nearer, the radius is exhausted or the request's deadline passed.
 pub fn reverse(e: &dyn Index, p: &ReverseParams) -> Answer<Vec<Hit>> {
     let radius = p.radius.clamp(0.0, MAX_RADIUS_KM);
-    // with include filters the index's tag terms and map cells find the few matching places
-    // faster than scanning every point (house numbers included) around
-    // … and so do layer filters without houses (layer=country: few documents, many points)
-    let houses = p.layers.is_empty() || p.layers.iter().any(|l| l == "house");
-    if p.tags.iter().any(|t| t.kind != TagKind::Exclude && t.key.as_deref() != Some("place")) || !houses {
+    if by_tags(p) {
         return reverse_by_tags(e, p, radius);
     }
     let z = model::REV_ZOOM;
