@@ -1,11 +1,11 @@
-name: Trial - given transfer times, third version
+name: Trial - given transfer times, fourth version
 on:
   push:
     branches: [t3/transit-paris-trial]
-    paths: [trial/v3.run]
+    paths: [trial/v4.run]
 permissions: { contents: read, actions: read }
 defaults: { run: { shell: bash } }
-concurrency: { group: pz-trial-3, cancel-in-progress: true }
+concurrency: { group: pz-trial-4, cancel-in-progress: true }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
@@ -43,7 +43,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[0] }}", queue: max }
     uses: ./.github/workflows/pz-import.yml
     permissions: { contents: write, actions: read }
-    with: { set: given3 }
+    with: { set: given4 }
   changes:
     needs: given
     uses: ./.github/workflows/pz-changes.yml

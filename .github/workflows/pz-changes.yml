@@ -15,7 +15,7 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 130
     permissions: { contents: write, actions: read }
     env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
     steps:
@@ -26,7 +26,7 @@ jobs:
           mkdir -p w out; from=$GITHUB_RUN_ID; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
            gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
-          for x in now2:now given3:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
+          for x in now2:now given4:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test; ls -l w/*/tt.bin
       - name: What the files say
         run: |
@@ -36,7 +36,7 @@ jobs:
           mapfile -t o < <(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^prepare de|//p' | tr '|' '\n')
           mkdir -p data/transit/build/feeds; python3 -I scripts/data/transit-prepare-feed.py data/transit/feeds/de.gtfs.zip data/transit/build/feeds/de --first-day "$(date -u +%F)" --days 60 "${o[@]}" | tail -5
           python3 -I trial/pairs.py w/given/config.yml data/transit out/pairs.tsv out/questions.txt | tee out/pairs.log | tail -60
-          rm -rf data/transit/build data/transit/feeds
+          df -h . | tail -1
       - name: Every change in the timetables
         run: |
           img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
@@ -50,6 +50,8 @@ jobs:
             docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
           for k in foot:true wheel:false; do python3 -I trial/given.py out/questions.txt 18201 18202 out/pairs.tsv x out/given-${k%:*}.json ${k#*:} | tee out/given-${k%:*}.txt | head -70; done
+      - name: Shorter times for certain lines
+        run: python3 -I trial/promised.py w/given/config.yml data/transit out/changes.tsv out/given-foot.json 18201 18202 out/promised.json | tee out/promised.txt | cut -c1-600
       - name: Is a trip only pushed off the first list, or gone?
         run: |
           cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt

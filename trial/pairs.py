@@ -15,15 +15,19 @@ with open(out, "w") as o, open(qout, "w") as q:
         try: rd = files(p); f = rd("transfers.txt")
         except Exception as e: print(fid, path, e); continue
         if not f: continue
-        g, own, seen, n = {}, {}, set(), C.Counter()
+        g, own, n, named = {}, {}, C.Counter(), {}; up = lambda t: int(float(t)) if t.strip() else 0
+        par = {r["stop_id"]: r.get("parent_station") or "" for r in csv.DictReader(rd("stops.txt"))}
         for r in csv.DictReader(f):
             k = (r.get("transfer_type") or "0").strip()
             if k in ("3", "4", "5"): continue
             a, b = r.get("from_stop_id"), r.get("to_stop_id")
-            if a != b and (a, b) in seen: continue
-            if any(r.get(c) for c in ("from_trip_id", "to_trip_id", "from_route_id", "to_route_id")): n["named"] += 1; continue
-            seen.add((a, b)); x = (r.get("min_transfer_time") or "").strip()
-            if x and float(x) > 0: (own if a == b else g)[a, b] = min(int(float(x)), own.get((a, b), 1 << 30))
+            many = any(r.get(c) for c in ("from_trip_id", "to_trip_id", "from_route_id", "to_route_id")); n["named"] += many
+            if many or k == "1" and not up(r.get("min_transfer_time") or ""): named[a, b] = min(up(r.get("min_transfer_time") or ""), named.get((a, b), 1 << 30)); continue
+            x = (r.get("min_transfer_time") or "").strip()
+            if x and float(x) > 0: (own if a == b else g)[a, b] = min(int(float(x)), (own if a == b else g).get((a, b), 1 << 30))
+        for t in (own, g):   # certain lines or trips need less: that is the least then (the station's rows are its platforms', too)
+            for (a, b), x in t.items(): t[a, b] = min(x, *(named.get((p, q), 1 << 30) for p in (a, par.get(a)) for q in (b, par.get(b)))); n["less"] += t[a, b] < x
+        if n["less"]: print(fid, n["less"], "times that are shorter for certain lines or trips")
         for (a, b), x in own.items(): o.write(f"{s}\t{fid}\t{a}\t{b}\t{x}\n")   # a change at one stop
         if own: print(fid, len(own), "times for a change at one stop")
         if not g: continue

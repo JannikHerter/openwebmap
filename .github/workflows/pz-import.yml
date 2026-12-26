@@ -26,7 +26,7 @@ jobs:
           sed -i 's/if ! curl -fsSL --max-filesize 250000000/if ! false/' scripts/data/import-transit.sh; grep -c 'if ! false' scripts/data/import-transit.sh
           python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json data/transit/walks.txt | tee out/inputs.txt
           # the same files on the same day as given2, or the two can't be compared (Thessaloniki's address answered 403 there)
-          if [[ $SET == now2 || $SET == given3 ]]; then
+          if [[ $SET == now2 || $SET == given4 ]]; then
             [[ $(date -u +%F) == 2026-12-26 ]] || { echo "::error::another day than given2"; exit 1; }
             echo "ce981603c127fa84e55bb6582391bb66093908a7acaf85cb2b8d3b5c382f1b0b  data/transit/feeds/state.json
           971d741101edac20603949be53ba909eb8c104c4536f07531ed985e92acefce0  data/transit/walks.txt" | sha256sum -c
