@@ -34,8 +34,11 @@ struct Mapped {
   explicit Mapped(const std::string& path, int if_damaged = 1) {
     const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     struct stat info {};
-    if (file < 0 || fstat(file, &info) != 0 || info.st_size == 0) {
+    if (file < 0 || fstat(file, &info) != 0) {
       Fail("can't read " + path);
+    }
+    if (info.st_size == 0) {
+      Fail(path + " is empty", if_damaged);
     }
     size = info.st_size;
     data = mmap(nullptr, size, PROT_READ, MAP_SHARED, file, 0);
@@ -213,6 +216,22 @@ void PackArcs(const LowerBoundsTables& from, uint64_t first, uint64_t last, Byte
   }
 }
 
+// Does every node name a vertex that is there, and every arc lead to a lower one? The router's
+// search relies on it.
+bool LeadsDown(const LowerBoundsTables& tables) {
+  const auto& header = *tables.header;
+  for (uint64_t n = 0; n < header.nodes; ++n) {
+    if (const auto vertex = tables.Vertex(n); vertex != Format::kNone && vertex >= header.vertices) {
+      return false;
+    }
+  }
+  bool down = true;
+  for (uint64_t v = 0; v < header.vertices; ++v) {
+    tables.Arcs(v, [&](const Format::Arc& arc) { down = down && arc.head < v; });
+  }
+  return down;
+}
+
 void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
   const auto &x = *a.header, &y = *b.header;
   if (x.tiles != y.tiles || x.nodes != y.nodes || x.edges != y.edges || x.vertices != y.vertices ||
@@ -322,7 +341,7 @@ int main(int argc, char** argv) {
   if (before.tables.packed != to_plain) {
     Fail(name + (to_plain ? " is plain already" : " is packed already"));
   }
-  if (!before.tables.IndexesRise()) {
+  if (!before.tables.IndexesRise() || !LeadsDown(before.tables)) {
     Fail(name + " is damaged", kDamaged);
   }
   Output out(part);

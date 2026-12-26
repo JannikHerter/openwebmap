@@ -63,12 +63,12 @@ it("keeps every number, in fewer bytes", () => {
   );
   const cost = () => random(2 ** random(31));
   const arcs = Array.from({ length: vertices }, (_, v): Arc[] =>
-    v >= 256 && v < 320
+    v === 0 || (v >= 256 && v < 320)
       ? [] // (a group without arcs)
       : Array.from({ length: random(6) }, () => {
           const [out, into] = [cost(), cost()];
           const closed = random(4);
-          return [random(v + 1), closed === 1 ? NONE : out, closed === 2 ? NONE : into];
+          return [random(v), closed === 1 ? NONE : out, closed === 2 ? NONE : into];
         }),
   );
   const before = plain(
@@ -93,14 +93,14 @@ it("packs the largest numbers there can be, and a file with nothing in it", () =
   const most = NONE - 1;
   plain(
     "a",
-    [0, most, NONE],
+    [0, 1, NONE],
     [
+      [],
       [
         [0, 0, most],
-        [most, most, 0],
-        [most, most, NONE],
+        [0, most, 0],
+        [0, most, NONE],
       ],
-      [],
     ],
     [255],
   );
@@ -139,9 +139,12 @@ it("leaves the plain file and no half a one when something is wrong", () => {
     expect(refused.status, `${at}`).toBe(3);
     expect(refused.stderr).toContain("is damaged");
   }
+  writeFileSync(join(dir, "cut"), "");
+  expect(pack("cut", "c").status).toBe(3);
   // one arc read twice and another not at all: as many as there should be
-  const twice = plain("cut", [], [[[0, 1, 1]], [[0, 2, 2]], [[1, 3, 3]], [[2, 4, 4]]], []);
-  for (const [i, start] of [0, 2, 1, 3, 9].entries()) twice.writeUInt32LE(start, 64 + 48 + i * 4);
+  const twice = plain("cut", [], [[], [[0, 1, 1]], [[0, 2, 2]], [[1, 3, 3]], [[2, 4, 4]]], []);
+  for (const [i, start] of [0, 0, 2, 1, 3, 9].entries())
+    twice.writeUInt32LE(start, 64 + 48 + i * 4);
   writeFileSync(join(dir, "cut"), twice);
   expect(pack("cut", "c").stderr).toContain("cut is damaged");
   // the same in a packed group, and other numbers that packing never writes
@@ -158,6 +161,8 @@ it("leaves the plain file and no half a one when something is wrong", () => {
     [nodes, 0xff, 0xff, 0xff, 0xff], // the least vertex
     [group, 0xff, 0xff, 0xff, 0xff], // the least head
     [group + 4, 0xff, 0xff, 0xff, 0xff], // the least cost
+    [group, 1], // each arc leads one vertex higher: to its own
+    [nodes, 1], // the last node's vertex isn't there
   ] as const) {
     const damaged = Buffer.from(small);
     damaged.set(bytes, at);
