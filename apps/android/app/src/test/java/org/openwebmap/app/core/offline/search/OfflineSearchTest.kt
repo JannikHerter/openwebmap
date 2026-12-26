@@ -137,7 +137,7 @@ class OfflineSearchTest {
     @Test
     fun `the nearest in the country comes before what is called so far away`() {
         // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
-        // near Berlin, villages in Slovakia whose name begins so
+        // near Berlin, villages in Slovakia and Czechia whose name begins so
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
         fun ids(q: String): List<String?> {
             val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
@@ -148,6 +148,7 @@ class OfflineSearchTest {
         }
         assertEquals(setOf("1", "2", "3", "4", "5"), ids("hno").take(5).toSet())
         assertEquals("103", ids("Hnojné 3").first())
+        assertTrue(ids("hnojn").first()!!.toInt() in 400..409)
         // nothing in the city the query names is too far away, also with the city in its own name
         assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
         // the village, not the stop in it

@@ -106,6 +106,9 @@ pub struct Weights {
     /// … or this far for what is in every town (`geographic`): "HNO" typed in the country is the
     /// next doctor, not the one called just that in Berlin
     pub far_spot_km: f64,
+    /// … and this far, too, for a village whose name only begins with the word, when something no
+    /// farther than `called_km` is called so: Hnojné isn't meant with an "HNO" in the next towns
+    pub called_km: f64,
     /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
     /// `known_by` above it
     pub known: f64,
@@ -165,6 +168,7 @@ impl Default for Weights {
             far_typed: 0.5,
             far_km: 600.0,
             far_spot_km: 30.0,
+            called_km: 100.0,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
@@ -225,6 +229,7 @@ impl Weights {
                     "far_typed" => w.far_typed = v,
                     "far_km" => w.far_km = v,
                     "far_spot_km" => w.far_spot_km = v,
+                    "called_km" => w.called_km = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,

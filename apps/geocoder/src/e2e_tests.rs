@@ -1561,6 +1561,7 @@ fn the_nearest_in_the_country() {
         [
             dumped("sk", 100 + i, "place=village", 0.49, &format!("Hnojné {i}"), (20.0 + east, 48.7)),
             dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
+            dumped("cz", 400 + i, "place=village", 0.35, &format!("Hnojnice {i}"), (13.0 + east, 50.4)),
         ]
     }));
     // a named city's own, and one 50 km away whose street only begins so
@@ -1580,7 +1581,8 @@ fn the_nearest_in_the_country() {
         found.truncate(5);
         found.sort_unstable();
         assert_eq!(found, [1, 2, 3, 4, 5], "zoom {zoom}");
-        // the village itself is found from there
+        // the village itself is found from there, also while its name is typed
+        assert!((400..410).contains(&ids(&e, &format!("q=hnojn{at}"))[0]));
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
         assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
         assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);
