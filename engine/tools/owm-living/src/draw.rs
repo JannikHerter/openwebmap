@@ -105,7 +105,8 @@ impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
             return Ok(v.clone());
         }
         let v = Rc::new(read()?);
-        let size = size(&v);
+        // an empty one takes its place in the map too, and most of the planet's changes are about blocks we don't have
+        let size = size(&v) + 100;
         if self.size + size > self.most {
             self.map.clear();
             self.size = 0;
