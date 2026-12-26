@@ -359,7 +359,8 @@ class TripPlan {
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly paths: RentalPathCache;
-  private readonly snaps = new Map<ExpansionTree, Map<string, Reach | undefined>>();
+  /** (weak: a tree that no ride uses can go while the plan waits for MOTIS) */
+  private readonly snaps = new WeakMap<ExpansionTree, Map<string, Reach | undefined>>();
 
   constructor(store: GbfsView, motis: Motis, valhalla: Valhalla, paths: RentalPathCache) {
     this.store = store;
@@ -801,7 +802,7 @@ class TripPlan {
       }
       const stations = this.store
         .returnStationsNear(p.feedId, p.vehicleTypeId, X.lat, X.lon, maxS * this.valhalla.walkSpeed)
-        .map((st) => ({ st, r: walk.tree.snap(st.lat, st.lon) }))
+        .map((st) => ({ st, r: this.snap(walk.tree, st) }))
         .filter((x): x is { st: ReturnStation; r: Reach } => !!x.r && x.r.timeS < maxS)
         .sort((a, b) => a.r.timeS - b.r.timeS)
         .slice(0, MAX_RETURN_STATIONS);
@@ -889,7 +890,7 @@ class TripPlan {
       const sector = bearingSector(walk.point, c);
       if (sectors.has(sector)) continue;
       if (!this.store.canEndRide(p.feedId, p.vehicleTypeId, c.lat, c.lon)) continue;
-      const reach = walk.tree.snap(c.lat, c.lon);
+      const reach = this.snap(walk.tree, c);
       if (!reach) continue;
       sectors.add(sector);
       out.push({ at: { lat: c.lat, lon: c.lon }, walk: treePath(walk.tree, reach, c) });
@@ -952,12 +953,6 @@ class TripPlan {
       else grid.set(k, [{ pickup, leastS }]);
     }
     if (!grid.size) return undefined;
-    const stops = await this.motis.stopsNear(
-      walk.point,
-      bikeRadiusM(maxS, this.valhalla.bikeSpeed),
-      signal,
-    );
-    const best = new Map<string, Chain>();
     // Looking up a ride in a tree is the expensive part, and a city has thousands of vehicles:
     // per stop the most promising first, until the rest can't be quicker
     const rides = new Map<Pickup, ReturnType<TripPlan["rideToX"]>>();
@@ -965,6 +960,18 @@ class TripPlan {
       if (!rides.has(p)) rides.set(p, this.rideToX(d.targets, p));
       return rides.get(p);
     };
+    const stops = await this.motis
+      .stopsNear(walk.point, bikeRadiusM(maxS, this.valhalla.bikeSpeed), signal)
+      .catch((e) => {
+        // (without a possible ride no stop is needed: the direct trips are still good)
+        const possible = [...grid.values()].flat().some(({ pickup }) => {
+          const r = rideOf(pickup);
+          return r && r.restS < maxS;
+        });
+        if (signal?.aborted || possible) throw e;
+        return [];
+      });
+    const best = new Map<string, Chain>();
     for (const stop of stops) {
       const latest = latestS(walk, stop, maxS);
       const cy = Math.floor(stop.lat / cell);
@@ -1062,9 +1069,10 @@ class TripPlan {
         });
       // (a metre to spare: the two places on a street aren't computed in the same way)
       const again = doubtful.filter((x, i) => x.snapM > (streetM[i] ?? 0) + SNAP_SLACK_M - 1);
-      // (if the long tree fails, these keep their estimate, like stops without any tree)
-      for (const { stop } of again) walks.delete(stop.stopId);
-      await allDone([...new Set(again.map((x) => x.pickup))].map((p) => walkFrom(p, walkAll)));
+      const pickups = [...new Set(again.map((x) => x.pickup))];
+      // (if the long tree fails, all its stops keep their estimate, as without any tree)
+      for (const p of pickups) for (const stop of uses.get(p) ?? []) walks.delete(stop.stopId);
+      await allDone(pickups.map((p) => walkFrom(p, walkAll)));
     }
     const exact = new Set<string>();
     const late = new Map<string, Promise<Awaited<ReturnType<Valhalla["route"]>>>>();

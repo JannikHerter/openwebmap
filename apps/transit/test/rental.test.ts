@@ -574,13 +574,17 @@ describe("the work for a city full of vehicles", () => {
       x?: LatLon;
       noRideFor?: string;
       store?: ReturnType<typeof fakeStore>;
+      maxS?: number;
     } = {},
   ) => {
     const { v = new FakeValhalla(points), x = X, store = fakeStore(vehicles) } = o;
     if (o.noRideFor) (await store.near()).rideThroughAllowed = (id) => id !== o.noRideFor;
     const motis = new FakeMotis(near, () => ({ direct: [], itineraries: [] })).asMotis();
     const walkTo = await walkAccess(motis, v, x, 900, true);
-    return new RentalPlanner(store, motis, v).plan({ ...input, to: x, ...(walkTo && { walkTo }) });
+    return new RentalPlanner(store, motis, v).plan({
+      ...{ ...input, to: x, postMaxS: o.maxS ?? 900 },
+      ...(walkTo && { walkTo }),
+    });
   };
 
   const planned = async (fleets: number) => {
@@ -643,6 +647,57 @@ describe("the work for a city full of vehicles", () => {
     ]);
   });
 
+  it("keeps the estimates of all stops of a vehicle whose long tree fails", async () => {
+    const scooter = offset(X, 0, 2000);
+    const a = { stopId: "a", name: "A", ...offset(scooter, 150, 0) };
+    const b = { stopId: "b", name: "B", ...offset(scooter, 0, 100) };
+    const v = new FakeValhalla([X, scooter, a, b]);
+    const real = v.expansion.bind(v);
+    let walks = 0;
+    vi.spyOn(v, "expansion").mockImplementation(async (...args) => {
+      const [origin, costing, , reverse] = args;
+      if (costing !== "pedestrian" || distanceM(origin, scooter) > 1) return real(...args);
+      if (walks++) throw new Error("no tree");
+      // the small tree has no street to A, and only a slow one to B: 405 s
+      const slow = starGeoJson(origin, [b], distanceM(origin, b) / 405);
+      return new ExpansionTree(compactFromGeoJson(slow), origin, reverse ?? false, 1.2);
+    });
+    const { dest } = await toX([pickup(scooter)], [a, b], [], { v });
+    expect(walks).toBe(2);
+    const estimate = (m: number) =>
+      Math.ceil(((m * 1.4) / 1.2 + 2 * SWITCH_S + 2000 / 4.2) / 60) * 60;
+    expect(dest?.offsets).toEqual([
+      { stopId: "a", duration: estimate(150), mode: "BIKE" },
+      { stopId: "b", duration: estimate(100), mode: "BIKE" },
+    ]);
+  });
+
+  it("leaves out a ride that takes all of the time, though its vehicle is at the stop", async () => {
+    const scooter = offset(X, 0, 2000);
+    const stop = { stopId: "s", name: "S", ...scooter };
+    const v = new FakeValhalla([X, scooter]);
+    v.streetM = 50;
+    const real = v.expansion.bind(v);
+    vi.spyOn(v, "expansion").mockImplementation(async (...args) => {
+      const [origin, costing, , reverse] = args;
+      if (costing !== "bicycle") return real(...args);
+      // (a quicker way elsewhere, as far: the distance alone doesn't rule the ride out)
+      const ways = starGeoJson(origin, [scooter, offset(X, 0, -2100)], 4);
+      const [, quicker] = ways.features;
+      if (quicker?.properties) quicker.properties.duration = 300;
+      return new ExpansionTree(compactFromGeoJson(ways), origin, reverse ?? false, 1.2);
+    });
+    const offsets = async (maxS: number) =>
+      (await toX([pickup(scooter)], [stop], [], { v, maxS })).dest?.offsets;
+    const snap = vi.spyOn(ExpansionTree.prototype, "snap");
+    expect(await offsets(900)).toHaveLength(1);
+    // (exactly as long as the ride is in the tree)
+    const rideS = Math.max(...snap.mock.results.map((r) => r.value?.timeS ?? 0));
+    expect(rideS).toBeCloseTo(500, 0);
+    expect(await offsets(rideS + 2 * SWITCH_S)).toBeUndefined();
+    expect(await offsets(rideS + 2 * SWITCH_S + 0.1)).toHaveLength(1);
+  });
+
   it("takes the first of two vehicles that take as long, not the one that looked quicker", async () => {
     // Both rides take 500 s, but the one from nearer X crosses a zone where riding isn't allowed.
     // (binary fractions of a degree: both are exactly as far from the stop, which is on a border
@@ -685,6 +740,52 @@ describe("the work for a city full of vehicles", () => {
     });
     expect(direct).toHaveLength(1);
     expect(stopsNear).not.toHaveBeenCalled();
+  });
+
+  it("keeps the direct trip when the stops fail but no ride from one would be of use", async () => {
+    const from = offset(X, 0, 2000);
+    const scooter = offset(from, 0, -60);
+    const plan = async (more: LatLon) => {
+      const v = new FakeValhalla([X, from, scooter, more]);
+      const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+      const walkFrom = await walkAccess(motis, v, from, 900, false);
+      const walkTo = await walkAccess(motis, v, X, 900, true);
+      const stopsNear = vi.spyOn(motis, "stopsNear").mockRejectedValue(new Error("no stops"));
+      const planner = new RentalPlanner(fakeStore([pickup(scooter), pickup(more)]), motis, v);
+      const { direct } = await planner.plan({
+        ...{ ...input, from, direct: true, postMaxS: 150 },
+        ...(walkFrom ? { walkFrom } : {}),
+        ...(walkTo ? { walkTo } : {}),
+      });
+      expect(stopsNear).toHaveBeenCalled();
+      return direct;
+    };
+    // (30 m are quicker on foot, 300 m aren't)
+    expect(await plan(offset(X, 30, 0))).toHaveLength(1);
+    await expect(plan(offset(X, 300, 0))).rejects.toThrow("no stops");
+  });
+
+  it("looks up each station once for all types that may be returned there", async () => {
+    const stop = { stopId: "s", name: "S", ...offset(X, 0, 2000) };
+    const docks = Array.from({ length: 40 }, (_, i) => around(50 + i, i * 9));
+    const stations = docks.map((at, i) => ({
+      ...{ feedId: "dott", stationId: `d${i}`, name: "Dock", distanceM: 0 },
+      ...at,
+    }));
+    const lookups = async (types: number) => {
+      const vehicles = Array.from({ length: types }, (_, i) =>
+        pickup(offset(stop, 0, 20), { vehicleTypeId: `t${i}`, returnConstraint: "ANY_STATION" }),
+      );
+      const snap = vi.spyOn(ExpansionTree.prototype, "snap");
+      const v = new FakeValhalla([X, ...docks, stop, offset(stop, 0, 20)]);
+      const store = fakeStore(vehicles, stations);
+      const { dest } = await toX(vehicles, [stop], [], { v, store });
+      expect(dest?.offsets).toHaveLength(1);
+      const n = snap.mock.calls.length;
+      snap.mockRestore();
+      return n;
+    };
+    expect(await lookups(5)).toBe(await lookups(1));
   });
 
   it("checks the corners around X once for all types with the same rules", async () => {
