@@ -32,6 +32,10 @@ export function WalkLeg({ trip, index }: { trip: TransitItinerary; index: number
   if (!leg) return null;
   const [before, after] = [trip.legs[index - 1], trip.legs[index + 1]];
   const [from, to] = [before?.to.track, after?.from.track];
+  // a trip to an airport ends at one of its terminals, which the service names
+  // (MOTIS' names of a trip's ends are "START" and "END")
+  const terminal =
+    !after && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : null;
   return (
     <li className="leg walk-leg" ref={row}>
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
@@ -51,6 +55,11 @@ export function WalkLeg({ trip, index }: { trip: TransitItinerary; index: number
         {leg.nearbyExit ? (
           <span className="station-exit">
             {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
+          </span>
+        ) : null}
+        {terminal ? (
+          <span className="station-exit">
+            <bdi>{terminal}</bdi>
           </span>
         ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}

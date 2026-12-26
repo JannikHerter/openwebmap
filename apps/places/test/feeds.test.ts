@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { FeedsResponse } from "@openwebmap/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AirQualityStore } from "../src/air/uba.ts";
@@ -159,6 +160,119 @@ describe("the warnings' status", () => {
     vi.setSystemTime(NOW + HOUR);
     await store.refreshKnmi();
     expect(at()).toBe("2026-12-24T13:00:00.000Z");
+  });
+
+  it("keeps KNMI's last answer over a restart, as old as it is", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const dir = mkdtempSync(join(tmpdir(), "owm-knmi-"));
+    const copy = join(dir, "knmi.json.gz");
+    const ring = ["4 52", "5 52", "5 53", "4 52"].map((p) => p.split(" ").map(Number));
+    const warning = {
+      phenomenon: "wind",
+      operational_status: "Actual",
+      warning_type: "warning",
+      onset: new Date(NOW - HOUR).toISOString(),
+      expires: new Date(NOW + 9 * HOUR).toISOString(),
+      parts: [
+        { part_uuid: "a", severity: "Severe", area: { type: "Polygon", coordinates: [ring] } },
+      ],
+    };
+    let up = true;
+    let name = "a.json";
+    let live: unknown = { warnings: [warning] };
+    const impl = answers((url) => {
+      if (!up) return new Response("", { status: 429 });
+      if (url.includes("/files?")) return Response.json({ files: [{ filename: name }] });
+      return url.endsWith("/url")
+        ? Response.json({ temporaryDownloadUrl: "https://example.org/a.json" })
+        : Response.json(live);
+    });
+    const start = () => new WarningStore("test", impl, [], undefined, copy);
+    const seen = (store: WarningStore) => {
+      const { warnings, gaps, checked } = store.onMap(["nl"], ["knmi"]);
+      return {
+        ids: warnings.map((w) => w.id),
+        gap: gaps.find((g) => g.country === "nl")?.why,
+        checked: checked.knmi,
+      };
+    };
+    try {
+      const before = start();
+      before.loadKnmi(); // (nothing there yet)
+      expect(seen(before)).toEqual({ ids: [], gap: "old" });
+      await before.refreshKnmi();
+      vi.setSystemTime(NOW + HOUR);
+      await before.refreshKnmi(); // (an unchanged list: only the time is new)
+      up = false;
+      vi.setSystemTime(NOW + HOUR + 20 * 60_000);
+      const after = start();
+      after.loadKnmi();
+      await expect(after.refreshKnmi()).rejects.toThrow("429");
+      const at = new Date(NOW + HOUR).toISOString();
+      expect(seen(after)).toEqual({ ids: ["knmi:a"], gap: undefined, checked: at });
+      expect(statusOf([after]).find((s) => s.id === "warnings-nl")?.lastSuccessAt).toBe(at);
+      expect(readdirSync(dir)).toEqual(["knmi.json.gz"]);
+      // too old: said so, though its warnings are still drawn
+      vi.setSystemTime(NOW + 2 * HOUR);
+      expect(seen(after)).toEqual({ ids: ["knmi:a"], gap: "old" });
+
+      // a copy cut off, or from a clock ahead of ours, counts as none
+      const late = start();
+      late.loadKnmi(NOW);
+      writeFileSync(copy, readFileSync(copy).subarray(0, 50));
+      const cut = start();
+      cut.loadKnmi();
+      const stores = [late, cut];
+      // (nor does a fresh one without a list of warnings, which would look like a day without any)
+      const { parts, warning_type, ...rest } = warning;
+      const wrong = [
+        {},
+        { warnings: ["error"] },
+        { warnings: [null] },
+        { warnings: [warning, { ...rest, parts }] },
+        { warnings: [{ ...rest, warning_type }] },
+        { warnings: [{ ...warning, parts: ["a"] }] },
+        // where it is for isn't said
+        { warnings: [warning, { ...warning, parts: [{ severity: "Severe" }] }] },
+        ...[
+          { type: "Polygon" },
+          { type: "Polygon", coordinates: [[]] },
+          { type: "MultiPolygon", coordinates: [[ring], [[[4, 52], [5]]]] },
+        ].map((area) => ({ warnings: [{ ...warning, parts: [{ severity: "Severe", area }] }] })),
+      ];
+      const now = Date.now();
+      const kept = (answer: unknown) => {
+        const file = { file: "a.json", checked: now, answer };
+        writeFileSync(copy, gzipSync(JSON.stringify(file)));
+        const store = start();
+        store.loadKnmi();
+        return store;
+      };
+      stores.push(...wrong.map(kept));
+      for (const store of stores) {
+        expect(seen(store)).toEqual({ ids: [], gap: "old" });
+        const status = statusOf([store]).find((s) => s.id === "warnings-nl");
+        expect(status?.lastSuccessAt ?? null).toBeNull();
+      }
+      // (the same copy with a warning is taken)
+      const good = kept({ warnings: [warning] });
+      expect(seen(good)).toMatchObject({ ids: ["knmi:a"], gap: undefined });
+      // a live answer like that leaves the last warnings and their time
+      up = true;
+      name = "b.json";
+      vi.setSystemTime(now + 60_000);
+      for (const answer of wrong) {
+        live = answer;
+        await expect(good.refreshKnmi()).rejects.toThrow("KNMI warnings");
+        expect(seen(good)).toEqual({
+          ids: ["knmi:a"],
+          gap: undefined,
+          checked: new Date(now).toISOString(),
+        });
+      }
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it("has a line per MeteoAlarm country, which a file that can't be read doesn't stop", async () => {
