@@ -42,6 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.nav.TripService
 import org.openwebmap.app.core.api.Said
 import org.openwebmap.app.core.api.canFollow
 import org.openwebmap.app.core.api.quickestS
@@ -4438,6 +4439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return {
             val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
             c.following.start(itinerary, c.transit.paramsOf(query), server)
+            TripService.start(getApplication())
             openFollowing()
         }
     }
@@ -4445,7 +4447,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** From the trip, the home screen or the notification. */
     fun openFollowing() {
         val trip = c.following.state.value ?: return
-        push(Panel.FOLLOWING)
+        if (_ui.value.panel != Panel.FOLLOWING) push(Panel.FOLLOWING)
         fitLegs(trip.shown)
     }
 

@@ -890,7 +890,14 @@ private fun TripTimes(label: String, arrival: Long?, departure: Long?, zone: Zon
 
 /** Where it leaves: a bus from its stand ("Steig 3"), a train from its platform ("Gleis 3"). */
 @Composable
-internal fun platformText(vehicle: VehicleKind?, track: String, changed: Boolean): String = when (vehicle) {
-    VehicleKind.BUS -> stringResource(if (changed) R.string.busBayChanged else R.string.busBay, track.forDisplay(8))
-    else -> stringResource(if (changed) R.string.platformChanged else R.string.platform, track.forDisplay(8))
-}.replace(' ', '\u00A0') // ("Steig 1" kept on one line)
+internal fun platformText(vehicle: VehicleKind?, track: String, changed: Boolean): String =
+    stringResource(platformWords(vehicle, changed), track.forDisplay(8)).replace(' ', '\u00A0') // ("Steig 1" kept on one line)
+
+/** The same outside of the screen: in a notification. */
+internal fun platformName(context: android.content.Context, vehicle: VehicleKind?, track: String, changed: Boolean): String =
+    context.getString(platformWords(vehicle, changed), track.forDisplay(8)).replace(' ', '\u00A0')
+
+private fun platformWords(vehicle: VehicleKind?, changed: Boolean): Int = when (vehicle) {
+    VehicleKind.BUS -> if (changed) R.string.busBayChanged else R.string.busBay
+    else -> if (changed) R.string.platformChanged else R.string.platform
+}

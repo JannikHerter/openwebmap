@@ -103,6 +103,8 @@
     <string name="carRouteTooFar">De bestemming is te ver weg voor een route.</string>
     <string name="channelNavigation">Navigatie</string>
     <string name="channelTrip">Afslag-voor-afslag-aanwijzingen</string>
+    <string name="channelFollow">Reizen met het openbaar vervoer</string>
+    <string name="channelFollowAlerts">Wijzigingen tijdens je reis</string>
     <string name="charging">Laadpalen</string>
     <string name="clearRecent">Wissen</string>
     <string name="clearSearch">Zoekopdracht wissen</string>

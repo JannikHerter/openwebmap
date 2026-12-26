@@ -103,6 +103,8 @@
     <string name="carRouteTooFar">La destination est trop éloignée pour un itinéraire.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="channelTrip">Instructions de navigation</string>
+    <string name="channelFollow">Trajets en transports en commun</string>
+    <string name="channelFollowAlerts">Changements pendant votre trajet</string>
     <string name="charging">Recharge</string>
     <string name="clearRecent">Effacer</string>
     <string name="clearSearch">Effacer la recherche</string>

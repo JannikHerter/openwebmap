@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- a region's download goes on while the app is not on the screen -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- a trip by public transport: its next step in a notification, also while the phone sleeps -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the timeline (off by default): after a restart of the phone or an update it resumes (with
          location "all the time", which the user may give in Settings → Timeline) or says it is paused -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -122,6 +125,20 @@
             android:name=".nav.NavigationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!--
+          a trip by public transport, while somebody is on it (nav/TripService): its next step on the
+          lock screen, by the clock and the timetable. None of Android's types fits: it needs no
+          position, and "dataSync" ends after 6 hours, which a trip can take longer than
+        -->
+        <service
+            android:name=".nav.TripService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows the next step of the public transport trip the user is following, and alerts them to missed or cancelled connections" />
+        </service>
 
         <!-- the timeline's recording, while it is switched on (docs/research/2026-12-timeline.md) -->
         <service

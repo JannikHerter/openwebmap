@@ -184,7 +184,28 @@ data class TripMoment(
 ) {
     /** The next vehicle is the one they can't take: there is no next step but the other way. */
     val stuck: Boolean get() = lost != null && (step as? TripStep.Board)?.ride == lost
+
+    /** What is worth a sound at `now`, the most pressing first. */
+    fun news(now: Long): List<TripNews> = buildList {
+        if (step is TripStep.Alight && step.ride.off.end - now <= GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, "${step.ride.index}"))
+        // (who says themselves that they missed it needs no alarm)
+        if (lost != null) {
+            if (why != Lost.MISSED) add(TripNews(News.LOST, "${lost.index} $why"))
+        } else if (way != null) {
+            add(TripNews(News.BETTER_WAY, way.legs.firstNotNullOfOrNull { it.ride }?.tripId.orEmpty()))
+        }
+        val from = (step as? TripStep.Board)?.ride?.on?.from
+        if (from?.trackChanged == true) add(TripNews(News.PLATFORM, "${from.name} ${from.track}"))
+    }
 }
+
+enum class News { GET_OFF, LOST, BETTER_WAY, PLATFORM }
+
+/** Said once: `about` tells two of a kind apart. */
+data class TripNews(val what: News, val about: String)
+
+/** Time to pack one's things. */
+private const val GET_OFF_SOON_MS = 3 * 60_000L
 
 /** A trip that somebody is on (web: transit/Following.tsx). */
 data class FollowedTrip(
@@ -224,6 +245,10 @@ data class FollowedTrip(
 
     /** Until when it is worth asking about, epoch ms: people arrive late. */
     val over: Long get() = shown.end + 30 * 60_000
+
+    /** When something else is to be shown or said next by the clock, epoch ms. */
+    fun nextChange(now: Long): Long =
+        (rides.flatMap { listOf(it.on.start, it.off.end - GET_OFF_SOON_MS, it.off.end) } + shown.start).filter { it > now }.minOrNull() ?: over
 
     /** How long until the next question: often near a change, else it would only cost battery. */
     fun nextAskMs(now: Long): Long {

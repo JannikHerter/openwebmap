@@ -32,6 +32,11 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
     val state: StateFlow<FollowedTrip?> = _state.asStateFlow()
     private var job: Job? = null
 
+    private val _nextAsk = MutableStateFlow<Long?>(null)
+
+    /** When it asks next, epoch ms; null while it asks. */
+    val nextAsk: StateFlow<Long?> = _nextAsk.asStateFlow()
+
     fun start(trip: TransitItinerary, query: String, server: String) = follow(FollowedTrip(trip, query, server))
 
     /** Goes on another way than the trip's. */
@@ -50,15 +55,29 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
     }
 
     private fun follow(trip: FollowedTrip) {
-        job?.cancel()
         _state.value = trip
+        askOn()
+    }
+
+    /** The phone slept, and with it the time until the next question. */
+    fun wake() {
+        val at = _nextAsk.value ?: return
+        if (_state.value != null && clock() >= at) askOn()
+    }
+
+    private fun askOn() {
+        job?.cancel()
+        _nextAsk.value = null
         job = scope.launch {
             while (true) {
                 ask()
                 val now = clock()
                 val current = _state.value ?: return@launch
                 if (now > current.over) break
-                delay(current.nextAskMs(now))
+                val wait = current.nextAskMs(now)
+                _nextAsk.value = now + wait
+                delay(wait)
+                _nextAsk.value = null
             }
             _state.value = null
         }

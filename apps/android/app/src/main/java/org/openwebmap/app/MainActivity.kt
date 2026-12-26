@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askForNotifications() = ask {
         val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
-            (vm.nav.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value)) &&
+            (vm.nav.value != null || vm.following.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value)) &&
             (application as OwmApp).container.askForNotifications &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needed) {
@@ -284,6 +284,11 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.LaunchedEffect(downloading) {
                 if (downloading) askForNotifications()
             }
+            // a trip by public transport: its notification shows the next step
+            val following = vm.following.collectAsStateWithLifecycle().value != null
+            androidx.compose.runtime.LaunchedEffect(following) {
+                if (following) askForNotifications()
+            }
             // the app's own theme can differ from the system's: the status bar icons follow
             // the app (dark icons over the light map, light ones over the dark map)
             val dark = isDark(prefs.theme)
@@ -363,6 +368,11 @@ class MainActivity : ComponentActivity() {
         // from the timeline's notifications
         if (intent?.action == org.openwebmap.app.timeline.ACTION_OPEN_TIMELINE) {
             vm.openTimeline()
+            return
+        }
+        // from the notifications of a trip by public transport
+        if (intent?.action == org.openwebmap.app.nav.ACTION_OPEN_TRIP) {
+            vm.openFollowing()
             return
         }
         // from the update notification: download it, then the installer

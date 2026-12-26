@@ -9,8 +9,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.time.Instant
@@ -60,6 +60,22 @@ class FollowingTest {
         assertFalse(missed!!.cancelled)
         val cancelled = withLive(trip, live(0, 0).let { listOf(it[0], it[1].copy(cancelled = true)) })
         assertTrue(brokenAt(ridesOf(cancelled))!!.cancelled)
+    }
+
+    @Test
+    fun `says with a sound what they have to do now`() {
+        fun news(time: String, vararg late: Long, said: Said? = null): String {
+            val ways = TransitPlan(listOf(trip))
+            val followed = FollowedTrip(trip, "", "", said, FollowAnswer(live(*late), ways, own = true, at = 0))
+            return followed.at(at(time)).news(at(time)).joinToString { "${it.what}" }
+        }
+        assertEquals("", news("17:45", 0, 0))
+        assertEquals("LOST", news("17:45", 3, 0))
+        assertEquals("GET_OFF", news("17:52", 0, 0))
+        assertEquals("", news("18:20", 0, 0))
+        assertEquals("GET_OFF", news("18:21", 0, 0))
+        // they know that they missed it
+        assertEquals("", news("18:00", 0, 0, said = Said(1, aboard = false)))
     }
 
     @Test
