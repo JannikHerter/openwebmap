@@ -48,6 +48,7 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
+  | "madrid-flow"
   | "sct"
   | "saxony"
   | "brandenburg"
@@ -355,7 +356,7 @@ export interface PlacePhoto {
 
 /**
  * How a photo was linked to the place: "osm" = the OSM object's own `image`,
- * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's image (P18); "article" =
+ * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's images (P18, P5775, P3451); "article" =
  * the Wikipedia article's lead image; "category" = a file of the tagged Commons category;
  * "depicts" = a Commons file that depicts the item (P180), taken nearby; "nearby" = a
  * Commons file taken within 100 m whose title names the place; "street" = a street-level
@@ -607,7 +608,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw" | "gent";
+  source: "mobidata-bw" | "rdw" | "gent" | "vdl";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }

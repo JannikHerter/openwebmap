@@ -80,6 +80,7 @@ const SOURCE_NAMES: Record<string, string> = {
   vegagerdin: "Vegagerðin",
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
+  "madrid-flow": "Ayuntamiento de Madrid",
   sct: "Servei Català de Trànsit",
   saxony: "Baustelleninformationssystem Sachsen",
   brandenburg: "Landesbetrieb Straßenwesen Brandenburg",

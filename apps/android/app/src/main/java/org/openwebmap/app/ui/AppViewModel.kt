@@ -730,7 +730,7 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
 /**
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
- * total). `source`: the charging feed's id ("bfe"), for the list's credit line.
+ * total). `source`: the charging feed's id ("bfe") or the parking credit including its publisher.
  */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
@@ -782,7 +782,7 @@ fun parkingRow(place: Place, categories: List<ListedKind>) =
 fun fuelRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("vdl:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
@@ -2901,7 +2901,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
-                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
+                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site)) }
             }
         }
         val fuel = HashMap<String, FuelBadge>()

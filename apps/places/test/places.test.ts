@@ -1021,6 +1021,66 @@ describe("getMedia", () => {
     fetchJson,
   });
 
+  it("batches interior and night views with the cover only for a nearby item's card", async () => {
+    const claim = (value: unknown, rank = "normal") => ({
+      rank,
+      mainsnak: { datavalue: { value } },
+    });
+    const claims = {
+      P625: [claim({ latitude: 52.52, longitude: 13.4 })],
+      P18: [claim("Cover.jpg")],
+      P5775: [
+        claim("Old.jpg", "deprecated"),
+        claim("Cover.jpg"),
+        claim("Hall.JPG"),
+        claim("Inside.jpg"),
+      ],
+      P3451: [claim("Evening.jpg"), claim("Night.jpg", "preferred"), claim("Plan.svg")],
+    };
+    const batches: string[][] = [];
+    const service = deps(async (url) => {
+      if (url.includes("wikidata.org")) return { entities: { Q154563: { claims } } };
+      if (url.includes("list=search")) return { query: { search: [{ title: "File:Hall.JPG" }] } };
+      if (url.includes("prop=imageinfo")) {
+        const titles = new URL(url).searchParams.get("titles")?.split("|") ?? [];
+        batches.push(titles);
+        const info = {
+          thumburl: "https://upload.wikimedia.org/wikipedia/commons/a/ab/photo.jpg",
+          extmetadata: { Artist: { value: "Author" }, LicenseShortName: { value: "CC BY 4.0" } },
+        };
+        const other = { ...info, extmetadata: { LicenseShortName: { value: "Attribution" } } };
+        const hall = { ...info, extmetadata: { LicenseShortName: { value: "Public domain" } } };
+        return {
+          query: {
+            pages: titles.map((title) => ({
+              title,
+              imageinfo: [
+                title === "File:Evening.jpg" ? other : title === "File:Hall.JPG" ? hall : info,
+              ],
+            })),
+          },
+        };
+      }
+      return {};
+    });
+    const query = { wikidata: "Q154563", lang: "de", lat: 52.52, lon: 13.4 };
+    const card = await getMedia(query, service);
+    expect(card.photos).toHaveLength(4);
+    expect(card.photos[1]).toMatchObject({ via: "depicts", license: "Public domain" });
+    expect(card.photos[2]).toMatchObject({
+      via: "wikidata",
+      author: "Author",
+      license: "CC BY 4.0",
+    });
+    await getMedia({ ...query, lat: 50 }, service);
+    await getMedia({ ...query, brief: true }, service);
+    expect(batches).toEqual([
+      ["File:Cover.jpg", "File:Hall.JPG", "File:Inside.jpg", "File:Night.jpg", "File:Evening.jpg"],
+      ["File:Cover.jpg"],
+      ["File:Cover.jpg"],
+    ]);
+  });
+
   it("names the language of a description that isn't in the UI language", async () => {
     // Curry 36, Berlin (OSM node 1092212364): no article in English, Dutch or French
     for (const lang of ["en", "de", "nl", "fr"]) {

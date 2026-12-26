@@ -71,6 +71,7 @@ const pick = (lon: number, lat: number, z = 16) =>
 describe("tile → source", () => {
   it("picks the publisher of the area", () => {
     expect(pick(4.9, 52.37)).toBe("nl"); // Amsterdam
+    expect(pick(6.996, 49.234)).toBe("de-sl"); // Saarbrücken
     expect(pick(6.958, 50.941)).toBe("de-nw"); // Köln
     expect(pick(4.4, 51.22)).toBe("be-vlg"); // Antwerpen
     expect(pick(4.352, 50.846)).toBe("be-vlg"); // Brussels (Flemish mosaic covers it)
@@ -111,7 +112,6 @@ describe("tile → source", () => {
   });
 
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
-    expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(-0.12, 51.5)).toBeUndefined(); // London
     expect(pick(12.447, 43.936)).toBeUndefined(); // San Marino
     expect(pick(1.52, 42.51)).toBeUndefined(); // Andorra, between two that have it
@@ -131,12 +131,18 @@ describe("tile → source", () => {
     expect(pick(4.9, 52.37, 12)).toBe("nl");
     expect(pick(5.0, 47.3, 11)).toBe("eu-s2"); // Dijon
     expect(pick(-0.12, 51.5, 8)).toBe("eu-s2"); // London: in the box, without photos of its own
-    expect(pick(-21.9, 64.1, 8)).toBeUndefined(); // Reykjavík
+    expect(pick(-21.9, 64.1, 8)).toBe("eu-s2"); // Reykjavík
+    expect(pick(25.78, 71.16, 11)).toBe("eu-s2"); // North Cape
+    expect(pick(33.38, 35.17, 10)).toBe("eu-s2"); // Nicosia
+    expect(pick(32.86, 39.93, 10)).toBeUndefined(); // Ankara
+    expect(pick(-74, 40.7, 6)).toBeUndefined();
+    expect(tileLayers(sources, ...tileAt(33.38, 35.17, 6))[0]?.transparent).toBe(true);
+    expect(tileLayers(sources, ...tileAt(10.18, 36.81, 9))[0]?.transparent).toBe(true); // Tunis
+    expect(tileLayers(sources, ...tileAt(-21.9, 64.1, 8))[0]?.transparent).toBe(false);
   });
 
   it("can enable a source that is off by default", () => {
-    const more = resolveSources(IMAGERY_SOURCES, coverage, ["de-sl", "si"]);
-    expect(selectSource(more, ...tileAt(6.996, 49.234, 16))?.id).toBe("de-sl");
+    const more = resolveSources(IMAGERY_SOURCES, coverage, ["si"]);
     expect(pick(14.506, 46.051)).toBeUndefined(); // Ljubljana
     expect(selectSource(more, ...tileAt(14.506, 46.051, 16))?.id).toBe("si");
   });
@@ -345,11 +351,11 @@ describe("attribution in view", () => {
       sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], zoom, true).map((s) => s.id);
     expect(tilted(15).at(-1)).toBe("eu-s2");
     expect(tilted(9)).toEqual(expect.arrayContaining(["de-nw", "eu-s2"]));
-    // no photos here (Saarland, flat): nothing, so the app can say so
-    expect(sourcesInView(sources, [6.98, 49.225, 7.01, 49.24], 14)).toEqual([]);
-    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 7)).toEqual([]); // Reykjavík
+    // Reykjavík has only the overview, no photos close up.
+    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 14)).toEqual([]);
+    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 7)).toEqual([OVERVIEW_SOURCE]);
     // a phone view west of the box whose tiles reach into it
-    expect(sourcesInView(sources, [-21.6, 47.5, -13, 52.5], 5).map((s) => s.id)).toEqual(["eu-s2"]);
+    expect(sourcesInView(sources, [-29, 63, -26.1, 65], 5)).toEqual([OVERVIEW_SOURCE]);
   });
 
   it("fills in the year", () => {

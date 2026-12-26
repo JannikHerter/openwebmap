@@ -5,6 +5,7 @@ import {
   MOBIDATA_MAX_PAGES,
   ParkingStore,
   parseGent,
+  parseLuxembourg,
   parseMobiData,
   parseRdwStatic,
 } from "../src/parking.ts";
@@ -88,6 +89,82 @@ const freshRdw = () => {
 };
 
 describe("parking", () => {
+  // Trimmed from Ville de Luxembourg, 2026-12-26, CC BY 4.0
+  // https://data.public.lu/fr/datasets/mobilite-emplacements-de-parking-libres/
+  const garage = {
+    id: 20,
+    titre: "Adenauer",
+    total: 406,
+    actuel: 406,
+    ouvert: true,
+    complet: false,
+    panne: false,
+    localisation: { latitude: 49.630363, longitude: 6.157175 },
+  };
+  const luxembourg = {
+    last_build_date: "Sat, 26 Dec 2026 10:03:00 +0100",
+    parking: {
+      20: garage,
+      18: { ...garage, id: 18, titre: "Coque", total: 211, actuel: 0, complet: true, panne: true },
+    },
+  };
+  it("uses Luxembourg's free count, excluding faulty counters and impossible readings", () => {
+    expect(parseLuxembourg(luxembourg)).toEqual([
+      {
+        id: "vdl:20",
+        name: "Adenauer",
+        source: "vdl",
+        publisher: "Ville de Luxembourg (CC BY 4.0)",
+        url: "https://data.public.lu/fr/datasets/mobilite-emplacements-de-parking-libres/",
+        lngLat: [6.157175, 49.630363],
+        capacity: 406,
+        free: 406,
+        open: true,
+        full: false,
+        updated: "2026-12-26T09:03:00.000Z",
+      },
+    ]);
+    expect(parseLuxembourg({ ...luxembourg, last_build_date: "?" })).toEqual([]);
+    const changed = (fields: Partial<typeof garage>) =>
+      parseLuxembourg({ ...luxembourg, parking: { 20: { ...garage, ...fields } } });
+    expect(changed({ actuel: 407 })).toEqual([]);
+    expect(changed({ actuel: 0, complet: true })[0]).toMatchObject({ free: 0, full: true });
+    expect(changed({ ouvert: false })[0]?.open).toBe(false);
+  });
+  it("serves Luxembourg counts with the city's timestamp and records them for the usual chart", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.parse("2026-12-26T09:05:00Z"));
+    const history = new OccupancyHistory();
+    const parking = new ParkingStore(
+      "test",
+      (async () => Response.json(luxembourg)) as typeof fetch,
+      undefined,
+      history,
+    );
+    await parking.refreshLuxembourg();
+    expect(history.size).toBe(1);
+    expect(parking.feeds().find((f) => f.status.id === "vdl")?.status).toMatchObject({
+      country: "LU",
+      itemCount: 1,
+      dataAt: "2026-12-26T09:03:00.000Z",
+      license: "CC BY 4.0",
+    });
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "",
+      images: {} as never,
+      parking,
+    });
+    const sites = () => parking.inBbox(6.1, 49.6, 6.2, 49.7);
+    expect((await sites()).sites[0]?.free).toBe(406);
+    expect((await app.request("/v1/parking/typical?id=vdl:20")).status).toBe(404);
+    vi.setSystemTime(Date.parse("2026-12-26T11:05:00Z"));
+    expect((await sites()).sites).toEqual([]);
+  });
   it("reads Ghent's car parks, keyed by their page", () => {
     const [michiels, tolhuis, loop] = parseGent(gentRecords);
     expect(michiels).toEqual({

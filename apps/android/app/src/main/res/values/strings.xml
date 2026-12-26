@@ -34,7 +34,7 @@
         <item>Lithuania – Via Lietuva</item>
         <item>Iceland – Vegagerðin</item>
         <item>Italy – Autostrada del Brennero</item>
-        <item>Spain – Ajuntament de Barcelona</item>
+        <item>Spain – Ajuntament de Barcelona and Ayuntamiento de Madrid</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>

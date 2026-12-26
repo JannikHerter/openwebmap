@@ -111,6 +111,21 @@ test("a Nearby pin opens its car park while the feed is pending and reuses the a
   expect(parking.calls).toHaveLength(1);
 });
 
+test("the list credits Luxembourg once and the feed-only car park keeps the credit", async () => {
+  const { parking, $, texts } = await nearby([garage]);
+  await click(button("Parking"));
+  const publisher = "Ville de Luxembourg (CC BY 4.0)";
+  const area = await parking.call();
+  await area.answer({
+    sites: sites.map((s, i) => ({ ...s, source: "vdl", id: `vdl:${i + 1}`, publisher })),
+  });
+  await waitFor(() => expect(texts(".parking-source a")).toEqual(["CC BY 4.0"]));
+  expect(texts(".parking-source")[0]).toContain(publisher);
+  await click($(".category .list-item"));
+  await waitFor(() => expect($(".parking-info")?.textContent).toContain(publisher));
+  expect($(".parking-info")?.textContent).toContain("8 spaces free");
+});
+
 test("closer car parks cannot move a row under a press, and Back returns to it", async () => {
   const { parking, badges, asked, $, $$ } = await nearby([garage]);
   // rows 60 px high in a panel that scrolls

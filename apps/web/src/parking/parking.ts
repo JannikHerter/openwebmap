@@ -106,7 +106,12 @@ export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
   gent: "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
+  vdl: "data.public.lu",
 };
+
+export function parkingCredit(site: ParkingSite): string {
+  return [site.publisher, PARKING_SOURCES[site.source]].filter(Boolean).join(", ");
+}
 
 /** How full a car park usually is (learnt by the places service from the live counts). */
 export async function fetchTypical(

@@ -197,7 +197,7 @@ export function LayersPanel({
           </button>
         ))}
       </div>
-      {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      {satellite ? <p className="layers-note">{t("imageryZoomLevels")}</p> : null}
       {satellite ? (
         <label className="select-row layers-year">
           {t("imageryYear")}

@@ -1342,6 +1342,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
   },
   {
+    name: "Renfe Operadora",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset?res_format=GTFS-RT",
+  },
+  {
     name: "Communauté de Communes du Sud Corse",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-a-citadina-porto-vecchio-horaires-theoriques-et-temps-reel",

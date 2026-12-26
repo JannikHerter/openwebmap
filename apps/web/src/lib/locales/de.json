@@ -673,7 +673,7 @@
   "layer3d": "3D",
   "layersBase": "Kartentyp",
   "layersOverlays": "Kartendetails",
-  "imageryNote": "Luftbilder der Vermessungsverwaltungen ab Zoomstufe 11, weiter herausgezoomt Satellitenbilder (Copernicus Sentinel-2). Im Saarland noch keine Luftbilder.",
+  "imageryZoomLevels": "Luftbilder der Vermessungsverwaltungen ab Zoomstufe 11, weiter herausgezoomt Satellitenbilder (Copernicus Sentinel-2).",
   "imageryCredit": "Luftbild",
   "imageryCreditUnknown": "Luft- und Satellitenbilder: siehe Bildnachweise",
   "imageryZoomIn": "Für Satellitenbilder hineinzoomen",

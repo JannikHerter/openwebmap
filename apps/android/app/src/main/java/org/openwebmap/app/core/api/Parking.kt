@@ -9,9 +9,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 /*
- * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
- * Germany, RDW in the Netherlands, Ghent in Belgium). A port of the web app's parking/parking.ts and the types
- * of packages/shared ("ParkingSite").
+ * Live free spaces of car parks from our places service (`/v1/parking`).
+ * A port of the web app's parking/parking.ts and the types of packages/shared ("ParkingSite").
  */
 
 @Serializable
@@ -29,7 +28,7 @@ data class ParkingSite(
     val updated: String? = null,
     /** The operator's page. */
     val url: String? = null,
-    /** mobidata-bw, rdw or gent. */
+    /** mobidata-bw, rdw, gent or vdl. */
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
@@ -45,6 +44,7 @@ val PARKING_SOURCES = mapOf(
     "mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
     "rdw" to "RDW (CC0)",
     "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
+    "vdl" to "data.public.lu",
 )
 
 /** Answers of the last minute are reused (counts change every few minutes). */

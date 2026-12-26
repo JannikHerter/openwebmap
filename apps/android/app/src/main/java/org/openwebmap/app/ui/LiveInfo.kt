@@ -158,6 +158,13 @@ fun chargingSourcesLine(sources: List<String>): String =
 fun ChargingListSource(sources: List<String>) =
     SmallNote("${stringResource(R.string.chargingLive)} · ${chargingSourcesLine(sources)}")
 
+internal fun parkingCredit(site: ParkingSite): String =
+    listOfNotNull(site.publisher, PARKING_SOURCES[site.source] ?: site.source).joinToString(", ")
+
+@Composable
+fun ParkingListSource(credits: List<String>) =
+    SmallNote("${stringResource(R.string.parkingLive)} · ${stringResource(R.string.chargingSource)}: ${credits.joinToString("; ")}")
+
 @Composable
 private fun SmallNote(text: String) {
     Text(
@@ -240,7 +247,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
         )
         val reported = site.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
         // the publisher the licence asks to name, then the platform it came through
-        val source = "${stringResource(R.string.chargingSource)}: ${site.publisher?.let { "$it, " } ?: ""}${PARKING_SOURCES[site.source] ?: site.source}"
+        val source = "${stringResource(R.string.chargingSource)}: ${parkingCredit(site)}"
         SmallNote(listOfNotNull(reported, source).joinToString(" · "))
         site.url?.takeIf { it.startsWith("https://") }?.let { url ->
             androidx.compose.material3.TextButton(

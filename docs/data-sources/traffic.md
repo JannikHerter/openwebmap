@@ -710,6 +710,32 @@ Turned round, 11 of the other 58 would fit, so a name or a one-way street is wro
 **326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
 3 % at night.
 
+### Speeds on Madrid's M-30 (ES) — `madrid-flow`
+
+| | |
+|---|---|
+| Publisher | Ayuntamiento de Madrid, [Tráfico en tiempo real](https://datos.madrid.es/dataset/202087-0-trafico-intensidad/information) |
+| Endpoint | [pm.xml](https://informo.madrid.es/informo/tmadrid/pm.xml), 2.2 MB, no registration |
+| Content | Mean speed, flow and occupancy. The city streets give no speeds. |
+| Refresh | Every five minutes, polled at that interval. Ignore files more than 15 minutes from the current time. |
+| Licence | CC BY 4.0 on the dataset page, checked 2026-12-26. Credit the city and mark the changes. |
+
+The [city's manual, pp. 24–25](https://datos.madrid.es/en/dataset/202539-0-semaforos-avisadores/resource/202539-5-semaforos-avisadores/download/202539-5-semaforos-avisadores.pdf#page=24)
+explains the detector code. For example, `PM10091` is on the inner ring (1), at km 0.9 (009),
+on the main carriageway (1). Leave out ramps, parallel lanes and roads leading to Madrid.
+Some codes are old. Check which side each carriageway is on against the other one, and that
+the nearest edge of the road network has the M-30 number and heads within 45° of the
+direction from the neighbouring detectors. It must lie within 6 m, with every alternative
+at least 8 m farther. The map shows up to 400 m each side along this edge. Only edges up to
+800 m can be slowed. A speed of −1 means no reading. Apply [CITA's](#cita-detector-speeds-lu--cita-flow)
+checks for too few vehicles and implausible speeds.
+
+On 26 December 2026 the 08:55 UTC file had 4,903 points. All 253 with positive speed and
+`error=N` agreed with the city's November [location table](https://datos.madrid.es/dataset/202468-0-intensidad-trafico/information)
+to within a millimetre in UTM zone 30N. In the 09:00 file, 76 main carriageway readings
+passed the checks and **40** matched the local graph. All 40 were free flowing.
+[Other feeds checked](../research/2026-12-mobility-followup.md).
+
 ### Servei Català de Trànsit (ES) — `sct`
 
 | | |
@@ -1243,8 +1269,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
+| ES | Ayuntamiento de Madrid | Detector speeds on the M-30 | ✅ live (`madrid-flow`) |
 | ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ live (`sct`) |
-| ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
+| ES (Basque Country) | Trafikoa | Reports outside DGT's area | Missing coordinates and unclear terms ([sample](../research/2026-12-mobility-followup.md)) |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |

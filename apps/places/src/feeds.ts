@@ -85,6 +85,8 @@ const YME = {
   homepage: "https://electrokinisi.yme.gov.gr/",
   provides: ["charging"],
 };
+export const VDL_DATASET =
+  "https://data.public.lu/fr/datasets/mobilite-emplacements-de-parking-libres/";
 const RDW = {
   country: "NL",
   publisher: "RDW",
@@ -224,6 +226,16 @@ const INFO = {
     license: "Modellicentie Gratis Hergebruik",
     attribution: "Mobiliteitsbedrijf Gent",
     homepage: "https://data.stad.gent/explore/dataset/bezetting-parkeergarages-real-time/",
+    provides: ["parking"],
+    pollIntervalS: 5 * MINUTE,
+  },
+  vdl: {
+    name: "Mobilité - Emplacements de parking libres",
+    country: "LU",
+    publisher: "Ville de Luxembourg",
+    license: "CC BY 4.0",
+    attribution: "Ville de Luxembourg",
+    homepage: VDL_DATASET,
     provides: ["parking"],
     pollIntervalS: 5 * MINUTE,
   },
