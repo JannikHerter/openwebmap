@@ -1,6 +1,6 @@
 """What check.ts found, against the rules (../README.md, "Does the finished service keep its word?").
 
-    python3 score.py <rows.tsv…> [odd|even]
+    python3 score.py <rows.tsv…> [odd|even] [seen]        # seen: only the trips on which every time that counts was reported
 """
 
 import csv
@@ -8,10 +8,10 @@ import random
 import sys
 from collections import defaultdict
 
-HALF = [a for a in sys.argv[1:] if a in ("odd", "even")]
+HALF = [a for a in sys.argv[1:] if a in ("odd", "even", "seen")]
 rows = [r for a in sys.argv[1:] if a not in HALF for r in csv.DictReader(open(a), delimiter="\t")]
-if HALF:
-    rows = [r for r in rows if int(r["day"][-2:]) % 2 == (HALF[0] == "odd")]
+for half in HALF:
+    rows = [r for r in rows if (r["unseen"] == "0" if half == "seen" else int(r["day"][-2:]) % 2 == (half == "odd"))]
 there = lambda r: float("inf") if r["there"] == "never" else float(r["there"])  # noqa: E731
 days = sorted({r["day"] for r in rows})
 

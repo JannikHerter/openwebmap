@@ -106,7 +106,7 @@ fn main() {
     let mut buffers: Vec<Model> = [(0, 0.02), (120, 0.02), (300, 0.02), (0, 0.1), (0, 0.25), (0, 0.5)].map(|(buffer, tight)| Model::usual(&counts, buffer, tight, false)).into();
     buffers.extend([Model::usual(&counts, 0, 0.02, true), Model::usual(&counts, 0, 0.1, true), Model::borrowed(&counts)]);
     let (n, seed): (usize, u64) = (args[4].parse().expect("number"), args[5].parse().expect("number"));
-    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\ttoday_wary\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\twary\twary1\tborrowed\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides\tonce_guess\tonce\tpaper\tasks\tasks30\tasks100\tplain100\tnet_a\tnet_b\tearly100\tnet_early");
+    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\ttoday_wary\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\twary\twary1\tborrowed\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides\tonce_guess\tonce\tpaper\tasks\tasks30\tasks100\tplain100\tnet_a\tnet_b\tearly100\tnet_early\tunseen");
     for pair in args[6..].windows(2) {
         let begun = std::time::Instant::now();
         let w = World::load(&pair[0], Some(&pair[1]), &places, &options);
@@ -146,13 +146,13 @@ fn main() {
                         let today_wary = ride::follow(&mut scan, q.from, q.start, q.to, &buffers[6]);
                         let simple = ride::adaptive(&mut scan, q.from, q.start, q.to, &naive, false);
                         timed(&scan, "today");
-                        // (QUICK: to follow a trip `today` and `strategy` will do; the others count as never there)
+                        // (QUICK: `today`, `guess` and `strategy` will do; the others count as never there)
                         let quick = std::env::var_os("QUICK").is_some();
                         let few: Vec<usize> = std::env::var("NET").map_or(Vec::new(), |n| n.split(',').map(|n| n.parse().expect("number")).collect());
                         let skipped = || ride::Trace { arrival: ride::GIVE_UP, ..Default::default() };
                         let live: Vec<_> = buffers.iter().map(|m| if quick { skipped() } else { ride::adaptive(&mut scan, q.from, q.start, q.to, m, false) }).collect();
                         timed(&scan, "live and buffers");
-                        let guessed = if quick { skipped() } else { ride::adaptive(&mut scan, q.from, q.start, q.to, &guess, false) };
+                        let guessed = ride::adaptive(&mut scan, q.from, q.start, q.to, &guess, false);
                         timed(&scan, "guess");
                         let strategy = ride::adaptive(&mut scan, q.from, q.start, q.to, &learned, true);
                         timed(&scan, "strategy");
@@ -161,8 +161,10 @@ fn main() {
                         let paper = ride::paper(&mut scan, q.from, q.start, q.to, &learned, 0, i32::MAX);
                         // (EARLY: `early100` and `net_early` instead of the others among few trips)
                         let early = std::env::var_os("EARLY").is_some();
+                        // (QUICK=2: none of those)
+                        let bare = std::env::var("QUICK").is_ok_and(|q| q == "2");
                         let asks = [(0, true, false), (30, true, false), (100, true, false), (100, false, false), (100, false, true)].map(|(n, late, soon)| {
-                            if n > 0 && soon != early {
+                            if n > 0 && (soon != early || bare) {
                                 return skipped();
                             }
                             (scan.late_too, scan.early) = (late, soon);
@@ -194,7 +196,8 @@ fn main() {
                         for a in live.iter().map(|t| t.arrival).chain([guessed.arrival, strategy.arrival]).chain(strategy.by.iter().copied()) {
                             row += &format!("\t{a}");
                         }
-                        println!("{row}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", live[0].rides, strategy.rides, once_guess.arrival, once.arrival, paper.arrival, asks[0].arrival, asks[1].arrival, asks[2].arrival, asks[3].arrival, net[0].arrival, net[1].arrival, asks[4].arrival, net_early.arrival);
+                        let unseen = [&today, &guessed, &strategy].iter().any(|t| t.took.iter().any(|ride| w.is_unseen(*ride)));
+                        println!("{row}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", live[0].rides, strategy.rides, once_guess.arrival, once.arrival, paper.arrival, asks[0].arrival, asks[1].arrival, asks[2].arrival, asks[3].arrival, net[0].arrival, net[1].arrival, asks[4].arrival, net_early.arrival, u8::from(unseen));
                     }
                     let mut total = work.lock().expect("lock");
                     total.0 += scan.scans;

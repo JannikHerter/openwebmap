@@ -259,7 +259,7 @@ index 1136df2..46e3a69 100644
 +          description: the chance of not being there by `until`
 +          type: number
 +        guessed:
-+          description: for a vehicle of the trip no delays were measured
++          description: for a vehicle of the trip, or of what 1 in 100 take when something goes wrong, no delays were measured
 +          type: boolean
 +
 +    PlanStrategyResult:
