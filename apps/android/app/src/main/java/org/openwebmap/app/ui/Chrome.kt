@@ -68,7 +68,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -249,20 +248,15 @@ fun ShortcutChips(
     /** Over the map (raised, white) or in a panel (flat, outlined). */
     onMap: Boolean = true,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
     // When a map label resolves, keep the same chips but use the resolved place on a tap.
     val currentNear by rememberUpdatedState(near)
     val atHome = near == null
-    val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
+    val parked = atHome && vm.screenPrefs.collectAsStateWithLifecycle().value.parked != null
     val homePlaces = if (atHome) saved.saved else emptyList()
-    val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
+    val chips = remember(vm, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
-            if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
-                val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
-                vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
-            })
+            if (parked) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") { vm.showParkedCar() })
             if (atHome) for (label in PlaceLabel.entries) {
                 val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue
                 val icon = if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work

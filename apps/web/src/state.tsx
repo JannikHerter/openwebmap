@@ -7,6 +7,7 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import { withOwnVehicle } from "./directions/vehicles.ts";
 import type { TripTime, Visit } from "./directions/visits.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
@@ -41,6 +42,11 @@ export type CategoryId =
   | "bank"
   | "museum"
   | "bar";
+
+/** A kind of place only the search knows, by its OSM tag: "leisure=playground" (placeKinds.ts). */
+export type KindId = `${string}=${string}`;
+/** What a nearby list can show. */
+export type ListedId = CategoryId | KindId;
 
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
@@ -124,13 +130,15 @@ export interface AppState {
   searched?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
+  /** The id the open place had until the search index said what it is: still the same card. */
+  resolvedFrom?: string;
   /**
    * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceView's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
    */
   lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
-  categories: CategoryId[];
+  categories: ListedId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
   brand?: BrandMatch;
   /**
@@ -141,7 +149,7 @@ export interface AppState {
   /** "Search this area" in a place's list: the middle it searched (kept in history). */
   areaCenter?: LngLat;
   /** …and the place's list it came from: the app's Back returns there (as on Android). */
-  areaFrom?: { place: Place; categories: CategoryId[] };
+  areaFrom?: { place: Place; categories: ListedId[] };
   /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
@@ -246,6 +254,8 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
+      /** The place is what the open one, with this id, turned out to be. */
+      resolves?: string;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
@@ -261,9 +271,9 @@ export type Action =
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
-      category: CategoryId;
+      category: ListedId;
       /** More categories at once ("Bäckerei oder Café"). */
-      also?: CategoryId[];
+      also?: ListedId[];
       anchor?: Place;
       intent?: NearbyIntent;
     }
@@ -272,7 +282,7 @@ export type Action =
   /** Back from a searched area to the place's list it came from. */
   | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
-  | { type: "toggleCategory"; category: CategoryId }
+  | { type: "toggleCategory"; category: ListedId }
   /** Open the nearby view with a chain's stores, nearest first, optionally around a place. */
   | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
@@ -328,7 +338,12 @@ export type Action =
   | { type: "openRentals" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
-  | { type: "setOptions"; options: Partial<RouteOptions> }
+  | {
+      type: "setOptions";
+      options: Partial<RouteOptions>;
+      /** The own vehicle just changed or deleted: that also counts after a Tour or pinned route. */
+      edited?: string;
+    }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
@@ -502,6 +517,10 @@ export function routeRequestKey(state: AppState): string {
     evRangeKm: _range,
     evStartPct: _start,
     evReservePct: _reserve,
+    evBatteryKwh: _battery,
+    evMaxKw: _maxKw,
+    evPlugs: _plugs,
+    ownVehicle: _own,
     carFuel: _fuel,
     ...street
   } = options;
@@ -723,8 +742,11 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: _under,
         lookedUp: _lookedUp,
         lookingUp: _lookingUp,
+        resolvedFrom: _resolved,
         ...rest
       } = state;
+      // the same card, now with more in it: it closes to where it was opened from
+      if (action.resolves) return { ...rest, place: action.place, resolvedFrom: action.resolves };
       return {
         ...rest,
         view: "place",
@@ -1030,6 +1052,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setOptions": {
       // options that ask nothing new keep the routes: nothing would fetch them again
       const next = { ...state, options: { ...state.options, ...action.options } };
+      const before = state.beforeTour;
+      if (before && action.edited && action.edited === before.options.ownVehicle)
+        next.beforeTour = { ...before, options: { ...before.options, ...action.options } };
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":
@@ -1239,9 +1264,13 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds and fuel apply to every trip.
-      const { speeds, carFuel } = state.beforeTour?.options ?? state.options;
-      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // Back restores the trip, but our personal speeds, fuel and vehicle apply to every trip.
+      const device = state.beforeTour?.options ?? state.options;
+      const { speeds, carFuel } = device;
+      const tour = action.snapshot.beforeTour;
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // (a Tour's or a pinned route's vehicle is its own)
+      const options = tour ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -1266,8 +1295,10 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      const tour = action.snapshot.beforeTour;
-      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds, carFuel } };
+      if (tour) {
+        const before = { ...tour.options, speeds, carFuel };
+        next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
+      }
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
       // (a page of the form whose pin is gone: the map)
       else if (next.view === "addPlace") next.view = "home";

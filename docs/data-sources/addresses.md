@@ -60,6 +60,26 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
   (no 3a). Google places a pin for a number it doesn't know (interpolation along the street);
   open data can't make those exact. See "Interpolation" below.
 
+### With the postcode and the post's town (measured 2026-12-25)
+
+People and registers write the town of the post, often a village that OSM only knows as part of a
+municipality ("Hospitaalstraat 31, 9940 Sleidinge" is in Evergem). When no house has all the words,
+the search asks again without the town and takes only houses with the postcode typed
+(`without_town` in `countries.rs`). Postcodes alone come after such a house.
+
+R@1 of 300 addresses per register as "street number, postcode town of the post", in the index of 49 countries:
+
+| register | before → after | | register | before → after |
+|---|---|---|---|---|
+| Flanders | 66.7 → 98.0 | | Berlin | 93.7 → 99.3 |
+| Finland | 79.7 → 96.0 | | Sachsen | 94.0 → 97.7 |
+| Iceland | 84.3 → 98.7 | | Slovenia | 96.0 → 98.3 |
+| Liechtenstein | 89.7 → 99.0 | | Wallonia | 95.7 → 97.3 |
+
+The other registers with postcodes gain 0 to 2 points. **Without the postcode** nothing changed:
+"Hospitaalstraat 31, Sleidinge" is found for 71.3 % in Flanders (99.0 % with the municipality), as the
+index doesn't know the village of these houses.
+
 
 ### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
 

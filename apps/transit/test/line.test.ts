@@ -1,9 +1,11 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GbfsStore } from "../src/gbfs/store.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import { Line, reachOf, turnsIn } from "../src/line.ts";
 import { Motis, type MotisItinerary, type MotisLeg, type MotisStop } from "../src/motis.ts";
-import { createApp } from "../src/server.ts";
+import { RentalPlanner } from "../src/rental.ts";
+import { createApp, defaultLimits } from "../src/server.ts";
 import { FakeValhalla, offset } from "./fakes.ts";
 
 const NEVER = Number.POSITIVE_INFINITY;
@@ -195,7 +197,10 @@ function withChange(): MotisItinerary {
 describe("plans at once", () => {
   // each test its own places: walks are cached between plans
   let north = 0;
-  const setup = (more: Partial<Parameters<typeof createApp>[0]> = {}) => {
+  const setup = (
+    more: Partial<Parameters<typeof createApp>[0]> = {},
+    rental?: (motis: Motis) => RentalPlanner,
+  ) => {
     const A = offset({ lat: 52, lon: 10 }, north++ * 1000, 0);
     const NEAR = offset(A, 0, 10_000);
     const FAR = offset(A, 0, 300_000);
@@ -211,12 +216,18 @@ describe("plans at once", () => {
       maxPrePostS: 1800,
       maxDirectS: 7200,
       limits: { plans: new RateLimiter(1000, 1), sharing: new RateLimiter(1000, 1) },
+      ...(rental && { rental: rental(motis) }),
       ...more,
     });
-    const ask = (to: "near" | "far", signal?: AbortSignal, extra = "") => {
+    const ask = (to: "near" | "far", signal?: AbortSignal, extra = "", client = "192.0.2.1") => {
       const p = to === "near" ? NEAR : FAR;
       const query = `fromPlace=${A.lat},${A.lon}&toPlace=${p.lat},${p.lon}&numItineraries=1${extra}`;
-      return Promise.resolve(app.request(`/api/v6/plan?${query}`, signal ? { signal } : {}));
+      return Promise.resolve(
+        app.request(`/api/v6/plan?${query}`, {
+          headers: { "x-client-ip": client },
+          ...(signal && { signal }),
+        }),
+      );
     };
     const health = async () =>
       (await (await app.request("/health")).json()) as Record<
@@ -224,6 +235,35 @@ describe("plans at once", () => {
         { active: number; waiting: number }
       >;
     return { motis, ask, health };
+  };
+  /** As `setup`, with vehicles that `release` hands out: until then their plans hold their turn. */
+  const withSharing = (more: Parameters<typeof setup>[0] = {}, turns = 3) => {
+    const store = new GbfsStore();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rental = { computing: 0 };
+    const held = {
+      freshen: async () => {},
+      near: async (...q: Parameters<GbfsStore["near"]>) => {
+        rental.computing++;
+        await released;
+        return store.near(...q);
+      },
+    };
+    const planner = (motis: Motis) => new RentalPlanner(held, motis, new FakeValhalla([]), turns);
+    const s = setup(more, planner);
+    let minute = 10;
+    /** A trip of its own each time: the same one at the same minute is computed only once. */
+    const share = (to: "near" | "far", client?: string) =>
+      s.ask(
+        to,
+        undefined,
+        `&preTransitModes=WALK,RENTAL&time=2027-01-12T07:${minute++}:00Z`,
+        client,
+      );
+    return { ...s, rental, share, release };
   };
 
   it("asks MOTIS no more than the setting, and answers all", async () => {
@@ -277,6 +317,52 @@ describe("plans at once", () => {
     expect(await health()).toMatchObject({ plans: { active: 1, waiting: 0 } });
     await motis.answerAll();
     expect((await first).status).toBe(200);
+  });
+
+  it("lets plans that wait for MOTIS hold no turn of the shared vehicles", async () => {
+    const { motis, share, rental, release, health } = withSharing({ maxSearches: 1 }, 1);
+    release();
+    const plans = Array.from({ length: 5 }, () => share("near"));
+    await settled();
+    // one turn for the vehicles, one search in MOTIS that doesn't end: all five had their turn
+    expect(rental.computing).toBe(5);
+    expect(await health()).toMatchObject({ searches: { active: 1, waiting: 4 } });
+    await motis.answerAll();
+    for (const r of await Promise.all(plans)) expect(r.status).toBe(200);
+  });
+
+  it("answers others while one client's shared vehicles are being computed", async () => {
+    const { motis, ask, share, rental, release, health } = withSharing({
+      limits: defaultLimits(),
+    });
+    const plans = Array.from({ length: 20 }, () => share("near"));
+    await settled();
+    // what the limit per client lets through, three with their turn, none in MOTIS' line
+    const { active } = (await health()).plans;
+    expect(rental.computing).toBe(3);
+    expect(await health()).toMatchObject({ searches: { active: 0, waiting: 0 } });
+    // 10 of the 15 places for trips in a city: with more, a few others who want shared vehicles
+    // too, and hold their places for as long, would have to wait in line, up to a 503
+    expect(active).toBe(10);
+    const others = ["192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"].map((c) =>
+      share("near", c),
+    );
+    await settled();
+    expect(await health()).toMatchObject({ plans: { active: 14, waiting: 0 } });
+    // the free place is for a trip in a city as well as for a far one
+    for (const to of ["near", "far"] as const) {
+      const onFoot = ask(to);
+      await settled();
+      expect(motis.held, to).toHaveLength(1);
+      motis.held.pop()?.answer();
+      expect((await onFoot).status).toBe(200);
+    }
+    release();
+    await motis.answerAll();
+    for (const r of await Promise.all(others)) expect(r.status).toBe(200);
+    const all = (await Promise.all(plans)).map((r) => r.status);
+    expect(all.filter((status) => status === 200)).toHaveLength(active);
+    expect(all.filter((status) => status === 429)).toHaveLength(20 - active);
   });
 
   it("says busy when the line is full", async () => {

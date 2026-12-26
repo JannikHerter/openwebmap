@@ -43,6 +43,7 @@ import { WarningStore } from "./weather/dwd.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { loadOsmAreas } from "./weather/osm-areas.ts";
 import { shapeOf } from "./weather/shapes.ts";
 
 // what reads the feeds that are on, for /v1/sources
@@ -135,19 +136,22 @@ const coverage = JSON.parse(
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
 //
 // The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
-// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
-// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
-const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
+// Areas named only by a code get their outline from OSM where it has them (osm-areas.ts);
+// PLACES_METEOALARM_AREAS=1 also takes EUMETNET's: not without its permission
+// (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent, fetch, loadOsmAreas());
 onRegionChange(() => meteoalarm.serve(servedCountries()));
 const outlines = (own: boolean) =>
   Object.entries(coverage)
     .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
     .flatMap(([, rings]) => rings.map((ring) => shapeOf([[Float32Array.from(ring.flat())]])));
-const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
-  store: meteoalarm,
-  own: outlines(true),
-  asked: outlines(false),
-});
+const warnings = new WarningStore(
+  config.userAgent,
+  fetch,
+  coverage.LU ?? [],
+  { store: meteoalarm, own: outlines(true), asked: outlines(false) },
+  join(config.cacheDir, "knmi-warnings.json.gz"),
+);
 if (process.env.PLACES_WARNINGS !== "0") {
   warnings.start();
   readers.push(warnings);

@@ -16,6 +16,7 @@
     "./geo": "./src/geo.ts",
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",
+    "./place-kinds": "./src/place-kinds.ts",
     "./polyline": "./src/polyline.ts",
     "./region": "./src/region.ts",
     "./served-region": "./src/served-region.ts",

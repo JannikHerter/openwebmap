@@ -332,6 +332,8 @@ tiles_stage() {
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
+    # (the road shields' tiles built from that basemap go with it)
+    [[ $what == basemap ]] || (source "$SCRIPTS/regions.sh"; drop_built_shields "$STAGE")
     find "$STAGE" -maxdepth 1 -type f "${keep[@]}" -delete
     if [[ $what == basemap ]]; then
       # (region.json last: the apps open the map as far as it says)

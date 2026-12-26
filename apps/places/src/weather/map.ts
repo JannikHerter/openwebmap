@@ -18,12 +18,17 @@ import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
  * anything modified (docs/data-sources/weather.md#on-the-map).
  */
 
-/** A warning with its area as published: polygons, rings, points. */
-export interface DrawnWarning {
-  warning: WeatherWarning;
+/** An area as published: polygons, rings, points. */
+export interface AreaPart {
   /** One object per area: its simplified form is kept as long as it lives. */
   area: object;
   polygons: () => Position[][][];
+}
+
+/** A warning with the areas it holds for, which other warnings may share. */
+export interface DrawnWarning {
+  warning: WeatherWarning;
+  parts: AreaPart[];
 }
 
 /** A publisher's feed for one or more countries. */
@@ -34,6 +39,8 @@ export interface MapFeed {
   checked: number | undefined;
   /** It names warnings whose area we don't have, or may not pass on. */
   missing: boolean;
+  /** It names warnings for the sea or the coast whose area we don't have. */
+  coast?: boolean;
 }
 
 export interface MapInput {
@@ -41,6 +48,8 @@ export interface MapInput {
   feeds: MapFeed[];
   /** The region's countries (ISO, lower case). */
   countries: readonly string[];
+  /** The client knows the gap `coast`; for others it is one of `areas`. */
+  coast?: boolean;
 }
 
 /** An answer has at most this many points in its areas: more, and they get coarser. */
@@ -82,13 +91,12 @@ function boxOf(ring: Position[]): Position[] | undefined {
 
 /** Rings with fewer points. A small area that would be gone becomes a box, so it isn't lost. */
 function simplified(polygons: Position[][][], tolerance: number): Position[][][] {
-  const out = polygons.flatMap(([ring = [], ...holes]) => {
+  return polygons.flatMap(([ring = [], ...holes]) => {
     const line = simplifyLine(ring, tolerance);
     if (line.length < 4) return [boxOf(ring) ?? []].filter((r) => r.length).map((r) => [r]);
     const inner = holes.map((h) => simplifyLine(h, tolerance)).filter((h) => h.length >= 4);
     return [[line, ...inner]];
   });
-  return out.length ? out : polygons.slice(0, 1);
 }
 
 const encoded = (polygons: Position[][][]): WarningShape =>
@@ -114,13 +122,14 @@ function gapShape(country: string): WarningShape {
 }
 
 /** The countries whose warnings the map can't show, or not all of them, and why. */
-function gapsOf(feeds: MapFeed[], countries: readonly string[], now: number): WarningGap[] {
+function gapsOf({ feeds, countries, coast }: MapInput, now: number): WarningGap[] {
   const byCountry = new Map(feeds.map((f) => [f.country, f]));
   const why = (country: string): WarningGap["why"] | undefined => {
     const feed = countries.includes(country) ? byCountry.get(country) : undefined;
     if (!feed) return "none";
     if (feed.checked === undefined || now - feed.checked > OLD_MS[feed.source]) return "old";
-    return feed.missing ? "areas" : undefined;
+    if (feed.missing || (feed.coast && !coast)) return "areas";
+    return feed.coast ? "coast" : undefined;
   };
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
   return (
@@ -134,24 +143,59 @@ function gapsOf(feeds: MapFeed[], countries: readonly string[], now: number): Wa
   );
 }
 
-export class WarningsMap {
-  /** The areas at the finest tolerance, by the area they were made from. */
-  private readonly fine = new WeakMap<object, Position[][][]>();
+/** An area as it is sent, simplified to one tolerance. */
+interface Sent {
+  shape: WarningShape;
+  points: number;
+  /** The same for areas that look the same. */
+  key: string;
+}
 
-  build(
-    { warnings, feeds, countries }: MapInput,
-    now: number,
-    maxPoints = MAX_POINTS,
-  ): WarningsMapResponse {
+const sent = (polygons: Position[][][]): Sent => {
+  const shape = encoded(polygons);
+  return { shape, points: pointsOf(polygons), key: JSON.stringify(shape) };
+};
+
+/** An area at every tolerance asked for so far. */
+class Simplified {
+  private readonly fine: Position[][][];
+  private readonly levels = new Map<number, Sent>();
+
+  constructor({ polygons }: AreaPart) {
+    const all = polygons();
+    const fine = simplified(all, TOLERANCES[0] as number);
+    // (smaller than the tolerance: as it is)
+    this.fine = fine.length ? fine : all.slice(0, 1);
+  }
+
+  at(tolerance: number): Sent {
+    let level = this.levels.get(tolerance);
+    if (!level) {
+      const coarse = tolerance === TOLERANCES[0] ? this.fine : simplified(this.fine, tolerance);
+      level = sent(coarse.length ? coarse : this.fine.slice(0, 1));
+      this.levels.set(tolerance, level);
+    }
+    return level;
+  }
+}
+
+export class WarningsMap {
+  /** By area: a stormy day has thousands of warnings for the same districts, at every answer. */
+  private readonly areas = new WeakMap<object, Simplified>();
+
+  private simplified(part: AreaPart): Simplified {
+    let area = this.areas.get(part.area);
+    if (!area) {
+      area = new Simplified(part);
+      this.areas.set(part.area, area);
+    }
+    return area;
+  }
+
+  build(input: MapInput, now: number, maxPoints = MAX_POINTS): WarningsMapResponse {
+    const { warnings, feeds } = input;
     const drawn = [...warnings]
-      .map(({ warning, area, polygons }) => {
-        let fine = this.fine.get(area);
-        if (!fine) {
-          fine = simplified(polygons(), TOLERANCES[0] as number);
-          this.fine.set(area, fine);
-        }
-        return { warning, fine };
-      })
+      .map(({ warning, parts }) => ({ warning, areas: parts.map((p) => this.simplified(p)) }))
       // the most severe last: drawn over the others
       .sort((a, b) => ORDER[a.warning.severity] - ORDER[b.warning.severity]);
 
@@ -159,16 +203,22 @@ export class WarningsMap {
     for (const tolerance of TOLERANCES) {
       const shapes: WarningShape[] = [];
       const index = new Map<string, number>();
+      /** Short names for the areas' long keys: a warning can have hundreds. */
+      const names = new Map<string, number>();
+      const nameOf = ({ key }: Sent) => {
+        const name = names.get(key) ?? names.size;
+        names.set(key, name);
+        return name;
+      };
       let points = 0;
-      const list = drawn.map(({ warning: w, fine }): MapWarning => {
-        const area = tolerance === TOLERANCES[0] ? fine : simplified(fine, tolerance);
-        const shape = encoded(area);
-        const key = JSON.stringify(shape);
+      const list = drawn.map(({ warning: w, areas }): MapWarning => {
+        const parts = areas.map((area) => area.at(tolerance));
+        const key = parts.map(nameOf).join();
         let i = index.get(key);
         if (i === undefined) {
-          i = shapes.push(shape) - 1;
+          i = shapes.push(parts.flatMap((part) => part.shape)) - 1;
           index.set(key, i);
-          points += pointsOf(area);
+          for (const part of parts) points += part.points;
         }
         return {
           id: w.id,
@@ -186,7 +236,7 @@ export class WarningsMap {
       if (points <= maxPoints) break;
     }
 
-    const gaps = gapsOf(feeds, countries, now);
+    const gaps = gapsOf(input, now);
     const old = new Set(gaps.filter((g) => g.why === "old").map((g) => g.country));
     const checked: WarningsMapResponse["checked"] = {};
     for (const f of feeds) {

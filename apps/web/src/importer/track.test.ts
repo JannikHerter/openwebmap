@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTrack } from "./exchange.ts";
+import { parseTrack } from "./gpx.ts";
 
 describe("parseTrack", () => {
   it("reads track points in order, whichever way the attributes are written", () => {

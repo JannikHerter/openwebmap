@@ -51,7 +51,8 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
   releaseApp();
   const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
-  await search.focus();
+  // Not `focus()`: on a desktop the box has the focus already, and waits for a click or a key.
+  await search.click();
   await expect.poll(() => cardRequested).toBe(true);
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();

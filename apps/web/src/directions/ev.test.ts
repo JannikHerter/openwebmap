@@ -4,6 +4,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulative, type LngLat } from "../lib/geo.ts";
 import {
+  type Battery,
   batteryOf,
   ChargersUnavailableError,
   chargePlan,
@@ -11,6 +12,8 @@ import {
   planChargingStops,
   rangeCovers,
 } from "./ev.ts";
+import type { Use } from "./evUse.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./valhalla.ts";
 
 // a straight 100 km route east from Cologne
 const shape: LngLat[] = Array.from({ length: 101 }, (_, i) => [6.96 + i * 0.0142, 50.94]);
@@ -107,28 +110,52 @@ describe("pickCharger: plugs and occupancy", () => {
     // a full one is still better than nothing
     expect(pickCharger([chademo, full], shape, cum, 30_000, 70_000)?.location.id).toBe("full");
   });
+
+  it("takes only chargers with a plug of the car", () => {
+    const at = (plug: "type2" | "ccs" | "chademo", powerKw: number, km: number) => ({
+      ...charger(plug, 6.96 + km * 0.0142, powerKw),
+      connectors: [{ plug, powerKw, dc: plug !== "type2", total: 2 }],
+    });
+    const all = [at("ccs", 300, 60), at("chademo", 50, 50), at("type2", 22, 40)];
+    const pick = (...plugs: RouteOptions["evPlugs"]) =>
+      pickCharger(all, shape, cum, 30_000, 70_000, "far", plugs)?.location.id;
+    expect(pick("ccs")).toBe("ccs");
+    expect(pick("chademo", "type2")).toBe("chademo");
+    // slow charging only for a car that can't do better
+    expect(pick("type2")).toBe("type2");
+  });
 });
 
-const battery = (evRangeKm: number, evStartPct = 100, evReservePct = 20) =>
-  batteryOf({ evRangeKm, evStartPct, evReservePct });
-/** Shares as percent, as the plan shows them. */
+const battery = (
+  evRangeKm: number,
+  evStartPct = 100,
+  evReservePct = 20,
+  own: Partial<RouteOptions> = {},
+) => batteryOf({ ...DEFAULT_ROUTE_OPTIONS, evRangeKm, evStartPct, evReservePct, ...own });
+/** A drive of this length that uses exactly the range the driver typed. */
+const steady = (totalM: number): Use => ({ cum: [0, totalM], low: [0, totalM], high: [0, totalM] });
+/** Shares as percent, as the plan shows them after a drive that used much. */
 const percent = ({ stops, arrive }: ReturnType<typeof chargePlan>) => ({
-  stops: stops.map((s) => [Math.round(s.arrive * 100), Math.round(s.leave * 100), s.minutes]),
-  arrive: Math.round(arrive * 100),
+  stops: stops.map((s) => [
+    Math.round(s.arrive[0] * 100),
+    Math.round(s.leave * 100),
+    s.minutes?.[1],
+  ]),
+  arrive: Math.round(arrive[0] * 100),
 });
 
 describe("chargePlan", () => {
   it("uses a manual stop for the next leg without inventing its charging time", () => {
     const plan = chargePlan(
       [{ alongM: 100_000 }, { alongM: 180_000, powerKw: 150 }],
-      280_000,
-      battery(150),
+      steady(280_000),
+      battery(150, 100, 20, { evBatteryKwh: 30 }),
     );
     // the last 10 km above 80 % are slow: 18 kWh at 127.5 kW and 2 at 42.5
     expect(percent(plan)).toEqual({
       stops: [
         [33, 73, undefined],
-        [20, 87, 11],
+        [20, 87, 10],
       ],
       arrive: 20,
     });
@@ -141,30 +168,64 @@ describe("chargePlan", () => {
       { alongM: 200_000, powerKw: 150 },
       { alongM: 300_000, powerKw: 50 },
     ];
-    expect(percent(chargePlan(stops, 400_000, battery(250)))).toEqual({
+    expect(
+      percent(chargePlan(stops, steady(400_000), battery(250, 100, 20, { evBatteryKwh: 50 }))),
+    ).toEqual({
       stops: [
-        [20, 60, 9],
-        [20, 60, 28],
+        [20, 60, 10],
+        [20, 60, 30],
       ],
       arrive: 20,
     });
     // the last stop 8 km short: a short top-up, not a full charge
-    const topUp = chargePlan([{ alongM: 195_000, powerKw: 150 }], 208_000, battery(250));
-    expect(topUp.stops[0]?.minutes).toBe(5);
+    const topUp = chargePlan([{ alongM: 195_000, powerKw: 150 }], steady(208_000), battery(250));
+    expect(topUp.stops[0]?.minutes).toEqual([5, 5]);
     // enough left for the rest: nothing to charge
-    const enough = chargePlan([{ alongM: 50_000, powerKw: 150 }], 100_000, battery(250));
+    const enough = chargePlan([{ alongM: 50_000, powerKw: 150 }], steady(100_000), battery(250));
     expect(percent(enough)).toEqual({ stops: [[80, 80, 0]], arrive: 60 });
   });
 
   it("starts with the charge the car has and keeps the reserve asked for", () => {
-    const plan = chargePlan([{ alongM: 100_000, powerKw: 150 }], 200_000, battery(250, 50, 10));
-    expect(percent(plan)).toEqual({ stops: [[10, 50, 9]], arrive: 10 });
+    const plan = chargePlan(
+      [{ alongM: 100_000, powerKw: 150 }],
+      steady(200_000),
+      battery(250, 50, 10),
+    );
+    expect(percent(plan)).toEqual({ stops: [[10, 50, 5]], arrive: 10 });
+  });
+
+  it("counts with an own vehicle's battery and charging", () => {
+    const stops = [{ alongM: 200_000, powerKw: 150 }];
+    const minutes = (own: Partial<RouteOptions>) =>
+      chargePlan(stops, steady(350_000), battery(250, 100, 20, own)).stops[0]?.minutes?.[1];
+    // from 20 to 80 %: 23 kWh without knowing the car, at 127.5 kW
+    expect(minutes({})).toBe(10);
+    // 0.6 of 77 kWh, at 0.7 of 100 kW and 85 % of that
+    expect(minutes({ evBatteryKwh: 77, evMaxKw: 100 })).toBe(45);
+    // a car faster than the charger: the charger decides
+    expect(minutes({ evBatteryKwh: 77, evMaxKw: 250 })).toBe(20);
+    // only alternating current: 11 kW unless the car's own is known
+    expect(minutes({ evPlugs: ["type2"] })).toBe(150);
+    expect(minutes({ evPlugs: ["type2"], evMaxKw: 22 })).toBe(75);
   });
 
   it("never shows less than an empty battery", () => {
-    const plan = chargePlan([{ alongM: 300_000, powerKw: 150 }], 700_000, battery(250));
-    expect(plan.stops[0]).toMatchObject({ arrive: 0, leave: 1 });
-    expect(plan.arrive).toBe(0);
+    const plan = chargePlan([{ alongM: 300_000, powerKw: 150 }], steady(700_000), battery(250));
+    expect(plan.stops[0]).toMatchObject({ arrive: [0, 0], leave: 1 });
+    expect(plan.arrive).toEqual([0, 0]);
+  });
+
+  it("charges for a drive that uses much, and says what is left after one that doesn't", () => {
+    const use = { cum: [0, 300_000], low: [0, 270_000], high: [0, 330_000] };
+    const plan = chargePlan([{ alongM: 150_000, powerKw: 50 }], use, battery(250));
+    const [stop] = plan.stops;
+    expect(stop?.arrive[0]).toBeCloseTo(0.34);
+    expect(stop?.arrive[1]).toBeCloseTo(0.46);
+    // 165 km and the reserve
+    expect(stop?.leave).toBeCloseTo(0.86);
+    expect(stop?.minutes).toEqual([20, 30]);
+    expect(plan.arrive[0]).toBeCloseTo(0.2);
+    expect(plan.arrive[1]).toBeCloseTo(0.32);
   });
 });
 
@@ -203,12 +264,17 @@ describe("planChargingStops", () => {
     return asked;
   }
   afterEach(() => vi.unstubAllGlobals());
-  const ids = async (...args: Parameters<typeof planChargingStops>) =>
-    (await planChargingStops(...args))?.map((s) => s.location.id);
+  /** Every km takes as much of the range, unless told otherwise. */
+  const flat = (shape: LngLat[]): Use => {
+    const cum = cumulative(shape);
+    return { cum, low: cum, high: cum };
+  };
+  const ids = async (shape: LngLat[], battery: Battery, chargedAt?: number[], use = flat(shape)) =>
+    (await planChargingStops(shape, use, battery, undefined, chargedAt))?.map((s) => s.location.id);
 
   it("charges at stations already on the route instead of suggesting new ones", async () => {
     const asked = chargersAt();
-    expect(await ids(long, battery(250), undefined, [150_000])).toEqual([]);
+    expect(await ids(long, battery(250), [150_000])).toEqual([]);
     expect(asked).toEqual([]);
   });
 
@@ -220,6 +286,15 @@ describe("planChargingStops", () => {
     asked.length = 0;
     expect(await ids(long, battery(250, 50))).toEqual(["km60", "km180"]);
     expect(asked[0]).toEqual([46, 75]);
+  });
+
+  it("stops earlier where the way there takes more", async () => {
+    // the first 100 km take twice as much: 200 km of range end at km 100
+    const asked = chargersAt(90, 180);
+    const { cum } = flat(long);
+    const uphill = { cum, low: cum, high: cum.map((m) => m + Math.min(m, 100_000)) };
+    expect(await ids(long, battery(250), undefined, uphill)).toEqual(["km90", "km180"]);
+    expect(asked[0]).toEqual([61, 100]);
   });
 
   it("goes on above 80 % or stops early only where there is no other charger", async () => {
@@ -251,6 +326,8 @@ describe("planChargingStops", () => {
 
   it("tells a service that doesn't answer from a stretch without chargers", async () => {
     vi.stubGlobal("fetch", async () => new Response(null, { status: 502 }));
-    await expect(planChargingStops(long, battery(250))).rejects.toThrow(ChargersUnavailableError);
+    await expect(planChargingStops(long, flat(long), battery(250))).rejects.toThrow(
+      ChargersUnavailableError,
+    );
   });
 });

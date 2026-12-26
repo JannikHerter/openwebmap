@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
@@ -179,6 +180,18 @@ describe("reducer", () => {
     expect(
       reducer(changed, { type: "restore", snapshot: snapshotOf(driving) }).options.speeds,
     ).toEqual(speeds);
+    // an own vehicle edited or deleted there is so on the device, another one is for that trip
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const owner = reducer(reopened, { type: "home" });
+    const ours = reducer(owner, { type: "setOptions", options: leaf });
+    const there = reducer(ours, { type: "restore", snapshot: snapshotOf(tour) });
+    const after = (options: Partial<RouteOptions>, edited?: string) =>
+      reducer(reducer(there, { type: "setOptions", options, edited }), { type: "home" }).options;
+    expect(after({ ...leaf, evRangeKm: 220 }, "leaf")).toMatchObject({ ...leaf, evRangeKm: 220 });
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    expect(after(none, "leaf")).toMatchObject(none);
+    expect(after(none)).toMatchObject(leaf);
     // and back from it to before: no Tour any more
     expect(
       reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
@@ -511,6 +524,18 @@ describe("reducer", () => {
     const changed = reducer(electric, { type: "setOptions", options: { avoidTolls: true } });
     const ready = reducer(changed, { type: "routesLoaded", routes: [{} as never] });
     expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
+    // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const own = reducer(electric, { type: "setOptions", options: leaf });
+    expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
+      leaf,
+    );
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    const deleted = reducer(own, { type: "setOptions", options: none });
+    expect(reducer(deleted, { type: "restore", snapshot: snapshotOf(own) }).options).toMatchObject(
+      none,
+    );
   });
 
   it("keeps a pin address that arrived while its stops were being reordered", () => {

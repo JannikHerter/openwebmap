@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
@@ -122,6 +122,81 @@ test("typing a chain's name offers all its stores, nearest first", async () => {
   expect(screen.queryByRole("option", { name: /All locations/ })).toBeNull();
 });
 
+/** A supermarket of the chain "Casino", which is also the word for a kind of place. */
+const casino = place(1, "Casino", "shop=supermarket", [2.36, 48.86], {
+  type: "house",
+  extra: { brand: "Casino" },
+});
+
+test("a chain named like a kind of place is offered after that kind", async () => {
+  await openApp("/#map=12/48.86/2.35", {
+    position: null,
+    routes: { "/api/search/brand": () => found([casino]) },
+  });
+  await search("Casino");
+  await option(/^Casino.*All locations/);
+  expect(options().slice(0, 2)).toEqual([
+    expect.stringMatching(/^Casino.*Nearby/),
+    expect.stringMatching(/^Casino.*All locations/),
+  ]);
+});
+
+/** Holds back the table of the kinds of place, which loads when the search is used. */
+function lateTable() {
+  const table = later<void>();
+  vi.doMock("./kindTable.ts", async (original) => {
+    await table.promise;
+    return await original();
+  });
+  onTestFinished(() => void vi.doUnmock("./kindTable.ts"));
+  return table;
+}
+/** As many turns as an answer that is there needs to be shown, however long they take. */
+const shown = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  });
+
+test("results that come before the table of kinds wait for it, and so does Enter", async () => {
+  const table = lateTable();
+  const app = await openApp("/#map=12/48.86/2.35", {
+    position: null,
+    routes: { "/api/search/brand": () => found([casino]) },
+  });
+  await search("Casino");
+  await waitFor(() => expect(app.asked("/api/search/brand")).toHaveLength(1));
+  await shown();
+  expect(screen.queryAllByRole("option")).toEqual([]);
+  await press("Enter");
+  await table.resolve();
+  // the kind's list, not the chain's or a store
+  await waitFor(() => expect(pressed("Casino")).toBe("true"));
+});
+
+test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {
+  const table = lateTable();
+  const [named, town] = [later(), later()];
+  const app = await openApp("/#map=12/48.1554/9.4746", {
+    position: null,
+    routes: {
+      "/api/search/api": (_, { searchParams }) =>
+        searchParams.get("q") === "Köln" ? town.promise : named.promise,
+    },
+  });
+  await search("Spielplatz in Köln");
+  await table.resolve();
+  await waitFor(() =>
+    expect(app.asked("/api/search/api").some((u) => u.searchParams.get("q") === "Köln")).toBe(true),
+  );
+  await named.resolve(found([place(1, "Spielplatz in Köln", "shop=toys", [6.97, 50.94])]));
+  await shown();
+  expect(screen.queryAllByRole("option")).toEqual([]);
+  const city = { type: "city", osm_key: "place", osm_value: "city" };
+  await town.resolve(found([place(9, "Köln", "place=city", [6.96, 50.938], city)]));
+  await option(/^Spielplatz in Köln/);
+  expect(options()[0]).toMatch(/^Playground.*Near.*Köln/);
+});
+
 test("'pizza near me' looks around the user, not the map", async () => {
   // the user is in Berlin, the map in Cologne
   const app = await openApp("/#map=14/50.9413/6.9583", {
@@ -214,4 +289,69 @@ test("modifiers become filters that can be switched off, words OSM can't answer 
   expect(app.$(".intent-note")?.textContent).toContain("Prices aren't in OpenStreetMap");
   await click(button("Outdoor seating"));
   await waitFor(() => expect(names(app)).toEqual(["Terrace", "Indoors"]));
+});
+
+test("a kind of place without a chip lists its places too, in any of the app's languages", async () => {
+  const playground = place(1, "Räuberwald", "leisure=playground", [6.959, 50.9413]);
+  const url = "/#map=15/50.9413/6.9583";
+  const app = await openApp(url, { position: null, routes: nearby([playground]) });
+  // Polish in an English app
+  await search("plac zabaw");
+  await click(await option(/^Playground.*Nearby/));
+  await waitFor(() => expect(names(app)).toEqual(["Räuberwald"]));
+  const tags = () => app.asked("/api/search/reverse").at(-1)?.searchParams.getAll("osm_tag");
+  expect(tags()).toEqual(["leisure:playground", "leisure:indoor_play"]);
+  // its chip is there while it is chosen, next to the usual ones
+  expect(pressed("Playground")).toBe("true");
+  expect(pressed("Restaurants")).toBe("false");
+  await click(button("Pharmacies"));
+  await waitFor(() => expect(tags()).toContain("amenity:pharmacy"));
+  expect(tags()).toContain("leisure:playground");
+  await click(button("Playground"));
+  await waitFor(() => expect(tags()).not.toContain("leisure:playground"));
+  expect(screen.queryByRole("button", { name: "Playground" })).toBeNull();
+});
+
+test("'Köln Apotheke' looks around the town, when the rest is one and nothing has that name", async () => {
+  const town = { ...{ type: "city", osm_key: "place", osm_value: "city" } };
+  const koeln = place(9, "Köln", "place=city", [6.96, 50.938], town);
+  const cafe = place(8, "Café Köln", "amenity=cafe", [6.97, 50.94]);
+  const app = await openApp("/#map=12/48.1554/9.4746", {
+    position: null,
+    routes: {
+      ...nearby([place(1, "Dom-Apotheke", "amenity=pharmacy", [6.961, 50.939])]),
+      "/api/search/api": (_: Request, { searchParams }: URL) => {
+        const q = searchParams.get("q");
+        return found(q === "Köln" ? [koeln] : q === "Café Köln" ? [cafe] : []);
+      },
+    },
+  });
+  await search("Köln Apotheke");
+  await click(await option(/^Pharmacies.*Near.*Köln/));
+  await waitFor(() => expect(names(app)).toEqual(["Dom-Apotheke"]));
+  expect(centres(app)).toEqual(new Set(["6.960000,50.938000"]));
+
+  // a place with that very name: that one
+  await search("Café Köln");
+  await option(/^Café Köln/);
+  expect(screen.queryByRole("option", { name: /^Cafés/ })).toBeNull();
+  // the rest is no town
+  await search("Müller Apotheke");
+  await waitFor(() =>
+    expect(app.asked("/api/search/api").some((u) => u.searchParams.get("q") === "Müller")).toBe(
+      true,
+    ),
+  );
+  expect(screen.queryByRole("option", { name: /^Pharmacies/ })).toBeNull();
+});
+
+test("the user's own label comes before the kind of place it is also the word for", async () => {
+  const mine = { id: "N7", name: "Dr. Molar", lngLat: [9.478, 48.276], ownLabel: "🦷 Dentist" };
+  await openApp("/#map=15/48.276/9.478", { position: null, stored: { saved: [mine] } });
+  await search("dentist");
+  await option(/^Dentists?.*Nearby/);
+  expect(options().slice(0, 2)).toEqual([
+    expect.stringContaining("Dr. Molar"),
+    expect.stringMatching(/Nearby/),
+  ]);
 });
