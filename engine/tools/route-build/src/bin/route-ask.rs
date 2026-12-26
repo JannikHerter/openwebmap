@@ -135,13 +135,13 @@ fn summed(answer: &str, name: &str) -> Option<f64> {
 }
 
 /// What a server's own rules make of our way.
-fn priced(host: &str, vehicle: &Vehicle, live: bool, line: &[Point]) -> Option<f64> {
+fn priced(host: &str, vehicle: &Vehicle, line: &[Point]) -> Option<f64> {
     let mut text = String::new();
     owm_route::ask::polyline(line, &mut text);
     let body = format!(
         "{{\"encoded_polyline\":\"{}\",\"shape_match\":\"map_snap\",{},\"directions_type\":\"none\"}}",
         text.replace('\\', "\\\\"),
-        options(vehicle, live)
+        options(vehicle, false)
     );
     summed(&post(host, "trace_route", &body), "cost")
 }
@@ -428,7 +428,9 @@ fn main() {
         longer.push(percent(r.length, length));
         dearer.push(percent(r.cost, cost * 1000.0));
         same.push(shared(&r.line, &line));
-        let price = priced(&host, &vehicle, live.is_some(), &r.line).unwrap_or(f64::INFINITY);
+        // along a given way it counts other speeds than on its own when there are measured ones
+        let price = if live.is_none() { priced(&host, &vehicle, &r.line) } else { None };
+        let price = price.unwrap_or(f64::NAN);
         agreed += usize::from(percent(r.cost, price * 1000.0).abs() <= 1.0);
         better += usize::from(price < cost * 0.99);
         let ends = [(r.line[0], line[0]), (r.line[r.line.len() - 1], line[line.len() - 1])];
@@ -484,9 +486,11 @@ fn main() {
             on(99.0),
             on(80.0)
         );
-        println!(
-            "  the server gives our way the same cost (1 %) {agreed} times; by its own rules ours is more than 1 % better than its answer {better} times"
-        );
+        if live.is_none() {
+            println!(
+                "  the server gives our way the same cost (1 %) {agreed} times; by its own rules ours is more than 1 % better than its answer {better} times"
+            );
+        }
         show("% longer time", &slower);
         show("% more metres", &longer);
         show("% dearer", &dearer);
