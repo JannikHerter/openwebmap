@@ -298,6 +298,24 @@ fn where_the_post_names_the_town_the_village_is_a_part() {
 }
 
 #[test]
+fn the_posts_town_keeps_its_written_name() {
+    let town = point(1, (300.0, 0.0), "place=town, name=Købing Falster, alt_name=Købing F");
+    let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Vej, addr:city=Købing F");
+    let answer = |country: &str, more: &[Thing]| {
+        let things = [&[town.clone(), house.clone()], more].concat();
+        let answer = ask(country, &things, &[], &house);
+        (answer.town.unwrap().0, answer.parts.into_iter().map(|p| p.1).collect::<Vec<_>>())
+    };
+    let (written, mapped) = (Named::Text("Købing F".into()), Named::Object(Id::Node(1)));
+    assert_eq!(answer("dk", &[]), (written, vec![mapped.clone()]));
+    // where the town is no post office, it is the one on the map
+    assert_eq!(answer("lu", &[]), (mapped.clone(), vec![]));
+    // a farther place that shows the name is the one that is meant
+    let other = point(2, (4_000.0, 0.0), "place=village, name=Købing F");
+    assert_eq!(answer("dk", &[other]).0, Named::Object(Id::Node(2)));
+}
+
+#[test]
 fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
     let village = point(1, (300.0, 0.0), "place=village, name=Landsby");
     let town = |country: &str, code: &str, written: &str, far: &[Thing]| {
