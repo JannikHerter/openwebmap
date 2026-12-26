@@ -33,7 +33,10 @@ const vbb = {
 };
 const path = "/api/v6/stoptimes?center=52.524945,13.369661&radius=150&n=12&language=de";
 
-async function board(...stopTimes: unknown[]) {
+const board = (...stopTimes: unknown[]) => boardAt(path, stopTimes);
+const arrivals = (...stopTimes: unknown[]) => boardAt(`${path}&arriveBy=true`, stopTimes);
+
+async function boardAt(path: string, stopTimes: unknown[]) {
   const motis = new Motis("http://motis", async (url) => {
     expect(url).toBe(`http://motis${path}`);
     return Response.json({ stopTimes, nextPageCursor: "more" });
@@ -296,28 +299,22 @@ describe("station departures", () => {
       place: { stopId: "sk-zsr_5", ...at },
     };
     const { tripFrom } = slovak;
-    // (if that one ends before Kiel, DELFI's row stays: its trip goes on with every stop)
-    const berlin = { stopId: "sk-zsr_8", name: "Berlin Hbf", lat: 52.525, lon: 13.369 };
-    const toBerlin = { ...slovak, headsign: "Berlin Hbf", tripTo: berlin };
-    expect(await board(rj, toBerlin, part)).toEqual([{ ...rj, tripFrom }]);
-    // both to Kiel: the one that also has the way from Budapest
-    expect(await board(rj, slovak, part)).toEqual([slovak]);
-    const { tripTo } = slovak;
-    const start = { ...slovak, tripFrom: rj.tripFrom };
-    expect(await board(rj, start, part)).toEqual([{ ...rj, tripTo }]);
+    // (DELFI's row stays: its trip goes on to Kiel with every stop)
+    expect(await board(rj, slovak, part)).toEqual([{ ...rj, tripTo: slovak.tripTo, tripFrom }]);
     // unless the train ends in DELFI's file, and goes on in the other
     const ends = { ...rj, headsign: "Decin hl.n." };
     expect(await board(ends, slovak, part)).toEqual([slovak]);
     // or the other one has a report
     const late = { ...slovak, realTime: true };
     expect(await board(rj, late, part)).toEqual([late]);
-    // or it goes as far and comes from further away: ŽSR's rj 175 starts in Hamburg, DELFI's in Děčín
+    // where it arrives, the one that comes from further away stays: ŽSR's rj 175 from Hamburg, DELFI's only from Děčín
     const budapest = { headsign: "Budapest-Nyugati pu", tripTo: slovak.tripFrom };
     const back = { ...rj, ...budapest, tripFrom: decin };
     const backPart = { ...part, headsign: "Kuty(Gr)", tripFrom: decin, tripTo: part.tripFrom };
     const hamburg = { stopId: "sk-zsr_2", name: "Hamburg-Altona", lat: 53.552, lon: 9.935 };
     const fromHamburg = { ...slovak, ...budapest, tripFrom: hamburg };
-    expect(await board(back, fromHamburg, backPart)).toEqual([fromHamburg]);
+    expect(await arrivals(back, fromHamburg, backPart)).toEqual([fromHamburg]);
+    expect(await board(back, fromHamburg, backPart)).toEqual([{ ...back, tripFrom: hamburg }]);
     // the listings that go still count for which file has most of the board's trains
     const munich = {
       ...rj,

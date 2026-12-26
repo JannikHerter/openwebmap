@@ -304,7 +304,7 @@ function despiteTimes(groups: Listing[][]): Listing[][] {
  * With two live reports all listings stay: nobody knows which one is right.
  * If the files' times differ, the one with most of this board's trains has the say.
  */
-function oncePerTrain(all: StopTime[]): StopTime[] {
+function oncePerTrain(all: StopTime[], arrivals: boolean): StopTime[] {
   const { rows, whole } = withoutParts(all);
   const trains = new Map<string, Listing[][]>();
   const size = new Map<string, number>();
@@ -341,11 +341,9 @@ function oncePerTrain(all: StopTime[]): StopTime[] {
     const live = group.filter((l) => reported(l.row));
     if (live.length > 1) continue;
     const goal = furthest(group, size);
-    const best = wholeOne(group, whole);
+    const best = wholeOne(group, whole, arrivals);
     if (best) {
-      // (its headsign says where it goes on to, which may be further than the other file's last stop)
-      const further = goesOn(best.row) && goal.row.tripTo?.name !== best.row.headsign;
-      replace(instead, group, best, further ? best : goal);
+      replace(instead, group, best, goal);
       continue;
     }
     const differ = group.some((a) => group.some((b) => later(a, b) > SAME_TRAIN_MS));
@@ -419,9 +417,10 @@ function goesOn(row: StopTime): boolean {
 /**
  * The listing of a train that DELFI has twice (withoutParts), if it is as good as the other files': they often end at the border,
  * and so does its row, but its trip goes on in the next one, and has all stops. Not with another time or report in one of them.
- * If one goes as far and comes from further away, that one: ŽSR's rj 175 has the stops from Hamburg on, DELFI's those from Děčín.
+ * On a board of arrivals the way to here counts: one that comes from further away stays (ŽSR's rj 175 has the stops from Hamburg
+ * on, DELFI's those from Děčín).
  */
-function wholeOne(group: Listing[], whole: Set<StopTime>): Listing | undefined {
+function wholeOne(group: Listing[], whole: Set<StopTime>, arrivals: boolean): Listing | undefined {
   const all = group.find((l) => whole.has(l.row));
   if (!all) return;
   const others = group.filter((l) => l !== all);
@@ -432,12 +431,8 @@ function wholeOne(group: Listing[], whole: Set<StopTime>): Listing | undefined {
       (goesOn(all.row) || reach(o) - reach(all) <= BORDER_M),
   );
   if (!good) return;
-  const longer = others.filter(
-    (o) =>
-      o.row.tripTo?.name === (all.row.headsign ?? all.row.tripTo?.name) &&
-      beyond(all, o, "tripFrom") > BORDER_M,
-  );
-  return longer.length && !reported(all.row) ? start(longer) : all;
+  const first = start(group);
+  return arrivals && !reported(all.row) && beyond(all, first, "tripFrom") > BORDER_M ? first : all;
 }
 
 const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
@@ -565,8 +560,8 @@ function oncePerRide(rows: StopTime[]): StopTime[] {
 }
 
 /** A board of departures or arrivals as people expect it: each train, bus and tram once. */
-export function departures(rows: StopTime[]): StopTime[] {
-  return oncePerRide(oncePerTrain(oncePerFeed(rows)));
+export function departures(rows: StopTime[], arrivals = false): StopTime[] {
+  return oncePerRide(oncePerTrain(oncePerFeed(rows), arrivals));
 }
 
 /** A delay, a cancellation or "on time". */
