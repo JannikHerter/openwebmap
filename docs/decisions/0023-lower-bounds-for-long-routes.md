@@ -50,7 +50,7 @@ Options looked at:
 - **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
   the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
   route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
-  It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If it finds no way,
+  It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If one of them finds no way,
   the other one stops too, and both are asked again one after the other with Valhalla's second pass.
   Only two such threads run at once in the whole router (`thor.second_searches` in `valhalla.json`, 2 if it isn't set; 0 switches them off).
   Further requests search one after the other. Without that limit, on a machine with 4 cores and 4 times the usual load, car routes under 30 km
@@ -59,8 +59,7 @@ Options looked at:
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
-  route was 0.43 % dearer than the best. Trucks gained most: of 174 trips of 300–1,100 km 26 were dearer with the bounds than without, now 5.
-  Of 801 car trips 3 are, by about 1 % at most.
+  route was 0.43 % dearer than the best. Of 801 car trips of 200–1,400 km 3 are dearer with the bounds than without, by about 1 % at most.
 - **The limit for the smallest roads is 400 instead of Valhalla's 100** (`valhalla-limits.sh`). A search may change up to larger roads only so many times
   (`max_up_transitions`, for medium and small roads), then it leaves the smaller ones. That misses the best route now and then, with and without bounds. On the graph of 48 countries, car trips of 300–1,100 km:
 

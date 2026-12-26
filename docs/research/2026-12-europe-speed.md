@@ -84,7 +84,8 @@ fastest of three tries. Milliseconds, middle / slowest 5 %, on 26 December.
 | Car, under 500 km, leaving now | 40 | 105 / 329 | 42 / 74 | 42 / 73 |
 | Car, under 500 km, no time | 39 | 74 / 261 | 88 / 281 | 71 / 287 |
 
-- The car answers are main's, all of them. 11 trucks got a cheaper first route, by up to 1.9 %.
+- The car answers are main's, all of them, and the trucks' first routes too. Their costs aren't comparable: c8b22c9c0 is from before
+  `speed-penalty.patch`, which leaves a penalty out of them.
 - Computing time for 120 of the car trips: 25.5 s before, 32.6 s on main, 30.9 s with #997. With four questions at once on the runner's four
   cores there is no core left for the second search, and #997 is as fast as main: 13 s, before 10 s.
   Since then at most two such second searches run at once ([ADR 0023](../decisions/0023-lower-bounds-for-long-routes.md)); one question at a time that changes nothing.
