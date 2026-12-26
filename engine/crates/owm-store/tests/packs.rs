@@ -273,3 +273,36 @@ fn links_and_sheets_need_no_directory() {
     };
     assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
 }
+
+#[test]
+fn columns_get_their_own_tables_of_codes() {
+    // names, numbers, names: no text is there twice
+    let mut seed = 1u32;
+    let mut next = |of: &[u8]| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        of[(seed >> 16) as usize % of.len()]
+    };
+    let mut data: Vec<u8> = (0..9000).map(|_| next(b"aeinrst")).collect();
+    data.extend((0..9000).map(|_| next(&[200, 201, 202, 203, 204, 205, 206])));
+    data.extend((0..9000).map(|_| next(b"AEINRST")));
+
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Deflate);
+    let whole = w.packed(&data).unwrap().into_owned();
+    let borders: [&[usize]; 4] = [&[], &[9000, 18000], &[0, 9000, 9000, 18000, 27000], &[1, 2, 3, 4]];
+    let packed = borders.map(|b| w.packed_columns(&data, b).unwrap().into_owned());
+    assert!(packed.iter().all(|p| p.len() <= whole.len()));
+    assert!(packed[1].len() * 100 < whole.len() * 99, "{} of {}", packed[1].len(), whole.len());
+    assert_eq!(w.packed_columns(&[], &[0]).unwrap(), w.packed(&[]).unwrap());
+    let links = packed.map(|p| w.linked_packed(&p).unwrap());
+    let built = w.finish().unwrap();
+
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    for link in links {
+        let mut job = retry(|s: &Store| s.linked(id, "nodes", link));
+        let read = |r: Range| Some(file[r.offset as usize..r.offset as usize + r.len].to_vec());
+        assert_eq!(drive(&store, &mut job, 0, read).unwrap().0[..], data[..]);
+    }
+}

@@ -79,7 +79,14 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
     match h.target {
         Target::Doc(id) => {
             let Some(d) = e.doc(id)? else { return Ok(Value::Null) };
-            let Some(info) = e.info(id)? else { return Ok(Value::Null) };
+            let Some(mut info) = e.info(id)? else { return Ok(Value::Null) };
+            if e.shows_details() {
+                info.x.extend(e.details(id)?);
+            } else if info.o.is_empty() {
+                // its id is one of the details (Overture's): until they are there this tells it apart
+                // from others at the same point. Only for this index, so not to be saved
+                m.insert("pack_id".into(), json!(id));
+            }
             osm(&mut m, &info.o);
             m.insert("osm_key".into(), json!(info.k));
             m.insert("osm_value".into(), json!(info.v));

@@ -164,7 +164,20 @@ pub trait Index {
     fn importance(&self, d: &Doc) -> f64;
 
     fn doc(&self, id: u32) -> Answer<Option<Doc>>;
+    /// everything about a document, but for the tags that `details` has
     fn info(&self, id: u32) -> Answer<Option<Info>>;
+    /// whether `info` lacks the extra tags with this key, and `details` has them
+    fn is_apart(&self, _key: &str) -> bool {
+        false
+    }
+    /// the extra tags that stand apart from a document: only answers and filters need them
+    fn details(&self, _id: u32) -> Answer<Names> {
+        Ok(Names::new())
+    }
+    /// whether the answer shall have those too
+    fn shows_details(&self) -> bool {
+        true
+    }
     /// the names of a part of an address (`Info.a`)
     fn part(&self, id: u32) -> Answer<Option<Names>>;
 
