@@ -1559,6 +1559,10 @@ impl Index for Searcher<'_> {
         &self.pack.rules
     }
 
+    fn lists(&self, tag: &TagFilter) -> bool {
+        tag.key.as_deref().is_some_and(|k| area::LISTED.contains(&k))
+    }
+
     fn country_names(&self, code: &str) -> Option<&Names> {
         self.pack.meta.countries.get(code)
     }

@@ -94,6 +94,7 @@ fn main() -> std::io::Result<()> {
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));
             let report = build::build(&index, &out, &o)?;
+            println!("id {:032x}", report.id);
             println!("{:<24} {:>12} {:>12}", "section", "unpacked", "stored");
             for (name, raw, stored) in report.sections {
                 println!("{name:<24} {raw:>12} {stored:>12}");
