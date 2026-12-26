@@ -145,8 +145,8 @@ test("another platform stays while the live data is gone", async () => {
     return { ...leg, realTime, from: { ...leg.from, track, scheduledTrack: "7" } };
   };
   let first = at("99", true);
-  const app = await follow(() => ({ rides: [first, ride(3)] }));
-  const step = () => app.text(".follow-step");
+  let app: Pick<App, "$" | "requests"> = await follow(() => ({ rides: [first, ride(3)] }));
+  const step = () => app.$(".follow-step")?.textContent;
   await waitFor(() => expect(step()).toMatch(/Pl\.\s99/));
   first = at("7", false);
   for (const _ of [1, 2]) {
@@ -155,6 +155,15 @@ test("another platform stays while the live data is gone", async () => {
     await waitFor(() => expect(app.requests.length).toBeGreaterThan(length));
     expect(step()).toMatch(/Pl\.\s99/);
   }
+  // also when the phone has forgotten the page meanwhile
+  const tab = Object.fromEntries(Object.entries(sessionStorage));
+  const plan = { direct: [], itineraries: [own] };
+  const routes = { [FOLLOW]: () => ({ rides: [first, ride(3)], own: true, plan }) };
+  const now = "2026-11-20T17:48:00Z";
+  app = await openApp(KOELN_DUESSELDORF, { keepStorage: true, tab, now, timeZone: "UTC", routes });
+  await waitFor(() => expect(app.requests.some((q) => q.url.endsWith(FOLLOW))).toBe(true));
+  await tick(1000);
+  expect(step()).toMatch(/Pl\.\s99/);
   // back for sure
   first = at("7", true);
   await tick(MIN);
@@ -366,12 +375,18 @@ test("somebody stranded a walk away from there walks", async () => {
 test("the walk doesn't wait for the chances of the vehicles", async () => {
   const toStay = { ...ride(1), to: { ...own.legs[1]?.to, cancelled: true } };
   const direct = [{ ...own, duration: 360, legs: [{ ...own.legs[0], duration: 360 }] }];
-  const app = await follow(() => ({
-    ...{ rides: [toStay, ride(3)], own: false, direct },
-    busy: new Promise<void>(() => {}),
-  }));
-  await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
-  expect(app.text(".follow-way")).not.toContain("ICE 104");
+  const waiting = (way: object) =>
+    follow(() => ({
+      ...{ rides: [toStay, ride(3)], own: false, direct, way },
+      busy: new Promise<void>(() => {}),
+    }));
+  const morning = await waiting(shifted(other, 10 * 60));
+  await waitFor(() => expect(morning.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
+  expect(morning.text(".follow-way")).not.toContain("ICE 104");
+  // but when one leaves soon: that is on its way to the page, and they would set off on foot
+  const soon = await waiting(other);
+  await waitFor(() => expect(soon.text(".follow-way")).toContain("does not stop"));
+  expect(soon.text(".follow-way")).not.toContain("Walk");
 });
 
 test("without a connection a better way goes when they have passed its stop", async () => {

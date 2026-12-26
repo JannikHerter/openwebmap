@@ -106,13 +106,14 @@ class FollowingTest {
         val later = FollowedTrip(trip, "", "", said, stranded.copy(said = said)).at(walk.end + 3_600_000)
         assertEquals(walk.end + 3_600_000 + (walk.durationS * 1000).toLong(), later.walk?.end)
         // it is shown first when the next train leaves in the morning, and doesn't wait for the trains' chances
-        fun waits(min: Int): TripMoment {
+        fun waits(min: Int, pending: Boolean = false): TripMoment {
             val ms = min * 60_000L
             val next = trip.copy(start = trip.start + ms, end = trip.end + ms, legs = trip.legs.map { it.copy(start = it.start + ms, end = it.end + ms) })
-            return FollowedTrip(trip, "", "", said, stranded.copy(said = said, plan = TransitPlan(listOf(next), walk))).at(at("18:00"))
+            return FollowedTrip(trip, "", "", said, stranded.copy(said = said, plan = TransitPlan(listOf(next), walk), pending = pending)).at(at("18:00"))
         }
         assertEquals(listOf(false to trip.id, true to trip.id), listOf(30, 600).map { waits(it).run { walkFirst to way?.id } })
-        assertEquals("walk", stranded.copy(pending = true).walk?.id)
+        // (one that leaves soon is on its way to the page: they would set off on foot)
+        assertEquals(listOf(null, "walk"), listOf(30, 600).map { waits(it, pending = true).walk?.id })
         // got off for the next one, which hasn't left yet
         val inIt = stranded.copy(plan = TransitPlan(listOf(trip.copy(legs = trip.legs.drop(1)))), aboard = true)
         assertEquals(listOf(trip.id, null), listOf("17:58", "18:00").map { inIt.otherWay(needed = true, at(it))?.id })

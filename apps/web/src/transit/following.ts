@@ -118,6 +118,15 @@ export function holdPlatforms<
   };
 }
 
+/** The trip with the platforms it is `shown` with, for a page that is opened again without live data. */
+export const withPlatforms = (trip: TransitItinerary, shown: TransitItinerary) => ({
+  ...trip,
+  legs: trip.legs.map((leg, i): TransitLeg => {
+    const { track, trackChanged = false } = shown.legs[i]?.from ?? {};
+    return track ? { ...leg, from: { ...leg.from, track, trackChanged } } : leg;
+  }),
+});
+
 /** The trip with the times of now: `live` has its rides, without their way on the map. */
 export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitItinerary {
   let ride = 0;

@@ -105,6 +105,12 @@ data class FollowAnswer(
      * later with each minute that one waits, so the best of the two would change on the way there.
      */
     internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own }
+
+    /**
+     * Which vehicle is best may still be being worked out: when one leaves soon the walk waits for that, or they
+     * would set off on foot and then see it.
+     */
+    internal fun walkAt(now: Long): TransitItinerary? = walk?.takeIf { !pending || ways.none { isOpen(it, stranded = true, now) && it.start - now <= HOUR_MS } }
     internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
 
     /** Tells whether an answer says something else than another one. */
@@ -375,6 +381,9 @@ private fun getOff(ride: Ride) = TripNews(News.GET_OFF, "${ride.on.ride?.tripId}
 /** Said once: `about` tells two of a kind apart. */
 data class TripNews(val what: News, val about: String)
 
+/** What leaves later than that isn't soon. */
+private const val HOUR_MS = 60 * 60_000L
+
 /** Long before they leave nothing is urgent, and a phone awake all night would be flat in the morning. */
 private const val AHEAD_MS = 90 * 60_000L
 private const val SELDOM_MS = 30 * 60_000L
@@ -426,8 +435,8 @@ data class FollowedTrip(
         }
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
         // (without a connection the answer is from a while ago, and they may still be where they were)
-        val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
-        val walkFirst = walk != null && way != null && way.start - now > 60 * 60_000
+        val walk = current?.walkAt(now)?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
+        val walkFirst = walk != null && way != null && way.start - now > HOUR_MS
         val on = (step as? TripStep.Alight)?.ride?.on
         val inIt = on == null || failed || known.boarded(step.ride) || (answer != null && answer.at >= on.start)
         return TripMoment(step, lost, why, way, current?.aboard == true, walk, walkFirst, none = current?.none == true, maybeOn, inIt)

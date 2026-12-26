@@ -18,6 +18,7 @@ import {
   type Step,
   stepAt,
   withLive,
+  withPlatforms,
 } from "./following.ts";
 import {
   type Chances,
@@ -183,15 +184,26 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
   return { answer, failed };
 }
 
+/** (What has left meanwhile is no way any more, however old the answer is.) */
+const openWays = (answer: Answer, stranded: boolean, now: number) =>
+  waysOf(answer).filter((it) => isOpen(it, { ...{ aboard: answer.aboard, stranded }, now }));
+
 /** The way to show next to the trip: a clearly better one, or how to go on when it breaks. */
 function wayOf(answer: Answer, needed: boolean, now: number): TransitItinerary | undefined {
-  // (what has left meanwhile is no way any more, however old the answer is)
-  const others = waysOf(answer).filter((it) =>
-    isOpen(it, { ...{ aboard: answer.aboard, stranded: needed }, now }),
-  );
+  const others = openWays(answer, needed, now);
   const best = others.find((it) => answer.known?.get(it.id)?.recommended);
   if (best || !needed || answer.pending) return best;
   return others.toSorted((a, b) => a.end - b.end)[0];
+}
+
+/**
+ * To walk there, for who is stranded near it. Which vehicle is best may still be being worked out: when
+ * one leaves soon the walk waits for that, or they would set off on foot and then see it.
+ */
+function walkOf(answer: Answer, now: number): TransitItinerary | undefined {
+  const soon = (it: TransitItinerary) => it.start - now <= HOUR;
+  if (answer.own || (answer.pending && openWays(answer, true, now).some(soon))) return undefined;
+  return answer.plan?.walk;
 }
 
 /** "There 13:20 · 95% sure by 13:50" */
@@ -340,11 +352,12 @@ export function Following(followed: FollowedTrip) {
   const current = answer?.said === said ? answer : undefined;
   const shown = answer?.rides ? withLive(trip, answer.rides) : trip;
   const { end } = shown;
+  const platforms = shown.legs.map((leg) => leg.from.trackChanged && leg.from.track).join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: only for what is kept
   useEffect(() => {
     // (an answer may still come while the page closes)
-    if (!ended.current) keep({ trip, query, said, end });
-  }, [trip, query, said, end]);
+    if (!ended.current) keep({ trip: withPlatforms(trip, shown), query, said, end });
+  }, [trip, query, said, end, platforms]);
   const rides = ridesOf(shown);
   const known = { said, warned: answer?.warned };
   const step = stepAt(rides, now, known);
@@ -362,7 +375,7 @@ export function Following(followed: FollowedTrip) {
   const way = step.kind === "walk" || !current ? undefined : wayOf(current, !!lost, now);
   // (next to the vehicles, however soon they are: it is later with each minute that one waits, so
   // the best of the two would change on the way there)
-  const walk = lost && !current?.own ? current?.plan?.walk : undefined;
+  const walk = lost && current ? walkOf(current, now) : undefined;
   // Tomorrow's first train isn't what to do now.
   const walkFirst = !!walk && !!way && way.start - now > HOUR;
   /** (Without a connection the answer is from a while ago, and they may still be where they were.) */
