@@ -1,4 +1,5 @@
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 
 /**
@@ -103,7 +104,7 @@ export function transitPois(layer: LayerSpecification): LayerSpecification {
 }
 
 function layers(dark: boolean): LayerSpecification[] {
-  const ground = dark ? "#1d2025" : "#f3eee4";
+  const ground = (dark ? DARK : WARM_LIGHT).earth;
   const { casing, rail, bus, ferry, stop, stopRing } = TRANSIT_COLORS[dark ? "dark" : "light"];
   const halo = dark ? "#111418" : "#ffffff";
   const text = dark ? "#e5e7eb" : "#374151";

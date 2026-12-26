@@ -1,3 +1,4 @@
+import "./waypoints.css";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";

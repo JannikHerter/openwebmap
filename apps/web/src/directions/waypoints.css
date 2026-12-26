@@ -1,0 +1,209 @@
+/* stops: drag handle · dot (as on the map) · field · remove; dots joined by a dotted line */
+.waypoints {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* start and destination only: swap sits right of the fields, between them */
+.waypoints.pair .waypoint {
+  margin-inline-end: 36px;
+}
+
+.waypoints.pair > .swap {
+  position: absolute;
+  inset-inline-end: 0;
+  /* centred on the gap between the two rows (each 40 px, 6 px apart) */
+  top: 28px;
+}
+
+.waypoint {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+.waypoints.dragging .waypoint {
+  transition: transform 0.18s ease;
+}
+
+.waypoints.dragging .waypoint.lifted {
+  z-index: 2;
+  transition: none;
+  box-shadow: var(--shadow);
+}
+
+.waypoints.dragging,
+.waypoints.dragging * {
+  cursor: grabbing;
+}
+
+.waypoint-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 40px;
+  margin-inline-end: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: grab;
+  /* the finger drags the stop, not the page */
+  touch-action: none;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+
+.waypoint-grip[aria-expanded="true"] {
+  background: var(--bg-hover);
+  opacity: 1;
+}
+
+.waypoint-grip[data-pointer]:focus-visible {
+  outline: none;
+}
+
+/* "move up / down" for a press on the handle: reordering without dragging */
+.grip-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  inset-inline-start: 0;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.grip-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.grip-menu button:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
+.waypoint:hover .waypoint-grip,
+.waypoint-grip:focus-visible,
+.waypoint.lifted .waypoint-grip {
+  opacity: 1;
+}
+
+.waypoint-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  flex: none;
+  font-size: 0.72em;
+  font-weight: 700;
+  color: #fff;
+}
+
+.waypoint:has(+ .waypoint) .waypoint-dot::after {
+  content: "";
+  position: absolute;
+  /* centred whatever the dot's border (the start dot has a thick one) */
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 4px);
+  height: 17px;
+  border-inline-start: 2px dotted var(--fg-muted);
+  opacity: 0.7;
+}
+
+.waypoints.dragging .waypoint-dot::after {
+  display: none;
+}
+
+.waypoint-dot.start {
+  border: 5px solid var(--route);
+  background: #fff;
+}
+
+.waypoint-dot.end {
+  background: #dc2626;
+}
+
+/* like the numbered stop on the map */
+.waypoint-dot.via {
+  background: #4b5563;
+  box-shadow:
+    0 0 0 2px var(--bg-elevated),
+    0 0 0 3px #4b5563;
+  width: 20px;
+  height: 20px;
+  margin: 1px;
+}
+
+.waypoint-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  /* the + under the dots */
+  padding-inline-start: 25px;
+  min-height: 34px;
+}
+
+.waypoint-tools .swap {
+  margin-inline-start: auto;
+}
+
+.waypoints .hint {
+  margin-block: 0;
+  margin-inline: 54px 0;
+}
+
+@media (forced-colors: active) {
+  /* the stop dots match the map's markers: keep their colours */
+  .waypoint-dot {
+    forced-color-adjust: none;
+  }
+}
+
+@media (pointer: coarse) {
+  /* no hover on a touch screen: the handle is always fully visible, and wide enough for a
+     finger */
+  .waypoint-grip {
+    width: 30px;
+    margin-inline-end: -6px;
+    opacity: 1;
+  }
+
+  .waypoint-tools {
+    padding-inline-start: 31px;
+  }
+
+  .waypoints .hint {
+    margin-inline-start: 60px;
+  }
+}
+
+/* public transport: intermediate stops are left out (directions panel says so) */
+.waypoint.skipped {
+  opacity: 0.45;
+}

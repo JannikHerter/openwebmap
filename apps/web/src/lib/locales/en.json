@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Search places and addresses",
+  "searchShort": "Search places",
   "directions": "Directions",
   "chooseSharedStop": "Shared trip · Choose place {n} of {total}",
   "unsupportedLink": "OpenWebMap can’t open this link. Try sharing place names or coordinates.",
@@ -1260,6 +1261,7 @@
   "labelWork": "Work",
   "yourPlace": "Your notes on this place",
   "savedHint": "A place's lists and your own label for it (“Mum”, “Gym”) are on its card.",
+  "savePlaceHint": "Open a place and choose Save to find it here.",
   "notOnList": "Not on a list",
   "listOnMap": "On the map",
   "listOnMapNamed": "“{name}” on the map",

@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Orte und Adressen suchen",
+  "searchShort": "Orte und Adressen",
   "directions": "Route",
   "chooseSharedStop": "Geteilte Route · Ort {n} von {total} auswählen",
   "unsupportedLink": "OpenWebMap kann diesen Link nicht öffnen. Teile Ortsnamen oder Koordinaten.",
@@ -1260,6 +1261,7 @@
   "labelWork": "Arbeit",
   "yourPlace": "Deine Notizen zu diesem Ort",
   "savedHint": "Die Listen eines Ortes und Ihre eigene Bezeichnung dafür („Mama“, „Fitnessstudio“) stehen auf seiner Karte.",
+  "savePlaceHint": "Öffnen Sie einen Ort und wählen Sie „Speichern“. Dann finden Sie ihn hier.",
   "notOnList": "Auf keiner Liste",
   "listOnMap": "Auf der Karte",
   "listOnMapNamed": "„{name}“ auf der Karte",

@@ -1,9 +1,9 @@
 /* The embeddable map (embed.html): the app's colours, the map, one small card. */
 :root {
   --bg: #ffffff;
-  --fg: #111827;
-  --fg-muted: #6b7280;
-  --link: #1d4ed8;
+  --fg: #152733;
+  --fg-muted: #536675;
+  --link: #175bb8;
   --route: #3b82f6;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 8px rgb(0 0 0 / 0.15);
   color-scheme: light;
@@ -13,10 +13,10 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #1b1f24;
-  --fg: #e5e7eb;
-  --fg-muted: #9ca3af;
-  --link: #60a5fa;
+  --bg: #1c2936;
+  --fg: #eff5fa;
+  --fg-muted: #afc0cf;
+  --link: #89c2ff;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }

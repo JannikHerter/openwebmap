@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Rechercher un lieu ou une adresse",
+  "searchShort": "Rechercher un lieu",
   "directions": "Itinéraire",
   "chooseSharedStop": "Trajet partagé · Choisissez le lieu {n} sur {total}",
   "unsupportedLink": "OpenWebMap ne peut pas ouvrir ce lien. Essayez de partager des noms de lieux ou des coordonnées.",
@@ -1260,6 +1261,7 @@
   "labelWork": "Travail",
   "yourPlace": "Vos notes sur ce lieu",
   "savedHint": "Les listes d'un lieu et le nom que vous lui donnez (« Maman », « Salle de sport ») se trouvent sur sa fiche.",
+  "savePlaceHint": "Ouvrez la fiche d’un lieu et choisissez Enregistrer pour le retrouver ici.",
   "notOnList": "Dans aucune liste",
   "listOnMap": "Sur la carte",
   "listOnMapNamed": "« {name} » sur la carte",

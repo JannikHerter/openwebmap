@@ -521,7 +521,11 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
 private fun streetLegIcon(leg: TransitLeg): Int = when {
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
     leg.kind == LegKind.CAR -> R.drawable.ic_car
-    leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
+    leg.kind == LegKind.RENTAL -> when (rentalKind(leg.rentalFormFactor)) {
+        RentalKind.CAR -> R.drawable.ic_car
+        RentalKind.SCOOTER -> R.drawable.ic_scooter
+        RentalKind.BIKE -> R.drawable.ic_bike
+    }
     else -> R.drawable.ic_bike
 }
 

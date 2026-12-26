@@ -2,12 +2,12 @@
    first.e2e.ts compares the two. */
 #first {
   --bg: #ffffff;
-  --hover: #eef2f7;
-  --fg: #111827;
-  --muted: #6b7280;
-  --accent: #15803d;
+  --hover: #e8eff2;
+  --fg: #152733;
+  --muted: #536675;
+  --accent: #087451;
   --accent-fg: #ffffff;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 16px rgb(0 0 0 / 0.12);
+  --shadow: 0 1px 3px rgb(15 39 54 / 0.16), 0 5px 18px rgb(15 39 54 / 0.14);
   display: none;
   color: var(--fg);
   font:
@@ -19,13 +19,13 @@
     sans-serif;
 }
 [data-theme="dark"] #first {
-  --bg: #1b1f24;
-  --hover: #2b323a;
-  --fg: #e5e7eb;
-  --muted: #9ca3af;
-  --accent: #22c55e;
-  --accent-fg: #052e14;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.5);
+  --bg: #1c2936;
+  --hover: #304455;
+  --fg: #eff5fa;
+  --muted: #afc0cf;
+  --accent: #53dfae;
+  --accent-fg: #062e24;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 4px 16px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
 #first.on {
@@ -82,12 +82,12 @@
   height: 54px;
   padding: 0 11px;
   background: var(--bg);
-  border-radius: 14px;
+  border-radius: 18px;
   box-shadow: var(--shadow);
 }
 #first-bar:focus-within {
   outline: 2px solid var(--accent);
-  outline-offset: -4px;
+  outline-offset: -3px;
 }
 #first-bar input {
   flex: 1;
@@ -117,6 +117,7 @@
   color: inherit;
 }
 #first-bar button:last-child {
+  border-radius: 13px;
   background: var(--accent);
   color: var(--accent-fg);
 }

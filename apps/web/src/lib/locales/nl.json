@@ -1,5 +1,6 @@
 {
   "searchPlaceholder": "Zoek plaatsen en adressen",
+  "searchShort": "Zoek plaatsen",
   "directions": "Route",
   "chooseSharedStop": "Gedeelde route · Kies plaats {n} van {total}",
   "unsupportedLink": "OpenWebMap kan deze link niet openen. Probeer plaatsnamen of coördinaten te delen.",
@@ -1260,6 +1261,7 @@
   "labelWork": "Werk",
   "yourPlace": "Je notities bij deze plek",
   "savedHint": "De lijsten van een plaats en je eigen naam ervoor (“Mama”, “Sportschool”) staan op de kaart van de plaats.",
+  "savePlaceHint": "Open een plaats en kies Opslaan om die hier terug te vinden.",
   "notOnList": "Niet op een lijst",
   "listOnMap": "Op de kaart",
   "listOnMapNamed": "“{name}” op de kaart",

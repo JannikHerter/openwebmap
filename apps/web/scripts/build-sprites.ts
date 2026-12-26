@@ -198,7 +198,8 @@ async function render(
   const png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
   // Chromium filters each row against the one above and compresses fast. Compressing these
   // flat-colour icons' rows again, unfiltered, saves over 40% and keeps every pixel.
-  return encodePng(decodePng(png));
+  // The sprites ship with both apps. Pay for maximum compression once at build time.
+  return encodePng(decodePng(png), 9);
 }
 
 async function sheet(page: Page, out: string): Promise<void> {

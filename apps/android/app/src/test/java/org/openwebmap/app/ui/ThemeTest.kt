@@ -82,16 +82,15 @@ class ThemeTest {
     @Test
     fun `green, the default, keeps the web's colours`() {
         val light = colorScheme(dark = false, Accent.GREEN)
-        assertEquals(Color(0xFF15803D), light.primary)
-        assertEquals(Color(0xFFDCFCE7), light.secondaryContainer)
-        assertEquals(Color(0xFF14532D), light.onPrimaryContainer)
-        assertEquals(Color(0xFF86EFAC), light.inversePrimary)
+        assertEquals(Color(0xFF087451), light.primary)
+        assertEquals(Color(0xFFDEF5EB), light.secondaryContainer)
+        assertEquals(Color(0xFF07543F), light.onPrimaryContainer)
+        assertEquals(Color(0xFF8AF0CB), light.inversePrimary)
         val dark = colorScheme(dark = true, Accent.GREEN)
-        assertEquals(Color(0xFF22C55E), dark.primary)
-        assertEquals(Color(0xFF052E14), dark.onPrimary)
-        assertEquals(Color(0xFF14361F), dark.secondaryContainer)
-        // (was 0xFF15803D: 3.9:1 on the snackbar)
-        assertEquals(Color(0xFF166534), dark.inversePrimary)
+        assertEquals(Color(0xFF53DFAE), dark.primary)
+        assertEquals(Color(0xFF062E24), dark.onPrimary)
+        assertEquals(Color(0xFF163E38), dark.secondaryContainer)
+        assertEquals(Color(0xFF07543F), dark.inversePrimary)
     }
 
     @Test

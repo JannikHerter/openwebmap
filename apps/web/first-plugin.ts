@@ -24,7 +24,7 @@ export const startApp = (entry: string) =>
   // a tab in the background has no frames
   "first&&!first.painted&&!document.hidden?requestAnimationFrame(()=>setTimeout(go)):go();\n";
 
-const TEXTS = ["searchPlaceholder", "settings", "savedPlaces", "directions"];
+const TEXTS = ["searchPlaceholder", "searchShort", "settings", "savedPlaces", "directions"];
 
 /**
  * A character for each byte: base64 hides from Brotli what repeats, and costs 8 kB. HTML doesn't
