@@ -947,8 +947,12 @@ export function TransitOptions() {
   );
 }
 
-function WalkLegView({ leg }: { leg: TransitLeg }) {
+/** `last`: a trip to an airport ends at one of its terminals, which the service names. */
+function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
   const { formatDistance } = useDistances();
+  // (MOTIS' names of a trip's ends are "START" and "END")
+  const terminal =
+    last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
@@ -960,6 +964,11 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
         {leg.nearbyExit ? (
           <span className="station-exit">
             {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
+          </span>
+        ) : null}
+        {terminal ? (
+          <span className="station-exit">
+            <bdi>{terminal}</bdi>
           </span>
         ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
@@ -1022,7 +1031,7 @@ function ItineraryDetails({
               ) : leg.kind === "rental" ? (
                 <RentalLegView leg={leg} />
               ) : (
-                <WalkLegView leg={leg} />
+                <WalkLegView leg={leg} last={i === itinerary.legs.length - 1} />
               )}
             </Fragment>
           );
