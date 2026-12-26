@@ -712,7 +712,9 @@ impl Parser<'_> {
             return None;
         }
         let mut to = self.time()?;
-        let mut overnight = to.usual() < from.usual();
+        // (no night ends at sunset: "20:00-sunset" has hours in summer only)
+        let evening = matches!(to, Time::Sun(Sun::Set | Sun::Dusk, _));
+        let mut overnight = to.usual() < from.usual() && !evening;
         if let Time::At(b) = to {
             // ("08:00-08:00" is a whole day)
             overnight |= from == to;
