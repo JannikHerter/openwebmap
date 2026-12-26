@@ -1,0 +1,76 @@
+# One pull request a week with every update, so that one CI run checks them all
+# (docs/development.md#dependency-updates). It also moves the actions' pinned commits.
+#
+# What is left out here is updated by hand, because more than this repository has to change with it.
+version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Berlin
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 } # a hijacked release is mostly found within days
+    ignore:
+      # v6 caches with a closed-source component (.github/workflows/ci.yml)
+      - dependency-name: gradle/actions
+        versions: [">=6"]
+      - dependency-name: gradle/actions/*
+        versions: [">=6"]
+
+  - package-ecosystem: npm
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: cargo
+    directories: [/apps/geocoder, /apps/tiles, /engine]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore:
+      # it writes the search index, which the server's geocoder has to be able to read
+      - dependency-name: tantivy
+
+  - package-ecosystem: gradle
+    directory: /apps/android
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore:
+      # our own build (docs/android.md#our-maplibre), and the HTTP library it brings along
+      - dependency-name: org.maplibre.gl:android-sdk
+      - dependency-name: com.squareup.okhttp3:*
+      # it reads the routing files that the server's Valhalla builds
+      - dependency-name: io.github.rallista:valhalla-mobile
+
+  # The images' bases float within a version (node:24-slim) and so get their fixes with every build.
+  # Here come the next version, and the scanners, which are pinned.
+  - package-ecosystem: docker
+    directories: [/infra/*, /scripts/ci/security-scan]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore:
+      # Node, Java and the like: the version CI and the code are made for
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+      # a new version needs a new routing graph and our patches
+      - dependency-name: valhalla/valhalla-scripted
+
+  - package-ecosystem: docker-compose
+    directory: /infra
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore:
+      # a new version needs a new timetable import and our patches
+      - dependency-name: motis-project/motis
