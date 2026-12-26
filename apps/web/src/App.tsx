@@ -50,6 +50,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -246,8 +247,13 @@ function UrlSync() {
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        lastPage.current = pageKey({ ...now, view: "directions" });
+        // (forward to the list with shared vehicles, if the trip still has it)
+        const from =
+          now.sharing && now.itineraries.some(usesSharing) ? before.atSharing : undefined;
+        lastPage.current =
+          from === undefined ? pageKey({ ...now, view: "directions" }) : SHARING_PAGE;
         dispatch({ type: "closePlace" });
+        if (from !== undefined) dispatch({ type: "showSharing", from });
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it

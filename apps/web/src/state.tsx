@@ -1195,9 +1195,13 @@ export function reducer(state: AppState, action: Action): AppState {
           return state;
         // keep the selection on the same itinerary while the list grows
         const selected = state.itineraries[state.selectedRoute];
-        const merged = mergeItineraries(state.itineraries, action.itineraries);
         const { sharing } = state;
         const theirs = action.sharing === "page";
+        // (the other list stays as it is)
+        const own = (it: TransitItinerary) => !sharing || usesSharing(it) === theirs;
+        const grown = mergeItineraries(state.itineraries.filter(own), action.itineraries);
+        const other = state.itineraries.filter((it) => !own(it));
+        const merged = theirs ? [...other, ...grown] : [...grown, ...other];
         const cursors = { ...(theirs ? sharing?.cursors : state.transitCursors) };
         if (action.page === "earlier") cursors.earlier = action.cursors?.earlier;
         else cursors.later = action.cursors?.later;

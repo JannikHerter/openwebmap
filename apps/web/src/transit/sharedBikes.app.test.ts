@@ -6,6 +6,7 @@ import {
   button,
   click,
   goBack,
+  goForward,
   openApp,
   screen,
   tick,
@@ -181,6 +182,29 @@ test("each list has pages of its own", async () => {
   expect(asksForBikes(app.plans().at(-1) as URL)).toBe(false);
 });
 
+test("a page of the first list leaves the order of the second one", async () => {
+  // a ride all the way leaves before the others and is there after them
+  const slow = withBikes((plan) => {
+    const [first] = structuredClone(plan.itineraries);
+    if (!first) return;
+    const ride = { ...first, endTime: moved(first.endTime, 60), legs: first.legs.slice(-1) };
+    Object.assign(plan, { direct: [ride] });
+  });
+  const held = later();
+  const app = await openTrip(SHARING, (url) => {
+    if (asksForBikes(url)) return slow;
+    return url.searchParams.has("pageCursor") ? held.promise : connections;
+  });
+  await waitFor(() => expect(app.counts()).toEqual([3, 4]));
+  const texts = () => app.lists()[1]?.map((row) => row.textContent);
+  const before = texts();
+  await click(screen.getAllByText("Later connections")[0] as HTMLElement);
+  await waitFor(() => expect(screen.getAllByText("Later connections")).toHaveLength(1));
+  held.answer({ ...connections, itineraries: [], nextPageCursor: "LATER|2" });
+  await waitFor(() => expect(screen.getAllByText("Later connections")).toHaveLength(2));
+  expect(texts()).toEqual(before);
+});
+
 test("without trips by shared bike, or when that search fails, the list stays without an error", async () => {
   const none = await openTrip(SHARING, () => connections);
   await waitFor(() => expect(none.line()).toContain("No trips found"));
@@ -297,6 +321,13 @@ test("beside a small card the way to the second list is a page too", async () =>
   await tap();
   await waitFor(() => expect($(".trip-card")).not.toBeNull());
   await jump();
+  expect($(".trip-card")).toBeNull();
+  await goBack();
+  await waitFor(() => expect($(".trip-card")).not.toBeNull());
+  expect(atList()).toBe(false);
+  await goForward();
+  await waitFor(() => expect($(".sharing-title")).toBe(document.activeElement));
+  expect(atList()).toBe(true);
   expect($(".trip-card")).toBeNull();
   await goBack();
   await waitFor(() => expect($(".trip-card")).not.toBeNull());
