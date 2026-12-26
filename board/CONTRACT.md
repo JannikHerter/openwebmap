@@ -1,6 +1,6 @@
 # The engine contract
 
-**Version 0.17 (2026-12-24).** Owner: Moonshot 1. Others propose changes by message, and don't edit this file.
+**Version 0.18 (2026-12-26).** Owner: Moonshot 1. Others propose changes by message, and don't edit this file.
 Good enough to build on; what is still open is listed at the end. Code: `engine/` on branch `t3/engine-foundation` (its PR goes to main first; everything else is stacked on it).
 Every number here is a target unless it says "measured".
 
@@ -72,10 +72,16 @@ instead of 117.3, lossless, measured) has its tables of 170 KB per zoom as hashe
 HTTP: `GET /data/<file>?r=<from>-<to>` with a `Range` header (the range in the URL, because Chrome serialises requests to one URL through its cache), HTTP/2 or 3,
 `Cache-Control: immutable`. Ranges at most 2 KB apart are joined (Belgium: 8 KB cost 150 KB a route, for 35 requests less; a request costs far less than that on HTTP/2, to be checked on a phone's network). No content encoding on packs.
 
+**What a loader checks before it hands bytes to the engine:** status 206, and a `Content-Range` with the asked range and the pack's `len` from the manifest. A 200 is refused *before*
+its body is read (cancel the request: the body can be 13 GB), and so is a wrong length. A proxy or a service worker that drops `Range` must not cost anybody a gigabyte.
+
 ## 4. Versions, updates, layers
 
 - **Release** = one manifest, `/data/<region>/<release>.json`: format version, and per dataset (`graph`, `hierarchy.car`, `search`, `transit` …)
-  a **stack of packs**, newest first: `{file, id, len, root}`. File names contain the pack's id (hash of its root), so a URL never changes its content.
+  a **stack of packs**, newest first: `{file, id, len, root}`. File names contain the pack's id, so a URL never changes its content. The id is `Built::id`: a hash of the root's table and of the CRCs that only stand in blocks
+  (sheets, linked blocks from search format 6 on). It is **not** a hash of the root alone: a sheet can change while `len` and `root` stay the same.
+  **Order of publishing:** write under a temporary name, open and check it, give it its name with the id, upload it, and only then switch `current.json`. Files of the release
+  before stay until no reader can still have it open. **A reader stays with its release:** a running search, route or saved question goes on with the packs it began with.
   `/data/current.json` names the current release (the only file that is not immutable, `no-cache`).
 - **Update** = a small *delta pack* with only the changed blocks on top of the stack. The newest pack that has a key wins; stored length 0 = the block
   is gone. At most **4 packs** in a stack; then the writer folds them. Rollback = the old manifest.
@@ -149,6 +155,18 @@ provide(engine, pack, offset, bytes)    output(job) → bytes       close(job)
 - The old HTTP services stay until the engine's answers are proven at least as good, request by request. The host decides per request
   which one answers.
 
+**The search (M1, after GPT-6.3 Astra's review of 26 December).** `/api/search` on the server stays until a real phone is within the budgets of section 9 and the pack loses no kind of
+question to today's server. What a client of the pack has to do:
+
+- **Not everything at every letter:** one question for the last text, not one per letter that has passed; drop a search that a newer letter has made needless (its loaded blocks stay). `details=0` while
+  typing. Such an answer lacks websites, phone numbers and Overture's id; a place without an OSM id has a `pack_id` instead, which tells it apart in this release. **Never save or share a place by
+  its `pack_id`**: ask the same question once more without `details=0` first.
+- **`/brand` and `/along` aren't in the pack.** Today's app asks `/brand` from the second letter on, with the text and the position. A client either answers it itself or says that it goes online for it.
+  It must not quietly send the text to the server while it says that the search runs on the device.
+- **`/reverse` with an `osm_tag` that the pack has no list for** is an error (400), not an empty list. The keys: `owm_search::pack::area::LISTED`, those of `packages/shared/src/place-kinds.json`.
+- **Memory:** the shelf of unpacked blocks counts the bytes of the blocks (6 MiB), not what they take in memory, which can be several times that. Measure the module's whole memory
+  (28 / 63 MB after two searches in #915's simulation), not the shelf.
+
 ## 8. The live layer
 
 Speeds, closures and delays: **the same bytes for everybody**, so a request says nothing about a trip.
@@ -204,7 +222,8 @@ Computing on the device removes the query text, exact points and the trip from t
 blocks around the start and destination of a cold route, and in the text index roughly which words (its blocks are ordered by letters). That is about what map tiles tell today, not nothing. So:
 blocks hold at least a town's worth of people where possible; live files are whole; ranges are never logged with an address (that is a rule for the
 operator, not a proof); saved regions and cached blocks ask nothing. Stronger ways (padding with decoy blocks, a relay that hides the address) are open. Nobody
-writes "the operator learns nothing" in the app before that is true.
+writes "the operator learns nothing" in the app before that is true. For the search: the part of the word tree that is loaded gives away the first letters of a word, and the area the town.
+So it is "searched on your device", never "private" without more words.
 
 ## 11. Open
 
@@ -229,6 +248,7 @@ writes "the operator learns nothing" in the app before that is true.
 
 ## Changes
 
+- 0.18: a pack's id covers sheets and linked blocks too; publishing order; what a loader checks (206, `Content-Range`); what a client of the search has to do (Astra's review).
 - 0.17: counts inside blocks are input too; the search's root for all of Europe; the search's budgets as measured.
 - 0.16: the codec `patch` for update files (M4, #841); transit's section `around`, the live file as a job.
 - 0.15: long routes and Europe's road graph measured; the root stays one table; building in parts as an open point.
