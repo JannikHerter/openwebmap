@@ -831,6 +831,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 - **Terms**, read at ZTM on [its page for developers](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/): the source, the day of the last update and that the data was processed must be named. All three are on the credits page
   that the apps link under every result: "ZTM Poznań", "File of …" and that we join and change the timetables. The server doesn't say how old a file is, so the day is that of the newest table in the zip.
   The logos of ZTM and the city mustn't be used, and we don't.
+- **Compared with ZTM's own site** on 2026-12-26: 14 of its stop boards for Monday, 28 December (lines 14, 18, 159, 213 and 603, 904 departures) are the file's to the minute.
 - **Live data** (GTFS-RT, the same terms) exists and isn't used yet.
 - **Not `required`:** if it can't be loaded, the import goes on without it.
 
