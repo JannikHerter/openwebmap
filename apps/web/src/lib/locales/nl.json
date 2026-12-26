@@ -1173,7 +1173,7 @@
   "askConsentTitle": "Deze vraag naar een taalmodel sturen?",
   "askConsentText": "Onze eigen regels begrijpen niet alles. Een taalmodel van Anthropic, een bedrijf in de VS, misschien wel. Het krijgt dan de tekst van je vraag: niet je locatie, geen account, geen kenmerk.",
   "askConsentNames": "Namen of adressen in de tekst gaan mee. Je kunt die eerst aanpassen.",
-  "askConsentPrevious": "Omdat ze op de vorige vraag volgt, gaat ook mee wat daarvan is begrepen.",
+  "askConsentPrevious": "Omdat ze op de vorige vraag volgt, gaat daaruit ook mee: {words}. De namen van plaatsen daarin niet, en ook niet wat we niet begrepen.",
   "askConsentField": "Tekst die wordt verstuurd",
   "askSend": "Deze vraag sturen",
   "askAlways": "Altijd toestaan",

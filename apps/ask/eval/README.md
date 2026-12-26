@@ -3,6 +3,11 @@
 `questions.json`: 55 questions about Ulm/Neu-Ulm, each with a gold query (`packages/shared/src/ask.ts`)
 and checked answers. Written without looking at `apps/ask/src`.
 
+**This is a development set, no proof.** The word lists, the facts' rules and the engine were improved with these
+questions in sight, so the numbers below say what broke or got better, not how well a stranger's question is
+answered. For that there are blind sets, written by others and kept out of the repository (`parse.ts --ids`): of
+80, 100 and 140 such questions the word lists read 19, 16 and 2 right, 1, 0 and 1 wrong, and hand back the rest.
+
 **Reference:** Tuesday 2027-01-12 15:00 Europe/Berlin, the Minster [9.9916, 48.3984], radius 3 km.
 
 **How it was made:** the questions first, then the answers, searched in the raw OSM, Overture and
@@ -30,13 +35,17 @@ the raw data.
 - Good places can have another main tag than the gold's `find` (a bar that serves Kässpätzle). `note`
   says so. Missing such a place is a gap of the tags, not of the query.
 
-**Measured** (2026-12-24, Ulm). "Stops": an outing counts once per stop.
+**Measured** (2026-12-26, Ulm; the first row 2026-12-24). "Stops": an outing counts once per stop. Only what
+lies within the 3 km counts: what the app shows apart as further away doesn't.
 
 | | Right place first | Right place in the top ten | Good places found | Known-wrong shown |
 |---|---|---|---|---|
 | Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
-| Word lists alone (54 stops) | 31 | 37 | 59 % | 3 |
-| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 80 % | 4 |
+| Word lists alone (54 stops) | 31 | 36 | 58 % | 3 |
+| The gold queries: the engine and the facts alone (54 stops) | 46 | 49 | 78 % | 4 |
+
+A reading counts as right (`same.ts`) only if every required wish is the same: also how near something else has to be, and
+when that has to be open. More kinds of place than the gold has, and a wish marked "if possible", don't count.
 
 **The scripts**
 

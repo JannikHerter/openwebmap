@@ -231,7 +231,7 @@ Only in an outing, for a stop that is somewhere else than "where" below: "breakf
 # where
 - {"kind": "map"}: nothing said.
 - {"kind": "me"}: "near me", "here", "nearby", "the nearest".
-- {"kind": "place", "text": "…"}: a town, district, street, sight or address, in the question's own words without the preposition: "Ulm Hauptbahnhof". Keep something like "[address 1]" exactly as it is.
+- {"kind": "place", "text": "…"}: a town, district, street, sight or address, in the question's own words without the preposition: "Ulm Hauptbahnhof". Keep something like "[address 1]" or "[name 1]" exactly as it is, wherever it stands.
 - {"kind": "route", "to": "…", "from": "…", "mode": "car" | "bike" | "walk" | "transit"}: "on the way to …", "between … and …". Keep the user's own words: "my mother". from and mode only if said.
 - {"kind": "reach", "from": "…", "mode": "car" | "bike" | "walk" | "transit", "withinMin": minutes}: anywhere one gets to so fast: "at most an hour by train", "10 minutes on foot from the station". from only if said, else it is where they are. A day trip by train without a time: transit, 120.
 

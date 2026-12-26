@@ -44,24 +44,39 @@ export class RateLimiter {
     return this.buckets.size;
   }
 
-  /** `client` as `clientKey` gives it. */
-  take(client: string, now = Date.now()): boolean {
+  private key(client: string): string {
+    return createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
+  }
+
+  /**
+   * `client` as `clientKey` gives it. `cost`: what this request takes, if they aren't all alike.
+   * One that costs more than `burst` passes with a full bucket, and the next has to wait longer.
+   */
+  take(client: string, now = Date.now(), cost = 1): boolean {
     if (!this.privateClients && isPrivateAddress(client)) return true;
-    const key = createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
+    const key = this.key(client);
     const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
     const tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
-    if (tokens < 1) {
+    if (tokens < Math.min(cost, this.burst)) {
       this.buckets.set(key, { tokens, at: now });
       return false;
     }
-    this.buckets.set(key, { tokens: tokens - 1, at: now });
+    this.buckets.set(key, { tokens: tokens - cost, at: now });
     if (this.buckets.size > 10_000) this.sweep(now);
     return true;
   }
 
+  /** Gives back what a request took and didn't use. */
+  give(client: string, unused: number) {
+    const b = this.buckets.get(this.key(client));
+    if (b) b.tokens = Math.min(this.burst, b.tokens + unused);
+  }
+
   sweep(now: number) {
-    const full = this.burst / this.perSecond;
-    for (const [key, b] of this.buckets) if ((now - b.at) / 1000 >= full) this.buckets.delete(key);
+    for (const [key, b] of this.buckets) {
+      const full = (this.burst - Math.min(0, b.tokens)) / this.perSecond;
+      if ((now - b.at) / 1000 >= full) this.buckets.delete(key);
+    }
   }
 }
 

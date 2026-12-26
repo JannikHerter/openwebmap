@@ -26,7 +26,7 @@ import { kindName } from "./kindNames.ts";
  * from websites stays plain text here and on the page.
  */
 
-type FormatDistance = (meters: number) => string;
+export type FormatDistance = (meters: number) => string;
 
 const TRAIT: Record<TraitId, MessageKey> = {
   quiet: "askQuiet",
@@ -191,7 +191,7 @@ export interface Chip {
   without?: AskQuery;
 }
 
-const omit = <T extends object, K extends keyof T>(from: T, key: K): Omit<T, K> => {
+export const omit = <T extends object, K extends keyof T>(from: T, key: K): Omit<T, K> => {
   const { [key]: _gone, ...rest } = from;
   return rest;
 };

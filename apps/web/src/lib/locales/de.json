@@ -1173,7 +1173,7 @@
   "askConsentTitle": "Diese Frage an ein Sprachmodell senden?",
   "askConsentText": "Unsere eigenen Regeln verstehen sie nicht ganz. Ein Sprachmodell von Anthropic, einem Unternehmen in den USA, vielleicht schon. Es bekäme den Text Ihrer Frage: nicht Ihren Standort, kein Konto, keine Kennung.",
   "askConsentNames": "Namen oder Adressen im Text gehen mit. Sie können ihn vorher ändern.",
-  "askConsentPrevious": "Da sie an die vorige Frage anschließt, geht auch mit, was von dieser verstanden wurde.",
+  "askConsentPrevious": "Weil sie an die vorige Frage anschließt, geht daraus auch mit: {words}. Die Namen von Orten darin nicht, und auch nicht, was wir nicht verstanden haben.",
   "askConsentField": "Text, der gesendet wird",
   "askSend": "Diese Frage senden",
   "askAlways": "Immer erlauben",

@@ -31,10 +31,11 @@ Options looked at:
   website, and nothing it writes is shown as a fact.
   - *Only with a yes*, asked for when it is needed the first time. Addresses with a house number, coordinates, phone numbers,
     e-mail addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
+    Of the question before it gets only what was understood, without names, and the app shows that before it asks for the yes.
   - *The reply's form has 24 optional fields at most, and they come last* (`model/prompt.ts`): Claude 5.5 and earlier refuse
     more, and can skip an optional field that stands before a required one. Not tried with a real request yet.
   - *A hard limit per day* (`model/budget.ts`): the most a request can cost is booked before it is sent, and
-    the sum survives a restart. A share per visitor on top. When it is used up, the word lists go on alone.
+    the sum survives a restart. Of requests and of the dollars, each visitor has a share. When it is used up, the word lists go on alone.
   - No key, no model: `ANTHROPIC_API_KEY` is only on the server.
 - **The engine answers with checks** (`apps/ask/src/engine.ts`): for every wish *yes*, *no* or *unknown*, with
   the source, its words, its address and the date. "Fits" means every wish is a *yes*. If nothing fits, the app says so
@@ -42,9 +43,13 @@ Options looked at:
   - OSM and the website disagree: *unknown*, and both are shown.
   - What no source says, but usually follows, is shown as *probably*, with the reason: a snack bar's kitchen while it is
     open, a playground without hours, a playground that nobody names a price for, a shop that nobody names a
-    chain for, and a park with no big road or railway on the map near it, nor near any point of its edge (`traffic-noise.ts`). A car park, a bench or a viewpoint without hours counts like the playground. There are only these.
+    chain for, and a park with no big road or railway on the map near it, nor near any point of its edge (`traffic-noise.ts`). A car park, a bench or a viewpoint without hours counts like the playground. There are only these, and
+    "17:00+": that says when a place opens, but not when it closes (after two hours it is *unknown*).
+  - "Within 300 m" and the map in view are limits. What fits further away is shown in a group of its own.
+  - Nothing on the map close by is shown as "none on the map", and is *unknown* at the edge of the area we have.
   - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
-  - "Veganer Döner", "vegan breakfast": one line of the menu or one sentence has to say both. "Breakfast, and vegan
+  - "Veganer Döner", "vegan breakfast": one line of the menu or one sentence has to say both, for vegan, vegetarian,
+    gluten-free and halal alike. "Breakfast, and vegan
     dishes" are two wishes, each with its own proof (`ofMeal` in the query).
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
@@ -93,7 +98,7 @@ Options looked at:
   eleven misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have
   to come from people or from other data, not from better reading.
-- The word lists alone understand 33 of the 55 questions they were built with, but only 19 of 80 written by somebody
+- The word lists alone understand 34 of the 55 questions they were built with, but only 19 of 80 written by somebody
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
 - **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
   read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with

@@ -58,9 +58,11 @@ import {
   checkDetails,
   checkLabel,
   chipsOf,
+  type FormatDistance,
   isClaim,
   kindsLabel,
   likelyReason,
+  omit,
   pageUrl,
   placeOf,
   shortfall,
@@ -401,7 +403,7 @@ function Question({ asked }: { asked: Asked }) {
       {undecided ? (
         <Consent
           question={question}
-          followsOn={!!previous}
+          {...(previous ? { previous } : {})}
           onSend={(text, always) => {
             if (always) setConsent("always");
             update(({ query: _q, model: _m, by: _b, at: _a, ...asked }) => ({
@@ -517,15 +519,34 @@ function Question({ asked }: { asked: Asked }) {
   );
 }
 
+/** What goes along of the question before: the service takes the names out (`outline` in apps/ask). */
+function outline(query: AskQuery, distance: FormatDistance): string {
+  const unnamed = query.stops.map(({ name: _, where: _w, not, ...stop }) => ({
+    ...stop,
+    ...(not ? { not: omit(not, "names") } : {}),
+  }));
+  const { where } = query;
+  const { stops, whole } = chipsOf(
+    {
+      ...query,
+      stops: unnamed,
+      where: where.kind === "reach" ? omit(where, "from") : { kind: "map" },
+    },
+    distance,
+  );
+  const labels = [...stops.flat(), ...whole].map(({ label }) => label);
+  return [...labels, query.together].filter(Boolean).join(" · ");
+}
+
 /** Before a question's text goes to Anthropic: what goes, what doesn't, and the text to change. */
 function Consent({
   question,
-  followsOn,
+  previous,
   onSend,
   onDecline,
 }: {
   question: string;
-  followsOn: boolean;
+  previous?: AskQuery;
   onSend: (question: string, always: boolean) => void;
   onDecline: () => void;
 }) {
@@ -533,6 +554,7 @@ function Consent({
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const { formatDistance } = useDistances();
   const words = text.trim();
   return (
     <section className="ask-consent" aria-labelledby={title}>
@@ -541,7 +563,9 @@ function Consent({
       </h3>
       <p>{t("askConsentText")}</p>
       <p>{t("askConsentNames")}</p>
-      {followsOn ? <p>{t("askConsentPrevious")}</p> : null}
+      {previous ? (
+        <p>{t("askConsentPrevious", { words: outline(previous, formatDistance) })}</p>
+      ) : null}
       <label className="ask-field">
         <span className="hint">{t("askConsentField")}</span>
         <textarea

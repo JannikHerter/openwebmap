@@ -119,6 +119,23 @@ test("nothing goes to the language model before the user says so, and then the t
   expect(localStorage.getItem("owm:ask-model")).toBeNull();
 });
 
+test("what goes along of the question before is shown, and no name in it", async () => {
+  const reads = ({ previous }: AskParseRequest): AskParseResponse =>
+    previous
+      ? { query: asks(), by: "rules", model: "consent" }
+      : {
+          query: { ...asks(), stops: asks().stops.map((stop) => ({ ...stop, name: "Annas" })) },
+          by: "rules",
+        };
+  await ask(QUESTION, service(reads));
+  await result("Linde");
+  await fill(screen.getByLabelText("Follow-up question"), "and with a jukebox?");
+  await click(button("Ask"));
+  const said = await screen.findByText(/this question follows on the one before/);
+  expect(said.textContent).toMatch(/goes along too: \S.*Not the names of places/);
+  expect(said.textContent).not.toContain("Annas");
+});
+
 test("'Always allow' is remembered, and the settings take it back", async () => {
   const routes = service(({ model }) =>
     model ? { query: asks(), by: "model" } : { by: "rules", model: "consent" },
