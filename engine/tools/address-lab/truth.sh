@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads an official address register and writes it in the judge's form: lon, lat, number, street, place,
-# municipality, postcode (Slovenia: and the post's town), with tabs between and | between spellings. Sources and licences:
-# docs/data-sources/addresses.md.
+# municipality, postcode, and the post's town where it says one, with tabs between and | between spellings. Sources and
+# licences: docs/data-sources/addresses.md.
 #
 #   truth.sh <region> <out.tsv> [<folder for downloads>]      regions: see the case below
 #
@@ -36,7 +36,7 @@ hauskoordinaten() { # the German states' common format, without a header; the co
       $(names column14 "regexp_replace(column14, '\s*\([^)]*\)\$', '')"),
       $(names "${5:-regexp_replace(column12, '\s*\([^)]*\)\$', '')}"),
       $(names "${4:-column10}" "regexp_replace(${4:-column10}, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"),
-      $3 FROM p"
+      $3, $([[ $3 == *column20* ]] && names column21 "concat_ws(' ', column21, column22)" || echo "''") FROM p"
 }
 
 case $region in
@@ -44,7 +44,7 @@ case $region in
     url=$(curl -fsS "https://data.public.lu/api/1/datasets/adresses-georeferencees-bd-adresses/" |
       jq -r '.resources[] | select(.title == "addresses.csv") | .url')
     get "$url" lu.csv
-    sql "SELECT lon_wgs84, lat_wgs84, numero, rue, localite, commune, code_postal FROM $(csv "$raw/lu.csv" ';' true)
+    sql "SELECT lon_wgs84, lat_wgs84, numero, rue, localite, commune, code_postal, localite FROM $(csv "$raw/lu.csv" ';' true)
       WHERE numero <> '' AND rue <> ''" ;;
   be-wal | be-bru | be-vlg)
     get "https://opendata.bosa.be/download/best/openaddress-${region/-/}.zip" be.zip
@@ -52,7 +52,8 @@ case $region in
     sql "SELECT DISTINCT \"EPSG:4326_lon\", \"EPSG:4326_lat\", house_number,
         $(names "regexp_replace(streetname_fr, '\s*\([^)]*\)\$', '')" "regexp_replace(streetname_nl, '\s*\([^)]*\)\$', '')" "regexp_replace(streetname_de, '\s*\([^)]*\)\$', '')"),
         $(names "$(post postname_fr)" "$(post postname_nl)"),
-        $(names municipality_name_fr municipality_name_nl municipality_name_de), postcode
+        $(names municipality_name_fr municipality_name_nl municipality_name_de), postcode,
+        $(names "$(post postname_fr)" "$(post postname_nl)")
       FROM $(csv "$raw/openaddress-${region/-/}.csv" , true) WHERE status = 'current' AND house_number <> ''" ;;
   de-nw)
     if get https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip nw.zip; then
@@ -64,6 +65,11 @@ case $region in
         $(names place "regexp_replace(place, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"), ''
         FROM '$raw/a.parquet' WHERE regexp_matches(number, '^1?[0-9]{1,3}[^0-9]*\$')"
     fi ;;
+  de-he | de-hh | de-mv | de-ni | de-sh | de-sl | de-th) # as Overture hands them on: street and municipality
+    overture DE "address_levels[1].value = '$(tr a-z A-Z <<< "${region#de-}")'"
+    sql "SELECT lon, lat, lower(number), $(names street "regexp_replace(street, '\s*\([^)]*\)\$', '')"), '',
+      $(names place "regexp_replace(place, '^(Stadt|Gemeinde) |,.*\$|\s*\([^)]*\)\$', '', 'g')"), coalesce(postcode, '')
+      FROM '$raw/a.parquet' WHERE regexp_matches(number, '^[0-9]{1,4}[^0-9]*\$')" ;;
   de-rp)
     get https://geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip rp.zip
     unzip -qo "$raw/rp.zip" -d "$raw"
@@ -98,11 +104,11 @@ case $region in
         FROM $(csv "$raw/ch.csv" ';' true) WHERE ADR_STATUS = 'real' AND ADR_NUMBER <> '' AND ADR_NUMBER NOT LIKE '%.%')
       SELECT ST_X(p), ST_Y(p), ADR_NUMBER, $(names "replace(STN_LABEL, ' / ', '|')"),
         $(names town "regexp_replace(town, ' [A-Z]{2}\$', '')"), $(names COM_NAME "regexp_replace(COM_NAME, ' \([A-Z]{2}\)\$', '')"),
-        regexp_extract(ZIP_LABEL, '^[0-9]+') FROM a" ;;
+        regexp_extract(ZIP_LABEL, '^[0-9]+'), $(names town "regexp_replace(town, ' [A-Z]{2}\$', '')") FROM a" ;;
   at)
     get https://data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip at.zip
     unzip -qo "$raw/at.zip" -d "$raw"
-    # "Welten, Hauptstraße" is the street of a village; "Graz,12.Bez.:Andritz" a district of a city
+    # "Welten, Hauptstraße" is the street of a village, whose name alone is no street; "Graz,12.Bez.:Andritz" a district of a city
     sql "WITH a AS (SELECT a.*, coalesce(nullif(s.STRASSENNAME, ''), o.ORTSNAME) street, o.ORTSNAME, g.GEMEINDENAME,
           CASE EPSG WHEN '31254' THEN $(wgs 'RW::DOUBLE, HW::DOUBLE' EPSG:31254) WHEN '31255' THEN $(wgs 'RW::DOUBLE, HW::DOUBLE' EPSG:31255)
             ELSE $(wgs 'RW::DOUBLE, HW::DOUBLE' EPSG:31256) END p
@@ -111,7 +117,7 @@ case $region in
         LEFT JOIN $(csv "$raw/ORTSCHAFT.csv" ';' true) o ON a.GKZ = o.GKZ AND a.OKZ = o.OKZ
         WHERE GNRADRESSE <> '1' AND regexp_matches(HNR_ADR_ZUSAMMEN, '^[0-9]') AND RW <> '')
       SELECT ST_X(p), ST_Y(p), HNR_ADR_ZUSAMMEN,
-        $(names street "regexp_replace(street, '^[^,]*, *', '')" "regexp_replace(street, ',.*\$|\s*\([^)]*\)\$', '')"),
+        $(names street "regexp_replace(street, '^[^,]*, *', '')" "regexp_replace(street, '\s*\([^)]*\)\$', '')"),
         $(names "regexp_replace(ORTSNAME, '^[^,]*,([0-9]+\.Bez\.:)?', '')"), GEMEINDENAME, PLZ FROM a" ;;
   cz)
     get https://vdp.cuzk.cz/vymenny_format/csv/20261130_OB_ADR_csv.zip cz.zip
@@ -127,7 +133,7 @@ case $region in
   fr-*)
     for d in ${region#fr-}; do get "https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/adresses-$d.csv.gz" "$d.csv.gz"; done
     sql "SELECT lon, lat, numero || coalesce(rep, ''), nom_voie,
-        $(names nom_ancienne_commune nom_commune), $(names nom_commune "regexp_replace(nom_commune, ' [0-9]+er? Arrondissement', '')"), code_postal
+        $(names nom_ancienne_commune nom_commune), $(names nom_commune "regexp_replace(nom_commune, ' [0-9]+er? Arrondissement', '')"), code_postal, libelle_acheminement
       FROM $(csv "$raw/*.csv.gz" ';' true) WHERE numero NOT IN ('', '0') AND nom_voie <> ''" ;;
   nl | dk | si)
     overture "${region^^}"
@@ -136,11 +142,12 @@ case $region in
         sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode,
           $(names post "regexp_replace(post, ' - .*', '')") FROM '$raw/a.parquet'" ;;
       dk) # the post's town, and that without its district ("Esbjerg Ø"); it doesn't say the municipality
-        sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode FROM '$raw/a.parquet'" ;;
+        sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode,
+          $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')") FROM '$raw/a.parquet'" ;;
       nl) # its municipalities are the land register's areas
         get "https://api.pdok.nl/kadaster/brk-bestuurlijke-gebieden/ogc/v1/collections/gemeentegebied/items?f=json&limit=500" nl.json
         sql "WITH m AS (SELECT naam, geom FROM ST_Read('$raw/nl.json'))
-          SELECT lon, lat, number, street, place, coalesce(naam, ''), postcode FROM '$raw/a.parquet' LEFT JOIN m ON ST_Contains(geom, ST_Point(lon, lat))" ;;
+          SELECT lon, lat, number, street, place, coalesce(naam, ''), postcode, place FROM '$raw/a.parquet' LEFT JOIN m ON ST_Contains(geom, ST_Point(lon, lat))" ;;
     esac ;;
   *) echo "no register for $region" >&2; exit 2 ;;
 esac

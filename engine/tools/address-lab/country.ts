@@ -6,16 +6,23 @@
 // (truth.sh) and dump.slim (`address-lab slim`). Needs osmium, and owm-living and address-lab in $BIN. Writes
 // score.txt and misses.txt.
 //
-// Each piece gets the objects around it as well, farther than any rule looks (`Thing::reach`), so that the sum is
-// the score of the whole country.
+// The sum is the score of the whole country, however large the pieces are (MOST: as many addresses as one may have). For that
+// each piece gets what lies around it as well, farther than any rule looks (`Thing::reach`), all large borders, the
+// register farther than the judge looks, and the names of all places in the register.
 import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 type Box = { w: number; s: number; e: number; n: number };
 
-/** Degrees of 17 km at least, up to 60° north. */
-const MARGIN = { lon: 0.31, lat: 0.155 };
+/**
+ * How far around a piece things are needed, in degrees that are at least so long up to 60° north. Houses and roads: 500 m, and a road's
+ * up to 5 km from its middle on both sides, 6 km. Settlements: 40 km for a city, and the borders that far, since a settlement may have one.
+ * The register: 500 m around an address 150 m away.
+ */
+const HOUSES = { lon: 0.13, lat: 0.065 };
+const PLACES = { lon: 0.78, lat: 0.39 };
+const REGISTER = { lon: 0.014, lat: 0.007 };
 /** As many addresses as a piece may have. */
 const MOST = Number(process.env.MOST ?? 350_000);
 
@@ -44,7 +51,7 @@ async function deal(
   from: string,
   boxes: Box[],
   to: (n: number) => string,
-  more: number,
+  more: { lon: number; lat: number },
   place: (line: string) => [number, number] | undefined,
 ) {
   const out = boxes.map((_, n) => createWriteStream(to(n)));
@@ -53,7 +60,8 @@ async function deal(
     if (!at) continue;
     for (const [n, b] of boxes.entries()) {
       const [lon, lat] = at;
-      if (lon < b.w - more || lon >= b.e + more || lat < b.s - more || lat >= b.n + more) continue;
+      if (lon < b.w - more.lon || lon >= b.e + more.lon) continue;
+      if (lat < b.s - more.lat || lat >= b.n + more.lat) continue;
       const stream = out[n];
       if (stream && !stream.write(`${line}\n`)) await new Promise((go) => stream.once("drain", go));
     }
@@ -74,7 +82,11 @@ if (import.meta.main) {
     const [lon, lat] = line.split("\t", 2);
     return [Number(lon), Number(lat)];
   };
-  for await (const line of lines(`${dir}/truth.tsv`)) spots.push(point(line));
+  const places = new Set<string>();
+  for await (const line of lines(`${dir}/truth.tsv`)) {
+    spots.push(point(line));
+    places.add(line.split("\t", 5)[4] ?? "");
+  }
   // the outer boxes reach a little farther than the last address
   const all = { w: 180, s: 90, e: -180, n: -90 };
   for (const [lon, lat] of spots) {
@@ -89,27 +101,52 @@ if (import.meta.main) {
   const work = `${dir}/pieces`;
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  // a house at the edge finds its address in the register beyond it
-  await deal(`${dir}/truth.tsv`, boxes, (n) => `${work}/${n}.tsv`, 0.003, point);
+  writeFileSync(`${work}/places`, `${[...places].sort().join("\n")}\n`);
+  await deal(`${dir}/truth.tsv`, boxes, (n) => `${work}/${n}.tsv`, REGISTER, point);
   await deal(
     `${dir}/dump.slim`,
     boxes,
     (n) => `${work}/${n}.slim`,
-    0,
+    { lon: 0, lat: 0 },
     (line) => {
       const at = /"centroid":\[([-\d.e]+),([-\d.e]+)\]/.exec(line);
       return at ? [Number(at[1]), Number(at[2])] : undefined;
     },
   );
-  const { lon, lat } = MARGIN;
+  // settlements and borders are few, but needed from farther away; and the largest borders everywhere: one that is all around a
+  // piece has no line near it
+  const [far, large] = [`${work}/places.osm.pbf`, `${work}/large.osm.pbf`];
+  const quiet = ["--no-progress", "-O"];
+  const borders = ["r/admin_level=2,3,4,5,6,7", "w/admin_level=2,3,4,5,6,7"];
+  const settled = ["nwr/place", "wr/boundary=administrative,postal_code"];
+  run("osmium", ["tags-filter", ...quiet, `${dir}/osm.pbf`, ...settled, "-o", far]);
+  run("osmium", ["tags-filter", ...quiet, far, ...borders, "-o", large]);
   for (const [n, b] of boxes.entries()) {
     const [register, dump, store] = [`${work}/${n}.tsv`, `${work}/${n}.slim`, `${work}/store`];
-    const [osm, box] = [`${work}/${n}.osm.pbf`, [b.w - lon, b.s - lat, b.e + lon, b.n + lat]];
-    // whole borders, also where only a corner of them is near
-    const how = ["-s", "smart", "-S", "types=any", "--no-progress", "-O", "-b", box.join(",")];
-    run("osmium", ["extract", ...how, `${dir}/osm.pbf`, "-o", osm]);
+    const osm = `${work}/${n}.osm.pbf`;
+    const parts = [large, `${work}/near.osm.pbf`, `${work}/far.osm.pbf`];
+    const cut = (from: string, more: { lon: number; lat: number }, to = "") => {
+      const box = [b.w - more.lon, b.s - more.lat, b.e + more.lon, b.n + more.lat].join(",");
+      // whole borders, also where only a corner of them is near
+      run("osmium", [
+        "extract",
+        "-s",
+        "smart",
+        "-S",
+        "types=any",
+        ...quiet,
+        "-b",
+        box,
+        from,
+        "-o",
+        to,
+      ]);
+    };
+    cut(`${dir}/osm.pbf`, HOUSES, parts[1]);
+    cut(far, PLACES, parts[2]);
+    run("osmium", ["merge", ...quiet, ...parts, "-o", osm]);
     run(`${bin}/owm-living`, ["build", osm, store, "4"]);
-    const out = [`${work}/${n}.miss`, `counts=${work}/${n}.counts`];
+    const out = [`${work}/${n}.miss`, `counts=${work}/${n}.counts`, `places=${work}/places`];
     run(`${bin}/address-lab`, ["compare", register, store, country, dump, ...out]);
     for (const f of [register, dump, store, osm]) rmSync(f, { recursive: true });
     console.error(`piece ${n + 1} of ${boxes.length}`);

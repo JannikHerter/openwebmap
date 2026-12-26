@@ -35,8 +35,9 @@ pub struct Register {
     places: BTreeSet<Box<str>>,
 }
 
-pub const ASKED: [&str; 7] =
-    ["street", "postcode", "municipality", "place", "town shown", "no false place", "number"];
+/// "town shown" is right with any name of the town that the register has, "post's town" only with the one on a letter.
+pub const ASKED: [&str; 8] =
+    ["street", "postcode", "municipality", "place", "town shown", "no false place", "number", "post's town"];
 
 /// For a field: right, wrong, and no answer.
 #[derive(Clone, Copy, Default, Debug)]
@@ -56,7 +57,7 @@ impl Score {
     }
 }
 
-pub type Verdict = [Option<Result<(), bool>>; 7];
+pub type Verdict = [Option<Result<(), bool>>; 8];
 
 /// A name reduced to what two spellings of it share, for judging only: the rules have their own, stricter, comparison.
 pub fn plain(name: &str) -> Rc<str> {
@@ -187,13 +188,27 @@ impl Register {
         near
     }
 
-    /// The addresses that speak for a row. Empty: the register can't judge it.
-    pub fn witnesses(&self, row: &Row) -> Vec<&Truth> {
-        match row.sort {
+    /// More names of places: a part of a register doesn't know those of the rest. One place in a line, as in [`Register::read`].
+    pub fn add_places(&mut self, from: impl BufRead) -> io::Result<()> {
+        for line in from.lines() {
+            self.places.extend(line?.split('|').filter(|n| !n.is_empty()).map(|n| Box::from(&*plain(n))));
+        }
+        Ok(())
+    }
+
+    /// Whether there is any address near enough to be one of [`Register::witnesses`].
+    pub fn is_near(&self, at: Spot) -> bool {
+        !self.around(at, 150.0).is_empty()
+    }
+
+    /// The addresses that speak for an object. Empty: the register can't judge it. What it is, its house numbers and names have to
+    /// be those of the map: with those of an answer that is to be judged, its mistakes would decide what counts.
+    pub fn witnesses(&self, sort: Sort, at: Spot, numbers: &[String], names: &[String]) -> Vec<&Truth> {
+        match sort {
             Sort::House => {
-                let n = number(row.number.as_deref().unwrap_or(""));
-                let same: Vec<_> =
-                    self.around(row.at, 60.0).into_iter().filter(|(_, t)| t.numbers.contains(&n)).collect();
+                let own: Vec<String> = numbers.iter().map(|n| number(n)).collect();
+                let has = |t: &Truth| t.numbers.iter().any(|n| own.contains(n));
+                let same: Vec<_> = self.around(at, 60.0).into_iter().filter(|(_, t)| has(t)).collect();
                 match same[..] {
                     // two streets' number 5 at the same distance: nobody knows which it is
                     [a, b, ..] if b.0 < 4.0 * a.0 && b.1.street != a.1.street => Vec::new(),
@@ -201,10 +216,10 @@ impl Register {
                     [] => Vec::new(),
                 }
             }
-            Sort::Poi => self.around(row.at, 20.0).into_iter().map(|(_, t)| t).collect(),
+            Sort::Poi => self.around(at, 20.0).into_iter().map(|(_, t)| t).collect(),
             Sort::Street => {
-                let near = self.around(row.at, 150.0).into_iter().map(|(_, t)| t);
-                near.filter(|t| same(&row.parts[STREET], &t.street)).collect()
+                let near = self.around(at, 150.0).into_iter().map(|(_, t)| t);
+                near.filter(|t| same(names, &t.street)).collect()
             }
             Sort::Other => Vec::new(),
         }
@@ -289,6 +304,10 @@ impl Register {
             let ours = row.number.as_deref().map(number);
             out[6] = verdict(ours.is_some_and(|n| of.numbers.contains(&n)), row.number.is_some());
         }
+        if agreed(|t| &t.post) {
+            let shown = &row.parts[CITY];
+            out[7] = verdict(same_place(shown, &first.post), !shown.is_empty());
+        }
         out
     }
 }
@@ -318,7 +337,10 @@ mod tests {
 
     /// What the judge says about house 7 if this is its town, and this a part of the town.
     fn shows(town: &str, part: &str) -> Verdict {
-        let register = Register::read(VILLAGES.as_bytes()).unwrap();
+        shows_in(&Register::read(VILLAGES.as_bytes()).unwrap(), town, part)
+    }
+
+    fn shows_in(register: &Register, town: &str, part: &str) -> Verdict {
         let mut row = Row {
             id: "N1".into(),
             sort: Sort::House,
@@ -330,7 +352,20 @@ mod tests {
             places: vec![(CITY, vec![town.into()]), (CITY - 1, vec![part.into()])],
         };
         row.parts[CITY] = vec![town.into()];
-        register.judge(&row, &register.witnesses(&row))
+        register.judge(&row, &register.witnesses(row.sort, row.at, &["7".into()], &[]))
+    }
+
+    #[test]
+    fn a_part_of_a_register_judges_like_the_whole() {
+        // only house 7's line, and the names of the other places
+        let own = VILLAGES.lines().next().unwrap();
+        let false_place = |more: &str| {
+            let mut register = Register::read(own.as_bytes()).unwrap();
+            register.add_places(more.as_bytes()).unwrap();
+            shows_in(&register, "Zgornji Log", "Blanca")[5]
+        };
+        assert_eq!(false_place(""), Some(Ok(())));
+        assert_eq!(false_place("Loka\nBlanca|Blanza"), Some(Err(false)));
     }
 
     #[test]
@@ -343,6 +378,9 @@ mod tests {
         // the village is still another one
         assert_eq!(shows("Loka", "")[3], Some(Err(false)));
         assert_eq!(shows("Loka", "Loka")[no_false_place], Some(Err(false)));
+        // only that one is on its letters
+        assert_eq!(shows("Loka", "")[7], Some(Ok(())));
+        assert_eq!(shows("Sevnica", "")[7], Some(Err(false)));
         let verdict = shows("Blanca", "");
         assert_eq!([verdict[shown], verdict[no_false_place]], [Some(Err(false)); 2]);
     }

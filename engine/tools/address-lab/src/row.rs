@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead};
 
+use owm_address::answer::numbers;
 use owm_address::country::Role;
 use owm_address::geo::Spot;
 use owm_address::thing::{Id, Tags, Thing};
@@ -39,6 +40,16 @@ pub struct Row {
     pub parts: [Vec<String>; 8],
     /// The places smaller than a county, one by one: the field, and its names in all languages.
     pub places: Vec<(usize, Vec<String>)>,
+}
+
+/// What an object is asked about: what the map says, where the dump goes by its answer. An `addr:interpolation` is no house.
+pub fn sort(theirs: Sort, tags: &Tags) -> Sort {
+    match theirs {
+        Sort::House | Sort::Poi if tags.get("addr:interpolation").is_some() => Sort::Other,
+        Sort::House | Sort::Poi if numbers(tags).is_empty() => Sort::Poi,
+        Sort::House | Sort::Poi => Sort::House,
+        theirs => theirs,
+    }
 }
 
 /// The fields of [`Row::places`]: counties and states are often named after a town.

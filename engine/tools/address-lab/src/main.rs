@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -6,9 +7,9 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use address_lab::judge::{ASKED, Register, Score, Table, count, held_back, same_place};
+use address_lab::judge::{ASKED, Register, Score, Table, Truth, count, held_back, same_place};
 use address_lab::osm;
-use address_lab::row::{self, CITY, FIELDS, Row, Sort};
+use address_lab::row::{self, CITY, FIELDS, Row, STREET, Sort};
 use owm_address::answer::{Rules, numbers};
 use owm_address::change::{changed, felt};
 use owm_address::country::Role;
@@ -26,7 +27,8 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
   compare <register.tsv> <store> <country> <dump.jsonl> [<misses>]   our rules and the dump on the same objects;
                                                where we are wrong goes to a file, never from the held-back third
-                                               (at the end also rule=value, and counts=<file> for `sum`)
+                                               (at the end also rule=value, counts=<file> for `sum`, and
+                                               places=<file> with the names of all places if this is a part of a register)
   sum <counts>…                                the scores of several pieces of a country (country.ts) as one
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
@@ -96,7 +98,10 @@ fn score(register: &str, dump: &str) -> io::Result<()> {
     let register = Register::read(open(register)?)?;
     let mut tables = [Table::new(), Table::new()];
     row::read_dump(open(dump)?, |row, _| {
-        let verdict = register.judge(&row, &register.witnesses(&row));
+        // (there is no map here that says what it is)
+        let number: Vec<String> = row.number.iter().cloned().collect();
+        let witnesses = register.witnesses(row.sort, row.at, &number, &row.parts[STREET]);
+        let verdict = register.judge(&row, &witnesses);
         count(&mut tables[usize::from(held_back(row.at))], row.sort, &verdict);
     })?;
     for (name, table) in ["seen", "held back"].iter().zip(&tables) {
@@ -520,35 +525,64 @@ struct Case {
     register: Register,
     /// What the dump says about the objects the register knows something about.
     rows: BTreeMap<Id, Row>,
+    /// How many objects of the dump there are of each sort, and how many of them the register can't judge.
+    alone: BTreeMap<Sort, [u64; 2]>,
     things: Vec<Thing>,
     evidence: Evidence,
 }
 
-fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
+/// The register's addresses that can say something about an object.
+fn speak<'a>(register: &'a Register, row: &Row, thing: &Thing) -> Vec<&'a Truth> {
+    register.witnesses(row.sort, row.at, &numbers(&thing.tags), &row::shown(&thing.tags))
+}
+
+fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Result<Case> {
     let start = Instant::now();
     let step = |name: &str| eprintln!("{:6.1} s: {name}", start.elapsed().as_secs_f64());
-    let register = Register::read(open(register)?)?;
+    let mut register = Register::read(open(register)?)?;
+    places.map(|p| register.add_places(open(p)?)).transpose()?;
     step("the register");
     let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
+    // (those far from any address are only counted)
+    let mut far: BTreeMap<Id, Sort> = BTreeMap::new();
     row::read_dump(open(dump)?, |row, _| {
-        if let (false, Some(id)) = (register.witnesses(&row).is_empty(), id(&row.id)) {
+        let Some(id) = id(&row.id).filter(|_| row.sort != Sort::Other) else { return };
+        if register.is_near(row.at) {
             rows.insert(id, row);
+        } else {
+            far.insert(id, row.sort);
         }
     })?;
     step("the dump");
-    let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
-    step("the store");
-    // a shop in a building has the building's number in a dump: it is still a shop
-    for t in things.iter().filter(|t| numbers(&t.tags).is_empty()) {
-        if let Some(row) = rows.get_mut(&t.id).filter(|r| r.sort == Sort::House) {
-            row.sort = Sort::Poi;
+    // what an object is decides what it is asked about, so that has to be the map's word, not the dump's: there a shop in a
+    // building has the building's number
+    let sorts = RefCell::new(BTreeMap::new());
+    let (things, groups) = osm::read(Path::new(store), |id, t| {
+        let theirs = rows.get(&id).map(|r| r.sort).or(far.get(&id).copied());
+        if let Some(theirs) = theirs {
+            sorts.borrow_mut().insert(id, row::sort(theirs, t));
         }
+        uses(t).any() || rows.contains_key(&id)
+    })?;
+    step("the store");
+    let (sorts, by_id) = (sorts.into_inner(), things.iter().map(|t| (t.id, t)).collect::<HashMap<_, _>>());
+    let mut alone: BTreeMap<Sort, [u64; 2]> = BTreeMap::new();
+    for sort in far.keys().filter_map(|id| sorts.get(id)) {
+        alone.entry(*sort).or_default().iter_mut().for_each(|n| *n += 1);
     }
-    rows.retain(|_, r| r.sort != Sort::Poi || !register.witnesses(r).is_empty());
+    rows.retain(|id, row| {
+        // (one that isn't in the store is counted by `compare`)
+        let (Some(sort), Some(thing)) = (sorts.get(id), by_id.get(id)) else { return true };
+        row.sort = *sort;
+        let judged = !speak(&register, row, thing).is_empty();
+        let [all, left] = alone.entry(*sort).or_default();
+        (*all, *left) = (*all + 1, *left + u64::from(!judged));
+        judged
+    });
     step("which rows to judge");
     let evidence = Evidence::new(&things, &groups);
     step("the evidence");
-    Ok(Case { register, rows, things, evidence })
+    Ok(Case { register, rows, alone, things, evidence })
 }
 
 fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
@@ -577,7 +611,7 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
 }
 
 fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> io::Result<()> {
-    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let Case { register, rows, things, evidence, .. } = load(register, None, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // houses mostly say themselves where they are: a tenth of them is plenty
     let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n.is_multiple_of(10));
@@ -593,7 +627,7 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
         let judged = in_parallel(&list, |(id, theirs)| {
             let answer = evidence.ask(&rules, by_id.get(id)?, country)?;
             let ours = row::ours(theirs, by_id[id], &answer, &by_id);
-            Some(register.judge(&ours, &register.witnesses(theirs)))
+            Some(register.judge(&ours, &speak(&register, theirs, by_id[id])))
         });
         let mut table = Table::new();
         for ((_, row), verdict) in list.iter().zip(judged) {
@@ -619,22 +653,23 @@ fn compare(
     set: &[&str],
 ) -> io::Result<()> {
     let start = Instant::now();
-    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let option = |name: &str| set.iter().find_map(|r| r.strip_prefix(name));
+    let Case { register, rows, alone, things, evidence } = load(register, option("places="), store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     let mut rules = Rules::default();
-    for rule in set.iter().filter(|r| !r.starts_with("counts=")) {
+    for rule in set.iter().filter(|r| !r.starts_with("counts=") && !r.starts_with("places=")) {
         change(&mut rules, rule)?;
     }
     let mut misses = BufWriter::new(File::create(misses)?);
-    let mut result = Tables::default();
-    let Tables { tables, whys } = &mut result;
+    let mut result = Tables { alone, ..Tables::default() };
+    let Tables { tables, whys, .. } = &mut result;
     let mut gone = 0;
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
     let judged = in_parallel(&list, |(id, theirs)| {
         let thing = by_id.get(id)?;
         let answer = evidence.ask(&rules, thing, country)?;
         let ours = row::ours(theirs, thing, &answer, &by_id);
-        let witnesses = register.witnesses(theirs);
+        let witnesses = speak(&register, theirs, thing);
         Some((answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours))
     });
     for ((id, theirs), judged) in list.iter().zip(judged) {
@@ -663,14 +698,14 @@ fn compare(
             continue;
         }
         let mut wrong = Vec::new();
+        let witnesses = speak(&register, theirs, by_id[id]);
         if b[5] == Some(Err(false)) {
-            for field in register.false_places(&ours, &register.witnesses(theirs)) {
+            for field in register.false_places(&ours, &witnesses) {
                 wrong.push(if field == CITY { format!("city: {}", why[2].1) } else { FIELDS[field].into() });
             }
             whys.entry((theirs.sort, 5, wrong.join(" + "))).or_default().wrong += 1;
         }
         for (f, _) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
-            let witnesses = register.witnesses(theirs);
             let t = witnesses[0];
             let known = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
             let why = if f == 5 { &wrong.join(" + ") } else { known };
@@ -696,7 +731,7 @@ fn compare(
         "answers, {:.1} s; {gone} objects of the dump aren't in the store",
         start.elapsed().as_secs_f64()
     );
-    if let Some(file) = set.iter().find_map(|r| r.strip_prefix("counts=")) {
+    if let Some(file) = option("counts=") {
         result.write(file)?;
     }
     result.print();
@@ -710,6 +745,8 @@ struct Tables {
     tables: [[Table; 2]; 2],
     /// How often each rule is right.
     whys: BTreeMap<(Sort, usize, String), Score>,
+    /// As in [`Case`].
+    alone: BTreeMap<Sort, [u64; 2]>,
 }
 
 impl Tables {
@@ -724,6 +761,9 @@ impl Tables {
             table.iter().try_for_each(|((sort, field), s)| line(n, *sort, *field, "", s))?;
         }
         self.whys.iter().try_for_each(|((sort, field, why), s)| line(4, *sort, *field, why, s))?;
+        self.alone.iter().try_for_each(|(sort, [all, left])| {
+            line(5, *sort, 0, "", &Score { right: all - left, wrong: 0, missing: *left })
+        })?;
         out.flush()
     }
 
@@ -734,6 +774,11 @@ impl Tables {
             let n = |at: usize| f.get(at).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
             let (table, field) = (n(0) as usize, n(2) as usize);
             let sort = [Sort::House, Sort::Poi, Sort::Street, Sort::Other][n(1) as usize % 4];
+            if table == 5 {
+                let [all, left] = self.alone.entry(sort).or_default();
+                (*all, *left) = (*all + n(4) + n(6), *left + n(6));
+                continue;
+            }
             let score = match table {
                 0..4 => self.tables[table / 2][table % 2].entry((sort, field)).or_default(),
                 _ => self.whys.entry((sort, field, f[3].to_string())).or_default(),
@@ -760,6 +805,11 @@ impl Tables {
                     100.0 * b.share()
                 );
             }
+        }
+        println!("not judged, because no address of the register can be meant");
+        for (sort, [all, left]) in self.alone.iter().filter(|(sort, _)| **sort != Sort::Other) {
+            let share = 100.0 * *left as f64 / (*all).max(1) as f64;
+            println!("  {:6} {left:9} of {all:9} {share:7.2} %", format!("{sort:?}"));
         }
         println!("which rule is how often right");
         for ((sort, field, why), s) in self.whys.iter().filter(|w| w.1.all() > 0) {
