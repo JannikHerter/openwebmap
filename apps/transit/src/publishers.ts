@@ -1243,11 +1243,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
   },
   {
-    name: "ZTM Warszawa",
-    licence: "ZTM open data",
-    url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
-  },
-  {
     name: "Carris Metropolitana (TML)",
     licence: "CC BY 4.0",
     url: "https://github.com/carrismetropolitana/gtfs",
