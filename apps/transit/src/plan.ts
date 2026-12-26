@@ -699,7 +699,11 @@ export async function plan(
     ? direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked))
     : direct;
   // As MOTIS did with its own direct trips: nothing that takes as long as going directly
-  const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
+  // (who is stranded sees both: a ride mustn't go when they have got off for it)
+  const fast = fastestDirect(
+    following ? [] : usable,
+    Number.isFinite(factor) && factor > 0 ? factor : 1,
+  );
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
@@ -854,7 +858,7 @@ export async function plan(
   const shown = async (found: MotisPlan) => {
     let res = found;
     // (a walk known already has dropped all that is slower)
-    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+    if (!following && directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
       const deadline = AbortSignal.timeout(COMPARE_MS);
       const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
       const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);

@@ -305,7 +305,10 @@ test("somebody stranded a walk away from there walks", async () => {
   };
   const direct = [{ ...own, ...walk, duration: 360, legs: [{ ...walk, duration: 360 }] }];
   let way: object | null = null;
-  const app = await follow(() => ({ rides: [toStay, ride(3)], own: false, way, direct }));
+  let down = false;
+  const app = await follow(() =>
+    down ? undefined : { rides: [toStay, ride(3)], own: false, way, direct },
+  );
   await tick(9 * MIN);
   await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
   expect(app.text(".follow-way")).toMatch(/There at 7:00\sPM/);
@@ -316,6 +319,10 @@ test("somebody stranded a walk away from there walks", async () => {
   way = other;
   await tick(MIN);
   await waitFor(() => expect(app.text(".follow-way")).toMatch(/ICE 104.*Go this way.*Walk 6 min/));
+  // without a connection: still where they were, 40 minutes later
+  down = true;
+  await tick(40 * MIN);
+  expect(app.text(".follow-walk")).toMatch(/Walk 6 min · There at 7:4\d\sPM/);
 });
 
 test("without a connection a better way goes when they have passed its stop", async () => {

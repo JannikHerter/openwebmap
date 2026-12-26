@@ -87,6 +87,7 @@ async function on(
     rental?: PlanDeps["rental"];
     /** A stop besides the stations: "N". */
     stop?: typeof A;
+    maxDirectS?: number;
   } = {},
 ) {
   const motis = new FakeMotis(
@@ -120,7 +121,7 @@ async function on(
     valhalla,
     ...(o.rental ? { rental: o.rental } : {}),
     maxPrePostS: 900,
-    maxDirectS: 1800,
+    maxDirectS: o.maxDirectS ?? 1800,
     now: () => new Date(T0 + now * 60_000),
     chances: { set: (_, of) => kept.push(of) },
   };
@@ -402,8 +403,8 @@ describe("following a trip", () => {
 
   it("who is stranded near the destination can also walk", async () => {
     // (20 minutes on foot from C, where the train ends before their stop)
-    const near = offset(places.C as typeof A, 0, 1440);
-    const stop = offset(places.C as typeof A, 0, 1320);
+    let near = offset(places.C as typeof A, 0, 1440);
+    let stop = offset(places.C as typeof A, 0, 1320);
     const past = vehicle("1", [["A", 0], ["C", 60], ["D", 100]]); // biome-ignore format: a row
     past.to.cancelled = true;
     const toD = [{ ...rides[0], toStopId: "D", arrival: at(100), walk: 300 }];
@@ -416,16 +417,21 @@ describe("following a trip", () => {
     const plan = async (now: number, sooner?: number, maxDirectTime = "1200") => {
       const query = { toPlace: `${near.lat},${near.lon}`, maxDirectTime };
       const found = sooner === undefined ? [] : [bus(sooner)];
-      const { plan } = await on(now, [past], { rides: toD, query, found, stop });
+      const { plan } = await on(now, [past], { rides: toD, query, found, stop, maxDirectS: 7200 });
       return [plan?.itineraries.map(names), plan?.direct.map(names), !!plan?.chancesId];
     };
     const onFoot = ["walk START-END"];
     expect(await plan(60)).toEqual([[], onFoot, false]);
     // (both, and the same ones a few minutes later: which is sooner changes while they walk)
     for (const now of [60, 61])
-      for (const bus of [70, 76]) expect(await plan(now, bus)).toEqual([["bus C-N"], onFoot, true]);
+      for (const bus of [70, 76, 110])
+        expect(await plan(now, bus)).toEqual([["bus C-N"], onFoot, true]);
     // up to half an hour, whatever the plan was asked with (20 minutes with shared bikes)
     expect(await plan(60, undefined, "600")).toEqual([[], onFoot, false]);
+    // (production walks for up to two hours, as a plan's walk to compare with)
+    near = offset(places.C as typeof A, 0, 2880);
+    stop = offset(near, 0, -120);
+    expect(await plan(60, 190)).toEqual([["bus C-N"], [], true]);
     // (who still sits in it gets off first)
     expect((await plan(50))[1]).toEqual([]);
   });
