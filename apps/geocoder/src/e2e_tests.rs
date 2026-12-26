@@ -713,6 +713,40 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// Houses that OSM has only as a line from one number to another came with the line's id: the apps took 5 and 7
+/// of "Tondelierlaan" in Gent for one place, and who had saved one had saved both.
+#[test]
+fn houses_along_a_line_have_no_id_of_their_own() {
+    let house = |id: u64, hn: &str, lon: f64| {
+        format!(r#"{{"object_type":"W","object_id":{id},"osm_key":"place","osm_value":"house","address_type":"house","housenumber":"{hn}","address":{{"street":"Tondelierlaan","city":"Gent"}},"country_code":"be","centroid":[{lon},51.0662]}}"#)
+    };
+    let line = |houses: &[String]| format!(r#"{{"type":"Place","content":[{}]}}"#, houses.join(","));
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"Belgique"}}]}"#.to_string(),
+        line(&[house(10, "5", 3.7158), house(10, "7", 3.7160)]),
+        // one building with two numbers
+        line(&[house(20, "9", 3.7162), house(20, "11", 3.7162)]),
+        // a line with a single house, as our own records have it
+        line(&[house(30, "13", 3.7164).replace(r#""country_code""#, r#""on_line":true,"country_code""#)]),
+        // a register has a house of the line too: it is OSM's
+        line(&[house(0, "7", 3.7161).replace(r#""object_type":"W","object_id":0,"#, "")]),
+    ];
+    let (_dir, e) = index_of("on-line", dump.to_vec());
+    for (hn, id) in [("5", None), ("7", None), ("9", Some(20)), ("11", Some(20)), ("13", None)] {
+        let found = features(&e, &format!("q=Tondelierlaan+{hn}+Gent"), false);
+        let found: Vec<_> = found.iter().filter(|f| f["properties"]["housenumber"] == hn).collect();
+        assert_eq!(found.len(), 1, "{hn}: {found:?}");
+        assert_eq!(found[0]["properties"]["osm_id"].as_u64(), id, "{hn}");
+        assert_eq!(found[0]["properties"]["osm_type"].is_null(), id.is_none());
+    }
+    let seven = first_of(&e, "q=Tondelierlaan+7+Gent&limit=1");
+    assert_eq!(seven["housenumber"], "7");
+    let here = features(&e, "lat=51.0662&lon=3.7160", true);
+    assert_eq!(here[0]["properties"]["housenumber"], "7", "found on the map as well");
+    assert_eq!(here[0]["geometry"]["coordinates"][0], 3.716, "where OSM has it");
+}
+
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]

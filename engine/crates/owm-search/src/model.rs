@@ -147,6 +147,11 @@ pub const HN_DOC: u64 = 1 << 61;
 /// Written by the builder until the place's document id is known; never a document id.
 pub const HN_DOC_UNLINKED: u64 = HN_DOC | u32::MAX as u64;
 
+/// Hn.osm of a house that OSM has only as a number on a line between two others (`addr:interpolation`):
+/// it is OSM's, but the id would be the line's, and the same for all houses along it. `dec_osm` and
+/// `hn_doc` give none, 0 stays for the houses of the registers.
+pub const HN_ON_LINE: u64 = 1;
+
 pub fn hn_doc(osm: u64) -> Option<u32> {
     let id = (osm & 0xFFFF_FFFF) as u32;
     (osm >> 62 == 0 && osm & HN_DOC != 0 && id != u32::MAX).then_some(id)
