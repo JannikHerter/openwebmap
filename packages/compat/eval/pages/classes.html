@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Classes</title>
+<style>#map{height:460px;width:900px} #panel{height:180px;overflow:auto;font-size:12px}</style></head><body>
+<input id="ac" placeholder="Place" style="width:300px"><div id="map"></div><div id="panel"></div>
+<script src="http://127.0.0.1:18200/compat/v0/maps.js?key=abc&libraries=places,geometry,marker,drawing,visualization"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  window.seen = {};
+  const see = (name, value = true) => { window.seen[name] = value; };
+  const g = google.maps;
+  const berlin = { lat: 52.5163, lng: 13.3777 };
+  const map = new g.Map($("map"), { zoom: 14, center: berlin, mapId: "x" });
+  window.map = map;
+  // info window on a marker click
+  const marker = new g.Marker({ position: { lat: 52.5125, lng: 13.3985 }, map, title: "gate" });
+  const info = new g.InfoWindow({ content: "<h4>Gate</h4>" });
+  marker.addListener("click", () => { info.open({ map, anchor: marker }); see("markerClick"); });
+  info.addListener("domready", () => see("domready", !!document.querySelector(".gm-style-iw")));
+  info.addListener("closeclick", () => see("closeclick"));
+  map.addListener("click", (e) => see("mapClick", e.latLng.toUrlValue(4)));
+  map.addListener("dragend", () => see("dragend", map.getCenter().toUrlValue(4)));
+  // advanced marker
+  const adv = new g.marker.AdvancedMarkerElement({ map, position: { lat: 52.52, lng: 13.369 }, title: "station", content: new g.marker.PinElement({ background: "#0a7", glyph: "S" }).element });
+  adv.addListener("click", () => see("advancedClick"));
+  // GeoJSON
+  map.data.addGeoJson({ type: "FeatureCollection", features: [
+    { type: "Feature", id: 7, properties: { color: "purple" }, geometry: { type: "Polygon", coordinates: [[[13.35, 52.512], [13.362, 52.512], [13.362, 52.517], [13.35, 52.517], [13.35, 52.512]]] } } ] });
+  map.data.setStyle((f) => ({ fillColor: f.getProperty("color"), strokeWeight: 1 }));
+  map.data.addListener("click", (e) => see("dataClick", e.feature.getId()));
+  map.data.toGeoJson((j) => see("toGeoJson", JSON.stringify(j.features[0].geometry.coordinates[0].length)));
+  new g.visualization.HeatmapLayer({ map, data: [[52.51, 13.39], [52.511, 13.391], [52.509, 13.392]].map(([a, b]) => new g.LatLng(a, b)) });
+  new g.places.Autocomplete($("ac")).addListener("place_changed", function () { const p = this.getPlace(); see("place", `${p.name} | ${p.formatted_address} | ${!!p.geometry}`); });
+  new g.Geocoder().geocode({ address: "Alexanderplatz 1, Berlin" }, (r, s) => see("geocode", `${s} ${r?.[0]?.formatted_address}`));
+  new g.Geocoder().geocode({ location: berlin }).then(({ results }) => see("reverse", results[0].formatted_address), (e) => see("reverse", String(e)));
+  const renderer = new g.DirectionsRenderer({ map, panel: $("panel"), preserveViewport: true });
+  new g.DirectionsService().route({ origin: berlin, destination: "Potsdamer Platz, Berlin", travelMode: "WALKING" }, (r, s) => { see("directions", `${s} ${r?.routes[0].legs[0].distance.text}`); if (s === "OK") renderer.setDirections(r); });
+  new g.DistanceMatrixService().getDistanceMatrix({ origins: [berlin], destinations: [{ lat: 52.52, lng: 13.41 }], travelMode: "DRIVING" }, (r, s) => see("matrix", `${s} ${r?.rows[0].elements[0].duration.text}`));
+  new g.places.PlacesService(map).nearbySearch({ location: berlin, radius: 500, type: "restaurant" }, (r, s) => see("nearby", `${s} ${r?.length}`));
+  window.ready = new Promise((r) => g.event.addListenerOnce(map, "tilesloaded", r));
+</script></body></html>

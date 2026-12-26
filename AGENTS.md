@@ -51,6 +51,9 @@ apps/android             Android app with Android Auto (Kotlin, Compose, MapLibr
                          routing, traffic and navigation logic; docs/android.md.
 apps/platform            Front door for other websites (Node + Hono, off by default; ADR 0027): `/v0` search
                          and routing with limits and credits in each answer.
+packages/compat          Lets sites with code for the Google Maps JavaScript API run on our map (ADR 0027).
+                         Read its SOURCES.md first: never load or read Google's script, nor write down code of it.
+                         eval/ runs real projects against it.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
@@ -80,6 +83,7 @@ pnpm dev:web            # web app on http://localhost:5173, in a git worktree on
 pnpm --filter @openwebmap/web dev-url   # this checkout's dev server URL
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
+node packages/compat/scripts/build.ts [--mode eval] [--only core]   # the layer for other sites (docs/architecture.md#other-websites-packagescompat-appsplatform)
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
 pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
 pnpm translations       # what the languages that may miss texts miss (docs/i18n.md)
