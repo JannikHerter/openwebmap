@@ -12,6 +12,7 @@ import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
+  SHARING_PAGE,
   snapshotOf,
   stateFromUrl,
   urlFromState,
@@ -49,6 +50,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -133,6 +135,8 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  /** The number of the entry shown, one more for each page: whether a popstate went forward. */
+  const nth = useRef((window.history.state as { nth?: number } | null)?.nth ?? 0);
   const stateRef = useRef(state);
   stateRef.current = state;
   // beside a small card the page is still the trip's, for the address and the title
@@ -192,13 +196,16 @@ function UrlSync() {
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
+    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
         ? lastPage.current
         : lastPage.current && (window.history.state as { under?: string } | null)?.under;
-    const entry = { owm: snapshotOf(state), ...(under ? { under } : {}) };
+    if (pushes) nth.current++;
+    const entry = { owm: snapshotOf(state), nth: nth.current, ...(under ? { under } : {}) };
     if (pushes) {
       window.history.pushState(entry, "", url);
     } else {
@@ -224,25 +231,37 @@ function UrlSync() {
         return;
       }
       onCopy.current = false;
-      const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
+      const entry = e.state as { owm?: HistorySnapshot; nth?: number; under?: string } | null;
+      const forward = (entry?.nth ?? 0) > nth.current;
+      nth.current = entry?.nth ?? 0;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. Likewise the list with
+      // shared vehicles.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (now.atSharing === undefined || before.atSharing !== undefined)
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        lastPage.current = pageKey({ ...now, view: "directions" });
+        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // it may have been left beside the card)
+        const from =
+          forward && now.sharing && now.itineraries.some(usesSharing)
+            ? before.atSharing
+            : undefined;
+        lastPage.current =
+          from === undefined ? pageKey({ ...now, view: "directions" }) : SHARING_PAGE;
         dispatch({ type: "closePlace" });
+        if (from !== undefined) dispatch({ type: "showSharing", from });
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
@@ -576,7 +595,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, atSharing } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -613,7 +632,14 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() => {
+                const { under } = (window.history.state ?? {}) as { under?: string };
+                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                const trip = under === "directions" || under === TRIP_CARD;
+                const sharing = atSharing !== undefined;
+                if (rentals || (sharing && trip)) window.history.back();
+                else dispatch({ type: sharing ? "leaveSharing" : "home" });
+              }}
             >
               <Icon name="back" />
             </button>

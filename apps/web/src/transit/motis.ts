@@ -859,10 +859,11 @@ const LONG_WALK = "long:";
 
 const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
+/** Shared bikes and scooters are no option in a wheelchair, nor with a bike of one's own. */
+const asksForSharing = (q: TransitQuery) => !!q.sharing && !q.wheelchair && !q.bike;
+
 export function planUrl(query: TransitQuery): string {
-  // shared bikes and scooters are no option in a wheelchair
-  // (nor with a bike of one's own)
-  const q = query.wheelchair || query.bike ? { ...query, sharing: false } : query;
+  const q = { ...query, sharing: asksForSharing(query) };
   const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
   const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
@@ -1027,6 +1028,47 @@ export async function planTransit(
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
   };
+}
+
+/** So long the search without shared vehicles has the server to itself. Most take 0.5 s. */
+const HEAD_START_MS = 700;
+
+/**
+ * `planTransit` for a list. Finding shared vehicles takes the service seconds, so the trips
+ * without them are asked for too and go to `onFirst`, if there are any, before the whole plan is
+ * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
+ * first list with them (docs/data-sources/transit.md#trips-in-two-steps). When the first answer has
+ * only the walk, that is what is left if the whole plan fails or has none (it looks for shorter ones).
+ */
+export async function planInSteps(
+  q: TransitQuery,
+  signal: AbortSignal,
+  onFirst: (plan: TransitPlan) => void,
+): Promise<TransitPlan> {
+  if (!asksForSharing(q)) return planTransit(q, signal);
+  let late = false;
+  let onFoot: TransitPlan | undefined;
+  const first = planOnce({ ...q, sharing: false }, signal).then(
+    (plan) => {
+      if (late || signal.aborted) return;
+      if (plan.itineraries.length) onFirst(plan);
+      else if (plan.walk) onFoot = plan;
+    },
+    () => {}, // (the whole plan says what is wrong)
+  );
+  await Promise.race([first, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
+  // (another trip meanwhile: the service isn't asked at all)
+  signal.throwIfAborted();
+  try {
+    const plan = await planTransit(q, signal);
+    late = true;
+    return onFoot?.walk ? { walk: onFoot.walk, ...plan } : plan;
+  } catch (err) {
+    await first;
+    signal.throwIfAborted();
+    if (onFoot) return onFoot;
+    throw err;
+  }
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */
