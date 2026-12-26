@@ -191,7 +191,7 @@ limited amount of work: from a village in the morning that's quick. If nothing g
 one search by rounds that ends with the next vehicle tries the same from the front. If no search back finds
 anything (too many lines for the query's `maxTransfers`), the old full search runs.
 
-The next start time goes on from what is known: whoever starts later isn't there earlier. That's not true for
+The next start time goes on from what is known ([below](#one-search-by-time-for-all-start-times)): whoever starts later isn't there earlier. That's not true for
 walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our apps send none), so searches with
 those don't do this.
 
@@ -236,7 +236,7 @@ today's countries, with France, walks at both ends):
 Time gains less than instructions: the search by time jumps around in memory more.
 
 The random questions on small timetables never get to the search for days without service: it needs more work done
-first than they have. It was tested with those limits set to nearly zero (30,000 such searches, same answers).
+first than they have. So the tests also run with those limits set to nearly zero.
 
 Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
 `get_earliest_transport` cost up to 10 % more than it saved.
@@ -296,6 +296,46 @@ CPU time of the server:
   result, none was another vehicle than a new look-up would have found.
 - **Dearer:** one of the 2,140 cost over 10 % and 50 ms more (+85 ms). Hard cases need 11 to 22 % less CPU, `via` too, and
   earlier or later pages 21 to 28 % less.
+
+### One search by time for all start times
+
+A list of five trips is five searches or more, one per start time, and most of their work was the same again. It hurt most
+in long searches with a wait on the way, overnight for example: meanwhile the search spreads into the local buses of every
+country it gets to, so each new country made them slower. Now they share their work:
+
+- **By time:** the search of one start time stays for the next ones. Its times say when one can be at a stop *at the
+  earliest*, and whoever starts later isn't there earlier. That is all the search back needs. It doesn't have to be
+  finished either: where its clock hasn't been yet, the search back only knows that nobody is there before the clock. A new
+  one starts when going on with the old one turns out to be more than a quarter of its work.
+- **Back:** the search back keeps its times, too, and goes from one arrival to the next. For a later arrival, it only looks at
+  what is better than for the one before. If it gives up because it's too much work, it can go on at the same place later.
+  It must never go back to an earlier arrival: its times are wrong for that.
+- **Lower bounds** of the travel time were a third to a half of a long search's CPU time, and grow with every country. The
+  search back asks for them only close to the start, where they say more than the times. And they load the memory that
+  the next stops need ahead of time.
+
+The two searches need memory of their own per request.
+
+Measured on GitHub's runners (2026-12-26): the images with and without this change, both with #1040, #1110 and #1114. The
+timetables of 29 countries without and with Belgium, three CPUs and 2.5 GB per server, CPU time per search, p50 / p95 / highest:
+
+| | without Belgium, before | now | with Belgium, before | now |
+|---|---|---|---|---|
+| usual trips (600) | 90 / 707 / 2,056 ms | **72 / 545 / 1,455 ms** | 93 / 783 / 2,477 ms | **76 / 585 / 1,700 ms** |
+| slower ones (390) | 374 / 1,145 / 2,126 ms | **273 / 818 / 1,528 ms** | 400 / 1,303 / 2,491 ms | **292 / 925 / 1,759 ms** |
+| in and around cities (300) | 20 / 101 / 1,496 ms | **18 / 66 / 253 ms** | 22 / 103 / 1,705 ms | **19 / 71 / 270 ms** |
+| all 600, sum | 121 s | **89 s** | 133 s | **97 s** |
+| all 600 from four clients | 61.3 s | **47.0 s** | 67.6 s | **51.4 s** |
+| heap after the 600 | 472 MiB | 423 MiB | 471 MiB | 493 MiB |
+
+- **Same answers:** all are identical: these, the 440 hard cases from above (16 % less CPU) and 280 earlier or later pages
+  (5 % less).
+- **Dearer:** 13 of the 2,010 with Belgium cost over 10 % and 50 ms more, at worst 0.2 s.
+- **A country still costs what it did, in percent:** Belgium adds 9 to 10 % to these searches, before and now. The search just does
+  less of everything.
+
+When to start anew and when to give up (`quick_search_limits`) only changes the speed. The tests also run with tiny limits:
+otherwise their small timetables never get to most of this.
 
 ### Earlier and later pages
 
