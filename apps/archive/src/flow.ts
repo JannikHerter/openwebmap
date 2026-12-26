@@ -150,12 +150,16 @@ export class FlowRecorder {
   }
 }
 
-/** The speeds of a file's lines, one after another: `kph[row]`, NONE where nothing was measured. */
-export function* speedsOf(lines: Iterable<FlowLine>) {
+/**
+ * The speeds of a file's lines (`linesOf`), one after another: `kph[row]`, NONE where nothing was
+ * measured. The arrays are the same ones each time.
+ */
+export async function* speedsOf(lines: AsyncIterable<unknown> | Iterable<unknown>) {
   const ids: string[] = [];
   const kph: number[] = [];
   const free: number[] = [];
-  for (const line of lines) {
+  for await (const read of lines) {
+    const line = read as FlowLine;
     for (const id of line.ids ?? []) {
       ids.push(id);
       kph.push(NONE);

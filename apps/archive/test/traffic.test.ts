@@ -54,18 +54,13 @@ describe("FlowRecorder", () => {
       expect(await recorder.record(now.at)).toBe(true);
     }
     const [lines = []] = await a.read<FlowLine>("flow/s");
-    const read = [...speedsOf(lines)].map(({ t, ids, kph, free }) => [
-      t,
-      Object.fromEntries(ids.map((id, i) => [id, [kph[i], free[i]]])),
-    ]);
-    // (the arrays are the reader's own, read after the last line: compare that one …)
-    expect(read.at(-1)).toEqual([
-      (T0 + 15 * MIN) / 1000,
-      { a: [91, 110], b: [31, 50], c: [NONE, 0] },
-    ]);
-    // … and the speeds of all of them as they come
     const all: number[][] = [];
-    for (const s of speedsOf(lines)) all.push([...s.kph]);
+    let last: unknown;
+    for await (const { t, ids, kph, free } of speedsOf(lines)) {
+      all.push([...kph]);
+      last = [t, Object.fromEntries(ids.map((id, i) => [id, [kph[i], free[i]]]))];
+    }
+    expect(last).toEqual([(T0 + 15 * MIN) / 1000, { a: [91, 110], b: [31, 50], c: [NONE, 0] }]);
     expect(all).toEqual([
       [100, 0],
       [90, 30, 80],
@@ -93,7 +88,7 @@ describe("FlowRecorder", () => {
     expect(asked.at(-1)).toBe(`${FLOW}?since=${T0}`);
     const rounds: unknown[] = [];
     for (const lines of await a.read<FlowLine>("flow/s"))
-      for (const s of speedsOf(lines))
+      for await (const s of speedsOf(lines))
         rounds.push(Object.fromEntries(s.ids.map((id, i) => [id, s.kph[i]])));
     expect(rounds).toEqual([{ a: 50 }, { b: 20, a: 40 }]);
   });
