@@ -258,6 +258,7 @@ fn by_kind_and_words(e: &Engine, p: &AlongParams, words: &[String], corridor: &C
             streets: false,
             filter: &filter,
             country: None,
+            number: "",
             cells: Some(row),
         };
         // (this index has everything at hand: it never stops)

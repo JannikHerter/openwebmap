@@ -558,7 +558,8 @@ impl Ctx<'_> {
 
     /// The documents that have all these words.
     fn ask<'b>(&'b self, words: Vec<Need<'b>>) -> Ask<'b> {
-        Ask { words, one_in_name: false, streets: false, filter: &self.filter, country: None, cells: None }
+        let filter = &self.filter;
+        Ask { words, one_in_name: false, streets: false, number: "", filter, country: None, cells: None }
     }
 
     /// What the streets asked for their houses are limited to: whoever wants houses only
@@ -728,13 +729,13 @@ fn gather(
     let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
     let street_filter = ctx.street_filter();
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
-    for (i, _, rest) in &readings {
+    for (i, number, rest) in &readings {
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
         }
         // hidden streets too
-        let streets = |words: Vec<_>| Ask { streets: true, filter: &street_filter, ..ctx.ask(words) };
+        let streets = |words: Vec<_>| Ask { streets: true, number, filter: &street_filter, ..ctx.ask(words) };
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
         // (streets with the postcode typed before those that only fit without it: of the many
         // "Kerkstraat" that have a number 2, the one in 1910)
@@ -1608,6 +1609,12 @@ fn score(
     }
     for (list, n) in [(&mut streets, pre_n), (&mut rest, pre_n)] {
         keep_first(list, n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    }
+    // (where each street's houses are another file read)
+    if streets.len() > e.street_quota() {
+        sort_by(&mut streets, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let far = streets.iter_mut().filter(|s| !e.is_at_hand(s.1));
+        far.skip(e.street_quota()).for_each(|s| s.2.hn = false);
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
@@ -2666,6 +2673,7 @@ fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<
         words: Vec::new(),
         one_in_name: false,
         streets: false,
+        number: "",
         filter: &filter,
         country: None,
         cells: Some(tag_cells(p.lon, p.lat, radius)),

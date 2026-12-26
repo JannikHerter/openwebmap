@@ -1932,6 +1932,6 @@ fn out_of_time_between_two_rounds() {
     }
     let words = [Need { word: "bahnhofstrasse", part: Part::Anywhere, same: &[] }];
     let filter = Filter::default();
-    let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
+    let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, number: "", filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
 }
