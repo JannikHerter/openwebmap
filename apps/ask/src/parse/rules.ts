@@ -592,6 +592,10 @@ function nameLength(parts: Piece[]): number {
       has(q, "loc") ||
       has(q, "beside") ||
       VIA.has(word.text);
+    // ("near the station before 7")
+    const hour = after?.words[0];
+    if (named && BEFORE_AFTER.test(word.text) && (!hour || hour.took || /^\d/.test(hour.text)))
+      return j;
     // ("in Ulm, near the station": two places)
     if (named && CLOSE_TO.test(q.words.map((w) => w.text).join(" "))) return j;
     // ("Hähnchen am Spieß | in Ulm")
@@ -629,6 +633,7 @@ function nameLength(parts: Piece[]): number {
   return parts.length;
 }
 
+const BEFORE_AFTER = /^(before|after|until|till|avant|apres|voor|na|tot|vor|nach|bis)$/;
 /** "in Essen", "à Nice": a capital makes these words a name where one is expected. */
 const isTown = (q: Piece | undefined, next?: Piece) =>
   q?.words.length === 1 &&
@@ -2665,6 +2670,8 @@ const STATED_LAST =
 /** "Und wo kann man danach was trinken?": "danach" in the middle. */
 const LATER_ON =
   /^(?<front>\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L}))(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
+const IN_WHICH =
+  /(^|(?<!\p{L}))(?:bei|in) (?:(?:welche[mnr]?|wem)(?: (?:davon|von (?:denen|ihnen)))?(?= (?:ist|sind|gibt|gibts|hat|haben|kann|können|darf|wird)(?!\p{L}))|(?:denen|ihnen)(?! [\p{Lu}]))(?!\p{L}) ?/iu;
 const LEAST_SAID =
   /(?<!\p{L})(?:at least|au moins)(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons)))/iu;
 /** "At all", "im Notfall", "in principe": they begin like a place ("in Ulm") and are none. */
@@ -2698,7 +2705,12 @@ function reworded(asked: string, first: boolean) {
   const { then, front = "" } = later?.groups ?? {};
   // ("wo gibt es ein Café und danach ein Kino?" names both)
   const both = /(?:(?<!\p{L})(?:und|and|en|et|dann|then)|[,;])\s*$/iu.test(front);
-  if (then && !(both && pieces(tokensOf(front)).some(isWished))) {
+  const named = pieces(tokensOf(front));
+  // ("wo kann man am Sonntag hin und danach …?": the day is about the place before)
+  const dated = named.some((p) => has(p, "day") || has(p, "part")) || /\d/.test(front);
+  const alone = both && !named.some(isWished);
+  const unsure = !!then && alone && dated;
+  if (then && (alone || !both) && !unsure) {
     text = `${then} ${(both ? front.replace(/(?:(?<!\p{L})(?:und|and|en|et|dann|then)|[,;])\s*$/iu, "") + text.slice(front.length) : text).replace(/^\s*(?:und|and|en|et)\s+/iu, "").replace(new RegExp(`\\s*(?<!\\p{L})${then}(?!\\p{L})`, "iu"), "")}`;
     turned = text;
   }
@@ -2775,7 +2787,7 @@ function reworded(asked: string, first: boolean) {
             saidIn(asked, t) ? t : t.replace(new RegExp(`(?<!\\p{L})${now}(?!\\p{L})`, "iu"), was),
           said,
         );
-  return { text, left, own };
+  return { text, left, own, unsure };
 }
 /** ("eins" isn't what was said in "keins") */
 const saidIn = (asked: string, text: string) =>
@@ -2793,16 +2805,52 @@ const ASKS =
 
 /** What is shown stays the person's words. */
 export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
-  const { text, left: no, own } = reworded(asked, !previous);
+  const { text, left: no, own, unsure } = reworded(asked, !previous);
+  if (previous && unsure) return handedBack(asked, previous);
   // ("zur Not", and no more)
   if (previous && !/\p{L}|\d/u.test(text)) return handedBack(asked, previous);
   const { left, query } = withCompany(asked, parseOne(text, previous, lexicon));
-  if (text === asked) return { left, query };
+  if (text === asked) return { left, ...(query ? { query: withMeal(asked, query) } : {}) };
   const words = (said: string[]) => [...no, ...said.map(own)].filter((said) => said.trim());
   return {
     left: words(left),
-    ...(query ? { query: { ...query, notUnderstood: words(query.notUnderstood) } } : {}),
+    ...(query
+      ? { query: withMeal(asked, { ...query, notUnderstood: words(query.notUnderstood) }) }
+      : {}),
   };
+}
+const DIET_WORD = {
+  vegan: "(?:vegan|v[ée]g[ée]talien)\\p{L}*",
+  vegetarian: "(?:vegetari|v[ée]g[ée]tarien|veggie)\\p{L}*",
+  glutenFree: "(?:gluten[- ]?(?:frei|free|vrij)\\p{L}*|sans gluten)",
+  halal: "halal\\p{L}*",
+};
+const DIET_WORDS = `(?:${Object.values(DIET_WORD).join("|")})`;
+const MEAL_WORD =
+  "(?:\\p{L}*fr[üu]hst[üu]ck|breakfast|\\p{L}*brunch|ontbijt|petit[- ]d[ée]jeuner|mittag(?!s?\\s)|lunch|menu du midi|kinder(?:men[üu]|karte|teller|gericht|essen)|kids?['’]? (?:menu|meal)|menu enfant)\\p{L}*";
+/** "Vegan breakfast", "vegan and gluten free brunch", "vegan options for lunch", "brunch végétalien" */
+const OF_MEAL = (diet: string) =>
+  new RegExp(
+    `(?<!\\p{L})(?:${diet}(?:\\s*(?:,|/|&|\\s(?:und|oder|and|or|en|of|et|ou))\\s*${DIET_WORDS})*\\s+(?:(?:options?|food|dishes|essen|gerichte?n?|opties|eten)\\s+)?(?:(?:for|at|zum|beim?|voor|bij|pour|au|le|the|het)\\s+){0,2}${MEAL_WORD}|${MEAL_WORD}\\s+(?:(?:ist|is|est)\\s+)?(?:${DIET_WORDS}\\s*(?:,|/|&|(?:und|oder|and|or|en|of|et|ou)\\s)\\s*)*${diet})(?!\\p{L})`,
+    "iu",
+  );
+const OF_MEALS = Object.entries(DIET_WORD).map(([id, diet]) => [id, OF_MEAL(diet)] as const);
+const IS_MEAL = new Set<TraitId>(["breakfast", "brunch", "lunchMenu", "kidsMenu"]);
+/** "Veganes Frühstück" wants the breakfast vegan, "Frühstück und vegane Gerichte" both. */
+export function withMeal(asked: string, query: AskQuery): AskQuery {
+  const ids = OF_MEALS.flatMap(([id, re]) => (re.test(asked) ? [id as string] : []));
+  if (!ids.length) return query;
+  const stops = query.stops.map((stop) =>
+    stop.traits.some((t) => IS_MEAL.has(t.id) && !t.not)
+      ? {
+          ...stop,
+          traits: stop.traits.map((t) =>
+            ids.includes(t.id) && !t.not ? { ...t, ofMeal: true } : t,
+          ),
+        }
+      : stop,
+  );
+  return { ...query, stops };
 }
 /** "dinner for two" says little, until a price follows. */
 function withCompany(asked: string, read: RulesResult): RulesResult {
@@ -2838,8 +2886,12 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       return { left: left.map(own), ...(query ? { query: { ...query, notUnderstood } } : {}) };
     }
   }
-  const read = readRules(question, previous, lexicon);
+  // ("in welchem ist es ruhig?", "bei denen": they stand for the places, and are none)
+  const read = readRules(question.replace(IN_WHICH, "$1"), previous, lexicon);
   const can = previous?.stops.length ? asCan(question) : undefined;
+  // ("kann man da parken und in der Nähe essen?")
+  if (can && previous && can.wishes.length > 1 && NEARBY_SAID.test(question))
+    return handedBack(question, previous);
   if (can && previous && !NEARBY_SAID.test(question)) {
     const same = (q: AskQuery | undefined) =>
       !!q &&
@@ -2847,24 +2899,46 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
       q.stops.at(-1)?.find.join() === previous.stops.at(-1)?.find.join() &&
       JSON.stringify(q.where) === JSON.stringify(previous.where);
     // ("kann man da draußen sitzen?" is read as it stands, "… und essen?" isn't)
-    const eats = can.wishes.length > 1 && can.wishes.some((wish) => ONLY_EATS.test(wish));
+    const find = previous.stops.at(-1)?.find ?? [];
+    const feeds = find.some((f) => W.EATING.includes(f));
+    const cooked = find.some((f) => /=(restaurant|fast_food|food_court)$/.test(f));
+    const several = can.wishes.length > 1;
+    const eats = several && can.wishes.some(({ text }) => ONLY_EATS.test(text));
     if (!same(read.query) || read.left.length || can.left.length || eats) {
       // (each wish on its own: none is lost)
       let query: AskQuery | undefined = can.wishes.length ? previous : undefined;
-      for (const wish of can.wishes) {
+      for (const { text: wish, eats: ate } of can.wishes) {
+        // (one eats at a restaurant anyway, but not at a hotel)
+        if (several && cooked && /^\S+\s+(?!zu\s)/u.test(wish) && ONLY_EATS.test(wish)) continue;
         const before = query?.stops.at(-1);
         const said = query && !MEAL_TIME.test(wish) ? readRules(wish, query, lexicon) : undefined;
         const now = said?.query?.stops.at(-1);
         // ("verkaufen die Eis?" asks for no ice cream parlour nearby, a charging station is fine)
         const next = now?.nearby.slice(before?.nearby.length ?? 0) ?? [];
+        // (that a hotel is open at eight says nothing of its food)
+        const isNew = timeless(now) !== timeless(before);
+        // (it was wished for before, or only says who comes along)
+        const isKnown =
+          several &&
+          JSON.stringify(now) === JSON.stringify(before) &&
+          pieces(tokensOf(wish)).some((p) => isWished(p) || isMore(p, NO_LEXICON));
+        // ("mit Hund essen" at a hotel: the dog is no answer)
+        const fed =
+          !ate ||
+          feeds ||
+          timeless({ ...(now as AskStop), traits: [] }) !==
+            timeless({ ...(before as AskStop), traits: [] }) ||
+          !!now?.traits.slice(before?.traits.length ?? 0).some((t) => EATEN.has(t.id));
         const kept =
           !said?.left.length &&
           same(said?.query) &&
-          // (that a hotel is open at eight says nothing of its food)
-          timeless(now) !== timeless(before) &&
+          (isNew || isKnown) &&
+          fed &&
           next.every((near) => near.find.join() === "amenity=charging_station");
         query = kept ? said?.query : undefined;
       }
+      if (query && timeless(query.stops.at(-1)) === timeless(previous.stops.at(-1)))
+        query = undefined;
       if (query) return { left: can.left, query: { ...query, notUnderstood: can.left } };
       if (eats) return handedBack(question, previous);
       if (!same(read.query)) return handedBack(question, previous);
@@ -2878,6 +2952,7 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
 /** "mit essen?", "with something to eat?" */
 const ONLY_EATS =
   /^\S+\s+(?:(?:et)?was\s+|iets\s+|(?:some|any)thing\s+(?:to\s+)?|zu\s+(?:mittag|abend)\s*|to\s+)?(?:essen|trinken|speisen|eat|drink|dine|eten|drinken|manger|boire)?\s*\?$/iu;
+const NO_LEXICON: Lexicon = { isDish: () => false };
 const timeless = (stop?: AskQuery["stops"][number]) => JSON.stringify({ ...stop, time: undefined });
 /** ("do they do lunch?" isn't answered by who is open at noon) */
 const MEAL_TIME =

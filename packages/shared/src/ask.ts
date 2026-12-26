@@ -94,6 +94,11 @@ export interface AskTrait {
   optional?: boolean;
   /** "no dogs", "without live music": it must not have it. */
   not?: boolean;
+  /**
+   * "Vegan breakfast": a diet that is said of the meal wished for. ("Breakfast, and vegan dishes"
+   * are two wishes.)
+   */
+  ofMeal?: boolean;
 }
 
 /** What a place must not be. A kind or a name needs no proof: a place is what it is. */

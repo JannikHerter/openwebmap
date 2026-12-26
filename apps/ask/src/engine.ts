@@ -461,6 +461,20 @@ const DIET = {
   glutenFree: /^gluten(fre|vrij)/i,
 };
 const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|gluten[- ]?vrij)/giu;
+/** "Veganes Frühstück", "vegetarian lunch menu": its lines on the menu, and what it is called. */
+const MEALS: Array<[TraitId[], (d: Dish) => boolean, RegExp]> = [
+  [
+    ["breakfast", "brunch"],
+    (d) => d.course === "breakfast" || /fr[üu]hst[üu]ck|breakfast|brunch|ontbijt/i.test(d.name),
+    /fr[üu]hst[üu]ck|breakfast|brunch|ontbijt|petit[- ]d[ée]jeuner/i,
+  ],
+  [["lunchMenu"], (d) => isLunch(d), /mittag|lunch|midi/i],
+  [
+    ["kidsMenu"],
+    (d) => d.course === "kids",
+    /^(kinder(gericht|men[üu]|karte|teller|essen)|kids|children|enfants?)/i,
+  ],
+];
 /**
  * "Veganer Döner", "vegan cake": a vegan bowl next to a döner with meat is none. One line has to
  * say both, unless there is nothing else at that place.
@@ -468,15 +482,27 @@ const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|g
 function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskCheck {
   const { dish, traits } = stop;
   const { wish } = check;
-  if (wish.type !== "trait" || check.verdict !== "yes" || wish.not) return check;
+  if (wish.type !== "trait" || check.verdict === "no" || wish.not) return check;
   if (wish.id !== "vegan" && wish.id !== "vegetarian" && wish.id !== "glutenFree") return check;
   const cake = traits.some((t) => t.id === "cake" && !t.not && !t.optional);
+  // ("veganes Frühstück" is no vegan burger beside a breakfast)
+  const meals =
+    dish?.length || cake || !traits.some((t) => t.id === wish.id && t.ofMeal)
+      ? []
+      : MEALS.filter(([ids]) => traits.some((t) => ids.includes(t.id) && !t.not && !t.optional));
+  // (a vegan porridge makes no vegan restaurant, but a vegan breakfast)
   if (
-    !(dish?.length || cake) ||
+    (check.verdict !== "yes" && !meals.length) ||
+    !(dish?.length || cake || meals.length) ||
     place.tags[`diet:${wish.id === "glutenFree" ? "gluten_free" : wish.id}`] === "only"
   )
     return check;
-  const isIt = (text: string) => (dish?.length ? dish.some((w) => serves(text, w)) : isCake(text));
+  const isIt = (text: string) =>
+    dish?.length
+      ? dish.some((w) => serves(text, w))
+      : cake
+        ? isCake(text)
+        : meals.some(([, , called]) => called.test(text));
   const diet = wish.id;
   const other = elsewhen(place, stop, clock);
   // (it has to be called that: a soup with a salad on the side is no vegan salad)
@@ -485,15 +511,25 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       fresh(d.seen, clock.now) &&
       !other(d) &&
       (diet === "glutenFree" ? isGlutenFree(d.quote) : d[diet]) &&
-      isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) &&
-      isIt(d.quote),
+      (meals.length
+        ? meals.some(([, served]) => served(d))
+        : isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) && isIt(d.quote)),
   );
   const line = dish?.length ? withDish(called, dish)[0] : called[0];
   if (line) return { wish, verdict: "yes", evidence: fromSite(line), detail: priced(line) };
   // "Wir haben auch veganen Kuchen", "Burger auch vegetarisch": the two words side by side, and
   // not in a list
-  const text = check.detail?.dish ? "" : (check.evidence?.quote ?? "");
-  const plain = text
+  const quotes = [check.detail?.dish ? undefined : check.evidence];
+  // (the breakfast's own sentence may say it: "Unser Frühstück ist vegan")
+  for (const [ids] of meals)
+    for (const f of place.facts)
+      if (f.type === "trait" && ids.includes(f.trait) && f.value && fresh(f.seen, clock.now))
+        quotes.push(fromSite(f));
+  const found = quotes.find((e) => !!e?.quote && saysBoth(e.quote, diet, isIt));
+  return found ? { ...check, evidence: found } : { wish, verdict: "unknown" };
+}
+function saysBoth(quote: string, diet: keyof typeof DIET, isIt: (text: string) => boolean) {
+  const plain = quote
     .replace(GLUTEN_FREE, "glutenfree")
     // ("Pizza (vegan möglich)", "Burger – auch vegan", but "Burger (vegane Mayo)" and
     // "Pasta - Vegetarisch - Burger")
@@ -503,13 +539,12 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     )
     // ("Pizza-Pasta-Vegan-Burger")
     .replace(/\p{L}+(-\p{L}+){3,}/gu, (list) => list.replaceAll("-", ", "));
-  const one = plain.split(/[^\p{L}\s–-]+|\s[–-]+\s/u).some((part) => {
+  return plain.split(/[^\p{L}\s–-]+|\s[–-]+\s/u).some((part) => {
     const said = part.split(/[^\p{L}]+/u).filter((w) => w && !BETWEEN.test(w));
     return said.some(
       (w, i) => DIET[diet].test(w) && [said[i - 1], said[i + 1]].some((x) => !!x && isIt(x)),
     );
   });
-  return one ? { ...check } : { wish, verdict: "unknown" };
 }
 
 /** What "a coffee" is, the plain cup first. */

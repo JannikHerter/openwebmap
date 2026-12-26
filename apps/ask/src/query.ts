@@ -77,7 +77,12 @@ const optional = (o: Raw) => (o.optional === true ? { optional: true } : {});
 function readTraits(v: unknown): AskTrait[] {
   const all = list(v, MAX.traits, "traits", (x): AskTrait => {
     const t = object(x, "trait");
-    return { id: oneOf(TRAITS)(t.id), ...optional(t), ...(t.not === true ? { not: true } : {}) };
+    return {
+      id: oneOf(TRAITS)(t.id),
+      ...optional(t),
+      ...(t.not === true ? { not: true } : {}),
+      ...(t.ofMeal === true ? { ofMeal: true } : {}),
+    };
   });
   return all.filter((t, i) => all.findIndex((o) => o.id === t.id) === i);
 }

@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { AskParseRequest, AskParseResponse, AskQuery } from "@openwebmap/shared/ask";
 import type { RateLimiter } from "@openwebmap/shared/limits";
 import type { Lexicon } from "../parse/rules.ts";
-import { moneyIn, parseRules } from "../parse/rules.ts";
+import { moneyIn, parseRules, withMeal } from "../parse/rules.ts";
 import { readQuery, shorten } from "../query.ts";
 import type { Budget } from "./budget.ts";
 import { redact, redactAll, restore } from "./redact.ts";
@@ -81,7 +81,9 @@ export class Reader {
         s.price && !s.price.currency && money ? { ...s, price: { ...s.price, ...money } } : s,
       );
       const query = readQuery({ ...back, stops, notUnderstood: shorten(back.notUnderstood) });
-      return query ? { query, by: "model" as const } : without("unrelated");
+      return query
+        ? { query: withMeal(question, query), by: "model" as const }
+        : without("unrelated");
     };
     const known = this.kept.get(this.key(text, before));
     if (known !== undefined) return known ? whole(known) : without("unrelated");

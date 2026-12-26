@@ -44,6 +44,8 @@ Options looked at:
     open, a playground without hours, a playground that nobody names a price for, a shop that nobody names a
     chain for, and a park with no big road or railway on the map near it, nor near any point of its edge (`traffic-noise.ts`). A car park, a bench or a viewpoint without hours counts like the playground. There are only these.
   - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
+  - "Veganer Döner", "vegan breakfast": one line of the menu or one sentence has to say both. "Breakfast, and vegan
+    dishes" are two wishes, each with its own proof (`ofMeal` in the query).
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
   - What something is follows from all its tags, not from one: a river isn't a lake, an outdoor pool in January isn't

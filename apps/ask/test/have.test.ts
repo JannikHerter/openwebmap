@@ -1137,11 +1137,14 @@ it("reads what one can do there as a wish about the places shown", () => {
       ["bekommt man dort Frühstück?", "breakfast"],
       ["welche bieten Parkplätze an?", "parking"],
       ["bei welchen kann man parken?", "parking"],
+      ["bei welchem gibt es Frühstück?", "breakfast"],
+      ["gibt es bei denen Parkplätze?", "parking"],
     ],
     ...[
       ["can I park there?", "parking"],
       ["do they serve breakfast?", "breakfast"],
       ["can we have breakfast there?", "breakfast"],
+      ["in which is there parking?", "parking"],
       ["can't I park there?", "parking"],
       ["do you get breakfast there?", "breakfast"],
       ["which ones include breakfast?", "breakfast"],
@@ -1167,6 +1170,10 @@ it("hands back what it can't say of the places shown, and searches for nothing e
     ...["kann man da auch essen?", "gibt es da was zu essen?", "haben die was zu essen?"],
     ...["kann man da um 20 Uhr essen?", "kann man da schwimmen?", "servieren die Essen?"],
     ...["does it serve food?", "can we eat there at 8pm?", "do they do lunch?"],
+    ...["can we eat there and then go to the cinema?", "kann man da mit Hund essen?"],
+    ...["kann man da parken und in der Nähe essen?"],
+    // (whose Sunday it is)
+    ...["wo kann man am Sonntag hin und danach ein Eis essen?"],
     // (all of it, or nothing)
     ...["kann man da parken und essen?", "kun je er parkeren en eten?"],
     ...["on peut y manger et se garer ?", "kann man da frühstücken und zu Abend essen?"],
@@ -1207,6 +1214,31 @@ it("takes several wishes out of one question, and doesn't promise what is includ
     expect(query?.stops, then).toMatchObject([
       { find: ["tourism=hotel"], traits: [{ id: "parking" }, { id: "breakfast" }] },
     ]);
+  }
+  for (const then of [
+    "can we have breakfast there and park?",
+    "is there breakfast there and parking?",
+  ])
+    expect(after("Hotels in Ulm", then).query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "breakfast" }, { id: "parking" }] },
+    ]);
+  // (what is known already, or who comes along, is no reason to hand it back)
+  for (const [first, then, ids] of [
+    ["Restaurants in Ulm", "kann man da mit Hund und Kindern essen?", ["dogs"]],
+    ["Restaurants in Ulm", "can we eat there with kids and a dog?", ["dogs"]],
+    ["Restaurants in Ulm", "kann man da draußen sitzen und essen?", ["outdoorSeating"]],
+    [
+      "Restaurant mit Terrasse",
+      "kann man da draußen sitzen und vegan essen?",
+      ["outdoorSeating", "vegan"],
+    ],
+  ] as const) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(
+      query?.stops.map((s) => s.traits.map((t) => t.id)),
+      then,
+    ).toEqual([ids]);
   }
   const paid = after("Hotels in Ulm", "is breakfast included?");
   expect(paid.left).toEqual(["included"]);

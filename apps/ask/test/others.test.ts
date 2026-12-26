@@ -39,6 +39,7 @@ describe("whose offer it is", () => {
       "Close to vegan restaurants and cafés",
       // beside us
       "Neben uns ist ein Café, das Frühstück anbietet",
+      "Opposite us, a cafe serves breakfast",
       "Im benachbarten Restaurant gibt es veganes Essen",
       "Direkt nebenan befindet sich ein Café, das Frühstück anbietet",
       "Het ontbijt is bij de bakker om de hoek",
@@ -59,6 +60,7 @@ describe("whose offer it is", () => {
       ["Partnerhotel des ADFC: Hunde willkommen", "dogs"],
       ["Ruhige Lage in der Nähe von Restaurants und Geschäften", "quiet"],
       ["Free wifi near shops and restaurants", "wifi"],
+      ["Hotel nahe Restaurants, die Zimmer haben kostenloses WLAN", "wifi"],
       ["Kostenloses WLAN, das Restaurant ist gegenüber", "wifi"],
       ["Free wifi in the bar and in the adjoining restaurant of our hotel", "wifi"],
       ["Dein Café nebenan – Frühstück ab 8 Uhr", "breakfast"],

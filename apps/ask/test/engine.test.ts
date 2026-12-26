@@ -39,12 +39,16 @@ const dish = (name: string, price: number, more: Partial<Dish> = {}): Dish => ({
   seen,
   ...more,
 });
-const trait = (id: "vegan" | "quiet" | "glutenFree" | "wifi", value = true): Fact => ({
+const trait = (
+  id: "vegan" | "quiet" | "glutenFree" | "wifi" | "breakfast",
+  value = true,
+  quote = `«${id}»`,
+): Fact => ({
   type: "trait",
   trait: id,
   value,
   url,
-  quote: `«${id}»`,
+  quote,
   seen,
 });
 
@@ -500,6 +504,38 @@ describe("answers come from stored facts only", () => {
     expect(fits("Café mit Kuchen unter 7 €")).toEqual(["n2"]);
     expect(fits("Kuchen unter 10 €")).toEqual(["n1", "n2"]);
     expect(fits("latte under €4")).toEqual(["n4"]);
+    db.close();
+  });
+
+  it("proves a vegan breakfast by a breakfast that is vegan, and no burger beside it", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const says = (id: "vegan" | "breakfast", quote: string) => trait(id, true, quote);
+    const breakfast = says("breakfast", "Frühstück ab 9 Uhr");
+    const add = (id: string, facts: Fact[], dishes: Dish[], tags = {}) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { amenity: "cafe", name: id, ...tags } },
+        facts,
+        dishes,
+      );
+    const vegan = { vegan: true, vegetarian: true };
+    add("n1", [breakfast, says("vegan", "Vegane Burger")], [dish("Burger", 9, vegan)]);
+    add("n2", [breakfast], [dish("Porridge", 7, { ...vegan, course: "breakfast" })]);
+    add("n3", [says("breakfast", "Unser Frühstück ist auch vegan"), says("vegan", "vegan")], []);
+    add("n4", [breakfast], [], { "diet:vegan": "only" });
+    const fits = (question: string) => {
+      const { query, left } = parseRules(question);
+      expect(left, question).toEqual([]);
+      const { stops } = new Engine(db).answer(
+        { query: query as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id).sort();
+    };
+    expect(fits("veganes Frühstück")).toEqual(["n2", "n3", "n4"]);
+    expect(fits("vegan breakfast")).toEqual(["n2", "n3", "n4"]);
+    // (two wishes)
+    expect(fits("Café mit Frühstück und veganen Gerichten")).toEqual(["n1", "n3", "n4"]);
     db.close();
   });
 

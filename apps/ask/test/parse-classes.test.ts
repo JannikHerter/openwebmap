@@ -2128,3 +2128,29 @@ it("takes no set phrase for a place", () => {
   const alone = parseRules("Hotels in Ulm", undefined, lexicon).query;
   expect(parseRules("zur Not", alone, lexicon).query?.stops).toEqual(alone?.stops);
 });
+
+it("ends a landmark's name in front of an hour", () => {
+  for (const question of ["cafe near the station before 7", "cafe near the station until 10"]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(query?.where, question).toMatchObject({ text: "station" });
+    expect(left.length, question).toBeGreaterThan(0);
+  }
+});
+
+it("knows a vegan breakfast from a breakfast and vegan dishes", () => {
+  const ofMeal = (question: string) =>
+    parseRules(question, undefined, lexicon).query?.stops[0]?.traits.flatMap((t) =>
+      t.ofMeal ? [t.id] : [],
+    );
+  for (const question of [
+    ...["veganes Frühstück", "vegan brunch", "veganistisch ontbijt", "petit-déjeuner végétalien"],
+    ...["vegan options for breakfast", "veganer Mittagstisch"],
+  ])
+    expect(ofMeal(question), question).toEqual(["vegan"]);
+  expect(ofMeal("vegan und glutenfrei frühstücken")).toEqual(["vegan", "glutenFree"]);
+  for (const question of [
+    ...["Café mit Frühstück und veganen Gerichten", "Hotel mit Frühstück, vegan"],
+    ...["vegane Restaurants mit Frühstück", "Frühstück ohne vegan"],
+  ])
+    expect(ofMeal(question), question).toEqual([]);
+});
