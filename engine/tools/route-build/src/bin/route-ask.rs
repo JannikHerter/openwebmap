@@ -38,6 +38,8 @@ fn valhalla(host: &str, vehicle: &Vehicle, a: Point, b: Point, bbox: &[f64]) -> 
         "bike-road" => bike("\"Road\",\"use_roads\":0.6"),
         "bike-mountain" => bike("\"Mountain\",\"avoid_bad_surfaces\":0"),
         "bike-electric" => bike("\"Hybrid\",\"cycling_speed\":22,\"use_hills\":0.8"),
+        "foot" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"walkway_factor\":0.75,\"sidewalk_factor\":0.85,\"use_tracks\":0.8}}".into(),
+        "foot-wheelchair" => "\"costing\":\"pedestrian\",\"costing_options\":{\"pedestrian\":{\"use_ferry\":0.5,\"type\":\"wheelchair\"}}".into(),
         _ => "\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}"
             .into(),
     };
@@ -114,9 +116,10 @@ fn main() {
                 let node = block.nodes[block.nodes.partition_point(|n| n.first <= e) - 1];
                 let lane = vehicle.mode().lane(d.way(&block, edge.way), edge.reversed);
                 println!(
-                    "  {b:x}/{e}: {length} m, {:.1} s, {} km/h, class {}, kind {}, junction kind {} flags {:b}, residents {}, nowhere {}",
+                    "  {b:x}/{e}: {length} m, {:.1} s, {:.1} km/h, class {}, kind {}, junction kind {} flags {:b}, residents {}, nowhere {}",
                     f64::from(*time) / 1000.0,
-                    vehicle.speed(&lane, edge),
+                    // (a walker's is in thousandths)
+                    f64::from(vehicle.speed(&lane, edge)) * 3600.0 / f64::from(vehicle.takes(1, 400, 1)),
                     lane.class,
                     lane.kind,
                     node.kind,

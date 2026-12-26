@@ -460,7 +460,7 @@ impl<'a> Graph<'a> {
             if self.base(road) == NONE {
                 continue;
             }
-            if slot < 8 && e.restrictions >> slot & 1 == 1 {
+            if slot < 8 && e.restrictions >> slot & 1 == 1 && r.mode.heeds_signs() {
                 self.banned += 1;
                 continue;
             }

@@ -3,9 +3,9 @@
 //! The hierarchy's shortcuts between its upper nodes are made of these only. What a turn costs is worked out
 //! already, because that takes all roads of a junction, and most aren't here.
 
-use crate::cost::ms;
 use crate::files::{Input, get_keys, put, put_keys, put_near};
 use crate::states::{BlockKey, Carry, Phase};
+use crate::vehicle::Vehicle;
 use owm_graph::shapes::Point;
 use std::collections::BTreeSet;
 
@@ -18,7 +18,7 @@ pub struct FastState {
     pub begun: bool,
     pub carry: Carry,
     pub length: u32,
-    /// km/h
+    /// As [`Vehicle::speed`] says.
     pub speed: u32,
     /// How much worse than its time the road is, as [`crate::cost::Car::factor`] says.
     pub factor: u32,
@@ -26,13 +26,13 @@ pub struct FastState {
 
 impl FastState {
     /// What the length of the road costs, in milliseconds.
-    pub fn along(&self, top_speed: u32) -> u32 {
-        ms(self.length, self.factor, self.speed.min(top_speed))
+    pub fn along(&self, vehicle: &Vehicle) -> u32 {
+        vehicle.takes(self.length, self.factor, self.speed.min(vehicle.top_speed()))
     }
 
     /// How long the length of the road takes, in milliseconds.
-    pub fn time(&self, top_speed: u32) -> u32 {
-        ms(self.length, 400, self.speed.min(top_speed))
+    pub fn time(&self, vehicle: &Vehicle) -> u32 {
+        vehicle.takes(self.length, 400, self.speed.min(vehicle.top_speed()))
     }
 }
 

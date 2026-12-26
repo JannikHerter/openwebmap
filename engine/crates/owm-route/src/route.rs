@@ -660,7 +660,7 @@ impl RouteJob {
                 Some(r) => (roads.time(vehicle, &no_news, &[r])[0].1, roads.edge(r).1.length),
                 None => {
                     let f = middle.state(v);
-                    (f.time(vehicle.top_speed()), f.length)
+                    (f.time(vehicle), f.length)
                 }
             };
             times.push(time);
@@ -828,11 +828,7 @@ impl Middle {
                 }
                 None => self.first[c] + t.state,
             };
-            out.push(Jump {
-                to,
-                cost: s.along(vehicle.top_speed()).saturating_add(t.cost).min(INF),
-                wait: t.wait,
-            });
+            out.push(Jump { to, cost: s.along(vehicle).saturating_add(t.cost).min(INF), wait: t.wait });
         }
     }
 }

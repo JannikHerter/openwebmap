@@ -185,7 +185,7 @@ impl Data {
         let (Some(a), Some(&share)) = (part.arcs.get(arc as usize), shares.get(arc as usize)) else {
             return Err(Stop::Damaged);
         };
-        Ok(files::time(a.1, share))
+        Ok(files::time(a.1, share, self.mode.shares()))
     }
 
     /// Asks for what [`Data::time`] reads.

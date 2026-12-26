@@ -43,10 +43,11 @@ struct Town {
 }
 
 /// One direction of a way: Valhalla's words. Every way is open to cars with several people (bit 7), which many
-/// closed ones are: that must not open it to others. Bikes (bit 2) may use all but the largest roads, most of them also
-/// where cars may not, on a bad surface or a lane of their own.
+/// closed ones are: that must not open it to others. Bikes (bit 2) and walkers (1 and 8) may use all but the largest
+/// roads, most of them also where cars may not, on a surface that is too bad for wheelchairs, or a lane of their own.
 fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64; 3] {
-    let who = |open| u64::from(open) | 1 << 7 | u64::from(class > 0 && (open || class != 4)) << 2;
+    let slow = |open| if class > 0 && (open || class != 4) { 0b1_0000_0110 } else { 0 };
+    let who = |open| u64::from(open) | 1 << 7 | slow(open);
     let access = who(open) | who(back) << 12;
     let (surface, lane) = (if open { 1 } else { 4 }, class / 2);
     [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents)]
@@ -80,8 +81,8 @@ fn town(seed: u64) -> Town {
         ways,
         rare: vec![0],
         access: vec![0xfff],
-        // for cars, and for cars and bikes
-        rules: vec![[0, 0, 1 << 4], [0, 0, 0b101 << 4]],
+        // for cars, and for all
+        rules: vec![[0, 0, 1 << 4], [0, 0, 0b1_0000_0111 << 4]],
         admins: vec![vec![]],
     };
     let wide = if seed == WIDE { 9 } else { 1 };
@@ -241,7 +242,12 @@ fn town(seed: u64) -> Town {
 
 /// Goes along a route and looks for anything a driver may not do. Written without the engine's own rules.
 fn check(roads: &Roads, d: &Dictionary, r: &Route) {
-    let who = if roads.mode == Mode::Car { 1 } else { 1 << 2 };
+    let who = match roads.mode {
+        Mode::Car => 1,
+        Mode::Bike => 1 << 2,
+        Mode::Foot => 1 << 1,
+        Mode::Wheelchair => 1 << 8,
+    };
     let way: Vec<u32> =
         r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
     let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
@@ -252,7 +258,8 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
         let Some(&next) = way.get(i + 1) else { continue };
         let (at, came) = roads.end(road).unwrap();
         assert_eq!(at, roads.start(next), "a gap");
-        assert_eq!(e.restrictions >> slot(next) & 1, 0, "a turn that isn't allowed");
+        let walks = matches!(roads.mode, Mode::Foot | Mode::Wheelchair);
+        assert!(walks || e.restrictions >> slot(next) & 1 == 0, "a turn that isn't allowed");
         if slot(next) == came as u32 {
             assert!(!way[..i].contains(&next), "back and forth");
         }
@@ -281,7 +288,9 @@ fn measure(roads: &Roads, vehicle: &Vehicle, r: &Route) {
     let (_, length, time) = r.roads[way.len() - 1];
     let (wait, _) = roads.time(vehicle, &|_| Live::Unknown, &way)[way.len() - 1];
     let last = way[way.len() - 1];
-    let drive = (time - wait) * vehicle.speed(&roads.lane(last), roads.edge(last).1) / 3600;
+    let speed = vehicle.speed(&roads.lane(last), roads.edge(last).1);
+    let metre = u64::from(vehicle.takes(1, 400, 1));
+    let drive = (u64::from(time - wait) * u64::from(speed) / metre) as u32;
     assert!(way.len() == 1 || drive.abs_diff(length) < 2, "{length} m, {time} ms, {wait} of them before it");
 }
 
@@ -306,11 +315,14 @@ fn build(seed: u64, part: usize, vehicle: Vehicle) -> (Town, String) {
     (t, folder)
 }
 
+const OTHERS: [(u64, usize, &str); 4] =
+    [(21, WHOLE, "bike-city"), (22, PARTS, "bike-road"), (23, PARTS, "foot"), (24, WHOLE, "foot-wheelchair")];
+
 #[test]
 fn routes_are_the_best_and_break_no_rule() {
     let cars = [WHOLE, PARTS].into_iter().flat_map(|part| (1..=3).map(move |seed| (seed, part, "car")));
     // (seeds of their own: the files of a town are in one folder)
-    for (seed, part, name) in cars.chain([(21, WHOLE, "bike-city"), (22, PARTS, "bike-road")]) {
+    for (seed, part, name) in cars.chain(OTHERS) {
         let vehicle = Vehicle::named(name).unwrap();
         let (t, folder) = build(seed, part, vehicle);
         let blocks = t.blocks.iter().map(|b| (b.key, Rc::new(b.clone()))).collect();

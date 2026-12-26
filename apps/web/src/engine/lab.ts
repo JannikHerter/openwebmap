@@ -12,7 +12,7 @@ import { readRange } from "./read.ts";
  * Development only (engine-lab.html): a route the browser computes from static files, next to the
  * server's. Tap the map for the start, again for the destination. With ?times=lon,lat the driving
  * times to 100 places in view instead, from a pin that can be dragged. ?vehicle=bike-city asks
- * for a city bike's (or -road, -mountain, -electric). The files come from
+ * for a city bike's (or -road, -mountain, -electric), foot and foot-wheelchair for a walker's. The files come from
  * /tiles/ (OWM_TILES=<folder> pnpm dev:web), the module next to them as route.wasm.
  */
 
@@ -108,17 +108,20 @@ async function minutes(engine: EngineHost, from: Point, to: Point[]) {
 
 async function server(from: Point, to: Point): Promise<Result | undefined> {
   const start = performance.now();
-  const bike = vehicle.split("-")[1];
-  const bikeType = (bike === "electric" ? "ebike" : bike) as BikeType;
+  const [mode, kind] = vehicle.split("-");
+  const bikeType = (kind === "electric" ? "ebike" : (kind ?? "city")) as BikeType;
+  const options = { ...DEFAULT_ROUTE_OPTIONS, bikeType, wheelchair: kind === "wheelchair" };
+  const costing = mode === "bike" ? "bicycle" : mode === "foot" ? "pedestrian" : "auto";
   const response = await fetch("/api/route/route", {
     method: "POST",
     body: JSON.stringify({
       locations: [from, to].map(([lon, lat]) => ({ lon, lat })),
-      costing: bike ? "bicycle" : "auto",
-      costing_options: bike
-        ? costingOptions("bicycle", { ...DEFAULT_ROUTE_OPTIONS, bikeType }, false)
-        : // as the files here: without live speeds
-          { auto: { speed_types: ["freeflow", "constrained"] } },
+      costing,
+      costing_options:
+        costing === "auto"
+          ? // as the files here: without live speeds
+            { auto: { speed_types: ["freeflow", "constrained"] } }
+          : costingOptions(costing, options, false),
       directions_type: "none",
     }),
   });
