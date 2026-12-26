@@ -4,13 +4,14 @@
 //! 2. An exact search in the blocks around each end until it reaches the hierarchy, and the hierarchy's own search
 //!    between the two.
 //! 3. Which blocks the arcs it found pass through.
-//! 4. An exact search in just these blocks.
+//! 4. An exact search in just these blocks; in the middle of a long route only over their fast roads ([`Middle`]).
 //!
 //! So the hierarchy only says where to look. Every turn of the answer comes from the graph itself, and small
-//! changes (a lower top speed, a slow road) are taken into account.
+//! changes (a lower top speed, a slow road) are taken into account, in the middle among the fast roads.
 
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};
+use crate::fast::{Fast, FastState};
 use crate::files::{Around, Parent};
 use crate::snap::{Snap, cell_of, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
@@ -47,8 +48,9 @@ pub struct Work {
     /// Nodes and arcs of the hierarchy.
     pub nodes: usize,
     pub arcs: usize,
-    /// Blocks of the graph in the last search, and states it came to.
+    /// Blocks of the graph in the last search, those of which only the fast roads were read, and states it came to.
     pub blocks: usize,
+    pub fast: usize,
     pub states: usize,
     /// What the hierarchy expects the route to cost, `u32::MAX` if it found none.
     pub expected: u32,
@@ -95,9 +97,16 @@ pub struct RouteJob {
     data: Rc<Data>,
     ask: Request,
     ends: Option<[Option<End>; 2]>,
-    /// The blocks to search in.
-    corridor: Option<BTreeSet<BlockKey>>,
+    corridor: Option<Corridor>,
     work: Work,
+}
+
+/// The blocks to search in.
+#[derive(Default)]
+struct Corridor {
+    whole: BTreeSet<BlockKey>,
+    /// Those whose fast roads are enough. Where the way changes from one kind to the other, a block is in both.
+    fast: BTreeSet<BlockKey>,
 }
 
 impl Job for RouteJob {
@@ -125,9 +134,7 @@ impl RouteJob {
     pub fn truth(&mut self, s: &Store, roads: &Roads) -> Result<Answer, Stop> {
         self.find_ends(s)?;
         match &self.ends {
-            Some([Some(from), Some(to)]) => {
-                self.finish(roads, &|b| self.data.shapes(s, b), &from.snap, &to.snap)
-            }
+            Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), &from.snap, &to.snap),
             _ => Ok(None),
         }
     }
@@ -182,33 +189,59 @@ impl RouteJob {
         let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };
         if self.corridor.is_none() {
             let mut work = self.work;
-            let mut near = BTreeSet::new();
+            let mut c = Corridor::default();
             let direct = Self::direct(from, to);
             let found = self.hierarchy(s, from, to, &mut work)?;
             match (direct, found) {
                 // over there, not farther than the hierarchy begins
                 (Some((cost, state)), f) if f.as_ref().is_none_or(|f| cost <= f.cost) => {
-                    from.way(state, &mut near);
+                    from.way(state, &mut c.whole);
                 }
                 (_, Some(f)) => {
                     let lists = f.arcs.iter().map(|&(up, block, arc)| self.data.way(s, up, block, arc));
-                    near.extend(gather(lists)?.into_iter().flatten());
-                    from.way(f.states[0], &mut near);
-                    to.way(f.states[1], &mut near);
+                    let lists = gather(lists)?;
+                    // those upwards were found from the top
+                    let ups = f.arcs.iter().filter(|a| a.0).count();
+                    let mut at = from.roads[f.states[0] as usize].0;
+                    for i in (0..ups).rev().chain(ups..lists.len()) {
+                        let (blocks, fast) = &lists[i];
+                        let kind = if *fast && self.ask.car.usual() { &mut c.fast } else { &mut c.whole };
+                        // the turn onto an arc's first road is with the road before it
+                        kind.insert(at);
+                        kind.extend(blocks);
+                        at = *blocks.last().unwrap_or(&at);
+                    }
+                    from.way(f.states[0], &mut c.whole);
+                    to.way(f.states[1], &mut c.whole);
                 }
                 // there is no way
-                _ => near.extend(from.snap.near.blocks.iter().chain(&to.snap.near.blocks)),
+                _ => c.whole.extend(from.snap.near.blocks.iter().chain(&to.snap.near.blocks)),
             }
             // the shapes of the roads at both ends are there
-            near.extend(from.own.iter().chain(&to.own));
-            self.corridor = Some(near);
+            c.whole.extend(from.own.iter().chain(&to.own));
+            self.corridor = Some(c);
             self.work = work;
         }
         let Some(corridor) = &self.corridor else { return Ok(None) };
         // asked for together with the roads, unpacked where the way goes
-        self.data.prefetch_shapes(s, corridor);
-        let roads = self.data.roads(s, corridor)?;
-        self.finish(&roads, &|b| self.data.shapes(s, b), &from.snap, &to.snap)
+        self.data.prefetch_shapes(s, &corridor.whole);
+        self.data.prefetch_fast_lines(s, &corridor.fast);
+        let fast = gather(corridor.fast.iter().map(|&k| Ok((k, self.data.fast(s, k)?))));
+        let mut whole = corridor.whole.clone();
+        if let Ok(fast) = &fast {
+            // A turn restriction that began on a fast road and goes on in a whole block: the rule is where it began.
+            while let Some(b) = fast
+                .iter()
+                .filter(|f| whole.contains(&f.0))
+                .flat_map(|f| f.1.states.iter().flat_map(|s| &s.carry))
+                .find(|c| !whole.contains(&c.0))
+            {
+                whole.insert(b.0);
+            }
+        }
+        let roads = self.data.roads(s, &whole);
+        let (fast, roads) = (fast?, roads?);
+        self.finish(s, &roads, &Middle::new(&roads, fast), &from.snap, &to.snap)
     }
 
     /// The best way that doesn't touch the hierarchy: its cost, and its last state in the search around the start.
@@ -458,12 +491,15 @@ impl RouteJob {
     /// The best way over the roads that are here.
     fn finish(
         &self,
+        s: &Store,
         roads: &Roads,
-        shapes_of: &dyn Fn(BlockKey) -> Result<Shapes, Stop>,
+        middle: &Middle,
         from: &Snap,
         to: &Snap,
     ) -> Result<Answer, Stop> {
         let mut g = Graph::new(roads);
+        // the states of the whole blocks have the numbers after those of the fast roads
+        let whole = middle.count();
         let none = BTreeMap::new();
         let (first, last) = (from.sides(roads, &none, true)?, to.sides(roads, &none, false)?);
         let ends = self.begin(&mut g, &last, false);
@@ -472,12 +508,19 @@ impl RouteJob {
         let starts = self.begin(&mut g, &first, true);
         let mut reached = Reached::default();
         let mut best = (u32::MAX, NONE);
-        let mut next = Vec::new();
+        let (mut next, mut jumps) = (Vec::new(), Vec::new());
         let mut go = |g: &mut Graph, reached: &mut Reached, v: u32, d: u32, by: u32| {
-            next.clear();
-            g.expand(v, &self.ask.car, &no_news, &mut next);
-            for &(t, w) in &next {
-                reached.offer(t, d.saturating_add(w), by);
+            if let Some(v) = v.checked_sub(whole) {
+                next.clear();
+                g.expand(v, &self.ask.car, &no_news, &mut next);
+                for &(t, w) in &next {
+                    reached.offer(whole + t, d.saturating_add(w), by);
+                }
+            }
+            jumps.clear();
+            middle.jumps(g, v, &self.ask.car, &mut jumps);
+            for j in &jumps {
+                reached.offer(j.to, d.saturating_add(j.cost), by);
             }
         };
         // Where the destination lies behind us on the same road the way leads around: then the first road isn't
@@ -486,8 +529,8 @@ impl RouteJob {
         for (s, x) in starts {
             let road = g.states[s as usize].road;
             match goal.get(&road) {
-                Some(&rest) if x + rest < ZERO => around.push((s, x)),
-                _ => reached.offer(s, x, NONE),
+                Some(&rest) if x + rest < ZERO => around.push((whole + s, x)),
+                _ => reached.offer(whole + s, x, NONE),
             }
         }
         for (k, &(s, x)) in around.iter().enumerate() {
@@ -497,7 +540,8 @@ impl RouteJob {
             if d.saturating_add(least) >= best.0 || d >= INF {
                 break;
             }
-            if let Some(&rest) = goal.get(&g.states[v as usize].road) {
+            let road = v.checked_sub(whole).map(|v| g.states[v as usize].road);
+            if let Some(&rest) = road.and_then(|r| goal.get(&r)) {
                 best = best.min((d + rest, v));
             }
             go(&mut g, &mut reached, v, d, v);
@@ -505,68 +549,200 @@ impl RouteJob {
         if best.1 == NONE {
             return Ok(None);
         }
-        let mut way = vec![g.states[best.1 as usize].road];
-        let mut v = best.1;
+        let mut way = vec![best.1];
         loop {
-            v = reached.by[v as usize];
+            let v = reached.by[way[way.len() - 1] as usize];
             if v == NONE {
                 break;
             }
             if let Some(&(s, _)) = around.get((NONE - 1 - v) as usize) {
-                way.push(g.states[s as usize].road);
+                way.push(s);
                 break;
             }
-            way.push(g.states[v as usize].road);
+            way.push(v);
         }
         way.reverse();
 
+        // of each road how long it takes, and the junction before it
+        let end = way.len() - 1;
+        let car = &self.ask.car;
+        let (mut times, mut waits, mut lengths) = (Vec::new(), vec![0], Vec::new());
+        let road = |g: &Graph, v: u32| v.checked_sub(whole).map(|v| g.states[v as usize].road);
+        for &v in &way {
+            let (time, length) = match road(&g, v) {
+                Some(r) => (roads.time(car, &no_news, &[r])[0].1, roads.edge(r).1.length),
+                None => {
+                    let f = middle.state(v);
+                    (f.time(car.top_speed), f.length)
+                }
+            };
+            times.push(time);
+            lengths.push(length);
+        }
+        for w in way.windows(2) {
+            waits.push(match (road(&g, w[0]), road(&g, w[1])) {
+                (Some(a), Some(b)) => roads.time(car, &no_news, &[a, b])[1].0,
+                _ => {
+                    jumps.clear();
+                    middle.jumps(&mut g, w[0], car, &mut jumps);
+                    jumps.iter().filter(|j| j.to == w[1]).min_by_key(|j| j.cost).ok_or(Stop::Damaged)?.wait
+                }
+            });
+        }
         // how much of the first and the last road is driven
-        let share = |sides: &[(u32, u32)], road: u32| sides.iter().find(|x| x.0 == road).map(|x| x.1);
-        let begin = share(&first, way[0]).ok_or(Stop::Damaged)?;
-        let end = share(&last, way[way.len() - 1]).ok_or(Stop::Damaged)?;
-        let (waits, mut times): (Vec<_>, Vec<_>) =
-            roads.time(&self.ask.car, &no_news, &way).into_iter().unzip();
-        let mut lengths: Vec<u32> = way.iter().map(|&r| roads.edge(r).1.length).collect();
-        let last = way.len() - 1;
+        let share = |sides: &[(u32, u32)], v: u32| {
+            let road = road(&g, v)?;
+            sides.iter().find(|x| x.0 == road).map(|x| x.1)
+        };
+        let driven =
+            (share(&first, way[0]).ok_or(Stop::Damaged)?, share(&last, way[end]).ok_or(Stop::Damaged)?);
         let part = |v: u32, share: u32| ((u64::from(v) * u64::from(share)) >> 16) as u32;
         for v in [&mut times, &mut lengths] {
-            let (first, whole) = (part(v[0], begin), v[last]);
-            v[last] -= whole - part(whole, end).min(whole);
+            let (first, all) = (part(v[0], driven.0), v[end]);
+            v[end] -= all - part(all, driven.1).min(all);
             v[0] = v[0].saturating_sub(first);
         }
         // whoever drives only a part of the last road still waits at the junction before it
-        times.iter_mut().zip(waits).for_each(|(t, wait)| *t += wait);
-        let mut keys: BTreeSet<BlockKey> =
-            way.iter().map(|&r| roads.keys[roads.place(r).0 as usize]).collect();
-        // a road's shape may be with its other direction
-        keys.extend(way.iter().filter_map(|&r| roads.end(r)).map(|(j, _)| roads.keys[j.0 as usize]));
-        let shapes: BTreeMap<_, _> =
-            keys.iter().copied().zip(gather(keys.iter().map(|&b| shapes_of(b)))?).collect();
+        times.iter_mut().zip(waits).for_each(|(t, wait)| *t = t.saturating_add(wait));
+
+        let mut lines = Lines { roads, middle, shapes: BTreeMap::new(), fast: BTreeMap::new() };
+        let places: Vec<Place> = way
+            .iter()
+            .map(|&v| match road(&g, v) {
+                // a road out of the whole blocks: the way goes on over fast ones
+                Some(r) if roads.end(r).is_some() => Ok(Place::Whole(r)),
+                Some(_) => middle.same(&g, v).map(|(b, i)| Place::Fast(b, i)).ok_or(Stop::Damaged),
+                None => {
+                    let (b, i) = middle.place(v);
+                    Ok(Place::Fast(b, i))
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        lines.load(&self.data, s, &places)?;
         let place = |s: &Snap| match s.junction {
-            Some((b, n)) => {
-                shapes.get(&b).and_then(|x| x.positions.get(n as usize)).copied().ok_or(Stop::Damaged)
-            }
+            Some(j) => lines.position(j).ok_or(Stop::Damaged),
             None => Ok(s.at),
         };
-        let line = draw(roads, &shapes, &way, place(from)?, place(to)?, (begin, end))?;
+        let line = lines.draw(&places, place(from)?, place(to)?, driven)?;
         let mut work = self.work;
         work.blocks = roads.blocks.len();
+        work.fast = middle.keys.len();
         work.states = reached.cost.iter().filter(|&&x| x < u32::MAX).count();
+        let sum = |all: &[u32]| all.iter().fold(0, |a: u32, &b| a.saturating_add(b));
+        let name = |v: u32| match road(&g, v) {
+            Some(r) => {
+                let (b, k) = roads.place(r);
+                (roads.keys[b as usize], k)
+            }
+            None => (middle.keys[middle.place(v).0], middle.state(v).edge),
+        };
         Ok(Some(Route {
             cost: best.0 - ZERO,
-            time: times.iter().sum(),
-            length: lengths.iter().sum(),
+            time: sum(&times),
+            length: sum(&lengths),
             line,
-            roads: way
-                .iter()
-                .zip(lengths.iter().zip(&times))
-                .map(|(&r, (&l, &t))| {
-                    let (b, k) = roads.place(r);
-                    ((roads.keys[b as usize], k), l, t)
-                })
-                .collect(),
+            roads: way.iter().zip(lengths.iter().zip(&times)).map(|(&v, (&l, &t))| (name(v), l, t)).collect(),
             work,
         }))
+    }
+}
+
+/// The fast roads of some blocks as one graph. Their states have the numbers from 0, those of the whole blocks the
+/// ones after them. A block that is there as a whole too takes part with its whole roads; from these the way goes
+/// on over fast ones where the next block isn't there as a whole.
+#[derive(Default)]
+struct Middle {
+    keys: Vec<BlockKey>,
+    blocks: Vec<Rc<Fast>>,
+    /// Before each block: how many states.
+    first: Vec<u32>,
+    /// Its place among the whole ones.
+    whole: Vec<Option<u32>>,
+    /// Of the blocks that are in both: the states of a road (of the whole graph).
+    both: HashMap<u32, Vec<(usize, u32)>>,
+}
+
+/// A turn from or onto a fast road.
+struct Jump {
+    to: u32,
+    /// With the road after it.
+    cost: u32,
+    wait: u32,
+}
+
+impl Middle {
+    /// `blocks`: sorted by key.
+    fn new(roads: &Roads, blocks: Vec<(BlockKey, Rc<Fast>)>) -> Self {
+        let (keys, blocks): (Vec<_>, Vec<_>) = blocks.into_iter().unzip();
+        let mut m = Middle { first: vec![0], ..Middle::default() };
+        for (b, (&key, block)) in keys.iter().zip(&blocks).enumerate() {
+            m.first.push(m.first[b] + block.states.len() as u32);
+            let whole = roads.find(key);
+            m.whole.push(whole);
+            if let Some(w) = whole {
+                for (s, i) in block.states.iter().zip(0..) {
+                    let road = roads.edges[w as usize].saturating_add(s.edge);
+                    m.both.entry(road).or_default().push((b, i));
+                }
+            }
+        }
+        Middle { keys, blocks, ..m }
+    }
+
+    fn count(&self) -> u32 {
+        self.first.last().copied().unwrap_or(0)
+    }
+
+    /// The block of a fast state, and its number there.
+    fn place(&self, v: u32) -> (usize, u32) {
+        let b = self.first.partition_point(|&f| f <= v) - 1;
+        (b, v - self.first[b])
+    }
+
+    fn state(&self, v: u32) -> &FastState {
+        let (b, i) = self.place(v);
+        &self.blocks[b].states[i as usize]
+    }
+
+    /// The fast state that is the same as one of a whole block.
+    fn same(&self, g: &Graph, v: u32) -> Option<(usize, u32)> {
+        let v = v - self.count();
+        let s = &g.states[v as usize];
+        self.both.get(&s.road)?.iter().copied().find(|&(b, i)| {
+            let f = &self.blocks[b].states[i as usize];
+            (f.phase, f.begun) == (s.phase, s.begun) && f.carry == *g.carry_of(v)
+        })
+    }
+
+    /// The turns of a state that only the fast roads know.
+    fn jumps(&self, g: &mut Graph, v: u32, car: &Car, out: &mut Vec<Jump>) {
+        let count = self.count();
+        let Some((b, i)) = (if v < count { Some(self.place(v)) } else { self.same(g, v) }) else { return };
+        for t in self.blocks[b].turns_of(i) {
+            let c = match t.block {
+                None => Ok(b),
+                Some(k) => self.keys.binary_search(&self.blocks[b].others[k as usize]),
+            };
+            // a way out of the corridor
+            let Ok(c) = c else { continue };
+            let Some(s) = self.blocks[c].states.get(t.state as usize) else { continue };
+            let to = match self.whole[c] {
+                // the whole blocks know this turn
+                Some(_) if v >= count => continue,
+                Some(w) => {
+                    let road = g.r.edges[w as usize].saturating_add(s.edge);
+                    if road >= g.r.edges[w as usize + 1] {
+                        continue;
+                    }
+                    match g.named(road, s.phase, s.begun, s.carry.clone()) {
+                        NONE => continue,
+                        s => count + s,
+                    }
+                }
+                None => self.first[c] + t.state,
+            };
+            out.push(Jump { to, cost: s.along(car.top_speed).saturating_add(t.cost).min(INF), wait: t.wait });
+        }
     }
 }
 
@@ -633,50 +809,115 @@ impl Reached {
     }
 }
 
-/// The line of a way from one point on its first road to another on its last.
-fn draw(
-    roads: &Roads,
-    shapes: &BTreeMap<BlockKey, Shapes>,
-    way: &[u32],
-    from: Point,
-    to: Point,
-    (begin, end): (u32, u32),
-) -> Result<Vec<Point>, Stop> {
-    let mut out = vec![from];
-    for (i, &road) in way.iter().enumerate() {
-        let (first, last) = (i == 0, i + 1 == way.len());
-        let mut line = inner(roads, shapes, road).ok_or(Stop::Damaged)?;
-        let place =
-            |j: (u32, u32)| shapes.get(&roads.keys[j.0 as usize])?.positions.get(j.1 as usize).copied();
-        if first || last {
-            // only the part between the two points
-            let mut whole = vec![place(roads.start(road)).ok_or(Stop::Damaged)?];
-            whole.append(&mut line);
-            whole.extend(roads.end(road).and_then(|e| place(e.0)));
-            let steps: Vec<u64> = whole.windows(2).map(|w| metres(w[0], w[1]).max(1)).collect();
-            let sum: u64 = steps.iter().sum();
-            let (low, high) = (if first { begin } else { 0 }, if last { end } else { 65536 });
-            let mut at = 0u64;
-            for (k, p) in whole.iter().enumerate() {
-                let share = (at * 65536).checked_div(sum).unwrap_or(0) as u32;
-                let inside = share > low && share < high || k == 0 && !first || k + 1 == whole.len() && !last;
-                if inside {
-                    line.push(*p);
+/// Where the line of a road is.
+#[derive(Clone, Copy)]
+enum Place {
+    Whole(u32),
+    /// Block and state.
+    Fast(usize, u32),
+}
+
+/// The lines of the roads of a way.
+struct Lines<'a> {
+    roads: &'a Roads,
+    middle: &'a Middle,
+    shapes: BTreeMap<BlockKey, Shapes>,
+    /// By the block's place, with the roads they belong to.
+    fast: BTreeMap<usize, (Vec<u32>, Vec<Vec<Point>>)>,
+}
+
+impl Lines<'_> {
+    fn load(&mut self, data: &Data, s: &Store, way: &[Place]) -> Result<(), Stop> {
+        let (mut whole, mut fast) = (BTreeSet::new(), BTreeSet::new());
+        for &p in way {
+            match p {
+                Place::Whole(r) => {
+                    whole.insert(self.roads.place(r).0);
+                    // a road's shape may be with its other direction
+                    whole.extend(self.roads.end(r).map(|e| e.0.0));
                 }
-                at += steps.get(k).copied().unwrap_or(0);
+                Place::Fast(b, _) => {
+                    fast.insert(b);
+                }
             }
-        } else {
-            line.insert(0, place(roads.start(road)).ok_or(Stop::Damaged)?);
         }
-        out.append(&mut line);
+        let whole = whole.into_iter().map(|b| self.roads.keys[b as usize]);
+        let whole = gather(whole.map(|k| Ok((k, data.shapes(s, k)?))));
+        let fast = gather(fast.into_iter().map(|b| {
+            let lines = data.fast_lines(s, self.middle.keys[b])?;
+            Ok((b, (self.middle.blocks[b].edges(), lines)))
+        }));
+        self.shapes = whole?.into_iter().collect();
+        self.fast = fast?.into_iter().collect();
+        Ok(())
     }
-    out.push(to);
-    out.dedup();
-    Ok(out)
+
+    fn position(&self, (block, n): (BlockKey, u32)) -> Option<Point> {
+        self.shapes.get(&block)?.positions.get(n as usize).copied()
+    }
+
+    fn junction(&self, j: (u32, u32)) -> Option<Point> {
+        self.position((self.roads.keys[j.0 as usize], j.1))
+    }
+
+    /// A road's points without its last one.
+    fn of(&self, p: Place) -> Option<Vec<Point>> {
+        match p {
+            Place::Whole(r) => {
+                let mut l = vec![self.junction(self.roads.start(r))?];
+                l.append(&mut inner(self.roads, &self.shapes, r)?);
+                Some(l)
+            }
+            Place::Fast(b, i) => {
+                let (edges, lines) = self.fast.get(&b)?;
+                let edge = self.middle.blocks[b].states[i as usize].edge;
+                lines.get(edges.binary_search(&edge).ok()?).cloned()
+            }
+        }
+    }
+
+    /// The line of a way from one point on its first road to another on its last.
+    fn draw(
+        &self,
+        way: &[Place],
+        from: Point,
+        to: Point,
+        (begin, end): (u32, u32),
+    ) -> Result<Vec<Point>, Stop> {
+        let mut out = vec![from];
+        for (i, &road) in way.iter().enumerate() {
+            let (first, last) = (i == 0, i + 1 == way.len());
+            let mut line = self.of(road).ok_or(Stop::Damaged)?;
+            if first || last {
+                // only the part between the two points
+                let mut whole = std::mem::take(&mut line);
+                if let Place::Whole(r) = road {
+                    whole.extend(self.roads.end(r).and_then(|e| self.junction(e.0)));
+                }
+                let steps: Vec<u64> = whole.windows(2).map(|w| metres(w[0], w[1]).max(1)).collect();
+                let sum: u64 = steps.iter().sum();
+                let (low, high) = (if first { begin } else { 0 }, if last { end } else { 65536 });
+                let mut at = 0u64;
+                for (k, p) in whole.iter().enumerate() {
+                    let share = (at * 65536).checked_div(sum).unwrap_or(0) as u32;
+                    let inside =
+                        share > low && share < high || k == 0 && !first || k + 1 == whole.len() && !last;
+                    if inside {
+                        line.push(*p);
+                    }
+                    at += steps.get(k).copied().unwrap_or(0);
+                }
+            }
+            out.append(&mut line);
+        }
+        out.push(to);
+        out.dedup();
+        Ok(out)
+    }
 }
 
 /// The points of a road between its ends.
-fn inner(roads: &Roads, shapes: &BTreeMap<BlockKey, Shapes>, road: u32) -> Option<Vec<Point>> {
+pub fn inner(roads: &Roads, shapes: &BTreeMap<BlockKey, Shapes>, road: u32) -> Option<Vec<Point>> {
     let of = |road: u32| {
         let (b, k) = roads.place(road);
         shapes.get(&roads.keys[b as usize])?.line(&roads.blocks[b as usize], k as usize)

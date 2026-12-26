@@ -4,6 +4,7 @@
 pub mod ask;
 pub mod cost;
 pub mod data;
+pub mod fast;
 pub mod files;
 pub mod route;
 pub mod snap;

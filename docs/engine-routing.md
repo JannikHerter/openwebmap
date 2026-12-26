@@ -24,6 +24,11 @@ that drives 140 km/h at most: a top speed below 100 km/h is refused, because the
 3. The hierarchy names the blocks of the graph the best way passes.
 4. Search exactly in those blocks. That gives the roads and the line.
 
+**Fast roads.** In the middle of a long route almost no road matters: long ways use one in fifteen. So a hierarchy's shortcut says whether it begins high up (at least 65,536 states
+below its lower end, `--fast`). All turns behind such shortcuts are in the sections `fast` and `fast-shapes`, by block of the graph, with their costs worked out. In the middle the last
+search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
+top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
+
 ## Files
 
 `graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.car.pack` has the hierarchy for one kind of costs. The sections are

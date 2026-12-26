@@ -281,7 +281,7 @@ fn build(seed: u64) -> (Town, String) {
     };
     graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
     // small cells, so that a town this size has a hierarchy
-    tree::write(&folder, &tree::Options { cell: 60, kb: 2.0 });
+    tree::write(&folder, &tree::Options { cell: 60, kb: 2.0, fast: 200 });
     (t, folder)
 }
 
@@ -293,7 +293,7 @@ fn routes_are_the_best_and_break_no_rule() {
         let roads = Roads::new(Rc::new(t.d.clone()), blocks);
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 100);
-        let (mut found, mut far) = (0, 0);
+        let (mut found, mut far, mut fast) = (0, 0, 0);
         for i in 0..300 {
             let beside = if seed == WIDE { 6000 } else { 600 };
             let mut near = |p: Point| {
@@ -326,9 +326,12 @@ fn routes_are_the_best_and_break_no_rule() {
             }
             found += 1;
             far += usize::from(got.work.expected != u32::MAX);
+            fast += usize::from(got.work.fast > 0);
         }
         assert!(found > 240, "only {found} routes");
         assert!(far > 100, "only {far} by the hierarchy");
+        println!("town {seed}: {found} routes, {far} by the hierarchy, {fast} over fast roads");
+        assert!(fast > 60, "only {fast} over fast roads");
     }
 }
 

@@ -21,10 +21,11 @@ pub const INF: u32 = u32::MAX / 4;
 /// places can't be reached in any other way. (Valhalla searches a second time without these rules.)
 pub const LAST_RESORT: u32 = 3_600_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
     /// Out of the streets around the start and on. From here a way may not turn into a street that leads
     /// nowhere, or one for residents, unless it is in one already.
+    #[default]
     Out,
     /// Into the streets around the destination: what a search backwards from there allows. The other way round:
     /// not out of such a street, unless into another one.

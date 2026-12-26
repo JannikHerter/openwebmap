@@ -458,6 +458,34 @@ impl Layout {
     }
 }
 
+/// The turns behind the shortcuts of the upper nodes, those with at least so many nodes below them: pairs of
+/// states, sorted. Long ways use no others in their middle.
+pub fn fast(h: &Hierarchy, w: &Weighted, l: &Layout, least: u32) -> Vec<(u32, u32)> {
+    let c = &h.c;
+    let mut seen = vec![[false; 2]; c.head.len()];
+    let mut out = Vec::new();
+    for v in (0..c.n).filter(|&v| l.cells.of[v] == NONE && h.t.size[v] >= least) {
+        for i in c.up(v) {
+            let mut open: Vec<(u32, bool, u32)> =
+                (0..2).filter(|k| w.keep[i] & 1 << k != 0).map(|k| (i as u32, k == 0, v as u32)).collect();
+            while let Some((i, up, tail)) = open.pop() {
+                if std::mem::replace(&mut seen[i as usize][usize::from(!up)], true) {
+                    continue;
+                }
+                match halves(c, &w.m, tail, i, up) {
+                    Some((middle, x)) => open.extend(x.map(|(i, up)| (i, up, middle))),
+                    None => {
+                        let (a, b) = (h.node[tail as usize], h.node[c.head[i as usize] as usize]);
+                        out.push(if up { (a, b) } else { (b, a) });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
 /// The blocks of roads behind every shortcut above the cells, in driving order.
 pub struct Ways {
     /// Per arc and direction where its list begins in `all`; `NONE` = no search needs the arc.
@@ -530,15 +558,17 @@ impl Ways {
         ways
     }
 
-    /// The lists of a search block's arcs, in the order a search finds them.
-    pub fn of_block(&self, h: &Hierarchy, nodes: &[u32], up: bool) -> Vec<&[u32]> {
+    /// The lists of a search block's arcs, in the order a search finds them, and whether they are [`fast`] ones.
+    pub fn of_block(&self, h: &Hierarchy, nodes: &[u32], up: bool, least: u32) -> Vec<(&[u32], bool)> {
         let k = usize::from(!up);
-        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize)).filter(|&i| self.at[i][k] != NONE);
-        arcs.map(|i| {
-            let from = self.at[i][k] as usize;
-            &self.all[from..from + self.length[i][k] as usize]
-        })
-        .collect()
+        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize).map(move |i| (v, i)));
+        arcs.filter(|&(_, i)| self.at[i][k] != NONE)
+            .map(|(v, i)| {
+                let from = self.at[i][k] as usize;
+                let list = &self.all[from..from + self.length[i][k] as usize];
+                (list, h.t.size[v as usize] >= least)
+            })
+            .collect()
     }
 
     pub fn report(&self, h: &Hierarchy, l: &Layout) {
