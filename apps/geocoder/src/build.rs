@@ -51,7 +51,7 @@ pub struct Options {
     pub mem_mb: usize,
     pub threads: usize,
     pub languages: Vec<String>,
-    /// more languages for towns, regions, countries and well-known places
+    /// more languages for towns, villages, regions, countries and well-known places
     pub place_languages: Vec<String>,
     pub extra_tags: Vec<String>,
     /// fail when more than this share of the input lines can't be parsed (truncated dump)

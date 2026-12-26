@@ -198,7 +198,7 @@ pub struct Meta {
     pub version: u32,
     /// languages every place has names in
     pub languages: Vec<String>,
-    /// more languages, of towns, regions, countries and well-known places
+    /// more languages, of towns, villages, regions, countries and well-known places
     #[serde(default)]
     pub place_languages: Vec<String>,
     /// country code → names
