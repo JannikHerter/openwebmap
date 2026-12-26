@@ -177,6 +177,23 @@ on 31 December, Thiers on 2 January. Once their publisher has a new file, take t
 
 A few single school trips between Ardèche, Drôme and Isère are still in two of the files (three on 7 January).
 
+### The times to change we use, as files
+
+The access point's [guide](https://doc.transport.data.gouv.fr/reutilisations-des-donnees/procedures-de-repartage-des-donnees)
+(read on 2026-12-26) asks for changed ODbL data "sous le même format". Four files that wait for `transfer-times`, or
+Paris', give times: Paris, Toulouse, Belfort and Concarneau. For each, this writes its `transfers.txt` with the times we use:
+
+```bash
+python3 scripts/data/transit-transfer-times.py data/transit/feeds/fr-tisseo.gtfs.zip fr-tisseo.transfers.txt
+```
+
+It applies the rule of 6 above to the publisher's own file, so it has to run again with each new one. Paris and Toulouse have one
+nearly every day, Belfort and Concarneau a few times a year. **Nothing runs it yet and nothing is published.** The way we found
+simplest: the daily import writes the four files, our server gives them out, and the dataset's page links them once.
+
+It was compared with the changes in a timetable MOTIS built (2026-12-26, files of Denmark, Sweden and Luxembourg): all 43,099 between
+two stops that MOTIS offers have the same time. A change of more than 15 minutes can be in the file though MOTIS doesn't offer it.
+
 ## What the Licence Mobilités asks
 
 The timetable of Paris' region (`fr-idfm`) is under the [Licence Mobilités](https://cloud.fabmob.io/s/CJCEzKosfqqNBEx) (version of
