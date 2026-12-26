@@ -821,8 +821,8 @@ fn the_municipality_of_a_village_is_typed() {
         // a village called like a town of another province, and a name that is a town's only in France
         (18, "Rue Large", "8", 0.00001, r#""city":"Recogne","suburb":"Morlanwelz","other":["Seraing"]"#, 4.6),
         // a street called like its village, and another street there
-        (55, "Kremsbrücke", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 13.6),
-        (56, "Innerkrems", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 13.7),
+        (55, "Kremsbrücke", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 5.6),
+        (56, "Innerkrems", "8", 0.00001, r#""city":"Kremsbrücke","county":"Spittal","other":["Krems in Kärnten"]"#, 5.7),
         (17, "Rue Large", "6", 0.00001, r#""city":"Halle","county":"Antwerpen","other":["Zoersel","Givet"]"#, 4.6),
     ] {
         dump.push(format!(
