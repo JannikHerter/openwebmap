@@ -584,6 +584,38 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect((await report("2027-01-06")).code).toBe(1);
   });
 
+  it("fails a pull request's import when a feed that is new in it didn't load", async () => {
+    const before = join(root, "before.txt");
+    list({ id: "a" }, { id: "b" });
+    writeFileSync(before, (await run(["shell"])).out);
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e", off: "no licence" });
+    files["/c.zip"] = files["/a.zip"];
+    files["/d.zip"] = { body: Buffer.from("<html>"), date: "2026-12-20" };
+    await run(["download"]); // b: 404, d: no zip
+    const bad = await run(["new", before]);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(
+      /^d is new or has a new address, and is not in the import: file: .*zip/m,
+    );
+    expect(bad.out).toContain("1 of 2 new feeds loaded");
+    expect(bad.out).not.toMatch(/^[bce] /m);
+    files["/d.zip"] = files["/a.zip"];
+    await run(["download"]);
+    expect(await run(["new", before])).toEqual({ code: 0, out: "2 of 2 new feeds loaded\n" });
+    // a feed that moved counts too: the old file hides that the new address doesn't work
+    writeFileSync(
+      before,
+      (await run(["shell"])).out.replace(/^(feed b\|)\S*?\|/m, "$1https://old/b.zip|"),
+    );
+    const moved = await run(["new", before]);
+    expect(moved.code).toBe(1);
+    expect(moved.out).toMatch(/^b is new or has a new address/m);
+    // nothing to compare with
+    writeFileSync(before, "");
+    expect((await run(["new", before])).code).not.toBe(0);
+  });
+
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
     const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
     const rt = { rt: ["https://a/rt.pb"], rt_licence: "CC-BY-SA-4.0", rt_licence_at: "https://a/" };
