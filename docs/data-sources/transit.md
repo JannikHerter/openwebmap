@@ -1700,16 +1700,17 @@ trains, so a regional express (RE, IR, MEX …) is told by its name.
 | Regional express onto regional, Germany | 18.3 % | 9.6 % | 12.9 %, 4.7 % |
 
 **Is it right?** Learned from the first of those months and compared with vehicles that really met at a station in the second
-(2026-12-26: nine days in Germany, five in Switzerland at a quarter of the stations; `change_risk.py --pairs`):
+(2026-12-26: nine days in Germany, five in Switzerland at a quarter of the stations; `change_risk.py --pairs`, which reads the
+table as the service does, minutes between two columns included):
 
 | Minutes to spare | Germany: the table says | really missed | Switzerland: the table says | really missed |
 | --- | --- | --- | --- | --- |
-| 2 to 4 | 16.9 % | 14.0 % | 7.8 % | 9.2 % |
-| 5 to 7 | 9.1 % | 8.2 % | 2.4 % | 2.8 % |
+| 2 to 4 | 17.0 % | 14.0 % | 7.9 % | 9.2 % |
+| 5 to 7 | 9.4 % | 8.2 % | 2.5 % | 2.8 % |
 | 8 to 10 | 6.0 % | 5.8 % | 1.1 % | 1.2 % |
-| 11 to 15 | 3.7 % | 3.8 % | 0.5 % | 0.6 % |
+| 11 to 15 | 3.8 % | 3.8 % | 0.6 % | 0.6 % |
 
-For single pairs of kinds and minutes it is 1.7 and 0.9 points off on average, 6.8 and 5.4 at most: onto a suburban train in Germany
+For single pairs of kinds and minutes it is 1.7 and 0.8 points off on average, 6.8 and 5.4 at most: onto a suburban train in Germany
 fewer changes fail than it says, onto a bus in Switzerland more. These are any two vehicles at a station, not only
 changes that somebody planned. The table itself hardly changes from one month to the next (0.6 points in Switzerland, 0.5 in Germany; the guess
 is 9.2 and 4.0 away from the second month's), which says that it is steady, not that it is right. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
