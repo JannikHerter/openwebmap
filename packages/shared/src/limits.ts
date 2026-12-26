@@ -50,14 +50,14 @@ export class RateLimiter {
 
   /**
    * `client` as `clientKey` gives it. `cost`: what this request takes, if they aren't all alike.
-   * One that costs more than `burst` passes with a full bucket, and the next has to wait longer.
+   * One that costs more than `burst` never passes.
    */
   take(client: string, now = Date.now(), cost = 1): boolean {
     if (!this.privateClients && isPrivateAddress(client)) return true;
     const key = this.key(client);
     const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
     const tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
-    if (tokens < Math.min(cost, this.burst)) {
+    if (tokens < cost) {
       this.buckets.set(key, { tokens, at: now });
       return false;
     }

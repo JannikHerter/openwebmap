@@ -1270,6 +1270,8 @@
   "askDayStay": "Time there: {time}",
   "askDayHome": "Last way home",
   "askDayOpen": "Open that day: {hours}",
+  "askDayTooLong": "Takes {time}, longer than you asked for",
+  "askReachNote": "In reach by the timetable. We check the way there and back only for the place you choose.",
   "askDayClosed": "Closed while you are there. Hours that day: {hours}",
   "askUnsure": "not sure",
   "askLikely": "probably",

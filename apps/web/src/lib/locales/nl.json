@@ -1270,6 +1270,8 @@
   "askDayStay": "Tijd daar: {time}",
   "askDayHome": "Laatste terugweg",
   "askDayOpen": "Die dag open: {hours}",
+  "askDayTooLong": "Duurt {time}, langer dan je vroeg",
+  "askReachNote": "Volgens de dienstregeling bereikbaar. De heen- en terugweg controleren we alleen voor de plek die je kiest.",
   "askDayClosed": "Gesloten terwijl je er bent. Openingstijden die dag: {hours}",
   "askUnsure": "niet zeker",
   "askLikely": "waarschijnlijk",

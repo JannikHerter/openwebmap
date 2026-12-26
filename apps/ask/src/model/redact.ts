@@ -15,6 +15,10 @@ const cased = (words: string) =>
     .join("|");
 const STREET = `(?:(?:${cased("straße|strasse|weg|platz|gasse|allee|ring|damm|ufer|steig|straat|laan|plein|kade|gracht|dreef|singel")})|(?:${cased("str")})\\.?)`;
 const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-zA-Z]?)?";
+const AT_THE =
+  "(?<!\\p{L})(?:[Aa]m|[Aa]n (?:der|den)|[Aa]uf (?:der|dem)|[Ii]m|[Ii]n (?:der|den)|[Zz]u[mr]|[Uu]nter den|[Hh]inter (?:der|dem)|[Bb]eim) (?!\\p{L}*(?:[Tt]ag|[Aa]bend|[Mm]ittag|[Mm]orgen|woch|Januar|Februar|März|April|Mai|Juni|Juli|August|ember|Oktober|Sommer|Winter|Herbst|Frühling|Jahr|Umkreis|Radius|Nähe|Umgebung|Alter|Schnitt)(?!\\p{L}))";
+const HOUSE =
+  "(?!20\\d\\d)\\d{1,4}[a-z]?(?![\\p{L}\\d]|[.:,]\\d|\\s?(?:[Uu]hr|€|[Ee]uro|%|°|k?m(?!\\p{L})|Meter|Kilometer|Min|Std|Stunden|Personen|Leute|Kinder|Jahre|Sterne))";
 const PATTERNS: Array<[what: string, re: RegExp]> = [
   // "48.3984, 9.9916", "N 48° 23.904' E 9° 59.496'": a point on the map is where somebody is
   [
@@ -39,6 +43,13 @@ const PATTERNS: Array<[what: string, re: RegExp]> = [
       "gu",
     ),
   ],
+  // "12 High St", "123 Main Rd."
+  [
+    "address",
+    /(?<!\d)\d{1,4}[a-zA-Z]?,?\s(?:\p{Lu}[\p{L}'’-]*\s){1,3}(?:St|Rd|Ave|Blvd|Ln|Sq)(?!\p{L})\.?/gu,
+  ],
+  // "Am Markt 7", "An der Donau 12a", but not "am Samstag 7 Uhr"
+  ["address", new RegExp(`${AT_THE}(?:\\p{Lu}[\\p{L}-]+\\s){1,2}${HOUSE}`, "gu")],
   ["number", /(?<![\d.,:€])\+?\d(?:[\s/().-]?\d){6,}(?![\d.,:€])/gu],
 ];
 

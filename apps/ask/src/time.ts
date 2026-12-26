@@ -35,7 +35,7 @@ export type After = { begins: string } | { ends: string };
  * The spans a question's time can mean; open in one of them is enough. `after`: the stop before
  * ("the cinema at eight, then a bar"), for a stop that names no hour of its own.
  */
-export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
+export function spansOf(time: AskTime, now: Date, after?: After, back?: string): Span[] {
   // before five in the morning "today" is still the evening that began yesterday
   const today = plusDays(now, now.getHours() < DAY_ENDS_H ? -1 : 0);
   const days: Date[] = [];
@@ -55,7 +55,12 @@ export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
     };
     if (time.at === "now") {
       const to = time.until ? clock(time.until) : now;
-      return { from: now, to: later(to, now), all: true };
+      // (at ten in the evening "until five" is tomorrow morning)
+      return {
+        from: now,
+        to: to < now ? at(plusDays(to, 1), time.until as string) : to,
+        all: true,
+      };
     }
     if (time.at) {
       const from = clock(time.at);
@@ -64,7 +69,9 @@ export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
       return { from, to: to < from ? at(plusDays(to, 1), time.until as string) : to, all: true };
     }
     if (time.until) {
-      const to = clock(time.until);
+      const past = clock(time.until);
+      const nextMorning = time.day === "today" && past < now && past.getHours() < 12;
+      const to = nextMorning ? at(plusDays(past, 1), time.until) : past;
       return { from: plusMinutes(to, -30), to, all: true };
     }
     const from = at(day, `0${DAY_ENDS_H}:00`);
@@ -75,7 +82,7 @@ export function spansOf(time: AskTime, now: Date, after?: After): Span[] {
     };
     return {
       from: later(free(), now),
-      to: at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
+      to: back ? clock(back) : at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
       all: false,
     };
   });
@@ -215,16 +222,17 @@ export function openThen(
   holidays: Holidays,
   after?: After,
   morning?: "open" | "day",
+  back?: string,
 ): OpenThen {
-  const said = openIn(value, time, now, place, holidays, after, morning);
+  const said = openIn(value, time, now, place, holidays, after, morning, back);
   // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
   // the state, nobody knows
   if (holidays.state || !/PH/.test(value)) return said;
-  for (const span of spansOf(time, now, after)) {
+  for (const span of spansOf(time, now, after, back)) {
     const state = holidayState(span.from, holidays);
     if (
       state &&
-      openIn(value, time, now, place, { ...holidays, state }, after, morning).verdict !==
+      openIn(value, time, now, place, { ...holidays, state }, after, morning, back).verdict !==
         said.verdict
     )
       return { verdict: "unknown" };
@@ -303,11 +311,12 @@ function openIn(
   holidays: Holidays,
   after?: After,
   morning?: "open" | "day",
+  back?: string,
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
   let best: OpenThen = { verdict: "no" };
-  const spans = spansOf(time, now, after);
+  const spans = spansOf(time, now, after, back);
   const noonOf = (day: Date) => at(day, MORNING_ENDS);
   // (at four on Saturday "brunch at the weekend" is on Sunday)
   const toCome = morning ? spans.filter((s) => s.from < noonOf(s.from)) : [];

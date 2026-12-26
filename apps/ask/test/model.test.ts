@@ -104,9 +104,13 @@ describe("what the model doesn't get to see", () => {
       "kosher Pizzeria hauptstraße 12",
       "kosher Pizzeria HAUPTSTRASSE 12",
       "kosher Pizzeria 12 high street",
+      "kosher Pizzeria 12 High St",
+      "kosher Pizzeria 123 Main Rd.",
     ])
       expect(redact(q).text, q).toBe("kosher Pizzeria [address 1]");
     expect(redact("Café Lange Straße 3").text).toBe("[address 1]");
+    expect(redact("Bar am Markt 7").text).toBe("Bar am [address 1]");
+    expect(redact("Bar an der Donau 12a").text).toBe("Bar an der [address 1]");
   });
 
   it("leaves prices, times and names of places", () => {
@@ -115,6 +119,10 @@ describe("what the model doesn't get to see", () => {
       "restaurant Platz der Republik",
       "open until 22 near Alexanderplatz",
       "2 Stunden Spaziergang, 10 km",
+      "Restaurant am Samstag 7 Uhr",
+      "am Sonntag 10 Leute im Biergarten",
+      "im Umkreis 500",
+      "im Zoo 2 Stunden",
     ])
       expect(redact(q).text).toBe(q);
   });

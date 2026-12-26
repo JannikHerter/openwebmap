@@ -118,7 +118,7 @@ const EXAMPLES: Array<[question: string, wishes: string[], query: Partial<AskQue
     {
       stops: [
         stop(eating, {
-          cuisine: ["ramen", "japanese"],
+          dish: ["Ramen"],
           traits: [{ id: "vegan" }, { id: "independent" }],
           time: { day: "today", at: "23:00" },
         }),

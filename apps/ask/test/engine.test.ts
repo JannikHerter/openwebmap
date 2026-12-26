@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AskAnswerRequest,
   AskPrice,
@@ -1466,6 +1469,104 @@ describe("answers come from stored facts only", () => {
     expect(halal("yes", { traits })).toBe("yes");
   });
 
+  it("asks for one dish that is all of it: the food, each diet and the price", () => {
+    const free = (name: string, price: number, more: Partial<Dish> = {}) =>
+      dish(name, price, { quote: `${name} glutenfrei ${price} €`, ...more });
+    const menu = [
+      free("Pizza Margherita", 17),
+      dish("Pizza Verdura", 14, { vegan: true, vegetarian: true }),
+      dish("Pizza Salami", 8),
+    ];
+    const tags = { amenity: "restaurant", "diet:gluten_free": "yes", "diet:vegan": "yes" };
+    const said = (list: Dish[], ids: Array<"vegan" | "glutenFree">, max?: number) => {
+      const stop: Partial<AskStop> = { dish: ["Pizza"], traits: ids.map((id) => ({ id })) };
+      if (max) stop.price = { max, of: "main", currency: "EUR" };
+      const found = check(tags, list, stop);
+      return [found.trait?.verdict, found.price?.verdict];
+    };
+    // (the cheap one is the salami's)
+    expect(said(menu, ["glutenFree"], 10)).toEqual(["yes", "no"]);
+    expect(said(menu, ["glutenFree"], 20)).toEqual(["yes", "yes"]);
+    // (one is vegan, the other gluten-free)
+    expect(said(menu, ["vegan", "glutenFree"])).toEqual(["unknown", undefined]);
+    const both = free("Pizza Verde", 12, { vegan: true, vegetarian: true });
+    expect(said([...menu, both], ["vegan", "glutenFree"], 13)).toEqual(["yes", "yes"]);
+    const halal = check({ amenity: "restaurant", "diet:halal": "yes" }, menu, {
+      ...{ dish: ["Pizza"], traits: [{ id: "halal" }] },
+      price: { max: 20, of: "main", currency: "EUR" },
+    });
+    expect([halal.trait?.verdict, halal.price?.verdict]).toEqual(["unknown", "unknown"]);
+  });
+
+  it("is open until the next morning, when it is late already", () => {
+    const night = { ...clock, now: new Date(2027, 0, 12, 22, 0) };
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const add = (id: string, hours: string) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { name: id, amenity: "bar", opening_hours: hours } },
+        [],
+        [],
+      );
+    add("n1", "Mo-Su 18:00-24:00");
+    add("n2", "Mo-Su 18:00-06:00");
+    for (const question of ["Bars jetzt geöffnet bis 5 Uhr", "Bar heute geöffnet bis 5 Uhr"]) {
+      const query = parseRules(question).query as AskQuery;
+      const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, night).stops;
+      expect(
+        one?.fits.map((p) => p.id),
+        question,
+      ).toEqual(["n2"]);
+    }
+    db.close();
+  });
+
+  it("is no use if it opens when one has to be home", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const add = (id: string, hours: string) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { name: id, tourism: "museum", opening_hours: hours } },
+        [],
+        [],
+      );
+    add("n1", "Mo-Su 10:00-17:00");
+    add("n2", "Mo-Su 20:00-23:00");
+    const stop: AskStop = {
+      ...{ find: ["tourism=museum"], traits: [], nearby: [] },
+      time: { day: "sa" },
+    };
+    const fits = (more: Partial<AskQuery>) => {
+      const query: AskQuery = {
+        ...{ stops: [stop], where: { kind: "map" }, notUnderstood: [] },
+        ...more,
+      };
+      const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
+      return one?.fits.map((p) => p.id);
+    };
+    expect(fits({ back: "19:00" })).toEqual(["n1"]);
+    expect(fits({})).toEqual(["n1", "n2"]);
+    db.close();
+  });
+
+  it("puts the cheapest first, whoever knows of it", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const at = (id: string, m: number, price: number) =>
+      db.add(
+        { id, lon: 10, lat: 48.4 + m / 111_000, tags: { name: id, amenity: "restaurant" } },
+        [],
+        [dish("Pizza", price)],
+      );
+    at("n1", 100, 8.5);
+    at("n2", 200, 9);
+    at("o3", 300, 6.5);
+    const query = parseRules("Cheapest pizza under €10").query as AskQuery;
+    const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
+    expect(one?.fits.map((p) => p.id)).toEqual(["o3", "n1", "n2"]);
+    db.close();
+  });
+
   it("is open from now until then, not only then", () => {
     const time = parseRules("Restaurant jetzt geöffnet bis 18 Uhr").query?.stops[0]?.time;
     expect(time).toEqual({ day: "today", at: "now", until: "18:00" });
@@ -1831,4 +1932,21 @@ describe("the service", () => {
     expect((await a.request("/v1/status")).status).toBe(503);
     expect((await a.request("/health")).status).toBe(200);
   });
+});
+
+it("starts without a file it can read", () => {
+  const file = (content: string) => {
+    const path = join(mkdtempSync(join(tmpdir(), "ask-store-")), "ask.sqlite");
+    writeFileSync(path, content);
+    return path;
+  };
+  expect(Store.readable(file(""))).toBe(false);
+  expect(
+    Store.readable(file("no database at all, but long enough to look at its first page")),
+  ).toBe(false);
+  const good = file("");
+  const made = new Store(good, true);
+  made.setMeta("area", "[9.9,48.3,10.1,48.5]");
+  made.close();
+  expect(Store.readable(good)).toBe(true);
 });

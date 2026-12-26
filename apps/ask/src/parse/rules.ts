@@ -3005,7 +3005,7 @@ export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon
   // ("zur Not", and no more)
   if (previous && !/\p{L}|\d/u.test(text)) return handedBack(asked, previous);
   const read = onTheDay(text, previous, parseOne(text, previous, lexicon), lexicon);
-  const { left, query } = withCompany(asked, read);
+  const { left, query } = withCompany(asked, onlySuch(asked, read, !!previous));
   if (text === asked) return { left, ...(query ? { query: withMeal(asked, query) } : {}) };
   const words = (said: string[]) => {
     const all = [...no, ...said.map(own)].filter((said) => said.trim());
@@ -3086,6 +3086,15 @@ export function withMeal(asked: string, query: AskQuery): AskQuery {
       : stop,
   );
   return { ...query, stops };
+}
+/** "Rein vegan", "only vegan food": nothing else on the menu, which no source of ours says. */
+const ONLY_SUCH = new RegExp(`(?<!\\p{L})(?:rein|nur|only|alleen)\\s+${DIET_WORDS}`, "iu");
+function onlySuch(asked: string, read: RulesResult, goesOn: boolean): RulesResult {
+  const said = ONLY_SUCH.exec(asked);
+  // ("only vegan ones" after a question for restaurants takes the others away)
+  if (!said || !read.query || (goesOn && !asked.slice(0, said.index).trim())) return read;
+  const left = [...read.left, said[0]];
+  return { left, query: { ...read.query, notUnderstood: left } };
 }
 /** "dinner for two" says little, until a price follows. */
 function withCompany(asked: string, read: RulesResult): RulesResult {

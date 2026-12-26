@@ -85,13 +85,16 @@ export class Store {
     this.setMeta("format", FORMAT);
   }
 
-  /** false: built by an older version, nothing here can read it. */
+  /** false: built by an older version, empty or cut off, nothing here can read it. */
   static readable(file: string): boolean {
-    const store = new Store(file);
+    let store: Store | undefined;
     try {
-      return store.meta("format") === FORMAT;
+      store = new Store(file);
+      return store.meta("format") === FORMAT && !!store.meta("area") && !!store.counts();
+    } catch {
+      return false;
     } finally {
-      store.close();
+      store?.close();
     }
   }
 

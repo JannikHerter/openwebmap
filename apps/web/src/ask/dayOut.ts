@@ -61,6 +61,8 @@ const plusDays = (clock: string, days: number) =>
 
 export interface DayPlan {
   there: TransitItinerary;
+  /** It takes longer than was asked for: the timetable has nothing faster at that hour. */
+  tooLong?: true;
   /** The last way back that day, or before `back`; none: nobody gets home then. */
   home?: TransitItinerary;
 }
@@ -71,6 +73,8 @@ const waysOf = ({ itineraries, walk }: TransitPlan) => [...itineraries, ...(walk
 interface When {
   leave: number;
   back?: string | undefined;
+  /** "An hour by train at most" */
+  withinMin?: number | undefined;
   timeZone: string;
   /** The first place's hours that day, "10:00–18:00", and its time zone. */
   open?: { hours: string | undefined; timeZone: string };
@@ -78,7 +82,7 @@ interface When {
 
 export async function planDay(
   { from, to, last = to }: { from: LngLat; to: LngLat; last?: LngLat },
-  { leave, back, timeZone, open }: When,
+  { leave, back, withinMin = Infinity, timeZone, open }: When,
   options: RouteOptions,
   signal: AbortSignal,
   plan: typeof planTransit = planTransit,
@@ -94,7 +98,10 @@ export async function planDay(
     plan({ from, to, time: leave, arriveBy: false, ...asked }, signal),
     plan({ from: last, to: from, time: until, arriveBy: true, ...asked }, signal),
   ]);
-  let there = bestItinerary(waysOf(out), false);
+  const inTime = (it: TransitItinerary) => it.end - it.start <= withinMin * 60_000;
+  const best = (ways: TransitItinerary[], late: boolean) =>
+    bestItinerary(ways.filter(inTime), late) ?? bestItinerary(ways, late);
+  let there = best(waysOf(out), false);
   if (!there) return undefined;
   // nobody wants to stand in front of the door for an hour
   const sameDay = toLocalInput(there.end, timeZone).slice(0, 10) === day;
@@ -102,14 +109,19 @@ export async function planDay(
   if (opens && opens < until) {
     const later = await plan({ from, to, time: opens, arriveBy: true, ...asked }, signal);
     const ways = waysOf(later).filter((it) => it.start >= leave && it.end <= opens);
-    there = bestItinerary(ways, true) ?? there;
+    const then = best(ways, true);
+    if (then && (inTime(then) || !inTime(there))) there = then;
   }
   const arrived = there.end;
   const wayHome = bestItinerary(
     waysOf(ret).filter((it) => it.start > arrived && it.end <= until),
     true,
   );
-  return { there, ...(wayHome ? { home: wayHome } : {}) };
+  return {
+    there,
+    ...(inTime(there) ? {} : { tooLong: true as const }),
+    ...(wayHome ? { home: wayHome } : {}),
+  };
 }
 
 /** "10:00–12:00, 17:00+" → its spans, each to midnight at most. */

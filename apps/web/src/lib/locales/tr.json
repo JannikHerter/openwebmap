@@ -1270,6 +1270,8 @@
   "askDayStay": "Orada geçen süre: {time}",
   "askDayHome": "Son dönüş",
   "askDayOpen": "O gün açık: {hours}",
+  "askDayTooLong": "{time} sürüyor, istediğinizden uzun",
+  "askReachNote": "Tarifeye göre ulaşılabilir. Gidiş ve dönüşü yalnızca seçtiğiniz yer için kontrol ediyoruz.",
   "askDayClosed": "Siz oradayken kapalı. O günkü saatler: {hours}",
   "askUnsure": "emin değiliz",
   "askLikely": "muhtemelen",

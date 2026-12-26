@@ -39,6 +39,8 @@ export interface Clock {
   holidays: (lon: number, lat: number) => Holidays;
   /** The stop before, on the same day: this one comes later. */
   after?: After;
+  /** "Home by seven": what opens later that day is no use. */
+  back?: string;
   /** Sorted by price: the proof is the cheapest that fits, and not the dearest. */
   cheapest?: boolean;
 }
@@ -161,6 +163,7 @@ function checkOpen(
       clock.holidays(place.lon, place.lat),
       clock.after,
       morning,
+      clock.back,
     );
     return {
       verdict: then.verdict,
@@ -492,6 +495,17 @@ const DIET = {
   glutenFree: /^gluten(fre|vrij)/i,
   halal: /^[hḥ]alal/i,
 };
+type Diet = keyof typeof DIET;
+/** The diets that have to be true of the same dish; where a place cooks nothing else, all are. */
+const dietsOf = ({ traits }: AskStop, place: Place): Diet[] =>
+  traits.flatMap(({ id, not, optional }) =>
+    id in DIET && !not && !optional && !isAllOf(place, id as Diet) ? [id as Diet] : [],
+  );
+const isAllOf = ({ tags }: Place, id: Diet) =>
+  tags[`diet:${id === "glutenFree" ? "gluten_free" : id}`] === "only";
+/** (no menu line says of itself that it is halal in a way we could read) */
+const isFor = (d: Dish, id: Diet) =>
+  id === "glutenFree" ? isGlutenFree(d.quote) : id !== "halal" && d[id];
 const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|gluten[- ]?vrij)/giu;
 /** "Veganes Frühstück", "vegetarian lunch menu": its lines on the menu, and what it is called. */
 const MEALS: Array<[TraitId[], (d: Dish) => boolean, RegExp, string]> = [
@@ -540,7 +554,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
   if (
     (check.verdict !== "yes" && !open) ||
     !(dish?.length || cake || meals.length) ||
-    place.tags[`diet:${wish.id === "glutenFree" ? "gluten_free" : wish.id}`] === "only"
+    isAllOf(place, wish.id as Diet)
   )
     return check;
   const isIt = (text: string) =>
@@ -549,14 +563,15 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       : cake
         ? isCake(text)
         : meals.some(([, , called]) => called.test(text));
-  const diet = wish.id as keyof typeof DIET;
+  // ("vegan and gluten-free pizza" is one pizza)
+  const diets = [...new Set([wish.id as Diet, ...dietsOf(stop, place)])];
   const other = elsewhen(place, stop, clock);
   // (it has to be called that: a soup with a salad on the side is no vegan salad)
   const called = place.dishes.filter(
     (d) =>
       fresh(d.seen, clock.now) &&
       !other(d) &&
-      (diet === "glutenFree" ? isGlutenFree(d.quote) : diet !== "halal" && d[diet]) &&
+      diets.every((id) => isFor(d, id)) &&
       (meals.length
         ? meals.some(([, served]) => served(d)) && !isOnTheSide(d.name)
         : isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) && isIt(d.quote)),
@@ -571,12 +586,15 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     for (const f of place.facts)
       if (f.type === "trait" && ids.includes(f.trait) && f.value && fresh(f.seen, clock.now))
         quotes.push(fromSite(f));
-  const found = quotes.find(
-    (e) =>
-      !!e?.quote &&
-      (saysBoth(e.quote, diet, isIt) ||
-        meals.some(([, , , said]) => ofMeal(e.quote as string, diet, said))),
-  );
+  const found = quotes.find((e) => {
+    const quote = e?.quote;
+    return (
+      !!quote &&
+      diets.every(
+        (id) => saysBoth(quote, id, isIt) || meals.some(([, , , said]) => ofMeal(quote, id, said)),
+      )
+    );
+  });
   return found ? { ...check, verdict: "yes", evidence: found } : { wish, verdict: "unknown" };
 }
 /** "Beilagensalat vegan", "Portion veganer Aufstrich": no meal of its own. */
@@ -778,11 +796,12 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
       if (!list.length) return { verdict: "unknown" };
     }
   }
-  const diet = wants("vegan") ? "vegan" : wants("vegetarian") ? "vegetarian" : undefined;
-  if (diet && place.tags[`diet:${diet}`] !== "only") {
+  const diets = dietsOf(stop, place);
+  if (diets.length) {
     // the chicken's price says nothing to somebody who eats vegan
-    if (!list.some((d) => d[diet])) return { verdict: "unknown" };
-    only((d) => d[diet], list);
+    const suits = (d: Dish) => diets.every((id) => isFor(d, id));
+    if (!list.some(suits)) return { verdict: "unknown" };
+    only(suits, list);
   }
   if (!list.length || (!named && list.length < ENOUGH)) return { verdict: "unknown" };
   const cheap = list.filter((d) => d.price <= price.max);
@@ -1302,7 +1321,9 @@ export class Engine {
       const at = request.looks?.[i] ?? request;
       const after = stopBefore(query.stops, i);
       const cheapest = query.sort === "price";
-      const clock: Clock = { now, holidays, cheapest, ...(after ? { after } : {}) };
+      const { back } = query;
+      const more = { ...(after ? { after } : {}), ...(back ? { back } : {}) };
+      const clock: Clock = { now, holidays, cheapest, ...more };
       // (compared is the last stop, with the place that was there before)
       const last = i === asked.length - 1;
       const than = last ? { nearer: request.nearerThanM, before } : {};
@@ -1430,13 +1451,21 @@ export class Engine {
         checks,
       });
     }
-    found.sort((a, b) => a.cost - b.cost || a.order - b.order);
     // what we didn't understand nobody checked: then no place is sure to fit
     // (and "cheapest first" is no answer where no price is asked about: none is known then)
     const vain = sort === "price" && !request.query.stops.some((s) => s.price);
     const all = !request.query.notUnderstood.length && !request.unsure && !vain;
     const fits = (f: (typeof found)[number]) =>
       all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
+    const byPrice = new Set(sort === "price" ? found.filter(fits) : []);
+    // (what a source is worth, or how far it is, comes after what was asked for)
+    found.sort(
+      (a, b) =>
+        Number(byPrice.has(b)) - Number(byPrice.has(a)) ||
+        (byPrice.has(a) ? a.order - b.order : 0) ||
+        a.cost - b.cost ||
+        a.order - b.order,
+    );
     const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);
     const shown: Place[] = [];
     /** The first ones worth showing: each once, and none that is closed until spring. */

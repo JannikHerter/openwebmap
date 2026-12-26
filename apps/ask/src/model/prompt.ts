@@ -137,7 +137,7 @@ export const EXAMPLES: Array<[question: string, query: AskQuery]> = [
     {
       stops: [
         stop(EATING.slice(0, 3), {
-          cuisine: ["ramen", "japanese"],
+          dish: ["Ramen"],
           traits: [{ id: "wheelchair" }],
           time: { day: "today", until: "22:00" },
         }),
@@ -192,10 +192,10 @@ OpenStreetMap tags "key=value", any of which will do. Never guess a tag: use one
 - "Something to do with children when it rains" and similar: tourism=museum + tourism=zoo + leisure=indoor_play + leisure=water_park + leisure=trampoline_park + leisure=bowling_alley + amenity=cinema + tourism=aquarium + sport=climbing.
 
 ## cuisine
-OSM cuisine values, any of them, lower case: "italian", "pizza", "indian", "kebab", "sushi", "regional", "burger". Only for a style of cooking or a kind of restaurant ("pizzeria", "an Indian").
+OSM cuisine values, any of them, lower case: "italian", "pizza", "indian", "kebab", "sushi", "regional", "burger". Only for a style of cooking or a kind of restaurant ("pizzeria", "a burger place", "an Indian"). What one wants to eat there is a dish: "halal burgers", "pizza under €10".
 
 ## dish
-A dish or drink that has to be on the menu; any one of the list is enough, so of two dishes wanted together the second goes into notUnderstood. As a menu in that place's language would print it, with its usual spellings: ["Käsespätzle", "Kässpatzen"]. Correct typing errors. Pizza, burgers, kebab and sushi go into cuisine, not here. A plain coffee isn't a dish: it is price.of "coffee".
+A dish or drink that has to be on the menu; any one of the list is enough, so of two dishes wanted together the second goes into notUnderstood. As a menu in that place's language would print it, with its usual spellings: ["Käsespätzle", "Kässpatzen"]. Correct typing errors. A plain coffee isn't a dish: it is price.of "coffee".
 
 ## name
 Only a brand or name the place must have ("the nearest dm", "an Ikea").

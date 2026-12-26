@@ -16,10 +16,8 @@ export function sameQuery(mine: AskQuery, gold: AskQuery): boolean {
 }
 
 function sameWhere(a: AskQuery["where"], b: AskQuery["where"]): boolean {
-  // (without a position "near me" and the map in view are looked for alike)
-  const near = (w: AskQuery["where"]) => (w.kind === "me" ? "map" : w.kind);
-  if (near(a) !== near(b)) return false;
-  if (a.kind === "place" && b.kind === "place") return alike(a.text, b.text);
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "place" && b.kind === "place") return samePlace(a.text, b.text);
   if (a.kind === "route" && b.kind === "route")
     return (
       alike(a.to, b.to) &&
@@ -33,6 +31,16 @@ function sameWhere(a: AskQuery["where"], b: AskQuery["where"]): boolean {
 }
 const sameFrom = (a: { from?: string }, b: { from?: string }) =>
   alike(a.from ?? "", b.from ?? "") && !a.from === !b.from;
+/** "Neu-Ulm" isn't Ulm, and "Ulm Hauptbahnhof" isn't either; "the Minster" is the Minster. */
+const samePlace = (a: string, b: string) => {
+  const names = (s: string) =>
+    fold(s)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w && !/^(der|die|das|dem|den|the|de|het|le|la|les|du|des|l|in|am|an)$/.test(w))
+      .sort()
+      .join(" ");
+  return names(a) === names(b);
+};
 const alike = (a: string, b: string) => {
   const [x, y] = [fold(a), fold(b)];
   return x.includes(y) || y.includes(x);
@@ -41,7 +49,7 @@ const alike = (a: string, b: string) => {
 const required = (s: { traits: AskStop["traits"] }) =>
   s.traits
     .filter((t) => !t.optional)
-    .map((t) => (t.not ? `not ${t.id}` : t.id))
+    .map((t) => `${t.not ? "not " : ""}${t.id}${t.ofMeal ? " of the meal" : ""}`)
     .sort()
     .join();
 
@@ -67,6 +75,7 @@ const sameTime = (a?: AskTime, b?: AskTime) =>
   !!a?.kitchen === !!b?.kitchen &&
   !!a?.optional === !!b?.optional;
 
+const DIETS = new Set(["vegan", "vegetarian", "glutenFree", "halal"]);
 const food = (s: AskStop) => [...(s.cuisine ?? []), ...(s.dish ?? [])];
 
 function sameStop(a: AskStop, b: AskStop): boolean {
@@ -75,7 +84,10 @@ function sameStop(a: AskStop, b: AskStop): boolean {
     required(a) === required(b) &&
     // (pizza is a dish and a cuisine)
     !!food(a).length === !!food(b).length &&
-    (!food(b).length || food(b).some((d) => food(a).some((x) => alike(x, d)))) &&
+    // (nothing else either: "pizza or burger" isn't pizza. A diet has to be true of a dish, and of a
+    // cuisine only somewhere on the menu)
+    food(a).every((x) => food(b).some((d) => alike(x, d))) &&
+    (!a.traits.some((t) => DIETS.has(t.id)) || !a.dish?.length === !b.dish?.length) &&
     (a.name ? fold(a.name) : "") === (b.name ? fold(b.name) : "") &&
     a.price?.max === b.price?.max &&
     a.price?.of === b.price?.of &&

@@ -973,6 +973,7 @@ function Answers({
         );
         const title = stopTitle(query, i);
         const Group = several ? "h4" : "h3";
+        const byTrain = where.kind === "reach" && where.mode === "transit";
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: a stop is known by its place in the row
           <section key={i} className="ask-stop" aria-label={several ? title : t("askTheMap")}>
@@ -981,6 +982,7 @@ function Answers({
               {fits.length ? (
                 <>
                   <Group className="ask-group">{t("askFits")}</Group>
+                  {byTrain ? <p className="muted small">{t("askReachNote")}</p> : null}
                   {rows(fits, false)}
                 </>
               ) : (
@@ -1010,6 +1012,7 @@ function Answers({
             stops={chosen.flatMap((p) => p ?? [])}
             leave={at.leave}
             back={query.back}
+            withinMin={where.kind === "reach" ? where.withinMin : undefined}
           />
         </Suspense>
       ) : null}

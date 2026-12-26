@@ -581,6 +581,37 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   expect(day.textContent).toMatch(/(18:00|6:00\sPM)( local time)?–(18:50|6:50\sPM)/);
   // the hours are those of the day one goes there
   expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
+  // (the list is what the timetable reaches, not a promise of a way back for each)
+  expect(screen.getByText(/only for the place you choose/)).toBeTruthy();
+  expect(day.querySelector(".error")).toBeNull();
+});
+
+test("a day out: a way longer than asked, and none back, are said", async () => {
+  const app = await ask(
+    "A pool, half an hour by train at most",
+    {
+      ...service(
+        byRules(
+          asks({
+            stops: [stop({ time: { day: "sa" } })],
+            where: { kind: "reach", withinMin: 30, mode: "transit" },
+          }),
+        ),
+        answers({ fits: [LINDE] }),
+      ),
+      "/api/transit/v1/reach": { stops: [[10.1, 48.5, 900]] },
+      "/api/transit/v6/plan": (request: Request, url: URL) =>
+        url.searchParams.get("arriveBy") === "true"
+          ? { itineraries: [], direct: [] }
+          : trains(request, url),
+    },
+    { position: [10.001234, 48.401234], now: "2026-06-10T08:00:00Z" },
+  );
+  await result("Linde");
+  const day = await screen.findByRole("region", { name: "Day out by public transport" });
+  await waitFor(() => expect(day.textContent).toContain("longer than you asked for"));
+  expect(day.textContent).toContain("No way back was found");
+  expect(app.$$(".ask-day .error")).toHaveLength(2);
 });
 
 test("a day out: another day is another way there, and closer than the same place", async () => {

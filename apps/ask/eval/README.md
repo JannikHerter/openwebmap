@@ -44,8 +44,11 @@ lies within the 3 km counts: what the app shows apart as further away doesn't.
 | Word lists alone (54 stops) | 31 | 37 | 58 % | 3 |
 | The gold queries: the engine and the facts alone (54 stops) | 46 | 49 | 78 % | 4 |
 
+Read alone (`parse.ts`), the word lists have 31 of the 55 right and hand back 20. The other 4 differ from the gold query in the hour
+of a vague word ("this evening", "a café after lunch") or take a playground beside the beer garden for one of its own.
+
 A reading counts as right (`same.ts`) only if every required wish is the same: also how near something else has to be, and
-when that has to be open. More kinds of place than the gold has, and a wish marked "if possible", don't count.
+when that has to be open, the exact place, and no other food. More kinds of place than the gold has, and a wish marked "if possible", don't count.
 
 **The scripts**
 

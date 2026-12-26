@@ -145,6 +145,25 @@ test("nobody is sent somewhere without a way back unsaid", async () => {
   expect(day?.home).toBeUndefined();
 });
 
+test("a way that takes longer than asked is taken only if there is no other, and says so", async () => {
+  const slow = trip("2027-01-16T09:05", "2027-01-16T10:40");
+  const fast = trip("2027-01-16T10:10", "2027-01-16T11:00");
+  const day = (ways: TransitItinerary[]) =>
+    planDay(
+      TO,
+      { leave: LEAVE, withinMin: 60, timeZone: ZONE },
+      DEFAULT_ROUTE_OPTIONS,
+      new AbortController().signal,
+      (async ({ arriveBy }: { arriveBy: boolean }) => ({
+        itineraries: arriveBy ? [] : ways,
+      })) as never,
+    );
+  const found = await day([slow, fast]);
+  expect(found?.there).toEqual(fast);
+  expect(found?.tooLong).toBeUndefined();
+  expect(await day([slow])).toEqual({ there: slow, tooLong: true });
+});
+
 test("one gets there when it opens, not before", async () => {
   const early = trip("2027-01-16T09:10", "2027-01-16T09:20");
   const plan = vi.fn(

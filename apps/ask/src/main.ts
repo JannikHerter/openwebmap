@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { serve } from "@hono/node-server";
+import { ASK_QUESTION_MAX } from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { holidaysAt } from "./area.ts";
 import { config } from "./config.ts";
@@ -16,22 +17,30 @@ process.env.TZ = config.timeZone;
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
 const { model } = config;
+/** Dollars that one visitor may use up at once; it fills up again over a day. */
+const share = model.usdPerDay * model.visitorShare;
 let ask: AppDeps["ask"];
 if (existsSync(config.store) && Store.readable(config.store)) {
   const store = new Store(config.store);
   mkdirSync(dirname(model.budgetFile), { recursive: true });
+  const claude =
+    model.key && model.usdPerDay > 0
+      ? new Claude({ model: model.name, messages: messagesFor(model.key) })
+      : undefined;
+  const most = claude?.most("?".repeat(ASK_QUESTION_MAX)) ?? 0;
+  if (most > share)
+    log(
+      `model: a question can cost $${most.toFixed(3)} with ${model.name}, more than a visitor's share ($${share.toFixed(3)}): long ones are refused. Raise ASK_MODEL_USD_PER_DAY or ASK_MODEL_VISITOR_SHARE`,
+    );
   const reader = new Reader({
     lexicon: store.lexicon(),
     log,
-    ...(model.key && model.usdPerDay > 0
+    ...(claude
       ? {
-          model: new Claude({ model: model.name, messages: messagesFor(model.key) }),
+          model: claude,
           budget: new Budget(model.budgetFile, model.usdPerDay, () => new Date()),
           visitors: new RateLimiter(model.visitorBurst, model.visitorPerDay / 86_400),
-          shares: new RateLimiter(
-            model.usdPerDay * model.visitorShare,
-            (model.usdPerDay * model.visitorShare) / 86_400,
-          ),
+          shares: new RateLimiter(share, share / 86_400),
         }
       : {}),
   });

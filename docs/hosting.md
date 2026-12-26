@@ -801,7 +801,9 @@ writes each failed request to its log with the visitor's IP address, which the p
    ([what it must say](research/2026-12-website-facts-law.md#5-anthropic)).
 2. Make a key of its own for the server, in a workspace with a monthly limit. That limit is the safety net; the daily one is
    ours: `ASK_MODEL_USD_PER_DAY` (0.5). `data/ask/budget.json` has what today has cost. One visitor gets at most
-   a fifth of it (`ASK_MODEL_VISITOR_SHARE`), counted in dollars.
+   a fifth of it (`ASK_MODEL_VISITOR_SHARE`), counted in dollars. It fills up again over a day, so within one it can be two fifths,
+   and a restart gives every visitor a full share again: who used what is only in memory, on purpose. The day's limit
+   holds over a restart. With a dear model the share has to be bigger than one question can cost; the log says so if not.
 3. `ASK_MODEL` picks the model. Only those with a price in `apps/ask/src/model/claude.ts` work, as the limit needs it.
 
 ## Embeds

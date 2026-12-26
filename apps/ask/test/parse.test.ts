@@ -931,3 +931,13 @@ describe("reading a question by word lists", () => {
     expect(read("").query).toBeUndefined();
   });
 });
+
+it("hands back that there must be nothing else on the menu", () => {
+  const left = (question: string, previous?: AskQuery) => parseRules(question, previous).left;
+  expect(left("Wo finde ich ein rein veganes Restaurant?")).toEqual(["rein veganes"]);
+  expect(left("only vegan food")).toEqual(["only vegan"]);
+  expect(left("ein veganes Restaurant")).toEqual([]);
+  expect(left("ich suche nur ein veganes Restaurant")).toEqual([]);
+  // ("only the vegan ones of these")
+  expect(left("nur vegan", parseRules("Restaurant in Ulm").query)).toEqual([]);
+});

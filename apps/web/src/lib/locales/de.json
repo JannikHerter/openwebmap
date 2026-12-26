@@ -1270,6 +1270,8 @@
   "askDayStay": "Zeit dort: {time}",
   "askDayHome": "Letzter Rückweg",
   "askDayOpen": "An dem Tag geöffnet: {hours}",
+  "askDayTooLong": "Dauert {time}, länger als gewünscht",
+  "askReachNote": "Laut Fahrplan erreichbar. Hin- und Rückweg prüfen wir nur für den Ort, den du auswählst.",
   "askDayClosed": "Geschlossen, während du dort bist. Öffnungszeiten an dem Tag: {hours}",
   "askUnsure": "nicht sicher",
   "askLikely": "wahrscheinlich",

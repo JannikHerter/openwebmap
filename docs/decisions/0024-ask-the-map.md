@@ -49,7 +49,7 @@ Options looked at:
   - Nothing on the map close by is shown as "none on the map", and is *unknown* at the edge of the area we have.
   - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
   - "Veganer Döner", "vegan breakfast": one line of the menu or one sentence has to say both, for vegan, vegetarian,
-    gluten-free and halal alike. "Breakfast, and vegan
+    gluten-free and halal alike. With two diets and a price it is still one line that has to be all of it. "Breakfast, and vegan
     dishes" are two wishes, each with its own proof (`ofMeal` in the query).
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
@@ -90,15 +90,21 @@ Options looked at:
   morning: the library we read hours with ends it at midnight, because Saturday has a rule of its own (`nightsOf` in `time.ts`).
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
+- **What is typed goes to our own search first**, as every search does: Ask is offered in the same box. So the gateway's
+  error log mustn't name requests (#1128 has to be live before Ask is switched on). The question and its places stay in
+  the tab's history on the device, never in the address.
+- **A day out is promised for one place only.** The list is what the timetable reaches. The way there, whether it is as short
+  as asked, and the way back are checked for the place one chooses, and the plan says what isn't so.
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.
 
 ## Consequences
-- Every reason on screen can be checked with one tap on its source. All 98 website proofs that the test questions
-  show were read one by one (by an AI agent): every one stands on its page and says what we say it does. Earlier rounds had found
+- Every reason on screen can be checked with one tap on its source. On 2026-12-24 all 98 website proofs that the test questions
+  showed then were read one by one (by an AI agent): every one stands on its page and says what we say it does. Earlier rounds had found
   eleven misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have
   to come from people or from other data, not from better reading.
-- The word lists alone understand 34 of the 55 questions they were built with, but only 19 of 80 written by somebody
+- The word lists alone understand 31 of the 55 questions they were built with (4 more differ from
+  the gold query, in the hour of a vague word or a playground beside the place), but only 19 of 80 written by somebody
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
 - **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
   read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with

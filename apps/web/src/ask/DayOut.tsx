@@ -16,17 +16,27 @@ export function DayOut({
   stops,
   leave,
   back,
+  withinMin,
 }: {
   from: LngLat;
   stops: AskPlace[];
   leave: number;
   back?: string | undefined;
+  withinMin?: number | undefined;
 }) {
   const { options } = useAppState();
   const zoneAt = useZoneAt();
   const [plan, setPlan] = useState<DayPlan | "none" | "failed">();
   const [first, last] = [stops[0], stops.at(-1)];
-  const key = JSON.stringify([from, first?.id, last?.id, leave, back, first && hoursOf(first)]);
+  const key = JSON.stringify([
+    from,
+    first?.id,
+    last?.id,
+    leave,
+    back,
+    withinMin,
+    first && hoursOf(first),
+  ]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the places and times; a changed route option asks nothing again
   useEffect(() => {
     if (!first || !last) return;
@@ -36,7 +46,7 @@ export function DayOut({
     planDay(
       { from, to: [first.lon, first.lat], last: [last.lon, last.lat] },
       {
-        ...{ leave, back, timeZone: zoneAt(from) },
+        ...{ leave, back, withinMin, timeZone: zoneAt(from) },
         open: { hours: hoursOf(first), timeZone: zoneAt([first.lon, first.lat]) },
       },
       options,
@@ -86,7 +96,7 @@ const hoursOf = (place: AskPlace) =>
   place.checks.find((c) => c.wish.type === "open" && c.verdict !== "unknown")?.detail?.hours;
 
 function Day({
-  plan: { there, home },
+  plan: { there, home, tooLong },
   first,
   last,
   at,
@@ -108,6 +118,11 @@ function Day({
       <li>
         <strong>{t("outingApproach")}</strong> {atHome(there.start)}–{at(first)(there.end)}{" "}
         <Way itinerary={there} />
+        {tooLong ? (
+          <div className="status error">
+            {t("askDayTooLong", { time: formatDuration((there.end - there.start) / 1000) })}
+          </div>
+        ) : null}
       </li>
       <li>
         {hours ? (
@@ -125,7 +140,7 @@ function Day({
             {at(last)(home.start)}–{atHome(home.end)} <Way itinerary={home} />
           </>
         ) : (
-          t("outingNoReturn")
+          <span className="status error">{t("outingNoReturn")}</span>
         )}
       </li>
     </ul>

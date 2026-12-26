@@ -47,10 +47,8 @@ describe("requests that don't cost the same", () => {
     expect(limiter.take("a", t0, 0.6)).toBe(false);
     limiter.give("a", 0.5);
     expect(limiter.take("a", t0, 0.6)).toBe(true);
-    // one dearer than all of it passes once, and is not forgotten before it is made up for
-    expect(limiter.take("b", t0, 3)).toBe(true);
-    limiter.sweep(t0 + 1_500_000);
-    expect(limiter.take("b", t0 + 1_500_000, 0.6)).toBe(false);
-    expect(limiter.take("b", t0 + 3_000_000, 0.6)).toBe(true);
+    // one dearer than all of it never passes, and takes nothing
+    expect(limiter.take("b", t0, 3)).toBe(false);
+    expect(limiter.take("b", t0, 1)).toBe(true);
   });
 });
