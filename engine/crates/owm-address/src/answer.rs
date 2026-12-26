@@ -643,8 +643,10 @@ impl<'a> Case<'a> {
                 });
                 // (the post's town says nothing about the village)
                 vague |= whole.is_some() || is_post;
-                // (the post's "Nykøbing F" is Nykøbing Falster on the map: it is shown as people write it)
-                let as_written = |s: &&Settlement| is_post && k.is_none_or(|k| !s.shown.contains(&k));
+                // ("Nykøbing F" is Nykøbing Falster on the map: a post's town or a village is shown as people write it)
+                let as_written = |s: &&Settlement| {
+                    self.custom != Town::Municipality && k.is_none_or(|k| !s.shown.contains(&k))
+                };
                 written = settlement.filter(|s| whole.is_some() || as_written(s));
                 let named = match (whole, settlement, border) {
                     (None, Some(s), _) if as_written(&s) => Named::Text(name),
