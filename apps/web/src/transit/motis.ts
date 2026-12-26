@@ -166,6 +166,8 @@ interface MotisFollowing {
   plan?: MotisPlanResponse;
   /** The first of them is what is left of the trip. */
   own?: boolean;
+  /** Whether they sit in a vehicle now: then all of the ways start in it. None: there. */
+  at?: { aboard: boolean };
 }
 
 /** Ours: how sure the arrivals of a plan's `itineraries` are, in their order. */
@@ -295,6 +297,9 @@ export interface TransitLeg {
     departure: string;
     toStopId: string;
     arrival: string;
+    /** Their stations: live, it may stop at another platform. */
+    fromParentId?: string;
+    toParentId?: string;
   };
   intermediateStops: TransitStop[];
   shape: LngLat[];
@@ -618,6 +623,8 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         departure: leg.scheduledStartTime ?? leg.startTime,
         toStopId: leg.to.stopId,
         arrival: leg.scheduledEndTime ?? leg.endTime,
+        ...(leg.from.parentId?.trim() ? { fromParentId: leg.from.parentId } : {}),
+        ...(leg.to.parentId?.trim() ? { toParentId: leg.to.parentId } : {}),
       };
     }
     const line = lineLabel(leg);
@@ -1113,7 +1120,7 @@ export async function fetchChances(
  * plan's parameters, the rides and what they say themselves (following.ts), as JSON.
  */
 export async function fetchFollowed(question: string, signal: AbortSignal) {
-  const { rides, own, plan } = await getJson<MotisFollowing>(
+  const { rides, own, plan, at } = await getJson<MotisFollowing>(
     `${BASE}/v6/follow`,
     signal,
     undefined,
@@ -1124,6 +1131,7 @@ export async function fetchFollowed(question: string, signal: AbortSignal) {
     rides: rides?.map(parseLeg),
     /** The first of `plan` is what is left of their trip. */
     own: own === true,
+    aboard: at?.aboard === true,
     plan: plan && parsePlan(plan),
   };
 }

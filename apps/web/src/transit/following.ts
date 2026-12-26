@@ -20,6 +20,26 @@ export interface Said {
   aboard: boolean;
 }
 
+/** What is known besides the times. */
+export interface Known {
+  said?: Said | undefined;
+  /** They were told that they will miss this ride. */
+  warned?: number | undefined;
+}
+
+/** A trip that somebody is on, as the app keeps it. */
+export interface FollowedTrip {
+  trip: TransitItinerary;
+  /** The plan's it is from, for what else one can do on the way. */
+  query: string;
+  said?: Said | undefined;
+  /** When it ends by the times known last, epoch ms. */
+  end?: number;
+}
+
+/** Who was told that they will miss a train isn't told otherwise for a minute more or less. */
+const STEADY_MS = 2 * 60_000;
+
 /** From getting on to getting off: a vehicle that goes on under another number is one ride. */
 export interface Ride {
   /** Of its first part, among the trip's rides. */
@@ -39,7 +59,8 @@ export type Step =
 /** A ride that one can't take any more, as foreseen. */
 export interface Broken {
   ride: Ride;
-  why: "cancelled" | "missed";
+  /** `skipped`: it runs, but not to the stop where they get off. */
+  why: "cancelled" | "skipped" | "missed";
 }
 
 /** The trip's rides for the service. None: the timetable doesn't say which vehicles they are. */
@@ -108,25 +129,47 @@ export function ridesOf({ legs }: TransitItinerary): Ride[] {
   return rides;
 }
 
-export function brokenAt(rides: Ride[]): Broken | undefined {
+/** Whether they say that this ride took them, by what they say of one. */
+const boarded = ({ index }: Ride, { said }: Known) =>
+  !!said && (said.aboard ? index <= said.ride : index < said.ride);
+
+export function brokenAt(rides: Ride[], known: Known = {}): Broken | undefined {
+  const { said, warned } = known;
   for (const [i, ride] of rides.entries()) {
-    if (ride.on.cancelled || ride.off.cancelled) return { ride, why: "cancelled" };
+    const took = boarded(ride, known);
+    if (!took && (ride.on.cancelled || ride.off.cancelled)) return { ride, why: "cancelled" };
     const before = rides[i - 1];
-    if (before && before.off.end + before.walk * 1000 > ride.on.start)
-      return { ride, why: "missed" };
+    // (who says that they aren't in it is where it leaves)
+    if (before && !took && ride.index !== said?.ride) {
+      const there = before.off.end + before.walk * 1000;
+      if (there + (warned === ride.index ? STEADY_MS : 0) > ride.on.start)
+        return { ride, why: "missed" };
+    }
+    if (ride.off.to.cancelled && !(said && ride.index < said.ride)) return { ride, why: "skipped" };
   }
   return undefined;
 }
 
-export function stepAt(rides: Ride[], now: number, said?: Said): Step {
+export function stepAt(rides: Ride[], now: number, known: Known = {}): Step {
+  const { said } = known;
   const heard = said && rides.find((r) => r.index === said.ride);
   if (heard && !said.aboard) return { kind: "board", ride: heard };
-  // (what was cancelled or gone before one got there didn't take anybody)
-  const gone = brokenAt(rides)?.ride;
-  const open = gone ? rides.slice(0, rides.indexOf(gone)) : rides;
-  const last = open.findLastIndex((r) => r.on.start <= now);
+  // (what was cancelled or gone before one got there didn't take anybody; what only leaves out their
+  // stop did, and they can't have got off there)
+  const broken = brokenAt(rides, known);
+  const skipped = broken?.why === "skipped" ? broken.ride : undefined;
+  const open = broken ? rides.indexOf(broken.ride) + (skipped ? 1 : 0) : rides.length;
+  const last = rides.findLastIndex((r, i) => boarded(r, known) || (i < open && r.on.start <= now));
   const ride = rides[last];
   const next = rides[last + 1];
-  if (ride && ride.off.end > now) return { kind: "alight", ride, ...(next ? { next } : {}) };
+  if (ride && (ride.off.end > now || ride === skipped))
+    return { kind: "alight", ride, ...(next ? { next } : {}) };
   return next ? { kind: "board", ride: next } : { kind: "walk" };
+}
+
+/** Whether one can still go this way; `aboard`: it starts in the vehicle they sit in. */
+export function isOpen(way: TransitItinerary, aboard: boolean, now: number): boolean {
+  const first = ridesOf(way)[0];
+  // (a minute for the clocks)
+  return !first || (aboard ? first.off.end : first.on.start) > now - 60_000;
 }
