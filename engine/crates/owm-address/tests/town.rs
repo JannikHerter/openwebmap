@@ -80,8 +80,11 @@ fn a_street_has_each_number_once() {
         let house = point(9, (100.0, 27.0), "addr:housenumber=5A");
         street(&ask("de", &things, &[], &house)).map(str::to_string)
     };
-    assert_eq!(street("7").as_deref(), Some("High Street"));
-    assert_eq!(street("5a").as_deref(), Some("Back Lane"));
+    for (other, name) in
+        [("7", "High Street"), ("5a", "Back Lane"), ("5 a;7", "Back Lane"), ("3,5A", "Back Lane")]
+    {
+        assert_eq!(street(other).as_deref(), Some(name), "{other}");
+    }
     // a shop in the same house has its address: that is no other house
     let things = [
         road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
@@ -90,6 +93,40 @@ fn a_street_has_each_number_once() {
     ];
     let house = point(9, (100.0, 27.0), "addr:housenumber=5");
     assert_eq!(self::street(&ask("de", &things, &[], &house)), Some("High Street"));
+}
+
+#[test]
+fn the_entrances_of_a_long_house_are_the_same_house() {
+    for wall in [-10.0, 10.0] {
+        let things = [
+            road(1, (-300.0, 300.0), -15.0, "highway=residential, name=High Street"),
+            road(2, (-300.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (30.0, wall), "entrance=yes, addr:housenumber=5, addr:street=High Street"),
+        ];
+        let house = area(Id::Way(9), (-50.0, -10.0), (50.0, 10.0), "building=yes, addr:housenumber=5");
+        assert_eq!(street(&ask("de", &things, &[], &house)), Some("High Street"));
+    }
+}
+
+#[test]
+fn a_czech_house_has_a_number_of_its_street() {
+    // 123/5 and 88/5 can't be on one street, 123/5 and 123/7 can: the 123 is the village's
+    let street = |other: &str| {
+        let (village, own) = other.split_once('/').unwrap();
+        let tags = format!(
+            "addr:housenumber={other}, addr:conscriptionnumber={village}, addr:streetnumber={own}, addr:street=Hlavní"
+        );
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=Hlavní"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Zadní"),
+            point(1, (100.0, 15.0), "addr:housenumber=9, addr:street=Hlavní"),
+            point(2, (160.0, 15.0), &tags),
+        ];
+        let house = "addr:housenumber=123/5, addr:conscriptionnumber=123, addr:streetnumber=5";
+        street(&ask("cz", &things, &[], &point(9, (100.0, 27.0), house))).map(str::to_string)
+    };
+    assert_eq!(street("88/5").as_deref(), Some("Zadní"));
+    assert_eq!(street("123/7").as_deref(), Some("Hlavní"));
 }
 
 #[test]

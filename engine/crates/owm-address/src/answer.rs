@@ -122,6 +122,22 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
     split_numbers(written)
 }
 
+/// Those that no other house on the street has. In Czechia and Slovakia "123/5" is number 123 of the village and 5 of the street
+/// (https://wiki.openstreetmap.org/wiki/Key:addr:streetnumber).
+pub(crate) const STREET_NUMBER: [&str; 2] = ["addr:streetnumber", "addr:housenumber"];
+
+fn street_numbers(tags: &Tags) -> Vec<String> {
+    tags.first(&STREET_NUMBER).map_or(Vec::new(), split_numbers)
+}
+
+/// Whether a number is among the written ones: 5A is in "5 a;7".
+pub(crate) fn is_one_of(number: &str, written: &str) -> bool {
+    let letters =
+        |n: &str| n.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect::<String>();
+    let number = letters(number);
+    written.split([';', ',']).any(|n| letters(n) == number)
+}
+
 /// The number in a house number: 14 of "14a".
 fn count(number: &str) -> Option<u32> {
     let digits = number.find(|c: char| !c.is_ascii_digit()).unwrap_or(number.len());
@@ -382,8 +398,8 @@ impl<'a> Case<'a> {
                 });
             }
         }
-        let own = numbers(&self.thing.tags).first().and_then(|n| count(n));
-        if let Some(own) = own {
+        let on_street = street_numbers(&self.thing.tags);
+        if let Some(own) = on_street.first().and_then(|n| count(n)) {
             all.iter_mut().for_each(|c| c.next = self.continues(own, c.key));
         }
         let near = self.e.roads_near(self.at, reach);
@@ -419,8 +435,11 @@ impl<'a> Case<'a> {
         }
         // what only the houses across the road have
         all.retain(|c| c.road.is_some() || !opposite.contains(&c.key));
-        all.iter_mut().for_each(|c| c.taken = self.taken(c.key));
-        let road_weight = if own.is_some() { self.rules.house_road } else { self.rules.road_weight };
+        if !on_street.is_empty() {
+            all.iter_mut().for_each(|c| c.taken = self.taken(&on_street, c.key));
+        }
+        let is_house = !numbers(&self.thing.tags).is_empty();
+        let road_weight = if is_house { self.rules.house_road } else { self.rules.road_weight };
         let cost = |c: &Candidate| {
             c.house.or(c.unnamed).unwrap_or(self.rules.silent) - if c.next { self.rules.next } else { 0.0 }
                 + if c.taken { self.rules.taken } else { 0.0 }
@@ -456,21 +475,26 @@ impl<'a> Case<'a> {
         let near = self.near(0).iter().take_while(|(metres, _)| *metres < 40.0);
         let mut on_street = near.filter(|(_, w)| w.street_key.or(w.place_key) == Some(street));
         on_street.any(|(_, w)| {
-            let n = w.number.and_then(|n| count(self.e.words.text(n)));
+            let n = w.street_number.and_then(|n| count(self.e.words.text(n)));
             n.is_some_and(|n| n != own && n % 2 == own % 2 && n.abs_diff(own) <= 4)
         })
     }
 
-    /// Whether another house on `street` has this one's number. Shops and entrances of the same house have it too, and the
+    /// Whether another house on `street` has one of these numbers. Shops and entrances of the same house have it too, and the
     /// next village can have a street of the same name.
-    fn taken(&self, street: Word) -> bool {
-        let own = numbers(&self.thing.tags);
-        let same = |n: Word| own.iter().any(|o| o.eq_ignore_ascii_case(self.e.words.text(n)));
-        let others = self.near(1).iter().filter(|(metres, _)| *metres > SAME_HOUSE).map(|(_, w)| w);
-        !own.is_empty()
-            && others
-                .filter(|w| w.street_key.or(w.place_key) == Some(street))
-                .any(|w| w.number.is_some_and(same) && self.is_here(w.at))
+    fn taken(&self, numbers: &[String], street: Word) -> bool {
+        let same = |n: Word| numbers.iter().any(|own| is_one_of(own, self.e.words.text(n)));
+        let other =
+            |far: f64, w: &Witness| far > SAME_HOUSE && !self.is_on_the_wall(w.at) && self.is_here(w.at);
+        let named =
+            |w: &Witness| w.street_key.or(w.place_key) == Some(street) && w.street_number.is_some_and(same);
+        self.near(1).iter().any(|(far, w)| named(w) && other(*far, w))
+    }
+
+    /// Entrances are drawn on the outline of their building.
+    fn is_on_the_wall(&self, p: Spot) -> bool {
+        let Shape::Area(rings) = &self.thing.shape else { return false };
+        lines_distance2(p, rings).sqrt() * self.metres <= WALL
     }
 
     /// What it costs a road that no house names it. That depends on the houses along it, nearer to it than to any other:
