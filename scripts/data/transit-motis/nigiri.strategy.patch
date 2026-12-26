@@ -19,10 +19,10 @@ index 3357720c..ef2b4ff2 100644
                                                raptor_state const& state,
 diff --git a/include/nigiri/routing/strategy.h b/include/nigiri/routing/strategy.h
 new file mode 100644
-index 00000000..c744c6f6
+index 00000000..167bfc1e
 --- /dev/null
 +++ b/include/nigiri/routing/strategy.h
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,160 @@
 +#pragma once
 +
 +#include <array>
@@ -124,6 +124,9 @@ index 00000000..c744c6f6
 +  struct trip {
 +    std::vector<ride> rides_;
 +    duration_t egress_;
++    // One already sits in the first of them. What one can do instead is
++    // looked for from start_ on, so that should be the stops it still gets to.
++    bool aboard_{false};
 +  };
 +
 +  unixtime_t now_;  // as of when the delays are
@@ -246,10 +249,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..4f6d823c
+index 00000000..90b7ae10
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1246 @@
+@@ -0,0 +1,1325 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -1227,6 +1230,15 @@ index 00000000..4f6d823c
 +    auto rides = std::vector<ride>{};
 +    auto guessed = false;
 +    for (auto const& r : t.rides_) {
++      if (t.aboard_ && rides.empty()) {
++        auto const* h = aboard_.at(&t - q_.trips_.data());
++        if (h == nullptr) {
++          return std::nullopt;
++        }
++        rides.push_back({h, h});
++        guessed |= h->region_ == kNoRegion;
++        continue;
++      }
 +      auto const it = std::ranges::find_if(trips_, [&](trip const& x) {
 +        return (r.r_.is_rt() ? x.rt_ == r.r_.rt_
 +                             : x.rt_ == rt_transport_idx_t::invalid() &&
@@ -1263,7 +1275,7 @@ index 00000000..4f6d823c
 +    // By how much later than foreseen it left, at least, in half minutes, and
 +    // what they have gone through.
 +    auto aboard = std::map<std::pair<minutes_t, trouble>, float>{};
-+    auto const p = runs(*rides.front().on_);
++    auto const p = t.aboard_ ? 1.F : runs(*rides.front().on_);
 +    aboard[{0, kNoTrouble}] = p;
 +    if (p < 1.F) {
 +      auto const l = rides.front().on_->on_;
@@ -1317,6 +1329,74 @@ index 00000000..4f6d823c
 +      }
 +    }
 +    return c.finish(guessed);
++  }
++
++  // The stretch into the stop where somebody gets off who already sits in it:
++  // no search has looked at that, it may have left long ago.
++  void add_aboard() {
++    aboard_.resize(q_.trips_.size());
++    auto added = std::vector<std::pair<std::size_t, std::size_t>>{};
++    for (auto const& [i, x] : utl::enumerate(q_.trips_)) {
++      if (!x.aboard_ || x.rides_.empty()) {
++        continue;
++      }
++      auto const& [r, from, to] = x.rides_.front();
++      auto const is_rt = r.is_rt();
++      auto const at = [&](stop_idx_t const s, event_type const ev) {
++        return to_minutes(is_rt ? rtt_->unix_event_time(r.rt_, s, ev)
++                                : tt_.event_time(r.t_, s, ev));
++      };
++      auto const route = r.t_.is_valid() ? tt_.transport_route_[r.t_.t_idx_]
++                                         : route_idx_t::invalid();
++      auto const seq =
++          is_rt ? std::span<stop::value_type const>{begin(rtt_->rt_transport_location_seq_[r.rt_]),
++                                                    end(rtt_->rt_transport_location_seq_[r.rt_])}
++                : std::span<stop::value_type const>{begin(tt_.route_location_seq_[route]),
++                                                    end(tt_.route_location_seq_[route])};
++      if (from >= to || to >= seq.size() ||
++          (is_rt && rtt_->rt_transport_is_cancelled_[to_idx(r.rt_)]) ||
++          !stop{seq[to]}.out_allowed(q_.prf_idx_)) {
++        continue;
++      }
++      auto const last = static_cast<stop_idx_t>(to - 1U);
++      auto const dep = at(last, event_type::kDep);
++      // (it is there by now, whatever was foreseen)
++      auto const arr = std::max(now_, at(to, event_type::kArr));
++      auto before = last;
++      while (before > 0U && at(before, event_type::kDep) > arr - kBehindBorder) {
++        --before;
++      }
++      auto const t = trip{
++          .t_ = r.t_,
++          .rt_ = is_rt ? r.rt_ : rt_transport_idx_t::invalid(),
++          .seq_ = seq,
++          .kind_ = is_rt ? kind_of(rtt_->rt_transport_section_clasz_[r.rt_][0],
++                                   rtt_->transport_name(tt_, r.rt_))
++                         : kind_of(tt_.route_clasz_[route],
++                                   tt_.transport_name(r.t_.t_idx_)),
++          .starts_ = r.t_.is_valid()
++                         ? to_minutes(tt_.event_time(r.t_, 0U, event_type::kDep))
++                         : at(0U, event_type::kDep),
++          .first_hop_ = static_cast<std::uint32_t>(hops_.size())};
++      auto region = region_of(stop{seq[before]}.location_idx());
++      if (!is_measured(region, t.kind_)) {
++        region = region_of(stop{seq[to]}.location_idx());
++      }
++      hops_.push_back(
++          {.dep_ = std::min(dep, arr),
++           .arr_ = arr,
++           .trip_ = static_cast<std::uint32_t>(trips_.size()),
++           .on_ = to_idx(stop{seq[last]}.location_idx()),
++           .off_ = to_idx(stop{seq[to]}.location_idx()),
++           .from_ = last,
++           .exit_ = to,
++           .region_ = is_measured(region, t.kind_) ? region : kNoRegion});
++      trips_.push_back(t);
++      added.emplace_back(i, hops_.size() - 1U);
++    }
++    for (auto const& [i, h] : added) {
++      aboard_[i] = &hops_[h];
++    }
 +  }
 +
 +  // When it arrives if it left that much later than foreseen: who caught it
@@ -1422,6 +1502,7 @@ index 00000000..4f6d823c
 +  std::vector<minutes_t> earliest_, latest_;
 +  std::vector<trip> trips_;
 +  std::vector<hop> hops_;
++  std::vector<hop const*> aboard_;  // by trip of the query
 +  hash_map<std::uint32_t, offset> egress_;
 +  std::vector<std::uint8_t> regions_;  // by location, as far as known
 +  std::vector<spot> spots_;  // by location, and home
@@ -1471,6 +1552,7 @@ index 00000000..4f6d823c
 +    lap("collect_ms");
 +    s.weigh();
 +    lap("weigh_ms");
++    s.add_aboard();
 +    for (auto const& t : q.trips_) {
 +      result.trips_.emplace_back(s.outcome_of(t));
 +    }
@@ -1498,10 +1580,10 @@ index 00000000..4f6d823c
 +}  // namespace nigiri::routing
 diff --git a/test/routing/strategy_test.cc b/test/routing/strategy_test.cc
 new file mode 100644
-index 00000000..da70a811
+index 00000000..92d24c00
 --- /dev/null
 +++ b/test/routing/strategy_test.cc
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,540 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -1991,4 +2073,54 @@ index 00000000..da70a811
 +      find_strategy(tt, nullptr, delay_curves{}, ask(tt, 0, 2, 1430, 1900));
 +  EXPECT_FALSE(none.best_.has_value());
 +  EXPECT_FALSE(none.value_.has_value());
++}
++
++TEST(strategy, aboard) {
++  auto const tt = load({"0 0:480-480 1:510-510 3:600-600", "0 1:515-515 2:580-580",
++                        "0 1:535-535 2:600-600", "0 3:630-630 2:650-650"},
++                       4);
++  auto const curves =
++      everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, .5F}, {8, .5F}, {8.1F, 0}});
++  auto const at_ = [](int const m) { return unixtime_t{kDay} + i32_minutes{m}; };
++
++  // It left 20 minutes ago. The change is as likely as it was at the start.
++  auto q = ask(tt, 0, 2, 479, 700);
++  q.trips_ = {{{ride(tt, "ICE0", 0, 1), ride(tt, "ICE1", 0, 1)}, 0min}};
++  auto const before =
++      arrivals(find_strategy(tt, nullptr, curves, q).trips_.at(0));
++  q.now_ = q.time_ = at_(500);
++  q.start_ = {{at(tt, 1), 10min, transport_mode_t{0U}},
++              {at(tt, 3), 100min, transport_mode_t{0U}}};
++  EXPECT_EQ("-", arrivals(find_strategy(tt, nullptr, curves, q).trips_.at(0)));
++  q.trips_[0].aboard_ = true;
++  EXPECT_EQ(before, arrivals(find_strategy(tt, nullptr, curves, q).trips_.at(0)));
++
++  // Late already: the change is missed, and staying in it is another trip.
++  auto rtt = rt::create_rt_timetable(tt, kDay);
++  rt::gtfsrt_update_msg(
++      tt, rtt, source_idx_t{0}, "",
++      test::to_feed_msg({{.trip_id_ = "T0",
++                          .delays_ = {{.stop_id_ = "1",
++                                       .ev_type_ = event_type::kArr,
++                                       .delay_minutes_ = 12}}}},
++                        sys_seconds{kDay} + 8h));
++  auto late = ride(tt, "ICE0", 0, 1);
++  late.r_.rt_ = rtt.resolve_rt(late.r_.t_);
++  auto stay = late;
++  stay.to_ = 2;
++  q.start_ = {{at(tt, 1), 22min, transport_mode_t{0U}},
++              {at(tt, 3), 112min, transport_mode_t{0U}}};
++  q.trips_ = {{{late, ride(tt, "ICE1", 0, 1)}, 0min, true},
++              {{stay, ride(tt, "ICE3", 0, 1)}, 0min, true},
++              {{late}, 5min, true}};
++  auto const s = find_strategy(tt, &rtt, curves, q);
++  EXPECT_EQ("601:0.55 609:0.45", arrivals(s.trips_.at(0)));
++  EXPECT_EQ("651:0.55 659:0.45", arrivals(s.trips_.at(1)));
++  EXPECT_EQ("528:0.55 536:0.45", arrivals(s.trips_.at(2)));
++
++  // It should be there by now, and isn't.
++  q.now_ = q.time_ = at_(530);
++  q.trips_ = {{{ride(tt, "ICE0", 0, 1)}, 0min, true}};
++  EXPECT_EQ("531:0.55 539:0.45",
++            arrivals(find_strategy(tt, nullptr, curves, q).trips_.at(0)));
 +}

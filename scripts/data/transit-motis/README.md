@@ -408,6 +408,8 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   and `guessed` (no delays measured where one gets on or off). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
 - **Limits:** it gives up after `timeout` seconds (the service asks for 8) and when there are more than 3 million rides from stop to stop to look at, which takes some 350 MB. Paris to Berlin
   has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
+- **On the way:** `aboard` with a trip says that one already sits in the vehicle of its first ride. Its chances then start in that vehicle, and `fromOffsets` are the stops it still gets to, for what
+  else one can do ([following a trip](../../../docs/data-sources/transit.md#following-a-trip)).
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 
@@ -441,7 +443,7 @@ big stops, without live delays, one core of a busy laptop, so read it as a compa
 
 So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
 nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
-test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split, and somebody who is in the train already.
 
 ## Optional build: compact import
 
