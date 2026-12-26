@@ -11,7 +11,8 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
     transit-feeds.py new FILE           exit 1 when a feed that isn't in FILE (the "shell" output of
-                                        the branch before) has no file: a pull request's import
+                                        the branch before), or has another address there, has no
+                                        file: a pull request's import
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -636,14 +637,16 @@ def new(before):
     A new one is left out, and the apps promise a timetable that isn't there: on 2026-12-26 GitHub's
     runners couldn't load Warsaw's file at all, from anywhere else it came."""
     with open(before, encoding="utf-8") as f:
-        old = {line.split()[1].split("|")[0] for line in f if line.startswith("feed ")}
+        old = {tuple(line[5:].split("|")[:2]) for line in f if line.startswith("feed ")}
     if not old:
         raise SystemExit(f"{before}: no feeds")
-    state, added = load_state(), [f["id"] for f in active() if f["id"] not in old]
+    state, added = load_state(), [f["id"] for f in active() if (f["id"], f["url"]) not in old]
     missing = [fid for fid in added if not os.path.exists(zip_of(fid))]
     for fid in missing:
-        print(f"{fid} is new and not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
+        print(f"{fid} is new or has a new address, and is not in the import: {state.get(fid, {}).get('error', 'not downloaded')}", file=sys.stderr)
     print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
+    if missing:
+        print("Was a publisher only away for a moment? Then run the job again.")
     return 1 if missing else 0
 
 

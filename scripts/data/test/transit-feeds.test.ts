@@ -589,12 +589,22 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     await run(["download"]); // b: 404, d: no zip
     const bad = await run(["new", before]);
     expect(bad.code).toBe(1);
-    expect(bad.out).toMatch(/^d is new and not in the import: file: .*zip/m);
+    expect(bad.out).toMatch(
+      /^d is new or has a new address, and is not in the import: file: .*zip/m,
+    );
     expect(bad.out).toContain("1 of 2 new feeds loaded");
     expect(bad.out).not.toMatch(/^[bce] /m);
     files["/d.zip"] = files["/a.zip"];
     await run(["download"]);
     expect(await run(["new", before])).toEqual({ code: 0, out: "2 of 2 new feeds loaded\n" });
+    // a feed that moved counts too: the old file hides that the new address doesn't work
+    writeFileSync(
+      before,
+      (await run(["shell"])).out.replace(/^(feed b\|)\S*?\|/m, "$1https://old/b.zip|"),
+    );
+    const moved = await run(["new", before]);
+    expect(moved.code).toBe(1);
+    expect(moved.out).toMatch(/^b is new or has a new address/m);
     // nothing to compare with
     writeFileSync(before, "");
     expect((await run(["new", before])).code).not.toBe(0);
