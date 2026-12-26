@@ -751,7 +751,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   ```bash
   (cd apps/web && node scripts/bundle-shield-builder.ts)
-  tar -cf - scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
+  tar -cf - scripts/data/{build-shields,regions}.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
     ssh owm@<box> 'mkdir -p openwebmap/data/jobs/shields && tar -xf - -C openwebmap/data/jobs/shields'
   ssh owm@<box> 'cd openwebmap && OWM_DATA=$PWD/data nice -n 19 \
     data/jobs/shields/scripts/data/build-shields.sh data/tiles/basemap.pmtiles'
