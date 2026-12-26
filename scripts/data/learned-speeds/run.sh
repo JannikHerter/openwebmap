@@ -4,10 +4,11 @@
 # Also says how good they are where nothing was measured. Starts from scratch every time: about a quarter of an
 # hour, 3 GB of memory and 2 cores. Only reads data/.
 #
-#   scripts/data/learned-speeds/run.sh
+#   scripts/data/learned-speeds/run.sh <from> <to>    e.g. 2026-12-24T08:47Z 2026-12-24T11:41Z: quiet hours without jams
 #
 # Env: ARCHIVE (default data/archive), NETHERLANDS (the OpenStreetMap extract), WORK (default data/learned-speeds).
 set -euo pipefail
+FROM="${1:?from when?}" TO="${2:?until when?}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 ARCHIVE="${ARCHIVE:-$ROOT/data/archive}"
@@ -23,7 +24,7 @@ pick() { # <out> <osmium filter> …
 }
 pick roads.osm.pbf w/highway n/highway n/traffic_calming w/landuse=residential,commercial,retail,industrial n/shop n/amenity
 pick provinces.osm.pbf r/ISO3166-2
-node "$HERE/stretches.ts" "$ARCHIVE" >"$WORK/stretches.tsv"
+node "$HERE/stretches.ts" "$ARCHIVE" "$FROM" "$TO" >"$WORK/stretches.tsv"
 [[ -x $WORK/venv/bin/python ]] || python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install -q -r "$HERE/requirements.txt"
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2

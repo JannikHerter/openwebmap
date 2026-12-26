@@ -1,33 +1,44 @@
 /**
- * The archive's measured stretches as a table for learn.py: id, pieces, then time:km/h of every round.
- *   node scripts/data/learned-speeds/stretches.ts <archive folder> >stretches.tsv
+ * The archive's measured stretches as a table for learn.py: id, road (its pieces), and how often each speed was
+ * measured on it between two times, "<km/h>:<rounds>,…". A stretch whose road changed is a row per road.
+ *   node scripts/data/learned-speeds/stretches.ts <archive folder> <from> <to> >stretches.tsv
  */
 // Not a static import: apps/archive comes with its own pull request (#791).
 const archive = new URL("../../../apps/archive/src/", import.meta.url);
 const { filesOf, linesOf } = await import(new URL("reader.ts", archive).href);
 const { speedsOf } = await import(new URL("flow.ts", archive).href);
 
-const [folder] = process.argv.slice(2);
-if (!folder) throw new Error("usage: stretches.ts <archive folder>");
+const [folder, ...period] = process.argv.slice(2);
+const [from = Number.NaN, to = Number.NaN] = period.map((time) => Date.parse(time) / 1000);
+if (!folder || !(from < to)) throw new Error("usage: stretches.ts <archive folder> <from> <to>");
+
 for (const source of ["ndw-traveltime", "ndw-speed"]) {
-  const shapes = new Map<string, unknown>();
+  /** Oldest first: each counts from its time on. */
+  const roads = new Map<
+    string,
+    Array<{ t: number; pieces: unknown; rounds: Map<number, number> }>
+  >();
   for (const file of await filesOf(`${folder}/shapes/${source}`))
-    for await (const line of linesOf(file))
-      for (const [id, pieces] of line.shapes) shapes.set(id, pieces);
-  const rounds = new Map<string, string[]>();
-  for (const file of await filesOf(`${folder}/flow/${source}`)) {
-    const lines: unknown[] = [];
-    for await (const line of linesOf(file)) lines.push(line);
-    for (const { t, ids, kph } of speedsOf(lines))
-      ids.forEach((id: string, i: number) => {
-        if (kph[i] < 0) return;
-        const speeds = rounds.get(id);
-        if (speeds) speeds.push(`${t}:${kph[i]}`);
-        else rounds.set(id, [`${t}:${kph[i]}`]);
+    for await (const { t, shapes } of linesOf(file))
+      for (const [id, pieces] of shapes) {
+        const road = { t, pieces, rounds: new Map() };
+        const known = roads.get(id);
+        if (known) known.push(road);
+        else roads.set(id, [road]);
+      }
+  for (const file of await filesOf(`${folder}/flow/${source}`))
+    for await (const { t, ids, kph } of speedsOf(linesOf(file))) {
+      if (t < from || t >= to) continue;
+      ids.forEach((id: string, row: number) => {
+        const speed = kph[row];
+        const rounds = speed >= 0 && roads.get(id)?.findLast((road) => road.t <= t)?.rounds;
+        if (rounds) rounds.set(speed, (rounds.get(speed) ?? 0) + 1);
       });
-  }
-  for (const [id, speeds] of rounds) {
-    const pieces = shapes.get(id);
-    if (pieces) process.stdout.write(`${id}\t${JSON.stringify(pieces)}\t${speeds.join(",")}\n`);
-  }
+    }
+  for (const [id, known] of roads)
+    for (const { pieces, rounds } of known)
+      if (rounds.size)
+        process.stdout.write(
+          `${id}\t${JSON.stringify(pieces)}\t${[...rounds].map((r) => r.join(":")).join(",")}\n`,
+        );
 }

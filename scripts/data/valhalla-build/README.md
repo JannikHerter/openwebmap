@@ -150,30 +150,32 @@ the edges of these ways their speed, after the rules above and before the shortc
 about 18 s more per light, and the router adds next to nothing for one. With learned speeds these streets were 27 % too fast against the cameras
 (47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
-`apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds, on 24 December 2026, a quiet day. In
-provinces nothing was learned from, limits above 50, "miss" is the median distance from the measured time:
+`apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds. Only stretches wholly inside
+provinces nothing was learned from, limits above 50. "Miss" is the median distance from the measured time:
 
-| Dutch roads | Stretches | Time off and miss, before | After |
-|---|---:|---:|---:|
-| Cars' positions, all | 5,268 | +8.2 %, 9.9 % | +4.6 %, 7.8 % |
-| Loops in the road, all | 706 | +3.5 %, 5.4 % | +2.6 %, 4.8 % |
-| Primary roads, limit 80 | 1,616 | +4.1 %, 10.6 % | −1.5 %, 5.6 % |
-| Secondary roads, limit 80 | 397 | +6.4 %, 10.5 % | −0.1 %, 5.9 % |
-| Trunk roads, limit 100 | 497 | −0.9 %, 5.9 % | +1.3 %, 3.7 % |
-| Motorways, limit 100 | 1,900 | +9.9 %, 9.9 % | +9.5 %, 9.5 % |
-| Ramps of motorways, limit 100 | 101 | +4.0 %, 8.2 % | −1.7 %, 4.5 % |
+| Dutch roads | Stretches | Miss before, 24 December 2026 | After | Before, 25 December | After |
+|---|---:|---:|---:|---:|---:|
+| Cars' positions, all | 3,590 | 10.9 % | 8.7 % | 12.3 % | 9.8 % |
+| Loops in the road, all | 535 | 5.0 % | 4.6 % | 5.4 % | 5.0 % |
+| Primary roads, limit 80 | 1,044 | 10.9 % | 5.4 % | 10.2 % | 4.6 % |
+| Secondary roads, limit 80 | 179 | 8.7 % | 6.3 % | 9.3 % | 6.5 % |
+| Trunk roads, limit 100 | 310 | 5.6 % | 3.8 % | 5.4 % | 6.1 % |
+| Motorways, limit 100 | 1,443 | 11.4 % | 11.0 % | 13.3 % | 13.0 % |
+| Ramps of motorways, limit 100 | 90 | 7.5 % | 4.3 % | 10.1 % | 4.2 % |
 
-On motorways cars drive faster than the limit and we don't plan that. No class or limit got worse beyond chance. Two weak spots: ramps of primary
-roads that have many traffic lights (7 stretches) went from 9 to 25 % too fast, all seven. And the 693 stretches above 50 with lights have no
-cameras to compare with: against cars' positions they are 4 to 9 % too fast, in truth probably more.
+(The stretches are the first day's; a few less on the second.) Not beyond chance: loops and trunk roads on the second day, secondary roads
+on the first. Both days are holidays: nothing here says how good it is on a working day. On motorways cars drive faster than the
+limit and we don't plan that. No class or limit got worse beyond chance. Weak spots: ramps of primary roads with a limit of 100 (22 stretches)
+went from 2 to 12 % too fast, and roads above 50 with traffic lights have no cameras to compare with: against cars' positions they are
+4 to 8 % too fast on the first day, in truth probably more.
 
 Edge by edge, 276,390 of 11.4 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
 135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main roads without a bike lane as before) and 6 of 263 truck trips.
-The changed car trips are not shown to be faster: 34 were, 28 were slower, by cars' positions.
+**Whether the changed ways are really faster isn't known**: hardly any of them was measured from end to end in provinces nothing was learned from.
 
-To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
-`scripts/data/learned-speeds/run.sh`. It also hides one of nine provinces after the other and says how
-far the times are off on the roads there, with the speeds as they go into the file:
+To learn again, from the archive of the live feeds (docs/data-sources/archive.md): `scripts/data/learned-speeds/run.sh <from> <to>`, with quiet
+hours of a day without much traffic. The file here is from 24 December 2026, 08:47 to 11:41 UTC, in the Christmas holidays. The script also
+hides one of nine provinces after the other and says how far the times are off on the roads there, with the speeds as they go into the file:
 
 | 24 December 2026, all ways of the stretch in the file | Stretches | Class × limit average | Learned |
 |---|---:|---:|---:|
@@ -182,7 +184,8 @@ far the times are off on the roads there, with the speeds as they go into the fi
 
 (Sum of the errors in time by the sum of the times. The learned speeds stop at the limit, the average doesn't.)
 
-Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there.
+Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there. A stretch that touches these
+provinces is skipped here, and only one wholly inside is judged (each run writes the border it used, `held-back.geojson` in the work folder).
 
 **Only for countries with measurements of their own.** The same model, learned from five other countries, was worse than the plain average
 in Rennes (18.0 against 15.6 %) and no better in Padua (29.2 against 29.1 %).

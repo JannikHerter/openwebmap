@@ -58,15 +58,17 @@ def measured(work, roads, area):
     """One row per measured stretch: what the map says about it, and its quiet speed. A calm day's 75th percentile: some rounds had a jam."""
     held_back, rows, lost = shapely.union_all([area[name] for name in HELD_BACK]), [], 0
     shapely.prepare([held_back, *area.values()])
+    # one border for both: we skip a stretch that touches it, apps/truth takes one that is wholly inside
+    (work / "held-back.geojson").write_text(shapely.to_geojson(held_back))
     for text in open(work / "stretches.tsv"):
         id_, pieces, speeds = text.rstrip("\n").split("\t")
-        pieces, kph = json.loads(pieces), np.array([float(s.split(":")[1]) for s in speeds.split(",")])
+        pieces, kph = json.loads(pieces), np.repeat(*np.array([s.split(":") for s in speeds.split(",")], int).T)
         if len(pieces) != 1 or CAMERAS in id_ or len(kph) < 6 or np.median(kph) <= 0:
             continue
         at = polyline(pieces[0][1])
         middle = shapely.Point(at[len(at) // 2][::-1])
         province = next((name for name, a in area.items() if a.contains(middle)), "")
-        if not province or shapely.contains_xy(held_back, at[:, 1], at[:, 0]).any():
+        if not province or held_back.intersects(shapely.LineString(at[:, ::-1])):
             continue
         line = roads.metres(at[:, 0], at[:, 1])
         on = roads.ways_of(line)
