@@ -70,10 +70,12 @@ class TripServiceTest : ViewModelTestBase() {
 
     @Test
     fun `shows the next step, wakes for the one after it, and says when to get off`() {
+        val started = System.currentTimeMillis()
         val service = follow()
         val shown = shadowOf(service.get()).lastForegroundNotification
         assertTrue(title(shown)!!, title(shown)!!.startsWith("Take RB 48 "))
-        assertEquals(at("17:52"), shown.`when`)
+        // (it counts by the phone's clock)
+        assertTrue(shown.`when` - (at("17:52") - now) in started..System.currentTimeMillis())
         assertTrue(shown.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
         assertNull(alert)
 

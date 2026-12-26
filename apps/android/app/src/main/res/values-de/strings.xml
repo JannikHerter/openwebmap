@@ -412,7 +412,7 @@
     <string name="followTakeWay">So weiterfahren</string>
     <string name="followNone">Kein anderer Weg gefunden. Planen Sie eine neue Fahrt ab Ihrem Standort.</string>
     <string name="followNotOn">Ich sitze nicht drin</string>
-    <string name="followOn">Ich sitze doch drin</string>
+    <string name="followOn">Ich sitze in %1$s</string>
     <string name="followStale">Keine Verbindung: Die Zeiten sind von %1$s.</string>
     <string name="followTimetable">Gerade keine Live-Zeiten: Das sind die des Fahrplans.</string>
     <string name="followInMinutes">in %1$s Min.</string>

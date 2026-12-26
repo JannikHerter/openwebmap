@@ -1,6 +1,7 @@
 package org.openwebmap.app.nav
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -41,6 +42,9 @@ class TripFollowerTest {
     private var busy = false
     private var rated = 0
 
+    /** The chances take this long. */
+    private var ratingMs = 0L
+
     private fun TestScope.follower() = TripFollower(
         this,
         object : TripQuestions {
@@ -55,6 +59,7 @@ class TripFollowerTest {
 
             override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
                 rated++
+                delay(ratingMs)
                 return if (busy) answer else answer.copy(known = mapOf(trip.trip.id to TripChances(Chances(1, sure = 2), true)))
             }
         },
@@ -89,6 +94,32 @@ class TripFollowerTest {
         advanceTimeBy(min)
         assertEquals(6 to 2, asked.size to rated)
         assertEquals(2L, follower.state.value?.answer?.ownChances?.sure)
+        // (they are about other times: asked for again)
+        advanceTimeBy(min)
+        assertEquals(7 to 3, asked.size to rated)
+        follower.stop()
+    }
+
+    @Test
+    fun `new times are shown at once, and another way only when it is known which one`() = runTest {
+        val follower = follower()
+        follower.start(trip("own", 15, 100), "", "server")
+        advanceTimeBy(min / 2)
+        late = 3
+        ratingMs = 5_000
+        advanceTimeBy(min / 2 + 1)
+        val now = follower.state.value!!
+        // with what was known of the ways before
+        assertEquals(18 * min, now.shown.legs.single().start)
+        assertEquals(2L, now.answer?.ownChances?.sure)
+        assertEquals(false, now.answer?.pending)
+        // something else is wrong: the next best way must not show for a moment
+        follower.say(Said(0, aboard = false))
+        runCurrent()
+        val waiting = follower.state.value?.answer!!
+        assertEquals(listOf(true, false, null), listOf(waiting.pending, waiting.none, waiting.otherWay(needed = true, testScheduler.currentTime)))
+        advanceTimeBy(5_001)
+        assertEquals("own", follower.state.value?.answer?.otherWay(needed = true, testScheduler.currentTime)?.id)
         follower.stop()
     }
 

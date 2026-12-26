@@ -426,7 +426,7 @@
     <string name="followTakeWay">Go this way</string>
     <string name="followNone">No other way was found. Plan a new trip from where you are.</string>
     <string name="followNotOn">I’m not on it</string>
-    <string name="followOn">I’m on it after all</string>
+    <string name="followOn">I’m on %1$s</string>
     <string name="followStale">No connection: the times are from %1$s.</string>
     <string name="followTimetable">No live times now: these are the timetable’s.</string>
     <string name="followInMinutes">in %1$s min</string>

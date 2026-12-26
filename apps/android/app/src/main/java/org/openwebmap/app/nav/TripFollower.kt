@@ -94,18 +94,24 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
     }
 
     private fun show(answer: FollowAnswer) = _state.update {
-        val now = it?.copy(answer = answer, failed = false)
+        // (what they said may have been settled meanwhile, below)
+        val now = it?.copy(answer = answer.copy(said = it.said), failed = false)
         if (now?.waitsForLate(clock()) == true) now.copy(said = null, answer = answer.copy(said = null)) else now
     }
 
-    /** An answer with its chances: worked out again when it says something else than `before`, or after a while. */
-    private suspend fun rated(asked: FollowedTrip, next: FollowAnswer, before: FollowAnswer?): FollowAnswer {
-        if (next.plan?.chances == null) return next
-        val old = before?.takeIf { it.known.isNotEmpty() && it.said == next.said && it.own == next.own && it.aboard == next.aboard }
-        if (old != null && clock() - old.knownAt < SAME_CHANCES_MS && old.digest() == next.digest()) return next.keeping(old)
+    /**
+     * The new times at once, then with the chances: worked out again when the answer says something else than
+     * `before`, or after a while. What was known of a way holds until then, also when that fails.
+     */
+    private suspend fun showRated(asked: FollowedTrip, next: FollowAnswer, before: FollowAnswer?) {
+        val old = before?.takeIf { it.said == next.said && it.own == next.own && it.aboard == next.aboard }
+        val kept = if (old == null) next else next.keeping(old)
+        val fresh = old != null && old.knownAt != null && clock() - old.knownAt < SAME_CHANCES_MS && old.digest() == next.digest()
+        if (next.plan?.chances == null || fresh) return show(kept)
+        show(kept.copy(pending = before == null || before.pending || before.problem != next.problem))
         val full = questions.withChances(asked, next)
-        // (none this time: what was suggested before still holds)
-        return if (full.known.isNotEmpty()) full.copy(knownAt = clock()) else old?.let(next::keeping) ?: full
+        // (none: asked for again the next time)
+        show(if (full.known.isEmpty()) kept.copy(knownAt = null) else full.copy(knownAt = clock()))
     }
 
     private suspend fun ask() {
@@ -115,10 +121,9 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
             val before = asked.answer
             val live = found.rides?.let { withLive(asked.trip, it) } ?: asked.trip
             val broken = brokenAt(ridesOf(live), Known(asked.said, before?.warned))
-            val next = found.copy(warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index)
-            // (a later answer waits for the chances: what is suggested must not come and go)
-            if (before == null || before.said != asked.said) show(next)
-            show(rated(asked, next, before))
+            val warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index
+            val problem = "${broken?.why} ${broken?.ride?.index} ${found.own} ${found.aboard}"
+            showRated(asked, found.copy(warned = warned, problem = problem), before)
         } catch (e: Exception) {
             if (e !is TransitException && e !is CancellationException) throw e
             currentCoroutineContext().ensureActive()

@@ -80,7 +80,7 @@ internal fun FollowingPanel(vm: AppViewModel) {
             val step = moment.step
             val maybeOn = moment.maybeOn
             if (maybeOn != null) {
-                OutlinedButton(onClick = { vm.sayAboutRide(Said(maybeOn, aboard = true)) }, Modifier.testTag("followOn")) { Text(stringResource(R.string.followOn)) }
+                OutlinedButton(onClick = { vm.sayAboutRide(Said(maybeOn.index, aboard = true)) }, Modifier.testTag("followOn")) { Text(stringResource(R.string.followOn, maybeOn.name.forDisplay(40))) }
             } else if (step is TripStep.Alight && !moment.stuck) {
                 OutlinedButton(onClick = { vm.sayAboutRide(Said(step.ride.index, aboard = false)) }, Modifier.testTag("followNotOn")) { Text(stringResource(R.string.followNotOn)) }
             }
@@ -209,7 +209,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
                 TripRides(if (aboard == null) way else way.copy(legs = way.legs.drop(way.legs.indexOf(aboard.off) + 1)), now = way.end)
                 There(way, way.chances)
                 Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
-            } else if (moment.answered) {
+            } else if (moment.none) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
             }
         }

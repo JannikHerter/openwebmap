@@ -75,8 +75,8 @@ class FollowingTest {
     fun `a suggestion is about what they say now, and for as long as its train is there`() {
         val answer = FollowAnswer(live(3, 0), TransitPlan(listOf(trip)), own = false, at = 0)
         val followed = FollowedTrip(trip, "", "", null, answer)
-        // from two minutes before it leaves they may have caught it
-        assertEquals(listOf(null, 1), listOf("17:55", "17:56").map { followed.at(at(it)).maybeOn })
+        // out of the first one, from two minutes before it leaves, they may have caught it
+        assertEquals(listOf(null, 1), listOf("17:56", "17:57").map { followed.at(at(it)).maybeOn?.index })
         assertEquals(trip.id, followed.at(at("17:45")).way?.id)
         assertNull(followed.at(at("17:54")).way)
         // (in that train it lasts until where they get off)
@@ -84,11 +84,25 @@ class FollowingTest {
         val said = followed.copy(said = Said(0, aboard = false)).at(at("17:56"))
         assertEquals(Lost.MISSED, said.why)
         assertNull(said.way)
-        assertFalse(said.answered)
+        assertFalse(said.none)
         // one that is only late has not left without them
         val late = FollowedTrip(trip, "", "", Said(0, aboard = false), answer.copy(rides = live(10, 0)))
         assertTrue(late.waitsForLate(at("17:53")))
         assertEquals(Lost.WILL_MISS, late.at(at("17:53")).why)
+    }
+
+    @Test
+    fun `a train that is reported as cancelled may run all the same`() {
+        val gone = live(0, 0).let { listOf(it[0].copy(cancelled = true, to = it[0].to.copy(cancelled = true)), it[1]) }
+        val followed = FollowedTrip(trip, "", "", null, FollowAnswer(gone, TransitPlan(emptyList()), own = false, at = 0))
+        assertEquals(listOf(null, 0), listOf("17:51", "17:52").map { followed.at(at(it)).maybeOn?.index })
+        assertTrue(followed.at(at("17:51")).none)
+        val moment = followed.copy(said = Said(0, aboard = true)).at(at("17:53"))
+        assertNull(moment.lost)
+        assertEquals("RB 48", (moment.step as TripStep.Alight).ride.name)
+        // half of it cancelled: it doesn't get to where they get off
+        val stays = ridesOf(trip).let { (first, second) -> listOf(first.copy(off = second.off.copy(cancelled = true))) }
+        assertEquals(Lost.SKIPS, brokenAt(stays)?.why)
     }
 
     @Test

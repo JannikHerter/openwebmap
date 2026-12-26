@@ -412,7 +412,7 @@
     <string name="followTakeWay">Zo verder reizen</string>
     <string name="followNone">Geen andere route gevonden. Plan een nieuwe reis vanaf waar je bent.</string>
     <string name="followNotOn">Ik zit er niet in</string>
-    <string name="followOn">Ik zit er toch in</string>
+    <string name="followOn">Ik zit in %1$s</string>
     <string name="followStale">Geen verbinding: de tijden zijn van %1$s.</string>
     <string name="followTimetable">Nu geen actuele tijden: dit is de dienstregeling.</string>
     <string name="followInMinutes">over %1$s min</string>
