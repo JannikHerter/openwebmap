@@ -23,6 +23,7 @@
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
 - [data-sources/coverage.md](data-sources/coverage.md) — which country has which data (timetables, traffic, photos, …), generated from the code
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)
+- [truth.md](truth.md) — how right our answers are: checking them against measurements, causes, new engine against old
 - [roadmap.md](roadmap.md)
 - [decisions/](decisions/) — architecture decision records (ADRs)
 - [research/](research/) — background research
