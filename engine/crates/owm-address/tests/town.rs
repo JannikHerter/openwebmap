@@ -334,6 +334,9 @@ fn a_border_of_level_11_counts_if_a_place_has_its_name() {
         ask("de", &things, &[], &house).parts.contains(&part)
     };
     assert!(is_part("Dorf") && !is_part("Statistischer Bezirk 3"));
+    // nor does it stand for a smaller one of its name
+    let (outer, inner) = (border(11, "Nord"), border(12, "Nord"));
+    assert_eq!(ask("de", &[outer, inner.clone()], &[], &inner).same_as, None);
 }
 
 #[test]

@@ -841,7 +841,10 @@ impl<'a> Case<'a> {
                     && same_name(&own.called, &a.called)
                     && match seat {
                         Some(s) => self.can_be_seat(s, a),
-                        None => country::role(&self.country, a.level).is_some(),
+                        None => {
+                            country::role(&self.country, a.level).is_some()
+                                && !country::needs_place(&self.country, a.level)
+                        }
                     }
             };
             return (borders.find(same).map(|a| a.id), seat.map(|s| s.id));
