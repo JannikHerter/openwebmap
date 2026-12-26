@@ -1,0 +1,84 @@
+name: Trial - measure on the switch image
+on:
+  workflow_call:
+  push:
+    branches: [t3/transit-paris-speed]
+    paths: [trial/measure.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 5, minutes: 70 }
+  # every live feed once, for all runs
+  live:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          from=$(cat trial/measure.run 2>/dev/null || true); [[ $GITHUB_WORKFLOW == "Trial - measure on the switch image" ]] || from=$GITHUB_RUN_ID
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-set-all5 -D s; date -u
+          python3 -I trial/rt.py fetch s/gtfsrt-feeds.json rt | cut -c1-200 | head -150
+          tar -I 'zstd -10' -cf pz-rt.tar.zst rt; ls -la pz-rt.tar.zst; gh release upload trial-transit-countries pz-rt.tar.zst --clobber
+  ask:
+    needs: [slots, live]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions: { contents: write, actions: read }
+    strategy: { fail-fast: false, matrix: { run: [speed1, speed2, speed3, today, files] } }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Data and images
+        run: |
+          mkdir -p w out; from=$(cat trial/measure.run 2>/dev/null || true); [[ $GITHUB_WORKFLOW == "Trial - measure on the switch image" ]] || from=$GITHUB_RUN_ID
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
+          for s in now5 paris5 all5; do (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${s%5}") & done; wait
+          for s in now5 paris5 all5; do gh run download "$from" -R "$GITHUB_REPOSITORY" -n "pz-set-$s" -D "set-$s"; cat "set-$s/inputs.txt"; done | tee out/inputs.txt
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test
+          gh release download trial-transit-countries -p pz-rt.tar.zst -O - | tar -C w --zstd -x
+          docker images; ls -la w/*/tt.bin | tee out/summary.txt; for s in now paris all; do python3 -I trial/withrt.py w/$s; done; sudo swapoff -a; lscpu | grep Model | tee -a out/summary.txt; df -h / | tail -1
+          docker network create n >/dev/null
+          docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/rt 8096 >/dev/null
+      - name: Ask the three in turns, then each with four clients
+        if: matrix.run != 'files'
+        run: |
+          [[ ${{ matrix.run }} != today ]] || export TODAY=1
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt trial/q-idf.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' | shuf --random-source=<(yes) >w/q.txt; wc -l w/q.txt
+          echo +io | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/system.slice/cgroup.subtree_control >/dev/null
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | tee -a out/summary.txt
+          args=()
+          for x in now:2.11.4-mmap:18201 paris:given:18202 all:given:18203; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --network n --cpus 3 --memory 2560m --memory-swap 2560m -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null || { docker logs --tail 30 $s; exit 1; }
+            args+=("x-$s=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $s).scope"); done
+          # (realtime comes once a minute: two rounds of it before the first question)
+          sleep 130; for s in now paris all; do docker logs --tail 6 $s 2>&1 | cut -c1-200; docker logs $s 2>&1 | tail -4000 >out/log-$s.txt; done
+          LOAD=3 python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt | grep -E 'identical|memory|^4 clients|the same, CPU'
+          cp w/q.txt out/
+          for x in now paris all; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
+          for y in paris all; do python3 -I trial/cmp.py out/answers.json x-now x-$y >out/compare-$y.txt; head -30 out/compare-$y.txt; done
+          python3 -I trial/cmp.py out/answers.json x-paris x-all >out/compare-paris-all.txt
+      - name: The files for the portal against the timetable, some trips, doubles
+        if: matrix.run == 'files'
+        run: |
+          img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          docker run --rm -u 0 -v "$PWD:/r" --entrypoint sh -e OWM_NOW=/r/w/all/tt.bin -e OWM_GIVEN=/r/w/all/tt.bin -e OWM_PAIRS=/r/w/all/pairs.tsv -e OWM_OUT=/r/out/all.tsv "$img" -c 'mkdir -p /w/motis/deps/nigiri; /r/tests/nigiri-test --gtest_filter=owm.dump' | tail -5
+          sudo chown -R "$(id -u)" out; python3 -I trial/portal.py out/all.tsv w/all/transfer-times | tee out/portal.txt | cut -c1-600; grep -P '^P\tfr-' out/all.tsv | zstd -q -o out/fr.tsv.zst; rm out/all.tsv
+          for x in now:2.11.4-mmap:18201 all:given:18203; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --network n --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+          python3 -I trial/trips.py trial/trips.txt 18203 18201 >out/trips.txt; python3 -I trial/dbl.py 18203 >out/doubles.txt || true; tail -20 out/trips.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "pz-${{ matrix.run }}", path: out, retention-days: 1 }
