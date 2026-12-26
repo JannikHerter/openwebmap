@@ -43,13 +43,13 @@ jobs:
           grep -v ^MEM logs/$name.log | tail -n 4; df -h . | tail -1
           if [ $name != before ] && [ -e before.done ] && [ -e $name.done ]; then bin/after compare data/before data/$name > logs/compare-$name.txt || true; tail -n 5 logs/compare-$name.txt; fi
           X
-      - { name: Before, run: bash run.sh before bin/before ${{ matrix.part }}, timeout-minutes: 90 }
+      - { name: Before, run: "bash run.sh before bin/before ${{ matrix.part }}", timeout-minutes: 90 }
       - uses: actions/upload-artifact@v7
         with: { name: "${{ matrix.name }}-1", path: logs, retention-days: 14 }
-      - { name: After, run: bash run.sh after bin/after ${{ matrix.part }}, timeout-minutes: 100 }
+      - { name: After, run: "bash run.sh after bin/after ${{ matrix.part }}", timeout-minutes: 100 }
       - uses: actions/upload-artifact@v7
         with: { name: "${{ matrix.name }}-2", path: logs, retention-days: 14 }
-      - name: After, with the other length of the parts
+      - name: After with the other length of the parts
         timeout-minutes: 90
         run: bash run.sh other bin/after ${{ matrix.part == 2000 && 10000 || 2000 }}
       - uses: actions/upload-artifact@v7
