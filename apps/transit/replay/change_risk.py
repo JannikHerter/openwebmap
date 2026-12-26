@@ -59,6 +59,15 @@ def table(paths):
     return {KINDS[a]: {KINDS[b]: [round(100 * fails(counts[a, 1], counts[b, 0], m), 1) for m in MINUTES] for b in kinds} for a in kinds}
 
 
+def between(curve, minutes):
+    """What ../src/changes.ts makes of a row of the table."""
+    i = bisect_left(MINUTES, minutes)
+    if i == len(MINUTES) or MINUTES[i] == minutes:
+        return curve[min(i, len(MINUTES) - 1)]
+    share = (minutes - MINUTES[i - 1]) / (MINUTES[i] - MINUTES[i - 1])
+    return curve[i - 1] + (curve[i] - curve[i - 1]) * share
+
+
 KIND_OF = {"ICE IC EC TGV RJ RJX NJ EN ICD ECE FLX IRE D ES WB TLK EIC THA EST NZ": 0, "IR RE PE MEX FEX": 1, "S SN": 2}  # as in src/world.rs
 TRAINS = {name: kind for names, kind in KIND_OF.items() for name in names.split()}
 OTHERS = {"Tram": 4, "Bus": 5, "Metro": 6, "Stadtbahn": 6}
@@ -113,7 +122,7 @@ if "--compare" in sys.argv:
     print(f"{country}: points wrong on average with 2 to 15 minutes to spare: " + ", ".join(f"{k} {sum(v) / len(v):.1f} (at most {max(v):.1f})" for k, v in wrong.items()))
 elif "--pairs" in sys.argv:
     country, learned = args[0]
-    counts = load(learned)
+    said_by = table(learned)
     dice = random.Random(1)
     met = defaultdict(lambda: [0, 0])
     for path in [a for a in sys.argv[1:] if "=" not in a and not a.startswith("--")]:
@@ -121,7 +130,7 @@ elif "--pairs" in sys.argv:
             cell = met[before, kind, spare]
             cell[0] += 1
             cell[1] += missed
-    foreseen = {(a, b): None if min(sum(counts[a, 1]), sum(counts[b, 0])) < ENOUGH else [100 * fails(counts[a, 1], counts[b, 0], m) for m in range(16)] for a, b, _ in met}
+    foreseen = {(a, b): None if (row := said_by.get(KINDS[a], {}).get(KINDS[b])) is None else [between(row, m) for m in range(16)] for a, b, _ in met}
 
     def report(title, cells):
         cells = [(c, foreseen[c[:2]]) for c in cells if foreseen[c[:2]]]
