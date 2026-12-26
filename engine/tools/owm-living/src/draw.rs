@@ -271,13 +271,11 @@ impl<'a> Reader<'a> {
         if way.tags.is_empty() && parents.is_empty() {
             return Vec::new();
         }
-        let mut lines: Vec<Path> = geometry::lines(way).collect();
+        let lines: Vec<Path> = geometry::lines(way).collect();
         if is_too_large(&[], &lines) {
             self.too_large.insert(ObjId { kind: Kind::Way, id: way.id });
             return Vec::new();
         }
-        // by place and not along the way: when two of them change places, nothing looks different
-        lines.sort_unstable();
         lines.into_iter().flat_map(|line| self.draw_line(way, Rc::new(line), parents)).collect()
     }
 
@@ -521,7 +519,9 @@ fn is_too_large(area: &[Polygon], lines: &[Path]) -> bool {
     if edges + area.iter().map(box_of).sum::<f64>() <= MOST_TILES {
         return false;
     }
-    edges + area.iter().map(|p| geometry::filled(p, SIDE as u32) / SIDE).sum::<f64>() > MOST_TILES
+    // a hole can be left out later (`is_kept`), and then what is around it is filled: it counts like the rest
+    let filled = area.iter().flat_map(Polygon::rings).map(|r| geometry::filled(r, SIDE as u32) / SIDE);
+    edges + filled.sum::<f64>() > MOST_TILES
 }
 
 fn envelope(b: Bounds) -> f64 {

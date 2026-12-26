@@ -131,8 +131,8 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
 }
 
 /// The number of `file`, if it is the next one after `sequence`. Its name says it: "4927.osc.gz", or as on the server only the
-/// last three digits, "927.osc.gz", the others in its folders if it is in such: "000/004/927.osc.gz". One that is missing would
-/// stay a gap, and one taken twice would count too far, so that a later one is skipped.
+/// last three digits, "927.osc.gz", the others in its folders as far as it is in such: "004/927.osc.gz", "000/004/927.osc.gz".
+/// One that is missing would stay a gap, and one taken twice would count too far, so that a later one is skipped.
 pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
     let next = sequence + 1;
     let digits = |path: Option<&Path>| -> Option<String> {
@@ -143,6 +143,7 @@ pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
     let (thousands, millions) = (file.parent(), file.parent().and_then(Path::parent));
     let is_next = match (digits(Some(file)), three(thousands), three(millions)) {
         (Some(c), Some(b), Some(a)) if c.len() == 3 => format!("{a}{b}{c}").parse() == Ok(next),
+        (Some(c), Some(b), None) if c.len() == 3 => format!("{b}{c}").parse() == Ok(next % 1_000_000),
         (Some(c), ..) => c.parse() == Ok(next) || c.len() == 3 && c.parse() == Ok(next % 1000),
         _ => false,
     };
@@ -197,7 +198,12 @@ impl Follow<'_> {
             (self.say)(format!("day {sequence}: {taken}"));
         }
         let name = format!("live-{}", base.kv.sequence);
-        if fs::read_link(self.dir.join("live")).is_ok_and(|to| to == Path::new(&name)) {
+        let link = self.dir.join("live");
+        let before = match fs::read_link(&link) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            before => Some(before?),
+        };
+        if before.as_deref() == Some(Path::new(&name)) {
             return Ok(());
         }
         // the base's own time, also when it has not got a new day
@@ -208,9 +214,7 @@ impl Follow<'_> {
         remove(&new)?;
         let mut live = Store { kv: base.kv.fork(&new, from)? };
         // the one before stays open, wherever `live` leads
-        let link = self.dir.join("live");
-        let before = fs::read_link(&link).ok();
-        let old = if link.exists() { open_whole(&link)? } else { None };
+        let old = if before.is_some() { open_whole(&link)? } else { None };
         // the server can say less than it said before: readers don't go back
         let has = old.as_ref().map_or(0, |old| old.kv.sequence);
         self.catch_up(&mut live, self.newest()?.sequence.max(has))?;
@@ -291,8 +295,8 @@ impl Follow<'_> {
         Ok(file)
     }
 
-    /// The last minute whose changes a base of this time has for sure. Taking one twice does no harm, if all after
-    /// it are taken too.
+    /// The last minute whose changes a base of this time has for sure. If the time is within the next one, a part of that
+    /// one is taken twice. All that can do is to keep a point that came into the region and left it in that minute.
     fn minute_at(&self, time: &str) -> io::Result<u64> {
         let has = |n: u64| -> io::Result<bool> {
             let state = state(self.source, &numbered(self.minutely, n, "state.txt"))?;

@@ -63,6 +63,9 @@ fn the_next_file_is_the_one_that_follows() {
     // the folders on the server say the rest of the number
     assert_eq!(next("minute/007/430/859.osc.gz", 7_430_858), Some(7_430_859));
     assert_eq!(next("minute/007/429/859.osc.gz", 7_430_858), None);
+    assert_eq!(next("430/859.osc.gz", 7_430_858), Some(7_430_859));
+    assert_eq!(next("429/859.osc.gz", 7_430_858), None);
+    assert_eq!(next("003/928.osc.gz", 4927), None);
     assert_eq!(next("2026/859.osc.gz", 7_430_858), Some(7_430_859));
     // again, a gap, and names that say nothing
     for wrong in ["5007.osc.gz", "007.osc.gz", "5009.osc.gz", "8.osc.gz", "changes.osc.gz", ""] {
@@ -160,6 +163,13 @@ fn follows_and_starts_again_from_each_day() {
     follow.days().unwrap();
     let days = || [7, 8, 9, 10].map(|n| there(&format!("live-{n}")));
     assert_eq!((live().kv.sequence, days()), (2105, [true, false, true, false]));
+    // where `live` leads can't be read: the store it led to isn't taken for an old one
+    std::fs::rename(dir.join("live"), dir.join("aside")).unwrap();
+    std::fs::create_dir(dir.join("live")).unwrap();
+    std::fs::write(dir.join("live-9/mark"), "").unwrap();
+    assert!(follow.days().is_err() && there("live-9/mark"), "it wasn't made anew either");
+    std::fs::remove_dir(dir.join("live")).unwrap();
+    std::fs::rename(dir.join("aside"), dir.join("live")).unwrap();
     // one that can't be read at the moment isn't a broken one: nothing takes its place, and nothing is deleted
     server.add("daily", 10, &time(1105), "");
     let manifest = dir.join("live-9/manifest");

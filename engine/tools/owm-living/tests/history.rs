@@ -450,6 +450,10 @@ fn the_parts_of_a_road_can_change_places() {
     let road = &[("highway", "residential")];
     compare_ways("parts-swapped", road, &[1, 2, 10, 1, 3], &[1, 3, 10, 1, 2]);
     compare_ways("part-turned", road, &[1, 2, 10, 1, 3], &[2, 1, 10, 1, 3]);
+    // both parts come from the right and end in the same place. One of them starts further away now
+    let mut old = vec![node(1, 400_000, 0), node(2, 300_000, 100), node(3, 0, 0)];
+    old.extend([node(4, 500_000, 0), node(5, 300_000, -30_000), way(1, road, &[1, 2, 3, 10, 4, 5, 3])]);
+    compare_states("part-longer", &old, &[node(1, 600_000, 0)]);
     compare_ways("part-gone", road, &[1, 2, 10, 1, 3, 10, 4, 5], &[1, 3, 10, 5, 4]);
 }
 
@@ -498,15 +502,26 @@ fn a_mistake_as_large_as_a_continent_isnt_drawn() {
         way(7, road, &[1, 2]),
     ]);
     objects.push(forest_of(&[5]));
+    // nearly all of it is a hole, but one whose halves turn against each other: simplified it has no area, and goes
+    objects.extend([corner(11, -46, -31), corner(12, 46, -31), corner(13, 46, 31), corner(14, -46, 31)]);
+    objects.extend([corner(15, 0, -30), corner(16, 45, -30), corner(17, 45, 30), corner(18, 0, 30)]);
+    objects.extend([corner(19, -45, 30), corner(20, -45, -30)]);
+    let kink = Pos { lon: 450_000_001, lat: 0 };
+    objects.push(Object::Node(Node { id: 21, version: 1, pos: kink, tags: Tags::default() }));
+    objects.push(way(8, &[], &[11, 12, 13, 14, 11]));
+    objects.push(way(9, &[], &[15, 16, 21, 17, 18, 15, 20, 19, 18, 15]));
+    let Object::Relation(mut with_hole) = forest_of(&[8, 9]) else { panic!() };
+    with_hole.id += 1;
+    objects.push(Object::Relation(with_hole));
     let mut store = Store::open(&dir("too-large".into())).unwrap();
     apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
     let mut reader = Reader::new(&store, tiles::context());
     let mut is_drawn = |id| !reader.draw(id).unwrap().is_empty();
     let ways = [1, 2, 3, 4, 6, 7].map(|id| is_drawn(ObjId { kind: Kind::Way, id }));
     assert_eq!(ways, [false, false, false, false, true, true]);
-    let relation = objects.last().unwrap().id();
-    assert!(!is_drawn(relation));
-    assert_eq!(reader.too_large.len(), 5);
+    let relations = objects.iter().map(Object::id).filter(|id| id.kind == Kind::Relation);
+    assert_eq!(relations.map(is_drawn).collect::<Vec<_>>(), [false, false]);
+    assert_eq!(reader.too_large.len(), 6);
     assert_eq!(store.way(1).unwrap().map(|w| w.nodes.len()), Some(5), "the store has it all the same");
 }
 

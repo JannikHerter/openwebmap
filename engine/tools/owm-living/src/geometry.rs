@@ -244,11 +244,11 @@ pub fn length(path: &[World]) -> f64 {
         .sum()
 }
 
-/// How long all pieces are that a polygon fills of rows `step` apart, through the middle of each. By the even-odd rule,
+/// How long all pieces are that a ring fills of rows `step` apart, through the middle of each. By the even-odd rule,
 /// as it is drawn: the signed area of a ring that crosses itself says nothing about that.
-pub fn filled(polygon: &Polygon, step: u32) -> f64 {
+pub fn filled(ring: &[World], step: u32) -> f64 {
     let mut crossings: Vec<(u32, u32)> = Vec::new();
-    for s in polygon.rings().flat_map(|ring| ring.windows(2)) {
+    for s in ring.windows(2) {
         let (a, b) = if s[0].y <= s[1].y { (s[0], s[1]) } else { (s[1], s[0]) };
         // the rows whose middle is after `a` and not after `b`: a corner counts for one of its two edges
         let row = |y: u32| (y as u64 + step as u64 / 2) / step as u64;

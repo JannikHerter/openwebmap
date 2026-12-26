@@ -114,6 +114,18 @@ struct Item {
     shape: Shape,
 }
 
+impl Item {
+    /// What the items of a layer are sorted by. The parts of a road with gaps (`geometry::lines`) by where they are in
+    /// this tile, and not by which comes first: that can change far away from here, where no tile sees it.
+    fn place(&self) -> (i32, ObjId, Option<&[Vec<Point>]>, usize) {
+        let lines = match &self.shape {
+            Shape::Lines(lines) => Some(&lines[..]),
+            _ => None,
+        };
+        (self.order.0, self.order.1, lines, self.order.2)
+    }
+}
+
 /// Where a point competes with others for a place: the square of the grid, and how many stay there.
 type Square = (u64, u64, u32);
 
@@ -236,7 +248,7 @@ fn write(mut layers: BTreeMap<Layer, Vec<Item>>, base: Option<&Base>, tile: Tile
     }
     let mut out = Writer::default();
     for (layer, mut items) in layers {
-        items.sort_by_key(|i| i.order);
+        items.sort_by(|a, b| a.place().cmp(&b.place()));
         for step in post::post(layer, tile.z) {
             items = run_step(step, layer, tile.z, items);
         }
