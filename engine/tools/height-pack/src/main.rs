@@ -81,7 +81,7 @@ fn run() -> Result<()> {
     if command == "train" && file.exists() {
         read_tables(file).map_err(|e| format!("won't replace what isn't tables: {e}"))?;
     }
-    plan.need_samples(&glo)?;
+    plan.need_samples(&published, &glo)?;
     if command == "train" {
         let (tables, cells) = train::train(&published, &glo, &plan, threads)?;
         // (complete or not there)

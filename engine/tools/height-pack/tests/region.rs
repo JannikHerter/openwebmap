@@ -207,7 +207,7 @@ fn from_the_sources_to_the_check() {
     let glo = Glo::open(&path("glo")).unwrap();
     let plan = Plan::new(&published, &National::parse(NATIONAL).unwrap()).unwrap();
     assert_eq!(plan.0.len(), 3);
-    plan.need_samples(&glo).unwrap();
+    plan.need_samples(&published, &glo).unwrap();
     let (tables, from) = train::train(&published, &glo, &plan, 2).unwrap();
     assert_eq!(from, [2, 2, 2, 10]);
 
@@ -251,7 +251,7 @@ fn from_the_sources_to_the_check() {
     assert!(build::build(&published, &glo, &plan, &tables, &archive, 1).is_err(), "over an archive");
     std::fs::remove_file(path(&format!("glo/{SQUARE}.tif"))).unwrap();
     let glo = Glo::open(&path("glo")).unwrap();
-    assert!(plan.need_samples(&glo).unwrap_err().to_string().contains(SQUARE));
+    assert!(plan.need_samples(&published, &glo).unwrap_err().to_string().contains(SQUARE));
     for name in ["heights.pack", "new.pack"] {
         let failed = build::build(&published, &glo, &plan, &tables, &path(name), 2);
         assert!(failed.unwrap_err().to_string().contains(SQUARE));
@@ -261,11 +261,11 @@ fn from_the_sources_to_the_check() {
     // land that GLO-30 doesn't have on its list: the message has the lines that keep it as published
     std::fs::write(path("glo/tileList.txt"), SQUARE.replace("N80", "N10")).unwrap();
     let nothing = Glo::open(&path("glo")).unwrap();
-    let lines = plan.need_samples(&nothing).unwrap_err().to_string();
+    let lines = plan.need_samples(&published, &nothing).unwrap_err().to_string();
     let lines: Vec<&str> = lines.lines().filter(|l| l.ends_with(" exact")).collect();
     assert!(lines.len() == 6 && lines.contains(&"12/2168/418 exact"), "{lines:?}");
     let all = National::parse(&format!("{NATIONAL}\n{}", lines.join("\n"))).unwrap();
-    Plan::new(&published, &all).unwrap().need_samples(&nothing).unwrap();
+    Plan::new(&published, &all).unwrap().need_samples(&published, &nothing).unwrap();
     std::fs::write(path("glo/tileList.txt"), "\n").unwrap();
     assert!(Glo::open(&path("glo")).is_err(), "an empty list");
     // a pack that fails the check doesn't take the place of the one that was there
@@ -277,4 +277,33 @@ fn from_the_sources_to_the_check() {
     assert!(!path("heights.pack.part").exists());
     // a box that the archive doesn't have
     assert!(Published::open(&archive, Area::parse("9,80.6,12,80.7").unwrap()).is_err());
+}
+
+#[test]
+fn land_beside_the_squares_that_are_there() {
+    let folder = Folder::new("beside");
+    let path = |name: &str| folder.0.join(name);
+    std::fs::create_dir(path("glo")).unwrap();
+    write_square(&path(&format!("glo/{SQUARE}.tif")), 0.0);
+    std::fs::write(path("glo/tileList.txt"), SQUARE).unwrap();
+    let glo = Glo::open(&path("glo")).unwrap();
+    // the tile across 10 degrees east, where the square begins
+    let (x, y) = (2161, 419);
+    let border = ((190.0 / 360.0 * 4096.0 - f64::from(x)) * SIZE as f64) as usize;
+    let missing = |west: &dyn Fn(usize) -> i32| {
+        let mut tile = drawn(x, y);
+        for line in tile.as_chunks_mut::<SIZE>().0 {
+            line[..border].iter_mut().enumerate().for_each(|(i, h)| *h = west(i) * 256);
+        }
+        write_archive(&path("terrain.pmtiles"), &pyramid(Tiles::from([((12, x, y), tile)])));
+        let published = Published::open(&path("terrain.pmtiles"), area()).unwrap();
+        let plan = Plan::new(&published, &National::default()).unwrap();
+        plan.need_samples(&published, &glo).err().map(|e| e.to_string())
+    };
+    assert_eq!(missing(&|_| 0), None);
+    // (heights reach a little over the edge)
+    assert_eq!(missing(&|i| i32::from(i + 2 >= border)), None);
+    // one pixel wide, and one metre high
+    let error = missing(&|i| i32::from(i == 100)).unwrap();
+    assert!(error.starts_with("12/2161/419 exact\n1 tiles"), "{error}");
 }

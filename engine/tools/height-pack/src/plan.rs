@@ -1,7 +1,7 @@
 //! What is stored for which tiles.
 
 use crate::build;
-use crate::glo::{self, Glo};
+use crate::glo::{self, Glo, Square};
 use crate::published::{Published, ZOOM, quarters, shape_of};
 use openwebmap_tiles::convert::Result;
 use owm_heights::SMALL;
@@ -160,33 +160,31 @@ impl Plan {
     }
 
     /// An error if files of GLO-30 are missing, or if there is land in square degrees that GLO-30 doesn't have: it
-    /// would become the sea. (Of a tile that is only partly in such a square the check finds it.)
-    pub fn need_samples(&self, glo: &Glo) -> Result<()> {
+    /// would become the sea.
+    pub fn need_samples(&self, published: &Published, glo: &Glo) -> Result<()> {
         let (mut without, mut needed) = (Vec::new(), BTreeSet::new());
         for cell in &self.0 {
             let Some(shape) = cell.samples else { continue };
             let places = Places::new(cell.x, cell.y);
             for (column, row) in quarters().filter(|&(a, b)| shape.has(a, b)) {
                 let quarter = Shape { x: column * SIZE, y: row * SIZE, width: SIZE, height: SIZE };
-                let mut covered = false;
+                let mut around = BTreeSet::new();
                 for p in places.parts(quarter) {
                     // (a part is smaller than a square degree: all it touches have a corner)
-                    let corners = |more: i32| {
-                        let rows = [p.first_row - more, p.first_row + p.height as i32 - 1 + more];
-                        let columns = [p.first_column - more, p.first_column + p.width as i32 - 1 + more];
-                        let all = rows.iter().flat_map(|r| columns.iter().map(move |c| (*r, *c)));
-                        all.map(|(r, c)| glo::square(r, c, p.per_degree)).collect::<Vec<_>>()
-                    };
-                    covered |= corners(0).into_iter().any(|s| glo.has(s));
-                    needed.extend(corners(build::MORE));
+                    let rows = [p.first_row - build::MORE, p.first_row + p.height as i32 - 1 + build::MORE];
+                    let columns =
+                        [p.first_column - build::MORE, p.first_column + p.width as i32 - 1 + build::MORE];
+                    let corners = rows.iter().flat_map(|r| columns.iter().map(move |c| (*r, *c)));
+                    around.extend(corners.map(|(r, c)| glo::square(r, c, p.per_degree)));
                 }
-                if !covered {
-                    without.push(format!(
-                        "{ZOOM}/{}/{} exact",
-                        2 * cell.x + column as u32,
-                        2 * cell.y + row as u32
-                    ));
+                let (x, y) = (2 * cell.x + column as u32, 2 * cell.y + row as u32);
+                let there: Vec<Square> = around.iter().copied().filter(|s| glo.has(*s)).collect();
+                if there.len() < around.len()
+                    && land_outside(&places, quarter, &published.heights(ZOOM, x, y)?, &there)
+                {
+                    without.push(format!("{ZOOM}/{x}/{y} exact"));
                 }
+                needed.extend(around);
             }
         }
         glo.need(&needed)?;
@@ -201,6 +199,25 @@ impl Plan {
         )
         .into())
     }
+}
+
+/// Whether a published tile has land outside these square degrees.
+fn land_outside(places: &Places, quarter: Shape, heights: &[i32], there: &[Square]) -> bool {
+    // the published heights are drawn from samples too: at the edge of a square they reach a little over it
+    const NEAR: i32 = 4;
+    heights.as_chunks::<SIZE>().0.iter().enumerate().any(|(k, line)| {
+        let row = (places.row(quarter.y + k) >> place::FRACTION) as i32;
+        let per_degree = place::columns(row);
+        line.iter().enumerate().any(|(i, h)| {
+            let column = || (places.column(quarter.x + i, per_degree) >> place::FRACTION) as i32;
+            let near = |c: i32| {
+                [row - NEAR, row + NEAR].iter().any(|r| {
+                    [c - NEAR, c + NEAR].iter().any(|c| there.contains(&glo::square(*r, *c, per_degree)))
+                })
+            };
+            *h != 0 && !near(column())
+        })
+    })
 }
 
 /// Where a tile of zoom 12 lies among the samples.
