@@ -64,7 +64,7 @@ describe("transit-feeds.jsonl", () => {
 
   it("names them too of every feed whose file our server passes on", () => {
     const passed = feeds.filter((f) => f.fetch);
-    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb", "pl-warszawa"]);
+    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb"]);
     for (const f of passed) {
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
@@ -290,7 +290,7 @@ let root = "";
 let server: Server;
 let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
-let files: Record<string, { body: Buffer; date?: string; etag?: string }> = {};
+let files: Record<string, { body: Buffer; date?: string; etag?: string; confirmed?: string }> = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
 let gate: Promise<void> | undefined;
@@ -353,8 +353,12 @@ beforeEach(async () => {
     open--;
     const f = files[path];
     if (!f) return res.writeHead(404).end();
-    if (f.etag && req.headers["if-none-match"] === f.etag) return res.writeHead(304).end();
+    const confirmed = f.confirmed && { "x-confirmed": f.confirmed };
+    if (f.etag && req.headers["if-none-match"] === f.etag)
+      return res.writeHead(304, { ...confirmed }).end();
+    // curl's -z drops an answer that is not newer than the file, whatever the server says
     res.writeHead(200, {
+      ...confirmed,
       "content-length": f.body.length,
       ...(f.date && { "last-modified": new Date(f.date).toUTCString() }),
       ...(f.etag && { etag: f.etag }),
@@ -513,37 +517,49 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
 });
 
 describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
-  const served = (name: string) => join(root, "data/transit/served/public", name);
-  const entries = () => JSON.parse(readFileSync(served("files.json"), "utf8"));
+  const folder = () => join(root, "data/transit/served/public");
+  const served = () => JSON.parse(readFileSync(join(folder(), "files.json"), "utf8"));
+  const entry = (id: string) => served().find((e: { id: string }) => e.id === id);
+  const file = (id: string) => readFileSync(join(folder(), `${id}.${entry(id).sha256}.zip`));
   const whole = {
     fetch: "server",
     licence: "HR-OD-1.0",
     licence_at: "https://a.example/licence",
     credit: "ZET",
   } as const;
-  const names = (zip: Buffer) => {
+  const prepared = { ...whole, licence: "ZTM-Warszawa-open-data" } as const;
+  // (the line in front of the destination: the preparing takes it off)
+  const signs = {
+    "trips.txt": `route_id,service_id,trip_id,trip_headsign\n${Array.from({ length: 30 }, (_, i) => `r,d,t${i},1 -> B\n`).join("")}`,
+  };
+  const trips = (zip: Buffer) => {
     writeFileSync(join(root, "x.zip"), zip);
     return python(
-      "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(sorted(z.namelist()), z.read('trips.txt').decode())",
+      "import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read('trips.txt').decode())",
       join(root, "x.zip"),
     );
   };
 
+  it("knows by name the licences that allow it, and how", () => {
+    // (a new one: only after reading in it that others may be given the file)
+    const known = python(
+      "import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])['PASSED_ON']))",
+      join(SCRIPTS, "transit-feeds.py"),
+    );
+    expect(JSON.parse(known)).toEqual({
+      "HR-OD-1.0": "whole",
+      "ZTM-Warszawa-open-data": "prepared",
+    });
+  });
+
   it("loads the marked feeds, off ones too, and lists them with source and licence", async () => {
     const zip = gtfs(30);
     files["/a.zip"] = { body: zip, date: "2026-12-20", etag: '"1"' };
-    files["/b.zip"] = files["/c.zip"] = files["/a.zip"];
-    list(
-      { id: "a", ...whole },
-      { id: "b", ...whole, licence: "ZTM-Warszawa-open-data", off: "not yet" },
-      { id: "c" },
-    );
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-20" };
+    list({ id: "a", ...whole }, { id: "b", ...prepared, off: "not yet" }, { id: "c" });
     expect((await run(["serve"])).code).toBe(0);
     expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip"]);
-    const [a, b, ...more] = entries();
-    expect(more).toEqual([]);
-    expect(a).toMatchObject({
-      id: "a",
+    expect(entry("a")).toMatchObject({
       publisher: "ZET",
       source: `${host}/a.zip`,
       licence: "Otvorena dozvola",
@@ -552,28 +568,77 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
       bytes: zip.length,
     });
     // one licence allows the file itself, the other only processed data
-    expect(readFileSync(served("a.zip"))).toEqual(zip);
-    expect(b.changes).toContain("transit-prepare-feed.py");
-    const prepared = readFileSync(served("b.zip"));
-    expect(prepared).not.toEqual(zip);
-    expect(names(prepared)).toBe(names(zip));
+    expect(file("a")).toEqual(zip);
+    expect(entry("b").changes).toMatch(/transit-prepare-feed\.py\), changed: trips\.txt$/);
+    expect(trips(file("b"))).toContain("r,d,t0,B\n");
 
-    // the next day: nothing new, the same files; then one publisher is away
+    // the next day: nothing new, the same files
     asked.length = 0;
+    const [was, b] = [entry("a").confirmed, file("b")];
     expect((await run(["serve"])).code).toBe(0);
-    expect(asked.every((r) => r.etag === '"1"')).toBe(true);
-    expect(readFileSync(served("b.zip"))).toEqual(prepared);
-    const confirmed = entries()[0].confirmed;
+    expect(asked.find((r) => r.path === "/a.zip")?.etag).toBe('"1"');
+    expect(file("b")).toEqual(b);
+
+    // no longer marked: nothing of it stays
+    list({ id: "a", ...whole }, { id: "b" });
+    delete files["/a.zip"];
+    expect((await run(["serve"])).code).toBe(1); // (and a's publisher is away)
+    expect(served().map((e: { id: string }) => e.id)).toEqual(["a"]);
+    expect(entry("a").confirmed >= was).toBe(true);
+    expect(file("a")).toEqual(zip);
+    expect(readdirSync(folder()).sort()).toEqual([`a.${entry("a").sha256}.zip`, "files.json"]);
+    expect(readdirSync(join(folder(), "..")).filter((f) => f.startsWith("b."))).toEqual([]);
+  });
+
+  it("keeps the day of the publisher's last answer while it is away", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    const state = join(folder(), "../state.json");
+    const day = "2026-12-24T04:40:00+00:00";
+    const old = JSON.parse(readFileSync(state, "utf8"));
+    writeFileSync(state, JSON.stringify({ a: { ...old.a, checked: day } }));
     delete files["/a.zip"];
     expect((await run(["serve"])).code).toBe(1);
-    expect(entries().map((e: { id: string }) => e.id)).toEqual(["a", "b"]);
-    expect(entries()[0].confirmed).toBe(confirmed);
+    expect(entry("a").confirmed).toBe(day);
+  });
 
-    // no longer marked: gone
-    list({ id: "a" }, { id: "b", ...whole, licence: "ZTM-Warszawa-open-data" });
+  it("gives out nothing unprocessed where only that is allowed, and the older file goes on", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    files["/b.zip"] = files["/a.zip"];
+    list({ id: "b", ...prepared }, { id: "a", ...whole });
+    const first = await run(["serve"]);
+    expect(first.code).toBe(1);
+    expect(first.out).toContain("b: FAILED: nothing in it was processed");
+    expect(served().map((e: { id: string }) => e.id)).toEqual(["a"]);
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-21" };
     expect((await run(["serve"])).code).toBe(0);
-    expect(existsSync(served("a.zip"))).toBe(false);
-    expect(entries().map((e: { id: string }) => e.id)).toEqual(["b"]);
+    const good = [entry("b"), file("b")];
+    files["/b.zip"] = { body: gtfs(31), date: "2026-12-22" };
+    expect((await run(["serve"])).code).toBe(1);
+    expect([entry("b"), file("b")]).toEqual(good);
+  });
+
+  it("prepares a file again once the script for that is another one", async () => {
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-20" };
+    list({ id: "b", ...prepared });
+    await run(["serve"]);
+    const script = join(root, "scripts/data/transit-prepare-feed.py");
+    const { made } = entry("b");
+    writeFileSync(script, `${readFileSync(script, "utf8")}# changed\n`);
+    expect((await run(["serve"])).code).toBe(0);
+    expect(entry("b").made).not.toBe(made);
+  });
+
+  it("starts anew when the list can't be read", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    for (const broken of ["[{", "{}", "[1]", '[{"id": "a"}]', "null"]) {
+      mkdirSync(folder(), { recursive: true });
+      writeFileSync(join(folder(), "files.json"), broken);
+      expect((await run(["serve"])).code, broken).toBe(0);
+      expect(file("a"), broken).toEqual(files["/a.zip"].body);
+    }
   });
 
   it("refuses to pass on a file whose licence wasn't read for that", async () => {
@@ -596,6 +661,23 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     asked.length = 0;
     await run(["serve"], { TRANSIT_SERVED_FROM: `${host}/served` });
     expect(asked.map((r) => r.path)).toEqual(["/a.zip"]);
+  });
+
+  it("gives the import a second file of the same day, and the day of the publisher's answer", async () => {
+    const env = { TRANSIT_SERVED_FROM: `${host}/served` };
+    const confirmed = "2026-12-22T04:40:00+00:00";
+    const state = () => JSON.parse(readFileSync(join(feedDir(), "state.json"), "utf8")).a;
+    list({ id: "a", ...whole });
+    files["/served/a.zip"] = { body: gtfs(30), date: "2026-12-21", etag: '"1"', confirmed };
+    await run(["download"], env);
+    expect(state().checked).toBe(confirmed);
+    files["/served/a.zip"] = { body: gtfs(31), date: "2026-12-21", etag: '"2"', confirmed };
+    expect((await run(["download"], env)).out).toContain("a: new,");
+    expect(readFileSync(join(feedDir(), "a.gtfs.zip"))).toEqual(files["/served/a.zip"].body);
+    // unchanged: 304
+    expect((await run(["download"], env)).out).toContain("a: not modified");
+    expect(state().checked).toBe(confirmed);
+    expect(asked.map((r) => r.ims)).toEqual([undefined, undefined, undefined]);
   });
 });
 

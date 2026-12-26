@@ -36,6 +36,7 @@ async function find(dir: string, id: string, now: number): Promise<ServedFile | 
   let list: ServedFile[];
   try {
     list = JSON.parse(await readFile(join(dir, "files.json"), "utf8")) as ServedFile[];
+    if (!Array.isArray(list)) return undefined;
   } catch {
     return undefined; // (no file yet)
   }
@@ -64,18 +65,19 @@ export async function servedTimetable(
     etag,
     // (the import keeps the day, and the credits page shows it)
     "last-modified": new Date(file.fileOf).toUTCString(),
+    // (the import counts a feed's age from here)
+    "x-confirmed": file.confirmed,
     link: `<${encodeURI(file.licenceUrl)}>; rel="license", <${file.id}.json>; rel="describedby"`,
   };
   if (request.headers.get("if-none-match") === etag)
     return new Response(null, { status: 304, headers });
-  // (the path is the list's id, not the request's text)
-  const handle = await open(join(dir, `${file.id}.zip`)).catch(() => undefined);
-  if (!handle) return Response.json({ error: "no such file" }, { status: 404 });
-  // (replaced a moment ago, before the list: the next request has both)
-  const { size } = await handle.stat();
-  if (size !== file.bytes || request.method === "HEAD") await handle.close();
-  if (size !== file.bytes)
+  // (the path is made of the list's id and hash, not of the request's text)
+  const handle = await open(join(dir, `${file.id}.${file.sha256}.zip`)).catch(() => undefined);
+  // (a new list and file came just now: the next request has both)
+  if (!handle)
     return Response.json({ error: "try again" }, { status: 503, headers: { "retry-after": "10" } });
+  const { size } = await handle.stat();
+  if (request.method === "HEAD") await handle.close();
   const body =
     request.method === "HEAD"
       ? null

@@ -41,7 +41,7 @@ const get = (name: string, init?: RequestInit, a = app()) =>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "owm-served-"));
-  for (const f of ["a.zip", "unlisted.zip"]) writeFileSync(join(dir, f), zip);
+  for (const f of ["a.sum-of-a.zip", "unlisted.zip"]) writeFileSync(join(dir, f), zip);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -53,6 +53,7 @@ describe("the timetable files our server passes on", () => {
     expect(Buffer.from(await res.arrayBuffer())).toEqual(zip);
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("last-modified")).toBe("Mon, 21 Dec 2026 00:00:00 GMT");
+    expect(res.headers.get("x-confirmed")).toMatch(/^20\d\d-/);
     expect(res.headers.get("link")).toBe(
       '<https://data.gov.hr/otvorena-dozvola>; rel="license", <a.json>; rel="describedby"',
     );
@@ -76,6 +77,7 @@ describe("the timetable files our server passes on", () => {
       "",
       "files.json",
       "unlisted.zip",
+      "a.sum-of-a.zip",
       "unlisted.json",
       "a",
       "a.zip/",
@@ -99,11 +101,12 @@ describe("the timetable files our server passes on", () => {
   });
 
   it("answers while the files are being replaced, and without any", async () => {
-    list(entry("a", { bytes: 5 }), entry("gone"));
+    list(entry("a", { sha256: "new" }));
     expect((await get("a.zip")).status).toBe(503);
-    expect((await get("gone.zip")).status).toBe(404);
-    writeFileSync(join(dir, "files.json"), "[{");
-    expect((await get("a.zip")).status).toBe(404);
+    for (const broken of ["[{", "{}", "null"]) {
+      writeFileSync(join(dir, "files.json"), broken);
+      expect((await get("a.zip")).status, broken).toBe(404);
+    }
     expect((await get("a.zip", {}, app(100, join(dir, "none")))).status).toBe(404);
   });
 

@@ -81,8 +81,8 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
-  // (up to 50 MB each, and the import asks once a day)
-  const fileLimit = deps.fileLimit ?? new RateLimiter(20, 1 / 60);
+  // (some 20 MB each, and the import asks once a day)
+  const fileLimit = deps.fileLimit ?? new RateLimiter(5, 1 / 60);
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {

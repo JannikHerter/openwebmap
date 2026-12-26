@@ -114,27 +114,24 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day.
 
-**Files our server fetches** (`"fetch": "server"` in the list). Some publishers' servers don't answer GitHub's
-runners, which import the timetables, but they answer ours: Warsaw's never did, and Zagreb's stopped on
-2026-12-25 (HTTP 500, then no connection). On 2026-12-26 our server got both files at once.
+**Files our server fetches** (`"fetch": "server"` in the list). Some publishers' servers don't answer GitHub's runners, which
+import the timetables, but they answer ours. Zagreb's stopped answering the runners on 2026-12-25 (HTTP 500, then no
+connection). On 2026-12-26 our server got the file at once.
 
 - **Once a day at 04:40 UTC**, 25 min before the import, `owm-transit-fetch.timer` runs `transit-feeds.py serve` on the server.
-  It asks only for a newer file where the publisher's server allows that (Zagreb's does, Warsaw's sends its 50 MB every time), with
-  the same name and checks as the import, and has 10 min. The import doesn't wait for it.
+  It asks only for a newer file, with the same name and checks as the import, and has 10 min. The import doesn't wait for it.
 - **The transit service passes the files on**, at `/api/transit/v1/timetables/<id>.zip`, with the source, the licence, the day
   and what we changed in `<id>.json` beside it. It knows only the files on the list the script writes, and there is no list to browse.
 - **The import** takes them from there (`TRANSIT_SERVED_FROM` in the workflow). Without that variable, on a server that
   imports itself or on your computer, they come from the publisher.
-- **When the publisher doesn't answer our server either,** the last file is given out for three days. Then the import reports the feed
-  as failed and uses its own last good file, as for every feed.
-- **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error). Croatia's open
-  licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
-  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Warsaw's terms allow giving
-  others *processed* data, so its file is passed on only after `transit-prepare-feed.py`.
+- **When the publisher doesn't answer our server either,** it isn't asked in any other way. The last file is given out for three
+  days. Then the import reports the feed as failed and uses its own last good file, as for every feed.
+- **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error).
+  Croatia's open licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
+  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Where a licence allows giving others only
+  *processed* data, as [Warsaw's](#warsaw) does, the file goes out only after `transit-prepare-feed.py`, and only if that changed something.
 - **For another feed:** read its licence for this, add it to `PASSED_ON`, and mark the feed while it is still `off`. The server then loads
   it already, and the pull request that turns it on is tested with its file.
-
-A publisher that refuses our server too isn't asked in any other way.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
 server that allows less or more), at most 60 min in all. It asks with ETag and
@@ -804,7 +801,8 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 ### Warsaw
 
 `pl-warszawa` is ready but `off`: GitHub's runners, which import the timetables, get no connection to ZTM's server. On 2026-12-26 three test imports (four tries each) and three more runners
-failed, while the 50 MB came in 4 seconds in Germany. Our own server loads the file for them now ([Feeds](#feeds)), and the feed goes on once it has. Read, counted and tried on 2026-12-25:
+failed, while the 50 MB came in 4 seconds in Germany. Our own server gets it too and could pass it on ([Feeds](#feeds)), but ZTM's terms name
+only processed data there ("udostępnianie przetworzonych danych innym podmiotom"), so that is an open question. Read, counted and tried on 2026-12-25:
 
 - **There:** 30,800 trips on Tuesday, 29 December: buses, trams, the S trains (SKM), no metro. The file covers ten days (until 31 December: the one of 22 December was still the newest on the 25th).
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.

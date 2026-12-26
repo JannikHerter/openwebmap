@@ -524,23 +524,30 @@ def fetch(feed, old, seconds, checks):
             "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
             "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
+    served = url != feed["url"] and url == address(feed)
     if same:
-        args += ["-z", path]
+        # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
+        args += [] if served else ["-z", path]
         if old.get("etag"):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
         r = subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if r.returncode:
             raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+        with open(head, encoding="latin-1") as f:
+            # (the last answer's headers: those before it are redirects')
+            headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        # our server may have asked the publisher some days ago
+        confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
+        if served and confirmed:
+            now = min(now, confirmed[0])
         good = {k: v for k, v in old.items() if k != "error"}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Bad(f"download: HTTP {r.stdout.decode()} without a file")
             return {**good, "checked": now}, "not modified"
-        # (the last answer's headers: those before it are redirects')
-        with open(head, encoding="latin-1") as f:
-            etags = re.findall(r"^etag:\s*(.*?)\s*$", re.split(r"\r?\n\r?\n", f.read().strip())[-1], re.I | re.M)
+        etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now}
         digest = sha256(part)
         if os.path.exists(path) and digest == old.get("sha256"):
@@ -633,7 +640,8 @@ def download_feeds(feeds):
 
 
 def pack(src, out, date):
-    """A feed's file after transit-prepare-feed.py, as a zip that is the same for the same input."""
+    """A feed's file after transit-prepare-feed.py, as a zip that is the same for the same input.
+    Returns the names of the tables that this changed."""
     folder = out + ".d"
     try:
         subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-prepare-feed.py"), src, folder], check=True)
@@ -643,6 +651,9 @@ def pack(src, out, date):
                 info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
                 with open(os.path.join(folder, name), "rb") as f, z.open(info, "w", force_zip64=True) as to:
                     shutil.copyfileobj(f, to, 1 << 20)
+        with zipfile.ZipFile(src) as a, zipfile.ZipFile(out) as b:
+            was = {i.filename: i.CRC for i in a.infolist()}
+            return [i.filename for i in b.infolist() if was.get(i.filename) != i.CRC]
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(folder + ".part", ignore_errors=True)
@@ -652,8 +663,8 @@ def serve():
     """On our server, daily before the import (owm-transit-fetch.timer): loads the feeds marked `fetch`
     from their publishers, with the same checks as the import's download, into data/transit/served.
     What the transit service gives out is in its folder public: files.json, the list of the files with
-    their source and licence, and <id>.zip. A file that couldn't be loaded today stays as it is with
-    the day it was last confirmed; the service stops giving it out after a few days
+    their source and licence, and <id>.<hash>.zip. A file that couldn't be loaded today stays as it is
+    with the day it was last confirmed; the service stops giving it out after a few days
     (apps/transit/src/timetables.ts). Also feeds that are off: the pull request that turns one on is
     tested with its file. Exit 1 when one failed."""
     global FEEDS, STATE
@@ -662,55 +673,68 @@ def serve():
     STATE = os.path.join(FEEDS, "state.json")
     public = os.path.join(FEEDS, "public")
     os.makedirs(public, exist_ok=True)
-    feeds = [f for f in listed() if f.get("fetch")]
+    # (those that only need a copy first: preparing the others takes longer)
+    feeds = sorted((f for f in listed() if f.get("fetch")), key=lambda f: PASSED_ON[f["licence"]] != "whole")
     failed = download_feeds(feeds)
+    marked = {f["id"] for f in feeds}
     try:
         with open(os.path.join(public, "files.json"), encoding="utf-8") as f:
-            before = {e["id"]: e for e in json.load(f)}
-    except (FileNotFoundError, ValueError):
-        before = {}
-    state, entries = load_state(), []
+            entries = {e["id"]: e for e in json.load(f) if e["id"] in marked and "sha256" in e}
+    except (FileNotFoundError, ValueError, TypeError, KeyError):
+        entries = {}
+
+    def write_list():
+        with open(os.path.join(public, "files.json.part"), "w", encoding="utf-8") as f:
+            json.dump(list(entries.values()), f, ensure_ascii=False, indent=1)
+        os.replace(os.path.join(public, "files.json.part"), os.path.join(public, "files.json"))
+
+    def file_of(e):
+        return f"{e['id']}.{e['sha256']}.zip"
+
+    write_list()
+    state = load_state()
     for f in feeds:
         fid, st, how = f["id"], state.get(f["id"], {}), PASSED_ON[f["licence"]]
-        src, out = zip_of(fid), os.path.join(public, f"{fid}.zip")
+        src, part = zip_of(fid), os.path.join(public, f"{fid}.part")
         if not os.path.exists(src) or "sha256" not in st:
             continue
-        old = before.get(fid, {})
+        old = entries.get(fid)
         # (what the public file was made from: a new file, or a new way of preparing it)
         made = st["sha256"] if how == "whole" else f"{st['sha256']} {sha256(os.path.join(HERE, 'transit-prepare-feed.py'))}"
-        if old.get("made") != made or not os.path.exists(out):
-            try:
+        try:
+            if old and old.get("made") == made and os.path.exists(os.path.join(public, file_of(old))):
+                about = {k: old[k] for k in ("sha256", "bytes", "changes")}
+            else:
                 if how == "whole":
-                    shutil.copyfile(src, out + ".part")
+                    shutil.copyfile(src, part)
+                    changes = "none"
                 else:
-                    pack(src, out + ".part", st["date"])
-                old = {"sha256": sha256(out + ".part"), "bytes": os.path.getsize(out + ".part")}
-                os.replace(out + ".part", out)
-            except (OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as e:
-                print(f"    {fid}: FAILED: can't be prepared: {e}", flush=True)
-                failed.append(fid)
-                if os.path.exists(out + ".part"):
-                    os.remove(out + ".part")
-                if fid in before and os.path.exists(out):
-                    entries.append(before[fid])
-                continue
-        name, text = LICENCES[f["licence"]]
-        entries.append({
-            "id": fid, "made": made, "sha256": old["sha256"], "bytes": old["bytes"],
-            "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
-            "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
-            "changes": "none" if how == "whole" else "prepared by OpenWebMap: scripts/data/transit-prepare-feed.py",
-            "fileOf": st["date"], "confirmed": st["checked"],
-        })
-    with open(os.path.join(public, "files.json.part"), "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=1)
-    os.replace(os.path.join(public, "files.json.part"), os.path.join(public, "files.json"))
-    # (a feed that is no longer marked: nothing of it stays)
-    marked = {f["id"] for f in feeds}
-    for folder, end in ((public, ".zip"), (FEEDS, ".gtfs.zip")):
-        for name in os.listdir(folder):
-            if name.endswith(end) and name.removesuffix(end) not in marked:
-                os.remove(os.path.join(folder, name))
+                    changed = pack(src, part, st["date"])
+                    if not changed:
+                        raise Bad("nothing in it was processed, and its licence is only for processed data")
+                    changes = f"processed by OpenWebMap (scripts/data/transit-prepare-feed.py), changed: {', '.join(changed)}"
+                about = {"sha256": sha256(part), "bytes": os.path.getsize(part), "changes": changes}
+                os.replace(part, os.path.join(public, file_of({"id": fid, **about})))
+            name, text = LICENCES[f["licence"]]
+            entries[fid] = {
+                "id": fid, "made": made, **about,
+                "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
+                "fileOf": st["date"], "confirmed": st["checked"],
+            }
+            # (after each feed: one that takes all the time or memory doesn't stop the others')
+            write_list()
+        except (Bad, OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as e:
+            print(f"    {fid}: FAILED: {e}", flush=True)
+            failed.append(fid)
+    # what is on the list, and the publishers' files of the marked feeds. Nothing else stays
+    keep = {"files.json", *map(file_of, entries.values())}
+    for name in os.listdir(public):
+        if name not in keep and os.path.isfile(os.path.join(public, name)):
+            os.remove(os.path.join(public, name))
+    for name in os.listdir(FEEDS):
+        if ".gtfs.zip" in name and name.split(".")[0] not in marked:
+            os.remove(os.path.join(FEEDS, name))
     print(f"==> {len(entries)} files to pass on")
     return 1 if failed else 0
 
