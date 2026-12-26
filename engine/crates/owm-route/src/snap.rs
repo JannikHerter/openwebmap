@@ -2,6 +2,7 @@
 
 use crate::data::{Data, gather};
 use crate::files::{Around, Links, PLACES_ZOOM};
+use crate::live::Frame;
 use crate::states::{BlockKey, NONE, Roads};
 use owm_graph::angles::COSINE;
 use owm_graph::block::{BORDER, Block};
@@ -134,6 +135,19 @@ fn nearest(line: &[Point], p: Point) -> (u64, u32, Point) {
     best
 }
 
+/// [`Data::links`] as of now: a route begins and ends on the nearest road that isn't closed or cut off with only a few others, as with
+/// Valhalla.
+pub fn links(data: &Data, s: &Store, key: BlockKey, now: Option<&Frame>) -> Result<Links, Stop> {
+    let mut l = data.links(s, key)?;
+    if let Some(now) = now {
+        for (list, leaving) in [(&mut l.no_exit, true), (&mut l.no_entry, false)] {
+            list.extend(now.barred(key, leaving)?);
+            list.sort_unstable();
+        }
+    }
+    Ok(l)
+}
+
 /// Looks for the road next to a point, first close by. `ready` is given what a route from there needs and may
 /// ask for it before the shapes are there. `Ok(None)`: no road within some kilometres.
 pub fn snap(
@@ -141,6 +155,7 @@ pub fn snap(
     s: &Store,
     p: Point,
     leaving: bool,
+    now: Option<&Frame>,
     ready: &dyn Fn(&Around) -> Result<(), Stop>,
 ) -> Result<Option<Snap>, Stop> {
     for within in [150, 600, 2_400, 9_600] {
@@ -170,7 +185,7 @@ pub fn snap(
         let best = loop {
             let all = data.roads(s, &roads)?;
             let links: BTreeMap<BlockKey, Links> =
-                gather(roads.iter().map(|&k| Ok((k, data.links(s, k)?))))?.into_iter().collect();
+                gather(roads.iter().map(|&k| Ok((k, links(data, s, k, now)?))))?.into_iter().collect();
             let (best, missing) = nearest_road(&parts, &ends, &all, &links, p, leaving)?;
             if missing.is_empty() {
                 break best.map(|b| Snap { near: near.clone(), ..b });
