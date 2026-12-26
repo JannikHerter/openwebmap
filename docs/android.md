@@ -1120,8 +1120,8 @@ a third of a second, on CI's emulator 6 to 10 s, and it is part of the required 
 the server's answers from recorded files (`FakeHttp`). `AppFlowTabletTest` runs the same tests in
 a 960 × 600 dp window. A test for another window: `resizeMap(width, height, fold = …)`.
 
-On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`)
-belongs what the JVM leaves out:
+On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`,
+`TripServiceDeviceTest`) belongs what the JVM leaves out:
 
 - **What the map draws.** On the JVM MapLibre's Java half runs, and `uitest/FakeMapLibre.kt`
   stands in for its native one: a camera, sources and layers, but no tiles, no pixels, and no
@@ -1438,13 +1438,16 @@ In the pocket (`nav/TripService`): one notification stays, with the next step an
 also on the lock screen. A second one comes with a sound, once each, when they have to do something:
 
 - three minutes before getting off;
-- when a train is cancelled or will be missed, with the way to take instead;
+- when a train is cancelled, will be missed or leaves out their stop, with the way to take instead;
 - when another way has become clearly better;
 - when their next train leaves from another platform.
 
 The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener: no
 permission needed) wakes it for the next question and the next step, and it stays awake until the
-answer is there, at most 30 s. The service is of type `specialUse`: none of Android's own types
+answer is there, at most 30 s. A phone that has lain still for a while, on the table of a train,
+holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
+lock of a service in the foreground. `TripServiceDeviceTest` shows it on Android 17's emulator; the one
+of Android 11 has no motion sensor, and without one its sleep holds no alarm back. The service is of type `specialUse`: none of Android's own types
 fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
 reason in the manifest.
 

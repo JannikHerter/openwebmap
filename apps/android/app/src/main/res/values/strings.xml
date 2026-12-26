@@ -416,11 +416,12 @@
     <string name="followTake">Take</string>
     <string name="followThen">Then</string>
     <string name="followLeave">Leave at %1$s</string>
-    <string name="followWalk">Walk to your destination</string>
+    <string name="followWalk">On to your destination</string>
     <string name="followThere">There at %1$s</string>
     <string name="followMissing">You will probably miss %1$s in %2$s.</string>
     <string name="followMissed">%1$s has left without you.</string>
     <string name="followCancelled">%1$s is cancelled.</string>
+    <string name="followSkips">%1$s does not stop in %2$s.</string>
     <string name="followBetter">There is a better way now</string>
     <string name="followTakeWay">Go this way</string>
     <string name="followNone">No other way was found. Plan a new trip from where you are.</string>

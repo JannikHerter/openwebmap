@@ -410,9 +410,9 @@ class FakeHttp(private val context: Context) : Http {
             }
             rides.put(now.put("realTime", true))
         }
-        val own = "\"said\"" !in body
+        val own = "\"aboard\":false" !in body
         if (!own) trips.remove(0)
-        return org.json.JSONObject().put("own", own).put("rides", rides).put("plan", plan).toString()
+        return org.json.JSONObject().put("own", own).put("at", org.json.JSONObject().put("aboard", false)).put("rides", rides).put("plan", plan).toString()
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {

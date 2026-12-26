@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.net.URLEncoder
+import java.time.Instant
 import kotlin.math.roundToLong
 
 /*
@@ -13,7 +14,16 @@ import kotlin.math.roundToLong
 
 /** A ride by the timetable, to ask how it does now. */
 @Serializable
-data class RideIds(val tripId: String, val fromStopId: String, val departure: String, val toStopId: String, val arrival: String)
+data class RideIds(
+    val tripId: String,
+    val fromStopId: String,
+    val departure: String,
+    val toStopId: String,
+    val arrival: String,
+    /** Their stations: live, it may stop at another platform. */
+    val fromParentId: String? = null,
+    val toParentId: String? = null,
+)
 
 /** A ride as the service wants it. */
 @Serializable
@@ -27,14 +37,36 @@ internal data class FollowedRide(
     val walk: Long,
     /** One stays in the vehicle of the ride before. */
     val stay: Boolean = false,
+    val fromParentId: String? = null,
+    val toParentId: String? = null,
 )
 
 /** What somebody says about a ride themselves: the clock can't know who missed a train. */
 @Serializable
 data class Said(val ride: Int, val aboard: Boolean)
 
+/** What is known besides the times. `warned`: they were told that they will miss this ride. */
+data class Known(val said: Said? = null, val warned: Int? = null) {
+    /** Whether they say that this ride took them, by what they say of one. */
+    internal fun boarded(ride: Ride) = said != null && (if (said.aboard) ride.index <= said.ride else ride.index < said.ride)
+}
+
+/** Who was told that they will miss a train isn't told otherwise for a minute more or less. */
+private const val STEADY_MS = 2 * 60_000L
+
+/** What they are shown already: the service lets it hold for a minute more or less too. */
 @Serializable
-internal data class FollowQuestion(val query: String, val rides: List<FollowedRide>, val said: Said? = null)
+internal data class Told(val missed: Int? = null, val better: Boolean = false)
+
+@Serializable
+internal data class FollowQuestion(
+    val query: String,
+    val rides: List<FollowedRide>,
+    /** When they were to leave: no way before that. */
+    val start: String,
+    val said: Said? = null,
+    val told: Told = Told(),
+)
 
 /** How a followed trip does (`POST /v6/follow`). */
 data class FollowAnswer(
@@ -47,14 +79,43 @@ data class FollowAnswer(
     /** When it was asked for, epoch ms. */
     val at: Long,
     val known: Map<String, TripChances> = emptyMap(),
+    /** When the chances were worked out, epoch ms. */
+    val knownAt: Long = 0,
+    /** They sit in a vehicle: all of the ways start in it. */
+    val aboard: Boolean = false,
+    /** What they said when it was asked for: what it suggests is only about that. */
+    val said: Said? = null,
+    /** The ride they will miss by it. */
+    val warned: Int? = null,
 ) {
+    /** The ways next to their trip, or instead of what is left of it. */
+    private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0)
+    internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
+
+    /** Tells whether an answer says something else than another one. */
+    internal fun digest(): List<Any?> = listOf(
+        rides?.map { listOf(it.start, it.end, it.cancelled, it.to.cancelled) },
+        plan?.itineraries?.map { it.id to it.end },
+        own, aboard, warned,
+    )
+
+    /** With the ways and the chances of an older one. */
+    internal fun keeping(old: FollowAnswer) = copy(plan = old.plan, known = old.known, knownAt = old.knownAt)
+
     val ownChances: Chances? get() = if (own) plan?.itineraries?.firstOrNull()?.let { known[it.id]?.chances } else null
 
     /** The way to show next to the trip: a clearly better one, or how to go on when it breaks (`needed`). */
-    fun otherWay(needed: Boolean): TransitItinerary? {
-        val ways = plan?.itineraries.orEmpty().drop(if (own) 1 else 0)
-        val way = ways.firstOrNull { known[it.id]?.recommended == true } ?: if (needed) ways.minByOrNull { it.end } else null
+    fun otherWay(needed: Boolean, now: Long): TransitItinerary? {
+        // (what has left meanwhile is no way any more, however old the answer is)
+        val open = ways.filter { isOpen(it, now) }
+        val way = open.firstOrNull { known[it.id]?.recommended == true } ?: if (needed) open.minByOrNull { it.end } else null
         return way?.copy(chances = known[way.id]?.chances, chancesAsked = null)
+    }
+
+    /** (A minute for the clocks.) */
+    private fun isOpen(way: TransitItinerary, now: Long): Boolean {
+        val first = ridesOf(way).firstOrNull() ?: return true
+        return (if (aboard) first.off.end else first.on.start) > now - 60_000
     }
 }
 
@@ -71,15 +132,28 @@ data class Ride(
 }
 
 sealed interface TripStep {
-    data class Board(val ride: Ride) : TripStep
-    data class Alight(val ride: Ride, val next: Ride?) : TripStep
+    val ride: Ride?
+
+    data class Board(override val ride: Ride) : TripStep
+    data class Alight(override val ride: Ride, val next: Ride?) : TripStep
 
     /** Out of the last vehicle. */
-    data object Walk : TripStep
+    data object Walk : TripStep {
+        override val ride: Ride? = null
+    }
 }
 
-/** A ride that one can't take any more, as foreseen. */
-data class BrokenRide(val ride: Ride, val cancelled: Boolean)
+enum class Lost {
+    MISSED,
+    WILL_MISS,
+    CANCELLED,
+
+    /** It runs, but not to the stop where they get off. */
+    SKIPS,
+}
+
+/** A ride that doesn't work any more, as foreseen. */
+data class BrokenRide(val ride: Ride, val why: Lost)
 
 /** The trip's rides for the service. None: the timetable doesn't say which vehicles they are. */
 internal fun followedRides(trip: TransitItinerary): List<FollowedRide>? {
@@ -89,7 +163,7 @@ internal fun followedRides(trip: TransitItinerary): List<FollowedRide>? {
             rides.removeLastOrNull()?.let { rides += it.copy(walk = it.walk + leg.durationS.roundToLong()) }
         } else {
             val r = leg.ride ?: return null
-            rides += FollowedRide(r.tripId, r.fromStopId, r.departure, r.toStopId, r.arrival, walk = 0, stay = leg.stayOn)
+            rides += FollowedRide(r.tripId, r.fromStopId, r.departure, r.toStopId, r.arrival, walk = 0, stay = leg.stayOn, r.fromParentId, r.toParentId)
         }
     }
     return rides.takeIf { it.isNotEmpty() }
@@ -149,29 +223,36 @@ fun ridesOf(trip: TransitItinerary): List<Ride> {
     return rides
 }
 
-fun brokenAt(rides: List<Ride>): BrokenRide? {
+fun brokenAt(rides: List<Ride>, known: Known = Known()): BrokenRide? {
+    val said = known.said
     rides.forEachIndexed { i, ride ->
-        if (ride.on.cancelled || ride.off.cancelled) return BrokenRide(ride, cancelled = true)
+        val took = known.boarded(ride)
+        if (!took && (ride.on.cancelled || ride.off.cancelled)) return BrokenRide(ride, Lost.CANCELLED)
         val before = rides.getOrNull(i - 1)
-        if (before != null && before.off.end + before.walkS * 1000 > ride.on.start) return BrokenRide(ride, cancelled = false)
+        // (who says that they aren't in it is where it leaves)
+        if (before != null && !took && ride.index != said?.ride) {
+            val there = before.off.end + before.walkS * 1000
+            if (there + (if (known.warned == ride.index) STEADY_MS else 0) > ride.on.start) return BrokenRide(ride, Lost.WILL_MISS)
+        }
+        if (ride.off.to.cancelled && !(said != null && ride.index < said.ride)) return BrokenRide(ride, Lost.SKIPS)
     }
     return null
 }
 
-fun stepAt(rides: List<Ride>, now: Long, said: Said? = null): TripStep {
-    val heard = rides.firstOrNull { it.index == said?.ride }
-    if (heard != null && said?.aboard == false) return TripStep.Board(heard)
-    // (what was cancelled or gone before one got there didn't take anybody)
-    val gone = brokenAt(rides)?.ride
-    val open = if (gone == null) rides else rides.subList(0, rides.indexOf(gone))
-    val last = open.indexOfLast { it.on.start <= now }
+fun stepAt(rides: List<Ride>, now: Long, known: Known = Known()): TripStep {
+    val heard = rides.firstOrNull { it.index == known.said?.ride }
+    if (heard != null && known.said?.aboard == false) return TripStep.Board(heard)
+    // (what was cancelled or gone before one got there didn't take anybody; what only leaves out their
+    // stop did, and they can't have got off there)
+    val broken = brokenAt(rides, known)
+    val skips = broken?.ride?.takeIf { broken.why == Lost.SKIPS }
+    val open = if (broken == null) rides.size else rides.indexOf(broken.ride) + (if (skips != null) 1 else 0)
+    val last = rides.withIndex().indexOfLast { (i, it) -> known.boarded(it) || (i < open && it.on.start <= now) }
     val ride = rides.getOrNull(last)
     val next = rides.getOrNull(last + 1)
-    if (ride != null && ride.off.end > now) return TripStep.Alight(ride, next)
+    if (ride != null && (ride.off.end > now || ride == skips)) return TripStep.Alight(ride, next)
     return if (next != null) TripStep.Board(next) else TripStep.Walk
 }
-
-enum class Lost { MISSED, WILL_MISS, CANCELLED }
 
 /** What to tell somebody on a trip at one moment. */
 data class TripMoment(
@@ -181,13 +262,19 @@ data class TripMoment(
     val why: Lost?,
     /** A way to take instead: only when they need one or it is clearly better. */
     val way: TransitItinerary?,
+    /** It starts in the vehicle they sit in. */
+    val aboard: Boolean = false,
+    /** Whether an answer to what they say now is there. */
+    val answered: Boolean = false,
+    /** The ride that they may have caught all the same: it waited, or they ran. */
+    val maybeOn: Int? = null,
 ) {
-    /** The next vehicle is the one they can't take: there is no next step but the other way. */
-    val stuck: Boolean get() = lost != null && (step as? TripStep.Board)?.ride == lost
+    /** The vehicle they wait for or sit in is the one that doesn't work: there is no next step but the other way. */
+    val stuck: Boolean get() = lost != null && step.ride == lost
 
     /** What is worth a sound at `now`, the most pressing first. */
     fun news(now: Long): List<TripNews> = buildList {
-        if (step is TripStep.Alight && step.ride.off.end - now <= GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, "${step.ride.index}"))
+        if (step is TripStep.Alight && !stuck && step.ride.off.end - now <= GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, "${step.ride.index}"))
         // (who says themselves that they missed it needs no alarm)
         if (lost != null) {
             if (why != Lost.MISSED) add(TripNews(News.LOST, "${lost.index} $why"))
@@ -222,19 +309,28 @@ data class FollowedTrip(
     val shown: TransitItinerary = answer?.rides?.let { withLive(trip, it) } ?: trip
     val rides: List<Ride> = ridesOf(shown)
 
+    /** The answer to what they say now: another one suggests nothing. */
+    private val current: FollowAnswer? get() = answer?.takeIf { it.said == said }
+
     fun at(now: Long): TripMoment {
-        val step = stepAt(rides, now, said)
-        val missed = (step as? TripStep.Board)?.ride?.takeIf { said?.aboard == false }
-        val broken = brokenAt(rides)
-        val why = when {
-            missed != null -> Lost.MISSED
-            broken == null -> null
-            broken.cancelled -> Lost.CANCELLED
-            else -> Lost.WILL_MISS
-        }
+        val known = Known(said, answer?.warned)
+        val step = stepAt(rides, now, known)
+        // (one that is only late has not left without them)
+        val missed = (step as? TripStep.Board)?.ride?.takeIf { said?.aboard == false && it.on.start <= now }
+        val broken = brokenAt(rides, known)
         val lost = missed ?: broken?.ride
-        return TripMoment(step, lost, why, if (step == TripStep.Walk) null else answer?.otherWay(needed = lost != null))
+        val why = if (missed != null) Lost.MISSED else broken?.why
+        val maybeOn = when {
+            said?.aboard == false -> said.ride
+            broken?.why == Lost.WILL_MISS && broken.ride.on.start - 2 * 60_000 <= now -> broken.ride.index
+            else -> null
+        }
+        val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
+        return TripMoment(step, lost, why, way, current?.aboard == true, answered = current?.plan != null, maybeOn)
     }
+
+    /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */
+    internal fun waitsForLate(now: Long) = said?.aboard == false && (rides.firstOrNull { it.index == said.ride }?.on?.start ?: 0) > now
 
     /** On another way from now on, which starts where it says. */
     fun taking(way: TransitItinerary): FollowedTrip {
@@ -253,7 +349,7 @@ data class FollowedTrip(
     /** How long until the next question: often near a change, else it would only cost battery. */
     fun nextAskMs(now: Long): Long {
         val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
-        return if (soon || said != null) 60_000 else 180_000
+        return if (soon || said?.aboard == false) 60_000 else 180_000
     }
 }
 
@@ -264,7 +360,14 @@ internal data class MotisFollowing(
     val rides: List<MotisLeg>? = null,
     val plan: MotisPlanResponse? = null,
     val own: Boolean = false,
+    val at: MotisWhereabouts? = null,
 )
 
-internal fun followQuestion(query: String, trip: TransitItinerary, said: Said?): String? =
-    followedRides(trip)?.let { lenientJson.encodeToString(FollowQuestion(query, it, said)) }
+/** None: there. */
+@Serializable
+internal data class MotisWhereabouts(val aboard: Boolean = false)
+
+internal fun followQuestion(followed: FollowedTrip): String? = followedRides(followed.trip)?.let { rides ->
+    val told = Told(followed.answer?.warned, better = followed.answer?.suggests == true)
+    lenientJson.encodeToString(FollowQuestion(followed.query, rides, Instant.ofEpochMilli(followed.trip.start).toString(), followed.said, told))
+}

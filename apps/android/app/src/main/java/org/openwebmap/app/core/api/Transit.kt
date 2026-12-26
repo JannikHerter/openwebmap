@@ -613,7 +613,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             },
             ride = leg.tripId?.let { trip ->
                 val (on, off) = (leg.from.stopId ?: return@let null) to (leg.to.stopId ?: return@let null)
-                RideIds(trip, on, leg.scheduledStartTime.ifEmpty { leg.startTime }, off, leg.scheduledEndTime.ifEmpty { leg.endTime })
+                RideIds(trip, on, leg.scheduledStartTime.ifEmpty { leg.startTime }, off, leg.scheduledEndTime.ifEmpty { leg.endTime }, leg.from.parentId?.ifBlank { null }, leg.to.parentId?.ifBlank { null })
             },
         )
     }
@@ -1032,14 +1032,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         planQuery(q.copy(chances = true, missedChanges = false, cursor = null), language()).joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, "UTF-8")}" }
 
     /**
-     * How a trip does that somebody is on, and what else they can do from where they are. `query`:
-     * [paramsOf] its plan. None: the trip can't be followed. With the chances in a second answer.
+     * How a trip does that somebody is on, and what else they can do from where they are. None: the
+     * trip can't be followed. With the chances in a second answer.
      */
-    suspend fun follow(trip: TransitItinerary, query: String, said: Said?, now: Long): FollowAnswer? {
-        val question = followQuestion(query, trip, said) ?: return null
+    suspend fun follow(trip: FollowedTrip, now: Long): FollowAnswer? {
+        val question = followQuestion(trip) ?: return null
         val res = read<MotisFollowing> { http.postJson("/api/transit/v6/follow", question) }
         res.plan?.credits?.let(::keep)
-        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan), res.own, now)
+        return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan), res.own, now, aboard = res.at?.aboard == true, said = trip.said)
     }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */

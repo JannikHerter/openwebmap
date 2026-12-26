@@ -12,7 +12,6 @@ import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
 import org.openwebmap.app.core.api.ridesOf
-import org.openwebmap.app.core.api.stepAt
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.ui.clockSpan
 import org.openwebmap.app.ui.clockTime
@@ -27,7 +26,7 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
     val moment = trip.at(now)
     val there = there(context, trip.shown, trip.answer?.ownChances?.sure)
     // (with another way they aren't told to go on with the one that doesn't work any more)
-    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, now) }.orEmpty())
+    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, moment.aboard) }.orEmpty())
     return when (val step = moment.step) {
         TripStep.Walk -> TripNotice(context.getString(R.string.followWalk), there, trip.shown.end)
         is TripStep.Board -> TripNotice(boardText(context, step.ride), lines(step.ride.on.from.name.forDisplay(60), there), step.ride.on.start)
@@ -43,7 +42,7 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
 /** What is said with a sound about `what`. */
 internal fun tripAlert(context: Context, trip: FollowedTrip, now: Long, what: News): TripNotice {
     val moment = trip.at(now)
-    val way = moment.way?.let { wayText(context, it, now) }.orEmpty()
+    val way = moment.way?.let { wayText(context, it, moment.aboard) }.orEmpty()
     val step = moment.step
     return when {
         what == News.LOST -> TripNotice(lostText(context, moment), way)
@@ -59,6 +58,7 @@ private fun lostText(context: Context, moment: TripMoment): String {
     return when (moment.why) {
         Lost.MISSED -> context.getString(R.string.followMissed, line)
         Lost.CANCELLED -> context.getString(R.string.followCancelled, line)
+        Lost.SKIPS -> context.getString(R.string.followSkips, line, moment.lost?.off?.to?.name.orEmpty().forDisplay(60))
         else -> context.getString(R.string.followMissing, line, moment.lost?.on?.from?.name.orEmpty().forDisplay(60))
     }
 }
@@ -72,12 +72,11 @@ private fun there(context: Context, trip: TransitItinerary, sure: Long?): String
 }
 
 /** What to do on another way: where to get off, for who sits in its first vehicle, or what to take. */
-private fun wayText(context: Context, way: TransitItinerary, now: Long): String {
+private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean): String {
     val rides = ridesOf(way)
-    val step = stepAt(rides, now)
-    val take = if (step is TripStep.Alight) step.next else rides.firstOrNull()
+    val take = rides.getOrNull(if (aboard) 1 else 0)
     return lines(
-        (step as? TripStep.Alight)?.let { offText(context, it.ride) },
+        rides.firstOrNull()?.takeIf { aboard }?.let { offText(context, it) },
         take?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" },
         there(context, way, way.chances?.sure),
     )

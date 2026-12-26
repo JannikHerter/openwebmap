@@ -13,9 +13,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.FollowAnswer
 import org.openwebmap.app.core.api.FollowedTrip
+import org.openwebmap.app.core.api.Known
+import org.openwebmap.app.core.api.Lost
 import org.openwebmap.app.core.api.Said
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.brokenAt
+import org.openwebmap.app.core.api.ridesOf
+import org.openwebmap.app.core.api.withLive
+
+private const val SAME_CHANCES_MS = 5 * 60_000L
 
 /** What a followed trip is asked with: the transit service, or a test's. */
 interface TripQuestions {
@@ -49,7 +56,7 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
 
     /** What they say themselves about the ride; null: they take it back. */
     fun say(said: Said?) {
-        _state.value?.let { follow(it.copy(said = said, answer = it.answer?.copy(known = emptyMap(), plan = null))) }
+        _state.value?.let { follow(it.copy(said = said)) }
     }
 
     fun stop() {
@@ -86,14 +93,32 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
         }
     }
 
+    private fun show(answer: FollowAnswer) = _state.update {
+        val now = it?.copy(answer = answer, failed = false)
+        if (now?.waitsForLate(clock()) == true) now.copy(said = null, answer = answer.copy(said = null)) else now
+    }
+
+    /** An answer with its chances: worked out again when it says something else than `before`, or after a while. */
+    private suspend fun rated(asked: FollowedTrip, next: FollowAnswer, before: FollowAnswer?): FollowAnswer {
+        if (next.plan?.chances == null) return next
+        val old = before?.takeIf { it.known.isNotEmpty() && it.said == next.said && it.own == next.own && it.aboard == next.aboard }
+        if (old != null && clock() - old.knownAt < SAME_CHANCES_MS && old.digest() == next.digest()) return next.keeping(old)
+        val full = questions.withChances(asked, next)
+        // (none this time: what was suggested before still holds)
+        return if (full.known.isNotEmpty()) full.copy(knownAt = clock()) else old?.let(next::keeping) ?: full
+    }
+
     private suspend fun ask() {
         val asked = _state.value ?: return
         try {
             val found = questions.follow(asked) ?: return
+            val before = asked.answer
+            val live = found.rides?.let { withLive(asked.trip, it) } ?: asked.trip
+            val broken = brokenAt(ridesOf(live), Known(asked.said, before?.warned))
+            val next = found.copy(warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index)
             // (a later answer waits for the chances: what is suggested must not come and go)
-            if (asked.answer?.plan == null) _state.update { it?.copy(answer = found, failed = false) }
-            val full = questions.withChances(asked, found)
-            _state.update { it?.copy(answer = full, failed = false) }
+            if (before == null || before.said != asked.said) show(next)
+            show(rated(asked, next, before))
         } catch (e: Exception) {
             if (e !is TransitException && e !is CancellationException) throw e
             currentCoroutineContext().ensureActive()

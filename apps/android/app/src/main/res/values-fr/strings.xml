@@ -402,11 +402,12 @@
     <string name="followTake">Prendre</string>
     <string name="followThen">Puis</string>
     <string name="followLeave">Partir à %1$s</string>
-    <string name="followWalk">Marcher jusqu’à destination</string>
+    <string name="followWalk">Continuer jusqu’à destination</string>
     <string name="followThere">Arrivée à %1$s</string>
     <string name="followMissing">Vous allez probablement manquer %1$s à %2$s.</string>
     <string name="followMissed">%1$s est parti sans vous.</string>
     <string name="followCancelled">%1$s est supprimé.</string>
+    <string name="followSkips">%1$s ne dessert pas %2$s.</string>
     <string name="followBetter">Il y a maintenant un meilleur trajet</string>
     <string name="followTakeWay">Continuer ainsi</string>
     <string name="followNone">Aucun autre trajet trouvé. Planifiez un nouveau trajet depuis votre position.</string>

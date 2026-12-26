@@ -29,7 +29,7 @@ class FollowingTest {
     }
 
     private fun step(time: String, vararg late: Long, said: Said? = null): String =
-        when (val step = stepAt(ridesOf(withLive(trip, live(*late))), at(time), said)) {
+        when (val step = stepAt(ridesOf(withLive(trip, live(*late))), at(time), Known(said))) {
             is TripStep.Board -> "take ${step.ride.name}"
             is TripStep.Alight -> listOfNotNull("off ${step.ride.name}", step.next?.let { "then ${it.name}" }).joinToString(", ")
             TripStep.Walk -> "walk"
@@ -47,6 +47,48 @@ class FollowingTest {
         assertEquals("take ICE 118", step("18:05", 6, 0))
         // the clock can't know that they missed it
         assertEquals("take ICE 118", step("18:00", 0, 0, said = Said(1, aboard = false)))
+        // nor that they caught it all the same
+        assertEquals("off ICE 118", step("18:05", 6, 0, said = Said(1, aboard = true)))
+    }
+
+    @Test
+    fun `a train that leaves out their stop still carries them`() {
+        val skips = withLive(trip, live(0, 0).let { listOf(it[0].copy(to = it[0].to.copy(cancelled = true)), it[1]) })
+        val rides = ridesOf(skips)
+        assertEquals(BrokenRide(rides[0], Lost.SKIPS), brokenAt(rides))
+        // (also when it should have been there)
+        for (time in listOf("17:53", "17:56")) assertEquals(TripStep.Alight(rides[0], rides[1]), stepAt(rides, at(time)))
+        assertEquals(TripStep.Board(rides[0]), stepAt(rides, at("17:45")))
+        // no "get off" there
+        val moment = FollowedTrip(skips, "", "").at(at("17:53"))
+        assertTrue(moment.stuck)
+        assertEquals(listOf(News.LOST), moment.news(at("17:53")).map { it.what })
+    }
+
+    @Test
+    fun `what they were told stays for a minute more or less`() {
+        fun broken(late: Long, warned: Int?) = brokenAt(ridesOf(withLive(trip, live(late, 0))), Known(warned = warned))?.why
+        assertEquals(listOf(null, Lost.WILL_MISS, null), listOf(broken(2, null), broken(1, 1), broken(0, 1)))
+    }
+
+    @Test
+    fun `a suggestion is about what they say now, and for as long as its train is there`() {
+        val answer = FollowAnswer(live(3, 0), TransitPlan(listOf(trip)), own = false, at = 0)
+        val followed = FollowedTrip(trip, "", "", null, answer)
+        // from two minutes before it leaves they may have caught it
+        assertEquals(listOf(null, 1), listOf("17:55", "17:56").map { followed.at(at(it)).maybeOn })
+        assertEquals(trip.id, followed.at(at("17:45")).way?.id)
+        assertNull(followed.at(at("17:54")).way)
+        // (in that train it lasts until where they get off)
+        assertEquals(trip.id, followed.copy(answer = answer.copy(aboard = true)).at(at("17:54")).way?.id)
+        val said = followed.copy(said = Said(0, aboard = false)).at(at("17:56"))
+        assertEquals(Lost.MISSED, said.why)
+        assertNull(said.way)
+        assertFalse(said.answered)
+        // one that is only late has not left without them
+        val late = FollowedTrip(trip, "", "", Said(0, aboard = false), answer.copy(rides = live(10, 0)))
+        assertTrue(late.waitsForLate(at("17:53")))
+        assertEquals(Lost.WILL_MISS, late.at(at("17:53")).why)
     }
 
     @Test
@@ -57,9 +99,9 @@ class FollowingTest {
         assertNull(brokenAt(ridesOf(late)))
         val missed = brokenAt(ridesOf(withLive(trip, live(3, 0))))
         assertEquals("ICE 118", missed?.ride?.name)
-        assertFalse(missed!!.cancelled)
+        assertEquals(Lost.WILL_MISS, missed!!.why)
         val cancelled = withLive(trip, live(0, 0).let { listOf(it[0], it[1].copy(cancelled = true)) })
-        assertTrue(brokenAt(ridesOf(cancelled))!!.cancelled)
+        assertEquals(Lost.CANCELLED, brokenAt(ridesOf(cancelled))!!.why)
     }
 
     @Test
@@ -90,24 +132,30 @@ class FollowingTest {
     fun `asks with the rides by the timetable and what they say, and suggests a way only when one is needed`() = runTest {
         val http = FakeHttp()
         val ways = fixture("transit/plan-koeln-duesseldorf.json").replaceFirst("{", """{"chancesId":"c1",""")
-        http.on("/api/transit/v6/follow") { ok("""{"own":true,"rides":[],"plan":$ways}""") }
+        http.on("/api/transit/v6/follow") { ok("""{"own":true,"rides":[],"at":{"ride":0,"aboard":true},"plan":$ways}""") }
         val api = TransitApi(http) { "en" }
-        val found = api.follow(trip, api.paramsOf(query), Said(1, aboard = false), now = 1)!!
+        val said = Said(1, aboard = false)
+        val told = FollowAnswer(null, null, own = false, at = 0, warned = 1)
+        val found = api.follow(FollowedTrip(trip, api.paramsOf(query), "", said, told), now = 1)!!
+        assertEquals(said to true, found.said to found.aboard)
         val sent = lenientJson.parseToJsonElement(http.requests.last().body.orEmpty()).jsonObject
         assertEquals(listOf("2026-11-20T17:52:00Z", "2026-11-20T17:58:00Z"), sent.getValue("rides").jsonArray.map { it.jsonObject.getValue("departure").jsonPrimitive.content })
         assertEquals(listOf("120", "120"), sent.getValue("rides").jsonArray.map { it.jsonObject.getValue("walk").jsonPrimitive.content })
         assertEquals("""{"ride":1,"aboard":false}""", sent.getValue("said").toString())
+        assertEquals("""{"missed":1}""", sent.getValue("told").toString())
+        assertEquals("2026-11-20T17:50:00Z", sent.getValue("start").jsonPrimitive.content)
         val params = sent.getValue("query").jsonPrimitive.content
         assertTrue(params, "toPlace=51.219900%2C6.794200" in params && "chances=true" in params && "missedChanges" !in params)
 
         val (own, second, third) = found.plan!!.itineraries
-        assertNull(found.otherWay(needed = false))
-        assertEquals(second.id, found.otherWay(needed = true)?.id)
+        val now = at("17:45")
+        assertNull(found.otherWay(needed = false, now))
+        assertEquals(second.id, found.otherWay(needed = true, now)?.id)
         fun suggests(it: TransitItinerary) = found.copy(known = mapOf(it.id to TripChances(Chances(it.end, sure = 5), true)))
-        assertEquals(third.id, suggests(third).otherWay(needed = false)?.id)
+        assertEquals(third.id, suggests(third).otherWay(needed = false, now)?.id)
         assertEquals(5L, suggests(own).ownChances?.sure)
-        assertNull(suggests(own).otherWay(needed = false))
+        assertNull(suggests(own).otherWay(needed = false, now))
         // nothing is left of their trip: the first one is another way too
-        assertEquals(own.id, found.copy(own = false).otherWay(needed = true)?.id)
+        assertEquals(own.id, found.copy(own = false).otherWay(needed = true, now)?.id)
     }
 }

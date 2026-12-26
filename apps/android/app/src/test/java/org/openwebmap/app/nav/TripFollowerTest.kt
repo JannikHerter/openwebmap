@@ -11,6 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.Chances
+import org.openwebmap.app.core.api.ChancesToAsk
 import org.openwebmap.app.core.api.FollowAnswer
 import org.openwebmap.app.core.api.FollowedTrip
 import org.openwebmap.app.core.api.LegKind
@@ -36,6 +37,9 @@ class TripFollowerTest {
     private val asked = mutableListOf<FollowedTrip>()
     private var down = false
     private var otherServer = false
+    private var late = 0L
+    private var busy = false
+    private var rated = 0
 
     private fun TestScope.follower() = TripFollower(
         this,
@@ -44,11 +48,15 @@ class TripFollowerTest {
                 asked += trip
                 if (down) throw TransitException("down")
                 if (otherServer) throw kotlinx.coroutines.CancellationException("another server")
-                return FollowAnswer(trip.trip.legs, TransitPlan(listOf(trip.trip, trip("other", 100, 200))), own = trip.said == null, at = testScheduler.currentTime)
+                val legs = trip.trip.legs.map { it.copy(start = it.start + late * min, end = it.end + late * min) }
+                val plan = TransitPlan(listOf(trip.trip, trip("other", 100, 200)), chances = ChancesToAsk("c", emptyList()))
+                return FollowAnswer(legs, plan, own = trip.said == null, at = testScheduler.currentTime, said = trip.said)
             }
 
-            override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer) =
-                answer.copy(known = mapOf(trip.trip.id to TripChances(Chances(1, sure = 2), true)))
+            override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
+                rated++
+                return if (busy) answer else answer.copy(known = mapOf(trip.trip.id to TripChances(Chances(1, sure = 2), true)))
+            }
         },
     ) { testScheduler.currentTime }
 
@@ -68,6 +76,35 @@ class TripFollowerTest {
         assertNotNull(follower.state.value)
         advanceTimeBy(5 * min)
         assertNull(follower.state.value)
+    }
+
+    @Test
+    fun `works the chances out again only for something else or after a while, and keeps them when there are none`() = runTest {
+        val follower = follower()
+        follower.start(trip("own", 15, 100), "", "server")
+        advanceTimeBy(4 * min + 1)
+        assertEquals(5 to 1, asked.size to rated)
+        busy = true
+        late = 1
+        advanceTimeBy(min)
+        assertEquals(6 to 2, asked.size to rated)
+        assertEquals(2L, follower.state.value?.answer?.ownChances?.sure)
+        follower.stop()
+    }
+
+    @Test
+    fun `who waits for a train that is only late goes by the clock again`() = runTest {
+        val follower = follower()
+        follower.start(trip("own", 0, 100), "", "server")
+        advanceTimeBy(min + 1)
+        follower.say(Said(0, aboard = false))
+        runCurrent()
+        assertEquals(Said(0, aboard = false), follower.state.value?.said)
+        late = 10
+        advanceTimeBy(min + 1)
+        assertNull(follower.state.value?.said)
+        assertNull(follower.state.value?.at(testScheduler.currentTime)?.lost)
+        follower.stop()
     }
 
     @Test

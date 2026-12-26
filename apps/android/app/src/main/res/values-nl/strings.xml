@@ -402,11 +402,12 @@
     <string name="followTake">Neem</string>
     <string name="followThen">Daarna</string>
     <string name="followLeave">Vertrek om %1$s</string>
-    <string name="followWalk">Loop naar je bestemming</string>
+    <string name="followWalk">Verder naar je bestemming</string>
     <string name="followThere">Aankomst om %1$s</string>
     <string name="followMissing">Je mist %1$s in %2$s waarschijnlijk.</string>
     <string name="followMissed">%1$s is zonder jou vertrokken.</string>
     <string name="followCancelled">%1$s rijdt niet.</string>
+    <string name="followSkips">%1$s stopt niet in %2$s.</string>
     <string name="followBetter">Er is nu een betere route</string>
     <string name="followTakeWay">Zo verder reizen</string>
     <string name="followNone">Geen andere route gevonden. Plan een nieuwe reis vanaf waar je bent.</string>

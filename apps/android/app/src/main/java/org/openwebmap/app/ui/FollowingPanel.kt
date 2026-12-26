@@ -43,7 +43,6 @@ import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
 import org.openwebmap.app.core.api.ridesOf
-import org.openwebmap.app.core.api.stepAt
 import org.openwebmap.app.core.geo.zoneAt
 import kotlin.math.roundToInt
 
@@ -73,15 +72,16 @@ internal fun FollowingPanel(vm: AppViewModel) {
         val moment = trip.at(now)
         val answer = trip.answer
         // (above what they were told before when that doesn't work any more)
-        if (moment.lost != null) OtherWay(vm, moment, now, answered = answer?.plan != null)
+        if (moment.lost != null) OtherWay(vm, moment, now)
         if (!moment.stuck) StepCard(moment, shown, now)
-        if (moment.lost == null && moment.way != null) OtherWay(vm, moment, now, answered = true)
+        if (moment.lost == null && moment.way != null) OtherWay(vm, moment, now)
         if (!moment.stuck) There(shown, answer?.ownChances, Modifier.padding(horizontal = 16.dp))
         FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val step = moment.step
-            if (trip.said != null) {
-                OutlinedButton(onClick = { vm.sayAboutRide(null) }, Modifier.testTag("followOn")) { Text(stringResource(R.string.followOn)) }
-            } else if (step is TripStep.Alight) {
+            val maybeOn = moment.maybeOn
+            if (maybeOn != null) {
+                OutlinedButton(onClick = { vm.sayAboutRide(Said(maybeOn, aboard = true)) }, Modifier.testTag("followOn")) { Text(stringResource(R.string.followOn)) }
+            } else if (step is TripStep.Alight && !moment.stuck) {
                 OutlinedButton(onClick = { vm.sayAboutRide(Said(step.ride.index, aboard = false)) }, Modifier.testTag("followNotOn")) { Text(stringResource(R.string.followNotOn)) }
             }
             OutlinedButton(onClick = vm::endFollowing, Modifier.testTag("followEnd")) { Text(stringResource(R.string.followEnd)) }
@@ -177,7 +177,7 @@ private fun When(leg: TransitLeg, off: Boolean, now: Long, large: Boolean) {
 
 /** What went wrong, and the way to take instead. */
 @Composable
-private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long, answered: Boolean) {
+private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
     val way = moment.way
     val lost = moment.lost
     val line = lost?.name.orEmpty().forDisplay(40)
@@ -191,6 +191,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long, answered: 
                 when (moment.why) {
                     Lost.MISSED -> stringResource(R.string.followMissed, line)
                     Lost.CANCELLED -> stringResource(R.string.followCancelled, line)
+                    Lost.SKIPS -> stringResource(R.string.followSkips, line, lost?.off?.to?.name.orEmpty().forDisplay(60))
                     Lost.WILL_MISS -> stringResource(R.string.followMissing, line, lost?.on?.from?.name.orEmpty().forDisplay(60))
                     null -> stringResource(R.string.followBetter)
                 },
@@ -203,12 +204,12 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long, answered: 
             )
             if (way != null) {
                 // (where to get off, for who sits in its first vehicle, and what to take then)
-                val aboard = (stepAt(ridesOf(way), now) as? TripStep.Alight)?.ride
+                val aboard = ridesOf(way).firstOrNull()?.takeIf { moment.aboard }
                 if (aboard != null) GetOff(aboard, now)
                 TripRides(if (aboard == null) way else way.copy(legs = way.legs.drop(way.legs.indexOf(aboard.off) + 1)), now = way.end)
                 There(way, way.chances)
                 Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
-            } else if (answered) {
+            } else if (moment.answered) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
             }
         }

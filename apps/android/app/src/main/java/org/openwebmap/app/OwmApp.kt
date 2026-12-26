@@ -284,7 +284,7 @@ class AppContainer(
         scope,
         object : org.openwebmap.app.nav.TripQuestions {
             override suspend fun follow(trip: FollowedTrip) =
-                computeForServer(trip.server) { transit.follow(trip.trip, trip.query, trip.said, clock()) }
+                computeForServer(trip.server) { transit.follow(trip, clock()) }
 
             override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
                 val asked = answer.plan?.chances ?: return answer
