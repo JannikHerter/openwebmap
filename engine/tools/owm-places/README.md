@@ -64,6 +64,8 @@ What differs from a downloaded dump:
   there are and where decide the address rules (`Evidence::houses_along`)
 - a place with a `name:suffix` has the whole name as another one: "Blankenburg (Harz)"
 - if a town's border and its point spell a name in two ways, it has both
+- a house keeps the town as it is written there ("Nykøbing F"), and can also be found with the names of the place on the map that is
+  meant (Nykøbing Falster, `Answer::town_place`)
 - the header says how old the data is only if `records` was told
 - a position is a point on the place near its middle; a town isn't shown at its label
 

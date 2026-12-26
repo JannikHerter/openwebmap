@@ -86,6 +86,11 @@ fn parts<'a>(answer: &Answer, own: Option<Id>, tags: impl Fn(Id) -> Option<&'a t
             }
         }
     }
+    // "Nykøbing F": the names on the map too, or nobody finds it with "Nykøbing Falster" or in another language
+    let is_part = |id: &Id| answer.parts.iter().any(|(_, n)| *n == Named::Object(*id));
+    if let Some(place) = answer.town_place.filter(|id| own != Some(*id) && !is_part(id)) {
+        parts.also_in(tags(place).into_iter().flat_map(|t| t.iter()));
+    }
     parts
 }
 
