@@ -20,8 +20,8 @@ export interface TripLine {
   /** The `PatternLine` with its stops. */
   pattern: number;
   /**
-   * Unix time (s) of its last change: a stop time after that is a forecast, one before it a fact,
-   * unless it is in `ahead`.
+   * Unix time (s) of its last change, by the feed's clock: a stop time after that is a forecast,
+   * one before it a fact, unless it is in `ahead`.
    */
   seen: number;
   /**
@@ -47,6 +47,9 @@ interface Open {
   /** The round it was last in the feed, and the last one that changed it (ms). */
   seenAt: number;
   changedAt: number;
+  /** The same two by the feed's clock (Unix s): a copy can be minutes older than its round. */
+  saidAt: number;
+  changeSaidAt: number;
   written: boolean;
 }
 
@@ -117,7 +120,11 @@ export function mergeTrip(old: TripUpdate, next: TripUpdate, seenAt: number): Tr
     stops: [...old.stops.slice(0, at), ...next.stops],
     times,
     skipped: [...old.skipped.filter((i) => i < at), ...next.skipped.map((i) => i + at)],
-    ahead: aheadOf(old, at, seenAt),
+    ahead: [
+      ...(aheadOf(old, at, seenAt) ?? []),
+      // (a trip that was read from the archive can have some of its own)
+      ...(next.ahead ?? []).map(([i, s]): [number, number] => [i + at * 2, s]),
+    ],
   };
 }
 
@@ -178,22 +185,35 @@ export class TripsRecorder {
       await res.body?.cancel();
       return true;
     }
-    const { trips } = readTripUpdates(Buffer.from(await res.arrayBuffer()));
+    const { timestamp, trips } = readTripUpdates(Buffer.from(await res.arrayBuffer()));
     this.lastModified = modified;
+    const said = Math.min(timestamp || Number.POSITIVE_INFINITY, Math.round(now / 1000));
+    const today = new Date(said * 1000).toISOString().slice(0, 10).replaceAll("-", "");
     for (const next of trips) {
+      // as MOTIS takes it (docs/data-sources/transit.md#delays-on-the-wrong-day)
+      next.date ||= today;
       const key = keyOf(next);
       const known = this.open.get(key);
       if (!known) {
-        this.open.set(key, { update: next, seenAt: now, changedAt: now, written: false });
+        this.open.set(key, {
+          update: next,
+          seenAt: now,
+          changedAt: now,
+          saidAt: said,
+          changeSaidAt: said,
+          written: false,
+        });
         continue;
       }
-      const update = mergeTrip(known.update, next, Math.round(known.seenAt / 1000));
+      const update = mergeTrip(known.update, next, known.saidAt);
       known.seenAt = now;
+      known.saidAt = said;
       const changed = !same(known.update, update);
       // (also when only `ahead` is new: a stop left the feed)
       known.update = update;
       if (!changed) continue;
       known.changedAt = now;
+      known.changeSaidAt = said;
       known.written = false;
     }
     for (const [key, trip] of this.open) {
@@ -224,7 +244,7 @@ export class TripsRecorder {
     if (this.writer.begins(now)) this.patterns = new Map();
     const lines: Array<PatternLine | TripLine> = [];
     for (const { trip, running } of this.ended) {
-      const { update: u, changedAt } = trip;
+      const { update: u, changeSaidAt } = trip;
       const key = JSON.stringify([u.route, u.stops]);
       let pattern = this.patterns.get(key);
       if (pattern === undefined) {
@@ -240,7 +260,7 @@ export class TripsRecorder {
         ...(u.start && { start: u.start }),
         ...(u.rel && { rel: u.rel }),
         pattern,
-        seen: Math.round(changedAt / 1000),
+        seen: changeSaidAt,
         ...(t && { t }),
         ...(d && { d }),
         ...(u.skipped.length && { skip: u.skipped }),

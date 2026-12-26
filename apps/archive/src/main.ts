@@ -62,13 +62,13 @@ const tripJobs = async (): Promise<Job[]> =>
   });
 const stopTrips = runEvery(config.tripsIntervalS * 1000, tripJobs, log);
 
-/** Unhealthy when nothing could be recorded for this long, or nothing may be written. */
-const STUCK_MS = 30 * 60_000;
+/** Unhealthy when nothing was written for this long (trips are every 30 min), or nothing may be. */
+const STUCK_MS = 45 * 60_000;
 const started = Date.now();
 
 const server = createServer((req, res) => {
   const now = Date.now();
-  const last = Math.max(started, stopTraffic.lastAt(), stopTrips.lastAt());
+  const last = Math.max(started, budget.wroteAt);
   const problem = budget.problem ?? (now - last > STUCK_MS ? "nothing recorded" : undefined);
   const found = req.url === "/health";
   const body = found

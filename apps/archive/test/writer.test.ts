@@ -75,6 +75,16 @@ describe("Budget", () => {
     expect(await a.read("flow/x")).toEqual([[{ n: 1 }], [{ n: 3 }]]);
   });
 
+  it("counts what two streams write at once, and says when something was written", async () => {
+    const a = await archive({ maxBytes: 100 });
+    const both = await Promise.all([a.budget.take(60), a.budget.take(60)]);
+    expect(both).toEqual([true, false]);
+    expect([a.budget.bytes, a.budget.wroteAt]).toEqual([60, 0]);
+    const b = await archive();
+    await b.writer("flow/x").append([{ n: 1 }], T0);
+    expect(b.budget.wroteAt).toBe(T0);
+  });
+
   it("counts what is there from before", async () => {
     const first = await archive();
     await first.writer("flow/x").append([{ n: 1 }], T0);

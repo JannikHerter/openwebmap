@@ -29,6 +29,8 @@ async function sizeOf(dir: string): Promise<number> {
 export class Budget {
   private readonly opts: BudgetOptions;
   bytes = 0;
+  /** When something was written last (ms; 0: never). */
+  wroteAt = 0;
   /** Why nothing is recorded; undefined: all is well. */
   problem: string | undefined;
 
@@ -41,8 +43,8 @@ export class Budget {
     this.bytes = await sizeOf(this.opts.dir);
   }
 
-  /** Whether `bytes` more may be written. */
-  async allows(bytes: number): Promise<boolean> {
+  /** Whether `bytes` more may be written: they count from then on (two streams can ask at once). */
+  async take(bytes: number): Promise<boolean> {
     const { dir, maxBytes, minFreeBytes } = this.opts;
     const free = this.opts.free
       ? await this.opts.free()
@@ -54,7 +56,9 @@ export class Budget {
         : free - bytes < minFreeBytes
           ? `only ${gb(free)} free on the disk (limit ${gb(minFreeBytes)})`
           : undefined;
-    return this.problem === undefined;
+    if (this.problem !== undefined) return false;
+    this.bytes += bytes;
+    return true;
   }
 }
 
@@ -105,10 +109,10 @@ export class StreamWriter {
     const frame = await compress(text, {
       params: { [constants.ZSTD_c_compressionLevel]: 9, [constants.ZSTD_c_checksumFlag]: 1 },
     });
-    if (!(await this.budget.allows(frame.byteLength))) return false;
+    if (!(await this.budget.take(frame.byteLength))) return false;
     if (current) await appendFile(current, frame);
     const file = current ?? (await this.create(frame, now));
-    this.budget.bytes += frame.byteLength;
+    this.budget.wroteAt = now;
     this.file = file;
     return true;
   }

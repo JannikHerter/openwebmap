@@ -59,6 +59,16 @@ describe("mergeTrip", () => {
     expect(other.stops).toEqual(["1 A", "2 B", "3 C", "4 D"]);
   });
 
+  it("puts two lines of a trip together, with the forecasts of both", () => {
+    const [A, B, C] = [1, 2, 3].map((seq) => ({ seq, arr: [seq * 10, 0] as [number, number] }));
+    const all = [A, B, C] as FakeStop[];
+    const merged = mergeTrip(trip(all), { ...trip(all.slice(1)), ahead: [[0, 30]] }, 5);
+    expect(merged.ahead).toEqual([
+      [0, 5],
+      [2, 30],
+    ]);
+  });
+
   it("doesn't take a stop's id for its place when the feed has no sequence numbers", () => {
     const stops = (...ids: number[]) => trip(ids.map((id) => ({ id: String(id), arr: [id, 0] })));
     // another platform for the first stop
@@ -166,6 +176,32 @@ describe("TripsRecorder", () => {
         [3, 120],
       ],
     });
+  });
+
+  it("goes by the feed's clock: a copy can be older than the round that reads it", async () => {
+    const a = await archive();
+    const [A, B] = [
+      { id: "A", arr: at(5, 0) },
+      { id: "B", arr: at(20, 0) },
+    ] as [FakeStop, FakeStop];
+    let feed = fakeFeed(S0, [{ trip: "1", stops: [A, B] }]);
+    const { service } = fakeService({ "/internal/gtfs-rt/x": () => new Response(feed) });
+    const recorder = new TripsRecorder(service, "x", a.writer("trips/x"));
+    // read at minute 6, but it is from minute 0: the vehicle wasn't at A yet
+    await recorder.record(T0 + 6 * MIN);
+    feed = fakeFeed(S0 + 2 * 60, [{ trip: "1", stops: [B] }]);
+    await recorder.record(T0 + 8 * MIN);
+    await recorder.stop(T0 + 9 * MIN);
+    expect((await a.read("trips/x")).flat().at(-1)).toMatchObject({ seen: S0, ahead: [[0, 300]] });
+  });
+
+  it("gives a trip without a date the UTC day of its feed", async () => {
+    const { recorder, round, lines } = await setup();
+    await round(0, { trip: "1", date: "", stops: [{ id: "A", dep: at(1, 0) }] });
+    await round(24 * 60, { trip: "1", date: "", stops: [{ id: "A", dep: at(24 * 60 + 1, 0) }] });
+    await recorder.stop(T0 + 24 * 60 * MIN);
+    const dates = (await lines()).flatMap((l) => ("trip" in l ? [l.date] : []));
+    expect(dates).toEqual(["20261224", "20261225"]);
   });
 
   it("writes a cancelled trip that stays in the feed for days once", async () => {

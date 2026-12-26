@@ -9,7 +9,7 @@ Code: `apps/archive`, and `apps/traffic/src/archive-feed.ts` for what it asks.
 ```bash
 mkdir -p data/archive      # once, as the user the containers run as
 docker compose <the usual -f files> --profile archive up -d --no-build archive
-docker compose <…> --profile archive ps archive   # "healthy": something was recorded in the last 30 minutes
+docker compose <…> --profile archive ps archive   # "healthy": something was written in the last 45 minutes
 docker compose <…> --profile archive logs archive # each stream's error, once
 docker compose <…> --profile archive exec archive node apps/archive/src/stats.ts   # files, size, lines per stream
 ```
@@ -34,7 +34,10 @@ switches it off without any effect on the other services.
   until the id's next one. (Speeds recorded before 26 December 2026, 10:00 can lack theirs: the roads came every six hours then.)
 - `-1` is "not measured in this round", 0 is a standing queue. `free` is the publisher's speed without traffic, else the limit.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
-- A trip's time later than `seen` was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
+- `date` is the timetable's day. Many feeds leave it out (about 90 French networks, Sofia): then it is the feed's day in UTC, as MOTIS takes it.
+  From midnight UTC to 5:00 the transit service passes on only the cancellations of those trips, and their `date` can be
+  a day late ([transit.md](transit.md#delays-on-the-wrong-day)). (Empty in trips recorded before 26 December 2026, 10:15.)
+- A trip's time later than `seen` (the feed's clock, not ours) was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
   leave out a stop shortly before or after the vehicle was there, and `ahead` says how many seconds before. (Trips recorded before
   26 December 2026, 10:00 don't have it: there a time of a stop that isn't the last one can be a forecast.) A trip that was running when the service
   stopped is there twice, and so is one that changed or stayed in its feed after it was written (cancelled ones stay for days):
@@ -52,7 +55,7 @@ the source's section in [traffic.md](traffic.md) or [transit.md](transit.md) nam
 
 | | |
 |---|---|
-| **Recorded** | NDW (CC0), CITA (CC0), Verkeerscentrum, MIV and GIPOD (Modellicentie Gratis Hergebruik), MobiData BW's roadworks and Hamburg (dl-de/by-2-0), Bison Futé, Bordeaux and Strasbourg (Licence Ouverte), Digitraffic, Eismoinfo and Vegagerðin (CC BY 4.0), A22 (CC0), OpenOV (CC0), the French realtime feeds in our list (Licence Ouverte 2.0) |
+| **Recorded** | NDW (CC0), CITA (CC0), Verkeerscentrum, MIV and GIPOD (Modellicentie Gratis Hergebruik), MobiData BW's roadworks and Hamburg (dl-de/by-2-0), Bison Futé, Bordeaux and Strasbourg (Licence Ouverte), Digitraffic, Eismoinfo and Vegagerðin (CC BY 4.0), A22 (CC0), and the trips of public transport, see below |
 | **Recorded, but** Rennes | ODbL: patterns made from it have to be published under the ODbL, in a file of their own |
 | **Not recorded** `autobahn` | no licence found (ADR 0010); the company's own offer on Mobilithek is restricted |
 | **Not recorded** `bw-incidents` | the file refers to "conditions of the RVWD" that we couldn't find |
@@ -62,9 +65,17 @@ the source's section in [traffic.md](traffic.md) or [transit.md](transit.md) nam
 
 The questions to the publishers are in [licence-requests.md](licence-requests.md#feed-archive).
 
-Public transport: every feed the transit service relays has an open licence (`rt_licence` in
-`scripts/data/transit-feeds.jsonl`), else it isn't relayed. The German one (CC BY-SA 4.0) only has alerts, which
-aren't recorded.
+**Public transport has no list of its own here**, unlike the traffic sources: every feed the transit service relays is recorded, a new
+one too. Each has an open licence (`rt_licence` in `scripts/data/transit-feeds.jsonl`), else it isn't relayed. On 26 December 2026:
+
+| Licence of the live feed | |
+|---|---|
+| CC0 | OpenOV (Netherlands), Szczecin |
+| CC BY 4.0 | Sofia, FGC (Catalonia), Gdynia, Mór (Hungary, only alerts) |
+| Licence Ouverte 2.0 | the French networks |
+| Łódź's open data terms | Łódź |
+| **ODbL**: what is made from it has to be published under the ODbL, in a file of its own | SNCF's TGV, Intercités and TER |
+| CC BY-SA 4.0 | DELFI (Germany): only alerts, which aren't recorded |
 
 ## Size
 

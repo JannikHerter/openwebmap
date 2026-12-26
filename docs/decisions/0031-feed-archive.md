@@ -31,9 +31,10 @@ Looked at:
   departure at each stop.
 - **Nothing about persons**: no vehicle ids, licence plates, positions, entity ids or trips added to the timetable. They are
   dropped before anything is written.
-- **A source is recorded only when somebody has read its licence**: `sources.ts` has a line for each, and a
-  new source without one is a type error.
-- Files are JSON lines in zstd frames, appended to one file per stream and day. Binary columns would save about a quarter
+- **A traffic source is recorded only when somebody has read its licence**: `sources.ts` has a line for each, and a
+  new source without one is a type error. The trips of a realtime feed are recorded as soon as the transit service relays
+  it: it relays only feeds with an open licence of their own (`rt_licence`).
+- Files are JSON lines in zstd frames, appended to one file per stream and day (the roads' shapes: per month). Binary columns would save about a quarter
   more; `zstdcat` reading everything for years to come is worth more.
 
 ## Consequences

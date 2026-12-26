@@ -8,9 +8,7 @@ export interface Job {
 export interface Rounds {
   /** Stops after the job that is running. */
   (): Promise<void>;
-  /** When something was recorded last (ms; 0: never). */
-  lastAt(): number;
-  /** Per job: how long ago it recorded something, in seconds, and its last error. */
+  /** Per job: how long ago it had an answer, in seconds, and its last error. */
   status(): Record<string, { ageS: number | null; error?: string }>;
 }
 
@@ -26,7 +24,6 @@ export function runEvery(
 ): Rounds {
   const seen = new Map<string, { at?: number; error?: string }>();
   let stopped = false;
-  let lastAt = 0;
   let timer: NodeJS.Timeout | undefined;
   const fail = (name: string, e: unknown) => {
     const error = (e as Error).message;
@@ -46,8 +43,7 @@ export function runEvery(
       if (stopped) return;
       try {
         if (await job.record(now())) {
-          lastAt = now();
-          seen.set(job.name, { at: lastAt });
+          seen.set(job.name, { at: now() });
         }
       } catch (e) {
         fail(job.name, e);
@@ -68,7 +64,6 @@ export function runEvery(
     await running;
   };
   return Object.assign(stop, {
-    lastAt: () => lastAt,
     status: () =>
       Object.fromEntries(
         [...seen].map(([name, { at, error }]) => [
