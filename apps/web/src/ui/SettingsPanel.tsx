@@ -275,7 +275,7 @@ export function SettingsPanel() {
               className="action primary"
               onClick={() => setLanguagePreference(language)}
             >
-              {t("save")}
+              <Icon name="refresh" size={16} /> {t("saveAndReload")}
             </button>
           ) : null}
         </div>

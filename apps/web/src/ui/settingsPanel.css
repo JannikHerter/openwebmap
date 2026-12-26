@@ -19,8 +19,12 @@
 }
 
 .settings-language select {
-  flex: 1;
+  flex: 1 1 10rem;
   text-overflow: ellipsis;
+}
+
+.settings-language .action {
+  white-space: normal;
 }
 
 .settings-choices .settings-option {

@@ -733,6 +733,7 @@
   "openSourceLicenses": "Açık kaynak lisansları",
   "settings": "Ayarlar",
   "language": "Dil",
+  "saveAndReload": "Kaydet ve yeniden yükle",
   "languageAuto": "Otomatik (tarayıcı dili)",
   "distanceUnits": "Mesafe birimleri",
   "kilometres": "Kilometre",

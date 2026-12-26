@@ -16,7 +16,7 @@ test("language setting switches the UI and is remembered", async () => {
   const toGerman = spyOnReload();
   await change(picker("Language"), "Deutsch");
   expect(toGerman).not.toHaveBeenCalled();
-  await click(button("Save"));
+  await click(button("Save and reload"));
   expect(toGerman).toHaveBeenCalledTimes(1);
   await again();
   expect(screen.getByRole("combobox", { name: "Orte und Adressen suchen" })).toBeTruthy();
@@ -25,7 +25,7 @@ test("language setting switches the UI and is remembered", async () => {
   // back to the browser language
   const toAutomatic = spyOnReload();
   await change(picker("Sprache"), "Automatisch (Browsersprache)");
-  await click(button("Speichern"));
+  await click(button("Speichern und neu laden"));
   expect(toAutomatic).toHaveBeenCalledTimes(1);
   await again();
   expect(screen.getByRole("combobox", { name: "Search places and addresses" })).toBeTruthy();

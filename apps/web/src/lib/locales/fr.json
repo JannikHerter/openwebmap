@@ -733,6 +733,7 @@
   "openSourceLicenses": "Licences open source",
   "settings": "Paramètres",
   "language": "Langue",
+  "saveAndReload": "Enregistrer et recharger",
   "languageAuto": "Automatique (langue du navigateur)",
   "distanceUnits": "Unités de distance",
   "kilometres": "Kilomètres",

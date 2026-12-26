@@ -113,7 +113,7 @@ export const POI_CATEGORIES: readonly PoiCategory[] = [
 /** Icon circle and label colour per POI category, for a light and a dark map. */
 export const POI_COLORS: Record<"light" | "dark", Record<PoiCategory, string>> = {
   light: {
-    food: "#d4692a",
+    food: "#b95516",
     shopping: "#9b46b0",
     services: "#4f6c8a",
     health: "#cf3a3a",
@@ -121,7 +121,7 @@ export const POI_COLORS: Record<"light" | "dark", Record<PoiCategory, string>> =
     education: "#8f6236",
     culture: "#c2366d",
     transport: "#2b66c6",
-    nature: "#3f8a2e",
+    nature: "#397d2b",
     lodging: "#4a3fa8",
   },
   dark: {
@@ -219,10 +219,10 @@ export const WARM_LIGHT: Palette = {
     place: "#1e2e38",
     placeMinor: "#3d4951",
     subplace: "#606e76",
-    region: "#766d84",
+    region: "#5e546c",
     country: "#716580",
-    housenumber: "#696e70",
-    oneway: "#7c8284",
+    housenumber: "#5c6164",
+    oneway: "#535859",
   },
 };
 
@@ -310,7 +310,7 @@ export const DARK: Palette = {
     region: "#a99dbd",
     country: "#b5aaca",
     housenumber: "#a3b5c6",
-    oneway: "#7a766e",
+    oneway: "#f3f7fc",
   },
 };
 

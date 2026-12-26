@@ -104,7 +104,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /** Dark green banner: readable at a glance in daylight and at night, whatever the theme. */
-internal val BannerColor = Color(0xFF14532D)
+internal val BannerColor = Color(0xFF07543F)
 
 /**
  * Turn-by-turn navigation on the map: the next maneuver at the top, arrival time and "End" at

@@ -801,6 +801,7 @@
   "openSourceLicenses": "تراخيص المصادر المفتوحة",
   "settings": "الإعدادات",
   "language": "اللغة",
+  "saveAndReload": "حفظ وإعادة تحميل الصفحة",
   "languageAuto": "تلقائي (لغة المتصفح)",
   "distanceUnits": "وحدات المسافة",
   "kilometres": "كيلومترات",

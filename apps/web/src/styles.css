@@ -822,6 +822,10 @@ details[open] > summary:not(.plain)::after {
   stroke-width: 2;
 }
 
+.chips .chip-button:focus-visible {
+  outline-offset: 1px;
+}
+
 .chip-button:hover {
   background: var(--bg-hover);
 }
@@ -2790,7 +2794,6 @@ details[open] > summary:not(.plain)::after {
 .nav-status {
   padding: 4px 12px;
   font-size: 0.85em;
-  color: var(--fg-muted);
 }
 
 .nav-banner,
@@ -4422,7 +4425,7 @@ details[open] > summary:not(.plain)::after {
   color: #fff;
 }
 
-.nav-banner .arrival-rating .star-button:focus-visible {
+.nav-banner :focus-visible {
   outline-color: #fff;
 }
 

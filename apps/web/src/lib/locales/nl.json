@@ -733,6 +733,7 @@
   "openSourceLicenses": "Opensourcelicenties",
   "settings": "Instellingen",
   "language": "Taal",
+  "saveAndReload": "Opslaan en herladen",
   "languageAuto": "Automatisch (browsertaal)",
   "distanceUnits": "Afstandseenheden",
   "kilometres": "Kilometers",
