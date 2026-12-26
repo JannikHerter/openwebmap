@@ -249,11 +249,16 @@ jobs:
               m boundaries scripts/data/build-overlays.sh boundaries
               keep tiles/boundaries.pmtiles ;;
             small)
-              m "indoor, junctions, car parks" scripts/data/build-overlays.sh indoor junctions carparks
+              m "indoor, junctions, car parks, pistes, trees" \
+                scripts/data/build-overlays.sh indoor junctions carparks pistes trees
               m "low-emission zones" scripts/data/download.sh lez
               keep overlays/{indoor,junctions}.mbtiles tiles/{junctions-cycling,junctions-hiking,carparks}.json \
                 tiles/lez.geojson tiles/lez.geojson.br
-              [[ ! -d data/tiles/junctions ]] || keep tiles/junctions ;;
+              [[ ! -d data/tiles/junctions ]] || keep tiles/junctions
+              # (a flat region has no pistes, a bare one no trees)
+              for theme in pistes trees; do
+                [[ ! -e data/tiles/$theme.pmtiles ]] || keep "tiles/$theme.pmtiles"
+              done ;;
             places)
               m "worship names" scripts/data/build-worship-names.sh
               m "Overture places" scripts/data/build-overture.sh
