@@ -64,7 +64,7 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 ## Tiles left out
 
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
-enlarge the coarser tile there. **No archive does it yet:** it starts with the first country in `COARSE_AROUND` that is served (Türkiye).
+enlarge the coarser tile there. It starts with the first update that serves a country of `COARSE_AROUND` (Türkiye).
 
 **Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
 of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
@@ -386,6 +386,8 @@ of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts
    web map reads the values from them.
    A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
    the deploy ([Slim tiles](#slim-tiles)).
+   New lines or symbols of a map layer: also in its legend (`src/map/legend.ts`,
+   [map-layers.md](data-sources/map-layers.md#legends-and-states)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash

@@ -7,6 +7,8 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import { withOwnVehicle } from "./directions/vehicles.ts";
+import type { TripTime, Visit } from "./directions/visits.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -41,6 +43,11 @@ export type CategoryId =
   | "museum"
   | "bar";
 
+/** A kind of place only the search knows, by its OSM tag: "leisure=playground" (placeKinds.ts). */
+export type KindId = `${string}=${string}`;
+/** What a nearby list can show. */
+export type ListedId = CategoryId | KindId;
+
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
   cuisine?: QueryIntent["cuisine"];
@@ -70,6 +77,7 @@ export type View =
   | "category"
   | "traffic"
   | "settings"
+  | "saved"
   | "reach"
   | "hikes"
   | "addPlace"
@@ -112,20 +120,25 @@ export interface AppState {
   details?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
-  /** The venue directory to restore, or a result with its venue immediately behind it. */
+  /**
+   * The venue directory to restore, or a result with its venue immediately behind it. A place
+   * opened from a list of saved places has that list behind it too (`fromDirectory`).
+   */
   directory?: DirectoryFilters;
   fromDirectory?: boolean;
   /** This card's place was picked in the search (map/QuietPois.tsx). */
   searched?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
+  /** The id the open place had until the search index said what it is: still the same card. */
+  resolvedFrom?: string;
   /**
    * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceView's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
    */
   lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
-  categories: CategoryId[];
+  categories: ListedId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
   brand?: BrandMatch;
   /**
@@ -136,7 +149,7 @@ export interface AppState {
   /** "Search this area" in a place's list: the middle it searched (kept in history). */
   areaCenter?: LngLat;
   /** …and the place's list it came from: the app's Back returns there (as on Android). */
-  areaFrom?: { place: Place; categories: CategoryId[] };
+  areaFrom?: { place: Place; categories: ListedId[] };
   /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
@@ -194,6 +207,8 @@ export interface AppState {
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
+  /** View "saved": the open list, "" for the places on none. Unset: all the lists. */
+  savedList?: string;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
   /** Points of the distance measurement while measuring (map clicks add points). */
@@ -239,6 +254,8 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
+      /** The place is what the open one, with this id, turned out to be. */
+      resolves?: string;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
@@ -254,9 +271,9 @@ export type Action =
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
-      category: CategoryId;
+      category: ListedId;
       /** More categories at once ("Bäckerei oder Café"). */
-      also?: CategoryId[];
+      also?: ListedId[];
       anchor?: Place;
       intent?: NearbyIntent;
     }
@@ -265,11 +282,13 @@ export type Action =
   /** Back from a searched area to the place's list it came from. */
   | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
-  | { type: "toggleCategory"; category: CategoryId }
+  | { type: "toggleCategory"; category: ListedId }
   /** Open the nearby view with a chain's stores, nearest first, optionally around a place. */
   | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
   | { type: "showSettings" }
+  /** The saved places by list, or one list (place/SavedPanel.tsx). */
+  | { type: "showSaved"; list?: string }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "openNavigation"; link: NavigationLink }
   | { type: "importDirections"; trip?: TripImport }
@@ -283,12 +302,15 @@ export type Action =
       track?: FollowedTrack;
     }
   | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
-  | { type: "setWaypoint"; index: number; place: Place | null }
+  /** `moved`: the same stop, dragged on the map (it keeps its visit). */
+  | { type: "setWaypoint"; index: number; place: Place | null; moved?: boolean }
   /** A click in Directions with no waypoint pin selected. */
   | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
   | { type: "nameWaypoint"; pin: Place; place: Place }
   /** The start, unless the user has chosen one meanwhile (a position that came in late). */
   | { type: "fillStart"; place: Place }
+  /** How long to stay at a stop, and its times (none: it is only passed). */
+  | { type: "setVisit"; index: number; visit?: Visit | undefined }
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
@@ -316,7 +338,12 @@ export type Action =
   | { type: "openRentals" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
-  | { type: "setOptions"; options: Partial<RouteOptions> }
+  | {
+      type: "setOptions";
+      options: Partial<RouteOptions>;
+      /** The own vehicle just changed or deleted: that also counts after a Tour or pinned route. */
+      edited?: string;
+    }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
@@ -490,6 +517,10 @@ export function routeRequestKey(state: AppState): string {
     evRangeKm: _range,
     evStartPct: _start,
     evReservePct: _reserve,
+    evBatteryKwh: _battery,
+    evMaxKw: _maxKw,
+    evPlugs: _plugs,
+    ownVehicle: _own,
     carFuel: _fuel,
     ...street
   } = options;
@@ -509,9 +540,29 @@ export function routeRequestKey(state: AppState): string {
           parkRide: options.parkRide,
         }
       : street,
-    mode === "transit" || mode === "auto" ? transitTime : null,
+    mode === "transit"
+      ? transitTime
+      : mode === "auto"
+        ? { ...transitTime, ...visitsOf(state) }
+        : null,
     state.routeAttempt ?? 0,
   ]);
+}
+
+/**
+ * What moves a drive's departures from its stops, by their place in the trip; nothing without
+ * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
+ * it is nothing to ask the router about.
+ */
+function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+  const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
+  const visits = waypoints.map((w, i) => {
+    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
+    const { arriveBy, ...visit } = w.visit;
+    const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
+    return Object.keys(moves).length ? moves : null;
+  });
+  return visits.some(Boolean) ? { visits } : {};
 }
 
 /** Whether the card is a tapped town's name that the search hasn't found yet. */
@@ -559,6 +610,7 @@ function home(state: AppState): AppState {
     areaFrom: _from,
     picking: _picking,
     brand: _brand,
+    savedList: _list,
     nearbyIntent: _intent,
     addPlace: _addPlace,
     ...rest
@@ -690,8 +742,11 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: _under,
         lookedUp: _lookedUp,
         lookingUp: _lookingUp,
+        resolvedFrom: _resolved,
         ...rest
       } = state;
+      // the same card, now with more in it: it closes to where it was opened from
+      if (action.resolves) return { ...rest, place: action.place, resolvedFrom: action.resolves };
       return {
         ...rest,
         view: "place",
@@ -812,9 +867,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "traffic" };
     case "showSettings":
       return { ...state, view: "settings" };
+    case "showSaved":
+      return { ...state, view: "saved", savedList: action.list };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
-      waypoints[action.index] = action.place;
+      const visit = action.moved && waypoints[action.index]?.visit;
+      waypoints[action.index] = action.place && visit ? { ...action.place, visit } : action.place;
       // A GPS fix can arrive while a different stop is being picked on the map.
       const picking =
         action.place?.isMyLocation && state.picking !== action.index ? state.picking : undefined;
@@ -835,9 +893,14 @@ export function reducer(state: AppState, action: Action): AppState {
       // The row may have moved or been replaced, even with a pin at the same spot.
       // Keep navigation's original plan in sync without turning a rename into a reroute.
       if (!tripShown(state) && state.view !== "navigating") return state;
+      // (its coordinates are the pin's own: a stay set meanwhile made it another object)
+      const isPin = (p: Place | null) =>
+        p === action.pin || (!!p?.visit && p.lngLat === action.pin.lngLat);
       const rename = (points: AppState["waypoints"]) =>
-        points.includes(action.pin)
-          ? points.map((p) => (p === action.pin ? action.place : p))
+        points.some(isPin)
+          ? points.map((p) =>
+              isPin(p) ? (p?.visit ? { ...action.place, visit: p.visit } : action.place) : p,
+            )
           : points;
       const waypoints = rename(state.waypoints);
       const plan = state.plannedWaypoints;
@@ -850,6 +913,16 @@ export function reducer(state: AppState, action: Action): AppState {
       const { view } = state; // (a card opened meanwhile stays open)
       return { ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }), view };
     }
+    case "setVisit":
+      return withWaypoints(
+        state,
+        state.waypoints.map((p, i) => {
+          if (i !== action.index || !p) return p;
+          const { visit: _visit, ...place } = p;
+          return action.visit ? { ...place, visit: action.visit } : place;
+        }),
+        state.picking,
+      );
     case "addWaypoint": {
       if (state.waypoints.length >= 6) return state;
       const waypoints = [...state.waypoints];
@@ -979,6 +1052,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setOptions": {
       // options that ask nothing new keep the routes: nothing would fetch them again
       const next = { ...state, options: { ...state.options, ...action.options } };
+      const before = state.beforeTour;
+      if (before && action.edited && action.edited === before.options.ownVehicle)
+        next.beforeTour = { ...before, options: { ...before.options, ...action.options } };
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":
@@ -1178,6 +1254,7 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         picking: _picking,
         brand: _brand,
+        savedList: _list,
         nearbyIntent: _intent,
         // the lookups of the card of then: a restored card waits only for PlaceView's own
         lookingUp: _lookingUp,
@@ -1187,9 +1264,13 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds and fuel apply to every trip.
-      const { speeds, carFuel } = state.beforeTour?.options ?? state.options;
-      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // Back restores the trip, but our personal speeds, fuel and vehicle apply to every trip.
+      const device = state.beforeTour?.options ?? state.options;
+      const { speeds, carFuel } = device;
+      const tour = action.snapshot.beforeTour;
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // (a Tour's or a pinned route's vehicle is its own)
+      const options = tour ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -1211,10 +1292,13 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
+      if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      const tour = action.snapshot.beforeTour;
-      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds, carFuel } };
+      if (tour) {
+        const before = { ...tour.options, speeds, carFuel };
+        next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
+      }
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
       // (a page of the form whose pin is gone: the map)
       else if (next.view === "addPlace") next.view = "home";

@@ -28,6 +28,7 @@ export type SourceId =
   | "gipod"
   | "bw-roadworks"
   | "bw-incidents"
+  | "berlin"
   | "hamburg"
   | "hamburg-flow"
   | "miv"
@@ -38,6 +39,8 @@ export type SourceId =
   | "bordeaux-flow"
   | "rennes-flow"
   | "strasbourg-flow"
+  | "charente-maritime"
+  | "zagreb"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"
@@ -787,6 +790,14 @@ export interface WeatherWarning {
   issuer?: string;
   issued?: string;
   /**
+   * MeteoAlarm: the area in the service's own words, where the warning names it by a code and its
+   * outline is an administrative boundary from OSM. The apps show both facts with the warning.
+   * "" when the service gives no name.
+   */
+  osmArea?: string;
+  /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+  areasMissing?: true;
+  /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
    * in the country's language, nearly always with English as a translation.
@@ -869,6 +880,53 @@ export interface RadarFramesResponse {
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;
+}
+
+/** Polygons, each an outer ring and its holes, as polylines of `WARNINGS_MAP_PRECISION`. */
+export type WarningShape = string[][];
+
+/** Decimal places of the areas in `WarningsMapResponse` (about 100 m). */
+export const WARNINGS_MAP_PRECISION = 3;
+
+/** A warning for the map: without its texts, which `/v1/warnings/areas?id=` has. */
+export interface MapWarning
+  extends Pick<
+    WeatherWarning,
+    "id" | "group" | "severity" | "source" | "onset" | "expires" | "issuer" | "issued"
+  > {
+  /** Its simplified area: an index into `shapes`. */
+  shape: number;
+}
+
+/**
+ * A country whose warnings the map can't show, or not all of them: an empty map there doesn't
+ * mean that there is no warning.
+ */
+export interface WarningGap {
+  /** ISO code in lower case. */
+  country: string;
+  /**
+   * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
+   * not pass on). `old`: its service hasn't answered lately.
+   */
+  why: "none" | "areas" | "old";
+  shape: WarningShape;
+}
+
+/** `/v1/warnings/map`: all warnings in force or ahead, with simplified areas. */
+export interface WarningsMapResponse {
+  warnings: MapWarning[];
+  shapes: WarningShape[];
+  gaps: WarningGap[];
+  /** When each publisher last answered; MeteoAlarm: the oldest of the countries that count. */
+  checked: Partial<Record<WeatherWarning["source"], string>>;
+}
+
+/** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
+export interface WarningAreasResponse {
+  warnings: WeatherWarning[];
+  /** GeoJSON `MultiPolygon` coordinates of the warnings' areas, one that several share once. */
+  areas: Position[][][][];
 }
 
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------

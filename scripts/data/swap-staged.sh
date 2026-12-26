@@ -173,8 +173,10 @@ timetable_format() { head -c 8 "$1/tt.bin" 2>/dev/null | od -An -tx1 | tr -d ' \
 # the format of the live one, or with an image of its own (TRANSIT_IMAGE)
 check_image() {
   local old new
+  old="$(timetable_format "$1")" new="$(timetable_format "$2")"
+  [[ ${#new} == 16 ]] ||
+    { echo "not swapped: $2/tt.bin is missing or cut off" >&2; return 1; }
   if [[ -z ${TRANSIT_IMAGE:-} ]]; then
-    old="$(timetable_format "$1")" new="$(timetable_format "$2")"
     [[ -n $old && -n $new && $old != "$new" ]] || return 0
     echo "not swapped: $2 has another file format ($new, live: $old). It needs the MOTIS image that" \
       "made it, together with it: scripts/data/transit-motis/README.md#switching-a-server" >&2
@@ -183,7 +185,6 @@ check_image() {
   [[ -n $compose_given ]] || { echo "TRANSIT_IMAGE needs COMPOSE, with all the files the stack runs with" >&2; return 1; }
   [[ " $3 " == *" motis "* ]] || { echo "TRANSIT_IMAGE: motis must run, to check the new image" >&2; return 1; }
   [[ ! -e $1.before || $2 == "$1.before" ]] || { echo "$1.before is from an earlier switch: delete it first (packed-files.sh drop)" >&2; return 1; }
-  old="$(timetable_format "$1")" new="$(timetable_format "$2")"
   [[ -n $old && -n $new && $old != "$new" ]] ||
     { echo "TRANSIT_IMAGE is for a timetable in another format, and $2 isn't (${new:-no tt.bin}, live: ${old:-no tt.bin})" >&2; return 1; }
   [[ $DRY_RUN == 1 ]] || docker image inspect "$TRANSIT_IMAGE" >/dev/null || return 1

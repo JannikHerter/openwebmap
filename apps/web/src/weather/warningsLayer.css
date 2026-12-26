@@ -1,0 +1,70 @@
+/* the warnings layer: its times, severities and publishers in the legend, a tap's popup */
+.warnings-legend {
+  /* as the map's pattern (weather/warningsMap.ts, hatch) */
+  --hatch: repeating-linear-gradient(135deg, #6b7280 0 2px, #6b728030 2px 6px);
+}
+
+.warnings-legend .legend-body {
+  display: grid;
+  gap: 6px;
+}
+
+.warnings-legend .air-scale {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.warnings-times {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.warnings-times button {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.warnings-times button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-weight: 600;
+}
+
+.warnings-sources {
+  color: var(--fg-muted);
+}
+
+.warnings-sources summary {
+  cursor: pointer;
+}
+
+.warnings-sources p {
+  margin: 4px 0 0;
+}
+
+.warnings-popup {
+  display: grid;
+  gap: 6px;
+  max-height: min(50vh, var(--popup-room, 100vh) - 24px);
+  overflow-y: auto;
+  /* clear of the popup's close button */
+  padding-block-start: 16px;
+}
+
+.warnings-popup p {
+  margin: 0;
+}
+
+.warnings-popup .weather-warning p {
+  margin-top: 6px;
+}

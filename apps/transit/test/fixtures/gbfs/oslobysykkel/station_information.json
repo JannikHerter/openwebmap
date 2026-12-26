@@ -1,0 +1,94 @@
+{
+  "last_updated": 1798186965,
+  "ttl": 15,
+  "version": "2.3",
+  "data": {
+    "stations": [
+      {
+        "station_id": "2330",
+        "name": "Stjerneplassen",
+        "address": "Storgata 10a",
+        "cross_street": "Krysset Skippergata Storgata",
+        "lat": 59.91323316606503,
+        "lon": 10.749958763650312,
+        "is_virtual_station": false,
+        "capacity": 15,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [10.749901185530064, 59.91332553246366],
+                [10.749797544913662, 59.913185058464165],
+                [10.750004826146437, 59.91315619387018],
+                [10.750116143846355, 59.91330051658929],
+                [10.749901185530064, 59.91332553246366]
+              ]
+            ]
+          ]
+        },
+        "rental_uris": {
+          "android": "oslobysykkel://stations/2330",
+          "ios": "oslobysykkel://stations/2330"
+        }
+      },
+      {
+        "station_id": "2328",
+        "name": "The Hub",
+        "address": "Biskop Gunnerus Gate 3",
+        "cross_street": "mellom Oslo City og The Hub hotel",
+        "lat": 59.912471643428546,
+        "lon": 10.750847496059066,
+        "is_virtual_station": false,
+        "capacity": 21,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [10.750776305561516, 59.91269515946772],
+                [10.750516012341478, 59.912379952444866],
+                [10.75087967568615, 59.91234506350921],
+                [10.751075654973235, 59.91249384356472],
+                [10.751169161513246, 59.91264616650653],
+                [10.750776305561516, 59.91269515946772]
+              ]
+            ]
+          ]
+        },
+        "rental_uris": {
+          "android": "oslobysykkel://stations/2328",
+          "ios": "oslobysykkel://stations/2328"
+        }
+      },
+      {
+        "station_id": "478",
+        "name": "Jernbanetorget",
+        "address": "Fred Olsens gate 5",
+        "cross_street": "Europarådets plass",
+        "lat": 59.91188166348664,
+        "lon": 10.749962544694341,
+        "is_virtual_station": false,
+        "capacity": 15,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [10.749643991740925, 59.91187781493468],
+                [10.750057034262056, 59.91179045570091],
+                [10.75020101530353, 59.91192001175333],
+                [10.74972645619306, 59.91203723580396],
+                [10.749643991740925, 59.91187781493468]
+              ]
+            ]
+          ]
+        },
+        "rental_uris": {
+          "android": "oslobysykkel://stations/478",
+          "ios": "oslobysykkel://stations/478"
+        }
+      }
+    ]
+  }
+}
