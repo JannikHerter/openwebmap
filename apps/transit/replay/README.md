@@ -30,6 +30,15 @@ connection. Research code: nothing here runs on the server or in an app.
   a cancellation is announced.
 - Hardly any question had a trip without a change (19), so this says nothing about those.
 
+**Checked again after a review (26 December 2026).** The same questions with the corrected program: with closures known beforehand every row of `guess`, `strategy` and `foresight` is the same as before (all of Germany, and
+Switzerland to 10 December), so the tables stand. New is what the review asked for:
+
+- **If nobody knows in the morning that a line will be closed** (`FORESEEN=0`; the tables assume that everybody does, which is so for 2 to 8 % of the cancelled stretches of a day): `strategy` wins
+  5.2 minutes in Germany (3.6 to 6.8; 27.9 against 33.1) and 2.6 in Switzerland (1.8 to 3.4; 4.6 against 7.2). "95 %" was true for 94.2 and 97.9 %. So the gain doesn't come from knowing the closures.
+- **Only trips on which every time that counts was reported** (`SEEN=1`): 5.2 minutes in Germany (2,782 of 2,784 trips) and 2.7 in Switzerland (1,295 of 1,317), without knowing the closures either. When the first report of a vehicle comes at a later stop, the stops before it get that delay too; that
+  is so for 0.15 to 0.22 % of the Swiss stops, and never in Germany.
+- Who gave up isn't there, whatever time was named. That was counted as an arrival at 6:00 before; no share changes by it.
+
 What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
 left out). What was announced when isn't in the data (see the rules below for what we assumed).
 
