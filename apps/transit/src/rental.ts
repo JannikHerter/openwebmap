@@ -385,7 +385,7 @@ class TripPlan {
           Math.max(q.pre ? q.preMaxS - 2 * SWITCH_S - MIN_RIDE_S : 0, q.direct ? q.directMaxS : 0),
         )
       : [];
-    const directNear = q.direct ? near.filter((n) => n.walkS <= q.directMaxS) : [];
+    const directNear = q.direct ? this.within(near, q.directMaxS) : [];
     const toX = async (): Promise<[AccessSide | undefined, MotisItinerary[]]> => {
       if (!(q.post || q.direct) || !q.walkTo) return [undefined, []];
       const targets = await this.destTargets(
@@ -521,6 +521,12 @@ class TripPlan {
     return out;
   }
 
+  /** Those that `pickupsByWalk` has for less time: near enough on foot and as the crow flies. */
+  private within(pickups: NearPickup[], maxS: number): NearPickup[] {
+    const maxM = maxS * this.valhalla.walkSpeed;
+    return pickups.filter((p) => p.walkS <= maxS && p.pickup.distanceM <= maxM);
+  }
+
   // ---- start side: O → walk → pickup → ride → stop (or station → walk → stop) ----------
 
   private async startSide(
@@ -530,7 +536,7 @@ class TripPlan {
     paths: RentalPaths,
     signal?: AbortSignal,
   ): Promise<AccessSide | undefined> {
-    const near = pickups.filter((p) => p.walkS <= maxS - 2 * SWITCH_S - MIN_RIDE_S);
+    const near = this.within(pickups, maxS - 2 * SWITCH_S - MIN_RIDE_S);
     if (!near.length) return undefined;
     const chosen = choosePickups(walk.point, near);
     const bikeRadius = bikeRadiusM(maxS, this.valhalla.bikeSpeed);
@@ -680,13 +686,14 @@ class TripPlan {
         if (bestEst && v) useful.set(bestEst.id, v);
       }
       const stations = [...useful.values()]
+        .sort((a, b) => a.arriveS - b.arriveS)
+        .slice(0, MAX_TREES)
         .map(({ chain, arriveS }) => {
           const st = chain.station as ReturnStation;
           return { chain, arriveS, st, near: walkable(st, arriveS) };
         })
-        .filter(({ near }) => near.length)
-        .sort((a, b) => a.arriveS - b.arriveS)
-        .slice(0, MAX_TREES);
+        // (after the cut: no station takes the place of one that is of no use)
+        .filter(({ near }) => near.length);
       await allDone(
         stations.map(async ({ chain, arriveS, st, near }) => {
           const t = await paths(st, "pedestrian", maxS - arriveS, false, near);
@@ -1052,7 +1059,8 @@ class TripPlan {
           logFailure("locate", e);
           return doubtful.map(() => 0);
         });
-      const again = doubtful.filter((x, i) => x.snapM > (streetM[i] ?? 0) + SNAP_SLACK_M);
+      // (a metre to spare: the two places on a street aren't computed in the same way)
+      const again = doubtful.filter((x, i) => x.snapM > (streetM[i] ?? 0) + SNAP_SLACK_M - 1);
       await allDone([...new Set(again.map((x) => x.pickup))].map((p) => walkFrom(p, walkAll)));
     }
     const exact = new Set<string>();

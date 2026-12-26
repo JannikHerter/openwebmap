@@ -102,15 +102,13 @@ describe("Geofence", () => {
     const zones = Array.from({ length: 1000 }, (_, i) => {
       const at = 13 + i / 10_000;
       const z = zone([square(at, 52, at + 0.0001, 52.0001)], [rule({ rideThroughAllowed: false })]);
-      const { bbox } = z.geometry;
-      const geometry = {
-        ...z.geometry,
-        get bbox() {
+      const bbox = new Proxy(z.geometry.bbox, {
+        get(box, key) {
           looks++;
-          return bbox;
+          return Reflect.get(box, key);
         },
-      };
-      return { ...z, geometry };
+      });
+      return { ...z, geometry: { ...z.geometry, bbox } };
     });
     const g = new Geofence({ zones, globalRules: [] });
     looks = 0;

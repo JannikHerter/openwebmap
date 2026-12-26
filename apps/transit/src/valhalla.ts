@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { distanceM, type LatLon } from "./geo.ts";
+import { type LatLon, nearDistanceM } from "./geo.ts";
 import { ExpansionTree, parseExpansion } from "./tree.ts";
 
 /**
@@ -310,7 +310,7 @@ export class Valhalla {
     )) as Array<{ edges?: Array<{ correlated_lat: number; correlated_lon: number }> | null }>;
     return points.map((p, i) => {
       const e = res[i]?.edges?.[0];
-      return e && distanceM(p, { lat: e.correlated_lat, lon: e.correlated_lon });
+      return e && nearDistanceM(p, { lat: e.correlated_lat, lon: e.correlated_lon });
     });
   }
 
