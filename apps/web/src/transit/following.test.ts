@@ -48,4 +48,7 @@ test("who was sent to another platform stays there while the live data is gone",
   // but not when it is moved once more, or back
   expect(after(moved, { track: "5", trackChanged: true })).toEqual(["5", "5"]);
   expect(after(moved, gap, { ...gap, realTime: true }, gap)).toEqual(["7", "7"]);
+  // (their own train goes before what a plan of a moment before said of it)
+  const own = way("own", leg({ ...gap, realTime: true }));
+  expect(holdPlatforms(answer(gap), own, [way("a", leg(moved))]).rides[0]?.from.track).toBe("7");
 });

@@ -135,6 +135,8 @@ data class FollowAnswer(
         val shown = asked.shown.legs.filter { it.kind == LegKind.TRANSIT }
         val moved = (asked.answer?.plan?.itineraries.orEmpty().flatMap { it.legs } + shown)
             .filter { it.from.trackChanged }.associate { departureOf(it) to it.from.track }
+            // (what is known of their own train goes before what an older plan said)
+            .minus(shown.filter { it.realTime && !it.from.trackChanged }.map(::departureOf).toSet())
         fun held(leg: TransitLeg, departure: Pair<String, String>? = departureOf(leg)): TransitLeg {
             val track = if (departure == null || leg.realTime || leg.from.trackChanged) null else moved[departure]
             return if (track == null) leg else leg.copy(from = leg.from.copy(track = track, trackChanged = true))
@@ -427,7 +429,7 @@ data class FollowedTrip(
         val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
         val walkFirst = walk != null && way != null && way.start - now > 60 * 60_000
         val on = (step as? TripStep.Alight)?.ride?.on
-        val inIt = on == null || failed || said?.aboard == true || (answer != null && answer.at >= on.start)
+        val inIt = on == null || failed || known.boarded(step.ride) || (answer != null && answer.at >= on.start)
         return TripMoment(step, lost, why, way, current?.aboard == true, walk, walkFirst, none = current?.none == true, maybeOn, inIt)
     }
 
@@ -459,6 +461,8 @@ data class FollowedTrip(
     /** How long until the next question: often near a change, else it would only cost battery. */
     fun nextAskMs(now: Long): Long {
         if (isFar(now)) return minOf(SELDOM_MS, shown.start - AHEAD_MS - now).coerceAtLeast(60_000)
+        // (their train was to leave while the last question was under way: whether it did)
+        if (answer != null && !at(now).inIt) return 1_000
         val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
         val wait = if (soon || said?.aboard == false) 60_000L else 180_000L
         // (and when a train is to leave: whether it did)

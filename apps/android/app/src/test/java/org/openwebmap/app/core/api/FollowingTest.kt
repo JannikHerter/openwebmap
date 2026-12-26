@@ -181,6 +181,9 @@ class FollowingTest {
         // but not when it is moved once more, or back
         assertEquals(listOf("5" to true), moved.then(at("5", changed = true)).tracks())
         assertEquals(listOf("7" to false), moved.then(at("7")).then(at("7", realTime = true)).then(at("7")).tracks())
+        // (their own train goes before what a plan of a moment before said of it)
+        val back = moved.copy(answer = moved.answer!!.copy(rides = live(0, 0).map(at("7", realTime = true))))
+        assertEquals(listOf("7" to false), back.then(at("7")).tracks())
     }
 
     @Test
@@ -262,6 +265,8 @@ class FollowingTest {
         assertEquals("GET_OFF", news("17:52", 0, 0))
         // (it may be late: an answer from before it left doesn't know)
         assertEquals("", news("17:52", 0, 0, asked = 1_000))
+        // (what they say of the first train says nothing of the second)
+        assertEquals(listOf("", "GET_OFF"), listOf(0, 1).map { news("18:21", 0, 0, said = Said(it, aboard = true), asked = 30 * 60_000) })
         assertEquals("", news("18:20", 0, 0))
         assertEquals("GET_OFF", news("18:21", 0, 0))
         // they know that they missed it

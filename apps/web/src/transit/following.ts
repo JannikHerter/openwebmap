@@ -94,6 +94,8 @@ export function holdPlatforms<
   const moved = new Map<string, string>();
   for (const leg of [...ways.flatMap((way) => way.legs), ...now]) {
     if (leg.from.trackChanged && leg.from.track) moved.set(departureOf(leg), leg.from.track);
+    // (what is known of their own train, the last here, goes before what an older plan said)
+    else if (leg.realTime) moved.delete(departureOf(leg));
   }
   const held = (leg: TransitLeg, departure = departureOf(leg)): TransitLeg => {
     const track = departure && moved.get(departure);
