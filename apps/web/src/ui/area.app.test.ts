@@ -313,13 +313,13 @@ test("says under each warning where its outline is from and that areas are missi
     },
   });
   await shows(app, ".area-warning summary", /fog/);
-  const outline = "The outline comes from administrative boundaries in OpenStreetMap.";
+  const outline = "Outline from OpenStreetMap.";
   const [first, second, third] = (text(app, ".area-warning") ?? "").split(/Second|Third/);
-  expect(first).toContain(`FirstArea named by the service: powiat <b>poznański</b>. ${outline}`);
-  expect(first).not.toContain("Not all areas");
-  expect(second).toContain(`${outline} Not all areas of this warning are drawn on the map`);
-  expect(second).not.toContain("Area named by the service");
-  expect(third).not.toMatch(/OpenStreetMap|Not all areas/);
+  expect(first).toContain(`FirstArea in the warning: powiat <b>poznański</b>. ${outline}`);
+  expect(first).not.toContain("also holds");
+  expect(second).toContain(`${outline} The warning also holds for areas that are not on the map.`);
+  expect(second).not.toContain("Area in the warning");
+  expect(third).not.toMatch(/OpenStreetMap|also holds/);
 });
 
 test("a state's name without a district's warning, no card for a whole country", async () => {
