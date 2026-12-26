@@ -577,7 +577,7 @@ slim_basemap() {
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
     COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
   fi
-  lean_pmtiles verify "$slim" || { rm -f "$slim"; drop_built_shields "$TILES_OUT"; exit 1; }
+  lean_pmtiles verify "$slim" || { drop_built_shields "$TILES_OUT" && rm -f "$slim"; exit 1; }
   check_schema "$slim"
 }
 
@@ -595,8 +595,7 @@ extract_basemap() {
 check_schema() {
   schema="$("$DATA/bin/pmtiles" show "$1" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
-    rm -f "$1"
-    drop_built_shields "$TILES_OUT" || true
+    drop_built_shields "$TILES_OUT" && rm -f "$1"
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi

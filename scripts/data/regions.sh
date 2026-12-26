@@ -319,7 +319,8 @@ lean_pmtiles() {
   return "$code"
 }
 # drop_built_shields <folder>: the road shields' tiles that build-shields.sh keeps there until they
-# are packed. For whoever deletes the basemap they were built from. Not under a running build
+# are packed. For whoever deletes the basemap they were built from, before that. Not under a build that
+# is packing them. One that still reads the basemap has it open and can finish without the file.
 drop_built_shields() {
   [[ -d $1/.shields-built ]] || return 0
   (

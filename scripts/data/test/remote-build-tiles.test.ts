@@ -536,6 +536,9 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
     expect(existsSync(join(next, ".shields-built"))).toBe(true);
     writeFileSync(join(root, "verify.fails"), "");
+    // (not while somebody packs them: then both stay)
+    await whileLocked("a build of the road shields is running");
+    expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f)).length).toBe(2);
     expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
     expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f))).toEqual([]);
     rmSync(join(root, "verify.fails"));
