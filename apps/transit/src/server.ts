@@ -81,7 +81,7 @@ export function createApp(deps: AppDeps): Hono {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
       nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
-      const stopTimes = departures(board.stopTimes);
+      const stopTimes = departures(board.stopTimes, c.req.query("arriveBy") === "true");
       boardNotices(stopTimes);
       return c.json({
         ...board,
