@@ -583,11 +583,11 @@ describe("Marker and InfoWindow", () => {
     const at = "https://maps.gstatic.com/mapfiles";
     new g.Marker({ position: berlin, map, cursor: `url("${at}/openhand.cur"), move` });
     new g.Circle({ center: berlin, radius: 9, map, cursor: `url(${at}/closedhand.cur) 8 8, help` });
-    const { element } = new g.marker.PinElement({ glyph: new URL(`${at}/x.png`) });
+    const { element } = new g.marker.PinElement({ glyph: new URL("https://lh3.ggpht.com/x.png") });
     new g.marker.AdvancedMarkerElement({ map, position: berlin, content: element });
     expect(div.innerHTML).toMatch(/cursor: move/);
     expect(div.innerHTML).toMatch(/cursor: help/);
-    expect(div.innerHTML).not.toContain("gstatic");
+    expect(div.innerHTML).not.toMatch(/gstatic|ggpht/);
   });
   it("tells a DOM listener on an advanced marker of a click once", () => {
     const map = new g.Map(box(), { center: berlin, zoom: 10 });

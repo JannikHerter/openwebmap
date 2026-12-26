@@ -58,7 +58,7 @@ const NAMED: Record<string, string> = {
 };
 
 const GOOGLE_HOST =
-  /^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:google\.[a-z.]+|gstatic\.com|googleapis\.com|googlecode\.com|googleusercontent\.com)\//i;
+  /^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:google\.[a-z.]+|gstatic\.com|googleapis\.com|googlecode\.com|googleusercontent\.com|ggpht\.com)\//i;
 
 /**
  * A marker picture on one of Google's servers, as a pin of ours in the same colour and with the

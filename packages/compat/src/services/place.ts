@@ -146,10 +146,11 @@ export class Place {
     const centre = centreOf(area);
     if (!centre) throw new MapsRequestError("PLACES_NEARBY_SEARCH", "INVALID_REQUEST");
     const types = [...(request.includedTypes ?? []), ...(request.includedPrimaryTypes ?? [])];
-    const not = [...(request.excludedTypes ?? []), ...(request.excludedPrimaryTypes ?? [])];
+    const not = request.excludedTypes ?? [];
+    const notFirst = request.excludedPrimaryTypes ?? [];
     const find = async () => {
       known(request);
-      tagsOf(not);
+      tagsOf([...not, ...notFirst]);
       const near = await around({
         centre,
         radius: Number(area.radius ?? area.getRadius?.() ?? 0),
@@ -158,7 +159,10 @@ export class Place {
         language: request.language,
       });
       return near
-        .filter((f) => !placeResult(f).types.some((t) => not.includes(t)))
+        .filter((f) => {
+          const { types } = placeResult(f);
+          return !types.some((t) => not.includes(t)) && !notFirst.includes(types[0] ?? "");
+        })
         .slice(0, Math.min(20, request.maxResultCount ?? 20));
     };
     const found = await find().catch(failed("PLACES_NEARBY_SEARCH"));
@@ -247,6 +251,8 @@ interface AutocompleteRequest extends Area {
   origin?: LatLngLike | null;
   includedPrimaryTypes?: string[] | null;
   includedRegionCodes?: string[] | null;
+  language?: string | null;
+  region?: string | null;
 }
 const suggest = (r: AutocompleteRequest) =>
   search({
@@ -255,6 +261,8 @@ const suggest = (r: AutocompleteRequest) =>
     inside: insideOf(r),
     countries: (r.includedRegionCodes ?? []).map((c) => c.toUpperCase()),
     types: r.includedPrimaryTypes ?? undefined,
+    language: r.language,
+    region: r.region,
   });
 
 /** `google.maps.places.AutocompleteSuggestion` */
@@ -308,6 +316,8 @@ export class PlaceAutocompleteElement extends Base {
   locationBias: unknown = null;
   locationRestriction: unknown = null;
   origin: LatLngLike | null = null;
+  requestedLanguage: string | null = null;
+  requestedRegion: string | null = null;
   private readonly field: HTMLInputElement;
   private readonly internals: ElementInternals | undefined;
 
@@ -340,6 +350,8 @@ export class PlaceAutocompleteElement extends Base {
           locationRestriction: this.locationRestriction,
           includedPrimaryTypes: this.includedPrimaryTypes,
           includedRegionCodes: this.includedRegionCodes,
+          language: this.requestedLanguage,
+          region: this.requestedRegion,
         }),
       (found, text) => {
         const f = found?.[0];

@@ -28,6 +28,8 @@ export interface Found {
   };
   /** Who has to be named where this is shown, as our server's answer says. */
   credits?: Credit[];
+  /** The language it was asked in, if the search has names in it. */
+  lang?: string | undefined;
 }
 interface Credit {
   name: string;
@@ -100,9 +102,12 @@ export async function askSearch(path: string, params: Parameters<typeof ask>[1])
     features: Found[];
     attribution?: Credit[];
   }>(path, params);
+  const lang = (params.lang ?? new URL(path, env.origin).searchParams.get("lang") ?? undefined) as
+    | string
+    | undefined;
   if (seen.size > 500) seen.clear();
   return features.map((feature) => {
-    const f = { ...clean(feature), credits };
+    const f = { ...clean(feature), credits, lang };
     seen.set(idOf(f), f);
     return f;
   });
@@ -124,14 +129,16 @@ export async function lookUp(
     tell("place ids from Google can't be looked up: store the position or the address instead");
     return undefined;
   }
-  let found = language ? undefined : seen.get(own);
+  const lang = searchLanguage(language ?? undefined);
+  let found = seen.get(own);
+  if (found?.lang !== lang) found = undefined;
   if (!found) {
     const near = await askSearch("/v0/reverse", {
       lat,
       lon,
       radius: 0.1,
       limit: 50,
-      lang: searchLanguage(language ?? undefined),
+      lang,
     });
     const name = own.replace(/@.*/, "");
     found = own.startsWith("at:") ? near[0] : first(near, (f) => nameOf(f) === name);
@@ -203,10 +210,11 @@ const NUMBER_FIRST = new Set([
 /** … and the town before the postcode. */
 const POSTCODE_LAST = new Set(["US", "CA", "GB", "IE", "AU", "NZ", "IN", "SG", "ZA", "TH"]);
 
-export function countryName(code: string | undefined, fallback?: string): string | undefined {
+function countryName({ lang, properties }: Found): string | undefined {
+  const { countrycode: code, country: fallback } = properties;
   if (!code) return fallback;
   try {
-    return new Intl.DisplayNames([env.language], { type: "region" }).of(code.toUpperCase());
+    return new Intl.DisplayNames([lang ?? env.language], { type: "region" }).of(code.toUpperCase());
   } catch {
     return fallback ?? code;
   }
@@ -254,6 +262,10 @@ export const LEVELS: Level[] = [
 const part = (name: string | undefined, types: string[], short = name): AddressComponent[] =>
   name ? [{ long_name: name, short_name: short ?? name, types }] : [];
 
+/** Whether a part of an address is the one of this level. */
+export const isOf = (level: Level) => (c: AddressComponent) =>
+  c.types.join() === TYPES[level].join();
+
 /** The address in parts, from `level` up. */
 export function components(f: Found, level: Level): AddressComponent[] {
   const p = f.properties;
@@ -273,11 +285,7 @@ export function components(f: Found, level: Level): AddressComponent[] {
     ...(has("state")
       ? part(own("state") ?? p.state, ["administrative_area_level_1", "political"])
       : []),
-    ...part(
-      countryName(p.countrycode, p.country),
-      ["country", "political"],
-      p.countrycode?.toUpperCase(),
-    ),
+    ...part(countryName(f), ["country", "political"], p.countrycode?.toUpperCase()),
     ...(from <= LEVELS.indexOf("postcode")
       ? part(own("postcode") ?? p.postcode, ["postal_code"])
       : []),
@@ -290,7 +298,7 @@ const join = (...parts: Array<string | undefined>) => parts.filter(Boolean).join
 export function formatted(f: Found, level: Level): string {
   const p = f.properties;
   const code = (p.countrycode ?? "").toUpperCase();
-  const country = countryName(p.countrycode, p.country);
+  const country = countryName(f);
   const own = (of: Level) => (levelOf(f) === of ? p.name : undefined);
   const from = LEVELS.indexOf(level);
   const streetName = p.street ?? own("street");

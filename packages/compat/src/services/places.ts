@@ -13,16 +13,16 @@ import { publish } from "../base/publish.ts";
 import { stateOf } from "../base/state.ts";
 import { spherical } from "../geometry/spherical.ts";
 import { addStyles } from "../map/css.ts";
-import { call, refuse, statusOf } from "./api.ts";
+import { call, MapsRequestError, refuse, statusOf } from "./api.ts";
 import {
   askSearch,
-  components,
   creditLinks,
   type Found,
   formatted,
   geocoderResult,
   harmless,
   inRegion,
+  isOf,
   levelOf,
   lookUp,
   searchLanguage,
@@ -44,7 +44,7 @@ interface Prediction {
   types: string[];
 }
 
-/** The API's place types as tags of OpenStreetMap. */
+/** The API's place types as tags of OpenStreetMap. (No `church`, no `subway_station`: we don't know which are.) */
 export const TAGS: Record<string, string[]> = {
   accounting: ["office:accountant"],
   airport: ["aeroway:aerodrome"],
@@ -61,7 +61,6 @@ export const TAGS: Record<string, string[]> = {
   car_rental: ["amenity:car_rental"],
   car_repair: ["shop:car_repair"],
   car_wash: ["amenity:car_wash"],
-  church: ["amenity:place_of_worship"],
   clothing_store: ["shop:clothes"],
   convenience_store: ["shop:convenience"],
   dentist: ["amenity:dentist"],
@@ -87,13 +86,13 @@ export const TAGS: Record<string, string[]> = {
   parking: ["amenity:parking"],
   pet_store: ["shop:pet"],
   pharmacy: ["amenity:pharmacy"],
+  place_of_worship: ["amenity:place_of_worship"],
   police: ["amenity:police"],
   post_office: ["amenity:post_office"],
   restaurant: ["amenity:restaurant"],
   school: ["amenity:school"],
   shopping_mall: ["shop:mall"],
   store: ["shop"],
-  subway_station: ["railway:station"],
   supermarket: ["shop:supermarket"],
   taxi_stand: ["amenity:taxi"],
   tourist_attraction: ["tourism:attraction"],
@@ -103,9 +102,13 @@ export const TAGS: Record<string, string[]> = {
   veterinary_care: ["amenity:veterinary"],
   zoo: ["tourism:zoo"],
 };
-const TYPE_OF = new Map(
-  Object.entries(TAGS).flatMap(([type, tags]) => tags.map((t) => [t, type] as const)),
-);
+/** The most telling first: a café is a `cafe` before it is `food`, and `store` says least. */
+const BY_WORTH = Object.keys(TAGS)
+  .reverse()
+  .sort((a, b) => worth(a) - worth(b));
+function worth(type: string) {
+  return type === "store" ? 9 : (TAGS[type]?.length ?? 0);
+}
 
 /** Types that every place with a name has. */
 const ANY = new Set(["establishment", "point_of_interest"]);
@@ -131,21 +134,24 @@ const UNKNOWN: Record<string, string> = {
 export function known(request: object) {
   for (const [option, what] of Object.entries(UNKNOWN)) {
     const wish = (request as Record<string, unknown>)[option];
-    if (Array.isArray(wish) ? wish.length : wish)
+    // (0: only what is free)
+    if (Array.isArray(wish) ? wish.length : wish || (wish === 0 && option === "maxPriceLevel"))
       refuse(`${option}: we don't know ${what}, so a search for it isn't answered`);
   }
 }
 
 function typesOf(f: Found, level = levelOf(f)): string[] {
   const { osm_key, osm_value } = f.properties;
-  const own = TYPE_OF.get(`${osm_key}:${osm_value}`);
   if (level !== "address") return geocoderResult(f, level).types;
-  return own ? [own, "point_of_interest", "establishment"] : geocoderResult(f).types;
+  const own = BY_WORTH.filter((type) =>
+    TAGS[type]?.some((tag) => tag === osm_key || tag === `${osm_key}:${osm_value}`),
+  );
+  return own.length ? [...own, "point_of_interest", "establishment"] : geocoderResult(f).types;
 }
 
 /** The place on openstreetmap.org: our server has no page of its own for it. */
-function pageOf(f: Found): string {
-  const { osm_type, osm_id } = f.properties;
+function pageOf(f: Found, itself: boolean): string {
+  const { osm_type, osm_id } = itself ? f.properties : {};
   const kind = { N: "node", W: "way", R: "relation" }[osm_type ?? ""];
   const [lon, lat] = f.geometry.coordinates;
   return `https://www.openstreetmap.org/${kind && osm_id ? `${kind}/${osm_id}` : `?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`}`;
@@ -165,12 +171,12 @@ export function placeResult(f: Found, level = levelOf(f)) {
     ...base,
     types: typesOf(f, level),
     name:
-      (itself ? p.name || street : components(f, level)[0]?.long_name) ||
+      (itself ? p.name || street : first(base.address_components, isOf(level))?.long_name) ||
       base.formatted_address.split(",")[0] ||
       "",
     vicinity: [itself && street, p.city].filter(Boolean).join(", "),
     adr_address: "",
-    url: pageOf(f),
+    url: pageOf(f, itself),
     icon: "",
     html_attributions: creditLinks(f.credits),
     utc_offset_minutes: undefined,
@@ -396,23 +402,26 @@ export class AutocompleteServiceImpl {
           region: request.region,
         }).then((found) => found.map((f) => prediction(f, input)))
       : Promise.resolve([]);
-    return work.then(
+    const answer = work.then(
       (predictions) => {
         const status = input ? (predictions.length ? "OK" : "ZERO_RESULTS") : "INVALID_REQUEST";
         call(callback, predictions.length ? predictions : status === "OK" ? [] : null, status);
         return { predictions };
       },
       (error: unknown) => {
-        call(callback, null, statusOf(error));
-        return { predictions: [] };
+        const status = statusOf(error);
+        call(callback, null, status);
+        throw new MapsRequestError("PLACES_AUTOCOMPLETE", status);
       },
     );
+    if (callback) answer.catch(() => {});
+    return answer;
   }
   getQueryPredictions(
     request: Bias & { input: string },
     callback: (predictions: Prediction[] | null, status: string) => void,
   ) {
-    void this.getPlacePredictions(request, callback);
+    this.getPlacePredictions(request, callback).catch(() => {});
   }
 }
 export const AutocompleteService = publish(AutocompleteServiceImpl, "AutocompleteService");
@@ -484,7 +493,13 @@ export class PlacesServiceImpl {
 
   findPlaceFromQuery(request: Bias & { query: string }, callback: Results) {
     this._answer(request, callback, async () =>
-      search({ text: String(request.query ?? ""), bias: biasOf(request), limit: 1 }),
+      search({
+        text: String(request.query ?? ""),
+        bias: biasOf(request),
+        limit: 1,
+        language: request.language,
+        region: request.region,
+      }),
     );
   }
   findPlaceFromPhoneNumber(request: object, callback: Results) {

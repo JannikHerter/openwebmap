@@ -79,12 +79,16 @@ describe("what we don't know", () => {
         new g.DirectionsService().route({ origin: from, destination: to, ...trip }, done),
       (done: never) => places().nearbySearch({ ...near, type: "pharmacy", openNow: true }, done),
       (done: never) => places().textSearch({ query: "pizza", minPriceLevel: 1 }, done),
+      (done: never) => places().textSearch({ query: "pizza", maxPriceLevel: 0 }, done),
       (done: never) => places().nearbySearch({ ...near, type: "casino" }, done),
       (done: never) => places().findPlaceFromPhoneNumber({ phoneNumber: "+49" }, done),
     ])
       expect(await status(ask as never)).toBe("REQUEST_DENIED");
     await expect(
       g.places.Place.searchByText({ textQuery: "pharmacy", fields: [], isOpenNow: true }),
+    ).rejects.toMatchObject({ code: "REQUEST_DENIED" });
+    await expect(
+      new g.places.AutocompleteService().getPlacePredictions({ input: "x", types: ["casino"] }),
     ).rejects.toMatchObject({ code: "REQUEST_DENIED" });
     expect(asked).toEqual([]);
   });
@@ -170,6 +174,12 @@ describe("a place's id", () => {
       fields: ["displayName", "websiteURI"],
     });
     expect([place.displayName, place.websiteURI]).toEqual(["Berlin", null]);
+    // the postcode is called by its number, and isn't the café on openstreetmap.org
+    const postcode = await new maps.places.Place({ id: `${id}:postcode` }).fetchFields({
+      fields: ["displayName", "googleMapsURI"],
+    });
+    expect(postcode.place.displayName).toBe(cafe.properties.postcode);
+    expect(postcode.place.googleMapsURI).not.toContain("node/7");
   });
 
   it("that isn't there any more isn't something else", async () => {
@@ -178,6 +188,42 @@ describe("a place's id", () => {
     await expect(new maps.Geocoder().geocode({ placeId: id })).rejects.toMatchObject({
       code: "ZERO_RESULTS",
     });
+  });
+});
+
+describe("a place's types", () => {
+  const near = { center: { lat: 52.52, lng: 13.4 }, radius: 500 };
+  const places = (options: object) =>
+    g.places.Place.searchNearby({ fields: ["types"], locationRestriction: near, ...options });
+  it("are all it has, so that each of them finds it or leaves it out", async () => {
+    const { places: all } = await places({});
+    expect(all[0].types.slice(0, 2)).toEqual(["cafe", "food"]);
+    for (const [excludedTypes, left] of [
+      [["cafe"], 0],
+      [["food"], 0],
+      [["bar"], 1],
+    ])
+      expect((await places({ excludedTypes })).places).toHaveLength(left as number);
+    expect((await places({ excludedPrimaryTypes: ["food"] })).places).toHaveLength(1);
+    const { predictions } = await new g.places.AutocompleteService().getPlacePredictions({
+      input: "Café",
+      types: ["cafe"],
+    });
+    expect(predictions).toHaveLength(1);
+  });
+});
+
+describe("the language a site asks for", () => {
+  it("goes along with every search, and names the country too", async () => {
+    await g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+      input: "x",
+      language: "fr",
+    });
+    const [found] = await new Promise<Array<{ formatted_address: string }>>((resolve) =>
+      new g.places.PlacesService(null).findPlaceFromQuery({ query: "x", language: "fr" }, resolve),
+    );
+    expect(asked.map((url) => url.searchParams.get("lang"))).toEqual(["fr", "fr"]);
+    expect(found?.formatted_address).toMatch(/Allemagne$/);
   });
 });
 
