@@ -65,7 +65,39 @@ and tippecanoe, zoom 10 to 14, overzoomed beyond:
 
 ## Measured
 
-@@MEASURED@@
+All 49 countries, OSM of 24 December 2026, `trails.ts` prints the kilometres and places:
+
+| Country | T1 km | T2–T3 km | T4–T6 km | Via ferrata km | Paths with a grade | Huts | Shelters | Drinking water |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **All** | 143,620 | 157,916 | 12,212 | 530 | 15 % | 14,831 | 162,455 | 260,841 |
+| Italy | 34,023 | 51,630 | 4,033 | 201 | 41 % | 3,286 | 7,279 | 72,104 |
+| France | 17,310 | 21,092 | 1,255 | 77 | 12 % | 1,720 | 14,208 | 29,523 |
+| Spain | 16,084 | 19,916 | 1,058 | 30 | 17 % | 1,257 | 3,916 | 46,338 |
+| Germany | 25,547 | 6,832 | 309 | 21 | 8 % | 605 | 43,624 | 11,591 |
+| Austria | 9,611 | 18,176 | 2,210 | 118 | 46 % | 1,555 | 1,993 | 9,314 |
+| Switzerland | 7,528 | 13,032 | 1,913 | 36 | 36 % | 879 | 2,581 | 18,050 |
+| Norway | 6,966 | 7,342 | 289 | 7 | 13 % | 964 | 4,048 | 934 |
+| United Kingdom | 2,769 | 2,121 | 73 | 1 | 4 % | 257 | 5,316 | 2,896 |
+| Sweden | 3,501 | 1,180 | 50 | 2 | 5 % | 651 | 6,880 | 1,238 |
+| Finland | 3,683 | 964 | 3 | 0 | 6 % | 648 | 6,800 | 820 |
+| Slovenia | 1,688 | 2,228 | 186 | 7 | 25 % | 239 | 421 | 1,583 |
+| Croatia | 1,204 | 1,654 | 26 | 6 | 15 % | 209 | 494 | 1,221 |
+| Romania | 1,133 | 1,541 | 169 | 2 | 10 % | 296 | 1,317 | 2,961 |
+| Türkiye | 884 | 1,653 | 51 | 0 | 12 % | 82 | 7,713 | 5,942 |
+
+"Paths with a grade" is the part of the length of all `highway=path` that has a `sac_scale`: **15 % in
+Europe**, 36 to 46 % in Switzerland, Italy and Austria, next to nothing in the flat countries. So a path
+without a line is unknown, not easy, and the legend says so. "Huts" are mountain huts (7,734) and
+wilderness huts (7,097). 26,603 km of the graded paths are hard to find, 407 km have ropes or ladders.
+
+- **Archive**: 131 MB, 539,558 tiles of zoom 10 to 14. The fullest one (zoom 12) has 15 kB, the average
+  0.2 kB.
+- **Build**: 2:41 minutes on GitHub's runner with four cores, on top of the filtering that all map
+  layers share, with at most 2.2 GB of memory. The filtered extract of all layers (4.76 GB) grows by less
+  than 0.2 GB.
+- **Offline regions**: north-west Italy 26.2 MB, Austria 22.5 MB, Switzerland with Liechtenstein
+  17.3 MB, Bavaria 11.8 MB (its map and routing have 2.8 GB). Half of the 123 regions grow by less than
+  0.8 MB. On the server they are recipes of the main archive (ADR 0018), not copies.
 
 ## A server or region without them
 
