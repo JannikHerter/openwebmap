@@ -270,5 +270,5 @@ jobs:
           key: transit-walks-${{ github.run_id }}
       - if: steps.report.outputs.look != '0'
         run: |
-          echo "::error::feeds need a look (too old, or many failed at once), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
+          echo "::error::feeds need a look (too old, many failed at once, or realtime names merged trips), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
           exit 1
