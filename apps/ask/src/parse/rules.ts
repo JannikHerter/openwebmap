@@ -3012,7 +3012,7 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
     if (anyPlace) {
       const any = generic ? read : readRules(question, undefined, lexicon);
       const fed = any.query?.stops[0]?.traits.every((t) => EATEN.has(t.id));
-      if (any.query && (generic || (fed && !any.left.length && isAnyMeal(any))))
+      if (any.query && (generic || (fed && !any.left.length && isAnyMeal(onMap(any)))))
         return { ...any, query: elsewhere(previous, any.query, question) };
       // ("gibt es irgendwo Pizza?")
       const { query } = read;
@@ -3029,13 +3029,23 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
     }
   }
   // ("Museum in Ulm on Sunday", "what's open for lunch?": the restaurants, the museum isn't)
-  if (previous?.stops.length && !can && isAnyMeal(read) && WHATS_OPEN.test(question)) {
+  if (previous?.stops.length && !can && isAnyMeal(onMap(read)) && WHATS_OPEN.test(question)) {
     if (keepsAll(previous, read.query)) return read;
     const [asked, before] = [read.query?.stops[0], previous.stops.slice(0, -1)];
     const its =
       asked &&
       last?.find.some((f) => W.EATING.includes(f)) &&
-      staysWith({ ...previous, stops: [...before, forMeal(last, asked)] }, read, question, true);
+      staysWith(
+        { ...previous, stops: [...before, forMeal(last, asked)] },
+        onMap(read),
+        question,
+        true,
+      );
+    // ("what's open for dinner near us?")
+    const isNear = read.query && read.query.where.kind !== "map";
+    const near = isNear && !isNearIt(previous, read.query as AskQuery, question);
+    if (its && near && read.query)
+      return { ...its, query: { ...its.query, where: read.query.where } };
     if (its) return its;
     if (read.query && !read.left.length)
       return { ...read, query: elsewhere(previous, read.query, question) };
@@ -3183,15 +3193,24 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
   const where = isOpen ? previous.where : any.where;
   const [stop, last] = [any.stops[0], previous.stops.at(-1)];
   if (!stop || !last) return { ...any, where };
+  const sells = stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream");
+  // (a wheelchair has to get into a cinema, too, but no dog wants a car park)
+  const isPlace = !stop.find.some((f) => VEHICLES.test(f));
+  const isDog = sells || stop.find.every(isOuting);
   const along = last.traits.filter(
-    (t) => ALONG.has(t.id) && !stop.traits.some((n) => n.id === t.id),
+    (t) =>
+      ALONG.has(t.id) &&
+      (t.id === "dogs" ? isDog : isPlace) &&
+      !stop.traits.some((n) => n.id === t.id),
   );
   // ("irgendwo Eis": on the same day. When a car park is open hardly anybody writes down)
   if (stop.find.join() !== W.EATING.join() && !stop.find.every(isRestaurant)) {
-    const sells = stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream");
-    const day = last.time && sells ? sameEvening(last.find, last.time) : undefined;
+    // (no bakery is open at the hour of dinner)
+    const isShop = stop.find.every((f) => f.startsWith("shop="));
+    const was = last.time && sells ? sameEvening(last.find, last.time) : undefined;
+    const day = was && isShop && was.at !== "now" ? { day: was.day } : was;
     const time = stop.time ? sameDay(last, stop.time, question) : day;
-    const traits = [...(sells ? along : []), ...stop.traits];
+    const traits = [...along, ...stop.traits];
     return { ...any, where, stops: [{ ...stop, traits, ...(time ? { time } : {}) }] };
   }
   const early = stop.traits.some((t) => MORNING.has(t.id));
@@ -3241,6 +3260,7 @@ const isNearIt = (previous: AskQuery, { where }: AskQuery, question: string) =>
   !OF_ME.test(question);
 const OF_ME =
   /(?<!\p{L})(?:mir|mich|meine[rm]?|me|mij|mijn|moi|hier|here|ici|(?:bei|um) uns|unsere[rm]?|(?:near|around|by|to) us|(?:bij|om) ons|onze|(?:de|chez) nous)(?!\p{L})/iu;
+const VEHICLES = /^amenity=(parking|fuel|charging_station|bicycle_|car_|motorcycle_)/;
 const ALONG = new Set<TraitId>(["dogs", "wheelchair", "wheelchairToilet"]);
 /** "these places", "this hotel", "diese Läden": they, it. "At these places": there. */
 const THE_PLACES = (
@@ -3308,6 +3328,11 @@ const feeds = (find: string[]) =>
 /** "Italian", "pizza": another search than the hotels before. */
 const isCooked = ({ query }: RulesResult) =>
   query?.stops.length === 1 && !!(query.stops[0]?.cuisine || query.stops[0]?.dish);
+/** "somewhere near us for lunch": asked for as "somewhere for lunch". */
+const onMap = (read: RulesResult): RulesResult =>
+  read.query?.where.kind === "me"
+    ? { ...read, query: { ...read.query, where: { kind: "map" } } }
+    : read;
 /** Any place to eat, on the map in view, where the search before was for one, or a hotel. */
 function isAnyMeal(read: RulesResult, previous?: AskQuery): boolean {
   const [one, ...others] = read.query?.stops ?? [];
@@ -4436,7 +4461,9 @@ function onDay({ at, ...rest }: Partial<AskTime> = {}, day: AskTime["day"]): Ask
 /** "near me", "hier in der Nähe": "nearby" may be about the place before. */
 const aboutMe = (p: Piece) =>
   !!has(p, "nearMe") &&
-  /(^| )(mir|mich|meiner|unserer|me|us|mij|ons|moi|nous|hier|here|ici)( |$)/.test(fold(rawOf([p])));
+  /(^| )(mir|mich|meiner|uns|unserer|me|us|mij|ons|moi|nous|hier|here|ici)( |$)/.test(
+    fold(rawOf([p])),
+  );
 const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
 
 /**

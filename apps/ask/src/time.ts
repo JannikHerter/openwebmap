@@ -322,8 +322,8 @@ function openIn(
       parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
       return { verdict: "unknown" };
     }
-    const noon = at(day, MORNING_ENDS);
-    const end = morning && span.from < noon ? noon : span.to;
+    // (at four on Saturday "brunch at the weekend" is on Sunday)
+    const end = morning && !span.all ? at(day, MORNING_ENDS) : span.to;
     const next = plusDays(day, 1);
     const lasts = (i: (typeof intervals)[number]) => i.to.getTime() - i.from.getTime();
     const hours =
@@ -351,7 +351,7 @@ function openIn(
     for (const i of intervals) {
       const hit = span.all
         ? i.from <= span.from && (span.to > span.from ? i.to >= span.to : i.to > span.from)
-        : i.from < end && i.to > span.from;
+        : span.from < end && i.from < end && i.to > span.from;
       if (!hit) continue;
       const sure = span.all ? reaches(i, span.to) : reaches(i, later(i.from, span.from));
       if (sure) verdict = "yes";

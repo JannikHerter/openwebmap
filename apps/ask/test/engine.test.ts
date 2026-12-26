@@ -161,9 +161,9 @@ describe("what is asked for", () => {
     expect(open(club, "wifi", { day: "sa" })).toBe("yes");
     expect(open("Mo-Su 10:00-18:00", "breakfast", { day: "sa" })).toBe("yes");
     expect(open("24/7", "breakfast", { day: "sa" })).toBe("yes");
-    // (it is three in the afternoon: what is asked about today is the rest of it)
-    expect(open(club, "breakfast", { day: "today" })).toBe("no");
-    expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("yes");
+    // (it is three in the afternoon: this morning is over)
+    expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("no");
+    expect(open("Mo-Su 09:00-18:00", "wifi", { day: "today" })).toBe("yes");
   });
 
   it("takes no steak of vegetables for a steak", () => {
