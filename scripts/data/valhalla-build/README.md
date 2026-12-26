@@ -2,7 +2,7 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with three patches and puts it into the upstream image. The service has an image of its own with
+with four patches and puts it into the upstream image. The service has an image of its own with
 another patch (`infra/valhalla`, lower bounds for long routes,
 [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
 graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
@@ -10,6 +10,7 @@ graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 - `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
+- `learned-speeds.patch` changes the graph: Dutch main roads with a limit above 50 get a speed of their own (below).
 
 ## The problem
 
@@ -153,6 +154,73 @@ long: the router hardly counts the wait at lights. Rush hours weren't measured.
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
+## What learned-speeds.patch does
+
+An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
+(NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
+lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h
+(or none tagged, outside towns), from motorway to tertiary: 126,687 ways, `learned-speeds.bin`. The patch reads that file and gives
+the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
+
+- A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
+- Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
+  Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
+- A road without a limit in a town (50 there) or with `maxspeed=none` keeps its speed too.
+- These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
+- A missing file stops the build, and so does one that is cut off, unsorted or has impossible speeds.
+
+**Not for limits up to 50.** The times come from cars' positions, which miss most of the wait at traffic lights: cameras in Rotterdam see
+about 18 s more per light, and the router adds next to nothing for one. With learned speeds these streets were 27 % too fast against the cameras
+(56 stretches, 24 December 2026), with the averages 9 %. The driving speeds are probably good: they can come in once the router knows the lights.
+
+`apps/truth` compared a graph with learned speeds with one without. Only stretches that lie wholly inside provinces nothing was learned from, with a limit
+above 50. One minute every 15 was recorded, on 24 December 2026 09:27 to 20:49 and 25 December 07:49 to 20:34 UTC; a stretch needs five trusted minutes, its
+measured time is their median. "Miss" is the median distance from it, "change" the range (95 %) in which the difference lies, below 0 is better:
+
+| Dutch roads | Stretches | Miss, 24 December 2026 | Change, points | Miss, 25 December | Change, points |
+|---|---:|---:|---:|---:|---:|
+| Cars' positions, all | 5,329 | 10.5 → 8.7 % | −2.5 to −1.3 | 12.4 → 9.8 % | −3.3 to −1.7 |
+| Primary roads, limit 80 | 1,529 | 9.9 → 5.3 % | −6.5 to −2.6 | 9.8 → 4.6 % | −7.2 to −3.8 |
+| Secondary roads, limit 80 | 362 | 10.0 → 5.8 % | −6.3 to −1.8 | 10.6 → 6.1 % | −7.3 to −2.9 |
+| Ramps of motorways, limit 100 | 156 | 8.6 → 3.9 % | −7.2 to −3.9 | 10.6 → 5.0 % | −7.6 to −4.2 |
+| Motorways, limit 100 | 2,110 | 11.0 → 10.8 % | −0.3 to −0.1 | 13.2 → 13.0 % | −0.4 to −0.1 |
+| Trunk roads, limit 100 | 387 | 5.5 → 3.9 % | −3.9 to −0.6 | 5.2 → 6.0 % | −3.2 to +2.1 |
+| Loops in the road, all | 696 | 4.9 → 4.5 % | −0.9 to 0.0 | 5.4 → 5.1 % | −0.8 to +0.1 |
+| Many lights: ramps of motorways | 8 | 31 → 10 % | −27.9 to −5.2 | 27 → 7 % | −20.5 to −4.9 |
+| Many lights: ramps of trunk roads | 8 | 22 → 34 % | +3.5 to +17.9 | 14 → 17 % | −0.9 to +19.7 |
+| Many lights: **ramps of primary roads** | 18 | 20 → 26 % | +1.2 to +16.0 | 13 → 21 % | +2.6 to +16.3 |
+
+(The stretches are the first day's. The two graphs come from two copies of the same day's map; stretches with another road in them are left out, 1 of 7,504.) So
+single-carriageway roads and motorway ramps get clearly better, motorways hardly: cars drive faster than the limit there and we don't plan that. **Worse on both days:
+ramps of primary roads with many lights**, now 21 to 26 % off, planned too short. The router doesn't count the wait there, with or without learned speeds. On 307 ramps
+with a light in the provinces we learn from, each hidden in turn, the learned speeds are as near or nearer, and keeping the old speed on the piece up to the light has
+no clear advantage: so there is no rule for them. **Not shown:** a gain against loops in the road, and on trunk roads. It is the same roads twice, and both days are holidays:
+nothing here says how good it is on a working day. Roads above 50 with traffic lights have hardly any cameras to compare with (8 stretches): we are nearer
+to the cars' positions there too, but those miss a part of the wait.
+
+Of the 10.4 million edges both graphs have (without shortcuts), 269,912 got another speed from the file: none with a limit up to 50, none above its limit. The file as
+first learned, on two graphs from one copy of the map: no truck faster, 135 of 882 car trips take another way, 8 of 300 bike trips (0.7 instead of 0.8 km
+of them on main roads without a bike lane) and 6 of 263 truck trips.
+**Whether the changed ways are really faster isn't known**: hardly any of them was measured from end to end in provinces nothing was learned from.
+
+To learn again, from the archive of the live feeds (docs/data-sources/archive.md): `scripts/data/learned-speeds/run.sh <from> <to>`
+(it reads the archive with `apps/archive`), with quiet
+hours of a day without much traffic. The file here is from 24 December 2026, 08:47 to 11:41 UTC, in the Christmas holidays. The script also
+hides one of nine provinces after the other and says how far the times are off on the roads there, with the speeds as they go into the file (the mean of a way's two directions):
+
+| 24 December 2026, all ways of the stretch in the file | Stretches | Class × limit average | Learned |
+|---|---:|---:|---:|
+| Motorways, trunk roads | 6,508 | 8.5 % | 7.9 % |
+| Others | 3,937 | 12.6 % | 7.9 % |
+
+(Sum of the errors in time by the sum of the times. The learned speeds stop at the limit, the average doesn't.)
+
+Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there. A stretch that touches these
+provinces is skipped here, and only one wholly inside is judged (each run writes the border it used, `held-back.geojson` in the work folder).
+
+**Only for countries with measurements of their own.** An earlier version of the model, learned from other countries, was worse than the plain average
+in Rennes (18.0 against 15.6 %) and no better in Padua (29.2 against 29.1 %).
+
 ## Limits
 
 build-routing.sh is not affected by these: it merges the extracts into one file, sorted by id, and
@@ -179,6 +247,7 @@ git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
 git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
+git commit -am limits && git apply --3way <this folder>/learned-speeds.patch    # and again
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each
