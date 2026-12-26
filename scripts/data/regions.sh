@@ -23,6 +23,7 @@ cz
 si
 ad
 al
+am
 ba
 bg
 cy
@@ -31,6 +32,7 @@ es
 fi
 fo
 gb
+ge
 gg
 gi
 gr
