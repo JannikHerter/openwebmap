@@ -466,8 +466,8 @@ feeds, which MOTIS reads every minute
 from the transit service: it fetches them from the publishers one at a time, keeps the last
 good copy and so avoids OpenOV's rate limit (`src/realtime.ts`). MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
 serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
-shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it polls
-the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
+shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it asks
+their GBFS feeds while somebody plans near them, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
 /api/v6/plan`). See [ADR 0007](decisions/0007-motis-for-public-transport.md),
 [ADR 0012](decisions/0012-transit-street-legs-via-valhalla.md) and
 [data-sources/transit.md](data-sources/transit.md#streets).
@@ -641,7 +641,11 @@ An index of many countries needs four more rules, none of them about single plac
   letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
   a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
   with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
-  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. A village, a sight
+  or anything else `geographic` whose name only begins with the word loses it from 30 km on too when a shop, a doctor
+  or the like within 75 km is called so (not a street or a hamlet): with an "HNO" in the next towns, Hnojice in
+  Czechia comes after all of them. The price: with three to six letters typed on a map zoomed in, 2 % of the far
+  villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
@@ -913,9 +917,14 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### The region
 
-Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
-every European country's inputs and box; the downloads, the map's box
-and the offline regions follow from it. The apps learn it from the server:
+`SERVED` in [regions.sh](../scripts/data/regions.sh) sets the default countries for a build.
+`OWM_COUNTRIES` can select a different set. The build looks up their inputs and bounding
+boxes in `EUROPE_TABLE` to determine the downloads, map bounds and offline regions.
+[Timetables and local feeds](data-sources/coverage.md) have their own coverage.
+
+The apps read the region actually deployed on the server from
+[`/tiles/region.json`](https://openwebmap.org/tiles/region.json). A seven-country build
+might return the following JSON.
 
 ```json
 {"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
@@ -955,9 +964,9 @@ router's `admins`, a stop's id.
 
 ### Basemap: Protomaps PMTiles
 
-A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
-LU). One static file,
-cacheable by any CDN; no tile server process.
+The build extracts the [region](#the-region) from Protomaps' daily planet archive and
+[slims the tiles](map-style.md#slim-tiles). The result is one static file that a CDN can
+cache. [Storage requirements](rollout-europe.md#disk) depend on the region.
 
 #### Tile cache
 

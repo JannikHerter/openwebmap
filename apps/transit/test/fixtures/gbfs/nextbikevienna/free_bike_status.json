@@ -1,0 +1,147 @@
+{
+  "last_updated": 1798186953,
+  "ttl": 60,
+  "data": {
+    "bikes": [
+      {
+        "bike_id": "QYNerB0Rog2A3oMUzpMNkw6j3X8VaEKp",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=68578292",
+          "ios": "https://app.nextbike.net/station?id=68578292",
+          "web": "https://nxtb.it/p/68578292"
+        },
+        "lat": 48.202683,
+        "lon": 16.369702,
+        "vehicle_type_id": "192",
+        "station_id": "68578292",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "B4mx1zqE7DbLkZ3IEOpNxV69Mk0RbOdw",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=68578292",
+          "ios": "https://app.nextbike.net/station?id=68578292",
+          "web": "https://nxtb.it/p/68578292"
+        },
+        "lat": 48.202683,
+        "lon": 16.369702,
+        "vehicle_type_id": "452",
+        "station_id": "68578292",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "d3KOq19Vo6BmjGYcardrOQnLJZGkmMxp",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=105011519",
+          "ios": "https://app.nextbike.net/station?id=105011519",
+          "web": "https://nxtb.it/p/105011519"
+        },
+        "lat": 48.199877,
+        "lon": 16.368227,
+        "vehicle_type_id": "452",
+        "station_id": "105011519",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "KwQJMkRNpny3R1YfV1NZlAgAoXlOZm9x",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=105011519",
+          "ios": "https://app.nextbike.net/station?id=105011519",
+          "web": "https://nxtb.it/p/105011519"
+        },
+        "lat": 48.199877,
+        "lon": 16.368227,
+        "vehicle_type_id": "452",
+        "station_id": "105011519",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "A18jGZv7W6MAp45saBL5JN6zV0l2Y5JM",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=110420108",
+          "ios": "https://app.nextbike.net/station?id=110420108",
+          "web": "https://nxtb.it/p/110420108"
+        },
+        "lat": 48.202161,
+        "lon": 16.3713,
+        "vehicle_type_id": "452",
+        "station_id": "110420108",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "BY1M3q5jVn1ex80h1LykY4ndwZJlW4Qr",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=110420108",
+          "ios": "https://app.nextbike.net/station?id=110420108",
+          "web": "https://nxtb.it/p/110420108"
+        },
+        "lat": 48.202161,
+        "lon": 16.3713,
+        "vehicle_type_id": "452",
+        "station_id": "110420108",
+        "pricing_plan_id": "Rate0800"
+      },
+      {
+        "bike_id": "VmZzK1WOjgJQEZ0hO38BLz6NXyGkE8R3",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=666117184",
+          "ios": "https://app.nextbike.net/station?id=666117184",
+          "web": "https://nxtb.it/p/666117184"
+        },
+        "lat": 48.198593,
+        "lon": 16.371836,
+        "vehicle_type_id": "348",
+        "current_fuel_percent": 0.58,
+        "current_range_meters": 30000,
+        "pricing_plan_id": "Rate0802"
+      },
+      {
+        "bike_id": "LAE0yMBejnrLBrBtK5vP74g9Jaw7VWx5",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=665942239",
+          "ios": "https://app.nextbike.net/station?id=665942239",
+          "web": "https://nxtb.it/p/665942239"
+        },
+        "lat": 48.195489,
+        "lon": 16.368729,
+        "vehicle_type_id": "348",
+        "current_fuel_percent": 0.64,
+        "current_range_meters": 34000,
+        "pricing_plan_id": "Rate0802"
+      },
+      {
+        "bike_id": "Ez27jKQJwg7XbPQhLXOVJGDYeZWmG9OM",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=666367452",
+          "ios": "https://app.nextbike.net/station?id=666367452",
+          "web": "https://nxtb.it/p/666367452"
+        },
+        "lat": 48.204038,
+        "lon": 16.370594,
+        "vehicle_type_id": "348",
+        "current_fuel_percent": 0.43,
+        "current_range_meters": 19000,
+        "pricing_plan_id": "Rate0802"
+      }
+    ]
+  },
+  "version": "2.3"
+}

@@ -137,7 +137,7 @@ class OfflineSearchTest {
     @Test
     fun `the nearest in the country comes before what is called so far away`() {
         // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
-        // near Berlin, villages in Slovakia whose name begins so
+        // near Berlin, villages in Slovakia and Czechia whose name begins so
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
         fun ids(q: String): List<String?> {
             val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
@@ -152,6 +152,24 @@ class OfflineSearchTest {
         assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
         // the village, not the stop in it
         assertEquals("303", ids("il-marsa").first())
+    }
+
+    @Test
+    fun `a doctor in another region puts off the far villages that only begin so`() {
+        // the map near the doctors, as in their region …
+        val country = open(File("src/test/resources/fixtures/offline/country.search.sqlite"))
+        fun typed(lon: Double, lat: Double) = SearchParams(q = "hno", bias = lon to lat, zoom = 16, scale = 0.3, limit = 50, home = "de")
+        val doctors = country.begin(typed(9.7, 48.3))
+        // … and with none within 75 km, as in the villages'
+        fun scores(calledNear: Boolean): Map<String?, Double> {
+            val begun = country.begin(typed(10.0, 49.9))
+            assertFalse(begun.calledNear)
+            return begun.finish(typo = false, foundStreet = false, calledNear).associate { country.index.info(it.target.doc)?.osm to it.score }
+        }
+        val alone = scores(false)
+        val other = scores(doctors.calledNear)
+        for (village in 400..409) assertTrue(other.getValue("N$village") < alone.getValue("N$village") - 0.2)
+        for (doctor in 200..209) assertEquals(alone.getValue("N$doctor"), other.getValue("N$doctor"), 1e-9)
     }
 
     @Test
@@ -548,7 +566,7 @@ class OfflineSearchTest {
         val pending = region.begin(typed)
         assertFalse(pending.strong)
         // without the typo retry nothing (as when another region found it as typed) …
-        assertTrue(region.begin(typed).finish(typo = false, foundStreet = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
+        assertTrue(region.begin(typed).finish(typo = false, foundStreet = false, calledNear = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
         // … with it the church
         val found = ask("/api", "q" to "Sitftskicrhe", marktplatz, marktplatzLat)
         assertEquals("Stiftskirche St. Georg", found.first().s("name"))
