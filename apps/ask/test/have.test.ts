@@ -1046,6 +1046,27 @@ it("cuts nothing off a question that goes on with 'I need …'", () => {
   });
 });
 
+it("hears why somebody asks, wherever it stands", () => {
+  for (const [said, why] of [
+    ["Where is a cafe? We have no wifi. Thanks!", "We have no wifi"],
+    ["Ich brauche ein Café, da wir hier kein WLAN haben", "da wir hier kein WLAN haben"],
+    ["Ik zoek een café want we hebben geen wifi", "want we hebben geen wifi"],
+    ["Je cherche un café parce qu'on n'a pas de wifi", "parce qu'on n'a pas de wifi"],
+  ] as const)
+    expect(ask(said), said).toMatchObject({
+      left: [why],
+      query: { stops: [{ find: ["amenity=cafe"], traits: [] }] },
+    });
+  expect(ask("Unser Hotel ist ohne Frühstück, wo kann man frühstücken?").query).toMatchObject({
+    stops: [{ traits: [{ id: "breakfast" }] }],
+    notUnderstood: ["Unser Hotel", "ohne Frühstück"],
+  });
+  expect(ask("Restaurant ohne Terrasse, danke")).toMatchObject({
+    left: [],
+    query: { stops: [{ traits: [{ id: "outdoorSeating", not: true }] }] },
+  });
+});
+
 it("doesn't turn a no round because its reason names the thing again", () => {
   for (const [said, id] of [
     ["Restaurant without dogs please, I'm allergic to dogs", "dogs"],

@@ -1278,15 +1278,19 @@ describe("traits", () => {
     ])
       expect(traits(daily), daily).toEqual({ breakfast: true });
     expect(traits("Brunch jeden Sonntag, Ostern: Brunch mit Lamm")).toEqual({ brunch: true });
+    // (next door in the yard is still this house)
+    expect(traits("Frühstück gibt es nebenan im Wintergarten")).toEqual({ breakfast: true });
     // ("to go" is two things in English)
     for (const go of [
       ...["A great place to go with friends.", "We are ready to go!", "Kaffee aus Togo"],
       ...["If you want to go for a walk, the river is close.", "The place to go after work"],
+      ...["Light snacks to go with your beer"],
     ])
       expect(traits(go), go).toEqual({});
     for (const go of [
       ...["Coffee to go", "To go", "Alle Speisen auch to go", "Eat in or to go", "To-Go-Becher"],
       ...["Viele nehmen ihr Essen to go mit", "All dishes are available to go."],
+      ...["Burgers to go", "Schnitzel to go", "Dine in, to go, delivery", "To go orders welcome"],
     ])
       expect(traits(go), go).toEqual({ takeaway: true });
     // (a time or a price is no date)
@@ -1305,6 +1309,8 @@ describe("traits", () => {
       expect(traits(some), some).toEqual({});
     for (const some of [
       ...["In mehreren Filialen gibt es Frühstück", "Dogs are welcome at several locations"],
+      ...["In einigen Restaurants bieten wir auch Frühstück an.", "Dogs are allowed in some pubs"],
+      ...["Viele Restaurants bieten kostenloses WLAN.", "Some restaurants serve breakfast"],
       ...["Dogs welcome in some of our pubs", "Unser Schwesterhotel bietet kostenlose Parkplätze"],
       ...["Nebenan im Café Müller gibt es Frühstück", "Das Museum gegenüber ist barrierefrei"],
     ])
@@ -1313,6 +1319,7 @@ describe("traits", () => {
       ...["In allen unseren Restaurants gibt es kostenloses WLAN"],
       ...["Our hotel is close to many restaurants and offers free wifi."],
       ...["Kostenloses WLAN, viele Restaurants in Laufnähe"],
+      ...["Kostenloses WLAN, im Hotel nebenan ein Bäcker"],
       ...["One of the most popular restaurants in Ulm with free wifi"],
     ])
       expect(traits(all), all).toEqual({ wifi: true });

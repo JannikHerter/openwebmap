@@ -1069,6 +1069,11 @@ function wantsIt(parts: Piece[], i: number): boolean {
     !HAS.test(rawOf([parts[j] as Piece]))
   )
     j--;
+  // ("unser Hotel hat kein Frühstück, wo kann man frühstücken?")
+  for (let k = i; k >= 0; k--) {
+    if (parts[k]?.words.some((w) => /^(wo|where|waar|ou)$/.test(w.text))) return true;
+    if (parts[k]?.words[0]?.comma) break;
+  }
   if (j < i && parts[j + 1]?.words[0]?.comma) return false;
   const front = parts[j];
   if (HAS.test(front ? rawOf([front]) : "")) return true;
@@ -2616,7 +2621,7 @@ const BACKGROUND = new RegExp(
 );
 /** "Den Kinderwagen mitnehmen", "mijn rolstoel kan meenemen": brought along, and no takeaway. */
 const BROUGHT =
-  /(?<!\p{L}|(?:für|for|voor|pour)\s+(?:(?:die|das|de|het|mein\p{L}*|unser\p{L}*|mijn|onze)\s+)?)(?<thing>(?:(?:mein|unser|sein|ihr|ein)(?:e[mnrs]?)?\s+|(?:den|das|die|mijn|onze|ons|een|de|het)\s+)?(?:(?<chair>rollst[uü]hle?|rolstoel(?:en)?)|kinderwagen|buggy|rollator|babys?|kind(?:er|eren)?|fahrr[aä]d(?:er)?|(?:e-?)?bikes?|fiets(?:en)?|katzen?|kat|haustiere?|huisdier(?:en)?|gep[aä]ck|koffer|bagage))(?:(?:\s+(?:kann|darf|können|dürfen|kan|mag|kunnen|mogen|mit|auch|ook))*\s+)(?<take>mitnehmen|meenemen)(?!\p{L})/iu;
+  /(?<!\p{L}|(?:für|for|voor|pour)\s+(?:[\p{L}\d]+\s+)?)(?<thing>(?:(?:mein|unser|sein|ihr|ein)(?:e[mnrs]?)?\s+|(?:den|das|die|mijn|onze|ons|een|de|het)\s+)?(?:(?<chair>rollst[uü]hle?|rolstoel(?:en)?)|kinderwagen|buggy|rollator|babys?|kind(?:er|eren)?|fahrr[aä]d(?:er)?|(?:e-?)?bikes?|fiets(?:en)?|katzen?|kat|haustiere?|huisdier(?:en)?|gep[aä]ck|koffer|bagage))(?:(?:\s+(?:kann|darf|können|dürfen|kan|mag|kunnen|mogen|mit|auch|ook))*\s+)(?<take>mitnehmen|meenemen)(?!\p{L})/iu;
 /** "We have no wifi", "Das Restaurant ist nicht vegan": how things are, and not a wish. */
 const STATES =
   /(?<!\p{L})(?:gibt|hat|habe|haben|ist|sind|bin|bietet|bieten|serviert|erlaubt|is|are|am|has|have|had|offers?|serves?|allows?|heeft|hebben|heb|zijn|n['’](?:a|ai|ont|avons|est|y)|(?:on|il|elle|y) a|j['’]ai|avons|ont|est|sont)(?!\p{L})|\p{L}['’](?:s|re|ve)(?!\p{L})/iu;
@@ -2656,7 +2661,7 @@ function askedAt(text: string): number | undefined {
 }
 /** "Wo gibt es ein Café? Wir haben kein WLAN": the same behind the question. */
 const STATED_LAST =
-  /[,;.!?]\s*(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+)?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*)[.!?\s]*$/iu;
+  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce qu)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2692,7 +2697,9 @@ function reworded(asked: string, first: boolean) {
   }
   const last = STATED_LAST.exec(text);
   const said = last?.groups?.clause;
-  if (last && said && pieces(tokensOf(text.slice(0, last.index))).some(isWished)) {
+  // ("we have no car but a dog")
+  const besides = /(?<!\p{L})(?:but|aber|sondern|maar|mais)(?!\p{L})/iu.test(said ?? "");
+  if (last && said && !besides && pieces(tokensOf(text.slice(0, last.index))).some(isWished)) {
     left.push(said.trim());
     text = text.slice(0, last.index);
   }
