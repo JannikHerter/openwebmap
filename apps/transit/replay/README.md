@@ -30,6 +30,15 @@ connection. Research code: nothing here runs on the server or in an app.
   a cancellation is announced.
 - Hardly any question had a trip without a change (19), so this says nothing about those.
 
+**Checked again after a review (26 December 2026).** The same questions with the corrected program: with closures known beforehand every row of `guess`, `strategy` and `foresight` is the same as before (all of Germany, and
+Switzerland to 10 December), so the tables stand. New is what the review asked for:
+
+- **If nobody knows in the morning that a line will be closed** (`FORESEEN=0`; the tables assume that everybody does, which is so for 2 to 8 % of the cancelled stretches of a day): `strategy` wins
+  5.2 minutes in Germany (3.6 to 6.8; 27.9 against 33.1) and 2.6 in Switzerland (1.8 to 3.4; 4.6 against 7.2). "95 %" was true for 94.2 and 97.9 %. So the gain doesn't come from knowing the closures.
+- **Only trips on which every time that counts was reported** (`SEEN=1`): 5.2 minutes in Germany (2,782 of 2,784 trips) and 2.7 in Switzerland (1,295 of 1,317), without knowing the closures either. When the first report of a vehicle comes at a later stop, the stops before it get that delay too; that
+  is so for 0.15 to 0.22 % of the Swiss stops, and never in Germany.
+- Who gave up isn't there, whatever time was named. That was counted as an arrival at 6:00 before; no share changes by it.
+
 What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
 left out). What was announced when isn't in the data (see the rules below for what we assumed).
 
@@ -268,21 +277,24 @@ says what it loses: `early100` of what `asks` wins, `net_early` (30 searches) of
 | | Minutes later than the timetable | kept |
 |---|---|---|
 | `today` | 40.4 | 0 % |
-| `early100` | 32.8 | **77 %** (64 to 91) of what `asks` wins |
+| `early100` | 32.5 | **80.4 %** (68 to 94) of what `asks` wins |
 | `asks` | 30.5 | |
 | `net_early` | 28.8 | **89 %** (81 to 96) of what `strategy` wins |
 | `strategy` | 27.4 | |
 
-Neither gets what the rules ask for, so **the search of its own inside MOTIS comes first**, for the start and for following a trip. The rules go by the lower of the two countries, so Switzerland couldn't change
-that and wasn't run. What the review had found on the questions already used (85 and 95 %) may have been partly luck. The misses are small (3 points and 1) and the ranges wide: when whole days are drawn again, 35 and 45 % of the draws reach the limits, and `early100` is still far better than `today`: it isn't a bad way, only not
-as good as we had asked for.
+These are the numbers of a second run (26 December). A review found that `asks` and the travellers like it lost patience some minutes too early: the 20 minutes counted from when one has to set out for a vehicle, not from when it
+leaves. The first run, with the same questions, had 32.8 minutes and 77 % (64 to 91) for `early100`; the rest is the same. The older sets of questions above weren't run again.
+
+So **for the start, ordinary searches reach what the rules ask for in Germany, by a hair; for following a trip they miss it by one point**. When whole days are drawn again, 53 and 45 % of the draws reach the limits. The rules go by the lower of
+the two countries, and Switzerland wasn't run: after the first run it couldn't have changed anything, now it could. What the review had found on the questions already used (85 and 95 %) was partly luck.
+We decided after the first run, by its numbers, to build **the search of its own inside MOTIS first**, for both. By the rules and the new numbers the start could have been built without it, if Switzerland isn't worse.
 
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
 a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
 and 112 questions of the sealed test have the same rows as before, for every traveller. The review ran the first ten days of both countries again: all 500 German rows are the same, and in 400 Swiss ones 3 values
 differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no share (of the 80 Swiss questions of 12 and 13 December only `today` was compared). So the days already done stay, and so does the verdict.
 
-**What this doesn't show:** that a search of its own is *necessary*. The rules said what we would build, not what is impossible: both ranges reach over the limits (64 to 91 % around eight tenths,
+**What this doesn't show:** that a search of its own is *necessary*. The rules said what we would build, not what is impossible: both ranges reach over the limits (68 to 94 % around eight tenths,
 81 to 96 % around nine), and only searches asked in these ways were tried. Building it was a choice: it keeps all of what is won, and answers with one question instead of thirty.
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
