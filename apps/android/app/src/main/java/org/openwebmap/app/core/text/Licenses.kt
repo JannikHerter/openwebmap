@@ -49,6 +49,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },
+    // its first version (JCDecaux's bikes)
+    Regex("""\bLicence Ouverte (?:v(?:ersion )?)?1\.0(?![\w.])""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf")
+    },
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
     Regex("""\bLicence Ouverte(?: / Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])""", I) to { m ->
@@ -68,7 +72,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     // Croatia's open licence: its address register
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // Serbia's and Strætó's in Iceland (their timetables)
-    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/pages/legal/terms/") },
+    Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
     // Madrid's (its timetables)
     Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
     Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },

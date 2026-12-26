@@ -107,8 +107,8 @@ build() {
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
     exit 1
   fi
-  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "${CLOSED_FERRY_PAIRS[*]}" ]]; then
-    echo "region.osm.pbf was made with other CLOSED_FERRIES than regions.sh has — run scripts/data/download.sh osm" >&2
+  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "$CLOSED_STAMP" ]]; then
+    echo "region.osm.pbf was made with other CLOSED_FERRIES, CLOSED_AREAS or CLOSED_BORDERS than regions.sh has — run scripts/data/download.sh osm" >&2
     exit 1
   fi
   local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"

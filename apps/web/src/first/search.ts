@@ -6,7 +6,7 @@ export interface FirstSearch {
     text: string;
     focused: boolean;
     selection: [number, number];
-    /** The button that was pressed: 0 settings, 1 directions. */
+    /** The button that was pressed: 0 settings, 1 saved places, 2 directions, as in the app's box. */
     pressed?: number;
   };
   /**
@@ -37,7 +37,7 @@ export function startSearch(
   const buttons = [...form.querySelectorAll("button")];
   input.placeholder = texts.searchPlaceholder;
   input.ariaLabel = texts.searchPlaceholder;
-  for (const [i, name] of [texts.settings, texts.directions].entries())
+  for (const [i, name] of [texts.settings, texts.savedPlaces, texts.directions].entries())
     (buttons[i] as HTMLElement).ariaLabel = name;
 
   let pressed: number | undefined;

@@ -138,7 +138,7 @@ pub fn start(dir: &Path, most: u64) -> io::Result<()> {
 /// After every search, before the next one gets its place: holds the limit. Locked pages can't be taken
 /// back when the container is full, and searches whose pages are cached lock gigabytes in a second. So
 /// this doesn't wait for a timer, and other searches wait here until it is done: above the limit is at
-/// most what the searches in progress use.
+/// most what the searches in progress use. One along a whole route asks in between too (along.rs).
 pub fn check() {
     let Some(keep) = KEEP.get() else { return };
     // (unknown: as if it were too much)

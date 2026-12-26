@@ -24,11 +24,12 @@
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole and Eurométropole de Strasbourg</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg and Département de la Charente-Maritime</item>
+        <item>Croatia – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Lithuania – Via Lietuva</item>
         <item>Iceland – Vegagerðin</item>
@@ -150,6 +151,16 @@
     <string name="tripArrival">Arr. %1$s</string>
     <string name="tripDeparture">Dep. %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
+    <string name="arrivals">Arrivals</string>
+    <string name="noArrivals">No arrivals in the next hours.</string>
+    <string name="noDepartures">No departures in the next hours.</string>
+    <string name="departuresError">Departures are not available right now.</string>
+    <string name="arrivalsError">Arrivals are not available right now.</string>
+    <string name="chooseTime">Choose a time</string>
+    <string name="allLines">All lines</string>
+    <string name="showMore">Show more</string>
+    <string name="fromPlace">from %1$s</string>
+    <string name="arrivalStop">Arrival stop</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
@@ -237,6 +248,9 @@
     <string name="stopPronunciation">Stop</string>
     <string name="placeVoiceError">Couldn’t play this text. Check that an offline voice for this language is installed in text-to-speech settings.</string>
     <string name="noResults">No results</string>
+    <string name="generalNotices">General notices (%1$s)</string>
+    <string name="noticeSince">Since %1$s</string>
+    <string name="noticeUntil">Until %1$s</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
     <string name="noServerText">OpenWebMap is self-hosted: enter the address of your OpenWebMap server in the settings.</string>
@@ -399,6 +413,20 @@
     <string name="ifMissedNone">If you miss %1$s: no other connection within a day</string>
     <string name="ifMissedMidnight">No later connection arrives before midnight.</string>
     <string name="ifMissedLongDistance">If a delay or cancellation is the reason, you may then go on by IC or ICE even with a ticket for local transport only, such as the Deutschlandticket: buy a ticket and claim up to €120 back.</string>
+    <string name="tripLive">Live times, as of %1$s</string>
+    <string name="tripPartlyLive">Live times for part of the trip, as of %1$s</string>
+    <string name="tripNotLive">No live times, only the timetable (as of %1$s)</string>
+    <string name="tripStale">Couldn\'t update the times. They are from %1$s.</string>
+    <string name="tripDepartureChanged">%1$s now leaves %2$s at %3$s instead of %4$s.</string>
+    <string name="tripPlatform">%1$s leaves from %2$s.</string>
+    <string name="tripPlatformChanged">%1$s now leaves from %2$s instead of %3$s.</string>
+    <string name="tripArrivalChanged">You now arrive at %1$s instead of %2$s.</string>
+    <string name="tripChangeFails">The change in %1$s no longer works: %2$s leaves at %3$s, but you can only be there at %4$s.</string>
+    <string name="tripRideCancelled">%1$s from %2$s is cancelled.</string>
+    <string name="tripStopSkipped">%1$s doesn\'t stop in %2$s.</string>
+    <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
+    <string name="tripSearchAgain">Find other connections</string>
+    <string name="tripNoTimeToChange">Not enough time to change</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
@@ -570,8 +598,20 @@
     <string name="nothingAlong">Nothing found close to this route.</string>
     <string name="alongAt">after %1$s</string>
     <string name="offRoute">%1$s off the route</string>
+    <string name="alongName">Chain, name or kind of place</string>
+    <string name="alongSome">%1$d of %2$d, spread over the whole route.</string>
+    <string name="alongPartial">Not all of the route could be searched.</string>
     <string name="addAsStop">Add as stop</string>
-    <string name="addListOrNote">Add a list or a note</string>
+    <string name="ownVehicle">Your vehicle</string>
+    <string name="addVehicle">Add your vehicle</string>
+    <string name="changeVehicle">Change %1$s</string>
+    <string name="deleteVehicle">Delete vehicle</string>
+    <string name="vehicleName">Name</string>
+    <string name="vehicleOnDevice">Stays on this phone. Your links carry only the range or the size.</string>
+    <string name="evBattery">Usable battery (kWh)</string>
+    <string name="evMaxKw">Fastest charging (kW)</string>
+    <string name="evPlugs">Plugs</string>
+    <string name="chargerFits">Fits %1$s</string>
     <string name="vehicleCar">Car</string>
     <string name="vehicleMotorcycle">Motorcycle</string>
     <string name="vehicleScooter">Moped / scooter (45 km/h)</string>
@@ -640,12 +680,18 @@
     <string name="evChargeMin">≈ %1$s min charging</string>
     <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
     <string name="evAddStops">Add them to the route</string>
-    <string name="evAssumes">Assumes %1$s charge at departure, at least %2$s left at every charger and at the destination, and the range you entered. Speed, cold and hills change it. Check availability before you go.</string>
+    <string name="evAssumes">Starts with %1$s and plans for the higher use: even then at least %2$s is left at every charger and at the destination. Check availability before you go.</string>
+    <string name="evBasis">The use comes from the speed on each road, %1$s and %2$s. Your range counts as the car maker\'s figure (WLTP). Load, wind and driving style change it too.</string>
+    <string name="evClimb">%1$s m uphill</string>
+    <string name="evClimbUnknown">no hills (heights not known)</string>
+    <string name="evTemp">%1$s on the way</string>
+    <string name="evTempAssumed">%1$s (no forecast for that time)</string>
+    <string name="evForecast">Forecast: %1$s.</string>
     <string name="evStart">Charge at departure</string>
     <string name="evReserve">Keep at least</string>
     <string name="evFromTo">%1$s → %2$s charge</string>
     <string name="evArrive">Arrive with ≈ %1$s charge.</string>
-    <string name="evBelowReserve">The charge drops below what you want to keep.</string>
+    <string name="evBelowReserve">The charge may drop below what you want to keep.</string>
     <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
@@ -788,6 +834,34 @@
     <string name="parkedCar">Parked car</string>
     <string name="parkedSince">Parked at %1$s</string>
     <string name="forgetParking">Forget parking spot</string>
+    <string name="parkedHere">I parked here</string>
+    <string name="parkedWalkBack">Walk back</string>
+    <string name="parkedMove">Move</string>
+    <string name="parkedMoveHint">Tap the map where the car is.</string>
+    <string name="parkedMoveToMe">Use my position</string>
+    <string name="parkedNoteExample">Level 3, row F</string>
+    <string name="parkedEnds">Parking ends</string>
+    <string name="parkedIn">in %1$s</string>
+    <string name="parkedPickTime">At a time</string>
+    <string name="parkedNoEnd">Remove the end time</string>
+    <string name="parkedUntil">until %1$s</string>
+    <string name="parkedEnded">Parking ended at %1$s</string>
+    <string name="parkedEndsAt">Parking ends at %1$s</string>
+    <string name="parkedLeft">%1$s left</string>
+    <string name="parkedRemind">Remind me</string>
+    <string name="parkedRemindBefore">%1$s before</string>
+    <string name="parkedRemindAt">Reminder at %1$s</string>
+    <string name="parkedRemindNow">Time to go back to the car</string>
+    <string name="parkedWalkCounted">This leaves about %1$s min for the walk back from where the app last saw you. The app doesn’t follow you while it is closed: open it again when you have arrived somewhere.</string>
+    <string name="parkedWalkUnknown">The walk back isn’t counted: the app doesn’t know your position, or you are too far away to walk.</string>
+    <string name="parkedWalkAbout">About %1$s min on foot</string>
+    <string name="parkedNotAllowed">Notifications are off, so no reminder will come.</string>
+    <string name="parkedInexact">Android may deliver the reminder up to an hour late until you allow this app exact alarms.</string>
+    <string name="parkedAllow">Allow</string>
+    <string name="parkedDroveOff">I’ve driven off</string>
+    <string name="parkedPrivate">The spot and the note stay on this device. Only directions and searches near it send the spot to the server.</string>
+    <string name="parkedNone">No parked car is remembered on this device.</string>
+    <string name="channelParking">Parking time</string>
     <string name="liveShare">Share your live location</string>
     <string name="liveShareHint">Anyone with the link sees where you are until it ends. Encrypted end to end: our server can\'t read it.</string>
     <string name="liveEnded">Your last share has ended.</string>
@@ -829,8 +903,44 @@
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
     <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
-    <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s places imported.</string>
+    <string name="importPlaces">Import places</string>
+    <string name="importHint">From Google Maps, choose “Saved” and “Maps (your places)” at takeout.google.com, then pick the ZIP file here. Files from other apps work too: KML, KMZ, GPX, GeoJSON, or CSV with coordinates.</string>
+    <string name="importReading">Reading the file…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d place ready</item>
+        <item quantity="other">%d places ready</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d place only roughly known</item>
+        <item quantity="other">%d places only roughly known</item>
+    </plurals>
+    <string name="importRoughHint">The file only says which area they are in. They can be a few kilometres off, so they are imported only if you tick them.</string>
+    <string name="importRoughAddress">Approximate position</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d place without a position</item>
+        <item quantity="other">%d places without a position</item>
+    </plurals>
+    <string name="importMissingHint">They are not imported. You can search for them and save them yourself.</string>
+    <string name="importAll">Select all</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">The file has no exact position for %d place. OpenWebMap’s own search can look for it. For that, its name, address and rough area are sent to our server, but not your notes or lists. Google is not asked.</item>
+        <item quantity="other">The file has no exact position for %d places. OpenWebMap’s own search can look for them. For that, their names, addresses and rough areas are sent to our server, but not your notes or lists. Google is not asked.</item>
+    </plurals>
+    <string name="importLookup">Look up positions</string>
+    <string name="importLookingUp">Looking up %1$s of %2$s…</string>
+    <string name="importLookupStop">Stop</string>
+    <string name="importLookupFailed">The search can’t be reached at the moment.</string>
+    <plurals name="importSave">
+        <item quantity="one">Import %d place</item>
+        <item quantity="other">Import %d places</item>
+    </plurals>
+    <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
+    <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
+    <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d place imported.</item>
+        <item quantity="other">%d places imported.</item>
+    </plurals>
     <string name="importNone">No new places found in this file.</string>
     <string name="importFull">Your saved places are full (%1$s at most): %2$s imported, %3$s didn\'t fit.</string>
     <string name="transferTitle">Places from another device</string>
@@ -854,8 +964,27 @@
     <string name="sharedListFull">Your saved places are full: %1$s added, %2$s didn\'t fit.</string>
     <string name="sharedListInvalid">This shared list can\'t be opened: the link is incomplete or damaged. Ask for it again, or for the list as a file.</string>
     <string name="cancel">Cancel</string>
-    <string name="placeList">List</string>
-    <string name="placeListNone">Saved places</string>
+    <string name="savedHint">A place\'s lists and your own label for it (“Mum”, “Gym”) are on its card.</string>
+    <string name="notOnList">Not on a list</string>
+    <string name="listEmpty">No places on this list.</string>
+    <string name="renameList">Rename</string>
+    <string name="listNoIcon">No icon</string>
+    <string name="listIconHint">Any other emoji works too: type it at the start of the name.</string>
+    <string name="deleteList">Delete list</string>
+    <string name="deleteListKeep">Delete the list, keep its places</string>
+    <string name="deleteListAll">Delete the list and its places</string>
+    <string name="deleteListHint">Places that are on another list or have a label stay saved in any case.</string>
+    <string name="listOnMap">On the map</string>
+    <string name="listOnMapNamed">“%1$s” on the map</string>
+    <string name="listZoom">Zoom to the places</string>
+    <string name="listDeleted">List “%1$s” deleted</string>
+    <string name="listsMerged">“%1$s” is now part of “%2$s”</string>
+    <string name="placeOffList">%1$s is no longer on “%2$s”</string>
+    <string name="placeLists">Lists</string>
+    <string name="newList">New list</string>
+    <string name="newListHint">e.g. 🏖️ Holiday</string>
+    <string name="ownLabel">Own label</string>
+    <string name="ownLabelHint">e.g. Mum</string>
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Only on this device</string>
     <string name="transferNone">No new places in this link.</string>
@@ -875,6 +1004,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Ferry</string>
+    <string name="ptCable">Cable car</string>
+    <string name="ptPlane">Plane</string>
     <string name="layerHiking">Hiking routes</string>
     <string name="layerCycling">Cycle routes</string>
     <string name="layerIndoor">Indoor maps</string>

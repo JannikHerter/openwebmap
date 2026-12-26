@@ -32,12 +32,14 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
   autobahn: "motorways",
   "barcelona-flow": "Barcelona",
+  berlin: "Berlin",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
   "bordeaux-flow": "Bordeaux",
   brandenburg: "Brandenburg",
   "bw-incidents": "Baden-Württemberg",
   "bw-roadworks": "Baden-Württemberg",
+  "charente-maritime": "Charente-Maritime",
   cita: "motorways",
   "cita-flow": "motorways",
   gipod: "Flanders",
@@ -50,6 +52,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   sct: "Catalonia",
   "strasbourg-flow": "Strasbourg",
   verkeerscentrum: "Flanders",
+  zagreb: "Zagreb",
 };
 
 /**
@@ -58,12 +61,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
  * fuel: `part` = the state's maximum prices.
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
-const NOTED: Record<"sharing" | "charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
-  sharing: {
-    be: "part",
-    de: "part",
-    lu: "part",
-  },
+const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
   charging: {
     be: "part",
     ch: "whole",
@@ -127,12 +125,14 @@ const WARNING_OUTLINES: Record<string, Cell> = {
 
 /**
  * Served countries whose land the radars see only partly or not (OPERA, measured 2026-12-25).
- * Less than a tenth missing doesn't count (Serbia, Moldova).
+ * Less than a tenth missing doesn't count (Serbia, Moldova). A country that isn't listed counts as
+ * whole: measure a new one first.
  */
 const RADAR_GAPS: Record<string, Cell> = {
   al: "part",
   bg: "part",
   cy: undefined, // outside the composite
+  tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
   gr: undefined,
   it: "part",
@@ -201,6 +201,15 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Feed)
     .filter((f) => !f.off && (!f.waits_for || yes.has(f.waits_for)));
+  // (one with a header is asked only by a box that has a name for it)
+  const sharing = new Set(
+    readFileSync(join(import.meta.dirname, "sharing-feeds.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { country: string; off?: string; header?: string })
+      .filter((s) => !s.off && !s.header)
+      .map((s) => s.country),
+  );
   const live = (f: Feed) => Boolean(f.rt?.length && f.rt_licence);
   const timetable = (c: string): Cell => {
     // the Swiss file has Liechtenstein's buses
@@ -239,7 +248,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     cells: [
       timetable(c),
       delays(c),
-      NOTED.sharing[c],
+      sharing.has(c) ? "part" : undefined,
       traffic(c, "events", "closures"),
       traffic(c, "flow"),
       photos(c),
