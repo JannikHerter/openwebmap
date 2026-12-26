@@ -505,6 +505,7 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
+  if (state.view === "directions" && state.following) return "directions:following";
   return state.view;
 }
 

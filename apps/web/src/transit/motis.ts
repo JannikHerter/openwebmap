@@ -158,6 +158,16 @@ export interface MotisPlanResponse {
   chancesId?: string;
 }
 
+/** Ours: a trip that somebody is on (`POST /v6/follow`, apps/transit/src/strategy/follow.ts). */
+interface MotisFollowing {
+  /** With the times of now; none: the timetable is another one by now. */
+  rides?: MotisLeg[];
+  /** The ways from here. None: there. */
+  plan?: MotisPlanResponse;
+  /** The first of them is what is left of the trip. */
+  own?: boolean;
+}
+
 /** Ours: how sure the arrivals of a plan's `itineraries` are, in their order. */
 interface MotisChancesResponse {
   trips: Array<{
@@ -277,6 +287,14 @@ export interface TransitLeg {
     stranded?: "midnight" | "night";
     /** The way on to the destination, by any line. None: there is no other within a day. */
     trip?: TransitItinerary;
+  };
+  /** The ride by the timetable, to ask how it does now. */
+  ride?: {
+    tripId: string;
+    fromStopId: string;
+    departure: string;
+    toStopId: string;
+    arrival: string;
   };
   intermediateStops: TransitStop[];
   shape: LngLat[];
@@ -593,6 +611,15 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.tripId && leg.from.stopId && leg.to.stopId) {
+      out.ride = {
+        tripId: leg.tripId,
+        fromStopId: leg.from.stopId,
+        departure: leg.scheduledStartTime ?? leg.startTime,
+        toStopId: leg.to.stopId,
+        arrival: leg.scheduledEndTime ?? leg.endTime,
+      };
+    }
     const line = lineLabel(leg);
     if (line) out.line = line;
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
@@ -928,8 +955,14 @@ export function planUrl(query: TransitQuery): string {
   return `${BASE}/v6/plan?${params}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
-  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
+async function getJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+  body?: string,
+): Promise<T> {
+  const post = body ? { method: "POST", body } : {};
+  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs), ...post });
   // (the service's "too many plans, try later")
   checkShare(res);
   if (!res.ok) {
@@ -1073,6 +1106,26 @@ export async function fetchChances(
       ];
     }),
   );
+}
+
+/**
+ * How a trip does that somebody is on, and what else they can do from where they are. `question`: the
+ * plan's parameters, the rides and what they say themselves (following.ts), as JSON.
+ */
+export async function fetchFollowed(question: string, signal: AbortSignal) {
+  const { rides, own, plan } = await getJson<MotisFollowing>(
+    `${BASE}/v6/follow`,
+    signal,
+    undefined,
+    question,
+  );
+  return {
+    /** None: the timetable is another one by now. */
+    rides: rides?.map(parseLeg),
+    /** The first of `plan` is what is left of their trip. */
+    own: own === true,
+    plan: plan && parsePlan(plan),
+  };
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */

@@ -17,6 +17,7 @@ import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { ResumeTrip } from "../transit/FollowTrip.tsx";
 import { AddressText } from "./AddressText.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
@@ -146,6 +147,7 @@ export function HomePanel() {
         </ErrorBoundary>
       ) : null}
       <Shortcuts saved={saved} />
+      <ResumeTrip />
       <PinnedRoutes />
       <ParkedCar />
       {groups.map((g) => (

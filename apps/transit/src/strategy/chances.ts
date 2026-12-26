@@ -215,8 +215,11 @@ export function chancesOf(
     fromOffsets: PlanOffset[];
     toOffsets: PlanOffset[];
     deadline?: number | undefined;
-    /** Somebody is on their way with the first trip, `aboard`: all of them start in its vehicle. */
-    following?: { now: number; aboard: boolean };
+    /**
+     * Somebody is on their way, with the first trip if it is their `own`. `aboard`: all of them
+     * start in the vehicle they sit in.
+     */
+    following?: { now: number; aboard: boolean; own: boolean };
   },
 ): ChancesOf | undefined {
   const { following } = plan;
@@ -249,7 +252,7 @@ export function chancesOf(
     worth: changeWorth(known),
     ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
     suggesting: !!following || trips.some((it) => it.recommended === true),
-    ...(following ? { following: true as const } : {}),
+    ...(following?.own ? { following: true as const } : {}),
     fromOffsets: withOwn(
       plan.fromOffsets,
       (following?.aboard ? [] : trips).flatMap(({ legs }, i): PlanOffset[] => {

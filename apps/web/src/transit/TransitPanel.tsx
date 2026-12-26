@@ -31,6 +31,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
 import { loadChances } from "./chances.ts";
+import { FollowTrip } from "./FollowTrip.tsx";
 import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
@@ -208,7 +209,7 @@ export function roundedNow(): number {
 }
 
 /** Departure/arrival time, coloured when realtime data says on time / late. */
-function RtTime({
+export function RtTime({
   ms,
   timeZone,
   delayMin,
@@ -436,6 +437,31 @@ function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
+/** A trip's rides, a line each. `day`: the one that goes without saying. */
+export function TripRides({ trip, day }: { trip: TransitItinerary; day: Clock }) {
+  const zoneAt = useZoneAt();
+  return (
+    <ol>
+      {trip.legs.map((l) =>
+        l.kind === "transit" ? (
+          <li key={`${l.start}-${l.line ?? ""}`}>
+            <span className="leg-stop-time">
+              {journeyTime([l.start, zoneAt(l.from.lngLat)], day)}
+            </span>
+            <span>
+              <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
+              {l.from.track ? (
+                <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
+              ) : null}{" "}
+              → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
+            </span>
+          </li>
+        ) : null,
+      )}
+    </ol>
+  );
+}
+
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: TransitLeg }) {
   const zoneAt = useZoneAt();
@@ -477,24 +503,7 @@ function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: Transi
               ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
               : t("ifMissedOnTime", { line, time })}
           </summary>
-          <ol>
-            {trip.legs.map((l) =>
-              l.kind === "transit" ? (
-                <li key={`${l.start}-${l.line ?? ""}`}>
-                  <span className="leg-stop-time">
-                    {journeyTime([l.start, zoneAt(l.from.lngLat)], endsOf(itinerary, zoneAt)[1])}
-                  </span>
-                  <span>
-                    <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
-                    {l.from.track ? (
-                      <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
-                    ) : null}{" "}
-                    → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
-                  </span>
-                </li>
-              ) : null,
-            )}
-          </ol>
+          <TripRides trip={trip} day={endsOf(itinerary, zoneAt)[1]} />
         </details>
         {hints}
       </div>
@@ -583,10 +592,10 @@ function ItineraryOption({
 
 type ZoneAt = ReturnType<typeof useZoneAt>;
 /** A moment on the clock of its place. */
-type Clock = [at: number, timeZone: string];
+export type Clock = [at: number, timeZone: string];
 
 /** When a trip starts and ends, each on the clock there. */
-function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
+export function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
   const from = legs[0]?.from.lngLat;
   const to = legs.at(-1)?.to.lngLat;
   return [
@@ -603,7 +612,7 @@ export function LocalTimesNote({ times }: { times: Clock[] }) {
 }
 
 /** Keep overnight departures and later pages distinguishable from the selected day. */
-function journeyTime(time: Clock, anchor: Clock) {
+export function journeyTime(time: Clock, anchor: Clock) {
   const [at, timeZone] = time;
   return sameDay(time, anchor) ? formatTime(at, timeZone) : formatDateTime(at, undefined, timeZone);
 }
@@ -1329,6 +1338,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </div>
             {current ? <JourneyDepartures group={current} compact /> : null}
           </div>
+          {rentals ? null : <FollowTrip trip={selected} />}
           <ArrivalNote itinerary={selected} />
           {fare ? (
             <p className="fare-note muted small">

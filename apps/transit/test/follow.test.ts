@@ -68,7 +68,12 @@ const query = new URLSearchParams({
 async function on(
   now: number,
   vehicles: MotisLeg[],
-  o: { said?: object; found?: MotisItinerary[]; query?: Record<string, string> } = {},
+  o: {
+    said?: object;
+    found?: MotisItinerary[];
+    query?: Record<string, string>;
+    rides?: object[];
+  } = {},
 ) {
   const motis = new FakeMotis(
     [...Object.entries(places), ["C2", platform] as const].map(([name, p]) => ({
@@ -92,7 +97,7 @@ async function on(
     chances: { set: (_, of) => kept.push(of) },
   };
   const params = new URLSearchParams({ ...Object.fromEntries(query), ...o.query });
-  const body = { query: params.toString(), rides, said: o.said };
+  const body = { query: params.toString(), rides: o.rides ?? rides, said: o.said };
   const trip = parseFollowed(JSON.stringify(body));
   if (!trip) throw new Error("not a trip");
   return { ...(await follow(deps, trip)), asked: motis.lastPlan, of: kept[0] };
@@ -169,11 +174,25 @@ describe("following a trip", () => {
     expect(names(waiting.plan?.itineraries[0])).toBe("2 C-D, walk D-END");
     const missed = await on(80, [one(), two()], { said: { ride: 1, aboard: false } });
     expect(missed.at).toMatchObject({ ride: 1, aboard: false });
+    expect(missed.broken).toEqual({ ride: 1, why: "missed" });
     expect(minutes(missed.asked?.from)).toEqual({ C: 0, C2: 1 });
+    // (what is left of the trip has gone without them)
+    expect([waiting.own, missed.own]).toEqual([true, false]);
+    expect(missed.plan?.itineraries).toEqual([]);
   });
 
   it("has nothing to say when the timetable is another one now", async () => {
     expect(await on(40, [one()])).toEqual({ asked: undefined, of: undefined });
+  });
+
+  it("stays in a train that goes on under another number", async () => {
+    const [first, on2] = [vehicle("1", [["A", 0], ["C", 60]]), vehicle("2", [["C", 60], ["D", 100]])]; // biome-ignore format: a row
+    const stay = [{ ...rides[0], walk: 0 }, { ...rides[1], departure: at(60), stay: true }]; // biome-ignore format: a row
+    const { of, broken } = await on(40, [first, on2], { rides: stay });
+    expect(broken).toBeUndefined();
+    expect(of?.trips[0]?.ask?.rides).toEqual([
+      { tripId: "1", fromStopId: "A", departure: at(0), toStopId: "D", arrival: at(100) },
+    ]);
   });
 
   it("suggests another way only when it is clearly better", async () => {

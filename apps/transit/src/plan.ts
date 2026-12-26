@@ -75,8 +75,8 @@ export interface PlanDeps {
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
-  /** For somebody on their way: what is left of their trip, the vehicle they sit in, and when they want to be there. */
-  following?: { rest: MotisItinerary; aboard?: Aboard; deadline?: number };
+  /** For somebody on their way: what is left of their trip (if it still works from here), the vehicle they sit in, and when they want to be there. */
+  following?: { rest?: MotisItinerary; aboard?: Aboard; deadline?: number };
 }
 
 export class PlanError extends Error {
@@ -769,7 +769,7 @@ export async function plan(
         ? others.flatMap((it) => (staysOn(it) ? [] : [{ ...it, transfers: it.transfers + 1 }]))
         : others),
     ];
-    return [rest, ...ways.filter((it) => !isSameTrip(it, rest))];
+    return rest ? [rest, ...ways.filter((it) => !isSameTrip(it, rest))] : ways;
   };
   /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
   const withChancesId = async (found: MotisPlan): Promise<MotisPlan> => {
@@ -783,7 +783,15 @@ export async function plan(
       fromOffsets,
       toOffsets,
       deadline,
-      ...(following ? { following: { now: time.getTime(), aboard: !!following.aboard } } : {}),
+      ...(following
+        ? {
+            following: {
+              now: time.getTime(),
+              aboard: !!following.aboard,
+              own: !!following.rest,
+            },
+          }
+        : {}),
     });
     if (!of) return res;
     const id = randomUUID();

@@ -1,0 +1,65 @@
+/* Somebody on a train looks at it for two seconds: what to do next, where and when, then the rest. */
+.follow-step {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-muted);
+}
+.follow-step p {
+  margin: 0;
+}
+.follow-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.follow-where {
+  margin-block: 2px;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.follow-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 1.2em;
+}
+.follow-when .track {
+  font-size: 1em;
+}
+.follow-then {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+.follow-there {
+  margin-block: 12px;
+  font-size: 1.1em;
+}
+.follow-way {
+  margin-block: 12px;
+  padding: 12px 16px;
+  border: 2px solid var(--warn);
+  border-radius: 14px;
+}
+.follow-way h2 {
+  margin: 0;
+  font-size: 1.1em;
+}
+.follow-way .leg-stops {
+  font-size: inherit;
+}
+.follow-way .leg-stops li {
+  padding-block: 4px;
+}
+.follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}

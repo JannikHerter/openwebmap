@@ -69,11 +69,10 @@ export interface Following {
   /** Without: there. */
   at?: Whereabouts;
   broken?: Broken;
-  /**
-   * What one can do from here: first what is left of the trip, then other ways. With `chancesId` for
-   * `/v6/chances`, which suggests one of them.
-   */
+  /** What one can do from here, with `chancesId` for `/v6/chances`, which suggests one of the ways. */
   plan?: MotisPlan;
+  /** The first of them is what is left of the trip: they can still take its next ride. */
+  own?: boolean;
 }
 
 /** How the trip does, and what else there is from where somebody on it is. */
@@ -92,7 +91,9 @@ export async function follow(
   const walks = asked.map((r) => r.walk);
   const at = said ? heard(said, rides, now) : whereabouts(rides, walks, now);
   if (!at) return { rides };
-  const broken = brokenAt(rides, walks);
+  const missed = !at.aboard && !!said && ms((rides[at.ride] as MotisLeg).startTime) <= now;
+  const broken = missed ? { ride: at.ride, why: "missed" as const } : brokenAt(rides, walks);
+  const own = at.aboard || broken?.ride !== at.ride;
   const [ride, vehicle] = [rides[at.ride] as MotisLeg, vehicles[at.ride] as MotisLeg];
   const end = { name: "END", lat: to.lat, lon: to.lon };
   const here = at.aboard ? aboard(vehicle, ride, now) : undefined;
@@ -108,14 +109,13 @@ export async function follow(
   if (at.aboard) params.set("preTransitModes", "");
   // (a bike or a car is where it was left)
   else if (at.ride > 0) params.set("preTransitModes", "WALK");
-  const rest = restOf(rides, walks, at.ride, end);
   const following = {
-    rest,
+    ...(own ? { rest: restOf(rides, walks, at.ride, end) } : {}),
     ...(here ? { aboard: here } : {}),
     ...(Number.isNaN(deadline) ? {} : { deadline }),
   };
   const found = await plan({ ...deps, following }, params, signal);
-  return { rides, at, ...(broken ? { broken } : {}), plan: found };
+  return { rides, at, ...(broken ? { broken } : {}), plan: found, own };
 }
 
 /** Where they are when they say it themselves. */

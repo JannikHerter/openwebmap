@@ -391,6 +391,21 @@ http://:8080 {$OWM_SITE} {
 			header_down -Access-Control-Allow-Methods
 		}
 	}
+	# How a trip does that somebody is on (the transit service's own: it takes the rides of a trip and a
+	# plan's parameters, and drops anything else, offsets too)
+	@follow {
+		path /api/transit/v6/follow
+		method POST
+	}
+	handle @follow {
+		request_body {
+			max_size 32KiB
+		}
+		uri replace /api/transit/ /api/ 1
+		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
+			header_up X-Client-IP {client_ip}
+		}
+	}
 	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, and
 	# hikes by public transport (the transit service, OSM data; per-client limits there).
 	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that. And the

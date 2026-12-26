@@ -1813,6 +1813,30 @@ away and the connections stay.
 What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.
 
+### Following a trip
+
+"Follow this trip" (web, part of the same trial) shows somebody on their way the next step: where to get off or what to take, when, from which platform, and when they are there. Another way appears only
+when a train is cancelled or will be missed, or when another way has become clearly better.
+
+`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. Nothing is kept on the server: the app sends the trip each time, in a body, so that it is in no log.
+
+```json
+{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "said": { "ride": 0, "aboard": false } }
+```
+
+`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each. The answer:
+
+- `rides`: the same rides with the times of now. None: the timetable has been replaced since.
+- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time: they say so themselves (`said`).
+- `broken`: the first ride they can't take any more, cancelled or missed.
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stops it still gets to, with two minutes to change, or it is best to stay in it. At a stop they start there. `own`: the first
+  one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
+
+The web app asks once a minute while somebody looks, and goes on by the clock with the last times when there is no connection, as in a tunnel. The trip is kept in `localStorage` until it is ended, because phones forget
+pages that aren't looked at.
+
+Not known yet: how often its suggestions are right on real days. The [check](../../apps/transit/replay/README.md) is about plans made before the trip.
+
 ## Bikes
 
 "Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry

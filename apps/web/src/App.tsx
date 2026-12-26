@@ -231,7 +231,8 @@ function UrlSync() {
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (!now.following || entry?.under === "directions:following")
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
@@ -573,7 +574,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, following } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -610,12 +611,14 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() =>
+                rentals || following ? window.history.back() : dispatch({ type: "home" })
+              }
             >
               <Icon name="back" />
             </button>
-            <h1>{t(rentals ? "directRentals" : "directions")}</h1>
-            <RefreshRoute />
+            <h1>{t(following ? "followTitle" : rentals ? "directRentals" : "directions")}</h1>
+            {following ? null : <RefreshRoute />}
             <button
               type="button"
               className="sheet-toggle"

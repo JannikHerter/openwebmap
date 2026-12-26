@@ -171,6 +171,11 @@ export interface AppState {
     itineraries: TransitItinerary[];
     selectedRoute: number;
   };
+  /**
+   * The trip somebody is on (transit/Following.tsx), over the plan it is from, as `rentals` is. `query`:
+   * the plan's, for what else one can do on the way.
+   */
+  following?: { trip: TransitItinerary; query: string };
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -331,6 +336,8 @@ export type Action =
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "openRentals" }
+  /** Sets out on a trip, or goes on another way. */
+  | { type: "followTrip"; trip: TransitItinerary; query: string }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
   | {
@@ -491,7 +498,13 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
+  const {
+    transitCursors: _cursors,
+    destinationQuery: _query,
+    rentals: _rentals,
+    following: _following,
+    ...rest
+  } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -1062,6 +1075,12 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "directions",
         rentals: { status: "loading", itineraries: [], selectedRoute: 0 },
       };
+    case "followTrip":
+      return {
+        ...state,
+        view: "directions",
+        following: { trip: action.trip, query: action.query },
+      };
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {
@@ -1263,6 +1282,7 @@ export function reducer(state: AppState, action: Action): AppState {
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
         rentals: _rentals,
+        following: _following,
         tripImport: _pending,
         place: _place,
         pendingLabel: _label,

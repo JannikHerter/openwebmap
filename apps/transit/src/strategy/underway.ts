@@ -16,6 +16,8 @@ export interface FollowedRide {
   arrival: string;
   /** Seconds on foot after it: to the next ride, or to the destination. */
   walk: number;
+  /** One stays in the vehicle of the ride before: it goes on under another number. */
+  stay?: boolean;
 }
 
 /** Where somebody is on their trip. */
@@ -53,7 +55,8 @@ export function rideOf(vehicle: MotisLeg, ride: FollowedRide): MotisLeg | undefi
   const on = stops.findIndex((s) => at(s.scheduledDeparture, ride.departure));
   const off = stops.findLastIndex((s) => at(s.scheduledArrival, ride.arrival));
   if (on < 0 || off <= on) return undefined;
-  return part(vehicle, stops, on, off);
+  const found = part(vehicle, stops, on, off);
+  return ride.stay ? { ...found, interlineWithPreviousLeg: true } : found;
 }
 
 function part(vehicle: MotisLeg, stops: MotisPlace[], on: number, off: number): MotisLeg {

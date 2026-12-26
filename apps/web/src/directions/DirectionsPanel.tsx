@@ -47,6 +47,7 @@ import {
   partialTransitCoverage,
   type TransitGap,
 } from "../transit/coverage.ts";
+import { Following } from "../transit/Following.tsx";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -1138,6 +1139,16 @@ export function DirectionsPanel() {
     return (
       <>
         <RentalResults />
+        <LiveShare onlyActive />
+      </>
+    );
+  }
+
+  if (state.following) {
+    return (
+      <>
+        {/* (another way is another trip: what they said about the last one is over) */}
+        <Following key={state.following.trip.id} {...state.following} />
         <LiveShare onlyActive />
       </>
     );
