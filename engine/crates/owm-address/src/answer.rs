@@ -399,8 +399,9 @@ impl<'a> Case<'a> {
             }
         }
         let on_street = street_numbers(&self.thing.tags);
-        if let Some(own) = on_street.first().and_then(|n| count(n)) {
-            all.iter_mut().for_each(|c| c.next = self.continues(own, c.key));
+        let counts: Vec<u32> = on_street.iter().filter_map(|n| count(n)).collect();
+        if !counts.is_empty() {
+            all.iter_mut().for_each(|c| c.next = self.continues(&counts, c.key));
         }
         let near = self.e.roads_near(self.at, reach);
         let mut roads: Vec<(f64, &Road)> =
@@ -470,13 +471,15 @@ impl<'a> Case<'a> {
         }
     }
 
-    /// Whether the houses beside this one that are on `street` have the numbers next to `own`.
-    fn continues(&self, own: u32, street: Word) -> bool {
+    /// Whether the houses beside this one that are on `street` have the numbers next to one of its `own`.
+    fn continues(&self, own: &[u32], street: Word) -> bool {
         let near = self.near(0).iter().take_while(|(metres, _)| *metres < 40.0);
         let mut on_street = near.filter(|(_, w)| w.street_key.or(w.place_key) == Some(street));
         on_street.any(|(_, w)| {
-            let n = w.street_number.and_then(|n| count(self.e.words.text(n)));
-            n.is_some_and(|n| n != own && n % 2 == own % 2 && n.abs_diff(own) <= 4)
+            let next = |n: u32| own.iter().any(|own| n != *own && n % 2 == own % 2 && n.abs_diff(*own) <= 4);
+            w.street_number.is_some_and(|n| {
+                split_numbers(self.e.words.text(n)).iter().filter_map(|n| count(n)).any(next)
+            })
         })
     }
 

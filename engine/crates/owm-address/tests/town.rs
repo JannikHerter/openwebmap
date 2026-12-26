@@ -85,6 +85,22 @@ fn a_street_has_each_number_once() {
     {
         assert_eq!(street(other).as_deref(), Some(name), "{other}");
     }
+    // the bonus for the next number doesn't depend on which of several is written first
+    for beside in ["9;20", "20;9"] {
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (100.0, 15.0), &format!("addr:housenumber={beside}, addr:street=High Street")),
+        ];
+        for own in ["5", "5;30", "30;5"] {
+            let house = point(9, (100.0, 27.0), &format!("addr:housenumber={own}"));
+            assert_eq!(
+                self::street(&ask("de", &things, &[], &house)),
+                Some("High Street"),
+                "{own} beside {beside}"
+            );
+        }
+    }
     // a shop in the same house has its address: that is no other house
     let things = [
         road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
