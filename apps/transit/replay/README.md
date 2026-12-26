@@ -188,6 +188,7 @@ The counts of `learn` also say how often a change fails. The transit service use
 ```bash
 python3 change_risk.py ch=<model>[,<model of later days>…] de=<model>[,…] > ../src/change-risk.json   # then `pnpm fix`
 python3 change_risk.py --compare ch=<model> ch=<model of later days>        # how well one month foretells the next
+python3 change_risk.py --pairs ch=<model> <later days…>                     # against vehicles that really met there
 ```
 
 `ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours

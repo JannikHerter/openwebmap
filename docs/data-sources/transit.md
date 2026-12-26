@@ -1676,7 +1676,9 @@ happens when a change fails. The connection list of both apps therefore asks wit
   changes and no more risk leaves and arrives within half of what the changes are worth.
 
 **How often a change fails** (`lateChance`) depends on the classes of the two vehicles, the minutes
-left after the walk to the platform, and the country of the stop. It goes by the stop's position:
+left after the walk to the platform, and the country in which the arriving vehicle was an hour before (as far
+as the trip shows its way; without measured delays there, the country of the stop): a train that comes from Germany to
+Basel is as late as German trains are. It goes by the stops' positions:
 MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too. MOTIS has one mode for all regional
 trains, so a regional express (RE, IR, MEX …) is told by its name.
 
@@ -1697,15 +1699,26 @@ trains, so a regional express (RE, IR, MEX …) is told by its name.
 | Regional express onto regional, Switzerland | 3.6 % | 1.4 % | 12.9 %, 4.7 % |
 | Regional express onto regional, Germany | 18.3 % | 9.6 % | 12.9 %, 4.7 % |
 
-Learned from the first of those months and compared with the second (2 to 15 minutes to spare, all
-pairs of kinds), the table is wrong by 0.6 percentage points on average in Switzerland and 0.5 in
-Germany, the guess by 9.2 and 4.0. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
+**Is it right?** Learned from the first of those months and compared with vehicles that really met at a station in the second
+(2026-12-26: nine days in Germany, five in Switzerland at a quarter of the stations; `change_risk.py --pairs`):
+
+| Minutes to spare | Germany: the table says | really missed | Switzerland: the table says | really missed |
+| --- | --- | --- | --- | --- |
+| 2 to 4 | 16.9 % | 14.0 % | 7.8 % | 9.2 % |
+| 5 to 7 | 9.1 % | 8.2 % | 2.4 % | 2.8 % |
+| 8 to 10 | 6.0 % | 5.8 % | 1.1 % | 1.2 % |
+| 11 to 15 | 3.7 % | 3.8 % | 0.5 % | 0.6 % |
+
+For single pairs of kinds and minutes it is 1.7 and 0.9 points off on average, 6.8 and 5.4 at most: onto a suburban train in Germany
+fewer changes fail than it says, onto a bus in Switzerland more. These are any two vehicles at a station, not only
+changes that somebody planned. The table itself hardly changes from one month to the next (0.6 points in Switzerland, 0.5 in Germany; the guess
+is 9.2 and 4.0 away from the second month's), which says that it is steady, not that it is right. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
 9 instead of 22 of 44 Swiss trips get a warning, 33 of 134 instead of 34 of 135 German ones; the suggested
 trip stayed the same in all. Ways on looked for: 67 instead of 74, and 163 instead of 151.
 
 What the table can't say: it is the risk before the trip starts, also when live times are known; the
-two vehicles count as independent; a train that waits for the change or doesn't run at all isn't in
-it; and a German train nobody reported looks punctual. Make it again with
+two vehicles count as independent (what that costs is in the comparison above, trains that wait included); a train that
+doesn't run at all isn't in it; and a German train nobody reported looks punctual. Make it again with
 `apps/transit/replay/change_risk.py` (what it needs: that folder's README). The way on and its
 arrival come from the timetable, with live times where a feed has them.
 
