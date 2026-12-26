@@ -52,7 +52,7 @@ A **pack** is one immutable file of blocks (`owm-store`, layout in `src/pack.rs`
 - Checked while reading: root → directory page → block, each by CRC.
 - Codec: deflate, because its decoder is 11 kB of WASM (zstd: 26 kB) and zstd-19 saves only 0–13 % on our data (measured, 16 KB blocks).
   Data that is packed well already (bits, deltas) uses `raw`. In an update file also `patch` (PR #841): copies from the base pack's block + new bytes, then deflate, or the whole block, whichever is
-  smaller. Always against the base pack (never patch on patch), both blocks in one round trip. A day of the Dutch timetable: 3.3 MB → 459 KB. The directory's CRC is then the patch's: compare versions of a
+  smaller. Always against the base pack (never patch on patch), both blocks in one round trip. Two days of the Dutch timetable: 3.3 MB → 458 KB. The directory's CRC is then the patch's: compare versions of a
   block by it only within one pack.
 
 **Reading never does IO.** `store.block(&dataset, "section", key)` answers the block, `None`, or `Stop::Miss` after noting the range.
