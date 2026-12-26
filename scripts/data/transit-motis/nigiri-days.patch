@@ -1,5 +1,5 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..79bfaff 100644
+index 3880488..b695f8d 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
 @@ -106,6 +106,15 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
@@ -18,7 +18,7 @@ index 3880488..79bfaff 100644
  struct delay_propagation {
    unixtime_t pred_time_;
    duration_t pred_delay_;
-@@ -626,6 +635,101 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +635,105 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
@@ -86,13 +86,16 @@ index 3880488..79bfaff 100644
 +}
 +
 +// The day (as in start_date) on or next to `day` whose run of the trip is
-+// closest to `t`, if one is less than `max` away. On a tie it's `day`.
-+std::optional<date::sys_days> get_closest_day(timetable const& tt,
-+                                              source_idx_t const src,
-+                                              gtfsrt::TripDescriptor td,
-+                                              date::sys_days const day,
-+                                              unixtime_t const t,
-+                                              i32_minutes const max) {
++// closest to `t`, if one is less than `max` away and fits all the `times`. On a
++// tie it's `day`.
++std::optional<date::sys_days> get_closest_day(
++    timetable const& tt,
++    source_idx_t const src,
++    gtfsrt::TripDescriptor td,
++    date::sys_days const day,
++    unixtime_t const t,
++    i32_minutes const max,
++    std::optional<time_range> const& times = std::nullopt) {
 +  td.clear_start_date();
 +  auto best = std::optional<date::sys_days>{};
 +  auto best_distance = max;
@@ -103,7 +106,8 @@ index 3880488..79bfaff 100644
 +      auto const distance = t < first_dep  ? first_dep - t
 +                            : t > last_arr ? t - last_arr
 +                                           : i32_minutes{0};
-+      if (distance < best_distance) {
++      if (distance < best_distance &&
++          (!times.has_value() || is_plausible(tt, r, *times))) {
 +        best = d;
 +        best_distance = distance;
 +      }
@@ -120,7 +124,7 @@ index 3880488..79bfaff 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +742,16 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +746,16 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -138,7 +142,7 @@ index 3880488..79bfaff 100644
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +995,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +999,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -147,7 +151,7 @@ index 3880488..79bfaff 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,13 +1004,44 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,13 +1008,46 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
@@ -157,18 +161,20 @@ index 3880488..79bfaff 100644
 +      auto const has_start_date = !td.start_date().empty();
 +      if (find_day && !has_start_date) {
 +        // Not always `today`: a bus at 1:30 can be yesterday's, "25:30".
-+        auto const day =
-+            times.has_value()
-+                ? get_closest_day(
-+                      tt, src, td,
-+                      std::chrono::time_point_cast<date::sys_days::duration>(
-+                          times->first_),
-+                      times->first_, kMaxLate)
-+                : get_closest_day(
-+                      tt, src, td, today,
-+                      std::chrono::time_point_cast<unixtime_t::duration>(
-+                          message_time),
-+                      kNear);
++        auto day = std::optional<date::sys_days>{};
++        if (times.has_value()) {
++          day = get_closest_day(
++              tt, src, td,
++              std::chrono::time_point_cast<date::sys_days::duration>(
++                  times->first_),
++              times->first_, kMaxLate, times);
++        }
++        if (!day.has_value()) {
++          day = get_closest_day(
++              tt, src, td, today,
++              std::chrono::time_point_cast<unixtime_t::duration>(message_time),
++              kNear);
++        }
 +        set_start_date(td, day.value_or(today));
 +      }
 +
@@ -194,7 +200,7 @@ index 3880488..79bfaff 100644
            rtt.cancel_run(r);
            ++stats.total_entities_success_;
          } else if (!added) {
-@@ -907,7 +1051,31 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -907,7 +1057,31 @@ statistics gtfsrt_update_msg(timetable const& tt,
          }
  
          return utl::continue_t::kContinue;
@@ -209,7 +215,7 @@ index 3880488..79bfaff 100644
 +          auto const date =
 +              loader::gtfs::parse_date(utl::parse<unsigned>(td.start_date()));
 +          set_start_date(
-+              td, get_closest_day(tt, src, td, date, times->first_, kNear)
++              td, get_closest_day(tt, src, td, date, times->first_, kNear, times)
 +                      .value_or(date));
 +        }
 +        check_times = !is_cancelled && goes_by_times(entity.trip_update());
@@ -242,10 +248,10 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..d357147
+index 0000000..bc0069e
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,309 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
@@ -330,6 +336,7 @@ index 0000000..d357147
 +  std::optional<int> delay_{};
 +  bool cancelled_{false};
 +  std::optional<date::sys_seconds> arrival_{};  // at A
++  std::optional<date::sys_seconds> arrival_at_b_{};
 +};
 +
 +// Midnight between 25 (a Friday) and 26 December.
@@ -373,12 +380,20 @@ index 0000000..d357147
 +      stu->mutable_departure()->set_delay(*u.delay_);
 +    }
 +  }
++  if (u.arrival_at_b_.has_value()) {
++    auto* const stu = tu->add_stop_time_update();
++    stu->set_stop_sequence(2U);
++    stu->mutable_arrival()->set_time(
++        static_cast<std::int64_t>(to_unix(*u.arrival_at_b_)));
++    if (u.delay_.has_value()) {
++      stu->mutable_arrival()->set_delay(*u.delay_);
++    }
++  }
 +  rt::gtfsrt_update_msg(tt, rtt, source_idx_t{0}, "tag", msg);
 +
 +  auto changed = std::string{};
-+  for (auto const* const day :
-+       {"20261223", "20261224", "20261225", "20261226", "20261227",
-+        "20270120"}) {
++  for (auto const* const day : {"20261223", "20261224", "20261225", "20261226",
++                                "20261227", "20270120"}) {
 +    auto td = transit_realtime::TripDescriptor{};
 +    td.set_trip_id(u.trip_id_);
 +    td.set_start_date(day);
@@ -495,8 +510,8 @@ index 0000000..d357147
 +                             departure));
 +}
 +
-+// The times next to the delays can be the scheduled ones (Trenitalia in France) or
-+// hours off (Renfe).
++// The times next to the delays can be the scheduled ones (Trenitalia in France)
++// or hours off (Renfe).
 +TEST(rt, gtfsrt_day_delay_before_time) {
 +  auto const departure = kUtcMidnight - 5h;  // EVENING on the 25th
 +  for (auto const time : {departure, departure - 2h, departure - 5h}) {
@@ -523,14 +538,28 @@ index 0000000..d357147
 +
 +// More than 22 days: there's no room for its times.
 +TEST(rt, gtfsrt_day_far_ahead) {
-+  EXPECT_EQ("", changed_days({.trip_id_ = "FAR_AHEAD",
-+                              .date_ = "20270120",
-+                              .delay_ = 240},
-+                             kUtcMidnight));
++  EXPECT_EQ("",
++            changed_days(
++                {.trip_id_ = "FAR_AHEAD", .date_ = "20270120", .delay_ = 240},
++                kUtcMidnight));
 +  EXPECT_EQ("20270120:x ", changed_days({.trip_id_ = "FAR_AHEAD",
 +                                         .date_ = "20270120",
 +                                         .cancelled_ = true},
 +                                        kUtcMidnight));
++}
++
++// One time is a day early: no reason to go to the day before.
++TEST(rt, gtfsrt_day_one_wrong_time) {
++  auto const departure = kUtcMidnight + 30min;  // NIGHT of the 25th
++  for (auto const* const date : {"20261225", ""}) {
++    EXPECT_EQ("20261225:7 ",
++              changed_days({.trip_id_ = "NIGHT",
++                            .date_ = date,
++                            .time_ = departure + 7min,
++                            .delay_ = 7 * 60,
++                            .arrival_at_b_ = departure + 37min - 24h},
++                           departure));
++  }
 +}
 diff --git a/test/rt/gtfsrt_start_date_test.cc b/test/rt/gtfsrt_start_date_test.cc
 new file mode 100644
