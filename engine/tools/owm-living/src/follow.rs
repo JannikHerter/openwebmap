@@ -163,6 +163,20 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
     Ok(Some(base))
 }
 
+/// The number of `file`, if it is the next one after `sequence`. Its name says it: "4927.osc.gz", or as on the server only the
+/// last three digits, "927.osc.gz". One that is missing would stay a gap, and one taken twice would count too far, so that a
+/// later one is skipped.
+pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let digits = name.split('.').next().unwrap_or_default();
+    let next = sequence + 1;
+    let is_next = |n: u64| n == next || digits.len() == 3 && n == next % 1000;
+    if sequence == 0 || !digits.parse().is_ok_and(is_next) {
+        return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
+    }
+    Ok(next)
+}
+
 /// Takes the planet's minutely files that follow into a region's store. Their names are their sequence numbers. None
 /// may be missing: a gap would stay.
 pub fn take_minutes(

@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::sync_channel;
+use std::sync::Mutex;
+use std::sync::mpsc::{channel, sync_channel};
 
 use owm_address::answer::Rules;
 use owm_address::country::Role;
@@ -45,6 +46,9 @@ const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
 pub const VERSION: u32 = 13;
+/// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
+const AHEAD: usize = 64;
+const TOGETHER: usize = 8;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -644,7 +648,7 @@ fn obj_id(id: Id) -> ObjId {
 }
 
 /// Does `work` with each of `all` on every core, each core with its own reader. `each` gets the results one by one, in
-/// the order of `all`. Usually few of them are in memory at once: while one takes long, the later ones wait for it.
+/// the order of `all`. While one takes long, the later ones wait for it in memory: at most [`AHEAD`] for each core.
 fn on_all_cores<T: Sync, R: Send>(
     store: &Store,
     all: &[T],
@@ -653,16 +657,22 @@ fn on_all_cores<T: Sync, R: Send>(
 ) -> io::Result<()> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let next = AtomicUsize::new(0);
+    // whoever takes some has to have a permit, and there is a new one when some are through
+    let (permit, permits) = channel();
+    (0..cores * AHEAD / TOGETHER).for_each(|_| permit.send(()).expect("the other end is here"));
+    let permits = Mutex::new(permits);
     std::thread::scope(|threads| {
         let (send, receive) = sync_channel(8 * cores);
+        // (gone with the end of this scope, after an error too: then nobody waits for it any more)
+        let permit = permit;
         for _ in 0..cores {
-            let (send, next, work) = (send.clone(), &next, &work);
+            let (send, next, work, permits) = (send.clone(), &next, &work, &permits);
             threads.spawn(move || {
                 let mut near = Near::new(store);
-                loop {
+                while permits.lock().is_ok_and(|p| p.recv().is_ok()) {
                     // some neighbours at a time: they read the same around them
-                    let from = next.fetch_add(8, Ordering::Relaxed);
-                    let some = all.get(from..all.len().min(from + 8)).unwrap_or_default();
+                    let from = next.fetch_add(TOGETHER, Ordering::Relaxed);
+                    let some = all.get(from..all.len().min(from + TOGETHER)).unwrap_or_default();
                     if some.is_empty() {
                         return;
                     }
@@ -682,6 +692,10 @@ fn on_all_cores<T: Sync, R: Send>(
             while let Some(done) = early.remove(&first) {
                 each(&all[first], done)?;
                 first += 1;
+                if first.is_multiple_of(TOGETHER) {
+                    // (all may have found nothing more to do)
+                    let _ = permit.send(());
+                }
             }
         }
         Ok(())
@@ -893,7 +907,7 @@ fn put_postcodes(store: &mut Store, changes: Sums) -> io::Result<()> {
     answers.into_iter().try_for_each(|(p, block)| store.kv.put((Section::PostcodeRecords, p.0), block))
 }
 
-/// The lines of an object or a postcode before and now, by its id as in `dump::id`. Without those that are the same.
+/// The lines of an object or a postcode before and now, by its id as in `dump::id`, or of a country ("country lu"). Without those that are the same.
 pub type Changes = BTreeMap<String, [Option<Vec<u8>>; 2]>;
 
 /// `side`: 0 before, 1 now. An object that moved to another piece is gone in one and new in the other.
@@ -912,7 +926,7 @@ pub fn json(id: &str, [before, now]: &[Option<Vec<u8>>; 2]) -> io::Result<Value>
     };
     let lines = String::from_utf8_lossy(now.as_deref().unwrap_or_default());
     let lines = lines.lines().map(serde_json::from_str).collect::<Result<Vec<Value>, _>>()?;
-    let records: Vec<&Value> = lines.iter().flat_map(dump::records).collect();
+    let records: Vec<&Value> = lines.iter().filter_map(|l| l["content"].as_array()).flatten().collect();
     Ok(json!({"id": id, "is": is, "records": records}))
 }
 
@@ -999,12 +1013,8 @@ pub fn update(
     all: &mut Touched,
     settings: &Settings,
 ) -> io::Result<()> {
-    if store.kv.records != Some(VERSION) {
-        // only the changed ones would be there
-        return Err(io::Error::other(
-            "no records of this version in the store: `owm-places records` makes them",
-        ));
-    }
+    // only the changed ones would be there
+    complete(store)?;
     if part.first {
         *all = Touched::default();
     }
@@ -1100,13 +1110,20 @@ fn differ<K: Ord, V: PartialEq>(
     }
 }
 
+/// An error if the store doesn't have all records, and of this version. A build that was stopped halfway leaves some.
+pub fn complete(store: &Store) -> io::Result<()> {
+    if store.kv.records == Some(VERSION) {
+        return Ok(());
+    }
+    let what = store.kv.records.map_or("no finished".into(), |v| format!("version {v} of the"));
+    let dir = store.kv.dir().display();
+    Err(io::Error::other(format!("{dir} has {what} records, not version {VERSION}: `owm-places records` makes them")))
+}
+
 /// What is different in `now` from `before`, of which one began as a fork of the other.
 pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
-    if [before, now].iter().any(|s| s.kv.records.is_some_and(|v| v != VERSION)) {
-        return Err(io::Error::other(
-            "the records of one store are of another version: make them again, and a new mark",
-        ));
-    }
+    complete(before)?;
+    complete(now)?;
     let mut changes = Changes::new();
     for piece in now.kv.may_differ(&before.kv, Section::Records)? {
         differ(&read_records(before, piece)?, &read_records(now, piece)?, |id, side, written| {
@@ -1117,6 +1134,16 @@ pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
         differ(&read_postcodes(before, piece)?, &read_postcodes(now, piece)?, |key, side, (_, line)| {
             note(&mut changes, format!("{} {}", key.0, key.1), side, line);
         });
+    }
+    // the names of the countries, which no record has
+    for block in now.kv.may_differ(&before.kv, Section::Relations)? {
+        for (side, store) in [before, now].into_iter().enumerate() {
+            for one in countries(store.relations(block)?.values())["content"].as_array().into_iter().flatten() {
+                let line = json!({"type": "CountryInfo", "content": [one]}).to_string();
+                let id = format!("country {}", one["country_code"].as_str().unwrap_or_default());
+                note(&mut changes, id, side, line.as_bytes());
+            }
+        }
     }
     // (something moved from one piece to another, and is else as it was)
     changes.retain(|_, [before, now]| before != now);
@@ -1145,6 +1172,7 @@ pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<
 mod tests {
     use super::*;
     use crate::importance;
+    use crate::mark::Mark;
     use owm_living::apply::apply;
     use owm_living::build::build_from;
     use owm_living::model::{Member, Node, Object as Osm, Way};
@@ -1731,6 +1759,97 @@ mod tests {
             assert_eq!(addresses(&store), written(names[0].1, names[2].1));
         }
         let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
+    fn country(name: &str) -> BTreeMap<ObjId, Osm> {
+        let tags = |all: &[(&str, &str)]| {
+            Tags::new(all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        };
+        let border = [
+            ("type", "boundary"),
+            ("boundary", "administrative"),
+            ("admin_level", "2"),
+            ("ISO3166-1:alpha2", "LU"),
+            ("name", name),
+        ];
+        let pos = Pos { lon: 61_000_000, lat: 496_000_000 };
+        let house = [("addr:housenumber", "1"), ("addr:street", "Weg")];
+        let all = [
+            Osm::Node(Node { id: 1, version: 1, pos, tags: tags(&house) }),
+            Osm::Relation(Relation { id: 9, version: 1, tags: tags(&border), members: vec![] }),
+        ];
+        all.into_iter().map(|o| (o.id(), o)).collect()
+    }
+
+    #[test]
+    fn a_mark_remembers_the_store_until_the_next_one_is_there() {
+        let settings = Settings { home: "lu" };
+        let [at, other, dir] = ["marked", "not-a-mark", "mark-of"].map(|n| folder(n.into()));
+        let state = country("Land");
+        let mut store = built(&state, &at, &settings);
+        // what is no mark stays as it is: a folder of somebody else, the store itself
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("1"), "mine").unwrap();
+        for not_ours in [&other, &at] {
+            assert!(Mark::create(not_ours).is_err() && Mark::open(not_ours).is_err());
+        }
+        assert_eq!(std::fs::read_to_string(other.join("1")).unwrap(), "mine");
+        assert!(Mark::open(&dir).is_err() && !dir.exists(), "a mark that isn't there isn't an empty one");
+
+        let mark = Mark::create(&dir).unwrap();
+        assert!(Mark::open(&dir).is_err(), "another program uses it");
+        let now = mark.now(&mut store).unwrap();
+        mark.keep(now).unwrap();
+        let named = |name: &str| country(name).remove(&ObjId { kind: Kind::Relation, id: 9 }).unwrap();
+        change(&mut store, vec![vec![Change::Set(named("Pays"))]], &settings);
+        // twice, as if the first run was stopped before the end
+        for _ in 0..2 {
+            let now = mark.now(&mut store).unwrap();
+            let changes = since(&mark.last().unwrap(), &now).unwrap();
+            let lines: Vec<_> = changes.iter().map(|(id, sides)| json(id, sides).unwrap()).collect();
+            let names = json!([{"country_code": "lu", "name": {"name": "Pays"}}]);
+            assert_eq!(lines, [json!({"id": "country lu", "is": "changed", "records": names})]);
+        }
+        let now = mark.now(&mut store).unwrap();
+        mark.keep(now).unwrap();
+        let now = mark.now(&mut store).unwrap();
+        assert!(since(&mark.last().unwrap(), &now).unwrap().is_empty());
+
+        // a build that was stopped halfway: not everything is gone, nobody knows
+        store.kv.records = None;
+        store.kv.commit().unwrap();
+        assert!(mark.now(&mut store).is_err() && since(&mark.last().unwrap(), &store).is_err());
+        assert!(mark.last().unwrap().kv.records == Some(VERSION));
+        let _ = [at, other, dir].map(std::fs::remove_dir_all);
+    }
+
+    #[test]
+    fn a_slow_piece_holds_the_others_up() {
+        let at = folder("ahead".into());
+        let store = built(&country("Land"), &at, &Settings { home: "lu" });
+        let cores = std::thread::available_parallelism().unwrap().get();
+        let limit = cores * AHEAD;
+        let (started, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let all: Vec<usize> = (0..3 * limit).collect();
+        let work = |_: &mut Near, n: &usize| {
+            assert!(*n < done.load(Ordering::SeqCst) + limit, "{n} waits in memory");
+            started.fetch_add(1, Ordering::SeqCst);
+            // the first is ready when nobody can go on without it (those it was taken with come after it)
+            while *n == 0 && cores > 1 && started.load(Ordering::SeqCst) < limit - TOGETHER + 1 {
+                std::thread::yield_now();
+            }
+            Ok(*n)
+        };
+        on_all_cores(&store, &all, work, |n, result| {
+            assert_eq!((*n, result), (done.fetch_add(1, Ordering::SeqCst), *n));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(done.into_inner(), all.len());
+        // after an error everybody stops
+        let failed = on_all_cores(&store, &all, |_, n| Ok(*n), |_, _| Err::<(), _>(broken("test")));
+        assert!(failed.is_err());
+        let _ = std::fs::remove_dir_all(at);
     }
 
     #[test]

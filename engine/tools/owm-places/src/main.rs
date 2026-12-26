@@ -6,6 +6,7 @@ mod dump;
 mod extract;
 mod importance;
 mod living;
+mod mark;
 mod middle;
 mod objects;
 mod postcodes;
@@ -20,9 +21,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use owm_living::apply::Delta;
-use owm_living::follow::{Part, follow, open_base, remove, take_with};
+use owm_living::follow::{Part, follow, next_file, open_base, take_with};
 use owm_living::store::{Store, compare};
 use serde_json::Value;
+
+use crate::mark::Mark;
 
 const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
@@ -30,8 +33,9 @@ owm-places records [--views <qrank.csv>] <store> [<records.jsonl or -> [<time>]]
                                                             the same inside a store of owm-living: `apply` keeps them up to date
 owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
-owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
-                                                            of the store, so it takes no space
+owm-places mark <mark> <store>                              remembers in the folder <mark> how the store is now. It shares the
+                                                            store's files, so it takes no space
+owm-places since <mark> <store> <changes.jsonl>             which records changed since then, and sets the mark anew
 owm-places check <store> <new store>                        makes the records anew in a fork: are they the same?
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
@@ -105,8 +109,8 @@ fn main() -> ExitCode {
             let base = open_base(&store)?;
             for file in files {
                 let start = std::time::Instant::now();
+                let sequence = next_file(Path::new(file), store.kv.sequence)?;
                 let changes = owm_living::osc::read(Path::new(file))?;
-                let sequence = store.kv.sequence + 1;
                 let taken = take_with(&mut store, base.as_ref(), changes, sequence, Some(&update))?;
                 println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
             }
@@ -118,17 +122,21 @@ fn main() -> ExitCode {
         ["follow", dir, region, daily, "once"] => {
             follow(Path::new(dir), Path::new(region), daily, true, Some(&update))
         }
+        ["mark", mark, dir] => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            living::complete(&store)?;
+            let mark = Mark::create(Path::new(mark))?;
+            let now = mark.now(&mut store)?;
+            mark.keep(now)
+        })(),
         ["since", mark, dir, out] => (|| {
+            let mark = Mark::open(Path::new(mark))?;
+            let last = mark.last()?;
             // the store can go on meanwhile: what is compared is what the next mark has
-            let (next, mut store) = (PathBuf::from(format!("{mark}.new")), Store::open(Path::new(dir))?);
-            remove(&next)?;
-            let sequence = store.kv.sequence;
-            let now = Store { kv: store.kv.fork(&next, sequence)? };
-            drop(store);
-            let changes = living::since(&Store::open(Path::new(mark))?, &now)?;
+            let now = mark.now(&mut Store::open(Path::new(dir))?)?;
+            let changes = living::since(&last, &now)?;
             write(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
-            remove(Path::new(mark))?;
-            std::fs::rename(next, mark)
+            mark.keep(now)
         })(),
         ["check", dir, new] => (|| {
             let mut store = Store::open(Path::new(dir))?;
@@ -166,5 +174,21 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_is_taken_once_and_none_is_left_out() {
+        let next = |file: &str, sequence| next_file(Path::new(file), sequence).ok();
+        assert_eq!(next("days/4928.osc.gz", 4927), Some(4928));
+        assert_eq!((next("928.osc.gz", 4927), next("000.osc.gz", 4999)), (Some(4928), Some(5000)));
+        for wrong in ["4927.osc.gz", "927.osc.gz", "4929.osc.gz", "28.osc.gz", "day.osc.gz"] {
+            assert_eq!(next(wrong, 4927), None, "{wrong}");
+        }
+        assert_eq!(next("1.osc.gz", 0), None, "the store doesn't know its day");
     }
 }
