@@ -10,6 +10,7 @@ import {
   centreOf,
   insideOf,
   known,
+  mainType,
   oldPlaces,
   type PlaceResult,
   placeResult,
@@ -49,7 +50,7 @@ const FIELDS: Record<string, (p: PlaceResult, f: Found) => unknown> = {
   plusCode: () => null,
   postalAddress: () => null,
   priceLevel: () => null,
-  primaryType: (p) => p.types[0] ?? null,
+  primaryType: (p) => mainType(p.types) ?? null,
   primaryTypeDisplayName: () => null,
   rating: () => null,
   regularOpeningHours: () => null,
@@ -116,6 +117,7 @@ export class Place {
       region?: string;
     },
   ): Promise<{ places: Place[] }> {
+    const asked = { ...request };
     const find = async () => {
       known(request);
       return search({
@@ -129,7 +131,7 @@ export class Place {
       });
     };
     const found = await find().catch(failed("PLACES_SEARCH_TEXT"));
-    return { places: found.map((f) => placeOf(f, request)) };
+    return { places: found.map((f) => placeOf(f, asked)) };
   }
 
   static async searchNearby(request: {
@@ -149,6 +151,7 @@ export class Place {
     const mainly = request.includedPrimaryTypes ?? [];
     const not = request.excludedTypes ?? [];
     const notMainly = request.excludedPrimaryTypes ?? [];
+    const asked = { ...request };
     const find = async () => {
       known(request);
       tagsOf([...not, ...notMainly, ...mainly]);
@@ -162,7 +165,7 @@ export class Place {
       return near
         .filter((f) => {
           const own = placeResult(f).types;
-          const [main = ""] = own;
+          const main = mainType(own) ?? "";
           return (
             (!mainly.length || mainly.includes(main)) &&
             !own.some((t) => not.includes(t)) &&
@@ -172,7 +175,7 @@ export class Place {
         .slice(0, Math.min(20, request.maxResultCount ?? 20));
     };
     const found = await find().catch(failed("PLACES_NEARBY_SEARCH"));
-    return { places: found.map((f) => placeOf(f, request)) };
+    return { places: found.map((f) => placeOf(f, asked)) };
   }
 }
 
@@ -199,7 +202,7 @@ for (const name of Object.keys(FIELDS))
       return values.get(this)?.[name];
     },
   });
-/** What a site asked in, so that more about a place comes in the same language. */
+/** What a site asked in, so that more about a place comes in the same language. (A copy: it may change its request.) */
 interface Asked {
   language?: string | null | undefined;
   region?: string | null | undefined;
@@ -295,12 +298,13 @@ export class AutocompleteSuggestion {
     request: AutocompleteRequest,
   ): Promise<{ suggestions: AutocompleteSuggestion[] }> {
     const input = String(request?.input ?? "");
+    const asked = { ...request };
     if (!input.trim()) return { suggestions: [] };
     const found = await suggest({ ...request, input }).catch(failed("PLACES_AUTOCOMPLETE"));
     const origin = toLatLng(request.origin);
     return {
       suggestions: found.map(
-        (f) => new AutocompleteSuggestion(new PlacePrediction(f, input, origin, request)),
+        (f) => new AutocompleteSuggestion(new PlacePrediction(f, input, origin, asked)),
       ),
     };
   }

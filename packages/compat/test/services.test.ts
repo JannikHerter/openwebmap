@@ -220,11 +220,18 @@ describe("a place's types", () => {
       expect((await places({ includedPrimaryTypes: [type] })).places).toHaveLength(found);
       expect(await suggest(type)).toBe(found);
     }
+    expect(await suggest("establishment")).toBe(1);
     const { predictions } = await new g.places.AutocompleteService().getPlacePredictions({
       input: "Café",
       types: ["cafe"],
     });
     expect(predictions).toHaveLength(1);
+    const area = (type: string) => ({
+      geometry: cafe.geometry,
+      properties: { type, name: "Mitte", countrycode: "DE" },
+    });
+    reply = () => Response.json({ features: [area("district"), area("city")] });
+    for (const type of ["locality", "sublocality"]) expect(await suggest(type)).toBe(1);
   });
 });
 
@@ -242,8 +249,10 @@ describe("the language a site asks for", () => {
   });
   it("is still the one when a page asks for more about what it found", async () => {
     const request = { input: "x", textQuery: "x", language: "fr", region: "fr" };
-    const { suggestions } =
-      await g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+    const asking = g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+    request.language = "de"; // for its next question
+    const { suggestions } = await asking;
+    request.language = "fr";
     const chosen = suggestions[0].placePrediction.toPlace();
     const [found] = (await g.places.Place.searchByText({ ...request, fields: [] })).places;
     for (const place of [chosen, found]) {

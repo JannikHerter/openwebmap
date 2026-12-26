@@ -211,19 +211,24 @@ const LEVEL_TYPES = new Set(
   ),
 );
 
+/** What a place is in the first place. (`political` stands before what kind of area it is.) */
+export const mainType = (types: string[]) => first(types, (t) => t !== "political");
+
 /** `types` of an autocomplete, as what of our results fits. */
 function fits(f: Found, types: string[] | undefined, primary = false): boolean {
   if (!types?.length) return true;
   const level = levelOf(f);
   const poi = level === "address" && !f.properties.housenumber ? true : !!f.properties.osm_key;
   return types.some((t) => {
-    if (t === "(cities)" || t === "locality") return level === "city" || level === "district";
+    if (t === "(cities)" || (t === "locality" && !primary))
+      return level === "city" || level === "district";
     if (t === "(regions)")
       return ["city", "district", "county", "state", "country", "postcode"].includes(level);
     if (t === "address") return level === "address" || level === "street";
     if (t === "geocode") return true;
+    // (no place is this in the first place: for `primary`, too, it means any with a name)
     if (ANY.has(t)) return level === "address" && poi && !!f.properties.name;
-    return primary ? typesOf(f)[0] === t : typesOf(f).includes(t);
+    return primary ? mainType(typesOf(f)) === t : typesOf(f).includes(t);
   });
 }
 
