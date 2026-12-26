@@ -191,8 +191,8 @@ It applies the rule of 6 above to the publisher's own file, so it has to run aga
 nearly every day, Belfort and Concarneau a few times a year. **Nothing runs it yet and nothing is published.** The way we found
 simplest: the daily import writes the four files, our server gives them out, and the dataset's page links them once.
 
-It was compared with the changes in a timetable MOTIS built (2026-12-26, files of Denmark, Sweden and Luxembourg): all 43,099 between
-two stops that MOTIS offers have the same time. A change of more than 15 minutes can be in the file though MOTIS doesn't offer it.
+It was compared with the changes in a timetable MOTIS built (2026-12-26, files of Denmark, Sweden and Luxembourg): all 112,076 between
+two stops or at one that MOTIS offers have the same time, but for two Swedish stops over MOTIS' 255 minutes. A change of more than 15 minutes can be in the file though MOTIS doesn't offer it.
 
 ## What the Licence Mobilités asks
 
