@@ -164,8 +164,8 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
 }
 
 /// The number of `file`, if it is the next one after `sequence`. Its name says it: "4927.osc.gz", or as on the server only the
-/// last three digits, "927.osc.gz", the others in its folders if it is in such: "000/004/927.osc.gz". One that is missing would
-/// stay a gap, and one taken twice would count too far, so that a later one is skipped.
+/// last three digits, "927.osc.gz", the others in its folders as far as it is in such: "004/927.osc.gz", "000/004/927.osc.gz".
+/// One that is missing would stay a gap, and one taken twice would count too far, so that a later one is skipped.
 pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
     let next = sequence + 1;
     let digits = |path: Option<&Path>| -> Option<String> {
@@ -176,6 +176,7 @@ pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
     let (thousands, millions) = (file.parent(), file.parent().and_then(Path::parent));
     let is_next = match (digits(Some(file)), three(thousands), three(millions)) {
         (Some(c), Some(b), Some(a)) if c.len() == 3 => format!("{a}{b}{c}").parse() == Ok(next),
+        (Some(c), Some(b), None) if c.len() == 3 => format!("{b}{c}").parse() == Ok(next % 1_000_000),
         (Some(c), ..) => c.parse() == Ok(next) || c.len() == 3 && c.parse() == Ok(next % 1000),
         _ => false,
     };

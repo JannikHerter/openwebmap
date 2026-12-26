@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -1633,7 +1633,7 @@ mod tests {
             let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
             let records = lines.flat_map(|l| dump::records(&l).cloned().collect::<Vec<_>>());
             let ours = records.filter(|r| dump::id(r) == "W1").map(|r| {
-                assert_eq!([&r["osm_key"], &r["osm_value"]], ["place", "house"]);
+                assert_eq!([&r["osm_key"], &r["osm_value"], &r["on_line"]], [&json!("place"), &json!("house"), &json!(true)]);
                 let text = |v: &Value| v.as_str().unwrap().to_string();
                 let house = text(&r["address"]["street"]) + " " + &text(&r["housenumber"]);
                 (house, r["centroid"][0].as_f64().unwrap())
@@ -1790,6 +1790,8 @@ mod tests {
         // what is no mark stays as it is: a folder of somebody else, the store itself
         std::fs::create_dir(&other).unwrap();
         std::fs::write(other.join("1"), "mine").unwrap();
+        // (a folder can have the file's name too, and can be opened as a file)
+        std::fs::create_dir(other.join("owm-places-mark")).unwrap();
         for not_ours in [&other, &at] {
             assert!(Mark::create(not_ours).is_err() && Mark::open(not_ours).is_err());
         }
@@ -1800,6 +1802,9 @@ mod tests {
         assert!(Mark::open(&dir).is_err(), "another program uses it");
         let now = mark.now(&mut store).unwrap();
         mark.keep(now).unwrap();
+        // a store that somebody has put in here is no source, and it stays
+        let mut inside = Store { kv: store.kv.fork(&dir.join("20261223"), 1).unwrap() };
+        assert!(mark.now(&mut inside).is_err());
         let named = |name: &str| country(name).remove(&ObjId { kind: Kind::Relation, id: 9 }).unwrap();
         change(&mut store, vec![vec![Change::Set(named("Pays"))]], &settings);
         // twice, as if the first run was stopped before the end
@@ -1814,6 +1819,7 @@ mod tests {
         mark.keep(now).unwrap();
         let now = mark.now(&mut store).unwrap();
         assert!(since(&mark.last().unwrap(), &now).unwrap().is_empty());
+        assert!(complete(&inside).is_ok() && dir.join("20261223").is_dir());
 
         // a build that was stopped halfway: not everything is gone, nobody knows
         store.kv.records = None;

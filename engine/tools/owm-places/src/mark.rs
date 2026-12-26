@@ -1,9 +1,9 @@
 //! A mark: the store as it was when a reader last asked what changed, in a folder of its own. It shares the store's files.
 //!
 //! ```text
-//! <mark>/owm-places-mark   says that the folder is ours: only then something in it is ever removed. Held while it is used
-//! <mark>/last ─► 1         the store of the last time
-//! <mark>/2                 that of this time, until `last` leads to it
+//! <mark>/owm-places-mark    says that the folder is ours: only then something in it is ever removed. Held while it is used
+//! <mark>/last ─► marked-1   the store of the last time
+//! <mark>/marked-2           that of this time, until `last` leads to it
 //! ```
 
 use std::fs::{self, File};
@@ -16,6 +16,8 @@ use owm_living::store::Store;
 use crate::living;
 
 const NAME: &str = "owm-places-mark";
+const TEXT: &str = "a mark of owm-places: this program removes the folders marked-* in here\n";
+const STORE: &str = "marked-";
 
 pub struct Mark {
     dir: PathBuf,
@@ -27,6 +29,9 @@ impl Mark {
     pub fn open(dir: &Path) -> io::Result<Mark> {
         let none = |e| io::Error::new(io::ErrorKind::NotFound, format!("{} is no mark: {e}", dir.display()));
         let lock = File::open(dir.join(NAME)).map_err(none)?;
+        if io::read_to_string(&lock).map_err(none)? != TEXT {
+            return Err(none(io::Error::other(format!("{NAME} is something else"))));
+        }
         let busy = |_| io::Error::new(io::ErrorKind::ResourceBusy, "another program uses this mark");
         lock.try_lock().map_err(busy)?;
         Ok(Mark { dir: dir.to_owned(), _lock: lock })
@@ -35,7 +40,7 @@ impl Mark {
     /// A new one, or the one that is there. Not in a folder of something else.
     pub fn create(dir: &Path) -> io::Result<Mark> {
         match fs::create_dir(dir) {
-            Ok(()) => drop(File::create_new(dir.join(NAME))?),
+            Ok(()) => fs::write(dir.join(NAME), TEXT)?,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
@@ -51,12 +56,15 @@ impl Mark {
     /// `store` as it is now. `last` stays what it is until `keep`.
     pub fn now(&self, store: &mut Store) -> io::Result<Store> {
         living::complete(store)?;
+        if fs::canonicalize(store.kv.dir())?.starts_with(fs::canonicalize(&self.dir)?) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the store is in the mark itself"));
+        }
         // (left from a run that was stopped)
         self.tidy()?;
-        let last = fs::read_link(self.dir.join("last")).ok();
-        let last = last.and_then(|to| to.to_str()?.parse::<u64>().ok()).unwrap_or(0);
+        let last = self.kept()?;
+        let last = last.and_then(|to| to.to_str()?.strip_prefix(STORE)?.parse::<u64>().ok()).unwrap_or(0);
         let sequence = store.kv.sequence;
-        Ok(Store { kv: store.kv.fork(&self.dir.join((last + 1).to_string()), sequence)? })
+        Ok(Store { kv: store.kv.fork(&self.dir.join(format!("{STORE}{}", last + 1)), sequence)? })
     }
 
     /// `now` is the last time from here on.
@@ -69,12 +77,21 @@ impl Mark {
         self.tidy()
     }
 
-    /// Removes the stores `last` doesn't lead to. They have numbers as names.
+    /// Where `last` leads to, if there is one.
+    fn kept(&self) -> io::Result<Option<PathBuf>> {
+        match fs::read_link(self.dir.join("last")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            last => Ok(last.ok()),
+        }
+    }
+
+    /// Removes the stores of ours that `last` doesn't lead to.
     fn tidy(&self) -> io::Result<()> {
-        let last = fs::read_link(self.dir.join("last")).ok();
+        let last = self.kept()?;
         for entry in fs::read_dir(&self.dir)? {
             let name = PathBuf::from(entry?.file_name());
-            let is_store = name.to_str().is_some_and(|n| n.parse::<u64>().is_ok());
+            let is_store =
+                name.to_str().and_then(|n| n.strip_prefix(STORE)).is_some_and(|n| n.parse::<u64>().is_ok());
             if is_store && last.as_ref() != Some(&name) {
                 remove(&self.dir.join(name))?;
             }
