@@ -373,6 +373,24 @@ describe("following a trip", () => {
     expect(minutes(before.asked?.from).A).toBeGreaterThan(5);
   });
 
+  it("who got off where a train ends before their stop goes on from there", async () => {
+    const past = vehicle("1", [["A", 0], ["B", 30], ["C", 60], ["D", 100]]); // biome-ignore format: a row
+    past.to.cancelled = true;
+    const toD = [{ ...rides[0], toStopId: "D", arrival: at(100), walk: 300 }];
+    const skipped = { ride: 0, why: "skipped" };
+    const of = async (now: number) => await on(now, [past], { rides: toD });
+    expect(await of(58)).toMatchObject({ at: { ride: 0, aboard: true }, broken: skipped });
+    for (const now of [60, 61, 70]) {
+      const { at: where, broken, own, asked } = await of(now);
+      expect({ where, broken, own }).toEqual({
+        ...{ where: { ride: 0, aboard: false, since: T0 + 60 * 60_000 }, broken: skipped },
+        own: false,
+      });
+      expect(minutes(asked?.from)).toMatchObject({ C: 0 });
+      expect(asked?.query.get("time")).toBe(at(now).replace("Z", ".000Z"));
+    }
+  });
+
   it("before it starts, no way that leaves earlier than they wanted to", async () => {
     expect((await on(-120, [one(), two()])).asked?.query.get("time")).toBe(at(-10).replace("Z", ".000Z")); // biome-ignore format: a row
     expect((await on(-5, [one(), two()])).asked?.query.get("time")).toBe(at(-5).replace("Z", ".000Z")); // biome-ignore format: a row

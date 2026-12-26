@@ -260,6 +260,38 @@ test("a suggestion stays when the chances can't be had once, and isn't worked ou
   await waitFor(() => expect(chances()).toBe(3));
 });
 
+test("a way out is none any more when their own trip works again", async () => {
+  let late = 6;
+  let busy = false;
+  const app = await follow(() => ({ rides: [ride(1, late), ride(3)], better: late > 0, busy }));
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/miss ICE 118.*ICE 104/));
+  // (and the chances can't be had: nobody knows that the other way is better)
+  late = 0;
+  busy = true;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".following")).not.toContain("miss ICE 118"));
+  expect(app.$(".follow-way")).toBeNull();
+  await tick(MIN);
+  expect(app.$(".follow-way")).toBeNull();
+  expect(app.text(".follow-there")).toContain("95% sure");
+});
+
+test("a train that ended before their stop: the way on from there stays", async () => {
+  const toStay = { ...ride(1), to: { ...own.legs[1]?.to, cancelled: true } };
+  const inIt = { ...own, legs: [own.legs[1], ...other.legs.filter((l) => l.tripId)] };
+  let ended = false;
+  const app = await follow(() => ({
+    ...{ rides: [toStay, ride(3)], own: false },
+    ...(ended ? {} : { aboard: true, way: inIt }),
+  }));
+  await tick(8 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Get off.*ICE 104/));
+  ended = true;
+  await tick(3 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).not.toContain("Get off"));
+  expect(app.text(".follow-way")).toMatch(/does not stop.*ICE 104/);
+});
+
 test("a new problem is shown at once, and the way out as soon as it is known", async () => {
   let late = 0;
   const known = promised<void>();
@@ -389,6 +421,17 @@ test("a place beside the trip doesn't keep it from ending", async () => {
   await waitFor(() => expect(app.$(".trip-card")).toBeNull());
   expect(app.$(".following")).toBeNull();
   expect(app.$$(".itinerary-option")).toHaveLength(3);
+});
+
+test("on another way, taken with a place beside the trip, it ends at once too", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)], better: true }));
+  await waitFor(() => expect(app.text(".follow-way")).toContain("There is a better way now"));
+  await clickMap(app);
+  await waitFor(() => expect(app.$(".trip-card")).not.toBeNull());
+  await click(button("Go this way"));
+  await waitFor(() => expect(app.text(".follow-step")).toContain("ICE 104"));
+  await click(button("End trip"));
+  await waitFor(() => expect(app.$(".following")).toBeNull());
 });
 
 test("what another version of the app has kept is no trip", async () => {
