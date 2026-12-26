@@ -33,7 +33,8 @@ jobs:
           printf 'box\n1\n %s %s\n %s %s\n %s %s\n %s %s\n %s %s\nEND\nEND\n' $w $s $e $s $e $n $w $n $w $s > region.poly
           osmium extract --no-progress -s smart -b $w,$s,$e,$n data/old.osm.pbf -o small.osm.pbf
           $B build small.osm.pbf small > logs/build.log 2>&1; $B tiles small >> logs/build.log 2>&1
-          take() { $B fork small $1 7426612 > /dev/null; OPEN=$2 /usr/bin/time -f "%e s, %U s of CPU, %M KB" $B minutes $1 region.poly $3 data/minutes/*.osc.gz > logs/$1.log 2>&1; echo "== $1"; tail -n 1 logs/$1.log; }
+          for x in one day crumbs hours hours-crumbs; do $B fork small $x 7426612 > /dev/null; done
+          take() { OPEN=$2 /usr/bin/time -f "%e s, %U s of CPU, %M KB" $B minutes $1 region.poly $3 data/minutes/*.osc.gz > logs/$1.log 2>&1; echo "== $1"; tail -n 1 logs/$1.log; }
           # one by one takes longest: next to the others
           take one 33554432 1 & one=$!
           take day 33554432 1417; take crumbs 100000 1417; take hours 33554432 60; take hours-crumbs 300000 60
