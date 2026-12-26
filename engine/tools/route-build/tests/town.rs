@@ -1,12 +1,13 @@
 //! An artificial town, from its blocks to the files and back to routes: every route must be as good as a search
 //! over the whole town finds it, and break no rule.
 
-use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
+use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Limit, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Live;
 use owm_route::live::Frame;
 use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, Route, RouteJob};
+use owm_route::snap::Why;
 use owm_route::states::Roads;
 use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::{self, Key};
@@ -51,7 +52,8 @@ fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64
     let who = |open| u64::from(open) | 1 << 7 | slow(open);
     let access = who(open) | who(back) << 12;
     let (surface, lane) = (if open { 1 } else { 4 }, class / 2);
-    [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents)]
+    // (some have a limit for cars)
+    [speed | class << 54 | surface << 57, access | lane << 37, u64::from(residents) | 1 << 25]
 }
 
 /// The blocks are numbered as their keys sort: four by four, and four of those.
@@ -211,6 +213,10 @@ fn town(seed: u64) -> Town {
                 heading: s.heading,
                 ..Edge::default()
             };
+            // a few streets are too narrow for cars, and at some it depends on the hour
+            if let Some(&(kind, value)) = [(2, 150), (6, 0), (2, 250)].get(s.length as usize % 40) {
+                block.limits.push(Limit { edge: first + k as u32, kind: 1 << 6 | kind, value });
+            }
             block.edges.push(edge);
         }
         let count = block.edges.len() as u32 - first;
@@ -253,11 +259,19 @@ fn check(roads: &Roads, d: &Dictionary, r: &Route) {
     };
     let way: Vec<u32> =
         r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
+    let limit = |road: u32, kind: u32| {
+        let (b, k) = roads.place(road);
+        let x = roads.blocks[b as usize].limits.iter().find(|x| x.edge == k && x.kind & 63 == kind);
+        x.map(|x| x.value)
+    };
+    let hours = way.iter().any(|&r| limit(r, 6).is_some());
+    assert_eq!(r.hours, who == 1 && hours, "whether it depends on the hour");
     let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
     for (i, &road) in way.iter().enumerate() {
         let (_, e) = roads.edge(road);
         let w = d.ways[e.way as usize];
         assert_eq!(if e.reversed { w[4] } else { w[1] } & who, who, "against a one-way street");
+        assert!(who != 1 || limit(road, 2) != Some(150), "a car in a street that is too narrow");
         let Some(&next) = way.get(i + 1) else { continue };
         let (at, came) = roads.end(road).unwrap();
         assert_eq!(at, roads.start(next), "a gap");
@@ -312,7 +326,7 @@ fn build(seed: u64, part: usize, vehicle: Vehicle) -> (Town, String) {
         shapes: &|b, _| t.shapes[b].clone(),
         guide: &|_, _| vec![0; 4],
     };
-    graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
+    graph::write(&source, &folder, "town", "\"box\":[6,49.5,6.05,49.55]");
     tree::write(&folder, &options(vehicle, part));
     (t, folder)
 }
@@ -383,7 +397,7 @@ fn routes_are_the_best_and_break_no_rule() {
 fn closed_roads_and_jams_count() {
     let mut before = None;
     // (seeds of their own: the tests run at the same time)
-    for (seed, jams) in [(31, false), (32, true)] {
+    for (seed, jams, only_out) in [(31, false, false), (32, true, false), (33, false, true)] {
         let (vehicle, at) = (Vehicle::default(), 1_800_000_000_000);
         let (t, folder) = build(seed, WHOLE, vehicle);
         let mut rng = Rng(seed + 400);
@@ -394,17 +408,17 @@ fn closed_roads_and_jams_count() {
             let slow = (jams && rng.below(2) == 0).then(|| 5 + rng.below(20) as u32);
             for (e, i) in block.edges.iter().zip(0..) {
                 let road = roads.edges[b] + i;
-                // nobody gets out of one block or into it, and in there all is as usual
+                // nobody gets out of one block (nor into it), and in there all is as usual
                 let around = b == 9 && e.to & BORDER != 0;
                 if around || b != 9 && rng.below(25) == 0 {
                     // every other road in both directions
-                    let both = around || rng.below(2) == 0;
+                    let both = if around { !only_out } else { rng.below(2) == 0 };
                     for r in [road, roads.opposite(road)].into_iter().take(1 + usize::from(both)) {
                         let (b, k) = roads.place(r);
                         known.insert((t.blocks[b as usize].key, k), Live::Closed);
                     }
                 } else if let Some(slow) = slow {
-                    known.entry((block.key, i)).or_insert(Live::Speed(slow));
+                    known.entry((block.key, i)).or_insert(Live::kmh(slow));
                 }
             }
         }
@@ -415,7 +429,7 @@ fn closed_roads_and_jams_count() {
         let mut files = Files::open(&folder);
         let shut: Vec<usize> =
             (0..t.at.len()).filter(|&j| t.shapes[9].positions.contains(&t.at[j])).collect();
-        let (mut found, mut other, mut worse, mut within) = (0, 0, 0, 0);
+        let (mut found, mut other, mut worse, mut within, mut moved) = (0, 0, 0, 0, 0);
         for i in 0..300 {
             // beside the roads: where that one is closed, the route begins or ends on another
             let mut near = |i: usize| {
@@ -444,6 +458,9 @@ fn closed_roads_and_jams_count() {
             // no way into the block or out of it
             let (Some(got), Some(truth)) = (got, truth) else { continue };
             check(&roads, &t.d, &got);
+            for end in job.places().map(Option::unwrap) {
+                moved += usize::from(end.missed.is_some_and(|m| m.1 == Why::Closed && m.0 <= end.away));
+            }
             assert!(open(&got), "{ask:?} over a closed road");
             let slack = 100 * got.roads.len() as u32;
             worse += usize::from(got.cost > truth.cost + slack);
@@ -465,11 +482,14 @@ fn closed_roads_and_jams_count() {
                 (files.ask(&mut RouteJob::new(files.data.clone(), ask)).unwrap().0, None)
             );
         }
-        println!("town {seed}: {found} routes, {other} not as usual, {worse} not the best");
+        println!(
+            "town {seed}: {found} routes, {other} not as usual, {worse} not the best, {moved} ends moved"
+        );
         assert!(
             found > 240 && other > 100 && (jams || within > 10),
             "{within} in the block that is shut off"
         );
+        assert!(moved > 20, "{moved} ends moved");
         assert!(worse < 10, "{worse} not the best");
     }
 }

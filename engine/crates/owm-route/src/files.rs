@@ -243,13 +243,17 @@ pub struct Links {
     /// Roads one can't get away from, and roads one can't get to: islands in the graph.
     pub no_exit: Vec<u32>,
     pub no_entry: Vec<u32>,
+    /// Of these the ones on an island that is large enough to travel on: both ends of a trip can be there.
+    pub large_exit: Vec<u32>,
+    pub large_entry: Vec<u32>,
 }
 
 impl Links {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = self.crc.to_le_bytes().to_vec();
-        put_set(&mut out, &self.no_exit);
-        put_set(&mut out, &self.no_entry);
+        for set in [&self.no_exit, &self.no_entry, &self.large_exit, &self.large_entry] {
+            put_set(&mut out, set);
+        }
         put(&mut out, self.links.len() as u32);
         let (mut road, mut at) = (0, (0, 0));
         for l in &self.links {
@@ -282,6 +286,7 @@ impl Links {
         let mut b = Input(bytes);
         let crc = u32::from_le_bytes(b.bytes(4)?.try_into().ok()?);
         let (no_exit, no_entry) = (get_set(&mut b)?, get_set(&mut b)?);
+        let (large_exit, large_entry) = (get_set(&mut b)?, get_set(&mut b)?);
         let mut links = Vec::new();
         let (mut road, mut at) = (0u32, (0, 0));
         for _ in 0..b.count()? {
@@ -300,7 +305,7 @@ impl Links {
             at.1 = b.near(at.1)?;
             links.push(Link { road, phase, begun: flags & 4 != 0, carry, at });
         }
-        Some(Links { crc, links, no_exit, no_entry })
+        Some(Links { crc, links, no_exit, no_entry, large_exit, large_entry })
     }
 }
 
@@ -397,15 +402,23 @@ impl Part {
 
 /// The time of an arc in milliseconds, from its cost (in tenths of a second) and a byte, which is the share of it in
 /// parts of `whole` ([`crate::vehicle::Mode::shares`]). The cost is more than the time where one minds more than that: bad roads,
-/// ferries.
+/// ferries. A few arcs take much longer than they cost: turning back where a road ends is hardly a cost, but takes half
+/// a minute. From [`FULL`] on each more is a [`STEP`] on top.
 pub fn time(cost: u32, share: u8, whole: u32) -> u32 {
-    (u64::from(cost) * 100 * u64::from(share) / u64::from(whole)).min(u64::from(u32::MAX / 4)) as u32
+    let part = u64::from(cost) * 100 * u64::from(share.min(FULL)) / u64::from(whole);
+    part.min(u64::from(u32::MAX / 4)) as u32 + u32::from(share.saturating_sub(FULL)) * STEP
 }
+
+const FULL: u8 = 240;
+/// In milliseconds.
+const STEP: u32 = 2_500;
 
 /// The byte for [`time`].
 pub fn time_share(cost: u32, time: u32, whole: u32) -> u8 {
     let c = u64::from(cost.max(1)) * 100;
-    ((u64::from(time) * u64::from(whole) + c / 2) / c).min(255) as u8
+    let share = (u64::from(time) * u64::from(whole) + c / 2) / c;
+    let more = time.saturating_sub(self::time(cost, FULL, whole));
+    (share.min(FULL.into()) as u32 + (more + STEP / 2) / STEP).min(255) as u8
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.
@@ -485,6 +498,8 @@ mod tests {
             ],
             no_exit: vec![1, 2, 80],
             no_entry: vec![],
+            large_exit: vec![2],
+            large_entry: vec![],
         };
         assert_eq!(Links::from_bytes(&l.to_bytes()).as_ref(), Some(&l));
         let one = Around { blocks: [1 << 40, 500 << 40].into(), search: [0, 3].into() };
@@ -508,6 +523,8 @@ mod tests {
             let share = time_share(10_000, seconds * 1000, mode.shares());
             assert!(time(10_000, share, mode.shares()).abs_diff(seconds * 1000) <= 3_400, "{mode:?}");
         }
+        // turning back at the end of a road: half a minute that costs next to nothing
+        assert!(time(8, time_share(8, 28_331, 200), 200).abs_diff(28_331) <= STEP / 2);
     }
 
     #[test]

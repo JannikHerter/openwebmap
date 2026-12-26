@@ -13,8 +13,32 @@ use std::rc::Rc;
 
 pub type Pack = PackWriter<BufWriter<File>>;
 
+/// Begins a pack beside the one there is, which may be what this one is made from. [`close`] puts it in its place.
 pub fn open(path: &str) -> Pack {
-    PackWriter::new(BufWriter::new(File::create(path).unwrap()))
+    PackWriter::new(BufWriter::new(File::create(format!("{path}.new")).unwrap()))
+}
+
+pub fn close(p: Pack, path: &str) -> Built {
+    let built = p.finish().unwrap();
+    std::fs::rename(format!("{path}.new"), path).unwrap();
+    built
+}
+
+/// Writes a folder's manifest, after the packs it names.
+pub fn describe(folder: &str, manifest: &str) {
+    replace(&format!("{folder}/manifest.json"), manifest);
+}
+
+/// Writes a file beside the old one and puts it in its place: whoever reads that has all of it.
+pub fn replace(path: &str, bytes: impl AsRef<[u8]>) {
+    std::fs::write(format!("{path}.new"), bytes).unwrap();
+    std::fs::rename(format!("{path}.new"), path).unwrap();
+}
+
+/// A number in a manifest, by its name.
+pub fn number(manifest: &str, name: &str) -> Option<u64> {
+    let v = manifest.split_once(&format!("\"{name}\":"))?.1;
+    v.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
 /// A section of ours whose blocks are numbered.
@@ -64,9 +88,7 @@ pub struct Files {
 }
 
 fn field(manifest: &str, pack: &str, name: &str) -> Option<u64> {
-    let m = manifest.split_once(&format!("\"{pack}\":"))?.1;
-    let v = m.split_once(&format!("\"{name}\":"))?.1;
-    v.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+    number(manifest.split_once(&format!("\"{pack}\":"))?.1, name)
 }
 
 impl Files {

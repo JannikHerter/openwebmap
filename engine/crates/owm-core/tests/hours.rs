@@ -135,6 +135,39 @@ fn nights_count_on_the_next_day() {
 }
 
 #[test]
+fn whether_it_is_a_night_depends_on_the_sun_that_day() {
+    let berlin = At { country: "de", state: "Berlin", lon: 13.4, lat: 52.52 };
+    let on = |value, month, date, offset| {
+        let clock = Clock { day: day_of(2026, month, date), minute: 720, offsets: [offset; 9] };
+        let hours = Hours::read(value, berlin, clock).unwrap();
+        // (the day after has what runs into it)
+        format!("{} | {}", day(&hours, 0), day(&hours, 1))
+    };
+    for (value, june, december) in [
+        // the sun sets at 21:33 and 15:54
+        ("20:00-sunset", "20:00-21:33 | 20:00-21:33", "- | -"),
+        ("20:00-dusk", "20:00-22:24 | 20:00-22:24", "- | -"),
+        ("17:00-sunset", "17:00-21:33 | 17:00-21:33", "- | -"),
+        ("10:00-sunset", "10:00-21:33 | 10:00-21:33", "10:00-15:54 | 10:00-15:54"),
+        // … and rises at 4:43, after a dawn from 3:53 on
+        ("dawn-05:00", "03:53-05:00 | 03:53-05:00", "00:00-05:00,07:33-24:00 | 00:00-05:00,07:34-24:00"),
+        (
+            "sunrise-02:00",
+            "00:00-02:00,04:43-24:00 | 00:00-02:00,04:43-24:00",
+            "00:00-02:00,08:15-24:00 | 00:00-02:00,08:15-24:00",
+        ),
+        (
+            "sunset-sunrise",
+            "00:00-04:43,21:33-24:00 | 00:00-04:43,21:33-24:00",
+            "00:00-08:15,15:54-24:00 | 00:00-08:15,15:54-24:00",
+        ),
+    ] {
+        assert_eq!(on(value, 6, 21, 120), june, "{value} in June");
+        assert_eq!(on(value, 12, 21, 60), december, "{value} in December");
+    }
+}
+
+#[test]
 fn seasons() {
     // Berlin Zoo, way 9393789
     let zoo = "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; \

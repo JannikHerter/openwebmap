@@ -1,32 +1,39 @@
 //! Writes the file of what is different right now: closed roads, measured speeds, and what they do to a hierarchy.
 //!   route-live <folder> <known.txt> <file> [--vehicle name] [--cell states] [--kb size] [--fast states]
-//!     [--more thousandths] [--at UTC ms]
+//!     [--more thousandths]
 //! With the options the folder's hierarchy was built with. `--more`: shortcuts whose cost changes by less stay as they
-//! are. `--at`: when that was known, by default now.
+//! are.
 //!   route-live --valhalla <valhalla_tiles.tar> <west,south,east,north> <traffic.tar> <folder> <known.txt>
 //! makes the list from the file Valhalla reads, for a folder made from the same tiles and box (see `speeds.rs`).
 //!   route-live --invent <share> <folder> <known.txt>
 //! makes one up, to try it: that share of the main roads is slow, and some roads are closed.
 
 use owm_route::vehicle::Vehicle;
-use route_build::packs::Files;
+use owm_store::retry;
+use route_build::packs::{Files, replace};
 use route_build::speeds;
 use route_build::tree::{Options, live::live};
 
+fn graph(folder: &str) -> Files {
+    Files::graph(&format!("{folder}/graph.pack"))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // before the speeds are read
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     if args[1] == "--valhalla" {
         let bbox: Vec<f64> = args[3].split(',').map(|v| v.parse().unwrap()).collect();
-        let now = speeds::traffic(&args[4]);
+        let now = speeds::traffic(&args[4], &args[2]);
         let known = speeds::of_valhalla(&args[2], bbox.try_into().unwrap(), &now, &args[5]);
         println!("{} of {} roads are here", known.len(), now.len());
-        std::fs::write(&args[6], speeds::write(&known)).unwrap();
+        replace(&args[6], speeds::write(at, &mut graph(&args[5]), &known));
         return;
     }
     if args[1] == "--invent" {
-        let known =
-            speeds::invent(&mut Files::graph(&format!("{}/graph.pack", args[3])), args[2].parse().unwrap());
-        std::fs::write(&args[4], speeds::write(&known)).unwrap();
+        let files = &mut graph(&args[3]);
+        let known = speeds::invent(files, args[2].parse().unwrap());
+        replace(&args[4], speeds::write(at, files, &known));
         return;
     }
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
@@ -39,8 +46,11 @@ fn main() {
         fast: number("--fast", o.fast as usize) as u32,
         ..o
     };
-    let known = speeds::read(&std::fs::read_to_string(&args[2]).unwrap()).expect("a list of roads");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
-    let at = number("--at", now.as_millis() as usize) as u64;
-    std::fs::write(&args[3], live(&args[1], &o, &known, number("--more", 50) as u32, at)).unwrap();
+    let (at, about, known) =
+        speeds::read(&std::fs::read_to_string(&args[2]).unwrap()).expect("a list of roads");
+    let mut files = graph(&args[1]);
+    let data = files.data.clone();
+    let here = files.ask(&mut retry(move |s| data.graph_crc(s))).unwrap().0;
+    assert_eq!(about, here, "a list of another graph's roads");
+    replace(&args[3], live(&args[1], &o, &known, number("--more", 50) as u32, at));
 }

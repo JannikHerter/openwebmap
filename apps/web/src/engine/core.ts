@@ -49,6 +49,7 @@ async function load(): Promise<Core> {
   /** Calls with a copy of the bytes in the module's memory. */
   function having<T>(bytes: Uint8Array, call: (at: number, length: number) => T): T {
     const at = wasm.owm_alloc(bytes.length);
+    if (!at) throw new Error("no memory left for the shared code");
     new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
     const result = call(at, bytes.length);
     wasm.owm_dealloc(at, bytes.length);

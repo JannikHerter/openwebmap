@@ -12,6 +12,8 @@ pub const ALLEY: u32 = 5;
 pub const LIVING_STREET: u32 = 10;
 pub const SERVICE: u32 = 11;
 pub const STEPS: u32 = 26;
+pub const ESCALATOR: u32 = 34;
+pub const LADDER: u32 = 36;
 pub const FERRY: u32 = 41;
 pub const RAIL_FERRY: u32 = 42;
 const IMPASSABLE: u32 = 7;
@@ -36,9 +38,12 @@ pub struct Car {
     pub top_speed: u32,
 }
 
+/// The top speed of a car that has none.
+const FASTEST: u32 = 140;
+
 impl Default for Car {
     fn default() -> Self {
-        Car { avoid_motorways: false, avoid_tolls: false, avoid_ferries: false, top_speed: 140 }
+        Car { avoid_motorways: false, avoid_tolls: false, avoid_ferries: false, top_speed: FASTEST }
     }
 }
 
@@ -47,9 +52,19 @@ impl Default for Car {
 pub enum Live {
     #[default]
     Unknown,
-    /// km/h
+    /// In [`PARTS`] of a km/h.
     Speed(u32),
     Closed,
+}
+
+/// A jam that fades gets faster bit by bit. In whole km/h, as Valhalla counts, who comes a second later to a long road
+/// at 6 km/h could be there three minutes earlier.
+pub const PARTS: u32 = 64;
+
+impl Live {
+    pub fn kmh(speed: u32) -> Self {
+        Live::Speed(speed.saturating_mul(PARTS))
+    }
 }
 
 /// One direction of a road, as far as anyone here cares.
@@ -127,19 +142,24 @@ fn drives_right(n: &Node) -> bool {
 }
 
 impl Car {
-    /// Whether the weights that a hierarchy is made with are this car's, but for its top speed.
+    /// Whether the weights that a hierarchy is made with are this car's.
     pub fn usual(&self) -> bool {
         !(self.avoid_ferries || self.avoid_motorways || self.avoid_tolls)
     }
 
+    /// Slower to use less, as the apps offer it. (Valhalla can also make roads for more than the top speed cost more,
+    /// but only if a question names `speed_penalty_factor`, and the apps' don't.)
+    pub fn eco(&self) -> bool {
+        self.top_speed < FASTEST
+    }
+
     /// What the length of a road costs.
     pub fn along(&self, lane: &Lane, e: &Edge, live: Live) -> u32 {
-        let speed = match live {
-            Live::Closed => return CLOSED,
-            Live::Speed(s) => s.max(1),
-            Live::Unknown => lane.speed,
-        };
-        ms(e.length, self.factor(lane, e, live), speed.min(self.top_speed))
+        match live {
+            Live::Closed => CLOSED,
+            Live::Speed(s) => measured_ms(e.length, self.factor(lane, e, live), s, self.top_speed),
+            Live::Unknown => ms(e.length, self.factor(lane, e, live), lane.speed.min(self.top_speed)),
+        }
     }
 
     /// How much worse than its time a road is, in four hundredths.
@@ -291,13 +311,19 @@ pub fn ms(length: u32, factor: u32, speed: u32) -> u32 {
     ms.min(u64::from(CLOSED)) as u32
 }
 
+/// [`ms`] at a measured speed, in [`PARTS`] of a km/h, but at most `top` km/h.
+pub fn measured_ms(length: u32, factor: u32, speed: u32, top: u32) -> u32 {
+    let speed = speed.clamp(PARTS, top.max(1).saturating_mul(PARTS));
+    let ms = (u64::from(length) * 9 * u64::from(PARTS)).saturating_mul(factor.into()) / u64::from(speed);
+    ms.min(u64::from(CLOSED)) as u32
+}
+
 /// How long a road takes, without anything that only makes it less wanted. In milliseconds.
 pub fn drive_time(car: &Car, lane: &Lane, length: u32, live: Live) -> u32 {
-    let speed = match live {
-        Live::Speed(s) => s.max(1),
-        _ => lane.speed,
-    };
-    (u64::from(length) * 3600 / u64::from(speed.min(car.top_speed))) as u32
+    match live {
+        Live::Speed(s) => measured_ms(length, 400, s, car.top_speed),
+        _ => ms(length, 400, lane.speed.min(car.top_speed)),
+    }
 }
 
 /// How long the junction between two roads takes: the turn, lights, gates, borders, boarding a ferry.

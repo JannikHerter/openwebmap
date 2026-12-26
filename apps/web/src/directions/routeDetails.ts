@@ -1,8 +1,10 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
-import { cumulative, densify, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { speechLocale } from "../lib/i18n.ts";
-import type { Maneuver, Route } from "./valhalla.ts";
+import { toMph } from "../lib/roadRules.ts";
+import type { Height } from "./evUse.ts";
+import { chunkShape, MISSED_STOP_M, post } from "./trace.ts";
+import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
 /**
  * Details for turn-by-turn navigation that Valhalla's native route response doesn't carry:
@@ -26,6 +28,8 @@ export interface Lane {
   valid: boolean;
   /** The indication that applies when the lane is valid. */
   validIndication?: string;
+  /** Where people drive on the left: a U-turn goes to the right. */
+  driveOnLeft?: boolean;
 }
 
 export interface RouteDetails {
@@ -43,44 +47,8 @@ export interface Street {
   toM: number;
   lanes: number;
   signal: boolean;
+  /** The number on the sign where the limit changes (mph where signs say that). */
   limit?: number;
-}
-
-/** trace_* requests are limited to 200 km (service_limits.trace); stay well below. */
-const CHUNK_M = 150_000;
-
-/**
- * Valhalla's map matching breaks a trace where two points are more than 2 km apart
- * (meili.breakage_distance, which a request can't change): it answers the first part as the
- * trip and the rest as "alternates", so a long straight motorway with few vertices went
- * missing from times, speed limits and colours. Pieces get points at most this far apart.
- */
-const MAX_GAP_M = 1_000;
-
-/**
- * Splits a shape into pieces of at most CHUNK_M (sharing their end/start vertex), for the
- * trace_* requests. `start` is the index of a piece's first point in `shape`; its `points` have
- * points added where the shape's are more than MAX_GAP_M apart (on the line, so the length
- * stays the same).
- */
-export function chunkShape(
-  shape: LngLat[],
-  maxM = CHUNK_M,
-  /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
-  breaks: number[] = [],
-): Array<{ start: number; points: LngLat[] }> {
-  const cum = cumulative(shape);
-  const chunks: Array<{ start: number; points: LngLat[] }> = [];
-  let start = 0;
-  while (start < shape.length - 1) {
-    let end = start + 1;
-    const limit = (cum[start] ?? 0) + maxM;
-    const stop = Math.min(...breaks.filter((b) => b > start), shape.length - 1);
-    while (end < stop && (cum[end + 1] ?? 0) <= limit) end++;
-    chunks.push({ start, points: densify(shape.slice(start, end + 1), MAX_GAP_M) });
-    start = end;
-  }
-  return chunks;
 }
 
 /** Intermediate stops, relative to the first vertex of the shape we are tracing. */
@@ -91,33 +59,6 @@ export function stopShapeIndices(
   return maneuvers.flatMap((m) =>
     m.stop !== undefined && m.beginShapeIndex > fromIndex ? [m.beginShapeIndex - fromIndex] : [],
   );
-}
-
-/** Valhalla's "exact route match failed" (edge walk) error. */
-const EDGE_WALK_FAILED = 443;
-
-export async function post<T>(
-  path: string,
-  body: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<T | undefined> {
-  const send = (payload: Record<string, unknown>) =>
-    fetch(`/api/route/${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: withTimeout(signal),
-    });
-  let res = await send(body);
-  // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try plain
-  // map matching once more (the shape is a route, so it always lies on roads).
-  if (res.status === 400 && body.shape_match === "walk_or_snap") {
-    const error = (await res.json().catch(() => ({}))) as { error_code?: number };
-    if (error.error_code === EDGE_WALK_FAILED)
-      res = await send({ ...body, shape_match: "map_snap" });
-  }
-  if (!res.ok) return undefined;
-  return (await res.json()) as T;
 }
 
 interface TraceAttributes {
@@ -161,7 +102,7 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
   return spans;
 }
 
-type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
+type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers" | "mph">;
 
 /** Edge indices refer to the returned line. Valhalla may repeat a stop or
  * drop points we added on straights. Reject a match onto a different road. */
@@ -241,6 +182,12 @@ async function roadDetailsOf(
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
+        // The router says the new country from the end of the edge over the border on. A limit
+        // that changes on that edge is already the new country's: ask just past the edge's end.
+        const mph =
+          limit &&
+          route.mph &&
+          mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index);
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
@@ -249,7 +196,7 @@ async function roadDetailsOf(
             toM: offset + to,
             lanes,
             signal: !!e.traffic_signal,
-            ...(limit && { limit }),
+            ...(limit && { limit: mph ? toMph(limit) : limit }),
           });
       }
     }
@@ -322,7 +269,8 @@ async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<num
     const point = route.shape[m.beginShapeIndex];
     if (!point) return;
     const hit = atManeuvers.find((a) => distanceM(a.location, point) < 15);
-    if (hit) lanes.set(i, hit.lanes);
+    if (hit)
+      lanes.set(i, m.driveOnLeft ? hit.lanes.map((l) => ({ ...l, driveOnLeft: true })) : hit.lanes);
   });
   return lanes;
 }
@@ -366,7 +314,7 @@ export function laneIcon(lane: Lane): string {
     case "sharp right":
       return "arrow-sharp-right";
     case "uturn":
-      return "uturn-left";
+      return lane.driveOnLeft ? "uturn-right" : "uturn-left";
     default:
       return "arrow-straight";
   }
@@ -384,6 +332,8 @@ export interface RoadBreakdown {
   hardestSac: number;
   /** Traffic lights on the way, in metres along the route. */
   signals: number[];
+  /** Height of the road on the way (cars; for the use of an electric one). */
+  heights: Height[];
 }
 
 interface EdgeKinds {
@@ -397,6 +347,19 @@ interface EdgeKinds {
   /** A traffic light at the end of the edge, in the direction of travel. */
   traffic_signal?: boolean;
   end_node?: { traffic_signal?: boolean };
+  /** Metres above the sea; in a tunnel those of the mountain over it. */
+  mean_elevation?: number | null;
+  tunnel?: boolean;
+}
+
+/** The height in the middle of each edge (from `offsetM`), but not in tunnels. */
+export function heightsOf(edges: EdgeKinds[], offsetM: number): Height[] {
+  let along = offsetM;
+  return edges.flatMap(({ length = 0, mean_elevation: heightM, tunnel }) => {
+    const alongM = along + length * 500;
+    along += length * 1000;
+    return tunnel || typeof heightM !== "number" ? [] : [{ alongM, heightM }];
+  });
 }
 
 /** Signals this close together are one junction (e.g. both halves of a dual carriageway). */
@@ -420,9 +383,6 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
   }
   return out;
 }
-
-/** A stop this far from where the route reaches it was moved by the router: the UI says so. */
-export const MISSED_STOP_M = 200;
 
 /**
  * The stop the route misses most, when by `MISSED_STOP_M` or more. The router takes the nearest
@@ -536,6 +496,7 @@ export async function fetchRoadBreakdown(
   // (4 m of T4 on a T3 hike)
   const stops = stopShapeIndices(route.maneuvers);
   const chunks = chunkShape(route.shape, undefined, stops);
+  const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
   const parts = await Promise.all(
     chunks.map(({ points }) =>
       post<{ edges?: EdgeKinds[] }>(
@@ -557,6 +518,7 @@ export async function fetchRoadBreakdown(
               "edge.length",
               "edge.traffic_signal",
               "node.traffic_signal",
+              ...(motorised ? ["edge.mean_elevation", "edge.tunnel"] : []),
             ],
             action: "include",
           },
@@ -567,11 +529,13 @@ export async function fetchRoadBreakdown(
   );
   if (parts.some((p) => !p?.edges)) return undefined;
   const edges = parts.flatMap((p) => p?.edges ?? []);
-  const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
+  const pieces = parts.map((p, i) => ({
+    edges: p?.edges ?? [],
+    offsetM: cum[chunks[i]?.start ?? 0] ?? 0,
+  }));
   return {
-    signals: parts.flatMap((p, i) =>
-      signalPositions(p?.edges ?? [], cum[chunks[i]?.start ?? 0] ?? 0),
-    ),
+    signals: pieces.flatMap((p) => signalPositions(p.edges, p.offsetM)),
+    heights: pieces.flatMap((p) => heightsOf(p.edges, p.offsetM)),
     surface: breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS),
     difficulty: breakdownOf(edges, sacPart, SAC_KEYS),
     hardestSac: hardestSac(edges),

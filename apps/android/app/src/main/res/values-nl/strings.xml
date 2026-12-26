@@ -12,17 +12,27 @@
         <item>Kaartstijl van OpenWebMap</item>
         <item>Routeberekening met Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Reliëf en hoogtelijnen</string>
+    <string name="aboutTerrainMerged">Hoogtemodellen van veel uitgevers, samengevoegd door Mapterhorn en gewijzigd door OpenWebMap (grovere hoogtes)</string>
+    <string name="aboutTerrainLiability">De organisaties die krachtens de wet of door delegatie verantwoordelijk zijn voor het Copernicus-programma, zijn niet aansprakelijk voor enig gebruik van de Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Alle uitgevers en licenties van de hoogtes</string>
     <string name="aboutImageryTitle">Luchtfoto’s en satellietbeelden</string>
     <string name="attrAerial">Luchtfoto’s van nationale en regionale karteringsdiensten</string>
     <string name="attrImagery">Satellietbeeld – Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens (%1$d)</string>
     <string name="attrImagerySources">Beeldbronnen en licenties</string>
     <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Duitsland – Autobahn GmbH, MobiData BW, Polizei Hamburg en de stad Hamburg</item>
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg en LBV.SH</item>
         <item>Nederland – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
-        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole en Eurométropole de Strasbourg</item>
+        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg en Département de la Charente-Maritime</item>
+        <item>Kroatië – Grad Zagreb</item>
+        <item>Finland – Fintraffic</item>
+        <item>Litouwen – Via Lietuva</item>
+        <item>IJsland – Vegagerðin</item>
+        <item>Italië – Autostrada del Brennero</item>
+        <item>Spanje – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
     <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>
@@ -127,10 +137,21 @@
     <string name="tripArrival">Aank. %1$s</string>
     <string name="tripDeparture">Vert. %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
+    <string name="arrivals">Aankomsttijden</string>
+    <string name="noArrivals">Geen aankomsten in de komende uren.</string>
+    <string name="noDepartures">Geen vertrekken in de komende uren.</string>
+    <string name="departuresError">Vertrektijden zijn nu niet beschikbaar.</string>
+    <string name="arrivalsError">Aankomsttijden zijn nu niet beschikbaar.</string>
+    <string name="chooseTime">Tijd kiezen</string>
+    <string name="allLines">Alle lijnen</string>
+    <string name="showMore">Meer tonen</string>
+    <string name="fromPlace">van %1$s</string>
+    <string name="arrivalStop">Aankomsthalte</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
     <string name="droppedPin">Gemarkeerde locatie</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Hoogteprofiel</string>
     <string name="elevationRange">Laagste punt %1$s m, hoogste %2$s m</string>
     <string name="exitNumber">Afrit %1$s</string>
@@ -141,6 +162,9 @@
     <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
+    <string name="forecastHours">Komende uren</string>
+    <string name="forecastRain">Neerslag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
@@ -210,6 +234,9 @@
     <string name="stopPronunciation">Stoppen</string>
     <string name="placeVoiceError">Afspelen mislukt. Controleer in de instellingen voor tekst-naar-spraak of er een offline stem voor deze taal is geïnstalleerd.</string>
     <string name="noResults">Geen resultaten</string>
+    <string name="generalNotices">Algemene meldingen (%1$s)</string>
+    <string name="noticeSince">Sinds %1$s</string>
+    <string name="noticeUntil">Tot %1$s</string>
     <string name="noRoute">Geen route gevonden.</string>
     <string name="noSavedPlaces">Nog geen bewaarde plaatsen.</string>
     <string name="noServerText">OpenWebMap host je zelf: vul in de instellingen het adres van je OpenWebMap-server in.</string>
@@ -286,6 +313,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto van %1$s</string>
     <string name="placeRemoved">%1$s verwijderd</string>
+    <string name="savedFull">Niet bewaard: je hebt al %1$s bewaarde plaatsen, meer passen er niet. Verwijder eerst een plaats die je niet meer nodig hebt.</string>
+    <string name="savedNotStored">Je bewaarde plaatsen konden niet worden opgeslagen: de opslag van deze telefoon is vol. De laatste wijzigingen gaan verloren als de app sluit. Maak ruimte vrij en bewaar daarna opnieuw.</string>
     <string name="platform">Spoor %1$s</string>
     <string name="platformChanged">Spoor %1$s (gewijzigd)</string>
     <string name="pointMoved">%1$s verplaatst naar positie %2$s van %3$s</string>
@@ -323,6 +352,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
+    <string name="tooManyRequests">Er kwamen te veel verzoeken van je verbinding. Wacht een minuut en probeer het dan opnieuw.</string>
     <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
@@ -348,6 +378,7 @@
     <string name="skySnow">sneeuw</string>
     <string name="skyThunder">onweer</string>
     <string name="speedLimit">Maximumsnelheid %1$s km/u</string>
+    <string name="speedLimitMph">Maximumsnelheid %1$s mijl per uur</string>
     <string name="spokenMetres">%1$s meter</string>
     <string name="distanceUnits">Afstandseenheden</string>
     <string name="kilometres">Kilometers</string>
@@ -360,6 +391,28 @@
     <string name="start">Starten</string>
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
+    <string name="recommendedConnection">Aanbevolen</string>
+    <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
+    <string name="riskyLastChange">Krappe overstap in %1$s (%2$s): mis je die, dan is er binnen een dag geen andere verbinding.</string>
+    <string name="ifMissedLater">Als je %1$s mist: aankomst %2$s, %3$s later</string>
+    <string name="ifMissedOnTime">Als je %1$s mist: met een andere verbinding ben je er toch om %2$s</string>
+    <string name="ifMissedNone">Als je %1$s mist: geen andere verbinding binnen een dag</string>
+    <string name="ifMissedMidnight">Geen latere verbinding komt nog voor middernacht aan.</string>
+    <string name="ifMissedLongDistance">Komt dat door vertraging of uitval, dan mag je ook met een ticket voor alleen regionaal vervoer, zoals het Deutschlandticket, verder met een IC of ICE: koop een kaartje en vraag tot € 120 terug.</string>
+    <string name="tripLive">Live-tijden, stand van %1$s</string>
+    <string name="tripPartlyLive">Live-tijden voor een deel van de reis, stand van %1$s</string>
+    <string name="tripNotLive">Geen live-tijden, alleen de dienstregeling (stand van %1$s)</string>
+    <string name="tripStale">De tijden konden niet worden bijgewerkt. Ze zijn van %1$s.</string>
+    <string name="tripDepartureChanged">%1$s vertrekt nu om %3$s in plaats van %4$s uit %2$s.</string>
+    <string name="tripPlatform">%1$s vertrekt van %2$s.</string>
+    <string name="tripPlatformChanged">%1$s vertrekt nu van %2$s in plaats van %3$s.</string>
+    <string name="tripArrivalChanged">U komt nu aan om %1$s in plaats van %2$s.</string>
+    <string name="tripChangeFails">De overstap in %1$s lukt niet meer: %2$s vertrekt om %3$s, maar u kunt er pas om %4$s zijn.</string>
+    <string name="tripRideCancelled">%1$s uit %2$s rijdt niet.</string>
+    <string name="tripStopSkipped">%1$s stopt niet in %2$s.</string>
+    <string name="tripGoOnWith">Neem in plaats daarvan %1$s om %2$s: aankomst %3$s.</string>
+    <string name="tripSearchAgain">Andere verbindingen zoeken</string>
+    <string name="tripNoTimeToChange">Te weinig tijd om over te stappen</string>
     <string name="stepFree">Traploos</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>
@@ -376,6 +429,20 @@
     <string name="stopNavigation">Stoppen</string>
     <string name="stopNumber">Tussenstop %1$s</string>
     <string name="legDurationFrom">%1$s vanaf %2$s</string>
+    <string name="stopTimesAt">Tijden bij %1$s</string>
+    <string name="addStay">Verblijf toevoegen</string>
+    <string name="stay">Verblijf</string>
+    <string name="noStay">Geen</string>
+    <string name="stayFor">%1$s verblijf</string>
+    <string name="beThereBy">Er zijn uiterlijk om</string>
+    <string name="thereByTime">er uiterlijk %1$s zijn</string>
+    <string name="leaveNotBefore">Niet vertrekken vóór</string>
+    <string name="leaveFromTime">verder na %1$s</string>
+    <string name="removeStopTimes">Tijden verwijderen</string>
+    <string name="atStops">incl. %1$s bij stops</string>
+    <string name="stopTooLate">Je bent %2$s te laat bij %1$s.</string>
+    <string name="closedOnArrival">%1$s is gesloten als je om %2$s aankomt</string>
+    <string name="closesDuringStay">%1$s sluit tijdens je verblijf, om %2$s.</string>
     <string name="stopReached">Tussenstop bereikt: %1$s</string>
     <string name="stopsBetween">%1$s haltes</string>
     <string name="stopsBetweenOne">1 halte</string>
@@ -429,6 +496,7 @@
     <string name="transit">Openbaar vervoer</string>
     <string name="transitEarlier">Eerder</string>
     <string name="transitError">OV-informatie is nu niet beschikbaar.</string>
+    <string name="transitBusy">Er worden nu heel veel reizen gepland. Probeer het zo opnieuw.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">Geen verbinding gevonden.</string>
     <string name="transitSearching">Verbindingen zoeken…</string>
@@ -516,8 +584,20 @@
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
     <string name="alongAt">na %1$s</string>
     <string name="offRoute">%1$s van de route</string>
+    <string name="alongName">Keten, naam of soort plaats</string>
+    <string name="alongSome">%1$d van %2$d, verspreid over de hele route.</string>
+    <string name="alongPartial">Niet de hele route kon worden doorzocht.</string>
     <string name="addAsStop">Als stop toevoegen</string>
-    <string name="addListOrNote">Lijst of notitie toevoegen</string>
+    <string name="ownVehicle">Je voertuig</string>
+    <string name="addVehicle">Je voertuig toevoegen</string>
+    <string name="changeVehicle">%1$s wijzigen</string>
+    <string name="deleteVehicle">Voertuig verwijderen</string>
+    <string name="vehicleName">Naam</string>
+    <string name="vehicleOnDevice">Blijft op deze telefoon. Je links bevatten alleen het bereik of de afmetingen.</string>
+    <string name="evBattery">Bruikbare accu (kWh)</string>
+    <string name="evMaxKw">Hoogste laadvermogen (kW)</string>
+    <string name="evPlugs">Stekkers</string>
+    <string name="chargerFits">Past bij %1$s</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Motor</string>
     <string name="vehicleScooter">Bromfiets / scooter (45 km/u)</string>
@@ -526,7 +606,7 @@
     <string name="bikeRoad">Racefiets</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-bike</string>
-    <string name="wheelchairRoute">Rolstoeltoegankelijke route</string>
+    <string name="wheelchairAvoidSteps">Rolstoel: trappen vermijden</string>
     <string name="walkTypeWalk">Lopen</string>
     <string name="walkTypeHike">Bergwandeling</string>
     <string name="hikeDifficulty">Moeilijkste paden</string>
@@ -548,7 +628,9 @@
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="wheelchairUnchecked">Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
+    <string name="wheelchairUncheckedShort">Stoepranden, breedte, helling ongecontroleerd</string>
     <string name="motorwaySpeed">Snelheid op snelwegen zonder snelheidslimiet (km/u)</string>
     <string name="cyclingSpeed">Fietssnelheid (km/u)</string>
     <string name="walkingSpeed">Loopsnelheid (km/u)</string>
@@ -584,7 +666,19 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Ongeveer %1$s laden: %2$s met de stops.</string>
     <string name="evAddStops">Aan de route toevoegen</string>
-    <string name="evNote">Snelladers (vanaf 50 kW) langs de route, telkens volgeladen verder. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evAssumes">Begint met %1$s accu en rekent met het hogere verbruik: ook dan blijft bij elke lader en op de bestemming minstens %2$s over. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evBasis">Het verbruik volgt uit de snelheid op elke weg, %1$s en %2$s. Je bereik geldt als opgave van de fabrikant (WLTP). Ook belading, wind en rijstijl veranderen het.</string>
+    <string name="evClimb">%1$s m omhoog</string>
+    <string name="evClimbUnknown">geen hellingen (hoogtes niet bekend)</string>
+    <string name="evTemp">%1$s onderweg</string>
+    <string name="evTempAssumed">%1$s (geen verwachting voor dat moment)</string>
+    <string name="evForecast">Verwachting: %1$s.</string>
+    <string name="evStart">Accu bij vertrek</string>
+    <string name="evReserve">Minstens overhouden</string>
+    <string name="evFromTo">accu %1$s → %2$s</string>
+    <string name="evArrive">Aankomst met ≈ %1$s accu.</string>
+    <string name="evBelowReserve">De accu kan onder zakken wat je wilt overhouden.</string>
+    <string name="evTimeUnknown">Laadtijd en totale reistijd onbekend. Het laadvermogen ontbreekt.</string>
     <string name="evNoStop">Het bereik is genoeg zonder te laden.</string>
     <string name="evPlanning">Laadpunten onderweg zoeken…</string>
     <string name="evUnavailable">Laadpalen kunnen nu niet worden opgezocht. Probeer het later opnieuw.</string>
@@ -630,7 +724,28 @@
     <string name="wxFire">natuurbrandgevaar</string>
     <string name="wxDrought">droogte</string>
     <string name="wxIssued">uitgegeven %1$s</string>
+    <string name="wxOsmArea">Door de dienst genoemd gebied: %1$s.</string>
+    <string name="wxOsmOutline">De omtrek komt van bestuurlijke grenzen in OpenStreetMap.</string>
+    <string name="wxAreasMissing">Niet alle gebieden van deze waarschuwing staan op de kaart, maar ze geldt voor allemaal.</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
+    <string name="wxWarnings">Weerwaarschuwingen</string>
+    <string name="wxMapTime">Tijd van de waarschuwingen</string>
+    <string name="wxMapLevels">Ernst, van matig tot extreem</string>
+    <string name="wxMapModerate">Matig</string>
+    <string name="wxMapSevere">Ernstig</string>
+    <string name="wxMapExtreme">Extreem</string>
+    <string name="wxMapNone">Niet beschikbaar</string>
+    <string name="wxMapGaps">Hier geen of niet alle waarschuwingen beschikbaar: %1$s.</string>
+    <string name="wxMapNote">Tik op een gebied om de waarschuwingen te zien. Lichte waarschuwingen ontbreken. De gebieden zijn vereenvoudigd.</string>
+    <string name="wxMapSources">Bronnen en ouderdom</string>
+    <string name="wxMapChecked">gecontroleerd %1$s</string>
+    <string name="wxMapTextsFailed">De teksten kunnen nu niet worden geladen.</string>
+    <string name="wxGapNone">Voor %1$s hebben we geen weerwaarschuwingen.</string>
+    <string name="wxGapAreas">%1$s: er zijn waarschuwingen die we niet op de kaart kunnen tonen.</string>
+    <string name="wxGapOld">%1$s: de waarschuwingen kunnen nu niet worden geladen.</string>
+    <string name="wxGapNote">Een lege kaart betekent hier niet dat er geen waarschuwing is.</string>
+    <string name="wxMapToday">Vandaag</string>
+    <string name="wxMapTomorrow">Morgen</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -646,10 +761,7 @@
     <string name="airMeasuredAt">Gemeten %1$s</string>
     <string name="airLatest">Laatste meting %1$s</string>
     <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
-    <string name="airUnavailable">Luchtkwaliteit is nu niet beschikbaar.</string>
     <string name="layerRadar">Buienradar</string>
-    <string name="radarUnavailable">De buienradar kan nu niet worden geladen.</string>
-    <string name="radarFramesLoading">Buienradar wordt geladen…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">verwachting</string>
     <string name="radarForecastArea">alleen Midden-Europa</string>
@@ -707,6 +819,34 @@
     <string name="parkedCar">Geparkeerde auto</string>
     <string name="parkedSince">Geparkeerd om %1$s</string>
     <string name="forgetParking">Parkeerplek vergeten</string>
+    <string name="parkedHere">Hier geparkeerd</string>
+    <string name="parkedWalkBack">Teruglopen</string>
+    <string name="parkedMove">Verplaatsen</string>
+    <string name="parkedMoveHint">Tik op de kaart waar de auto staat.</string>
+    <string name="parkedMoveToMe">Mijn locatie gebruiken</string>
+    <string name="parkedNoteExample">Niveau 3, rij F</string>
+    <string name="parkedEnds">Parkeertijd eindigt</string>
+    <string name="parkedIn">over %1$s</string>
+    <string name="parkedPickTime">Tijd kiezen</string>
+    <string name="parkedNoEnd">Eindtijd verwijderen</string>
+    <string name="parkedUntil">tot %1$s</string>
+    <string name="parkedEnded">Parkeertijd eindigde om %1$s</string>
+    <string name="parkedEndsAt">Parkeertijd eindigt om %1$s</string>
+    <string name="parkedLeft">nog %1$s</string>
+    <string name="parkedRemind">Herinner mij</string>
+    <string name="parkedRemindBefore">%1$s ervoor</string>
+    <string name="parkedRemindAt">Herinnering om %1$s</string>
+    <string name="parkedRemindNow">Tijd om terug te gaan naar de auto</string>
+    <string name="parkedWalkCounted">Daarin zit ongeveer %1$s min. voor de weg terug vanaf waar de app je het laatst zag. Gesloten volgt de app je niet: open haar nog eens als je er bent.</string>
+    <string name="parkedWalkUnknown">De weg terug is niet meegerekend: de app kent je locatie niet, of je bent te ver weg om te lopen.</string>
+    <string name="parkedWalkAbout">Ongeveer %1$s min. lopen</string>
+    <string name="parkedNotAllowed">Meldingen staan uit, dus er komt geen herinnering.</string>
+    <string name="parkedInexact">Android kan de herinnering tot een uur te laat brengen zolang je deze app geen exacte wekkers toestaat.</string>
+    <string name="parkedAllow">Toestaan</string>
+    <string name="parkedDroveOff">Weggereden</string>
+    <string name="parkedPrivate">De plek en de notitie blijven op dit apparaat. Alleen een route of een zoekopdracht in de buurt stuurt de plek naar de server.</string>
+    <string name="parkedNone">Op dit apparaat is geen geparkeerde auto onthouden.</string>
+    <string name="channelParking">Parkeertijd</string>
     <string name="liveShare">Live locatie delen</string>
     <string name="liveShareHint">Iedereen met de link ziet waar je bent tot hij afloopt. End-to-end versleuteld: onze server kan hem niet lezen.</string>
     <string name="liveEnded">Je laatste deelsessie is beëindigd.</string>
@@ -734,11 +874,58 @@
     <string name="rememberRecent">Recente plaatsen onthouden</string>
     <string name="rememberRecentHint">Bewaar op dit apparaat de plaatsen die je kiest in de zoekresultaten of waar je naartoe navigeert. Als je dit uitzet, blijven eerdere plaatsen staan.</string>
     <string name="dataHint">Bewaarde plaatsen staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.</string>
+    <string name="yourReviews">Je beoordelingen</string>
+    <string name="reviewKeyHint">Je beoordelingen zijn ondertekend met een sleutel die alleen deze telefoon heeft, en alleen daarmee kun je ze bewerken of verwijderen. Maak er een back-up van, anders gaat hij verloren als je de app verwijdert.</string>
+    <string name="reviewKeyBackUp">Back-up van beoordelingssleutel maken</string>
+    <string name="reviewKeyWarning">Wie dit bestand heeft, kan je beoordelingen wijzigen en verwijderen en nieuwe schrijven alsof jij het bent. Bewaar het waar alleen jij erbij kunt en stuur het naar niemand.</string>
+    <string name="reviewKeySave">Bestand opslaan</string>
+    <string name="reviewKeyRestore">Beoordelingssleutel terugzetten</string>
+    <string name="reviewKeyRestored">Sleutel teruggezet: je kunt de beoordelingen die ermee zijn ondertekend bewerken en verwijderen.</string>
+    <string name="reviewKeyInvalid">Dit bestand bevat geen beoordelingssleutel.</string>
+    <string name="reviewKeyNotKept">De sleutel kon niet op deze telefoon worden opgeslagen.</string>
+    <string name="reviewKeyBound">Beoordelingen die je met een oudere versie van de app hebt geschreven, kun je alleen op deze telefoon bewerken en verwijderen: Android geeft de sleutel niet vrij.</string>
     <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
     <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>
     <string name="transferSend">Naar ander apparaat sturen</string>
-    <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
-    <string name="importedN">%1$s plaatsen geïmporteerd.</string>
+    <string name="transferTooLong">Te veel plaatsen voor een link. Gebruik in plaats daarvan de export als bestand.</string>
+    <string name="importPlaces">Plaatsen importeren</string>
+    <string name="importHint">Uit Google Maps: kies op takeout.google.com ‘Opgeslagen’ en ‘Maps (je plaatsen)’ en open het ZIP-bestand hier. Bestanden van andere apps werken ook: KML, KMZ, GPX, GeoJSON of CSV met coördinaten.</string>
+    <string name="importReading">Bestand wordt gelezen…</string>
+    <plurals name="importReady">
+        <item quantity="one">%d plaats klaar</item>
+        <item quantity="other">%d plaatsen klaar</item>
+    </plurals>
+    <plurals name="importRough">
+        <item quantity="one">%d plaats alleen ongeveer bekend</item>
+        <item quantity="other">%d plaatsen alleen ongeveer bekend</item>
+    </plurals>
+    <string name="importRoughHint">Het bestand noemt alleen het gebied. Ze kunnen er een paar kilometer naast liggen en worden alleen geïmporteerd als je ze aanvinkt.</string>
+    <string name="importRoughAddress">Positie bij benadering</string>
+    <plurals name="importMissing">
+        <item quantity="one">%d plaats zonder positie</item>
+        <item quantity="other">%d plaatsen zonder positie</item>
+    </plurals>
+    <string name="importMissingHint">Deze worden niet geïmporteerd. Je kunt ze zelf zoeken en opslaan.</string>
+    <string name="importAll">Alles selecteren</string>
+    <plurals name="importLookupHint">
+        <item quantity="one">Het bestand heeft voor %d plaats geen exacte positie. De eigen zoekfunctie van OpenWebMap kan die opzoeken. Daarvoor gaan de naam, het adres en het gebied bij benadering naar onze server, maar niet je notities of lijsten. Google wordt niets gevraagd.</item>
+        <item quantity="other">Het bestand heeft voor %d plaatsen geen exacte positie. De eigen zoekfunctie van OpenWebMap kan ze opzoeken. Daarvoor gaan namen, adressen en gebieden bij benadering naar onze server, maar niet je notities of lijsten. Google wordt niets gevraagd.</item>
+    </plurals>
+    <string name="importLookup">Posities opzoeken</string>
+    <string name="importLookingUp">%1$s van %2$s opgezocht…</string>
+    <string name="importLookupStop">Stoppen</string>
+    <string name="importLookupFailed">De zoekfunctie is nu niet bereikbaar.</string>
+    <plurals name="importSave">
+        <item quantity="one">%d plaats importeren</item>
+        <item quantity="other">%d plaatsen importeren</item>
+    </plurals>
+    <string name="importShapes">Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.</string>
+    <string name="importTooBig">Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.</string>
+    <string name="importDamaged">Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.</string>
+    <plurals name="importedN">
+        <item quantity="one">%d plaats geïmporteerd.</item>
+        <item quantity="other">%d plaatsen geïmporteerd.</item>
+    </plurals>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
     <string name="importFull">Je bewaarde plaatsen zijn vol (maximaal %1$s): %2$s geïmporteerd, %3$s pasten niet meer.</string>
     <string name="transferTitle">Plekken van een ander apparaat</string>
@@ -752,6 +939,7 @@
     <string name="shareListNoHome">Thuis en werk worden weggelaten.</string>
     <string name="shareListNotes">Mijn notities meesturen</string>
     <string name="shareListLong">Deze link is lang: sommige apps knippen lange berichten af (Telegram, sms). Laat de notities weg of stuur de lijst als bestand.</string>
+    <string name="shareListTooMany">Deze lijst heeft %1$s plaatsen, in een link passen er hoogstens %2$s. Splits de lijst of exporteer je plaatsen als bestand in de instellingen.</string>
     <string name="sharedList">Gedeelde lijst</string>
     <string name="sharedListPlaces">%1$s plaatsen</string>
     <string name="sharedListOnePlace">1 plaats</string>
@@ -761,8 +949,27 @@
     <string name="sharedListFull">Je opgeslagen plaatsen zijn vol: %1$s toegevoegd, %2$s pasten niet meer.</string>
     <string name="sharedListInvalid">Deze gedeelde lijst kan niet worden geopend: de link is onvolledig of beschadigd. Vraag hem opnieuw, of vraag de lijst als bestand.</string>
     <string name="cancel">Annuleren</string>
-    <string name="placeList">Lijst</string>
-    <string name="placeListNone">Opgeslagen plekken</string>
+    <string name="savedHint">De lijsten van een plaats en je eigen naam ervoor (“Mama”, “Sportschool”) staan op de kaart van de plaats.</string>
+    <string name="notOnList">Niet op een lijst</string>
+    <string name="listEmpty">Geen plaatsen op deze lijst.</string>
+    <string name="renameList">Naam wijzigen</string>
+    <string name="listNoIcon">Geen pictogram</string>
+    <string name="listIconHint">Elke andere emoji kan ook: typ hem aan het begin van de naam.</string>
+    <string name="deleteList">Lijst verwijderen</string>
+    <string name="deleteListKeep">Lijst verwijderen, plaatsen bewaren</string>
+    <string name="deleteListAll">Lijst en plaatsen verwijderen</string>
+    <string name="deleteListHint">Plaatsen die op een andere lijst staan of een label hebben, blijven in elk geval bewaard.</string>
+    <string name="listOnMap">Op de kaart</string>
+    <string name="listOnMapNamed">“%1$s” op de kaart</string>
+    <string name="listZoom">Zoom naar de plaatsen</string>
+    <string name="listDeleted">Lijst “%1$s” verwijderd</string>
+    <string name="listsMerged">“%1$s” hoort nu bij “%2$s”</string>
+    <string name="placeOffList">%1$s staat niet meer op “%2$s”</string>
+    <string name="placeLists">Lijsten</string>
+    <string name="newList">Nieuwe lijst</string>
+    <string name="newListHint">bijv. 🏖️ Vakantie</string>
+    <string name="ownLabel">Eigen label</string>
+    <string name="ownLabelHint">bijv. Mama</string>
     <string name="placeNote">Notitie</string>
     <string name="placeNoteHint">Alleen op dit apparaat</string>
     <string name="transferNone">Geen nieuwe plekken in deze link.</string>
@@ -782,6 +989,8 @@
     <string name="ptMonorail">Monorail</string>
     <string name="ptBus">Bus</string>
     <string name="ptFerry">Veerboot</string>
+    <string name="ptCable">Kabelbaan</string>
+    <string name="ptPlane">Vliegtuig</string>
     <string name="layerHiking">Wandelroutes</string>
     <string name="layerCycling">Fietsroutes</string>
     <string name="layerIndoor">Binnenkaarten</string>
@@ -807,6 +1016,14 @@
     <string name="searchReviews">Beoordelingen doorzoeken (%1$d)</string>
     <string name="noMatchingReviews">Geen overeenkomende beoordelingen.</string>
     <string name="writeReview">Beoordeling schrijven</string>
+    <string name="reviewEdit">Je beoordeling bewerken</string>
+    <string name="reviewDelete">Je beoordeling verwijderen</string>
+    <string name="reviewDeleteAsk">Ze verdwijnt hier en bij Mangrove, met de foto\'s. Kopieën die anderen al hebben gemaakt, kunnen blijven bestaan.</string>
+    <string name="reviewSave">Wijzigingen opslaan</string>
+    <string name="reviewChanged">Je wijzigingen zijn gepubliceerd.</string>
+    <string name="reviewDeleted">Je beoordeling is verwijderd.</string>
+    <string name="reviewChangeFailed">De beoordeling kon niet worden gewijzigd. Probeer het later opnieuw.</string>
+    <string name="reviewPhoto">Foto uit deze beoordeling</string>
     <string name="reviewThanks">Bedankt – je beoordeling is gepubliceerd.</string>
     <string name="reviewModified">Aangepast voor weergave</string>
     <string name="reviewAverage">%1$s van 5 sterren</string>
@@ -1003,22 +1220,44 @@
     <string name="previousPhoto">Vorige foto</string>
     <string name="nextPhoto">Volgende foto</string>
     <string name="layerStreetPhotos">Straatfoto\'s</string>
-    <string name="streetPhotosZoomIn">Zoom in om te zien waar straatfoto’s zijn.</string>
-    <string name="streetPhotosHint">Tik op een blauwe lijn voor straatfoto’s. Zoom in en tik op een stip voor een foto of op een ring voor een panorama.</string>
     <string name="layerContours">Hoogtelijnen</string>
+    <string name="stateLoading">Laden…</string>
+    <string name="stateFailed">Kan nu niet worden geladen.</string>
+    <string name="stateZoom">Zoom in om dit te zien.</string>
+    <string name="stateEmpty">Niets in dit deel van de kaart.</string>
+    <string name="stateNotHere">Nog geen gegevens voor dit gebied.</string>
+    <string name="stateOld">Mogelijk verouderd, bijgewerkt %1$s.</string>
+    <string name="legendShow">Legenda tonen: %1$s</string>
+    <string name="legendHide">Legenda verbergen: %1$s</string>
+    <string name="legendMore">Zoom in voor meer</string>
+    <string name="legendLongRoute">Internationale of nationale route</string>
+    <string name="legendJunction">Genummerd knooppunt</string>
+    <string name="legendLongDistance">Langeafstandstrein</string>
+    <string name="legendRegionalTrain">Regionale trein</string>
+    <string name="legendUrban">Stadstrein, metro en tram in de kleur van de lijn</string>
+    <string name="legendStop">Station of halte</string>
+    <string name="legendEvery">elke %1$s m</string>
+    <string name="legendPhotoStreet">Straat met foto\'s</string>
+    <string name="legendPhoto">Foto</string>
+    <string name="legendPanorama">360°-foto</string>
     <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>
     <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen.</string>
-    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen de dienstregelingen van enkele regio\'s en steden opgenomen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen en enkele langeafstandsbussen.</string>
+    <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
+    <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoTrainsOrMetros">%1$s: de meeste treinen en de metro van sommige steden ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: de meeste treinen en de metro van Warschau ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
     <string name="networkLocal">Lokale route</string>
     <string name="routesHere">Routes hier</string>
     <string name="imageryCredit">Luchtfoto</string>
+    <string name="imageryCreditUnknown">Lucht- en satellietfoto’s: zie bronvermelding</string>
     <string name="imageryZoomIn">Zoom in voor satellietbeelden</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
     <string name="activeNow">Nu</string>
@@ -1038,6 +1277,7 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimeLabel">plaatselijke tijd</string>
     <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

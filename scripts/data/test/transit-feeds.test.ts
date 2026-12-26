@@ -29,6 +29,7 @@ interface Feed {
   id: string;
   country: string;
   url: string;
+  fetch?: "server";
   licence?: string;
   licence_at?: string;
   credit?: string;
@@ -47,6 +48,7 @@ interface Feed {
   headsigns?: string;
   rt?: string[];
   rt_licence?: string;
+  rt_trips?: false;
   rt_licence_at?: string;
   off?: string;
   waits_for?: string;
@@ -60,6 +62,24 @@ describe("transit-feeds.jsonl", () => {
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line) as Feed);
+
+  it("names them too of every feed whose file our server passes on", () => {
+    const passed = feeds.filter((f) => f.fetch);
+    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb"]);
+    for (const f of passed) {
+      // (it goes into a header: apps/transit/src/timetables.ts)
+      expect(f.url, f.id).toMatch(/^[!-~]+$/);
+      expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
+      expect(f.credit, f.id).toBeTruthy();
+      // prepared before it is passed on (PASSED_ON), so its own options would come too late
+      if (f.licence === "HR-OD-1.0") continue;
+      const own = /^(rail_|bus_class|headsigns|trip_transfers|filler_transfer)/;
+      expect(
+        Object.keys(f).filter((k) => own.test(k)),
+        f.id,
+      ).toEqual([]);
+    }
+  });
 
   it("names the licence, its page and the credit of every feed that is on", () => {
     const licences = JSON.parse(
@@ -89,16 +109,22 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region today's four feeds and Czechia's three", () => {
+  it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
-    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+    for (const f of [
+      "transit-feeds.sh",
+      "transit-feeds.jsonl",
+      "sharing-feeds.py",
+      "sharing-feeds.jsonl",
+      "regions.sh",
+    ]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
     }
     const sh = execFileSync(
       "bash",
       [
         "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "merged $(printf '%s\n' "\${TRANSIT_PREPARE[@]}" | grep -c same-trips)" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
         join(root, "scripts/data"),
       ],
@@ -106,9 +132,38 @@ describe("transit-feeds.jsonl", () => {
     );
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
-    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 36"),
-    );
+    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
+      ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
+      ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
+      ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
+      ..."es-euskadi-errenteria es-euskadi-euskotren es-euskadi-euskotren-bus".split(" "),
+      ..."es-euskadi-funicular es-euskadi-goierrialdea es-euskadi-guipuzkoana".split(" "),
+      ..."es-euskadi-hernaniko es-euskadi-irunbus es-euskadi-la-union".split(" "),
+      ..."es-euskadi-lasarte-muittu es-euskadi-onati es-euskadi-pesa-lurraldebus".split(" "),
+      ..."es-euskadi-tbh-lurraldebus es-euskadi-tolosaldea es-euskadi-tuvisa".split(" "),
+      ..."es-euskadi-udalbus-eibar es-euskadi-urbano-de-tolosa".split(" "),
+      ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-madrid-bus".split(" "),
+      ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
+      ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
+      ..."gr-thessaloniki hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
+        " ",
+      ),
+      ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
+      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
+      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
+      ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi no pl-gdansk pl-gdynia".split(
+        " ",
+      ),
+      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
+      ..."pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban rs-nis se".split(" "),
+      ..."si-nap sk-bratislava".split(" "),
+      // realtime
+      ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
+      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 326",
+      "prepare 387",
+    ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
@@ -130,7 +185,7 @@ it("takes the coaches across borders only where the countries have eu, as coache
   );
   const without = (await run(["shell"])).out;
   expect(without).toContain("feed a|");
-  expect(without).not.toMatch(/feed c|prepare/);
+  expect(without).not.toMatch(/feed c|prepare c|--drop/);
   const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
   expect(out).toMatch(/^feed c\|/m);
   // whose trips the country's own file then leaves out
@@ -163,6 +218,33 @@ it("leaves another feed's trips out only while the file that has them too goes o
   expect(await on({ b: { ...long, trips: fades } }, true)).toBe(false);
   // nothing downloaded here: the list alone
   expect(await on({}, false)).toBe(true);
+});
+
+it("leaves out trips that another file has only while that file is good", async () => {
+  list({ id: "a", not_in: "b" }, { id: "b" });
+  mkdirSync(feedDir(), { recursive: true });
+  const zip = join(feedDir(), "b.gtfs.zip");
+  const on = async (st: object) => {
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify({ b: st }));
+    const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+    return out.includes(`prepare a|--not-in|${zip}\n`);
+  };
+  expect(await on({ last_day: "2027-06-01" })).toBe(false); // no file
+  writeFileSync(zip, "");
+  expect(await on({ last_day: "2027-06-01" })).toBe(true);
+  expect(await on({ last_day: "2027-01-06" })).toBe(false);
+  expect(await on({ first_day: "2026-12-25", last_day: "2027-06-01" })).toBe(false);
+});
+
+it("merges trips that are the same on other days, but not where realtime data names them", async () => {
+  const rt = "https://a.example/rt";
+  const live = { rt, rt_licence: "CC-BY-4.0" };
+  list({ id: "a" }, { id: "b", rt }, { id: "c", ...live }, { id: "d", ...live, rt_trips: false });
+  const { out } = await run(["shell"]);
+  expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
+    "prepare a|--same-trips|merge",
+    "prepare d|--same-trips|merge",
+  ]);
 });
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
@@ -239,7 +321,10 @@ let root = "";
 let server: Server;
 let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
-let files: Record<string, { body: Buffer; date?: string; etag?: string }> = {};
+let files: Record<
+  string,
+  { body: Buffer; date?: string; etag?: string; confirmed?: string; source?: string }
+> = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
 let gate: Promise<void> | undefined;
@@ -263,6 +348,18 @@ function list(...feeds: Partial<Feed>[]) {
   writeFileSync(join(root, "scripts/data/transit-feeds.jsonl"), `${lines.join("\n")}\n`);
 }
 
+/** The config.yml of an import with these feeds, as import-transit.sh writes it. */
+function imports(...paths: string[]) {
+  mkdirSync(join(root, "data/transit/build"), { recursive: true });
+  const feeds = paths.map(
+    (p) => `    ${/([\w-]+)(\.gtfs\.zip)?$/.exec(p)?.[1]}:\n      path: ${p}\n`,
+  );
+  writeFileSync(
+    join(root, "data/transit/build/config.yml"),
+    `timetable:\n  datasets:\n${feeds.join("")}`,
+  );
+}
+
 function run(args: string[], env: Record<string, string> = {}, script = "transit-feeds.py") {
   return new Promise<{ code: number; out: string }>((done) =>
     execFile(
@@ -278,7 +375,12 @@ function run(args: string[], env: Record<string, string> = {}, script = "transit
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "owm-transit-feeds-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["transit-feeds.py", "transit-store.py", "transit-hosts.json"]) {
+  for (const f of [
+    "transit-feeds.py",
+    "transit-prepare-feed.py",
+    "transit-store.py",
+    "transit-hosts.json",
+  ]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   files = {};
@@ -297,8 +399,18 @@ beforeEach(async () => {
     open--;
     const f = files[path];
     if (!f) return res.writeHead(404).end();
-    if (f.etag && req.headers["if-none-match"] === f.etag) return res.writeHead(304).end();
+    const confirmed = {
+      ...(f.confirmed && { "x-confirmed": f.confirmed }),
+      // (as our server: the publisher's address)
+      ...(path.startsWith("/served/") && {
+        "x-source": f.source ?? `${host}${path.slice("/served".length)}`,
+      }),
+    };
+    if (f.etag && req.headers["if-none-match"] === f.etag)
+      return res.writeHead(304, { ...confirmed }).end();
+    // curl's -z drops an answer that is not newer than the file, whatever the server says
     res.writeHead(200, {
+      ...confirmed,
       "content-length": f.body.length,
       ...(f.date && { "last-modified": new Date(f.date).toUTCString() }),
       ...(f.etag && { etag: f.etag }),
@@ -312,6 +424,106 @@ afterEach(async () => {
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   rmSync(root, { recursive: true, force: true });
+});
+
+/** A field of a protobuf message: text or another message. */
+const field = (n: number, value: string | Buffer) => {
+  const b = Buffer.from(value as string);
+  return Buffer.concat([Buffer.from([(n << 3) | 2, b.length]), b]);
+};
+/** A GTFS-RT message with one entity of these fields. */
+const live = (...entity: Buffer[]) =>
+  Buffer.concat([field(1, field(1, "2.0")), field(2, Buffer.concat([field(1, "e1"), ...entity]))]);
+const TRIP = field(1, "t7");
+const LINE = field(5, field(2, "r"));
+
+describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60_000 }, () => {
+  const merged = async () => (await run(["shell"])).out.includes("prepare a|--same-trips|merge");
+  const marked = () => ({ rt: [`${host}/rt`], rt_licence: "CC0-1.0", rt_trips: false as const });
+  const today = { date: "2026-12-20", etag: '"1"' };
+
+  it("goes on while its messages name only lines and stops, and when none can be read", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    for (const body of [
+      live(field(5, LINE)),
+      live(field(4, field(2, "a vehicle on no trip"))),
+      Buffer.from("<html>Too many requests</html>"),
+      Buffer.from(""),
+      live(field(3, TRIP)).subarray(0, -2),
+    ]) {
+      files["/rt"] = { body };
+      expect((await run(["download"])).code).toBe(0);
+      expect(await merged(), body.toString()).toBe(true);
+      expect((await run(["report"])).code).toBe(0);
+    }
+  });
+
+  it("asks somebody to look when no message could be read for three days", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    files["/rt"] = { body: Buffer.from("<html>Please log in</html>") };
+    const on = async (day: string) => {
+      const env = { OWM_TODAY: day };
+      await run(["download"], env);
+      return run(["report"], env);
+    };
+    expect((await on("2026-12-20")).code).toBe(0);
+    expect((await on("2026-12-22")).code).toBe(0);
+    const late = await on("2026-12-23");
+    expect(late.code).toBe(1);
+    expect(late.out).toContain("a: its realtime couldn't be read since 2026-12-20");
+    expect(await merged()).toBe(true);
+    files["/rt"] = { body: live(field(5, LINE)) };
+    await run(["imported"]);
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-24", etag: '"2"' };
+    expect((await on("2026-12-24")).code).toBe(0);
+    expect(state().a.rt_unread).toBeUndefined();
+    // not either when the file of that day breaks the import, and the one before is back
+    await run(["broken", "a", "why"]);
+    expect(state().a.date).toBe("2026-12-20");
+    expect(state().a.rt_unread).toBeUndefined();
+  });
+
+  it.each([
+    ["a delay", field(3, field(1, TRIP))],
+    ["a vehicle", field(4, field(1, TRIP))],
+    ["a notice", field(5, Buffer.concat([LINE, field(5, field(4, TRIP))]))],
+  ])("stops for good once %s names a trip, and asks somebody to look", async (_, entity) => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    files["/rt"] = { body: live(entity) };
+    expect((await run(["download"])).out).toContain("a: ITS REALTIME NAMES A TRIP (e1)");
+    expect(await merged()).toBe(false);
+    // the next day has a new file, and no such message
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-21", etag: '"2"' };
+    files["/rt"] = { body: live(LINE) };
+    expect((await run(["download"])).code).toBe(0);
+    expect(state().a.date).toBe("2026-12-21");
+    expect(await merged()).toBe(false);
+    const out = join(root, "out");
+    mkdirSync(out);
+    const report = await run(["report", out]);
+    expect(report.code).toBe(1);
+    expect(report.out).toContain("a: its realtime names a trip");
+    expect(readFileSync(join(out, ".stale-feeds"), "utf8")).toBe("a\n");
+    // until the list is right again
+    list({ id: "a", ...marked(), rt_trips: undefined });
+    expect(await merged()).toBe(false);
+    expect((await run(["report", out])).code).toBe(0);
+    // and then the next download forgets it
+    expect((await run(["download"])).code).toBe(0);
+    expect(state().a.rt_names_trips).toBeUndefined();
+  });
+
+  it("writes only plain characters of a message's id into the report", async () => {
+    list({ id: "a", ...marked() });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    const entity = Buffer.concat([field(1, "x\n::error::<b>"), field(3, field(1, TRIP))]);
+    files["/rt"] = { body: Buffer.concat([field(1, field(1, "2.0")), field(2, entity)]) };
+    await run(["download"]);
+    expect(state().a.rt_names_trips).toContain(": x_::error::_b_ in ");
+  });
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
@@ -424,7 +636,14 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
+      { id: "d", url: `udata:${host}#set` },
+      { id: "e", url: `page:${host}/open#name=e&(?:amp;)?version=([0-9]+)#${host}/e?v={}` },
     );
+    files["/open"] = {
+      body: Buffer.from(
+        ["7&version=3", "e&amp;version=2", "e&version=1"].map((v) => `name=${v} `).join(""),
+      ),
+    };
     const copy = (resource_id: number, day: string) => ({
       resource_id,
       payload: { download_datetime: day, permanent_url: `${host}/${resource_id}.${day}.zip` },
@@ -442,15 +661,250 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
       { url: `${host}/doc.pdf`, format: "PDF", last_modified: "2026-12-20" },
     ];
-    files["/api/3/action/package_show?id=set"] = {
-      body: Buffer.from(JSON.stringify({ result: { resources } })),
+    // the portal's own zip of them all, and a file without an address
+    const all = {
+      url: `${host}/all.zip`,
+      format: "ZIP",
+      last_modified: "2026-12-03",
+      downloadall_metadata_modified: "2026-12-02",
     };
+    const gone = { url: "", format: "ZIP", last_modified: "2026-12-04" };
+    files["/api/3/action/package_show?id=set"] = {
+      body: Buffer.from(JSON.stringify({ result: { resources: [...resources, all, gone] } })),
+    };
+    files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
-    files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
+    files["/new.zip"] = files["/2026/11/b_3.zip"] = files["/e?v=2"] = { body: gtfs(3) };
+    expect((await run(["download"])).out).toContain("5 up to date, 0 failed");
+  });
+});
+
+describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
+  const folder = () => join(root, "data/transit/served/public");
+  const served = () => JSON.parse(readFileSync(join(folder(), "files.json"), "utf8"));
+  const entry = (id: string) => served().find((e: { id: string }) => e.id === id);
+  const file = (id: string) => readFileSync(join(folder(), `${id}.${entry(id).sha256}.zip`));
+  const whole = {
+    fetch: "server",
+    licence: "HR-OD-1.0",
+    licence_at: "https://a.example/licence",
+    credit: "ZET",
+  } as const;
+  const prepared = { ...whole, licence: "ZTM-Warszawa-open-data" } as const;
+  // (the line in front of the destination: the preparing takes it off)
+  const signs = {
+    "trips.txt": `route_id,service_id,trip_id,trip_headsign\n${Array.from({ length: 30 }, (_, i) => `r,d,t${i},1 -> B\n`).join("")}`,
+  };
+  const trips = (zip: Buffer) => {
+    writeFileSync(join(root, "x.zip"), zip);
+    return python(
+      "import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read('trips.txt').decode())",
+      join(root, "x.zip"),
+    );
+  };
+
+  it("knows by name the licences that allow it, and how", () => {
+    // (a new one: only after reading in it that others may be given the file)
+    const known = python(
+      "import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])['PASSED_ON']))",
+      join(SCRIPTS, "transit-feeds.py"),
+    );
+    expect(JSON.parse(known)).toEqual({
+      "HR-OD-1.0": "whole",
+      "ZTM-Warszawa-open-data": "prepared",
+    });
+  });
+
+  it("loads the marked feeds, off ones too, and lists them with source and licence", async () => {
+    const zip = gtfs(30);
+    files["/a.zip"] = { body: zip, date: "2026-12-20", etag: '"1"' };
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-20" };
+    list({ id: "a", ...whole }, { id: "b", ...prepared, off: "not yet" }, { id: "c" });
+    expect((await run(["serve"])).code).toBe(0);
+    expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip"]);
+    expect(entry("a")).toMatchObject({
+      publisher: "ZET",
+      source: `${host}/a.zip`,
+      licence: "Otvorena dozvola",
+      changes: "none",
+      fileOf: "2026-12-20",
+      bytes: zip.length,
+    });
+    // one licence allows the file itself, the other only processed data
+    expect(file("a")).toEqual(zip);
+    expect(entry("b").changes).toMatch(/transit-prepare-feed\.py\), changed: trips\.txt$/);
+    expect(trips(file("b"))).toContain("r,d,t0,B\n");
+
+    // the next day: nothing new, the same files
+    asked.length = 0;
+    const [was, b] = [entry("a").confirmed, file("b")];
+    expect((await run(["serve"])).code).toBe(0);
+    expect(asked.find((r) => r.path === "/a.zip")?.etag).toBe('"1"');
+    expect(file("b")).toEqual(b);
+
+    // no longer marked: nothing of it stays
+    list({ id: "a", ...whole }, { id: "b" });
+    delete files["/a.zip"];
+    expect((await run(["serve"])).code).toBe(1); // (and a's publisher is away)
+    expect(served().map((e: { id: string }) => e.id)).toEqual(["a"]);
+    expect(entry("a").confirmed >= was).toBe(true);
+    expect(file("a")).toEqual(zip);
+    expect(readdirSync(folder()).sort()).toEqual([`a.${entry("a").sha256}.zip`, "files.json"]);
+    expect(readdirSync(join(folder(), "..")).filter((f) => f.startsWith("b."))).toEqual([]);
+  });
+
+  it("keeps the day of the publisher's last answer while it is away", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    const state = join(folder(), "../state.json");
+    const day = "2026-12-24T04:40:00+00:00";
+    const old = JSON.parse(readFileSync(state, "utf8"));
+    writeFileSync(state, JSON.stringify({ a: { ...old.a, checked: day } }));
+    delete files["/a.zip"];
+    expect((await run(["serve"])).code).toBe(1);
+    expect(entry("a").confirmed).toBe(day);
+  });
+
+  it("gives out nothing unprocessed where only that is allowed, and the older file goes on", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    files["/b.zip"] = files["/a.zip"];
+    list({ id: "b", ...prepared }, { id: "a", ...whole });
+    const first = await run(["serve"]);
+    expect(first.code).toBe(1);
+    expect(first.out).toContain("b: FAILED: nothing in it was processed");
+    expect(served().map((e: { id: string }) => e.id)).toEqual(["a"]);
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-21" };
+    expect((await run(["serve"])).code).toBe(0);
+    const good = [entry("b"), file("b")];
+    files["/b.zip"] = { body: gtfs(31), date: "2026-12-22" };
+    expect((await run(["serve"])).code).toBe(1);
+    expect([entry("b"), file("b")]).toEqual(good);
+  });
+
+  it("takes a file back when its licence turns out to allow only processed data", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    expect(served()).toHaveLength(1);
+    list({ id: "a", ...prepared });
+    expect((await run(["serve"])).code).toBe(1);
+    expect(served()).toEqual([]);
+    expect(readdirSync(folder())).toEqual(["files.json"]);
+  });
+
+  it("keeps the files of the older list when it can't write the new one", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    const before = file("a");
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-21" };
+    // (the disk is full once the first list of the run is written)
+    const script = join(root, "scripts/data/transit-feeds.py");
+    const source = readFileSync(script, "utf8");
+    const write = "    def write_list():\n";
+    expect(source).toContain(write);
+    writeFileSync(
+      script,
+      source
+        .replace(
+          write,
+          `${write}        nonlocal lists\n        lists += 1\n        if lists > 1:\n            raise OSError(28, "No space left on device")\n`,
+        )
+        .replace("    def file_of(e):", "    lists = 0\n\n    def file_of(e):"),
+    );
+    expect((await run(["serve"])).code).toBe(1);
+    expect(file("a")).toEqual(before);
+    writeFileSync(script, source);
+    expect((await run(["serve"])).code).toBe(0);
+    expect(file("a")).toEqual(files["/a.zip"].body);
+  });
+
+  it("prepares a file again once the script for that is another one", async () => {
+    files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-20" };
+    list({ id: "b", ...prepared });
+    await run(["serve"]);
+    const script = join(root, "scripts/data/transit-prepare-feed.py");
+    const { made } = entry("b");
+    writeFileSync(script, `${readFileSync(script, "utf8")}# changed\n`);
+    expect((await run(["serve"])).code).toBe(0);
+    expect(entry("b").made).not.toBe(made);
+  });
+
+  it("starts anew when the list can't be read", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    for (const broken of ["[{", "{}", "[1]", '[{"id": "a"}]', "null"]) {
+      mkdirSync(folder(), { recursive: true });
+      writeFileSync(join(folder(), "files.json"), broken);
+      expect((await run(["serve"])).code, broken).toBe(0);
+      expect(file("a"), broken).toEqual(files["/a.zip"].body);
+    }
+  });
+
+  it("refuses to pass on a file whose licence wasn't read for that", async () => {
+    list({ id: "a", fetch: "server", licence: "CC-BY-4.0" });
+    for (const command of ["serve", "shell", "download"])
+      expect((await run([command])).code).not.toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  it("is where the import loads them from, and only where that is set", async () => {
+    files["/a.zip"] = files["/b.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    files["/served/a.zip"] = { body: gtfs(31), date: "2026-12-21" };
+    list({ id: "a", ...whole }, { id: "b" });
+    await run(["download"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path).sort()).toEqual(["/b.zip", "/served/a.zip"]);
+    asked.length = 0;
+    await run(["download"]);
+    expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip"]);
+    // our server has no file: the publisher is asked, as without it
+    asked.length = 0;
+    delete files["/served/a.zip"];
+    files["/a.zip"] = { body: gtfs(32), date: "2026-12-22" };
+    const { out } = await run(["download"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip", "/served/a.zip"]);
+    expect(out).toContain("a: new,");
+    expect(readFileSync(join(feedDir(), "a.gtfs.zip"))).toEqual(files["/a.zip"].body);
+    // but not when our server gave a file that is no good
+    asked.length = 0;
+    files["/served/a.zip"] = { body: gtfs(3), date: "2026-12-23" };
+    await run(["download"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path).sort()).toEqual(["/b.zip", "/served/a.zip"]);
+    // (the server itself always asks the publisher)
+    asked.length = 0;
+    await run(["serve"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path)).toEqual(["/a.zip"]);
+  });
+
+  it("gives the import a second file of the same day, and the day of the publisher's answer", async () => {
+    const env = { TRANSIT_SERVED_FROM: `${host}/served` };
+    const confirmed = "2026-12-22T04:40:00+00:00";
+    const state = () => JSON.parse(readFileSync(join(feedDir(), "state.json"), "utf8")).a;
+    list({ id: "a", ...whole });
+    files["/served/a.zip"] = { body: gtfs(30), date: "2026-12-21", etag: '"1"', confirmed };
+    await run(["download"], env);
+    expect(state().checked).toBe(confirmed);
+    files["/served/a.zip"] = { body: gtfs(31), date: "2026-12-21", etag: '"2"', confirmed };
+    expect((await run(["download"], env)).out).toContain("a: new,");
+    expect(readFileSync(join(feedDir(), "a.gtfs.zip"))).toEqual(files["/served/a.zip"].body);
+    // unchanged: 304
+    expect((await run(["download"], env)).out).toContain("a: not modified");
+    expect(state().checked).toBe(confirmed);
+    expect(asked.map((r) => r.ims)).toEqual([undefined, undefined, undefined]);
+
+    // the list has a new address, and our server still the old one's file: not a word of "not modified"
+    list({ id: "a", ...whole, url: `${host}/moved.zip` });
+    const gone = await run(["download"], env);
+    expect(gone.out).toContain("not from our server (download: a file of another address");
+    expect(state().error).toMatch(/^download: .*404/);
+    expect(state().listed).toBe(`${host}/a.zip`);
+    files["/moved.zip"] = { body: gtfs(32), date: "2026-12-22" };
+    await run(["download"], env);
+    expect(state()).toMatchObject({ listed: `${host}/moved.zip`, source: `${host}/moved.zip` });
   });
 });
 
@@ -524,12 +978,161 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(late.out).toContain("most trips end within days");
     expect((await report("2027-01-08")).code).toBe(1);
 
+    expect((await report("2026-12-29")).out).not.toContain("that end within");
     // not when the whole file ends, as with the timetable year
     files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
     await run(["download"]);
     Object.assign(st, state());
-    expect((await report("2027-01-04")).code).toBe(0);
+    const ending = await report("2027-01-04");
+    expect(ending.code).toBe(0);
+    expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
     expect((await report("2027-01-06")).code).toBe(1);
+  });
+
+  it("fails a pull request's import when a feed that is new in it didn't load", async () => {
+    const before = join(root, "before.txt");
+    imports("/transit/build/feeds/a");
+    list({ id: "a" }, { id: "b" });
+    writeFileSync(before, (await run(["shell"])).out);
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e", off: "no licence" });
+    files["/c.zip"] = files["/a.zip"];
+    files["/d.zip"] = { body: Buffer.from("<html>"), date: "2026-12-20" };
+    await run(["download"]); // b: 404, d: no zip
+    const bad = await run(["new", before]);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/^d is new or has a new address, and didn't load: file: .*zip/m);
+    expect(bad.out).toContain("1 of 2 new feeds loaded");
+    expect(bad.out).not.toMatch(/^[bce] /m);
+    files["/d.zip"] = files["/a.zip"];
+    await run(["download"]);
+    expect(await run(["new", before])).toEqual({ code: 0, out: "2 of 2 new feeds loaded\n" });
+    // a feed that moved counts too: the old file hides that the new address doesn't work
+    writeFileSync(
+      before,
+      (await run(["shell"])).out.replace(/^(feed b\|)\S*?\|/m, "$1https://old/b.zip|"),
+    );
+    const moved = await run(["new", before]);
+    expect(moved.code).toBe(1);
+    expect(moved.out).toMatch(/^b is new or has a new address/m);
+    // also when the file of the old address is still there
+    writeFileSync(zipPath("b"), files["/a.zip"].body);
+    const held = await run(["new", before]);
+    expect(held.code).toBe(1);
+    expect(held.out).toMatch(/^b is new or has a new address, and didn't load: download: /m);
+    // nothing to compare with
+    writeFileSync(before, "");
+    expect((await run(["new", before])).code).not.toBe(0);
+  });
+
+  it("asks in a trial only for what the daily import doesn't have, and says so", async () => {
+    const before = join(root, "before.txt");
+    const unchanged = [{ id: "a" }, { id: "b" }, { id: "late" }];
+    list(...unchanged, { id: "moved" });
+    writeFileSync(before, (await run(["shell"])).out);
+    // no files of a daily import: it stops, instead of loading everything
+    const none = await run(["trial", before]);
+    expect(none.code).toBe(1);
+    expect(none.out).toContain("the files of the last daily import aren't here");
+    for (const id of ["a", "b", "moved"])
+      files[`/${id}.zip`] = { body: gtfs(30), date: "2026-12-20" };
+    await run(["download"]);
+    // what the daily import had to say about b isn't this branch's fault
+    const st = state();
+    st.a.checked = "2026-12-22T06:00:00+00:00";
+    st.b = { ...st.b, checked: "2026-12-21T06:00:00+00:00", error: "import: an old one" };
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    files["/late.zip"] = files["/new.zip"] = files["/a.zip"];
+    list(...unchanged, { id: "moved", url: `${host}/gone.zip` }, { id: "new" });
+    const at = (id: string) => `/transit/build/feeds/${id}`;
+    imports(...["a", "b", "late", "moved", "new"].map(at));
+    asked = [];
+    const summary = join(root, "summary.md");
+    const trial = await run(["trial", before], { GITHUB_STEP_SUMMARY: summary });
+    expect(trial.code, trial.out).toBe(0);
+    // (there at once: the import can fail later)
+    const said =
+      "This trial asks only for these feeds: late, moved, new. The other 2 are stored files of " +
+      "the daily import, last confirmed on 2026-12-22, but b (2026-12-21).";
+    expect(readFileSync(summary, "utf8")).toBe(`${said}\n\n`);
+    expect(trial.out).toContain(said);
+    expect([...new Set(asked.map((r) => r.path))].sort()).toEqual([
+      "/gone.zip",
+      "/late.zip",
+      "/new.zip",
+    ]);
+    const seen = await run(["new", before]);
+    expect(seen.code).toBe(1);
+    expect(seen.out).toMatch(/^moved is new or has a new address, and didn't load: /m);
+    expect(seen.out).not.toMatch(/^[ab] /m);
+
+    // nothing new: no publisher is asked. Our own check runs over the stored files all the same
+    list(...unchanged);
+    const calendar = "service_id,monday,start_date,end_date\nd\n";
+    writeFileSync(zipPath("b"), gtfs(30, "", "", { "calendar.txt": calendar }));
+    asked = [];
+    const check = await run(["trial", before]);
+    expect(check.code, check.out).toBe(0);
+    expect(asked).toEqual([]);
+    expect(check.out).toContain("asks only for these feeds: none. The other 3 ");
+    imports(...["a", "b", "late"].map(at));
+    const bad = await run(["new", before]);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(
+      /^b loaded, but .*the stored file doesn't pass our check any more: unreadable: KeyError/m,
+    );
+    expect(bad.out).not.toMatch(/^(a|late) /m);
+
+    // main has another address than the stored file came from
+    const moved = state();
+    moved.late.listed = "https://old/late.zip";
+    // the same for a file stored before `listed` was noted
+    moved.a.source = "https://old/a.zip";
+    delete moved.a.listed;
+    delete moved.b.listed;
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(moved));
+    await run(["trial", before]);
+    expect([...new Set(asked.map((r) => r.path))].sort()).toEqual(["/a.zip", "/late.zip"]);
+  });
+
+  it("fails a pull request's import when a feed's file loaded but couldn't be taken", async () => {
+    const before = join(root, "before.txt");
+    list({ id: "a" }, { id: "b" }, { id: "c" });
+    writeFileSync(before, (await run(["shell"])).out);
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), date: "2026-12-20" };
+    await run(["download"]); // c: 404, main's import has its older file
+    // no import, or one without feeds: not a pass
+    expect((await run(["new", before])).code).not.toBe(0);
+    imports();
+    expect((await run(["new", before])).code).not.toBe(0);
+    imports("/transit/build/feeds/a", "/transit/build/feeds/b");
+    expect((await run(["new", before])).code).toBe(0);
+    // imported from the zip as it is
+    imports("/transit/build/feeds/a", "/transit/feeds/b.gtfs.zip");
+    const zip = await run(["new", before]);
+    expect(zip.code).toBe(1);
+    expect(zip.out).toMatch(
+      /^b loaded, but the import had trouble with it: could not be unpacked, imported from/m,
+    );
+    expect(zip.out).not.toMatch(/^[ac] /m);
+    // left out
+    await run(["broken", "b", "could not be unpacked"]);
+    imports("/transit/build/feeds/a");
+    const out = await run(["new", before]);
+    expect(out.code).toBe(1);
+    expect(out.out).toMatch(
+      /^b loaded, but the import had trouble with it: could not be unpacked$/m,
+    );
+    expect(out.out).not.toMatch(/^[ac] /m);
+    // our own check stumbled over it: left out as well, or the file before
+    const calendar = "service_id,monday,start_date,end_date\nd\n";
+    files["/b.zip"] = { body: gtfs(30, "", "", { "calendar.txt": calendar }), date: "2026-12-21" };
+    await run(["download"]);
+    const check = await run(["new", before]);
+    expect(check.code).toBe(1);
+    expect(check.out).toMatch(
+      /^b loaded, but the import had trouble with it: unreadable: KeyError/m,
+    );
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
@@ -595,6 +1198,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
   let assets: Asset[] = [];
   let releases: { id: number; name: string; draft: boolean }[] = [];
   let uploads: string[] = [];
+  let requests: string[] = [];
   let failUpload = "";
   let github: Server;
   let api = "";
@@ -615,6 +1219,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
             .end(typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body));
         if (req.headers.authorization !== "Bearer secret") return answer(401);
         const path = `${req.method} ${url.pathname.replace("/repos/o/r/releases", "")}`;
+        requests.push(path);
         const one = path.match(/^(GET|DELETE) \/assets\/(\d+)$/);
         if (path === "GET ") return answer(200, releases);
         if (path === "POST ") {
@@ -654,7 +1259,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     github.closeAllConnections();
     await new Promise((r) => github.close(r));
   });
-  const store = (command: string) =>
+  const store = (command: string, env = {}) =>
     run(
       [command],
       {
@@ -663,6 +1268,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
         GITHUB_REPOSITORY: "o/r",
         GH_TOKEN: "secret",
         TRANSIT_STORE_RETRIES: "0",
+        ...env,
       },
       "transit-store.py",
     );
@@ -706,6 +1312,19 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     expect(statSync(zipPath("big")).mtimeMs).toBe(Date.parse("2026-12-01"));
     expect(statSync(zipPath("small-1")).mtimeMs).toBe(Date.parse("2026-12-02"));
     expect(state()).toEqual({ big: { etag: '"1"' } });
+
+    // a trial reads it and can't change it, whatever it has
+    const names = assets.map((a) => a.name);
+    write("small-1", Buffer.from("trial"), "2026-12-04");
+    requests = [];
+    const trial = await store("save", { TRANSIT_TRIAL: "1" });
+    expect(trial.code).not.toBe(0);
+    expect(trial.out).toContain("a trial import only reads the store");
+    expect((await store("restore", { TRANSIT_TRIAL: "1" })).code).toBe(0);
+    expect(readFileSync(zipPath("small-1"), "utf8")).toBe("one");
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.filter((r) => !r.startsWith("GET"))).toEqual([]);
+    expect(assets.map((a) => a.name)).toEqual(names);
 
     // only small-1's archive and the index are new; the old ones go
     uploads = [];

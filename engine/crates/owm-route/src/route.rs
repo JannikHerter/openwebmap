@@ -19,7 +19,7 @@ use crate::data::{Data, gather};
 use crate::fast::{Fast, FastState};
 use crate::files::{Around, Parent, Part};
 use crate::live::{Changed, FADED, Frame, News, Way, from_byte, later};
-use crate::snap::{Snap, cell_of, links, metres, small_cell, snap};
+use crate::snap::{Snap, Why, cell_of, links, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
 use crate::vehicle::Vehicle;
 use owm_graph::shapes::{Point, Shapes};
@@ -44,6 +44,9 @@ pub struct Route {
     pub time: u32,
     /// Metres.
     pub length: u32,
+    /// Whether it leads over a road that is closed at certain hours, or where a turn is forbidden then. All of them
+    /// count as open here, so without one the route is the best one at any hour; with one a server has to say.
+    pub hours: bool,
     pub line: Vec<Point>,
     /// Block and number of each road, its part of `length` and, with the junction before it, of `time`.
     pub roads: Vec<((BlockKey, u32), u32, u32)>,
@@ -66,8 +69,16 @@ pub struct Work {
     pub expected: u32,
 }
 
-/// `None`: no way, or no road near an end.
+/// `None`: no way, or no road near an end. [`RouteJob::places`] says where the ends are.
 pub type Answer = Option<Route>;
+
+/// Where a route begins or ends, next to the place that was asked for. In metres.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub away: u64,
+    /// A nearer road on which it can't. So the way there isn't one to the place itself, however good it is.
+    pub missed: Option<(u64, Why)>,
+}
 
 /// A state's place in the hierarchy and what it costs to get there.
 type Label = ((u32, u32), u32);
@@ -124,6 +135,9 @@ pub struct RouteJob {
     ask: Request,
     /// What is different now.
     live: Option<Rc<Frame>>,
+    /// Whether both ends may be on islands: if there is no way between them, on the mainland.
+    islands: bool,
+    places: [Option<Place>; 2],
     ends: Option<[Option<End>; 2]>,
     corridor: Option<Corridor>,
     work: Work,
@@ -155,7 +169,7 @@ fn no_news(_: u32) -> Live {
 impl RouteJob {
     pub fn new(data: Rc<Data>, ask: Request) -> Self {
         let work = Work { expected: u32::MAX, ..Work::default() };
-        RouteJob { data, ask, live: None, ends: None, corridor: None, work }
+        RouteJob { data, ask, live: None, islands: true, places: [None; 2], ends: None, corridor: None, work }
     }
 
     /// With what is different now. For cars: nobody measures how fast others are, and a road closed to cars may be
@@ -181,11 +195,31 @@ impl RouteJob {
 
     /// The search without the hierarchy, over all these roads: the truth, if they are all there are.
     pub fn truth(&mut self, s: &Store, roads: &Roads) -> Result<Answer, Stop> {
-        self.find_ends(s)?;
-        match &self.ends {
-            Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), from, to),
-            _ => Ok(None),
+        loop {
+            self.find_ends(s)?;
+            let a = match &self.ends {
+                Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), from, to)?,
+                _ => None,
+            };
+            if a.is_some() || !self.leave_islands() {
+                return Ok(a);
+            }
         }
+    }
+
+    /// Where the route begins and ends, once there is an answer. `None`: no road.
+    pub fn places(&self) -> [Option<Place>; 2] {
+        self.places
+    }
+
+    /// From now on both ends are on the mainland. `false`: they were already.
+    fn leave_islands(&mut self) -> bool {
+        let island = |e: &Option<End>| e.as_ref().is_some_and(|e| e.snap.island);
+        let was = self.ends.as_ref().is_some_and(|e| e.iter().any(island));
+        if was {
+            (self.islands, self.ends, self.corridor) = (false, None, None);
+        }
+        was
     }
 
     fn find_ends(&mut self, s: &Store) -> Result<(), Stop> {
@@ -203,7 +237,7 @@ impl RouteJob {
         // what a route from the places needs is known before they are
         let near = RefCell::new([None, None]);
         let snaps = [(self.ask.from, true), (self.ask.to, false)].map(|(p, leaving)| {
-            snap(&self.data, s, p, leaving, self.frame(), &|n| {
+            snap(&self.data, s, p, leaving, self.islands, self.frame(), &|n| {
                 near.borrow_mut()[usize::from(!leaving)] = Some(n.clone());
                 self.ask_for(s, n)
             })
@@ -211,7 +245,15 @@ impl RouteJob {
         if let [Some(from), Some(to)] = &*near.borrow() {
             self.ask_above(s, [from, to], common(from, to, MORE[0]));
         }
-        let Ok([Some(mut from), Some(mut to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
+        let snaps = <[_; 2]>::try_from(gather(snaps)?);
+        if let Ok(snaps) = &snaps {
+            self.places = snaps.each_ref().map(|s| {
+                let s = s.as_ref()?;
+                let missed = s.missed.map(|(away, why)| (away / 100, why));
+                Some(Place { away: s.away / 100, missed })
+            });
+        }
+        let Ok([Some(mut from), Some(mut to)]) = snaps else {
             self.ends = Some([None, None]);
             return Ok(());
         };
@@ -247,6 +289,15 @@ impl RouteJob {
     }
 
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
+        loop {
+            let a = self.search(s)?;
+            if a.is_some() || !self.leave_islands() {
+                return Ok(a);
+            }
+        }
+    }
+
+    fn search(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
         if self.ends.is_none() {
             self.data.prefetch_ends(s, &[self.ask.from, self.ask.to]);
@@ -420,7 +471,7 @@ impl RouteJob {
         let mut keys = snap.near.blocks.clone();
         keys.insert(snap.block);
         let links: BTreeMap<_, _> =
-            gather(keys.iter().map(|&k| Ok((k, links(&self.data, s, k, self.frame())?))))?
+            gather(keys.iter().map(|&k| Ok((k, links(&self.data, s, k, self.islands, self.frame())?))))?
                 .into_iter()
                 .collect();
         let roads = self.data.roads(s, &keys)?;
@@ -850,15 +901,15 @@ impl RouteJob {
         times.iter_mut().zip(waits).for_each(|(t, wait)| *t = t.saturating_add(wait));
 
         let mut lines = Lines { roads, middle, shapes: BTreeMap::new(), fast: BTreeMap::new() };
-        let places: Vec<Place> = way
+        let places: Vec<Piece> = way
             .iter()
             .map(|&v| match road(&g, v) {
                 // a road out of the whole blocks: the way goes on over fast ones
-                Some(r) if roads.end(r).is_some() => Ok(Place::Whole(r)),
-                Some(_) => middle.same(&g, v).map(|(b, i)| Place::Fast(b, i)).ok_or(Stop::Damaged),
+                Some(r) if roads.end(r).is_some() => Ok(Piece::Whole(r)),
+                Some(_) => middle.same(&g, v).map(|(b, i)| Piece::Fast(b, i)).ok_or(Stop::Damaged),
                 None => {
                     let (b, i) = middle.place(v);
-                    Ok(Place::Fast(b, i))
+                    Ok(Piece::Fast(b, i))
                 }
             })
             .collect::<Result<_, _>>()?;
@@ -884,6 +935,7 @@ impl RouteJob {
             cost: best.0 - ZERO,
             time: sum(&times),
             length: sum(&lengths),
+            hours: way.iter().any(|&v| road(&g, v).map_or_else(|| middle.state(v).hours, |r| roads.hours(r))),
             line,
             roads: way.iter().zip(lengths.iter().zip(&times)).map(|(&v, (&l, &t))| (name(v), l, t)).collect(),
             work,
@@ -1156,7 +1208,7 @@ impl Reached {
 
 /// Where the line of a road is.
 #[derive(Clone, Copy)]
-enum Place {
+enum Piece {
     Whole(u32),
     /// Block and state.
     Fast(usize, u32),
@@ -1172,16 +1224,16 @@ struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    fn load(&mut self, data: &Data, s: &Store, way: &[Place]) -> Result<(), Stop> {
+    fn load(&mut self, data: &Data, s: &Store, way: &[Piece]) -> Result<(), Stop> {
         let (mut whole, mut fast) = (BTreeSet::new(), BTreeSet::new());
         for &p in way {
             match p {
-                Place::Whole(r) => {
+                Piece::Whole(r) => {
                     whole.insert(self.roads.place(r).0);
                     // a road's shape may be with its other direction
                     whole.extend(self.roads.end(r).map(|e| e.0.0));
                 }
-                Place::Fast(b, _) => {
+                Piece::Fast(b, _) => {
                     fast.insert(b);
                 }
             }
@@ -1206,14 +1258,14 @@ impl Lines<'_> {
     }
 
     /// A road's points without its last one.
-    fn of(&self, p: Place) -> Option<Vec<Point>> {
+    fn of(&self, p: Piece) -> Option<Vec<Point>> {
         match p {
-            Place::Whole(r) => {
+            Piece::Whole(r) => {
                 let mut l = vec![self.junction(self.roads.start(r))?];
                 l.append(&mut inner(self.roads, &self.shapes, r)?);
                 Some(l)
             }
-            Place::Fast(b, i) => {
+            Piece::Fast(b, i) => {
                 let (edges, lines) = self.fast.get(&b)?;
                 let edge = self.middle.blocks[b].states[i as usize].edge;
                 lines.get(edges.binary_search(&edge).ok()?).cloned()
@@ -1224,7 +1276,7 @@ impl Lines<'_> {
     /// The line of a way from one point on its first road to another on its last.
     fn draw(
         &self,
-        way: &[Place],
+        way: &[Piece],
         from: Point,
         to: Point,
         (begin, end): (u32, u32),
@@ -1236,7 +1288,7 @@ impl Lines<'_> {
             if first || last {
                 // only the part between the two points
                 let mut whole = std::mem::take(&mut line);
-                if let Place::Whole(r) = road {
+                if let Piece::Whole(r) = road {
                     whole.extend(self.roads.end(r).and_then(|e| self.junction(e.0)));
                 }
                 let steps: Vec<u64> = whole.windows(2).map(|w| metres(w[0], w[1]).max(1)).collect();

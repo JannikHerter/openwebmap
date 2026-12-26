@@ -45,8 +45,21 @@ pub struct Snap {
     pub away: u64,
     /// The place is at a junction (block and number there): a route can begin or end on each of its roads.
     pub junction: Option<(BlockKey, u32)>,
+    /// A nearer road on which no route begins or ends: how far away in centimetres, and why.
+    pub missed: Option<(u64, Why)>,
+    /// Only the other roads of an island lead here or away from here.
+    pub island: bool,
     /// What a route needs that begins or ends here.
     pub near: Around,
+}
+
+/// Why a route doesn't begin or end on the nearest road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Closed now, or closed roads cut it off with a few others.
+    Closed,
+    /// No road leads to it, or away from it, that this vehicle may use.
+    Island,
 }
 
 /// Units of a millionth of a degree of latitude: (east, north) of `from`.
@@ -136,12 +149,22 @@ fn nearest(line: &[Point], p: Point) -> (u64, u32, Point) {
 }
 
 /// [`Data::links`] as of now: a route begins and ends on the nearest road that isn't closed or cut off with only a few others, as with
-/// Valhalla.
-pub fn links(data: &Data, s: &Store, key: BlockKey, now: Option<&Frame>) -> Result<Links, Stop> {
+/// Valhalla. `islands`: large islands count as well.
+pub fn links(
+    data: &Data,
+    s: &Store,
+    key: BlockKey,
+    islands: bool,
+    now: Option<&Frame>,
+) -> Result<Links, Stop> {
     let mut l = data.links(s, key)?;
+    if islands {
+        l.no_exit.retain(|r| l.large_exit.binary_search(r).is_err());
+        l.no_entry.retain(|r| l.large_entry.binary_search(r).is_err());
+    }
     if let Some(now) = now {
         for (list, leaving) in [(&mut l.no_exit, true), (&mut l.no_entry, false)] {
-            list.extend(now.barred(key, leaving)?);
+            list.extend(now.barred(key, leaving, islands)?);
             list.sort_unstable();
         }
     }
@@ -155,6 +178,7 @@ pub fn snap(
     s: &Store,
     p: Point,
     leaving: bool,
+    islands: bool,
     now: Option<&Frame>,
     ready: &dyn Fn(&Around) -> Result<(), Stop>,
 ) -> Result<Option<Snap>, Stop> {
@@ -184,11 +208,26 @@ pub fn snap(
         let mut ends: BTreeMap<BlockKey, Shapes> = BTreeMap::new();
         let best = loop {
             let all = data.roads(s, &roads)?;
-            let links: BTreeMap<BlockKey, Links> =
-                gather(roads.iter().map(|&k| Ok((k, links(data, s, k, now)?))))?.into_iter().collect();
-            let (best, missing) = nearest_road(&parts, &ends, &all, &links, p, leaving)?;
+            let links = |islands: bool, now: Option<&Frame>| -> Result<BTreeMap<BlockKey, Links>, Stop> {
+                Ok(gather(roads.iter().map(|&k| Ok((k, links(data, s, k, islands, now)?))))?
+                    .into_iter()
+                    .collect())
+            };
+            let (best, missed, missing) =
+                nearest_road(&parts, &ends, &all, &links(islands, now)?, p, leaving)?;
             if missing.is_empty() {
-                break best.map(|b| Snap { near: near.clone(), ..b });
+                let Some(b) = best else { break None };
+                let usable = |links: &BTreeMap<BlockKey, Links>, (key, k): (BlockKey, u32)| {
+                    let b = all.find(key).ok_or(Stop::Damaged)?;
+                    Ok(usable(&all, links, all.edges[b as usize] + k, leaving))
+                };
+                let why = |road| {
+                    let usual = now.is_some() && usable(&links(islands, None)?, road)?;
+                    Ok(if usual { Why::Closed } else { Why::Island })
+                };
+                let missed = missed.map(|(away, road)| Ok((away, why(road)?))).transpose()?;
+                let island = islands && !usable(&links(false, now)?, (b.block, b.edge))?;
+                break Some(Snap { near: near.clone(), missed, island, ..b });
             }
             ends.extend(gather(missing.iter().map(|&k| Ok((k, data.shapes(s, k)?))))?);
             roads.extend(missing);
@@ -201,8 +240,11 @@ pub fn snap(
     Ok(None)
 }
 
-/// The nearest road of some blocks, and the blocks still missing to be sure of it: a road that leaves its block
-/// has its last point in the next one.
+/// How near a road is, in centimetres, and which one.
+type Missed = Option<(u64, (BlockKey, u32))>;
+
+/// The nearest road of some blocks, a nearer one that can't be used, and the blocks still missing to be sure of it:
+/// a road that leaves its block has its last point in the next one.
 fn nearest_road(
     parts: &[(BlockKey, Rc<Block>, Shapes)],
     ends: &BTreeMap<BlockKey, Shapes>,
@@ -210,8 +252,9 @@ fn nearest_road(
     links: &BTreeMap<BlockKey, Links>,
     p: Point,
     leaving: bool,
-) -> Result<(Option<Snap>, BTreeSet<BlockKey>), Stop> {
+) -> Result<(Option<Snap>, Missed, BTreeSet<BlockKey>), Stop> {
     let mut best: Option<Snap> = None;
+    let mut missed: Missed = None;
     // the block of the last point, and how near the piece up to it can be at most
     let mut open: Vec<(BlockKey, u64)> = Vec::new();
     let mut open_best = None;
@@ -244,7 +287,14 @@ fn nearest_road(
                     let last = metres(l[l.len() - 1], p);
                     open.push((to, last.saturating_sub(rest.saturating_sub(known)) * 100));
                 }
-                if best.as_ref().is_some_and(|s| s.away <= away) || !usable(all, links, first + e, leaving) {
+                if best.as_ref().is_some_and(|s| s.away <= away) {
+                    continue;
+                }
+                if !usable(all, links, first + e, leaving) {
+                    if missed.is_none_or(|m| away < m.0) && usable(all, &BTreeMap::new(), first + e, leaving)
+                    {
+                        missed = Some((away, (*key, e)));
+                    }
                     continue;
                 }
                 let ends = [
@@ -261,15 +311,24 @@ fn nearest_road(
                     .filter(|&j| !roads_at(all, links, j, leaving).is_empty())
                     .map(|(b, n)| (all.keys[b as usize], n));
                 open_best = next;
-                best =
-                    Some(Snap { block: *key, edge: e, share, at, away, junction, near: Around::default() });
+                best = Some(Snap {
+                    block: *key,
+                    edge: e,
+                    share,
+                    at,
+                    away,
+                    junction,
+                    missed: None,
+                    island: false,
+                    near: Around::default(),
+                });
             }
         }
     }
     let away = best.as_ref().map_or(u64::MAX, |b| b.away);
     let mut missing: BTreeSet<BlockKey> = open.iter().filter(|o| o.1 < away).map(|o| o.0).collect();
     missing.extend(open_best);
-    Ok((best, missing))
+    Ok((best, missed.filter(|m| m.0 < away), missing))
 }
 
 /// Whether one can start on this road, in one of its directions, and get away; or get there and stop.

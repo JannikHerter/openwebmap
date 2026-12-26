@@ -1,5 +1,4 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { REGION_BOX } from "@openwebmap/shared/region";
 import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
@@ -71,11 +70,12 @@ async function expectReachableMarkers(page: Page) {
   }
 }
 
-test("a route across the region fits clear of the sidebar and bottom sheet", async ({ page }) => {
-  // The graph need not have roads at the corners of the configured map.
-  const [w, s, e, n] = REGION_BOX;
+test("a route across several countries fits clear of the sidebar and bottom sheet", async ({
+  page,
+}) => {
+  const [w, s, e, n] = [2.5, 45.8, 17.2, 55.1];
   // Points about a kilometre apart, as roads have them: comparing routes indexes the box
-  // around each segment, and one across the region would block the page for 20 s.
+  // around each segment, and a single long one would block the page for 20 s.
   const shape = encodePolyline(
     Array.from({ length: 1001 }, (_, i) => [w + ((e - w) * i) / 1000, s + ((n - s) * i) / 1000]),
     6,

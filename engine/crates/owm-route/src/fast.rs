@@ -3,7 +3,7 @@
 //! The hierarchy's shortcuts between its upper nodes are made of these only. What a turn costs is worked out
 //! already, because that takes all roads of a junction, and most aren't here.
 
-use crate::cost::{CLOSED, Live};
+use crate::cost::{CLOSED, Live, measured_ms};
 use crate::files::{Input, get_keys, put, put_keys, put_near};
 use crate::states::{BlockKey, Carry, Phase};
 use crate::vehicle::Vehicle;
@@ -25,6 +25,8 @@ pub struct FastState {
     pub factor: u32,
     /// The factor once a speed was measured, if it is another one.
     pub measured: Option<u32>,
+    /// [`crate::cost::Lane::hours`]
+    pub hours: bool,
 }
 
 impl FastState {
@@ -35,17 +37,20 @@ impl FastState {
             Live::Unknown => self.factor,
             Live::Speed(_) => self.measured.unwrap_or(self.factor),
         };
-        vehicle.takes(self.length, factor, self.now(vehicle, live))
+        self.takes(vehicle, factor, live)
     }
 
     /// How long the length of the road takes, in milliseconds.
     pub fn time(&self, vehicle: &Vehicle, live: Live) -> u32 {
-        vehicle.takes(self.length, 400, self.now(vehicle, live))
+        self.takes(vehicle, 400, live)
     }
 
-    fn now(&self, vehicle: &Vehicle, live: Live) -> u32 {
-        let speed = if let Live::Speed(s) = live { s.max(1) } else { self.speed };
-        speed.min(vehicle.top_speed())
+    fn takes(&self, vehicle: &Vehicle, factor: u32, live: Live) -> u32 {
+        match live {
+            // (only cars' speeds are measured)
+            Live::Speed(s) => measured_ms(self.length, factor, s, vehicle.top_speed()),
+            _ => vehicle.takes(self.length, factor, self.speed.min(vehicle.top_speed())),
+        }
     }
 }
 
@@ -91,12 +96,15 @@ impl Fast {
         let mut last = FastState::default();
         for (i, s) in (0..).zip(&self.states) {
             put_near(&mut o[0], s.edge, last.edge);
-            let plain = s.phase == Phase::Out && !s.begun && s.carry.is_empty();
+            let plain = s.phase == Phase::Out && !s.begun && s.carry.is_empty() && !s.hours;
             let turns = self.turns_of(i);
             let other = s.measured.is_some();
             put(&mut o[1], (turns.len() as u32) << 2 | u32::from(other) << 1 | u32::from(!plain));
             if !plain {
-                put(&mut o[7], u32::from(s.phase == Phase::In) | u32::from(s.begun) << 1);
+                put(
+                    &mut o[7],
+                    u32::from(s.phase == Phase::In) | u32::from(s.begun) << 1 | u32::from(s.hours) << 2,
+                );
                 put(&mut o[7], s.carry.len() as u32);
                 for &(b, n, done) in &s.carry {
                     o[7].extend(b.to_le_bytes());
@@ -162,6 +170,7 @@ impl Fast {
                 let flags = b.get()?;
                 s.phase = if flags & 1 == 1 { Phase::In } else { Phase::Out };
                 s.begun = flags & 2 == 2;
+                s.hours = flags & 4 == 4;
                 for _ in 0..b.count()? {
                     let key = u64::from_le_bytes(b.bytes(8)?.try_into().ok()?);
                     s.carry.push((key, b.get()?, b.bytes(1)?[0]));

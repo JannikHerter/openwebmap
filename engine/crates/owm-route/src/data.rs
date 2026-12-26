@@ -110,6 +110,9 @@ impl Data {
         if let Some(x) = &*self.dictionary.borrow() {
             return Ok(x.clone());
         }
+        let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
+        // one of another version could be read, but its bits say other things
+        root.section("shared").filter(|x| x.version == owm_graph::VERSION).ok_or(Stop::Damaged)?;
         let bytes = s.block(&self.graph, "shared", 0)?.ok_or(Stop::Damaged)?;
         let (d, t) = block::shared_from_bytes(&bytes).ok_or(Stop::Damaged)?;
         let x = (Rc::new(d), Rc::new(t));
@@ -131,6 +134,18 @@ impl Data {
     /// Which hierarchy this is, for a file that belongs to it ([`crate::live`]).
     pub fn tree_crc(&self, s: &Store) -> Result<u32, Stop> {
         Ok(s.root(*self.tree.0.last().ok_or(Stop::Damaged)?)?.crc)
+    }
+
+    /// Which graph this is, for what is made from it.
+    pub fn graph_crc(&self, s: &Store) -> Result<u32, Stop> {
+        Ok(s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?.crc)
+    }
+
+    /// Whether the hierarchy was made from this graph. A search only notices around its ends if it wasn't.
+    pub fn fits(&self, s: &Store) -> Result<bool, Stop> {
+        let tree = s.root(*self.tree.0.last().ok_or(Stop::Damaged)?)?;
+        let made_from = &tree.section("links").ok_or(Stop::Damaged)?.meta;
+        Ok(made_from[..] == self.graph_crc(s)?.to_le_bytes())
     }
 
     fn shape_tables(&self, s: &Store) -> Result<Rc<Tables>, Stop> {

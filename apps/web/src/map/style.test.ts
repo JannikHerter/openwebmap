@@ -64,7 +64,7 @@ describe("buildStyle", () => {
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
-      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=3",
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=5",
     ]);
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));
@@ -137,6 +137,10 @@ describe("buildStyle", () => {
       url: "pmtiles://https://owm.test/tiles/terrain.pmtiles",
       encoding: "terrarium",
     });
+    // the publishers are too many for the map: they are on the legal page
+    const { attribution } = flat.sources[DEM_SOURCE] as { attribution: string };
+    expect(attribution).toContain("Copernicus © DLR, Airbus");
+    expect(attribution).toContain('href="/legal-notice#terrain"');
     expect(index(flat, HILLSHADE_LAYER)).toBeLessThan(index(flat, "roads_major"));
     expect(flat.terrain).toBeUndefined();
     const tilted = buildStyle({ ...base, terrain: true, terrain3d: true });

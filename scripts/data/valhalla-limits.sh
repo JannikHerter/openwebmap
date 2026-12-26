@@ -24,7 +24,8 @@ for costing in ("auto", "truck", "motorcycle"):
 # With the lower bounds (below) and 2 alternatives, as the apps ask, the slowest rides of up to 450 km
 # keep one of openwebmap.org's six threads busy for about 15 s; the first time 95 % take under 25 s, single
 # ones up to 50, and riders much slower than usual up to 27. Of 500 km: up to 25 s when asked again, of
-# 1,000 km up to 55 s, longer than the apps wait (45 s).
+# 1,000 km up to 55 s, and 2.5 min for a slow rider, longer than the apps wait (45 s). Memory is no
+# problem at any of them.
 # Estimated from runs with the twelve countries: docs/research/2026-12-long-routes.md#how-far-a-ride-may-be
 sl["bicycle"].update(max_distance=450_000, max_locations=10)
 # Walks have no lower bounds: 300 km cost Valhalla about half of what a bike route did without

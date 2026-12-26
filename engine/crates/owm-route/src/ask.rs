@@ -1,19 +1,25 @@
 //! Questions and answers as JSON, for the apps.
 //!
 //! ```text
-//! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958], "top_speed": 130, "now": 1798000000000}
-//! {"release": "…", "live": null, "route": {"time": 1409.2, "length": 19736, "cost": 1691.9, "line": "…"}, "work": …}
+//! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958], "now": 1798000000000}
+//! {"release": "…", "live": null, "from": {"away": 4, "missed": null}, "to": {"away": 812, "missed": {"away": 9, "why": "closed"}},
+//!  "route": {"time": 1409.2, "length": 19736, "cost": 1691.9, "hours": false, "line": "…"}, "work": …}
 //! ```
 //!
-//! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates.
-//! They are for the usual vehicle: a `top_speed` is refused.
+//! `from` and `to` say how many metres from the place asked for the route begins or ends, and whether a nearer road
+//! was `missed` because it is `closed` now or an `island`, which no road leads to or away from: then the place itself can't be
+//! reached that way. Null: no road within some kilometres. `hours`: the route has a road or a turn on it that is
+//! closed at certain hours; the engine doesn't know them, so a server has to say.
+//!
+//! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates. They
+//! are from and to the nearest roads that aren't islands, by everyday speeds, and say nothing of the above.
 //!
 //! ```text
 //! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958, 6.07, 49.52]}
 //! {"release": "…", "live": null, "times": [{"time": 1409.2, "cost": 1691.9}, null]}
 //! ```
 //!
-//! `"vehicle": "bike-city"` asks for another one than a car ([`Vehicle::NAMES`]); a `top_speed` is only for cars.
+//! `"vehicle": "bike-city"` asks for another one than a car ([`Vehicle::NAMES`]).
 //!
 //! `now` is the time on the asker's clock, UTC in milliseconds. A route by car takes closed roads and measured speeds
 //! into account if the engine has a [`Frame`] that isn't much older; `live` says when that was made, or null.
@@ -25,7 +31,8 @@
 use crate::data::Data;
 use crate::live::Frame;
 use crate::route::many::{Many, ManyJob, Trip};
-use crate::route::{Answer, Request, RouteJob};
+use crate::route::{Answer, Place, Request, RouteJob};
+use crate::snap::Why;
 use crate::vehicle::Vehicle;
 use owm_graph::shapes::Point;
 use owm_store::{Job, Step, Store};
@@ -76,11 +83,11 @@ pub const MOST: usize = 100;
 
 /// The question, and what time it is for whoever asks, UTC in milliseconds.
 pub fn parse(text: &str) -> Result<(Many, Option<u64>), String> {
-    let (mut from, mut to, mut vehicle, mut top_speed) = (None, None, Vehicle::default(), None);
+    let (mut from, mut to, mut vehicle) = (None, None, Vehicle::default());
     let mut now = None;
     for (name, word, v) in fields(text).ok_or("not a question")? {
         let wrong = || format!("{name} is wrong");
-        if v.is_empty() && matches!(name, "from" | "to" | "top_speed" | "now") {
+        if v.is_empty() && matches!(name, "from" | "to" | "now") {
             return Err(wrong());
         }
         match name {
@@ -89,11 +96,6 @@ pub fn parse(text: &str) -> Result<(Many, Option<u64>), String> {
                 let places: Option<Vec<Point>> = v.chunks(2).map(point).collect();
                 to = Some(places.filter(|p| p.len() <= MOST).ok_or_else(wrong)?);
             }
-            "top_speed" => match v[..] {
-                // the hierarchy is made for 140 km/h: with a much lower speed it would look in the wrong places
-                [s] if (100.0..=250.0).contains(&s) => top_speed = Some(s as u32),
-                _ => return Err(wrong()),
-            },
             "vehicle" => vehicle = Vehicle::named(word).ok_or_else(wrong)?,
             "now" => match v[..] {
                 [ms] if ms >= 0.0 => now = Some(ms as u64),
@@ -103,19 +105,11 @@ pub fn parse(text: &str) -> Result<(Many, Option<u64>), String> {
         }
     }
     let (from, to) = (from.ok_or("from is missing")?, to.ok_or("to is missing")?);
-    if let Some(speed) = top_speed {
-        // the hierarchy's times are the usual car's, and only a route works them out again
-        if to.len() != 1 {
-            return Err("top_speed needs a single destination".into());
-        }
-        let Vehicle::Car(car) = &mut vehicle else { return Err("top_speed is for cars".into()) };
-        car.top_speed = speed;
-    }
     Ok((Many { from, to, vehicle }, now))
 }
 
 /// Google's encoded polyline, with six digits.
-fn polyline(line: &[Point], out: &mut String) {
+pub fn polyline(line: &[Point], out: &mut String) {
     let mut last = (0, 0);
     for p in line {
         for d in [p.1 - last.1, p.0 - last.0] {
@@ -144,16 +138,26 @@ pub fn write_times(release: &str, trips: &[Option<Trip>]) -> String {
 }
 
 /// `live`: when the live file was made that the route takes into account.
-pub fn write(release: &str, live: Option<u64>, a: &Answer) -> String {
+pub fn write(release: &str, live: Option<u64>, places: [Option<Place>; 2], a: &Answer) -> String {
     let live = live.map_or("null".into(), |at| at.to_string());
-    let mut out = format!("{{\"release\":\"{release}\",\"live\":{live},\"route\":");
+    let [from, to] = places.map(|p| {
+        let Some(p) = p else { return "null".into() };
+        let missed = p.missed.map_or("null".into(), |(away, why)| {
+            let why = if why == Why::Closed { "closed" } else { "island" };
+            format!("{{\"away\":{away},\"why\":\"{why}\"}}")
+        });
+        format!("{{\"away\":{},\"missed\":{missed}}}", p.away)
+    });
+    let mut out =
+        format!("{{\"release\":\"{release}\",\"live\":{live},\"from\":{from},\"to\":{to},\"route\":");
     let Some(r) = a else { return out + "null}" };
     let _ = write!(
         out,
-        "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"",
+        "{{\"time\":{},\"length\":{},\"cost\":{},\"hours\":{},\"line\":\"",
         seconds(r.time),
         r.length,
-        seconds(r.cost)
+        seconds(r.cost),
+        r.hours
     );
     let mut line = String::new();
     polyline(&r.line, &mut line);
@@ -207,21 +211,21 @@ impl Job for Asked {
         match self {
             Asked::Refused(e) => Step::Done(format!("{{\"error\":\"{e}\"}}").into_bytes()),
             Asked::Route(data, job) => {
-                named(data, s, job.step(s), |release, a| write(release, job.live(), a))
+                named(data, s, job.step(s), |release, a| write(release, job.live(), job.places(), a))
             }
             Asked::Times(data, job) => named(data, s, job.step(s), |release, a| write_times(release, a)),
         }
     }
 }
 
-/// The answer as text, with the release's name.
+/// The answer as text, with the release's name. None from files that don't belong together.
 fn named<T>(data: &Data, s: &Store, step: Step<T>, write: impl Fn(&str, &T) -> String) -> Step<Vec<u8>> {
     match step {
         Step::Load => Step::Load,
         Step::Failed => Step::Failed,
-        Step::Done(a) => match data.release(s) {
-            Ok(release) => Step::Done(write(&release, &a).into_bytes()),
-            Err(_) => Step::Failed,
+        Step::Done(a) => match (data.release(s), data.fits(s)) {
+            (Ok(release), Ok(true)) => Step::Done(write(&release, &a).into_bytes()),
+            _ => Step::Failed,
         },
     }
 }
@@ -232,13 +236,11 @@ mod tests {
 
     #[test]
     fn a_question_is_read() {
-        let (r, now) = parse(
-            "{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}",
-        )
-        .unwrap();
+        let (r, now) =
+            parse("{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] ,\"now\":1.7e12}").unwrap();
         assert_eq!(now, Some(1_700_000_000_000));
         let to = vec![(5_980_000, -49_495_800)];
-        assert_eq!((r.from, r.to, r.vehicle.top_speed()), ((6_129_600, 49_611_600), to, 100));
+        assert_eq!((r.from, r.to), ((6_129_600, 49_611_600), to));
         assert_eq!(parse("{\"from\":[1,2],\"to\":[1,2,3,4]}").unwrap().0.to.len(), 2);
         for name in Vehicle::NAMES {
             let r = parse(&format!("{{\"from\":[1,2],\"vehicle\":\"{name}\",\"to\":[1,2]}}")).unwrap();
@@ -259,11 +261,6 @@ mod tests {
             ("{\"from\":[1,nan]}", "not a question"),
             ("{\"from\":[1,2],\"to\":[1,2],\"vehicle\":\"boat\"}", "vehicle is wrong"),
             ("{\"from\":[1,2],\"to\":\"here\"}", "to is wrong"),
-            (
-                "{\"from\":[1,2],\"to\":[1,2],\"top_speed\":100,\"vehicle\":\"bike-city\"}",
-                "top_speed is for cars",
-            ),
-            ("{\"from\":[1,2],\"to\":[1,2,3,4],\"top_speed\":100}", "top_speed needs a single destination"),
         ];
         for (text, why) in wrong {
             assert_eq!(parse(text).unwrap_err(), why, "{text}");
