@@ -87,6 +87,7 @@ fastest of three tries. Milliseconds, middle / slowest 5 %, on 26 December.
 - The car answers are main's, all of them. 11 trucks got a cheaper first route, by up to 1.9 %.
 - Computing time for 120 of the car trips: 25.5 s before, 32.6 s on main, 30.9 s with #997. With four questions at once on the runner's four
   cores there is no core left for the second search, and #997 is as fast as main: 13 s, before 10 s.
+  Since then at most two such second searches run at once ([ADR 0023](../decisions/0023-lower-bounds-for-long-routes.md)); one question at a time that changes nothing.
 - Over 1,000 km the drives are slower than before, by about 0.1 s. #997 doesn't change that.
 
 ### The limits per client
