@@ -46,41 +46,74 @@ function trainCall(s: StopTime): string | undefined {
   const from = station(s.tripFrom?.stopId);
   const to = station(s.tripTo?.stopId);
   const p = s.place;
-  const stop = p.parentId || p.stopId;
-  if (!from || !to || !stop || !p.scheduledTrack || !p.scheduledArrival || !p.scheduledDeparture)
-    return;
+  if (!from || !to || !(p.scheduledArrival || p.scheduledDeparture)) return;
   return JSON.stringify([
     s.routeShortName,
     s.tripShortName,
     from,
     to,
-    stop,
-    p.scheduledTrack,
     p.scheduledArrival,
     p.scheduledDeparture,
   ]);
 }
 
+/** One file may have the train at the platform, another at the station, or at a part of it ("Berlin Hbf (tief)"). */
+function sameStation({ place: a }: StopTime, { place: b }: StopTime): boolean {
+  const stop = a.parentId || a.stopId;
+  if (stop && stop === (b.parentId || b.stopId)) return true;
+  const [here, there] = [point(a), point(b)];
+  return !!here && !!there && distanceM(here, there) <= SAME_STATION_M;
+}
+
 /**
- * DELFI can list one regional train under different trip ids and headsigns. Drop only
- * timetable copies. Keep updates where MOTIS put them (a delayed train may be much later)
- * and never choose between conflicting live reports.
+ * DELFI can list one regional train under different trip ids and headsigns, often only one of them with the platform (the
+ * operator's and VBB's RE1 in Berlin). Drop only timetable copies, rather the one without the platform. Keep updates where MOTIS
+ * put them (a delayed train may be much later) and never choose between conflicting live reports. Two platforms are two
+ * trains: an update without one stays beside them, nobody knows which of them it is about.
  */
 function oncePerFeed(rows: StopTime[]): StopTime[] {
-  const seen = new Map<string, StopTime>();
-  const skip = new Set<StopTime>();
+  const calls = new Map<string, StopTime[][]>();
   for (const row of rows) {
     const key = trainCall(row);
     if (!key) continue;
-    const previous = seen.get(key);
-    if (!previous) seen.set(key, row);
-    else if (!updated(row)) skip.add(row);
-    else {
-      if (!updated(previous)) skip.add(previous);
-      seen.set(key, row);
-    }
+    const known = calls.get(key) ?? [];
+    calls.set(key, known);
+    const here = known.find((copies) => copies.every((c) => sameStation(c, row)));
+    if (here) here.push(row);
+    else known.push([row]);
   }
-  return rows.filter((s) => !skip.has(s));
+  const instead = new Map<StopTime, StopTime | undefined>();
+  const once = (copies: StopTime[]) => {
+    // (two reports may name two platforms)
+    const tracks = new Map(copies.flatMap((c) => platform(c) ?? []).map((p) => [p.track, p]));
+    const [from] = tracks.size === 1 ? tracks.values() : [];
+    const updates = copies.filter(updated);
+    const kept = updates.length ? updates : [copies.find(platform) ?? copies[0]];
+    for (const row of copies) {
+      if (!kept.includes(row)) instead.set(row, undefined);
+      else if (from && !row.place.track && !row.place.scheduledTrack)
+        instead.set(row, { ...row, place: { ...row.place, ...from } });
+    }
+  };
+  for (const copies of [...calls.values()].flat()) {
+    const tracks = new Set(copies.flatMap((c) => c.place.scheduledTrack || []));
+    // (without a platform the number has to be the train's: "3" is a line's)
+    const train = /[1-9]\d{2,}$/.test(copies[0]?.tripShortName ?? "");
+    if (tracks.size < 2 && train) {
+      once(copies);
+      continue;
+    }
+    for (const track of tracks) once(copies.filter((c) => c.place.scheduledTrack === track));
+    if (!train || !tracks.size) continue;
+    for (const c of copies) if (!platform(c) && !updated(c)) instead.set(c, undefined);
+  }
+  return rows.flatMap((s) => (instead.has(s) ? (instead.get(s) ?? []) : s));
+}
+
+/** The planned and the current platform, if the file has them. */
+function platform({ place }: StopTime): { scheduledTrack: string; track: string } | undefined {
+  const { scheduledTrack, track } = place;
+  return scheduledTrack ? { scheduledTrack, track: track ?? scheduledTrack } : undefined;
 }
 
 const REGIONAL = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN"]);
@@ -228,12 +261,32 @@ function merged(kept: Listing, goal: Listing, origin: Listing, group: Listing[])
   const atStop = others.flatMap((o) => o.place.alerts ?? []);
   if (atStop.length) row.place.alerts = [...(row.place.alerts ?? []), ...atStop];
   // only one of the files may have the platform: the planned and the current one of one row
-  const platform = others.find((o) => o.place.scheduledTrack)?.place;
-  if (platform && !row.place.track && !row.place.scheduledTrack) {
-    row.place.scheduledTrack = platform.scheduledTrack;
-    row.place.track = platform.track ?? platform.scheduledTrack;
-  }
+  const from = others.map(platform).find((p) => p);
+  if (from && !row.place.track && !row.place.scheduledTrack) Object.assign(row.place, from);
   return row;
+}
+
+/** The country a stop is in, where its id is an IFOPT: "at" of "de_at:49:1349". */
+const stopCountry = ({ row }: Listing) => row.place.stopId?.match(/^[^_]+_([a-z]{2}):/)?.[1];
+
+/**
+ * Two files of one train may both end at the border, and people stay seated there: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's
+ * "to Berlin" both end at Břeclav. How far those are, no row says. But another country's file has a train at this
+ * station only because it goes there, so it knows the way ahead better than the station's own.
+ * Undefined if that doesn't tell: the files disagree. (Without the station's country only one of them may name a place.)
+ */
+function destination(goal: Listing, group: Listing[]): string | undefined {
+  const end = point(goal.row.tripTo);
+  const onward = group.filter(({ row }) => {
+    const to = point(row.tripTo);
+    return (
+      end && to && distanceM(end, to) <= SAME_END_M && goesOn(row) && words(row.headsign).length > 0
+    );
+  });
+  const home = group.map(stopCountry).find((c) => c);
+  const foreign = home ? onward.filter((l) => country(l) !== home) : [];
+  const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign);
+  return names.every((name) => sameWord(name, names[0])) ? names[0] : undefined;
 }
 
 function replace(
@@ -241,9 +294,12 @@ function replace(
   group: Listing[],
   kept: Listing,
   goal: Listing,
+  headsign?: string,
 ) {
   for (const l of group) instead.set(l.row, undefined);
-  instead.set(kept.row, merged(kept, goal, start(group), group));
+  const row = merged(kept, goal, start(group), group);
+  if (headsign && !sameWord(headsign, row.headsign)) row.headsign = headsign;
+  instead.set(kept.row, row);
 }
 
 /** Whether one goes where the other comes from (or a file doesn't say where from and to). */
@@ -351,7 +407,8 @@ function oncePerTrain(all: StopTime[], arrivals: boolean): StopTime[] {
       continue;
     }
     const differ = group.some((a) => group.some((b) => later(a, b) > SAME_TRAIN_MS));
-    replace(instead, group, live[0] ?? (differ ? mainFile(group, size) : goal), goal);
+    const kept = live[0] ?? (differ ? mainFile(group, size) : goal);
+    replace(instead, group, kept, goal, destination(goal, group));
   }
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
 }
@@ -428,10 +485,15 @@ function withoutParts(rows: StopTime[]): { rows: StopTime[]; whole: Set<StopTime
 /** Words that the stations of many cities have. */
 const COMMON = /^(hbf|(haupt)?bahnhof|tief|bad|centraal|central|flughafen|gare)$/;
 
-/** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none. */
+/** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none, nor what comes after "via". */
 function words(name = ""): string[] {
-  const plain = name.toLowerCase().replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
-  return (plain.match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.test(w));
+  const plain = name
+    .toLowerCase()
+    .replace(/(^|[\s(])(via|über)\s.*$/, "")
+    .replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
+  // ("Břeclav" is "Breclav" in DELFI's file)
+  const letters = plain.normalize("NFD").replace(/\p{M}/gu, "");
+  return (letters.match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.test(w));
 }
 
 const sameWord = (a?: string, b?: string) => words(a).some((w) => words(b).includes(w));
