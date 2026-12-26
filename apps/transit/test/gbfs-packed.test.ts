@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, areaTouches, type Part, packFeed, unpack } from "../src/gbfs/packed.ts";
+import {
+  areaOf,
+  areaTouches,
+  type PackedPart,
+  type Part,
+  packFeed,
+  unpack,
+} from "../src/gbfs/packed.ts";
 import { pollInWorker } from "../src/gbfs/polling.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed, VehicleStatus } from "../src/gbfs/types.ts";
@@ -25,7 +32,7 @@ describe("packed feeds", () => {
       for (const [part, p] of Object.entries(parts))
         if (p) back[part] = await unpack(part as Part, p, pause);
       // all but the vehicles' ids, which nothing asks for
-      const vehicleStatus = feed.vehicleStatus?.map(({ id: _, homeStationId: __, ...v }) => v);
+      const vehicleStatus = feed.vehicleStatus?.map(({ id: _, ...v }) => v);
       expect(back).toEqual({ ...feed, vehicleStatus });
     }
   });
@@ -80,6 +87,42 @@ describe("GbfsStore.near", () => {
     store.update("a", { parts: { vehicleStatus: null }, times: {} });
     expect(await count()).toBe(0);
     expect(before.pickupsNear(50, 8, 50_000)).toHaveLength(3);
+  });
+
+  it("keeps two large cities built in turns, and never builds one nobody asks for", async () => {
+    const store = new GbfsStore({ now: () => NOW });
+    const info = {
+      systemId: "s",
+      name: "",
+      shortName: "",
+      operator: "",
+      purchaseUrl: "",
+      rentalApps: {},
+    };
+    // (files as large as Oslo's five systems and a larger Berlin's have together)
+    const cities = { oslo: [60, 5, 2.8e6], berlin: [52, 2, 5e6], rome: [42, 2, 5e6] } as const;
+    /** The systems whose vehicles were unpacked, once for each time. */
+    const unpacked: string[] = [];
+    for (const [city, [lat, n, size]] of Object.entries(cities)) {
+      const systemInformation = { ...info, url: "x".repeat(size) };
+      for (let i = 0; i < n; i++) {
+        const feed = packFeed(system(lat, 10, 1, { systemInformation }));
+        const vehicles = feed.parts.vehicleStatus as PackedPart;
+        const { chunks } = vehicles;
+        const get = () => {
+          unpacked.push(`${city}${i}`);
+          return chunks;
+        };
+        Object.defineProperty(vehicles, "chunks", { get });
+        store.update(`${city}${i}`, feed);
+      }
+    }
+    for (let round = 0; round < 3; round++) {
+      expect(await feedsAt(store, { lat: 60, lon: 10, radiusM: 1000 })).toHaveLength(5);
+      expect(await feedsAt(store, { lat: 52, lon: 10, radiusM: 1000 })).toHaveLength(2);
+    }
+    const once = ["berlin0", "berlin1", "oslo0", "oslo1", "oslo2", "oslo3", "oslo4"];
+    expect(unpacked.sort()).toEqual(once);
   });
 
   it("answers the same with room for hardly any built system", async () => {

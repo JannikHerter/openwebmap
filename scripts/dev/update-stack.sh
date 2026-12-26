@@ -303,7 +303,10 @@ find_images() {
   for svc in "${STACK_SERVICES[@]}"; do
     img="$OWM_IMAGES/$svc:$target"
     docker image inspect "$img" >/dev/null 2>&1 && continue
-    if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null); then
+    # Docker 29 can reject an OCI manifest here even when it can pull the image.
+    # Let the normal pull below decide before we switch the stack.
+    if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null) ||
+      [[ ${out##*$'\n'} == "unsupported manifest format: "* ]]; then
       pull+=("$img")
     # (denied: a service's first image, its package doesn't exist yet)
     elif [[ $out == *"manifest unknown"* || $out == *"not found"* || $out == *denied* ]]; then
