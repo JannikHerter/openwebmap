@@ -50,13 +50,15 @@ the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)
 because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
-`at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb). Belgium's `be-tec`
+timetable covers Wallonia only and remains off. The apps currently show Belgium as having
+no domestic timetables.
 
 **France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
-2026-12-23, together with today's four. All 413 downloaded and imported:
+2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
-| | Today's four | With France |
+| | Original four | With France |
 |---|---|---|
 | Import | 168 s | 254 s |
 | Heap of the import | 4.4 GB | 4.4 GB |
@@ -64,7 +66,7 @@ transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered.
 
 All 42 searches in and between French cities found trips, and 12 in the networks that came last (Caen,
 Alençon, Saint-Lô, Montluçon, Le Puy). So did 26 across the border and 12 for local transport only,
-those without a TGV, Eurostar or Trenitalia train. Of 80 in today's countries 73 gave the same answer
+those without a TGV, Eurostar or Trenitalia train. Of 80 in the original region 73 gave the same answer
 with France, the others got one more connection (which can push the last one off the list), a train
 1 min earlier or another name for it. Our changes alone, without France: the same answer to all 172.
 What an earlier trial that day and this one found, and what became of it:
@@ -897,7 +899,6 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **SNCB/NMBS** (BE rail) | GTFS + GTFS-RT | Download link is personal, issued after accepting the [SNCB open data licence](https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data) | Request access, put the personal URL into `TRANSIT_FEEDS` (id `be-sncb`) and `TRANSIT_RT_FEEDS` |
 | **De Lijn** (Flanders) | GTFS + GTFS-RT (trip updates, alerts) | API key (`bmc-partner-key`) from the [De Lijn open data portal](https://data.delijn.be) | Register, then the download needs a header: extend `download-transit.sh` with per-feed headers |
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
-| **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
@@ -905,10 +906,9 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
-Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
-trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
-Aachen–Liège …). Domestic Belgian trains, trams, buses and metro are missing until the owner
-registers.
+Belgium still has cross-border trains from neighbouring countries' feeds, such as the
+Amsterdam–Brussels IC, and [international coaches](transit-timetable.md#coaches-across-borders).
+The static [TEC timetable](#feeds) for Wallonia is available without registration but disabled.
 
 ## Import
 
@@ -2541,10 +2541,11 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
-  Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
-  **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without the trains.
-  **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).
+- **Coverage** varies by operator and region. See the [country table](coverage.md) and
+  [individual feeds](#in-use). For example, the default import includes Italian trains in
+  [Lombardy and Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki)
+  but lacks a national rail timetable. Check the [live timetable credits](https://openwebmap.org/api/transit/v1/credits)
+  for the feeds in the running service.
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

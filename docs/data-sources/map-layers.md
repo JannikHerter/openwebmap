@@ -192,7 +192,7 @@ contributors, ODbL), and must be rebuilt with every new basemap: see
 
 ## World overview beyond the region
 
-The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,
+The detailed basemap covers the [configured region](../architecture.md#the-region). Beyond it, and on the globe,
 the map draws the **whole world at zoom 0–8** from the same Protomaps build
 (`data/tiles/world-low.pmtiles`, ~560 MB, extracted by `download.sh tiles`): land, water,
 towns, motorways and main roads, rivers, borders and place names. Zoomed in further than 8 it
@@ -207,9 +207,8 @@ is drawn larger (coarser), never empty.
   view, so the file's size doesn't slow the map. Inside the region a view also loads one or
   two world tiles (at most zoom 8) for the areas under the regional ones. Saved offline areas
   don't include the world file.
-- **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
-  detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
-  needs about as much memory as the 9 GB basemap.)
+- **World overview sizes** at other zoom levels were 190 MB at zoom 7 and 1.6 GB at zoom 9.
+  The [regional basemap sizes](../rollout-europe.md#disk) depend on the countries selected.
 
 ## Legends and states
 
