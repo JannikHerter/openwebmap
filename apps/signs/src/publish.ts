@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { SignAnswer, SignAnswersFile, SignCheck, SignChecks } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { answersTo, photoSignId } from "@openwebmap/shared/signs";
+import { answersTo, signId } from "@openwebmap/shared/signs";
 import type { feature as photoFeature } from "./main.ts";
 import type { feature as registerFeature } from "./register.ts";
 import { LICENSE } from "./sources.ts";
@@ -53,7 +53,7 @@ export function signCheck({ geometry, properties: p }: Finding): SignCheck {
     heading: Math.round(p.facing + 180) % 360,
   };
   const check: SignCheck = {
-    id: "register" in p ? p.register : photoSignId(place),
+    id: signId(place, "register" in p ? p.register : undefined),
     ...place,
     map: p.map,
     ...(p.zone ? { zone: true } : {}),
@@ -81,10 +81,7 @@ export function publish(lists: Findings[], files: SignAnswersFile[], made: strin
     if (roads.has(road) && (roads.get(road)?.photo || !check.photo)) continue;
     roads.set(road, check);
   }
-  // one sign can only speak for one road: lists that disagree about it ask once
-  const listed = [
-    ...new Map([...roads.values()].reverse().map((s) => [s.id, s])).values(),
-  ].reverse();
+  const listed = [...roads.values()];
   const people = newestFiles(files).map((file) => answersTo(listed, file.answers));
   const signs = listed.map((sign): SignCheck => {
     const said = verdict(people.map((answers) => answers.get(sign.id)?.answer));

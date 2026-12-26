@@ -8,20 +8,28 @@ export type SignPlace = Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat
 const SAME_SPOT_M = 15;
 const SAME_WAY_DEG = 45;
 
-/** The id of a sign placed from photos: its limit, where it stands, and the way its readers drive. */
-export function photoSignId({ sign, lngLat: [lng, lat], heading }: Omit<SignPlace, "id">): string {
-  return `${sign}@${lat.toFixed(5)},${lng.toFixed(5)}/${heading}`;
+/**
+ * The id of the question about a sign: its entry in a register, or for one placed from photos its
+ * limit, where it stands and the way its readers drive. Then the road (`#way`): lists can disagree
+ * about it, and an answer is about one road.
+ */
+export function signId(
+  { way, sign, lngLat: [lng, lat], heading }: Omit<SignPlace, "id">,
+  register?: string,
+): string {
+  return `${register ?? `${sign}@${lat.toFixed(5)},${lng.toFixed(5)}/${heading}`}#${way}`;
 }
 
+const entry = (id: string) => id.replace(/#\d+$/, "");
 const fromPhotos = (id: string) => id.includes("@");
 
 /**
  * Whether two lists mean the same sign: the same limit, on the same road, at the same spot, for the
- * same direction, and in a register the same entry. The sign across the road, or one moved down the road, is another one: what
- * somebody said about this one says nothing about it.
+ * same direction, and in a register the same entry. The sign across the road, or one moved down the
+ * road, is another one: what somebody said about this one says nothing about it.
  */
 export function sameSign(a: SignPlace, b: SignPlace): boolean {
-  if (a.id !== b.id && !(fromPhotos(a.id) && fromPhotos(b.id))) return false;
+  if (entry(a.id) !== entry(b.id) && !(fromPhotos(a.id) && fromPhotos(b.id))) return false;
   const turn = Math.abs(((a.heading - b.heading + 540) % 360) - 180);
   return (
     a.sign === b.sign &&

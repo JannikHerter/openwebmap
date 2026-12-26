@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SignAnswered } from "./index.ts";
-import { answersTo, photoSignId, type SignPlace, sameSign } from "./signs.ts";
+import { answersTo, type SignPlace, sameSign, signId } from "./signs.ts";
 
 const sign = (over: Partial<SignPlace> = {}): SignPlace => {
   const place = {
@@ -11,7 +11,7 @@ const sign = (over: Partial<SignPlace> = {}): SignPlace => {
     heading: 20,
     ...over,
   };
-  return { id: photoSignId(place as SignPlace), ...place } as SignPlace;
+  return { id: signId(place as SignPlace), ...place } as SignPlace;
 };
 /** Metres north, in degrees. */
 const north = (m: number): [number, number] => [6.1, 50.7 + m / 111_195];
@@ -35,9 +35,14 @@ describe("sameSign", () => {
   });
 
   it("believes a register's own ids", () => {
-    const register = (id: string, over: Partial<SignPlace> = {}) => ({ ...sign(over), id });
+    const register = (id: string, over: Partial<SignPlace> = {}) => {
+      const place = sign(over);
+      return { ...place, id: signId(place, id) };
+    };
     expect(sameSign(register("a"), register("a"))).toBe(true);
     expect(sameSign(register("a"), register("b"))).toBe(false);
+    // the road was split in OSM since
+    expect(sameSign(register("a"), register("a", { way: 2 }))).toBe(true);
     // the register moved it: the answer was about another place
     expect(sameSign(register("a"), register("a", { lngLat: north(100) }))).toBe(false);
     // one placed from photos beside it is another question

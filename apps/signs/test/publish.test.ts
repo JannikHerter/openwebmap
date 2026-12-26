@@ -59,7 +59,7 @@ const fromRegister = (over: Partial<RegisterFinding["properties"]> = {}): Regist
 describe("signCheck", () => {
   it("keeps what a person needs to decide, and turns the face into the way one drives", () => {
     expect(signCheck(fromPhotos({ edited: "2026-09-01" }))).toEqual({
-      id: "30@50.70000,6.10000/20",
+      id: "30@50.70000,6.10000/20#1",
       way: 1,
       name: "Hauptstraße",
       map: 50,
@@ -82,7 +82,7 @@ describe("signCheck", () => {
 
   it("keeps a register's own id, and has no photo for its sign", () => {
     expect(signCheck(fromRegister())).toEqual({
-      id: "x",
+      id: "x#2",
       way: 2,
       map: null,
       sign: 30,
@@ -172,10 +172,23 @@ describe("publish", () => {
     ]);
   });
 
-  it("asks once about a sign that two lists put on different roads", () => {
-    const files = ["a", "b"].map((person) => file(person, [[photo, "right"]]));
-    const other = fromPhotos({ way: 7, name: "Nebenstraße" });
-    expect(signs(files, fromPhotos(), other)).toEqual([[1, "confirmed"]]);
+  it("keeps answers with their road when lists put one sign on two", () => {
+    const pairs = [
+      [fromPhotos(), fromPhotos({ way: 7 })],
+      [fromRegister({ name: "Ringlaan" }), fromRegister({ name: "Ringlaan", way: 7 })],
+    ] as const;
+    for (const [asked, other] of pairs) {
+      const { way } = asked.properties;
+      const files = ["a", "b"].map((person) => file(person, [[signCheck(asked), "right"]]));
+      expect(signs(files, other, asked)).toEqual([
+        [7, "open"],
+        [way, "confirmed"],
+      ]);
+      expect(signs(files, asked, other)).toEqual([
+        [way, "confirmed"],
+        [7, "open"],
+      ]);
+    }
   });
 
   it("lists a road once when areas overlap, with its photo", () => {

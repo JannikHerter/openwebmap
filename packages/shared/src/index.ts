@@ -526,7 +526,7 @@ export interface StreetViewpointsResponse {
 
 /** A road whose limit on the map differs from the sign beside it. */
 export interface SignCheck {
-  /** The sign's: a register's own, or made of place and direction (`photoSignId`). */
+  /** Of the sign and the road it is asked about (`signId`). */
   id: string;
   /** OSM way. */
   way: number;

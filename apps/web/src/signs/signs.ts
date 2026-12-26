@@ -55,6 +55,7 @@ export type Said = ReadonlyMap<string, SignAnswered>;
 /**
  * open: a question. said: this person called it right, which is one opinion. confirmed: two
  * people did. gone: this person called it wrong or couldn't tell, or two people turned it down.
+ * This person's own answer comes before the others': they can find their yes and take it back.
  */
 export type SignState = "open" | "said" | "confirmed" | "gone";
 

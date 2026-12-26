@@ -114,9 +114,10 @@ node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson 
   the same road, at most 15 m away and for the same direction, and in a register the same entry.
   So it finds its sign in a later list, and doesn't count for the sign across the road. When two
   signs of a list could be meant and neither is the very one, it counts for none, and both are asked again.
+  When lists put one sign on two roads, each road is a question with answers of its own.
 - **One answer is an opinion.** The sign stays a question for everybody else. Only when two people
   say yes and nobody says no, it is shown to everybody as a speed sign; after two people's no
-  it is asked nobody any more. A
+  it is asked nobody any more. On their own map, people see their own answer before that of the others. A
   random id in the file (`person`) keeps two files of one person from counting twice: the newest (`saved`)
   replaces the others, because an answer may have been taken back. Whoever makes the list has to know whom
   the files are from: the id proves nothing.
