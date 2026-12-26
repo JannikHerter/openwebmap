@@ -105,7 +105,7 @@ node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson 
 - **The list** is one file, `data/tiles/speed-signs.json` (`SignChecks` in `packages/shared`), served
   as `/tiles/speed-signs.json`. A server without it doesn't offer the layer. To try a list without
   touching the shared data: `OWM_TILES=<its folder> pnpm dev:web:agent`. All findings of December
-  2026 (@N) are @KB KB compressed, loaded when the layer is on. It carries its licence and
+  2026 (5,147) are 395 KB compressed, loaded when the layer is on. It carries its licence and
   credits, and the layer shows them and links the list.
 - **Answers stay in the browser** (`localStorage`, `owm:sign-opinions`). "Save answers" writes them to
   `sign-answers.json`; the next `publish.ts` takes any number of these files. When the browser has
