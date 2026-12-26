@@ -128,7 +128,7 @@ export function featuresOf(edges: Edge[], lengthM: number): Check["features"] {
 
 export type DriveQuestion = { line: string; name: string };
 
-/** Is the measurement an input of the engine? That would grade it with its own input. Nobody reads the cameras. */
+/** Is the measurement an input of the engine? That would grade it with its own input. Nobody may read the cameras. */
 const knows = (e: Engine, s: Stretch) =>
   s.by !== "camera" && (e.live || (!!e.learnedOutside && !isInside(s.line, e.learnedOutside)));
 

@@ -29,7 +29,8 @@ kinds of answers (departures, search) use the same lines, so `report` takes seve
   exact, and `ok` otherwise.
 - **Never graded with our own input.** A stretch one of the engines knows gets no check: with live traffic (`#live`) every
   stretch but the cameras', with speeds learned from NDW's measurements (`#learned`) every one that isn't wholly inside the area they
-  were kept from (`--held-back`, the GeoJSON polygon the training used). Say `#learned` when you name such an engine, the tool can't see it.
+  were kept from (`--held-back`, the GeoJSON polygon the training used). Say `#learned` when you name such an engine, the tool can't see it. The training must leave out the
+  camera stretches (`GRT03_MORO`) everywhere: they are the one independent check of learned speeds, and the tool can't see that either.
   Checks from elsewhere say it with `truth.heldOut`; the report drops those that are false.
 - **Too slow is no answer.** After a timeout an engine gets the same question once more. If the new one fails again, that counts as a mistake, or it
   could win on the easy roads alone. If the old one does, the question isn't compared (a busy machine looks the same). The report says how many there were.
