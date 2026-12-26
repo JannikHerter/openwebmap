@@ -79,6 +79,8 @@ struct LowerBoundsFormat {
 
 // The tables of a file in memory, in either format. What it points to has to be fetched before it
 // is read: the part an index says first, then the data.
+// Open looks at the header and the tiles only, to leave the rest on the disk. So each place in the
+// file that the file itself names is checked when it is used: a damaged one reads as empty.
 class LowerBoundsTables : public LowerBoundsFormat {
 public:
   struct Span {
@@ -97,6 +99,12 @@ public:
     if (!packed && header->magic != kMagic) {
       return "is no file of this version";
     }
+    // (more than fits in a file of this size, by far: the sums below could overflow)
+    const uint64_t most = size * kGroup;
+    if (header->tiles > size || header->edges > size || header->nodes > most ||
+        header->vertices > most || header->arcs > most) {
+      return "is damaged";
+    }
     uint64_t expected = sizeof(Header) + header->tiles * sizeof(Tile) + header->edges;
     if (!packed) {
       expected += (header->nodes + header->vertices + 1) * sizeof(uint32_t) + header->arcs * sizeof(Arc);
@@ -108,12 +116,16 @@ public:
       first_arc_ = vertex_ + header->nodes;
       arcs_ = reinterpret_cast<const Arc*>(first_arc_ + header->vertices + 1);
       turns = reinterpret_cast<const uint8_t*>(arcs_ + header->arcs);
-      return "";
+      return CheckTiles();
     }
     if (size < sizeof(Header) + sizeof(Sizes)) {
       return "is cut off";
     }
     const auto* sizes = reinterpret_cast<const Sizes*>(header + 1);
+    if (sizes->nodes > size || sizes->arcs > size || sizes->nodes % 8 || sizes->arcs % 8 ||
+        sizes->nodes < kPadding || sizes->arcs < kPadding) {
+      return "is damaged";
+    }
     const auto node_groups = Groups(header->nodes), arc_groups = Groups(header->vertices);
     expected += sizeof(Sizes) + (node_groups + 1 + arc_groups + 1) * sizeof(uint64_t) +
                 sizes->nodes + sizes->arcs;
@@ -126,14 +138,16 @@ public:
     arc_groups_ = reinterpret_cast<const uint64_t*>(node_data_ + sizes->nodes);
     arc_data_ = reinterpret_cast<const uint8_t*>(arc_groups_ + arc_groups + 1);
     turns = arc_data_ + sizes->arcs;
-    return "";
+    node_bytes_ = sizes->nodes - kPadding;
+    arc_bytes_ = sizes->arcs - kPadding;
+    return CheckTiles();
   }
 
   Span NodeIndex(uint64_t node) const {
     return packed ? Span{node_groups_ + node / kGroup, 2 * sizeof(uint64_t)} : Span{nullptr, 0};
   }
   Span NodeData(uint64_t node) const {
-    return packed ? GroupData(node_groups_, node_data_, node / kGroup)
+    return packed ? GroupData(node_groups_, node_data_, node_bytes_, node / kGroup)
                   : Span{vertex_ + node, sizeof(uint32_t)};
   }
   // A node's vertex. Its copies on the hierarchy levels share one.
@@ -141,9 +155,17 @@ public:
     if (!packed) {
       return vertex_[node];
     }
-    const auto* data = node_data_ + node_groups_[node / kGroup];
+    const auto span = NodeData(node);
     NodeGroup group;
+    if (span.bytes < sizeof(group) + kPadding) {
+      return kNone;
+    }
+    const auto* data = static_cast<const uint8_t*>(span.from);
     std::memcpy(&group, data, sizeof(group));
+    if (group.bits > 32 ||
+        (node % kGroup + 1) * group.bits > (span.bytes - sizeof(group) - kPadding) * 8) {
+      return kNone;
+    }
     const auto value = Bits(data + sizeof(group), node % kGroup * group.bits, group.bits);
     return value == (uint64_t{1} << group.bits) - 1 ? kNone : group.least + value;
   }
@@ -153,28 +175,43 @@ public:
                   : Span{first_arc_ + vertex, 2 * sizeof(uint32_t)};
   }
   Span ArcData(uint32_t vertex) const {
-    return packed ? GroupData(arc_groups_, arc_data_, vertex / kGroup)
-                  : Span{arcs_ + first_arc_[vertex],
-                         (first_arc_[vertex + 1] - first_arc_[vertex]) * sizeof(Arc)};
+    if (packed) {
+      return GroupData(arc_groups_, arc_data_, arc_bytes_, vertex / kGroup);
+    }
+    const uint64_t from = first_arc_[vertex], to = first_arc_[vertex + 1];
+    return from < to && to <= header->arcs ? Span{arcs_ + from, (to - from) * sizeof(Arc)}
+                                           : Span{nullptr, 0};
   }
   // use(arc) for each arc of a vertex, in the order of the file
   template <typename Use> void Arcs(uint32_t vertex, const Use& use) const {
+    const auto span = ArcData(vertex);
     if (!packed) {
-      const auto* last = arcs_ + first_arc_[vertex + 1];
-      for (const auto* arc = arcs_ + first_arc_[vertex]; arc != last; ++arc) {
+      const auto* arc = static_cast<const Arc*>(span.from);
+      for (const auto* last = arc + span.bytes / sizeof(Arc); arc != last; ++arc) {
         use(*arc);
       }
       return;
     }
-    const auto* data = arc_data_ + arc_groups_[vertex / kGroup];
     ArcGroup group;
+    if (span.bytes < sizeof(group) + kPadding) {
+      return;
+    }
+    const auto* data = static_cast<const uint8_t*>(span.from);
     std::memcpy(&group, data, sizeof(group));
     data += sizeof(group);
+    const uint64_t bytes = span.bytes - sizeof(group) - kPadding;
+    if (std::max({group.end_bits, group.head_bits, group.cost_bits, group.more_bits}) > 32 ||
+        EndBytes(group) > bytes) {
+      return;
+    }
     const auto place = vertex % kGroup;
     auto next = place ? Bits(data, (place - 1) * group.end_bits, group.end_bits) : 0;
     const auto end = Bits(data, place * group.end_bits, group.end_bits);
     data += EndBytes(group);
     const auto arc_bits = group.head_bits + group.cost_bits + 2 + group.more_bits;
+    if (uint64_t{end} * arc_bits > (bytes - EndBytes(group)) * 8) {
+      return;
+    }
     for (auto at = uint64_t{next} * arc_bits; next < end; ++next, at += arc_bits) {
       auto bit = at;
       const auto head = group.least_head + Bits(data, bit, group.head_bits);
@@ -200,15 +237,26 @@ public:
   bool packed = false;
 
 private:
+  const char* CheckTiles() const {
+    for (const auto* tile = tiles; tile != tiles + header->tiles; ++tile) {
+      if (tile->nodes > header->nodes || tile->first_node > header->nodes - tile->nodes ||
+          tile->edges > header->edges || tile->first_edge > header->edges - tile->edges) {
+        return "is damaged";
+      }
+    }
+    return "";
+  }
   // (with the bytes behind it that Bits reads along)
-  static Span GroupData(const uint64_t* groups, const uint8_t* data, uint64_t group) {
-    return {data + groups[group], groups[group + 1] - groups[group] + kPadding};
+  static Span GroupData(const uint64_t* groups, const uint8_t* data, uint64_t size, uint64_t group) {
+    const auto from = groups[group], to = groups[group + 1];
+    return from <= to && to <= size ? Span{data + from, to - from + kPadding} : Span{nullptr, 0};
   }
 
   const uint32_t *vertex_ = nullptr, *first_arc_ = nullptr;
   const Arc* arcs_ = nullptr;
   const uint64_t *node_groups_ = nullptr, *arc_groups_ = nullptr;
   const uint8_t *node_data_ = nullptr, *arc_data_ = nullptr;
+  uint64_t node_bytes_ = 0, arc_bytes_ = 0; // without the padding
 };
 
 } // namespace thor
