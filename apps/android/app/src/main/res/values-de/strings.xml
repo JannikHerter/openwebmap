@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
@@ -223,6 +223,9 @@
     <string name="stopPronunciation">Stoppen</string>
     <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
+    <string name="generalNotices">Allgemeine Hinweise (%1$s)</string>
+    <string name="noticeSince">Seit %1$s</string>
+    <string name="noticeUntil">Bis %1$s</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
     <string name="noServerText">OpenWebMap wird selbst gehostet: Geben Sie in den Einstellungen die Adresse Ihres OpenWebMap-Servers ein.</string>
@@ -1127,6 +1130,41 @@
     <string name="legendPhotoStreet">Straße mit Fotos</string>
     <string name="legendPhoto">Foto</string>
     <string name="legendPanorama">360°-Foto</string>
+    <string name="layerPistes">Skipisten</string>
+    <string name="pisteNovice">Sehr leicht</string>
+    <string name="pisteEasy">Leicht</string>
+    <string name="pisteIntermediate">Mittelschwer</string>
+    <string name="pisteAdvanced">Schwer</string>
+    <string name="pisteUnknown">Schwierigkeit unbekannt</string>
+    <string name="pisteDownhill">Skipiste</string>
+    <string name="pisteNordic">Loipe</string>
+    <string name="pisteSled">Rodelbahn</string>
+    <string name="pisteHike">Winterwanderweg</string>
+    <string name="pisteOffpiste">Abfahrt abseits der Pisten</string>
+    <string name="pisteSkitour">Skitour</string>
+    <string name="pisteConnection">Verbindung zwischen Pisten</string>
+    <string name="pistePark">Snowpark</string>
+    <string name="pistePlay">Kinderland im Schnee</string>
+    <string name="pisteUnsecured">Rechne nicht damit, dass sie präpariert, kontrolliert oder gesichert ist.</string>
+    <string name="pisteUngroomed">nicht präpariert</string>
+    <string name="pisteLit">abends beleuchtet</string>
+    <string name="pisteClassic">klassischer Stil</string>
+    <string name="pisteSkating">Skating</string>
+    <string name="pisteBothStyles">klassisch und Skating</string>
+    <string name="pisteNote">Zeigt, wo Pisten und Lifte sind, nicht, ob sie offen, präpariert oder sicher sind. Über Lawinengefahr sagt es nichts.</string>
+    <string name="legendTour">Ungesichert: Skitour, abseits der Piste</string>
+    <string name="legendLift">Seilbahn oder Lift</string>
+    <string name="legendDragLift">Lift nur für Skifahrer</string>
+    <string name="liftCableCar">Pendelbahn</string>
+    <string name="liftGondola">Gondelbahn</string>
+    <string name="liftMixed">Kombibahn mit Sesseln und Gondeln</string>
+    <string name="liftChair">Sessellift</string>
+    <string name="liftFunicular">Standseilbahn</string>
+    <string name="liftDrag">Schlepplift</string>
+    <string name="liftCarpet">Förderband</string>
+    <string name="liftSeats">Plätze je Kabine oder Sessel: %1$d</string>
+    <string name="liftWinter">im Sommer geschlossen</string>
+    <string name="liftNote">Frag beim Betreiber nach, ob sie gerade fährt.</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>
     <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>
     <string name="avoidsClosure">Umfährt eine Sperrung auf %1$s</string>

@@ -615,6 +615,7 @@ private fun LayerList(
     LayerSwitch(R.string.layerTransit, R.drawable.ic_train, layers.transit, "layerTransit") { onLayers(layers.copy(transit = !layers.transit)) }
     LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
     LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
+    LayerSwitch(R.string.layerPistes, R.drawable.ic_ski, layers.pistes, "layerPistes") { onLayers(layers.copy(pistes = !layers.pistes)) }
     LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
     StreetPhotosSwitch(layers, onLayers)
     LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {

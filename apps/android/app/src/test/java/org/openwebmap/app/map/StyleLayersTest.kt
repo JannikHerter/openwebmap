@@ -39,19 +39,19 @@ class StyleLayersTest {
     @Test
     fun `a second map shares the template until the theme, style layers or shield source changes`() {
         val cache = StyleTemplates()
-        val first = cache.get("light", MapLayers(), null, ::asset)
+        val first = cache.get("light", MapLayers(), null, asset = ::asset)
         val overlays = MapLayers(contours = true, streetPhotos = true, air = true)
         assertSame(first, cache.get("light", overlays, null) { error("reread $it") })
-        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, null, ::asset))
+        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, null, asset = ::asset))
         val terrain = overlays.copy(terrain = true)
-        val online = cache.get("dark", terrain, null, ::asset)
+        val online = cache.get("dark", terrain, null, asset = ::asset)
         assertTrue("owm-dem" in sources(online))
-        val local = cache.get("dark", terrain, listOf("de"), ::asset)
+        val local = cache.get("dark", terrain, listOf("de"), asset = ::asset)
         assertFalse("owm-shields" in sources(local))
         assertSame(local, cache.get("dark", terrain, listOf("de")) { error("reread $it") })
         // in another country
-        assertTrue("roads_shields_fr" in ids(cache.get("dark", terrain, listOf("fr"), ::asset)))
-        assertEquals(online, cache.get("dark", terrain, null, ::asset))
+        assertTrue("roads_shields_fr" in ids(cache.get("dark", terrain, listOf("fr"), asset = ::asset)))
+        assertEquals(online, cache.get("dark", terrain, null, asset = ::asset))
     }
 
     @Test
@@ -96,6 +96,22 @@ class StyleLayersTest {
         // the order is the exported one
         assertEquals(all.filter { it in out }, out)
         assertTrue("owm-dem" in sources(styleWithLayers(asset("dark"), MapLayers(terrain = true))))
+    }
+
+    @Test
+    fun `pistes with all lifts, the hiking map with those for walkers, neither without their tiles`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            fun skiing(layers: MapLayers, pistes: Boolean = true) =
+                styleWithLayers(asset(name), layers, pistes = pistes).let { json -> ids(json).filter { it.startsWith("owm-pistes") || it.startsWith("owm-lifts") } to (SRC_PISTES in sources(json)) }
+            val (all, source) = skiing(MapLayers(pistes = true))
+            assertTrue(source && listOf("owm-pistes-downhill", "owm-pistes-tour", "owm-pistes-drag-lifts", "owm-lifts").all { it in all })
+            assertEquals(listOf("owm-lifts", "owm-lifts-ticks", "owm-lifts-labels") to true, skiing(MapLayers(hiking = true)))
+            assertEquals(emptyList<String>() to false, skiing(MapLayers(cycling = true)))
+            assertEquals(emptyList<String>() to false, skiing(MapLayers(pistes = true, hiking = true), pistes = false))
+        }
+        val cache = StyleTemplates()
+        val with = cache.get("light", MapLayers(pistes = true), null, asset = ::asset)
+        assertTrue(cache.get("light", MapLayers(pistes = true), null, pistes = false, asset = ::asset) != with)
     }
 
     @Test

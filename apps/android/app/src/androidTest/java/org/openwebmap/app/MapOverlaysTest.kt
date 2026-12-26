@@ -42,6 +42,8 @@ import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import org.openwebmap.app.map.LAYER_MARKERS
 import org.openwebmap.app.map.LAYER_SAVED
 import org.openwebmap.app.map.LAYER_SAVED_NAMES
+import org.openwebmap.app.map.LAYER_TREES
+import org.openwebmap.app.map.LAYER_TREE_ROWS
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
@@ -411,5 +413,38 @@ class MapOverlaysTest {
             checkNotNull(controller).setSaved(places, anyZoom = true)
         }
         waitFor { drawn(LAYER_SAVED) && !drawn(LAYER_SAVED_NAMES) }
+    }
+
+    @Test
+    fun treesAreOnATiltedMapNearTheGroundAndNotOnATrip() {
+        // (nobody answers there: the layers are the map's all the same)
+        val server = "http://127.0.0.1:9"
+        val line = List(2) { LngLat(COLOGNE.lon + it * 0.001, COLOGNE.lat) }
+        fun MapController.trees() = map.style?.layers?.map { it.id }?.let { ids ->
+            ids.filter { it == LAYER_TREE_ROWS || it == LAYER_TREES || it == "roads_runway" }
+        }
+        val shown = listOf(LAYER_TREE_ROWS, LAYER_TREES, "roads_runway")
+        val none = listOf("roads_runway")
+        showMap {
+            follow(COLOGNE, 0.0, 17.5, 0.0, durationMs = 0)
+            setStyle(MapStyleKind.LIGHT, server, "en")
+        }
+        waitFor { trees() == none }
+        fun look(zoom: Double, tilt: Double, expected: List<String>) {
+            compose.runOnUiThread { checkNotNull(controller).follow(COLOGNE, 0.0, zoom, tilt, durationMs = 0) }
+            waitFor { trees() == expected }
+        }
+        look(17.5, 50.0, shown)
+        look(16.5, 50.0, none)
+        look(17.5, 50.0, shown)
+        compose.runOnUiThread { checkNotNull(controller).setTraveled(line, null) }
+        waitFor { trees() == none }
+        compose.runOnUiThread { checkNotNull(controller).setTraveled(null, null) }
+        waitFor { trees() == shown }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.DARK, server, "en") }
+        waitFor { trees() == shown }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.SATELLITE, server, "en") }
+        waitFor { trees() == none }
+        look(17.5, 0.0, none)
     }
 }

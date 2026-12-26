@@ -3376,8 +3376,14 @@ open class AppFlowTest : AppTest() {
         // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
         compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
         assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
+        // what may keep one from boarding is in the list, what concerns many lines isn't
+        compose.onNodeWithTag("itinerary-0").assertTextContains("RB 48 hält hier nicht.", substring = true)
+        assertEquals(0, compose.onAllNodesWithText("Ferienfahrplan", substring = true).fetchSemanticsNodes().size)
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        scrollToInSheet(hasText("RB 48 hält hier nicht. Ursache: Stromausfall"))
+        saveScreen("transit-notice")
+        assertEquals(1, compose.onAllNodesWithText("Ferienfahrplan").fetchSemanticsNodes().size)
         tap("ifMissed-3")
         scrollToInSheet("ifMissed-3")
         saveScreen("transit-missed")
@@ -3491,9 +3497,19 @@ open class AppFlowTest : AppTest() {
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
         )
+        // the operator's notices: at the departure they are about, general ones once above all
+        compose.onNodeWithTag("departure-0").assertTextContains("S 12 hält hier nicht. Ursache: Stromausfall")
+        assertEquals(1, compose.onAllNodesWithTag("noticeLine", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Ferienfahrplan").assertDoesNotExist()
+        scrollToInSheet("generalNotices")
+        tap("generalNotices")
+        waitForText("Ferienfahrplan")
+        saveScreen("departures-notices")
         tap("departure-0")
         waitForTag("tripStops")
         val inTrip = hasAnyAncestor(hasTestTag("tripStops"))
+        compose.onNode(inTrip and hasText("S 12 hält hier nicht. Ursache: Stromausfall")).performClick()
+        compose.onNode(inTrip and hasText("Ursache: Stromausfall")).assertIsDisplayed()
         compose.onNode(inTrip and hasText(app.getString(R.string.boardingStop))).assertIsDisplayed()
         val time = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date.from(java.time.Instant.parse("2026-11-20T17:50:00Z")))
         compose.onNode(inTrip and hasText(app.getString(R.string.scheduled), substring = true) and hasText(time, substring = true)).assertIsDisplayed()
@@ -3769,6 +3785,40 @@ open class AppFlowTest : AppTest() {
         // off: gone
         scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(hiking = false)) }
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("legend-hiking").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Web: ski/pistes.app.test.ts. */
+    @Test
+    fun thePistesSayWhatTheyDontKnowAndADownloadFromBeforeThemThatItHasNone() {
+        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "20261128T130623Z")
+        val dir = File(app.cacheDir, "offline-pistes-test").apply { mkdirs() }
+        File(dir, "${region.files}.pmtiles").writeText("map!!")
+        File(dir, "${region.files}.routing.tar").writeText("routing")
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, FakeHttp(InstrumentationRegistry.getInstrumentation().context), FakeLocation(COLOGNE),
+                onlineOverride = true, offlineDirOverride = dir,
+            ).also { it.askForNotifications = false }
+            app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
+        }
+        launch()
+        val vm = vm()
+        fun layerIds() = onMap { map, _ -> map.style?.layers?.map { it.id }.orEmpty() }
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        tap("layerPistes")
+        Espresso.pressBack()
+        // (no tile ever comes in these tests, but the note is there while they load)
+        compose.waitUntil(15_000) { "owm-pistes-downhill" in layerIds() && "owm-lifts" in layerIds() }
+        waitForTag("legend-pistes")
+        saveScreen("pistes")
+        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(hiking = true)) }
+        waitForTag("legend-hiking")
+        // offline, with a region from before the layer: said, and nothing is asked of the server
+        app.container.settings.update { it.copy(offline = true) }
+        waitForText(app.getString(R.string.stateNotHere))
+        compose.waitUntil(15_000) { layerIds().none { it.startsWith("owm-pistes") || it.startsWith("owm-lifts") } }
+        compose.onNodeWithTag("legend-hiking").assertDoesNotExist()
     }
 
     @Test

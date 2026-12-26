@@ -424,6 +424,7 @@ data class NearbyAsk(
 data class ModeTimeTrip(
     val points: List<LngLat>,
     val options: RouteOptions,
+    val regionalOnly: Boolean,
     val planned: PlannedTime?,
     val server: String,
     val phoneGraphs: List<String>,
@@ -591,6 +592,8 @@ data class UiState(
     val canGoOnline: Boolean = false,
     /** The file of the downloaded region the map is drawn from while offline (none on the phone: null). */
     val offlineMap: String? = null,
+    /** Its map layers with files of their own and their sizes (`OfflineRegion.themes`). */
+    val offlineThemes: Map<String, Long> = emptyMap(),
     /** That region contains the middle of the view (else it is the nearest one, beside the view). */
     val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
@@ -1302,7 +1305,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             UiState(
                 following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
-                offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
+                offlineMap = it.offlineMap, offlineThemes = it.offlineThemes, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
                 trafficCountries = it.trafficCountries,
             )
@@ -3914,6 +3917,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // region's edge must not take its map away
         val region = if (active && at != null) regionNear(c.offlineAll(), at) else null
         val file = region?.let { c.mapFileOf(it).path }
+        val themes = region?.themes.orEmpty()
         val covered = region != null && at != null && region.contains(at)
         val canGoOnline = c.settings.prefs.value.offline && c.connectivity.online.value
         // Keep the results already shown with the route, but don't mix in late estimates
@@ -3921,8 +3925,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (modeTimesJob?.isActive == true && _ui.value.modeTimesFor?.routerChanged() == true) modeTimesJob?.cancel()
         val switched = _ui.value.offline != active
         _ui.update {
-            if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
-            else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
+            if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineThemes == themes && it.offlineCovered == covered) it
+            else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineThemes = themes, offlineCovered = covered)
         }
         // (the offline map has no photos, and the map may stay where it is)
         if (switched) refreshImagery()
@@ -4383,7 +4387,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val planned = s.tripTime?.let { PlannedTime(it, s.arriveBy) }
-        val key = ModeTimeTrip(points, options, planned, server, activePhoneGraphs(points))
+        val key = ModeTimeTrip(points, options, prefs.value.regionalOnly, planned, server, activePhoneGraphs(points))
         if (key == _ui.value.modeTimesFor && modeTimesJob?.isCancelled != true) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
@@ -4422,7 +4426,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e

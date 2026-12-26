@@ -1,5 +1,6 @@
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
+import { LIFT_LEGEND } from "../ski/style.ts";
 import { useAppState } from "../state.tsx";
 import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { LegendKey } from "../ui/LegendKey.tsx";
@@ -32,8 +33,14 @@ function MapLegend({ id }: { id: LegendLayerId }) {
   const [state, retry] = useDrawnState(map, layer);
   const zoom = useWholeZoom(map);
   const dark = useDark();
-  const satellite = useMapLayers()[0].base === "satellite";
-  const items = layer.key(satellite ? "satellite" : dark ? "dark" : "light");
+  const [{ base, pistes }] = useMapLayers();
+  const satellite = base === "satellite";
+  const look = satellite ? "satellite" : dark ? "dark" : "light";
+  // the hiking map has the lifts too, where there are any (ski/PisteLayer.tsx); with the pistes on,
+  // their legend says it
+  const [lift] = useDrawnState(map, LIFT_LEGEND, id === "hiking");
+  const lifts = !pistes && lift === undefined;
+  const items = [...layer.key(look), ...(lifts ? LIFT_LEGEND.key(look) : [])];
   const [icon, title] = NAMES[id];
   if (id === "indoor" && !state) return null;
   return (

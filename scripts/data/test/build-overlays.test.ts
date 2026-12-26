@@ -37,7 +37,8 @@ beforeEach(() => {
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq \\
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq {carparks,areas}.geojsonseq \\
+  {relations,ways}.opl \\
   {routes,indoor,junctions,pois}.mbtiles`,
   );
   stub(join(root, "data/bin/pmtiles"), `echo new >"$3"`);
@@ -100,6 +101,22 @@ it("builds single parts, each without the others' files", () => {
   expect(existsSync(tiles("carparks.json"))).toBe(true);
   expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
   expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
+});
+
+it("goes on without the pistes and trees where the region has none", () => {
+  for (const f of ["pistes", "trees"]) writeFileSync(tiles(`${f}.pmtiles`), "another region's");
+  const flat = build("pistes", "trees", "carparks");
+  expect(flat.code, flat.out).toBe(0);
+  for (const f of ["pistes", "trees"]) expect(existsSync(tiles(`${f}.pmtiles`))).toBe(false);
+  expect(existsSync(tiles("carparks.json"))).toBe(true);
+
+  writeFileSync(
+    join(root, "data/overlays/ways.opl"),
+    "w1 Taerialway=gondola Nn1x10.0y47.0,n2x10.1y47.1\n",
+  );
+  const alpine = build("pistes");
+  expect(alpine.code, alpine.out).toBe(0);
+  expect(readFileSync(tiles("pistes.pmtiles"), "utf8")).toBe("new\n");
 });
 
 it("joins only when every layer is there, and refuses a part it doesn't know", () => {

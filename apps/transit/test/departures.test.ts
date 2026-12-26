@@ -102,7 +102,8 @@ describe("station departures", () => {
     expect(await board(wismar, cancelled)).toEqual([cancelled]);
     expect(await board(cancelled, later)).toEqual([cancelled, later]);
     const alert = { ...vbb, alerts: [{ headerText: "Bauarbeiten" }] };
-    expect(await board(wismar, alert)).toEqual([alert]);
+    // (the alert as the apps get it: notices.ts)
+    expect(await board(wismar, alert)).toEqual([{ ...vbb, notices: [{ title: "Bauarbeiten" }] }]);
   });
 
   it("leaves distinct trains, incomplete identities and other modes alone", async () => {
@@ -207,8 +208,9 @@ describe("station departures", () => {
     const alerts = [{ headerText: "Bauarbeiten" }];
     const here = [{ headerText: "Lift" }];
     const row = { ...swiss, alerts, place: { ...swiss.place, alerts: here } };
-    const place = { ...delfi.place, track: "7", scheduledTrack: "7", alerts: here };
-    expect(await board(row, delfi)).toEqual([{ ...delfi, alerts, place }]);
+    const place = { ...delfi.place, track: "7", scheduledTrack: "7" };
+    const notices = [{ title: "Bauarbeiten" }, { title: "Lift" }];
+    expect(await board(row, delfi)).toEqual([{ ...delfi, notices, place }]);
   });
 
   it("takes over a platform only where none is known", async () => {
@@ -469,7 +471,8 @@ describe("station departures", () => {
     const cancelled = { ...own, tripCancelled: true };
     expect(await board(cancelled, live)).toEqual([cancelled, live]);
     const alerts = [{ headerText: "Travaux" }];
-    expect(await board(own, { ...copy, alerts })).toEqual([{ ...own, alerts }]);
+    const notices = [{ title: "Travaux" }];
+    expect(await board(own, { ...copy, alerts })).toEqual([{ ...own, notices }]);
   });
 
   it("pairs buses that follow each other every minute with the closest", async () => {

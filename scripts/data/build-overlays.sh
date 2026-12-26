@@ -18,7 +18,10 @@
 # data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
 # transport (docs/data-sources/transit.md#hikes; reloaded the same way), and
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
-# (build-offline.sh), the Overture places included.
+# (build-offline.sh), the Overture places included, and
+# the themes (themes.sh), layers with an archive of their own: data/tiles/pistes.pmtiles, ski
+# pistes and lifts (docs/data-sources/pistes.md), and data/tiles/trees.pmtiles, the mapped trees
+# (docs/data-sources/trees.md).
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap); the Overture places in
 # `pois` are a derivative database of it, also ODbL (docs/data-sources/overture-places.md).
 # Traffic lights on a route come from the routing graph (Valhalla), not from these tiles.
@@ -30,7 +33,7 @@
 #       routes indoor junctions pois   each leaves data/overlays/<part>.mbtiles for join
 #                                      (routes also writes hiking-routes.json, junctions the
 #                                      junction files)
-#       carparks boundaries            each writes its own file in data/tiles
+#       carparks boundaries pistes trees   each writes its own file in data/tiles
 #       join                           overlays.pmtiles from the four .mbtiles, and pois.pmtiles
 #     No part but join needs another one, so each can have a machine of its own
 #     (.github/workflows/region-data.yml).
@@ -40,13 +43,14 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
+source "$ROOT/scripts/data/themes.sh"
+all=(routes indoor junctions pois carparks boundaries "${THEMES[@]}" join)
 parts=("$@")
-((${#parts[@]})) || parts=(routes indoor junctions pois carparks boundaries join)
+((${#parts[@]})) || parts=("${all[@]}")
 for p in "${parts[@]}"; do
-  [[ $p =~ ^(routes|indoor|junctions|pois|carparks|boundaries|join)$ ]] ||
-    { echo "unknown part: $p" >&2; exit 1; }
+  [[ " ${all[*]} " == *" $p "* ]] || { echo "unknown part: $p" >&2; exit 1; }
 done
-# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts and
+# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts, pistes.ts, trees.ts and
 # boundary-lines.ts would write nothing and still exit 0
 node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
   echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
@@ -74,7 +78,10 @@ publish() {
   ls -la "$DATA/tiles/$1.pmtiles"
 }
 source "$ROOT/scripts/data/filter-layer.sh"
-if [[ "${parts[*]}" =~ (routes|indoor|junctions|pois|carparks) ]]; then layers_input; fi
+# (all but these two read it)
+for p in "${parts[@]}"; do
+  if [[ $p != boundaries && $p != join ]]; then layers_input; break; fi
+done
 
 # Every tile layer of overlays.pmtiles goes up to zoom 15, the archive's maximum (indoor):
 # beyond the last zoom a layer has, MapLibre finds nothing in the archive's deeper tiles
@@ -178,6 +185,55 @@ build_boundaries() {
   rm -f "${OUT:?}/boundaries.mbtiles"
 }
 
+# Ski pistes and lifts, from zoom 9 on (pistes.ts says what from which zoom), overzoomed beyond 14.
+build_pistes() {
+  filter_layer "$OUT" "/data/$LAYERS_PBF" wr/piste:type r/route=piste,ski w/railway=funicular \
+    w/aerialway=cable_car,gondola,mixed_lift,chair_lift,drag_lift,t-bar,j-bar,platter,rope_tow,magic_carpet
+  run osmium tags-filter filtered.osm.pbf wr/piste:type -o areas.osm.pbf --overwrite
+  run osmium export areas.osm.pbf -a type,id -f geojsonseq --geometry-types=polygon \
+    -o areas.geojsonseq --overwrite
+  # (ways cut at the extract's edge name nodes it doesn't have)
+  run osmium add-locations-to-ways -n --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf \
+    --overwrite
+  run osmium cat -t relation -f opl,add_metadata=false located.osm.pbf -o relations.opl --overwrite
+  run osmium cat -t way -f opl,add_metadata=false,locations_on_ways=true located.osm.pbf \
+    -o ways.opl --overwrite
+  node "$ROOT/scripts/data/pistes.ts" "$OUT/relations.opl" "$OUT/ways.opl" \
+    "$OUT/areas.geojsonseq" "$OUT"
+  # (a flat country has none, and tippecanoe fails without a feature)
+  if [[ ! -s $OUT/pistes.geojsonl && ! -s $OUT/areas.geojsonl && ! -s $OUT/lifts.geojsonl ]]; then
+    echo "no pistes or lifts in this region: no pistes.pmtiles"
+    rm -f "$DATA/tiles/pistes.pmtiles"
+    return
+  fi
+  # (nothing dropped: a gap in a piste would be wrong, and the fullest tile has 45 kB)
+  tiles -o pistes.mbtiles -Z9 -z14 --simplification=4 --force -L pistes:pistes.geojsonl \
+    -L areas:areas.geojsonl -L lifts:lifts.geojsonl
+  publish pistes
+  rm -f "${OUT:?}/pistes.mbtiles"
+}
+
+# Mapped trees and tree rows, all at zoom 15 (the basemap's last), overzoomed beyond.
+build_trees() {
+  filter_layer "$OUT" "/data/$LAYERS_PBF" n/natural=tree w/natural=tree_row
+  # (ways cut at the extract's edge name nodes it doesn't have)
+  run osmium add-locations-to-ways --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf \
+    --overwrite
+  rm -f "$OUT/filtered.osm.pbf"
+  run osmium cat -t node -t way -f opl,add_metadata=false,locations_on_ways=true located.osm.pbf |
+    node "$ROOT/scripts/data/trees.ts" "$OUT"
+  if [[ ! -s $OUT/trees.geojsonl && ! -s $OUT/rows.geojsonl ]]; then
+    echo "no trees in this region: no trees.pmtiles"
+    rm -f "$DATA/tiles/trees.pmtiles"
+    return
+  fi
+  # (nothing dropped: the fullest tile, in a city with a register of its trees, is small enough)
+  tiles -o trees.mbtiles -Z15 -z15 -r1 --no-feature-limit --no-tile-size-limit \
+    --no-line-simplification -P --force -L trees:trees.geojsonl -L rows:rows.geojsonl
+  publish trees
+  rm -f "${OUT:?}/trees.mbtiles"
+}
+
 build_join() {
   local f
   for f in routes indoor junctions pois; do
@@ -196,7 +252,7 @@ for p in "${parts[@]}"; do
   echo "==> $(date +%H:%M:%S) $p"
   "build_$p"
   # intermediates are several GB: gone before the next part starts
-  rm -f "${OUT:?}"/*.osm.pbf "${OUT:?}"/*.geojsonl "${OUT:?}"/*.geojsonseq
+  rm -f "${OUT:?}"/*.osm.pbf "${OUT:?}"/*.geojsonl "${OUT:?}"/*.geojsonseq "${OUT:?}"/*.opl
 done
 # again at the end: the one above is far up in the log
 if [[ -n $cells_warning ]]; then echo "$cells_warning" >&2; fi

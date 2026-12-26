@@ -22,7 +22,7 @@
     <string name="attrImagerySources">Sources des images et licences</string>
     <string name="aboutTraffic">Les gestionnaires routiers publient les informations de trafic en temps réel sous forme de données ouvertes.</string>
     <string-array name="aboutTrafficSources">
-        <item>Allemagne – Autobahn GmbH, MobiData BW, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
+        <item>Allemagne – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, la ville de Hambourg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg et LBV.SH</item>
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
@@ -223,6 +223,9 @@
     <string name="stopPronunciation">Arrêter</string>
     <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
+    <string name="generalNotices">Infos générales (%1$s)</string>
+    <string name="noticeSince">Depuis le %1$s</string>
+    <string name="noticeUntil">Jusqu’au %1$s</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
     <string name="noServerText">OpenWebMap est auto-hébergé : saisissez l\'adresse de votre serveur OpenWebMap dans les paramètres.</string>
@@ -1128,6 +1131,41 @@
     <string name="legendPhotoStreet">Rue avec photos</string>
     <string name="legendPhoto">Photo</string>
     <string name="legendPanorama">Photo à 360°</string>
+    <string name="layerPistes">Pistes de ski</string>
+    <string name="pisteNovice">Très facile</string>
+    <string name="pisteEasy">Facile</string>
+    <string name="pisteIntermediate">Moyen</string>
+    <string name="pisteAdvanced">Difficile</string>
+    <string name="pisteUnknown">Difficulté inconnue</string>
+    <string name="pisteDownhill">Piste de ski</string>
+    <string name="pisteNordic">Piste de ski de fond</string>
+    <string name="pisteSled">Piste de luge</string>
+    <string name="pisteHike">Sentier de randonnée hivernale</string>
+    <string name="pisteOffpiste">Descente hors-piste</string>
+    <string name="pisteSkitour">Ski de randonnée</string>
+    <string name="pisteConnection">Liaison entre pistes</string>
+    <string name="pistePark">Snowpark</string>
+    <string name="pistePlay">Espace enfants sur la neige</string>
+    <string name="pisteUnsecured">Ne comptez pas sur un damage, un contrôle ou une sécurisation.</string>
+    <string name="pisteUngroomed">non damée</string>
+    <string name="pisteLit">éclairée le soir</string>
+    <string name="pisteClassic">style classique</string>
+    <string name="pisteSkating">skating</string>
+    <string name="pisteBothStyles">classique et skating</string>
+    <string name="pisteNote">Indique où sont les pistes et les remontées, pas si elles sont ouvertes, damées ou sûres. Cela ne dit rien du risque d\'avalanche.</string>
+    <string name="legendTour">Non sécurisé : ski de rando, hors-piste</string>
+    <string name="legendLift">Remontée mécanique</string>
+    <string name="legendDragLift">Remontée réservée aux skieurs</string>
+    <string name="liftCableCar">Téléphérique</string>
+    <string name="liftGondola">Télécabine</string>
+    <string name="liftMixed">Télémix (sièges et cabines)</string>
+    <string name="liftChair">Télésiège</string>
+    <string name="liftFunicular">Funiculaire</string>
+    <string name="liftDrag">Téléski</string>
+    <string name="liftCarpet">Tapis roulant</string>
+    <string name="liftSeats">Places par cabine ou siège : %1$d</string>
+    <string name="liftWinter">fermé en été</string>
+    <string name="liftNote">Demandez à l\'exploitant s\'il fonctionne.</string>
     <string name="noTrafficDelay">Aucun retard connu d\'après le trafic en direct</string>
     <string name="avoidsAClosure">Évite une route fermée</string>
     <string name="avoidsClosure">Évite une fermeture sur %1$s</string>

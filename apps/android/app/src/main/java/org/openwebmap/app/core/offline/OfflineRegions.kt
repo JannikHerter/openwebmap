@@ -67,6 +67,12 @@ data class OfflineRegion(
      */
     val poisBytes: Long = 0,
     /**
+     * Its map layers with tiles of their own (`<files>.<theme>.pmtiles`, scripts/data/themes.sh) and
+     * their sizes, of [THEMES] only; 0: there is nothing of it in the region, not listed: a build
+     * from before that layer.
+     */
+    val themes: Map<String, Long> = emptyMap(),
+    /**
      * The area around a route (`RouteAreas.kt`) rather than a region: the 0.25° cells it covers,
      * ascending (`bbox` is the box around them). Empty for a region of the server's list.
      */
@@ -91,7 +97,7 @@ data class OfflineRegion(
 
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,
-     * `<files>.pois.pmtiles`, `<files>.routing.tar`, `<files>.search.sqlite`.
+     * `<files>.pois.pmtiles`, `<files>.<theme>.pmtiles`, `<files>.routing.tar`, `<files>.search.sqlite`.
      */
     val files: String get() = "$id.$built"
 
@@ -114,7 +120,7 @@ data class OfflineRegion(
 
     /**
      * The server's build `offered` of this region on the phone is worth downloading: newer, or
-     * with a search index or extra POIs this one lacks (an app before them stored the build
+     * with a search index, extra POIs or themes this one lacks (an app before them stored the build
      * without them).
      */
     fun updatedBy(offered: OfflineRegion): Boolean =
@@ -122,20 +128,33 @@ data class OfflineRegion(
 
     /**
      * What updating to `offered` downloads: all of a new build, of the same build only the search
-     * index and extra POIs it lacks (the map and routing files of a build are the same ones, and
+     * index, extra POIs and themes it lacks (the map and routing files of a build are the same ones, and
      * the download keeps those on the phone).
      */
     fun updateBytes(offered: OfflineRegion): Long = if (offered.built != built) offered.bytes else
         (if (offered.searchReadable && !searchReadable) offered.searchBytes else 0) +
-            (if (poisBytes == 0L) offered.poisBytes else 0)
+            (if (poisBytes == 0L) offered.poisBytes else 0) +
+            offered.themes.filterKeys { it !in themes }.values.sum()
 
     /** What the phone downloads of it. */
-    val bytes: Long get() = mapBytes + poisBytes + routingBytes + (if (searchReadable) searchBytes else 0)
+    val bytes: Long get() = mapBytes + poisBytes + themes.values.sum() + routingBytes + (if (searchReadable) searchBytes else 0)
     fun contains(p: LngLat): Boolean = if (isArea) cells.binarySearch(cellAt(p)) >= 0 else bounds?.contains(p) == true
 }
 
 /** The file of a region's extra POIs beside the file of its map. */
-fun poisOf(mapFile: String): String = mapFile.removeSuffix(".pmtiles") + ".pois.pmtiles"
+fun poisOf(mapFile: String): String = themeOf(mapFile, "pois")
+
+/** The file of one of a region's `themes` beside the file of its map. */
+fun themeOf(mapFile: String, theme: String): String = mapFile.removeSuffix(".pmtiles") + ".$theme.pmtiles"
+
+/** Ski pistes and lifts. */
+const val PISTES = "pistes"
+
+/** The mapped trees. */
+const val TREES = "trees"
+
+/** The themes this app draws: a newer server's others are not downloaded. */
+private val THEMES = setOf(PISTES, TREES)
 
 @Serializable
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())
@@ -180,7 +199,7 @@ fun parseRegions(json: String): List<OfflineRegion> =
 private fun OfflineRegion.validSizes(): Boolean {
     if (mapBytes <= 0 || routingBytes <= 0 || routingGzBytes < 0) return false
     var left = Long.MAX_VALUE
-    for (size in longArrayOf(mapBytes, routingBytes, poisBytes, searchBytes)) {
+    for (size in listOf(mapBytes, routingBytes, poisBytes, searchBytes) + themes.values) {
         if (size !in 0..left) return false
         left -= size
     }
@@ -192,7 +211,7 @@ private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter 
     isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north &&
         r.validSizes() && r.searchFormat >= 0
     // (cells are the phone's own areas': a region of a list is never one)
-}.map { it.copy(name = it.name.take(80).ifBlank { it.id }, cells = emptyList()) }
+}.map { it.copy(name = it.name.take(80).ifBlank { it.id }, cells = emptyList(), themes = it.themes.filterKeys(THEMES::contains)) }
 
 fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))
 

@@ -63,6 +63,7 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.style.sources.TileSet
 import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.pistesAt
 import org.openwebmap.app.core.model.waymarkedRoutes
 import org.openwebmap.app.core.contours.CONTOUR_LAYER
 import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
@@ -129,7 +130,10 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.nav.LANDMARK_KINDS
+import org.openwebmap.app.core.offline.PISTES
+import org.openwebmap.app.core.offline.TREES
 import org.openwebmap.app.core.offline.poisOf
+import org.openwebmap.app.core.offline.themeOf
 import org.openwebmap.app.core.nav.MapPoi
 import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
@@ -149,7 +153,9 @@ import org.openwebmap.app.core.model.DrawnState
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.LegendLayer
+import org.openwebmap.app.core.model.MAX_ROUTES_LISTED
 import org.openwebmap.app.core.model.NO_ANSWER_MS
+import org.openwebmap.app.core.model.Piste
 import org.openwebmap.app.core.model.STREET_COLOR
 import org.openwebmap.app.core.model.parseLegends
 import org.openwebmap.app.core.model.Place
@@ -176,10 +182,11 @@ private val templates = StyleTemplates()
 /**
  * Both renderers use the same style, with different URLs for the bundled fonts and sprites.
  * `localShields`: null for the shields' own tiles, else the countries to work them out for.
+ * `pistes`: there are tiles of the ski pistes and lifts.
  */
-internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: List<String>?): String =
+internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: List<String>?, pistes: Boolean = true): String =
     styleForRegion(
-        templates.get(kind.asset, layers, localShields) { name ->
+        templates.get(kind.asset, layers, localShields, pistes) { name ->
             open("style/$name.json").bufferedReader().use { it.readText() }
         },
         servedRegion.value,
@@ -358,8 +365,8 @@ sealed interface MapTap {
     data class Viewpoint(val picture: StreetPicture, val server: String) : MapTap
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
-    /** Hiking or cycling routes (web: RoutePopups.tsx). */
-    data class Routes(val routes: List<WaymarkedRoute>, val at: LngLat) : MapTap
+    /** Hiking or cycling routes, ski pistes and lifts (web: RoutePopups.tsx). */
+    data class Routes(val routes: List<WaymarkedRoute>, val at: LngLat, val pistes: List<Piste> = emptyList()) : MapTap
     data object Nothing : MapTap
 }
 
@@ -475,6 +482,7 @@ class MapController(
             if (rested) {
                 syncBackdrop()
                 syncBuildings()
+                syncTrees()
                 syncShields()
                 lookDue = true
                 lookAtLayers(rested = false)
@@ -485,6 +493,8 @@ class MapController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val buildingParts = BuildingParts3d(map)
+    private val trees = TreeLayer()
+    private var treeTiles: () -> String? = { null }
 
     /**
      * The map has drawn everything it has asked for, the tiles that came after the camera
@@ -511,6 +521,8 @@ class MapController(
     private var lookDue = false
     /** Those whose first tile is waited for. */
     private val timed = HashSet<DrawnState>()
+    /** Why the style has no pistes and lifts, although they are on: no tiles of them. Null: it has. */
+    private var noPistes: LayerState? = null
     private val _layerStates = MutableStateFlow<Map<String, LayerState?>>(emptyMap())
     /** The layers of tiles that are on, each with its state (null: drawn in view). */
     val layerStates: StateFlow<Map<String, LayerState?>> = _layerStates.asStateFlow()
@@ -518,7 +530,7 @@ class MapController(
     /** Another set of layers than before; `fresh`: a new style, which loads all of them anew. */
     private fun syncLayerStates(fresh: Boolean = false) {
         val wanted = buildMap {
-            for (id in styleLayers.styleGroups) legends[id]?.let { put(id, it.drawn) }
+            for (id in styleLayers.styleGroups) legends[id]?.let { if (noPistes == null || it.source != SRC_PISTES) put(id, it.drawn) }
             if (contourTiles != null) legends["contours"]?.let { put("contours", it.drawn) }
             if (streetServer != null) put(STREET_LEGEND, DrawnLayer(SRC_STREET, listOf(LAYER_STREET_SEQUENCES), STREET_TILES_MIN_ZOOM.toDouble()))
         }
@@ -545,7 +557,8 @@ class MapController(
     }
 
     private fun publishLayerStates() {
-        _layerStates.value = drawnStates.mapValues { it.value.state }
+        val pistes = noPistes?.takeIf { styleLayers.pistes }
+        _layerStates.value = drawnStates.mapValues { it.value.state } + if (pistes == null) emptyMap() else mapOf(PISTES to pistes)
         for (layer in drawnStates.values) if (layer.waiting && timed.add(layer)) {
             mainHandler.postDelayed({
                 timed -= layer
@@ -636,16 +649,27 @@ class MapController(
     fun setStyle(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
+        /** The region's map layers with files of their own and their sizes (`OfflineRegion.themes`). */
+        offlineThemes: Map<String, Long> = emptyMap(),
     ) {
         // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
-        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
+        restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline, offlineThemes) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
+        val pistesGap = when {
+            offlineMap == null -> LayerState.NotHere.takeIf { archives.isMissing(serverUrl, ArchiveVersions.PISTES_PATH) }
+            offlineThemes[PISTES] == null -> LayerState.NotHere
+            offlineThemes[PISTES] == 0L -> LayerState.Empty
+            else -> null
+        }
         val region = servedRegion.value.bounds
         syncMinZoom()
-        val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
-        if (key == styleKey) return
+        val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|$pistesGap|${layers.styleSelection}|${archives.generation}"
+        treeTiles = {
+            treeTiles(serverUrl, offlineMap, offlineThemes[TREES], archives.isMissing(serverUrl, ArchiveVersions.TREES_PATH), archives::token)
+        }
+        if (key == styleKey) return syncTrees()
         // When opening offline, draw the signs from the roads in the cache or download.
         val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
         shieldsFor = localShields
@@ -668,7 +692,7 @@ class MapController(
         val again = again
         preparing = scope.launch {
             val (json, keys) = withContext(Dispatchers.IO) {
-                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields, again) to
+                prepareStyle(kind, serverUrl, language, offlineMap, layers, localShields, pistesGap == null, again) to
                     legends.ifEmpty { parseLegends(context.assets.open("style/legend.json").bufferedReader().use { it.readText() }) }
             }
             legends = keys
@@ -679,6 +703,7 @@ class MapController(
                 styleLoading = false
                 firstStyle.complete(Unit)
                 styleLayers = layers
+                noPistes = pistesGap
                 // Only hiking and cycling have data below z15 in overlays.pmtiles.
                 // The normal four-level prefetch would download routes and junctions
                 // that can't supply any of the POIs or rooms drawn here.
@@ -690,6 +715,7 @@ class MapController(
                 buildingsShown = false
                 buildingsLow = false
                 buildingParts.onNewStyle()
+                trees.onNewStyle()
                 addOverlays(loaded)
                 poisFilters = emptyMap()
                 poisFiltered = false
@@ -702,21 +728,24 @@ class MapController(
                 syncLayerStates(fresh = true)
                 syncBackdrop()
                 syncBuildings()
+                syncTrees()
                 syncShields()
             }
         }
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?, again: String,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
+        pistes: Boolean, again: String,
     ): String {
-        var json = context.assets.baseStyle(kind, layers, localShields)
+        var json = context.assets.baseStyle(kind, layers, localShields, pistes)
             // The sprite always from the app: the one its styles were exported with. The server
             // keeps only its current version (the folder is the sprite's content hash).
             .replace(SPRITE_URL, "asset://offline/sprites/")
         if (offlineMap != null) {
             // The region's map comes from its file. The world overview stays with the server.
             json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
+            json = json.replace("pmtiles://$STYLE_ORIGIN${ArchiveVersions.PISTES_PATH}", "pmtiles://file://${themeOf(offlineMap, PISTES)}")
             // Older regions predate the optional overlay of extra POIs.
             val pois = poisOf(offlineMap)
             if (java.io.File(pois).isFile) {
@@ -1836,7 +1865,10 @@ class MapController(
         driven = shape to snap
         // (while riding, the line ends under the vehicle: [lead])
         if (path == null || changed) drawTraveled(snap)
-        if (changed) syncBuildings()
+        if (changed) {
+            syncBuildings()
+            syncTrees()
+        }
     }
 
     private fun drawTraveled(snap: Snap?) {
@@ -2049,6 +2081,18 @@ class MapController(
         buildingsShown = tilted
         if (!tilted) buildingParts.stop()
         style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
+    }
+
+    /**
+     * The mapped trees, only on a tilted map near the ground (web: App.tsx `Trees`): not over
+     * aerial photos, which show the real ones, nor on a trip, nor on the car's screen.
+     */
+    private fun syncTrees() {
+        val style = style ?: return
+        val near = map.cameraPosition.let { it.tilt > TILT_3D && it.zoom >= TREES_FROM }
+        val dark = styleKind == MapStyleKind.DARK
+        val here = near && (dark || styleKind == MapStyleKind.LIGHT) && driven.first == null && vehicle != null
+        trees.show(style, if (here) treeTiles() else null, dark)
     }
 
     val center: LngLat get() = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) } ?: LngLat(10.0, 51.0)
@@ -2369,7 +2413,8 @@ class MapController(
         // the waymarked routes and transit lines there (their layers are only in the style
         // while switched on); transit lines only right under the finger: buses run along most
         // streets, a tap next to one means the spot
-        if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit) {
+        val withPistes = noPistes == null && "lifts" in styleLayers.styleGroups
+        if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit || withPistes) {
             val features = buildList {
                 if (styleLayers.hiking || styleLayers.cycling) {
                     addAll(map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling"))
@@ -2381,7 +2426,12 @@ class MapController(
                 }
             }
             val named = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })
-            if (named.isNotEmpty()) return MapTap.Routes(named, toLngLat(point))
+            val pistes = if (!withPistes) emptyList() else {
+                // (the slope drawn as an area only where no line is near)
+                val under = map.queryRenderedFeatures(box, *PISTE_LINES).ifEmpty { map.queryRenderedFeatures(point, "owm-pistes-areas") }
+                pistesAt(under.map { f -> PISTE_PROPERTIES.associateWith { poiText(f.properties(), it) } }).take(MAX_ROUTES_LISTED - named.size)
+            }
+            if (named.isNotEmpty() || pistes.isNotEmpty()) return MapTap.Routes(named, toLngLat(point), pistes)
         }
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
@@ -2394,6 +2444,10 @@ class MapController(
     }
 }
 
+private val PISTE_LINES = arrayOf(
+    "owm-pistes-downhill", "owm-pistes-nordic", "owm-pistes-sled", "owm-pistes-hike", "owm-pistes-tour", "owm-pistes-drag-lifts", "owm-lifts",
+)
+private val PISTE_PROPERTIES = listOf("kind", "level", "novice", "name", "ref", "lit", "style", "ungroomed", "winter", "seats", "minutes")
 private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "id", "g", "m", "refs")
 
 private fun poiText(properties: JsonObject?, key: String): String? =

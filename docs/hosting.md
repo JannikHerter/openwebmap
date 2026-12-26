@@ -858,7 +858,7 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements, the closures of three German states by the newest
+  Traffic's speeds go by their measurements, the closures of three German states and Berlin by the newest
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
@@ -866,7 +866,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
-  its own (`maxDataAgeS`, 20 days for the German states): a server that is down is still reported
+  its own (`maxDataAgeS`, 20 days for the German states, 6 for Berlin): a server that is down is still reported
   after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the
@@ -1097,7 +1097,7 @@ box: fetch, check, swap  ◄──https──┘
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
   [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
-  part is in it. The next one deletes all but the newest two.
+  part is in it. The newest three stay: the one just built, the one in service and one more to go back to.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
   (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
   its health checks, delete the previous version. A failed check puts the previous version back
@@ -1136,7 +1136,7 @@ look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # with the 48 countries in service: 70 GB free (estimate; the table below)
+df -h data    # 48 countries need 70 GB free with a plain graph (estimate; the table below)
 ```
 
 With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
@@ -1169,7 +1169,7 @@ graph's swap can leave Valhalla stopped until then. When the run on GitHub faile
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
 itself. The graph: `region-update.sh graph-back`, until the step `basemap`. Later, fetch the release before (they are at
-`/releases` on GitHub, the newest two), all of it or named steps:
+`/releases` on GitHub, the newest three), all of it or named steps:
 
 ```bash
 GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
@@ -1182,7 +1182,7 @@ forget it: `rm data/jobs/region-update/current`, then a run without a step. (Aft
 data/valhalla-previous`), or the new update stops at its step `graph`.
 
 The graph alone needs the free disk of its row in the table below, because the graph you leave stays until the end. The previous basemap isn't in a release. Until the step `offline` has
-listed new regions, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
+listed the last new region, it is still on the disk as the older `data/tiles/offline/.sources/map.*.pmtiles`.
 
 **What the token can do**: start, cancel and delete this repository's workflow runs and
 caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.

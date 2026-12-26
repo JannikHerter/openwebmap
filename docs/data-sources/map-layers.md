@@ -31,6 +31,11 @@ region's `<id>.<build>.pois.pmtiles` from it (15.8 MB for Nordrhein-Westfalen, 2
 Overture; a cut of the whole overlays would have been 114 MB without Overture, mostly routes
 and indoor maps the app switches off offline). The monthly update pushes it with the overlays ([android.md](../android.md#offline)).
 
+**Themes.** Ski pistes and lifts are not in `overlays.pmtiles` but an archive of their own,
+`data/tiles/pistes.pmtiles`, which nobody loads who hasn't switched them (or the hiking map) on:
+[pistes.md](pistes.md), with what [another theme](pistes.md#another-theme) needs. The mapped trees
+(`data/tiles/trees.pmtiles`, [trees.md](trees.md)) are one too, which only a tilted map from close by loads.
+
 **Car parks.** The same build writes `data/tiles/carparks.json`, the park-and-ride and hikers'
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL
 like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).
@@ -249,10 +254,10 @@ light, dark and satellite look. A key lists what is drawn at the current zoom on
 **A new layer with a component of its own**, all of it:
 
 ```tsx
-const [state, retry] = useDrawnState(map, { source: "owm-pistes", layers: ["owm-pistes"], from: 9 });
+const [state, retry] = useDrawnState(map, PISTE_LEGEND); // { source, layers, from, key }
 return (
   <LayerLegend id="pistes" icon="ski" title={t("layerPistes")} state={state} onRetry={retry}>
-    <LegendKey items={PISTE_KEY} />
+    <LegendKey items={PISTE_LEGEND.key(look)} />
   </LayerLegend>
 );
 ```
@@ -266,7 +271,7 @@ its own place on the screen (`.view-navigating .radar-bar` in `styles.css`).
 **The Android app has the same parts** (`ui/LayerLegend.kt`: `LegendCard`, `LegendKey`,
 `LegendSteps`, `LegendBand`) and the same states (`core/model/LayerState.kt`). `ui/MapLegends.kt`
 lists the cards: a new layer adds one `LegendCard` there. The keys of the style's layers come
-from the web app: `export-native-style` writes `LEGEND_LAYERS` to `assets/style/legend.json`
+from the web app: `export-native-style` writes `LEGEND_LAYERS` (and the pistes' and lifts') to `assets/style/legend.json`
 next to the styles, and a new text needs a line in `legendLabel`. What differs: `DrawnState`
 learns from MapLibre's tile events whether tiles failed (`MapController.onTileAction`), and
 "Try again" loads the style anew with other addresses for the layers' sources, because MapLibre

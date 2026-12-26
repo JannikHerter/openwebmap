@@ -19,7 +19,10 @@ internal const val STYLE_LANG = "name:xx"
  * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
  * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.
  */
-private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields")
+private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields", SRC_PISTES)
+
+/** Ski pistes and lifts: a server or region from before them has none (web: ski/style.ts). */
+internal const val SRC_PISTES = "owm-pistes"
 
 /** A download preview must never fill in gaps from the network or another region. */
 internal fun previewStyle(template: String, file: String, language: String): String {
@@ -46,16 +49,19 @@ internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contour
  * own server, language, offline file and current archive versions after this step.
  */
 internal class StyleTemplates {
-    private class Template(val name: String, val layers: MapLayers, val shields: List<String>?, val json: String)
+    private class Template(val name: String, val layers: MapLayers, val shields: List<String>?, val pistes: Boolean, val json: String)
     private var last: Template? = null
 
-    /** `shields`: the countries whose shields the style works out itself, null for the ones from tiles. */
+    /**
+     * `shields`: the countries whose shields the style works out itself, null for the ones from tiles.
+     * `pistes`: there are tiles of them.
+     */
     @Synchronized
-    fun get(name: String, layers: MapLayers, shields: List<String>?, asset: (String) -> String): String {
+    fun get(name: String, layers: MapLayers, shields: List<String>?, pistes: Boolean = true, asset: (String) -> String): String {
         val selection = layers.styleSelection
-        last?.let { if (it.name == name && it.layers == selection && it.shields == shields) return it.json }
-        val json = styleWithLayers(asset(name), selection, shields?.let { fillShieldTemplate(asset("local-shields"), it) })
-        last = Template(name, selection, shields, json)
+        last?.let { if (it.name == name && it.layers == selection && it.shields == shields && it.pistes == pistes) return it.json }
+        val json = styleWithLayers(asset(name), selection, shields?.let { fillShieldTemplate(asset("local-shields"), it) }, pistes)
+        last = Template(name, selection, shields, pistes, json)
         return json
     }
 }
@@ -65,9 +71,10 @@ internal class StyleTemplates {
  * scripts/export-native-style.ts) with the groups that are off taken out, the POI filter of the
  * public transport map when that is on, and the aerial photos of the chosen year. With
  * `shields`, those draw the road numbers instead of the tiles of the shields (ShieldTemplate.kt).
+ * `pistes`: there are tiles of the pistes and lifts.
  */
-fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null): String {
-    val groups = layers.styleGroups
+fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null, pistes: Boolean = true): String {
+    val groups = if (pistes) layers.styleGroups else layers.styleGroups - setOf("pistes", "lifts")
     val style = Json.parseToJsonElement(json).jsonObject
     val exported = style.getValue("layers").jsonArray
     val sourceLayers = if (shields == null) exported else withLocalShields(exported, shields)

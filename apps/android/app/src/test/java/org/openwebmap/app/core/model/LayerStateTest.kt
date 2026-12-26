@@ -131,7 +131,7 @@ class LayerStateTest {
     @Test
     fun `the exported keys name what is drawn at the zoom`() {
         val legends = parseLegends(File("src/main/assets/style/legend.json").readText())
-        assertEquals(setOf("transit", "hiking", "cycling", "contours", "indoor"), legends.keys)
+        assertEquals(setOf("transit", "hiking", "cycling", "contours", "indoor", "pistes", "lifts"), legends.keys)
         fun labels(id: String, zoom: Double) = keyAt(legends.getValue(id).key.getValue("light"), zoom).let { (shown, more) -> shown.map { it.n ?: it.label } to more }
         assertEquals(listOf<Any>("legendLongRoute") to true, labels("hiking", 6.0))
         assertEquals(listOf<Any>("legendLongRoute", "networkRegional", "networkLocal", "legendJunction") to false, labels("hiking", 14.0))

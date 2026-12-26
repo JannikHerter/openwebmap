@@ -64,7 +64,7 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 ## Tiles left out
 
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
-enlarge the coarser tile there. **No archive does it yet:** it starts with the first country in `COARSE_AROUND` that is served (Türkiye).
+enlarge the coarser tile there. It starts with the first update that serves a country of `COARSE_AROUND` (Türkiye).
 
 **Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
 of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
@@ -342,6 +342,8 @@ Android `syncBuildings`). A flat map doesn't draw the layer at all.
   MapLibre's own `sky` only adds fog together with 3D terrain. MapLibre Native has no `sky`
   (maplibre/maplibre-native#4414) and doesn't tilt far enough to show the horizon, so Android has
   neither.
+- **Trees.** From zoom 17 on the mapped trees lie on the ground as flat crowns, below the streets
+  (data-sources/trees.md). Their source is added only then, so no other view pays for them.
 - **Nothing switches off by itself.** It was built and measured: when frames got slow, the 3D
   buildings went. That hardly helped, because most of the time goes into the rest of the map: with a
   CPU six times slower a frame took 41 ms with buildings and 41 without, with software rendering 74

@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.JsonElement
@@ -40,9 +41,16 @@ data class MapLayers(
     val air: Boolean = false,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,
+    /** Ski pistes and lifts (web: ski/PisteLayer.tsx). */
+    val pistes: Boolean = false,
+    /** The hiking map's lifts without its routes, which a region doesn't have ([offline]). */
+    @Transient val lifts: Boolean = false,
 ) {
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)
+
+    /** What a downloaded region has of them. Relief, routes and the rest come from the server. */
+    fun offline(): MapLayers = copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false, lifts = hiking)
 
     /** The groups of the style's optional layers that are on (`metadata["owm:layer"]`). */
     val styleGroups: Set<String>
@@ -52,6 +60,9 @@ data class MapLayers(
             if (cycling) add("cycling")
             if (transit) add("transit")
             if (indoor) add("indoor")
+            if (pistes) add("pistes")
+            // (those that carry people on foot, on the hiking map too)
+            if (pistes || hiking || lifts) add("lifts")
         }
 }
 
