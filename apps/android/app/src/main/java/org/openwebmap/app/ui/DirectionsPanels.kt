@@ -403,6 +403,7 @@ private fun activeOptions(prefs: Prefs): Int {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
         return listOf(
             prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard, o.transitFilters.extraChangeMin > 0,
+            o.bikeToStop && !prefs.wheelchair && !o.bikeOnBoard && !o.parkRide,
             o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
         ).count { it }
     }
@@ -593,6 +594,16 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
             leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
             modifier = Modifier.testTag("bikeOnBoard"),
         )
+        val canCycle = !prefs.wheelchair && !prefs.routeOptions.bikeOnBoard && !prefs.routeOptions.parkRide
+        if (canCycle) {
+            FilterChip(
+                selected = prefs.routeOptions.bikeToStop,
+                onClick = { vm.setOptions(prefs.routeOptions.copy(bikeToStop = !prefs.routeOptions.bikeToStop)) },
+                label = { Text(stringResource(R.string.bikeToStop)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+                modifier = Modifier.testTag("bikeToStop"),
+            )
+        }
         // park and ride: a drive to a P+R car park first; not in a wheelchair (web: TransitOptions)
         if (!prefs.wheelchair) {
             FilterChip(
@@ -616,6 +627,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         val notes = listOfNotNull(
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
             stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.bikeToStopNote).takeIf { canCycle && prefs.routeOptions.bikeToStop },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
             stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )

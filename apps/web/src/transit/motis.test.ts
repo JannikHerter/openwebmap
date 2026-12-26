@@ -386,6 +386,26 @@ describe("helpers", () => {
     }
   });
 
+  it("leaves a personal bike at the start, even when sharing is on", () => {
+    const trip = {
+      from: [6.9, 50.9] as [number, number],
+      to: [6.8, 51.2] as [number, number],
+      arriveBy: true,
+      bikeToStop: true,
+    };
+    const params = (options: Partial<typeof DEFAULT_ROUTE_OPTIONS>) =>
+      new URL(
+        planUrl({ ...trip, ...optionsQuery({ ...DEFAULT_ROUTE_OPTIONS, ...options }) }),
+        "http://x",
+      ).searchParams;
+    expect(params({ sharing: true }).get("preTransitModes")).toBe("WALK,BIKE");
+    expect(params({ sharing: true }).get("postTransitModes")).toBe("WALK,RENTAL");
+    expect(params({}).has("requireBikeTransport")).toBe(false);
+    expect(params({ wheelchair: true }).get("preTransitModes")).toBeNull();
+    expect(params({ bikeOnBoard: true }).get("preTransitModes")).toBeNull();
+    expect(params({ parkRide: true }).get("preTransitModes")).toBe("WALK,CAR");
+  });
+
   it("asks only for trips that carry bikes with a bike along, and then no shared ones", () => {
     const trip = {
       from: [6.9583, 50.943] as [number, number],

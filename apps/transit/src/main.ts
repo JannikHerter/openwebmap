@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { Airports } from "./airports.ts";
+import { bikeParkingNear } from "./bike-access.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
@@ -113,6 +114,7 @@ const deps: AppDeps = {
   motis,
   valhalla,
   stationExits,
+  bikeParking: (from) => bikeParkingNear(config.geocoderUrl, from),
   ...(store
     ? {
         rental: new RentalPlanner(store, motis, valhalla),

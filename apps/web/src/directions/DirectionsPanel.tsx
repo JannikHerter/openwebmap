@@ -409,6 +409,7 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
       fewerTransfers,
       options.bikeOnBoard,
       options.parkRide && !options.wheelchair,
+      options.bikeToStop && !options.parkRide && !options.wheelchair && !options.bikeOnBoard,
     ].filter(Boolean).length;
   return [
     routeSpeed(mode, options) !== undefined,

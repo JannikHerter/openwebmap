@@ -2065,6 +2065,24 @@ for, a pair without a way isn't linked):
 MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-walks.py
 ```
 
+## Time to change and modes to exclude
+
+Both apps remember these choices on the device. Extra time per transfer adds 5 or 10 minutes
+to the time MOTIS already needs for each change (`additionalTransferTime`, in minutes).
+A minimum alone would do nothing at a station whose transfer already takes that long.
+The default sends nothing. A ride that continues under another number needs no change.
+
+In Modes, the first row still sorts the results. The second excludes whole kinds of transport
+from the search. Both apps use the same groups as the departure boards (e.g. buses include
+coaches and demand-responsive services). They send the remaining classes in `transitModes`,
+intersected with the regional list below when needed. No classes left means no connection.
+A plan without a connection offers to lift each exclusion separately. We don't know which
+combination would work without searching again. The timetable's classification matters here
+too, so a replacement bus listed as a train can still appear.
+
+These parameters go through the ordinary plan endpoint, also for the tab time, pages,
+longer walks, missed connections and the ways to and from an Outing. Neither adds a search.
+
 ## Local and regional transport only
 
 "Local and regional transport only" in the app (web `reg=1`, Android "Regional only") asks
@@ -2192,8 +2210,7 @@ trip in 1 of 30 regional plans.
 
 "Take my bike along" (web `bikes=1`, the same label on Android) asks MOTIS for trips that carry
 bikes (`requireBikeTransport`). An Outing whose Tour is a bike ride asks for it by itself,
-there and back (GLOSSARY.md). Leaving the bike at the station is not planned: there is no
-data on bike parking at stops.
+there and back (GLOSSARY.md).
 
 Few feeds say whether a trip takes bikes. In DELFI 3,339,041 of ~3.4 M trips have
 `bikes_allowed` 0 ("no information") and 67k say yes; LU has no data; NL has real data for
@@ -2218,11 +2235,35 @@ Checked with the LU feed alone (no bike data) in a test MOTIS, Luxembourg → Et
 Saturday morning: without the defaults no trip with a bike, with them the same 5 trains as
 without a bike.
 
-The legs to and from the stops stay walks (at most 15 min, then 45): the transit service
-has no bike access mode, so a bike Outing shows walking time between the station and the
-Tour, and a plan never offers riding the whole way. MOTIS doesn't say whether a trip's bike
+With a bike aboard, the legs to and from the stops stay walks (at most 15 min, then 45).
+A bike Outing shows walking time between the station and the Tour. MOTIS doesn't say whether a trip's bike
 flag came from the feed or from these defaults, so the app shows one note on the option
 instead of marking single trips.
+
+### Cycling to the first stop
+
+“Cycle to the station” leaves the bike there. Both apps ask for `preTransitModes=WALK,BIKE`,
+so a service that doesn't know the option still plans on foot. Only the start can use it,
+and only in ordinary directions, without a wheelchair, a bike aboard or a drive to P+R.
+Sharing can still help at the other end.
+
+`apps/transit/src/bike-access.ts` adds one Valhalla bicycle tree (up to 12 minutes) and
+one nearby search in our geocoder (`TRANSIT_GEOCODER_URL`, up to 100 OSM
+`amenity=bicycle_parking` points within 4 km). The ride goes to the stop. Allow 3 minutes
+to lock up and board if a rack with public or unspecified access is within 150 m of the stop,
+5 otherwise, including when search is down. These minutes count towards the 15-minute limit.
+The parking data is incomplete. We don't route to a particular rack or know if it's open,
+free or has space. The service keeps at most two trees for a minute for the preview and
+later pages, and falls back to walking if two other trees are being built.
+
+Checked on the local stack on 2026-12-26 for 29 December 08:00 UTC, ten trips in and
+between cities in Germany and the Netherlands. With the option off, all 942 walk offsets
+of the first searches and all 58 trips (times and legs) matched the previous version.
+With it on, the earliest arrival improved by 13–20 minutes on four trips and stayed the
+same on six. Two passes each in opposite order, five connections requested, longer walks
+and missed changes included. Median CPU per plan went from 451 to 504 ms, median elapsed
+time from 215 to 220 ms. CPU includes Node and the local Valhalla, MOTIS and geocoder
+containers, so other work on the machine can count too.
 
 ## Park and ride
 

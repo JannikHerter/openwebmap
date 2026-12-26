@@ -151,3 +151,24 @@ test("time to change and exclusions survive a reload, and a missing connection o
   expect(modes).toContain("REGIONAL_RAIL");
   expect(modes).not.toContain("BUS");
 });
+
+test("cycling to the first stop leaves the bike there and the ride includes parking time", async () => {
+  const bike = structuredClone(connections);
+  Object.assign(bike.itineraries[0]?.legs[0] ?? {}, { mode: "BIKE", duration: 600 });
+  const app = await openApp(KOELN_DUESSELDORF, {
+    routes: {
+      ...driveRoutes,
+      [PLAN]: (_, url) =>
+        url.searchParams.get("preTransitModes") === "WALK,BIKE" ? bike : connections,
+    },
+  });
+  await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
+  await click(app.$(".options-toggle"));
+  await click(screen.getByLabelText("Cycle to the station"));
+  await waitFor(() => expect(app.$(".legs")?.textContent).toContain("Cycle to Köln Hbf and park"));
+  await click(screen.getByLabelText("Take my bike along"));
+  expect(screen.queryByLabelText("Cycle to the station")).toBeNull();
+  await waitFor(() =>
+    expect(app.asked(PLAN).at(-1)?.searchParams.has("preTransitModes")).toBe(false),
+  );
+});
