@@ -69,8 +69,10 @@ class Reader:
         self.read += sum(self.pool.map(lambda place: len(os.pread(fd, place[1], place[0])), fits))
 
 
-def blocks(start, end):
-    return [(at, min(BLOCK, end - at)) for at in range(start, end, BLOCK)]
+def blocks(fd, start, end):
+    # (one by one, and not past the end: a damaged file can name any place)
+    end = min(end, os.fstat(fd).st_size)
+    return ((at, min(BLOCK, end - at)) for at in range(start, end, BLOCK))
 
 
 def bounds_parts(fd):
@@ -98,13 +100,13 @@ def warm(folder, reader):
     for name in sorted(os.listdir(bounds)) if os.path.isdir(bounds) else []:
         if name.endswith(".bounds"):
             files[name] = os.open(f"{bounds}/{name}", os.O_RDONLY)
-            reader.take(files[name], blocks(0, bounds_parts(files[name])[0]))
+            reader.take(files[name], blocks(files[name], 0, bounds_parts(files[name])[0]))
     if "road.bounds" in files:
-        reader.take(files["road.bounds"], blocks(*bounds_parts(files["road.bounds"])[1:]))
+        reader.take(files["road.bounds"], blocks(files["road.bounds"], *bounds_parts(files["road.bounds"])[1:]))
     os.posix_fadvise(graph, 0, 0, os.POSIX_FADV_NORMAL)
     motorways = [(offset, offset + size) for offset, tile, size in index if tile & 7 == 0]
     if motorways:
-        reader.take(graph, blocks(min(motorways)[0], max(end for _, end in motorways)))
+        reader.take(graph, blocks(graph, min(motorways)[0], max(end for _, end in motorways)))
 
 
 def main():

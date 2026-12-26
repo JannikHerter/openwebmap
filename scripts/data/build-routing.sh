@@ -259,7 +259,7 @@ build_bounds() {
   if [[ ${LOWER_BOUNDS_PACKED:-0} == 1 ]]; then
     local file
     for file in "$graph"/lower-bounds.building/*.bounds; do
-      docker run --rm --user "$(id -u):$(id -g)" -v "$graph/lower-bounds.building:/bounds" \
+      docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph/lower-bounds.building:/bounds" \
         --entrypoint valhalla_pack_lower_bounds "$image" "/bounds/${file##*/}" "/bounds/${file##*/}" ||
         # (the router reads both kinds, side by side too)
         { echo "WARNING: ${file##*/} stays plain" >&2; rm -f "$file.part"; }

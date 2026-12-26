@@ -224,6 +224,7 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
     }
   }
   std::vector<Format::Arc> arcs;
+  uint64_t all = 0;
   for (uint64_t v = 0; v < x.vertices; ++v) {
     arcs.clear();
     a.Arcs(v, [&](const Format::Arc& arc) { arcs.push_back(arc); });
@@ -236,6 +237,11 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
     if (!same || next != arcs.size()) {
       Fail("the packed file has other arcs for vertex " + std::to_string(v));
     }
+    all += next;
+  }
+  // (damaged places read as empty, in both)
+  if (all != x.arcs) {
+    Fail("the file is damaged: " + std::to_string(all) + " of " + std::to_string(x.arcs) + " arcs");
   }
 }
 
