@@ -825,6 +825,8 @@ describe("transit-prepare-feed.py", () => {
     const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
     const calls = (trip: string, ...at: string[]) =>
       at.map((c, i) => `${trip},${c.replace("-", ",")},${i + 1}\n`).join("");
+    const atTen = (trip: string, s2: string, s3: string) =>
+      calls(trip, "10:00:00-10:00:00,s1", `${s2},s2`, `${s3},s3`, "10:30:00-10:30:00,s4");
     const other = feed(
       {
         "calendar.txt": FILES["calendar.txt"],
@@ -832,7 +834,7 @@ describe("transit-prepare-feed.py", () => {
         "stop_times.txt":
           head +
           calls("long", "7:50:00-7:50:00,s0", "8:00:00-8:01:00,s1", "8:10:00-8:12:00,s2") +
-          calls("on", "10:00:00-10:00:00,s1", "10:10:00-10:12:00,s2", "10:20:00-10:20:00,s3") +
+          atTen("on", "10:10:00-10:12:00", "10:20:00-10:20:00") +
           calls("once", "9:00:00-9:00:00,s1", "9:10:00-9:10:00,s2"),
         "calendar_dates.txt": "service_id,date,exception_type\nextra,20261224,1\n",
       },
@@ -843,7 +845,7 @@ describe("transit-prepare-feed.py", () => {
       "trips.txt":
         "route_id,service_id,trip_id\nr1,now,part\nr1,now,longer\nr1,now,later\n" +
         "r1,now,daily\nr1,extra,onceToo\nr1,now,waits\nr1,now,early\nr1,now,short\n" +
-        "r1,now,minute\nr1,now,minuteToo\n",
+        "r1,now,minute\nr1,now,minuteToo\nr1,now,two\nr1,now,twoToo\n",
       "stop_times.txt":
         head +
         // (the other train waits at s2, this one ends there)
@@ -854,11 +856,13 @@ describe("transit-prepare-feed.py", () => {
         calls("daily", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
         calls("onceToo", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
         // at s2 one leaves later than the other file's, one arrives earlier: people could miss a connection
-        calls("waits", "10:00:00-10:00:00,s1", "10:10:00-10:14:00,s2", "10:20:00-10:20:00,s3") +
-        calls("early", "10:00:00-10:00:00,s1", "10:08:00-10:12:00,s2", "10:20:00-10:20:00,s3") +
-        // (a minute is only how the two files round)
-        calls("minute", "10:00:00-10:00:00,s1", "10:09:00-10:12:00,s2", "10:20:00-10:20:00,s3") +
-        calls("minuteToo", "10:00:00-10:00:00,s1", "10:10:00-10:13:00,s2", "10:20:00-10:20:00,s3") +
+        atTen("waits", "10:10:00-10:13:00", "10:20:00-10:20:00") +
+        atTen("early", "10:09:00-10:12:00", "10:20:00-10:20:00") +
+        // (at s3 the other file has a single time: a minute is only how it rounds, two are not)
+        atTen("minute", "10:10:00-10:12:00", "10:19:00-10:20:00") +
+        atTen("minuteToo", "10:10:00-10:12:00", "10:20:00-10:21:00") +
+        atTen("two", "10:10:00-10:12:00", "10:18:00-10:20:00") +
+        atTen("twoToo", "10:10:00-10:12:00", "10:20:00-10:22:00") +
         // (leaving earlier, or arriving later, is no reason)
         calls("short", "10:00:00-10:00:00,s1", "10:10:00-10:10:00,s2", "10:20:00-10:20:00,s3"),
     });
@@ -867,13 +871,13 @@ describe("transit-prepare-feed.py", () => {
     expect(log).toContain("5 trips left out: other.gtfs.zip has them");
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id\nr1,now,longer\nr1,now,later\nr1,now,daily\n" +
-        "r1,now,waits\nr1,now,early\n",
+        "r1,now,waits\nr1,now,early\nr1,now,two\nr1,now,twoToo\n",
     );
     expect(out("stop_times.txt")).not.toMatch(/^(part|onceToo),/m);
     // without the other file all stay
     rmSync(other);
     run(zip, ...days, "--not-in", other);
-    expect(out("trips.txt").trim().split("\n")).toHaveLength(11);
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(13);
   });
 
   it("keeps the trips that stand for many departures, or that only such a one has", () => {
