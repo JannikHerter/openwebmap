@@ -314,6 +314,37 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds an address when only houses are asked for`() {
+        // e2e_tests.rs `only_houses_asked_for`: the houses hang on their street, which the layer leaves out
+        for ((q, number) in listOf(
+            "Münzgasse 32 Tübingen" to "32",
+            "Marktgasse 6 Tübingen" to "4-6",
+            // with a typo
+            "Münzgsase 32 Tübingen" to "32",
+        )) {
+            for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+                val hit = ask("/api", "q" to q, *layers.map { "layer" to it }.toTypedArray()).first()
+                assertEquals("$q $layers", number, hit.s("housenumber"))
+            }
+            val houses = ask("/api", "q" to q, "layer" to "house")
+            assertTrue("$q: $houses", houses.all { it.s("housenumber") != null })
+            val streets = ask("/api", "q" to q, "layer" to "street")
+            assertTrue("$q: $streets", streets.all { it.s("housenumber") == null })
+        }
+        // more streets of the name in the villages of the district than the first questions let in:
+        // the town's own is looked up by its place
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/only-houses.search.sqlite"))) }
+        fun ids(q: String, layers: List<String>) =
+            Json.parseToJsonElement(local.answer("/api", listOf("q" to q) + layers.map { "layer" to it }).body).jsonObject["features"]!!
+                .jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+            assertEquals("$layers", "5001", ids("Lindenweg 5 Tübingen", layers).first())
+        }
+        // a street with the number in its name isn't shown, so it doesn't end the search for what is on it
+        assertEquals(listOf("5012"), ids("Landstraße 1 Tübingen", listOf("house")))
+    }
+
+    @Test
     fun `what the search for the houses of misspelled streets leaves alone`() {
         // e2e_tests.rs `address_with_a_typo_or_not`
         // no typo: the street lacks the number, and a similar one that has it is another address
