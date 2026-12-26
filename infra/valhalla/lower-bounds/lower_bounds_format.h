@@ -69,6 +69,10 @@ struct LowerBoundsFormat {
   static uint32_t Width(uint32_t value) {
     return value ? 32 - __builtin_clz(value) : 0;
   }
+  // (kNone if it doesn't fit, which only a damaged file has: not a small number again)
+  static uint32_t Sum(uint32_t least, uint32_t value) {
+    return static_cast<uint32_t>(std::min<uint64_t>(uint64_t{least} + value, kNone));
+  }
   // `bits` (up to 32) from bit `at` on
   static uint32_t Bits(const uint8_t* data, uint64_t at, uint32_t bits) {
     uint64_t word;
@@ -167,7 +171,7 @@ public:
       return kNone;
     }
     const auto value = Bits(data + sizeof(group), node % kGroup * group.bits, group.bits);
-    return value == (uint64_t{1} << group.bits) - 1 ? kNone : group.least + value;
+    return value == (uint64_t{1} << group.bits) - 1 ? kNone : Sum(group.least, value);
   }
 
   Span ArcIndex(uint32_t vertex) const {
@@ -214,10 +218,10 @@ public:
     }
     for (auto at = uint64_t{next} * arc_bits; next < end; ++next, at += arc_bits) {
       auto bit = at;
-      const auto head = group.least_head + Bits(data, bit, group.head_bits);
-      const auto cost = group.least_cost + Bits(data, bit += group.head_bits, group.cost_bits);
+      const auto head = Sum(group.least_head, Bits(data, bit, group.head_bits));
+      const auto cost = Sum(group.least_cost, Bits(data, bit += group.head_bits, group.cost_bits));
       const auto direction = Bits(data, bit += group.cost_bits, 2);
-      const auto other = cost + Bits(data, bit + 2, group.more_bits);
+      const auto other = Sum(cost, Bits(data, bit + 2, group.more_bits));
       use(Arc{head, direction == kOutLower || direction == kOnlyOut ? cost
                     : direction == kInLower                         ? other
                                                                     : kNone,
@@ -225,6 +229,17 @@ public:
               : direction == kOutLower                      ? other
                                                             : kNone});
     }
+  }
+
+  // Do the indexes lead through all of the data once, without a gap? Reads them whole, which Open
+  // doesn't: for the packer, so that it leaves nothing out of a damaged file.
+  bool IndexesRise() const {
+    if (!packed) {
+      return Rises(first_arc_, header->vertices, header->arcs, 0);
+    }
+    // (up to 7 bytes follow the last group, to the next multiple of 8)
+    return Rises(node_groups_, Groups(header->nodes), node_bytes_, 7) &&
+           Rises(arc_groups_, Groups(header->vertices), arc_bytes_, 7);
   }
 
   static size_t EndBytes(const ArcGroup& group) {
@@ -237,6 +252,12 @@ public:
   bool packed = false;
 
 private:
+  // from 0 to `end`, or up to `spare` before it
+  template <typename Number>
+  static bool Rises(const Number* index, uint64_t count, uint64_t end, uint64_t spare) {
+    return index[0] == 0 && std::is_sorted(index, index + count + 1) && index[count] <= end &&
+           end - index[count] <= spare;
+  }
   const char* CheckTiles() const {
     for (const auto* tile = tiles; tile != tiles + header->tiles; ++tile) {
       if (tile->nodes > header->nodes || tile->first_node > header->nodes - tile->nodes ||
