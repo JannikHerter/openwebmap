@@ -82,13 +82,21 @@ describe("sharing-feeds.jsonl", () => {
   });
 
   it("has the systems that need a header only where an older service doesn't look", () => {
-    const entur = withHeader();
-    expect(new Set(entur.map((s) => s.header))).toEqual(new Set(["ET-Client-Name"]));
-    expect(json().filter((s) => s.header || s.url.includes("entur"))).toEqual([]);
-    expect(entur.every((s) => s.url.startsWith("https://api.entur.io/"))).toBe(true);
+    const hosts: Record<string, string> = {
+      "ET-Client-Name": "api.entur.io",
+      Authorization: "sharedmobility.ch",
+    };
+    const apart = withHeader();
+    // (a header's value goes to one publisher only)
+    for (const s of apart) expect(new URL(s.url).host, s.id).toBe(hosts[s.header ?? ""]);
+    expect(new Set(apart.map((s) => s.header))).toEqual(new Set(Object.keys(hosts)));
+    const plain = json().filter(
+      (s) => s.header || Object.values(hosts).includes(new URL(s.url).host),
+    );
+    expect(plain).toEqual([]);
     const lines = run(["shell"]).out.trim().split("\n");
     expect(lines.length).toBe(json().length);
-    expect(lines.join("\n")).not.toContain("entur");
+    expect(lines.join("\n")).not.toMatch(/entur|sharedmobility/);
     expect(lines.every((l) => l.split("|").length === 4)).toBe(true);
   });
 });
