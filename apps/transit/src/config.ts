@@ -53,6 +53,8 @@ export const config = {
   occupancy: env("TRANSIT_OCCUPANCY_FILE", resolve(repoRoot, "data/transit/live/occupancy.sqlite")),
   /** The import's timetables and their publishers (credits.ts), written by import-transit.sh. */
   credits: env("TRANSIT_CREDITS_FILE", resolve(repoRoot, "data/transit/live/feeds.json")),
+  /** The timetable files this server fetched and passes on (timetables.ts). */
+  served: env("TRANSIT_SERVED_DIR", resolve(repoRoot, "data/transit/served/public")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */

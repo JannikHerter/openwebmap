@@ -10,7 +10,9 @@
 #           data/transit/upload (created here); the timer is disabled. And, once
 #           ~/.config/openwebmap/transit-dispatch.env holds a token, owm-transit-dispatch.timer,
 #           which starts the import on GitHub Actions at the workflow's schedule times
-#           (scripts/data/dispatch-transit-import.sh: GitHub's scheduler is unreliable)
+#           (scripts/data/dispatch-transit-import.sh: GitHub's scheduler is unreliable).
+#           Before it, owm-transit-fetch.timer loads the files that only this box gets from their
+#           publishers (transit-feeds.py serve)
 #
 #   scripts/data/install-transit-timer.sh            install and enable (again after
 #                                                    changing TRANSIT_REFRESH)
@@ -27,6 +29,7 @@ UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 NAME=owm-transit-refresh
 UPLOAD=owm-transit-upload
 DISPATCH=owm-transit-dispatch
+FETCH=owm-transit-fetch
 DISPATCH_CONF="$HOME/.config/openwebmap/transit-dispatch.env"
 
 case "${1:-install}" in
@@ -41,7 +44,8 @@ case "${1:-install}" in
     mode="${mode:-import}"
     [[ $mode == import || $mode == upload ]] || { echo "TRANSIT_REFRESH must be import or upload, not $mode" >&2; exit 1; }
     mkdir -p "$UNIT_DIR"
-    for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path" "$DISPATCH.service" "$DISPATCH.timer"; do
+    for unit in "$NAME.service" "$NAME.timer" "$UPLOAD.path" "$DISPATCH.service" "$DISPATCH.timer" \
+      "$FETCH.service" "$FETCH.timer"; do
       # @ROOT@ → this checkout ("|" as sed's separator: paths have no "|" … checked here)
       [[ $ROOT != *"|"* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
       sed "s|@ROOT@|$ROOT|g; s|@MODE@|$mode|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
@@ -51,7 +55,7 @@ case "${1:-install}" in
       # where upload-transit.sh's key may write (rrsync's directory)
       mkdir -p "$ROOT/data/transit/upload"
       systemctl --user disable --now "$NAME.timer" 2>/dev/null || true
-      systemctl --user enable --now "$UPLOAD.path"
+      systemctl --user enable --now "$UPLOAD.path" "$FETCH.timer"
       systemctl --user status --no-pager "$UPLOAD.path" | head -n 3
       if [[ -f $DISPATCH_CONF ]] && grep -q '^TRANSIT_DISPATCH_TOKEN=.' "$DISPATCH_CONF"; then
         chmod 600 "$DISPATCH_CONF"
@@ -63,7 +67,7 @@ case "${1:-install}" in
           "starts the import (docs/hosting.md#transit-imports-from-github-actions)"
       fi
     else
-      systemctl --user disable --now "$UPLOAD.path" "$DISPATCH.timer" 2>/dev/null || true
+      systemctl --user disable --now "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
       systemctl --user enable --now "$NAME.timer"
       systemctl --user list-timers "$NAME.timer"
     fi
@@ -73,9 +77,10 @@ case "${1:-install}" in
     fi
     ;;
   remove)
-    systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" 2>/dev/null || true
+    systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
     rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$UPLOAD.path" \
-      "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer"
+      "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer" \
+      "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
     systemctl --user daemon-reload
     echo "removed $NAME"
     ;;

@@ -1,0 +1,13 @@
+# Daily, before the import on GitHub Actions starts (owm-transit-dispatch.timer, 05:05 UTC).
+# Installed by scripts/data/install-transit-timer.sh (TRANSIT_REFRESH=upload).
+[Unit]
+Description=OpenWebMap: load timetables for the import that only this server gets, daily
+
+[Timer]
+OnCalendar=*-*-* 04:40:00 UTC
+AccuracySec=1min
+# (missed while the box was off: at the next start)
+Persistent=true
+
+[Install]
+WantedBy=timers.target
