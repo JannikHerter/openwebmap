@@ -396,7 +396,7 @@ is hidden (26 December 2026, map of 21 December, `b96299523`). Right, Nominatim 
 | a whole street | 37,099 | 91.9 → 94.1 % | **31.8 → 29.9 %** |
 | a whole street (held back) | 13,466 | 91.8 → 94.5 % | **41.2 → 39.8 %** |
 
-For the street of a whole hidden street ours is better in each of the six, by 1.3 to 2.7 points. For the postcode Nominatim is.
+For the street of a whole hidden street ours is better in each of the six, by 1.3 to 2.7 points (held back 1.8 to 3.8). For the postcode Nominatim is.
 
 ### A street without any address
 
