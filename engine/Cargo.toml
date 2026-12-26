@@ -13,7 +13,7 @@ publish = false
 
 [workspace.dependencies]
 # inflating blocks; pure Rust, 11 kB of WASM (Brotli)
-miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 # A number that overflows stops the program instead of going on with a wrong one: this data stays for years
 [profile.release.package.owm-living]
