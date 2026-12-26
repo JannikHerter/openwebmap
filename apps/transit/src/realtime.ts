@@ -17,6 +17,7 @@
 //   they are what is held in memory.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
 // - A response replaces the copy only when it is a GTFS-RT FeedMessage (feedMessageProblem).
+// - What would move a trip to a wrong day or by hours is left out of the copy (plausible).
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
 //   maxAgeS (no delays then, rather than old ones). A feed that is slow to change (the DE
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
@@ -216,8 +217,8 @@ function fields(
     if (wire === 0) {
       const v = readVarint(buf, pos, to, 10);
       if (v < 0) return false;
-      field(num, wire, v, after);
-      pos = after;
+      pos = after; // (field() may read more, which moves `after`)
+      field(num, wire, v, pos);
     } else if (wire === 1 || wire === 5) {
       const end = pos + (wire === 1 ? 8 : 4);
       if (end > to) return false;
@@ -226,8 +227,9 @@ function fields(
     } else if (wire === 2) {
       const len = readVarint(buf, pos, to, 5);
       if (len < 0 || len > 0x7fffffff || after + len > to) return false;
-      field(num, wire, after, after + len);
-      pos = after + len;
+      const start = after;
+      pos = start + len;
+      field(num, wire, start, pos);
     } else return false; // groups (3, 4) aren't used in GTFS-RT; 6, 7 don't exist
   }
   return pos === to;
@@ -405,6 +407,80 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
     if (num === 3 && wire === 0) timestamp = start;
   });
   return timestamp === undefined ? {} : { timestamp };
+}
+
+/**
+ * A trip without a date is one of MOTIS' "today", the UTC date of the feed's timestamp. A bus at 1:30 belongs to
+ * yesterday's timetable ("25:30"), so from midnight UTC on tonight's delay moves the next night's bus, by a day if
+ * the feed has times. Until this hour (UTC) such buses may be on the road: 5:00 in Central, 6:00 in Eastern Europe.
+ */
+const NIGHT_ENDS_UTC_H = 4;
+/** No bus leaves that early: the vehicle has a later trip already, or the feed is wrong (transit.md#delays-on-the-wrong-day). */
+const TOO_EARLY_S = -3600;
+/** Later than this it's another day's trip. Trains can be hours late. */
+const TOO_LATE_S = 12 * 3600;
+/** GTFS-RT's ScheduleRelationship.CANCELED */
+const CANCELED = 3;
+
+/** The negative int32 whose varint ends at `end`: always 10 bytes long, too large for readVarint to be exact. */
+function int32(buf: Uint8Array, end: number): number {
+  let value = 0;
+  for (let i = 0; i < 5; i++) value |= ((buf[end - 10 + i] ?? 0) & 0x7f) << (7 * i);
+  return value;
+}
+
+/** Whether MOTIS may have the trip_update or vehicle in buf[from, to). */
+function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean): boolean {
+  let dated = false;
+  let canceled = false;
+  let good = true;
+  fields(buf, from, to, (num, wire, start, end) => {
+    if (wire !== 2) return;
+    if (num === 1)
+      fields(buf, start, end, (n, w, a, b) => {
+        if (n === 3 && w === 2 && b > a) dated = true;
+        if (n === 4 && w === 0) canceled = a === CANCELED;
+      });
+    // (a vehicle's field 2 is its position, all floats)
+    if (num === 2)
+      fields(buf, start, end, (n, w, a, b) => {
+        if ((n !== 2 && n !== 3) || w !== 2) return; // arrival, departure
+        fields(buf, a, b, (k, kind, value, until) => {
+          if (k !== 1 || kind !== 0) return;
+          const delay = value < 2 ** 31 ? value : int32(buf, until);
+          if (delay < TOO_EARLY_S || delay > TOO_LATE_S) good = false;
+        });
+      });
+  });
+  // (nearly all cancellations are of trips by day, and those have the right date)
+  return good && (dated || canceled || !night);
+}
+
+/**
+ * The (checked) feed without the trips whose delay can't be right, or would land on another day's trip: rather
+ * no delay than a bus that is missing in the search. `at`: the feed's timestamp, ms.
+ */
+export function plausible(buf: Uint8Array, at: number): Uint8Array {
+  const night = new Date(at).getUTCHours() < NIGHT_ENDS_UTC_H;
+  const kept: Uint8Array[] = [];
+  let from = 0; // of what is kept
+  let pos = 0; // of the field
+  fields(buf, 0, buf.length, (num, wire, start, end) => {
+    if (num === 2 && wire === 2) {
+      let good = true;
+      fields(buf, start, end, (n, w, a, b) => {
+        if ((n === 3 || n === 4) && w === 2 && !plausibleTrip(buf, a, b, night)) good = false;
+      });
+      if (!good) {
+        if (pos > from) kept.push(buf.subarray(from, pos));
+        from = end;
+      }
+    }
+    pos = end;
+  });
+  if (from === 0) return buf;
+  kept.push(buf.subarray(from));
+  return Buffer.concat(kept);
 }
 
 class NotModified {}
@@ -592,9 +668,11 @@ export class RtRelay {
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
         const level = { [constants.ZSTD_c_compressionLevel]: 1 };
-        await writeFile(`${file}.tmp`, await compress(r.body, { params: level }));
+        const at = timestamp === undefined ? this.opts.now() : timestamp * 1000;
+        const body = plausible(r.body, at);
+        await writeFile(`${file}.tmp`, await compress(body, { params: level }));
         await rename(`${file}.tmp`, file);
-        f.bytes = r.body.byteLength;
+        f.bytes = body.byteLength;
         if (r.etag) f.etag = r.etag;
         else delete f.etag;
         if (r.lastModified) f.lastModified = r.lastModified;
