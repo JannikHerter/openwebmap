@@ -108,7 +108,7 @@ log(`credits: ${credits.length} timetables from ${config.credits}`);
 
 const deps: AppDeps = {
   credits,
-  servedDir: config.served,
+  servedDirs: [config.served, config.transferTimes],
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,

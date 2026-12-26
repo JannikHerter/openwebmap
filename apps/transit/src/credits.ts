@@ -155,6 +155,10 @@ const LOGOS = [
   },
 ];
 
+/** The sentence that the Licence Mobilités gives for its article 5.4: the database and the licence, both linked. */
+const mobilites = (f: CreditedFeed) =>
+  `<p lang="fr">Contient des informations de ${link(f.credit, f.url)}, présentement mises à disposition aux conditions de la « ${link(f.licence ?? "", f.licenceUrl)} »</p>`;
+
 /** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
 const METHOD =
   "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/transit-timetable.md";
@@ -245,6 +249,7 @@ export function creditsPage(
     }));
     sections.push(`<h2 id="sharing">${t.sharing}</h2>\n<p>${t.sharingIntro}</p>\n${table(rows)}`);
   }
+  const notices = new Set(feeds.filter((f) => f.licence === "Licence Mobilités").map(mobilites));
   const logos = LOGOS.filter((l) => feeds.some((f) => l.publisher.test(f.credit))).map(
     (l) =>
       `<a class="logo" href="${l.url}" rel="noopener noreferrer"><img src="${l.image}" alt="${l.name}" width="${l.width}" height="${l.height}" /></a>`,
@@ -266,7 +271,7 @@ export function creditsPage(
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}${[...notices].map((n) => `\n${n}`).join("")}
 ${sections.join("\n")}
 </main>
 </body>

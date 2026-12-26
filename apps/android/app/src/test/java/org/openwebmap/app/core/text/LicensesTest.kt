@@ -140,6 +140,7 @@ class LicensesTest {
 
     @Test
     fun `knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables`() {
+        assertEquals(listOf("Licence Mobilités" to "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx"), urls("IDFM (Licence Mobilités)"))
         assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
         assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
