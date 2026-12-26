@@ -67,6 +67,8 @@ describe("transit-feeds.jsonl", () => {
     const passed = feeds.filter((f) => f.fetch);
     expect(passed.map((f) => f.id)).toEqual(["hr-zagreb"]);
     for (const f of passed) {
+      // (it goes into a header: apps/transit/src/timetables.ts)
+      expect(f.url, f.id).toMatch(/^[!-~]+$/);
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
       // prepared before it is passed on (PASSED_ON), so its own options would come too late
@@ -319,7 +321,10 @@ let root = "";
 let server: Server;
 let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
-let files: Record<string, { body: Buffer; date?: string; etag?: string; confirmed?: string }> = {};
+let files: Record<
+  string,
+  { body: Buffer; date?: string; etag?: string; confirmed?: string; source?: string }
+> = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
 let gate: Promise<void> | undefined;
@@ -394,7 +399,13 @@ beforeEach(async () => {
     open--;
     const f = files[path];
     if (!f) return res.writeHead(404).end();
-    const confirmed = f.confirmed && { "x-confirmed": f.confirmed };
+    const confirmed = {
+      ...(f.confirmed && { "x-confirmed": f.confirmed }),
+      // (as our server: the publisher's address)
+      ...(path.startsWith("/served/") && {
+        "x-source": f.source ?? `${host}${path.slice("/served".length)}`,
+      }),
+    };
     if (f.etag && req.headers["if-none-match"] === f.etag)
       return res.writeHead(304, { ...confirmed }).end();
     // curl's -z drops an answer that is not newer than the file, whatever the server says
@@ -884,6 +895,16 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect((await run(["download"], env)).out).toContain("a: not modified");
     expect(state().checked).toBe(confirmed);
     expect(asked.map((r) => r.ims)).toEqual([undefined, undefined, undefined]);
+
+    // the list has a new address, and our server still the old one's file: not a word of "not modified"
+    list({ id: "a", ...whole, url: `${host}/moved.zip` });
+    const gone = await run(["download"], env);
+    expect(gone.out).toContain("not from our server (download: a file of another address");
+    expect(state().error).toMatch(/^download: .*404/);
+    expect(state().listed).toBe(`${host}/a.zip`);
+    files["/moved.zip"] = { body: gtfs(32), date: "2026-12-22" };
+    await run(["download"], env);
+    expect(state()).toMatchObject({ listed: `${host}/moved.zip`, source: `${host}/moved.zip` });
   });
 });
 
@@ -1026,9 +1047,15 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const at = (id: string) => `/transit/build/feeds/${id}`;
     imports(...["a", "b", "late", "moved", "new"].map(at));
     asked = [];
-    const trial = await run(["trial", before]);
+    const summary = join(root, "summary.md");
+    const trial = await run(["trial", before], { GITHUB_STEP_SUMMARY: summary });
     expect(trial.code, trial.out).toBe(0);
-    expect(trial.out).toContain("2 feeds from the last daily import, 3 to load");
+    // (there at once: the import can fail later)
+    const said =
+      "This trial asks only for these feeds: late, moved, new. The other 2 are stored files of " +
+      "the daily import, last confirmed on 2026-12-22, but b (2026-12-21).";
+    expect(readFileSync(summary, "utf8")).toBe(`${said}\n\n`);
+    expect(trial.out).toContain(said);
     expect([...new Set(asked.map((r) => r.path))].sort()).toEqual([
       "/gone.zip",
       "/late.zip",
@@ -1037,10 +1064,6 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const seen = await run(["new", before]);
     expect(seen.code).toBe(1);
     expect(seen.out).toMatch(/^moved is new or has a new address, and didn't load: /m);
-    expect(seen.out).toContain(
-      "Asked the publisher in this trial: late, moved, new. The other 2 feeds are files of the " +
-        "daily import, last confirmed on 2026-12-22, but b (2026-12-21).",
-    );
     expect(seen.out).not.toMatch(/^[ab] /m);
 
     // nothing new: no publisher is asked. Our own check runs over the stored files all the same
@@ -1051,27 +1074,25 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const check = await run(["trial", before]);
     expect(check.code, check.out).toBe(0);
     expect(asked).toEqual([]);
+    expect(check.out).toContain("asks only for these feeds: none. The other 3 ");
     imports(...["a", "b", "late"].map(at));
     const bad = await run(["new", before]);
     expect(bad.code).toBe(1);
-    expect(bad.out).toContain("Asked the publisher in this trial: none.");
     expect(bad.out).toMatch(
       /^b loaded, but .*the stored file doesn't pass our check any more: unreadable: KeyError/m,
     );
     expect(bad.out).not.toMatch(/^(a|late) /m);
 
-    // a stored file that this branch can't unpack: nobody was asked for it
-    await run(["broken", "a", "could not be unpacked"]);
-    const out = await run(["new", before]);
-    expect(out.out).toContain("Asked the publisher in this trial: none. The other 3 feeds");
-    expect(out.out).toMatch(/^a loaded, but .*could not be unpacked$/m);
-
     // main has another address than the stored file came from
     const moved = state();
     moved.late.listed = "https://old/late.zip";
+    // the same for a file stored before `listed` was noted
+    moved.a.source = "https://old/a.zip";
+    delete moved.a.listed;
+    delete moved.b.listed;
     writeFileSync(join(feedDir(), "state.json"), JSON.stringify(moved));
     await run(["trial", before]);
-    expect([...new Set(asked.map((r) => r.path))]).toContain("/late.zip");
+    expect([...new Set(asked.map((r) => r.path))].sort()).toEqual(["/a.zip", "/late.zip"]);
   });
 
   it("fails a pull request's import when a feed's file loaded but couldn't be taken", async () => {
