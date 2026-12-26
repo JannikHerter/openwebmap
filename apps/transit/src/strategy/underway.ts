@@ -102,28 +102,31 @@ export function rideIn({ parts }: Seat, vehicles: MotisVehicle[]): Riding | unde
   const whole = { ...first, toStopId, toParentId, arrival };
   // (one that is split goes on under two numbers: its last part's vehicle is the one)
   for (const vehicle of vehicles) {
-    const found = rideOf(vehicle, whole);
-    if (found) return { ...found, leg: { ...found.leg, ...nameOf(vehicles[0] ?? vehicle) } };
+    const found = rideOf({ ...vehicle, ...nameOf(vehicles[0] ?? vehicle) }, whole);
+    if (found) return found;
   }
   return undefined;
 }
 
 /** For who sits in a vehicle that is reported as cancelled: it runs, so nothing of that report is true. */
-export function believed({ vehicle, leg, on, off }: Riding): Riding {
+export function believed({ vehicle, on, off }: Riding): Riding {
   const stops = stopsOf(vehicle).map((stop) => ({ ...stop, cancelled: false }));
   const runs = {
     ...vehicle,
     ...{ cancelled: false, from: stops[0] as MotisPlace, to: stops.at(-1) as MotisPlace },
     intermediateStops: stops.slice(1, -1),
   };
-  return { vehicle: runs, on, off, leg: { ...part(runs, stops, on, off), ...nameOf(leg) } };
+  return { vehicle: runs, on, off, leg: part(runs, stops, on, off) };
 }
 
-/** Under which number and name one gets on. */
-const nameOf = ({ tripId, displayName, headsign, tripShortName, routeId }: MotisLeg) => ({
-  ...(tripId === undefined ? {} : { tripId }),
-  ...{ displayName, headsign, tripShortName, routeId },
-});
+/** Under which number and name one gets on, and whether it runs under that (its other part may not). */
+const nameOf = (leg: MotisLeg) => {
+  const { tripId, displayName, headsign, tripShortName, routeId, cancelled } = leg;
+  return {
+    ...(tripId === undefined ? {} : { tripId }),
+    ...{ displayName, headsign, tripShortName, routeId, cancelled: cancelled === true },
+  };
+};
 
 /** The part of a vehicle's whole way that somebody rides; undefined: it doesn't stop there (any more). */
 export function rideOf(vehicle: MotisVehicle, ride: FollowedRide): Riding | undefined {
@@ -180,6 +183,8 @@ function part(
     realTime: [from.departureTimestampReason, to.arrivalTimestampReason].some((why) =>
       why === undefined ? vehicle.realTime : why !== "NO_RT_DATA",
     ),
+    // (the vehicle may have had another number before they got on)
+    interlineWithPreviousLeg: false,
     // (when only the stop to get off is left out, it still takes them)
     cancelled: vehicle.cancelled === true || from.cancelled === true,
     legGeometry: { points: "", precision: 6, length: 0 },

@@ -3,12 +3,14 @@ import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useDispatch } from "../state.tsx";
+import { useTripCard } from "../ui/tripCard.ts";
 import { OVER_MS, rememberOpen, useFollowedTrip } from "./followed.ts";
 import {
   brokenAt,
   type FollowedTrip,
   followedRides,
   isOpen,
+  knownStill,
   type Ride,
   ridesOf,
   type Said,
@@ -81,23 +83,14 @@ const digest = ({ rides, plan, own, aboard, warned }: Answer) =>
     ...[own, aboard, warned],
   ]);
 
-/** A way without the times it is at now: the vehicles it uses. */
-const vehiclesOf = ({ id }: TransitItinerary) => id.slice(id.indexOf("|"));
-
-/** What was known of the ways before, for the same ways as they are now. */
-function knownOf(ways: TransitItinerary[] = [], before: Answer): Answer["known"] {
-  const old = new Map(
-    before.plan?.itineraries.flatMap((it) => {
-      const known = before.known?.get(it.id);
-      return known ? [[vehiclesOf(it), known]] : [];
-    }),
-  );
-  return new Map(
-    ways.flatMap((it) => {
-      const known = old.get(vehiclesOf(it));
-      return known ? [[it.id, known]] : [];
-    }),
-  );
+/** What was known of the ways of the answer `before`, unless it was about something else. */
+function stillKnown(before: Answer, next: Answer): Pick<Answer, "known" | "knownAt"> {
+  const gotOff = before.aboard && !next.aboard;
+  if (before.said !== next.said || (!gotOff && before.own !== next.own)) return {};
+  if (!before.aboard && next.aboard) return {};
+  const [old, ways] = [before.plan?.itineraries ?? [], next.plan?.itineraries ?? []];
+  const known = knownStill(old, before.known ?? new Map(), ways, gotOff);
+  return { known, knownAt: before.knownAt };
 }
 
 /** How the trip does, asked for every minute until it is long over. */
@@ -143,10 +136,7 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
         const next: Answer = { ...found, at: Date.now(), said, warned, problem };
         const asked = found.plan?.chances;
         // (what was known of a way holds until it is worked out again, also when that fails)
-        const old: Pick<Answer, "known" | "knownAt"> =
-          before?.said === said && before?.own === next.own && before.aboard === next.aboard
-            ? { known: knownOf(found.plan?.itineraries, before), knownAt: before.knownAt }
-            : {};
+        const old = before ? stillKnown(before, next) : {};
         const { knownAt = 0 } = old;
         if (
           !asked ||
@@ -305,6 +295,7 @@ const nameOf = ({ on }: Ride) => on.line ?? on.headsign ?? on.to.name;
 export function Following(followed: FollowedTrip) {
   const { trip, query } = followed;
   const dispatch = useDispatch();
+  const beside = useTripCard();
   const [kept, keep] = useFollowedTrip();
   const ended = useRef(false);
   // the next step first, however far down the button to get here was
@@ -374,7 +365,9 @@ export function Following(followed: FollowedTrip) {
                 // (from where this way starts)
                 const [lng, lat] = way.legs[0]?.from.lngLat ?? [];
                 if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
-                dispatch({ type: "followTrip", trip: way, query: params.toString() });
+                // (it starts in the vehicle they sit in, whatever is reported about that)
+                const inIt = current?.aboard ? { said: { ride: 0, aboard: true } } : {};
+                dispatch({ type: "followTrip", trip: way, query: params.toString(), ...inIt });
               }}
             >
               {t("followTakeWay")}
@@ -419,7 +412,9 @@ export function Following(followed: FollowedTrip) {
           onClick={() => {
             ended.current = true;
             keep(null);
-            window.history.back();
+            // (Back would only close the card of a place beside it)
+            if (beside) dispatch({ type: "endTrip" });
+            else window.history.back();
           }}
         >
           {t("followEnd")}

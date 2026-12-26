@@ -344,6 +344,53 @@ test("on a phone a place on the map covers the trip, and Back returns to it", as
   await waitFor(() => expect(app.$$(".itinerary-option")).toHaveLength(3));
 });
 
+test("the way they were told stays while they change to it", async () => {
+  const known = promised<void>();
+  let out = false;
+  const inIt = { ...own, legs: [...own.legs.slice(1, 3), ...other.legs.filter((l) => l.tripId)] };
+  const app = await follow(() => ({
+    rides: [ride(1, 6), ride(3)],
+    ...(out ? { own: false, busy: known.promise } : { aboard: true, way: inIt, better: true }),
+  }));
+  await tick(9 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/miss ICE 118.*Get off.*ICE 104/));
+  out = true;
+  await tick(8 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).not.toContain("Get off"));
+  expect(app.text(".follow-way")).toMatch(/miss ICE 118.*ICE 104/);
+  await known.resolve();
+});
+
+test("on another way they still sit in the train that they said they are on", async () => {
+  const cancelled = { ...ride(1), cancelled: true };
+  const inIt = { ...own, legs: own.legs.slice(1) };
+  let there = false;
+  const app = await follow(() => ({
+    rides: [cancelled, ride(3)],
+    ...(there ? { aboard: true, way: inIt, better: true } : { own: false }),
+  }));
+  await tick(8 * MIN);
+  there = true;
+  await click(button("I’m on RB 48"));
+  await waitFor(() => expect(app.text(".follow-way")).toContain("There is a better way now"));
+  await click(button("Go this way"));
+  await waitFor(async () => expect((await app.asked()).said).toEqual({ ride: 0, aboard: true }));
+  expect(app.text(".following")).not.toContain("is cancelled.");
+  expect(app.text(".follow-step")).toMatch(/Get off at.*Köln Messe/);
+});
+
+test("a place beside the trip doesn't keep it from ending", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)] }));
+  await clickMap(app);
+  await waitFor(() => expect(app.$(".trip-card")).not.toBeNull());
+  await click(button("End trip"));
+  await waitFor(() => expect(app.$(".following")).toBeNull());
+  await goBack();
+  await waitFor(() => expect(app.$(".trip-card")).toBeNull());
+  expect(app.$(".following")).toBeNull();
+  expect(app.$$(".itinerary-option")).toHaveLength(3);
+});
+
 test("what another version of the app has kept is no trip", async () => {
   const end = Date.parse("2026-11-20T19:00:00Z");
   const stored = { following: { trip: { end }, query: "" } };

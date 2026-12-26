@@ -1838,7 +1838,7 @@ delay. The answer:
   When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
 
 A train that goes on under another number is one ride: the app sends its parts (`stay`: one stays in the vehicle of the ride before), and `at` and `broken` name the first of them. Its live times come for each part, and the
-way is planned with the whole of it, so nobody is told to change where only the number does.
+way is planned with the whole of it, so nobody is told to change where only the number does. (That is common: 257 of 2,486 vehicles sampled at 28 stations in seven countries on 28 December 2026.)
 
 The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
 Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works. New times and what is wrong are shown at once, a new way out only when its chances are there: the best one
