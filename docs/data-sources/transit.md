@@ -138,7 +138,8 @@ It ends up on the workflow run's page and in the box's log. It calls for a look 
 monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
 or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
+those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed.
+It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -304,7 +305,8 @@ it). The legal notices link to the page too.
   (`germany.motis-project.org/gtfsrt`) returned 404. **For delays in Germany:** subscribe to
   "DELFI-Realtime GTFS-RT Trip Updates" on Mobilithek (CC BY-SA, every minute, no approval by
   DELFI; needs a Mobilithek organisation and a client certificate, see
-  [licence-requests.md](licence-requests.md#mobilithek)); its trip ids match the DELFI GTFS.
+  [licence-requests.md](licence-requests.md#mobilithek)); its trip ids match the DELFI GTFS (take
+  `rt_trips: false` out of the feed's entry then, [Same trips](#import-memory)).
 - **How much realtime there is** (one snapshot, Sat 2026-12-05 14:17, the free gtfs.de stream,
   which is built from the same DELFI data): 69 % of the 24,162 trips running had trip updates
   (buses 64 %, rail and trams 87 %). By state, buses: Brandenburg and Bremen 84 %, Saxony and
@@ -962,7 +964,7 @@ One that ends in CRLF it takes for a row without values. The import's log says h
 MOTIS would not have read.
 
 **Same trips.** Many files have a trip of its own for Mondays to Thursdays, for Fridays and for
-Boxing Day, all with the same calls. In a feed without realtime data the script makes one of them
+Boxing Day, all with the same calls. In a feed whose trips no realtime data names the script makes one of them
 (`--same-trips merge`). With the 424 feeds of 2026-12-25, this and the shapes below made the
 timetable 1.1 GB smaller (6.4 → 5.4 GB, `tt.bin` 3.7 → 3.1 GB), and the import takes 2 to 6 minutes
 longer. All rides of 278 feeds were compared day by day, with their calls: none lost, none new.
@@ -975,10 +977,27 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   number, direction, way on the map, wheelchair, bikes, booking and tickets, and all columns of
   their stop times (platform, pick-up, notes of the stop). A trip that another row names
   (`transfers.txt`, `frequencies.txt`, `translations.txt` …) stays.
+- The number of a bus, tram or metro trip may differ, if its line has a name: the apps show a trip's number
+  only for trains or where there is no line. DELFI's file gives nearly every bus trip a number, another
+  one for each set of days. Departure boards also use it, as one of two ways to know a ride that two
+  countries' files have (`departures.ts`). The other way, its first and last stop, stays.
+  In Germany's file of 2026-12-25 it makes 31 % fewer trips and 33 % fewer stop times (2,308,599 → 1,584,617 and 50.1 → 33.3 million), with
+  the numbers compared less than 1 %. All its 47.3 million rides from 19 December to 2 March are there with the same calls, and no other. Preparing the file takes
+  4 instead of 2½ minutes on a GitHub runner and no more memory (3.4 GB).
+  The rule is for every merged feed: Ireland's loses 202,000 of 285,000 trips (9,000 before), Switzerland's 443,000 of 1.0 million (357,000 before); Denmark's, Rome's and València's shrink too.
+  All rides of Ireland's, Switzerland's, Denmark's and València's files were compared as well: none lost, none new. (A ride that a file has twice on a day may be there once now: 41,534 in Germany's, in ten weeks.)
+  In the whole import (the same 434 feeds, a day later) `tt.bin` is about 0.4 GB smaller (3.22 → 2.81 GB; a small part of it is the day) and the import's heap 0.6 GiB (4.3 → 3.7). On 144 boards with 233,000 departures none is
+  missing, and none stands there twice that didn't before. With 2.5 GB of memory MOTIS read 2.1 instead of 3.3 GB from disk for 1,200 questions and answered a little faster; all trips it found before it finds now.
+- Of a bus that two files have, MOTIS can keep the other copy than before: at Emmerich 18 departures in three days are Germany's "SB58" now, not the Dutch "58" with its delays.
 - Trips that one vehicle runs one after the other (`block_id`: passengers may stay seated) are
   merged as a whole chain, or not at all.
-- Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` is
-  never merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
+- Realtime data names a trip by its id. So a feed with an `rt` entry in `transit-feeds.jsonl` isn't
+  merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
+- Germany's is, although it has notices: they name lines and stops, never a trip (none of about 31,000 references
+  on 2026-12-25). Its entry says so (`rt_trips: false`). **With delays for Germany that has to go**, or
+  most of them find no trip. Nobody has to remember that either: every download reads the feed's live messages.
+  Once one names a trip, the feed is imported unmerged from then on, as before, and the report calls for a look
+  until the field is gone. It also does when the messages couldn't be read for three days (a new address with a login, say).
 
 **Shapes.** Of `shapes.txt` only the shapes of imported trips stay, and of equal ones the first.
 If a file can't be read for one of these two steps, the feed is imported without them, and the
