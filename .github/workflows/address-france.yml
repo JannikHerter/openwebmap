@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -32,13 +32,20 @@ jobs:
         with: { ref: t3/search-municipality, path: new, persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: dump
+        with:
+          path: main/data/photon
+          key: photon-france-2026-52
+      - run: cd main; OWM_COUNTRIES=fr scripts/data/download.sh photon; ls -l data/photon
+      # (kept at once: a later step that fails must not cost another download)
+      - uses: actions/cache/save@v6
+        if: steps.dump.outputs.cache-hit != 'true'
         with:
           path: main/data/photon
           key: photon-france-2026-52
       - run: |
           cd main; mkdir -p ../out
-          OWM_COUNTRIES=fr scripts/data/download.sh photon; ls -l data/photon
           # three departments: joined villages (49), Annecy (74), the arrondissement of Versailles (78)
           cat > ../ban.py <<'P'
           import csv, json, sys
@@ -77,9 +84,8 @@ jobs:
           done
           cd main
           node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files france-monacco --n 300 --out ../out/europe.jsonl | tail -3
-          node apps/geocoder/eval/gen.ts --dumps data/photon --countries fr --out ../out/four.jsonl | tail -3
           node apps/geocoder/eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries fr --n 150 --out ../out/other-town.jsonl | tail -3
-          for s in europe four other-town; do
+          for s in europe other-town; do
             [ "$(wc -l < ../out/$s.jsonl)" -gt 20 ]
             node apps/geocoder/eval/run.ts --queries "../out/$s.jsonl" "${engines[@]}" --out "../out/$s-report.json" | tee "../out/$s.txt"
           done
@@ -92,7 +98,7 @@ jobs:
             done
             port=$((port + 1))
           done | tee ../out/register.txt
-          { echo '```'; cat ../out/{sizes,times,europe,four,other-town,register}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; cat ../out/{sizes,times,europe,other-town,register}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
