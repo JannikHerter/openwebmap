@@ -1,6 +1,15 @@
 # OpenWebMap gateway: one origin for the web app and all backend services.
 {
 	admin off
+	# When a service behind the gateway doesn't answer, Caddy writes an error with the whole request:
+	# the visitor's address, and what they searched for. Nobody needs that to find the problem: the
+	# message names the service, and what went wrong with it.
+	log {
+		format filter {
+			wrap json
+			request delete
+		}
+	}
 	servers {
 		# Whose X-Forwarded-For to believe for {client_ip}, which the services use for rate
 		# limits (as X-Client-IP). Default: nobody (loopback inside this container), so the
