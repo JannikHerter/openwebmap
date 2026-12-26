@@ -340,14 +340,16 @@ The three operators of local transport come from one portal, [data.belgianmobili
 - **Credit:** "Source: [PTO Name] – Open Data – [Date of dataset update]". So the names are "De Lijn – Open Data" and so on, and the credits page has the file's date and says that we change the data.
 - **100 requests a day and 10 a minute**, for everybody without an account. A run asks once per file, and a file that hasn't changed costs one request without a download (ETag, tried). A failed one is tried once more, not three
   times (`retries` in `transit-hosts.json`). So the daily import makes 3 requests, 6 when the portal is down. A pull request's trial run has no stored files and makes 3 to 6 too: don't start more than ten of them a day.
+  On a day when every import fails there are up to six runs (three by the schedule, three by the server), so 36 requests at most.
   If the portal doesn't answer, the last good file stays.
 - **Names:** STIB's file has its stops in capitals ("GARE DU MIDI") and their proper spelling in French and Dutch as translations. MOTIS shows the one in the app's language, French in the others. Its
   destinations have both languages too, but only in capitals ("GARE DU MIDI", "ZUIDSTATION"). De Lijn's are Dutch, TEC's French.
 - **Checked** on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
   Charleroi and others) on 29 December and 12 January, 71,271, are on MOTIS' boards once, at their time and with the right vehicle.
 - **Two lines are in a neighbour's file too:** the 14 Eupen–Aachen (Germany's) and the MWR Mouscron–Roubaix (Ilévia's, Lille). All stops within 200 m of each other were compared on 12 January, whatever the lines are called; the few other
-  matches are different buses at the same minute. The neighbours' copies have live delays, so TEC's are left out (`replaces_lines` in their lines). Day by day until 22 January the MWR is the same in both. Of the 14's 33 to 72 trips a day at
-  most six have no match in Germany's file, and two of those leave Aachen at the same minute there. So up to four trips a day are missing, as they were before Belgium's files.
+  matches are different buses at the same minute. TEC's copies are left out (`replaces_lines` in the neighbours' lines), and come back if the neighbour's file is
+  missing. Day by day until 22 January the MWR is the same in both, and Ilévia has a live feed. Neither file has all of the 14, which has 32 to 74 trips a day: Germany's has two short ones in Aachen on 18 of the 28 days that TEC's lacks,
+  TEC's has up to four that Germany's lacks, on most days none or one. The 14 has no live delays, whichever is used: Germany's feed only has alerts.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
 - **Size and speed** (trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
   and the import takes about as long as before (708 and 727 s). 600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the
