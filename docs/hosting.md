@@ -1879,14 +1879,18 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
 | `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
 | `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
-| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+| `CLOSED_BORDERS="am-az:3:trunk:1"` | the same, but roads of this class and above run on through the enclaves; one of them has such a road |
 
-- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
-  Then look at what changed in OSM, decide, and correct the number.
+- **The number** is how many areas or enclaves OSM had at the last look, and the last one how many enclaves a road stays open in. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number. It doesn't notice another road of that class through the same enclave, or an open road
+  that lost its class at one end: after each build, ask for Ararat – Yeghegnadzor by car (75 km over the M2, 91 km without it).
 - **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
   which every app version says. Without them the router would put it on the nearest road outside and lead people there.
-- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
-  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+  The enclaves are the exception: they have so few roads that the router takes the closest one outside anyway. The apps know their outlines for that,
+  but an app version without them shows a route that ends there (1 to 2.4 km away in our tests), or one into the enclave where its main road is open.
+- **The apps** know the outlines of the areas and enclaves too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS` or `CLOSED_BORDERS`, or when an outline changed: `node scripts/data/closed-areas.ts`. With `:trunk:1` the enclaves stay on their list: a route may lead through on the open road, but not to a stop
+  in there. While navigating, the driver's own position is no stop, so a driver on that road gets a new route.
 - **To open one:** take it out of the list, then a new graph.
 
 **Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
@@ -1894,6 +1898,8 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | Entry | Last look | Source |
 |---|---|---|
 | `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `am-az:3:trunk:1` Armenia – Azerbaijan, and the roads through its three enclaves in Armenia, except the main road M2 through Karki (Tigranashen) | 2026-12-25 | The British and the Canadian government say that this border is closed ([gov.uk](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks), [travel.gc.ca](https://travel.gc.ca/destinations/armenia), of 2026-05-27) and advise against the M16/H26 from Ijevan to Noyemberyan (in OSM it runs close to it and through an enclave), so that road stays closed. **The M2 is open by the owner's decision of 2026-12-25:** it is Armenia's main road to the south. In OSM it is the only road of class `trunk` or above over the line of any of the three enclaves (2 ways, 2026-12-24) |
+| `am-tr:0` Armenia – Türkiye | 2026-12-25 | closed, say the [British](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks) and the [Canadian](https://travel.gc.ca/destinations/armenia) government. **The bridge at Margara could open soon:** Armenia is ready and expects it, without a date ([Turkish Minute, 2026-12-09](https://www.turkishminute.com/2026/12/09/armenia-expects-turkey-border-to-reopen-as-us-backed-transport-project-advances/)). OSM lets cars over it already (`motor_vehicle=yes`) |
 | `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
 
 ### Building on your own machine

@@ -161,6 +161,7 @@ export function RouteController() {
             inspecting: !!document.querySelector(".turn-preview"),
           }),
         findMore: !navigating.current,
+        underway: navigating.current,
         openTab: tab !== undefined,
         onReusable: tab
           ? (routes) => {
