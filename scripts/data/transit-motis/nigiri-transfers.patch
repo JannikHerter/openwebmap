@@ -1,0 +1,306 @@
+diff --git a/include/nigiri/loader/build_footpaths.h b/include/nigiri/loader/build_footpaths.h
+index fb296c8..f61a7a1 100644
+--- a/include/nigiri/loader/build_footpaths.h
++++ b/include/nigiri/loader/build_footpaths.h
+@@ -17,4 +17,10 @@ struct finalize_options {
+ 
+ void build_footpaths(timetable& tt, finalize_options);
+ 
++// OpenWebMap: the time a file gives everybody for the change from one stop to
++// another (transfers.txt), 0 if it gives none. No change gets shorter than that,
++// whichever other stops the way can lead over. Only that direction: the way back
++// may have a time of its own, or none. Known until finalize() is through.
++u8_minutes given_time(timetable const&, location_idx_t from, location_idx_t to);
++
+ }  // namespace nigiri::loader
+diff --git a/src/loader/build_footpaths.cc b/src/loader/build_footpaths.cc
+index 6d20038..5643f32 100644
+--- a/src/loader/build_footpaths.cc
++++ b/src/loader/build_footpaths.cc
+@@ -120,6 +120,18 @@ std::vector<assignment> find_components(footgraph const& fgraph) {
+   return components;
+ }
+ 
++u8_minutes given_time(timetable const& tt,
++                      location_idx_t const from,
++                      location_idx_t const to) {
++  auto min = std::optional<duration_t>{};
++  for (auto const& fp : tt.locations_.preprocessing_footpaths_in_[to]) {
++    if (fp.target() == from && (!min.has_value() || fp.duration() < *min)) {
++      min = fp.duration();
++    }
++  }
++  return std::chrono::duration_cast<u8_minutes>(min.value_or(duration_t{0}));
++}
++
+ std::optional<u8_minutes> adjust_to_walk_speed(timetable const& tt,
+                                                location_idx_t const a,
+                                                location_idx_t const b,
+@@ -155,7 +167,8 @@ void process_2_node_component(timetable& tt,
+   auto const write = [&](location_idx_t const from_l, location_idx_t const to_l,
+                          u8_minutes const raw) {
+     auto const duration = std::max({raw, tt.locations_.transfer_time_[l_idx_a],
+-                                    tt.locations_.transfer_time_[l_idx_b]});
++                                    tt.locations_.transfer_time_[l_idx_b],
++                                    given_time(tt, from_l, to_l)});
+ 
+     auto adjusted = duration;
+     if (adjust_footpaths) {
+@@ -168,8 +181,6 @@ void process_2_node_component(timetable& tt,
+ 
+     tt.locations_.preprocessing_footpaths_out_[from_l].emplace_back(to_l,
+                                                                     adjusted);
+-    tt.locations_.preprocessing_footpaths_in_[to_l].emplace_back(from_l,
+-                                                                 adjusted);
+   };
+ 
+   if (!fgraph[idx_a].empty()) {
+@@ -242,9 +253,6 @@ void connect_components(timetable& tt,
+   tt.locations_.preprocessing_footpaths_out_.clear();
+   tt.locations_.preprocessing_footpaths_out_[location_idx_t{
+       tt.locations_.src_.size() - 1}];
+-  tt.locations_.preprocessing_footpaths_in_.clear();
+-  tt.locations_.preprocessing_footpaths_in_[location_idx_t{
+-      tt.locations_.src_.size() - 1}];
+ 
+   auto tmp_graph = cista::raw::mutable_fws_multimap<location_idx_t, footpath>{};
+   auto components = std::vector<component>{};
+@@ -327,7 +335,8 @@ void connect_components(timetable& tt,
+       auto const duration =
+           std::max({std::chrono::duration_cast<u8_minutes>(fp.duration()),
+                     tt.locations_.transfer_time_[from_l],
+-                    tt.locations_.transfer_time_[to_l]});
++                    tt.locations_.transfer_time_[to_l],
++                    given_time(tt, from_l, to_l)});
+ 
+       auto adjusted = duration;
+       if (adjust_footpaths) {
+@@ -340,8 +349,6 @@ void connect_components(timetable& tt,
+ 
+       tt.locations_.preprocessing_footpaths_out_[from_l].emplace_back(to_l,
+                                                                       adjusted);
+-      tt.locations_.preprocessing_footpaths_in_[to_l].emplace_back(from_l,
+-                                                                   adjusted);
+     }
+   }
+ }
+@@ -409,9 +416,6 @@ void sort_footpaths(timetable& tt) {
+   for (auto i = location_idx_t{0U}; i != tt.n_locations(); ++i) {
+     utl::sort(tt.locations_.preprocessing_footpaths_out_[i], cmp_fp_dur);
+   }
+-  for (auto i = location_idx_t{0U}; i != tt.n_locations(); ++i) {
+-    utl::sort(tt.locations_.preprocessing_footpaths_in_[i], cmp_fp_dur);
+-  }
+ }
+ 
+ void write_footpaths(timetable& tt) {
+@@ -447,8 +451,7 @@ void write_footpaths(timetable& tt) {
+         });  // sorts by target; keeps the shortest duration per target
+     utl::sort(fps, by_duration);
+     tt.locations_.footpaths_out_[prf_idx].emplace_back(fps);
+-    // the in layer is the transpose of out - every writer of the
+-    // preprocessing layers fills both directions as a mirrored pair
++    // the in layer is the transpose of out
+     for (auto const fp : fps) {
+       fps_in[fp.target()].emplace_back(i, fp.duration());
+     }
+@@ -463,7 +466,6 @@ void write_footpaths(timetable& tt) {
+     tt.locations_.footpaths_in_[prf_idx].emplace_back(fps);
+   }
+ 
+-  tt.locations_.preprocessing_footpaths_in_.clear();
+   tt.locations_.preprocessing_footpaths_out_.clear();
+ }
+ 
+diff --git a/src/loader/gtfs/stop.cc b/src/loader/gtfs/stop.cc
+index dd68505..b37ed7c 100644
+--- a/src/loader/gtfs/stop.cc
++++ b/src/loader/gtfs/stop.cc
+@@ -104,6 +104,8 @@ struct stop {
+   std::vector<unsigned> close_;
+   location_idx_t location_{location_idx_t::invalid()};
+   std::vector<footpath> footpaths_;
++  // OpenWebMap: the times transfers.txt gives from here for everybody
++  std::vector<footpath> given_;
+   std::optional<duration_t> transfer_time_;
+   bool wheelchair_boarding_;
+ };
+@@ -132,6 +134,8 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+     utl::csv_col<int, UTL_NAME("min_transfer_time")> min_transfer_time_;
+     utl::csv_col<utl::cstr, UTL_NAME("from_trip_id")> from_trip_id_;
+     utl::csv_col<utl::cstr, UTL_NAME("to_trip_id")> to_trip_id_;
++    utl::csv_col<utl::cstr, UTL_NAME("from_route_id")> from_route_id_;
++    utl::csv_col<utl::cstr, UTL_NAME("to_route_id")> to_route_id_;
+   };
+ 
+   if (file_content.empty()) {
+@@ -180,7 +184,9 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+             return;
+           }
+ 
+-          auto const transfer_time = duration_t{*t.min_transfer_time_ / 60};
++          // OpenWebMap: rounded up. 468 s are 8 min, not 7
++          auto const transfer_time =
++              duration_t{(std::max(0, *t.min_transfer_time_) + 59) / 60};
+           if (from_stop_it == to_stop_it) {
+             if (from_stop_it->second->transfer_time_.has_value()) {
+               from_stop_it->second->transfer_time_ = std::min(
+@@ -197,8 +203,17 @@ seated_transfers_map_t read_transfers(stop_map_t& stops,
+                 return fp.to_ == to_stop_it->second.get();
+               });
+           if (it == end(footpaths)) {
+-            footpaths.emplace_back(to_stop_it->second.get(),
+-                                   duration_t{*t.min_transfer_time_ / 60});
++            footpaths.emplace_back(to_stop_it->second.get(), transfer_time);
++          }
++
++          // OpenWebMap: no change between the two stops gets shorter than this
++          // (given_time). Not the time between two trips or lines: that isn't
++          // everybody's.
++          if (transfer_time != duration_t{0} && t.from_trip_id_->empty() &&
++              t.to_trip_id_->empty() && t.from_route_id_->empty() &&
++              t.to_route_id_->empty()) {
++            from_stop_it->second->given_.emplace_back(to_stop_it->second.get(),
++                                                      transfer_time);
+           }
+         });
+   return seated_transfers;
+@@ -360,6 +375,11 @@ read_stops(source_idx_t const src,
+       for (auto const& fp : s->footpaths_) {
+         tt.locations_.preprocessing_footpaths_out_[s->location_].emplace_back(
+             fp.to_->location_, fp.duration_);
++      }
++
++      // OpenWebMap: until the footpaths are built, the in layer has only the
++      // times the files give (given_time)
++      for (auto const& fp : s->given_) {
+         tt.locations_.preprocessing_footpaths_in_[fp.to_->location_]
+             .emplace_back(s->location_, fp.duration_);
+       }
+@@ -371,9 +391,6 @@ read_stops(source_idx_t const src,
+         add_if_not_exists(
+             tt.locations_.preprocessing_footpaths_out_[fp.to_->location_],
+             {s->location_, fp.duration_});
+-        add_if_not_exists(
+-            tt.locations_.preprocessing_footpaths_in_[s->location_],
+-            {fp.to_->location_, fp.duration_});
+       }
+     }
+ 
+@@ -395,15 +412,9 @@ read_stops(source_idx_t const src,
+         add_if_not_exists(
+             tt.locations_.preprocessing_footpaths_out_[s->location_],
+             {eq->location_, duration});
+-        add_if_not_exists(
+-            tt.locations_.preprocessing_footpaths_in_[eq->location_],
+-            {s->location_, duration});
+         add_if_not_exists(
+             tt.locations_.preprocessing_footpaths_out_[eq->location_],
+             {s->location_, duration});
+-        add_if_not_exists(
+-            tt.locations_.preprocessing_footpaths_in_[s->location_],
+-            {eq->location_, duration});
+       }
+       progress_tracker->increment();
+     }
+diff --git a/test/loader/build_footpaths_test.cc b/test/loader/build_footpaths_test.cc
+index c923ed6..5bf6fd6 100644
+--- a/test/loader/build_footpaths_test.cc
++++ b/test/loader/build_footpaths_test.cc
+@@ -82,8 +82,87 @@ P,Q,2,300
+ Q,P,2,300
+ )"sv;
+ 
++// A, B, C and D are 21 to 43 m from N, and a minute's walk by the file.
++constexpr auto const given_files = R"(
++# agency.txt
++agency_id,agency_name,agency_url,agency_timezone
++
++# stops.txt
++stop_id,stop_name,stop_desc,stop_lat,stop_lon,stop_url,location_type,parent_station
++N,N,,48.8600,2.3470,,
++A,A,,48.8602,2.3470,,
++B,B,,48.8598,2.3470,,
++C,C,,48.8600,2.3474,,
++D,D,,48.8600,2.3466,,
++
++# routes.txt
++route_id,agency_id,route_short_name,route_long_name,route_desc,route_type
++
++# trips.txt
++route_id,service_id,trip_id,trip_headsign,block_id
++
++# stop_times.txt
++trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
++
++# calendar_dates.txt
++service_id,date,exception_type
++
++# transfers.txt
++from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_trip_id,to_trip_id,from_route_id
++A,N,2,60,,,
++B,N,2,60,,,
++C,N,2,60,,,
++D,N,2,60,,,
++A,B,2,468,,,
++A,C,2,1500,,,
++A,D,2,600,T1,T2,
++B,D,2,600,,,R
++C,D,2,,,,
++)"sv;
++
+ }  // namespace
+ 
++// A - N - B takes 4 minutes, but the file says 468 s for A to B.
++TEST(loader, build_footpaths_not_shorter_than_given) {
++  auto tt = timetable{};
++
++  tt.date_range_ = {date::sys_days{2024_y / March / 1},
++                    date::sys_days{2024_y / March / 2}};
++  loader::register_special_stations(tt);
++  loader::gtfs::load_timetable({.default_tz_ = "Europe/Berlin"},
++                               source_idx_t{0},
++                               loader::mem_dir::read(given_files), tt);
++  loader::finalize(tt, /* adjust_footpaths */ true);
++
++  auto const minutes = [&](std::string_view from, std::string_view to) {
++    auto const find = [&](std::string_view id) {
++      return tt.locations_.location_id_to_idx_.at({id, source_idx_t{0}});
++    };
++    auto const target = find(to);
++    auto const time_in = [&](auto const& footpaths, location_idx_t const of,
++                             location_idx_t const other) {
++      for (auto const& fp : footpaths[kDefaultProfile][of]) {
++        if (fp.target() == other) {
++          return static_cast<int>(fp.duration().count());
++        }
++      }
++      return -1;
++    };
++    auto const out = time_in(tt.locations_.footpaths_out_, find(from), target);
++    // (searches backwards read the other list)
++    EXPECT_EQ(out, time_in(tt.locations_.footpaths_in_, target, find(from)));
++    return out;
++  };
++
++  EXPECT_EQ(8, minutes("A", "B"));  // rounded up
++  EXPECT_EQ(4, minutes("B", "A"));  // the file says nothing about the way back
++  EXPECT_EQ(25, minutes("A", "C"));  // also when longer than any walk we build
++  EXPECT_EQ(4, minutes("A", "D"));  // between two trips: not everybody's time
++  EXPECT_EQ(4, minutes("B", "D"));  // likewise from one line
++  EXPECT_EQ(2, minutes("C", "N"));
++  EXPECT_TRUE(tt.locations_.preprocessing_footpaths_in_.empty());
++}
++
+ TEST(loader, build_footpaths) {
+   auto tt = timetable{};
+ 
+@@ -110,7 +189,7 @@ TEST(loader, build_footpaths) {
+   00:06.0->(C, C)
+ (B, B)
+   00:03.0->(A, A)
+-  00:03.0->(C, C)
++  00:05.0->(C, C)
+ (C, C)
+   00:03.0->(B, B)
+   00:06.0->(A, A)

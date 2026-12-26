@@ -20,10 +20,10 @@ index 0000000..00d4270
 +}  // namespace nigiri::loader
 diff --git a/src/loader/add_walks.cc b/src/loader/add_walks.cc
 new file mode 100644
-index 0000000..ca85b4c
+index 0000000..45949fc
 --- /dev/null
 +++ b/src/loader/add_walks.cc
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,251 @@
 +#include "nigiri/loader/add_walks.h"
 +
 +#include <algorithm>
@@ -42,6 +42,7 @@ index 0000000..ca85b4c
 +#include "utl/parallel_for.h"
 +#include "utl/verify.h"
 +
++#include "nigiri/loader/build_footpaths.h"
 +#include "nigiri/loader/build_lb_graph.h"
 +#include "nigiri/logging.h"
 +#include "nigiri/stop.h"
@@ -222,7 +223,8 @@ index 0000000..ca85b4c
 +      }
 +      auto const d = std::max({duration_t{(x.seconds_ + 59U) / 60U + kSpare},
 +                               duration_t{loc.transfer_time_[l]},
-+                               duration_t{loc.transfer_time_[x.to_]}});
++                               duration_t{loc.transfer_time_[x.to_]},
++                               duration_t{given_time(tt, l, x.to_)}});
 +      out[to_idx(l)].emplace_back(x.to_, d);
 +      in[to_idx(x.to_)].emplace_back(l, d);
 +      ++n_added;
@@ -274,7 +276,7 @@ index 0000000..ca85b4c
 +
 +}  // namespace nigiri::loader
 diff --git a/src/loader/init_finish.cc b/src/loader/init_finish.cc
-index 2dbf0bb..9cdd185 100644
+index 2dbf0bb..53831ab 100644
 --- a/src/loader/init_finish.cc
 +++ b/src/loader/init_finish.cc
 @@ -4,6 +4,7 @@
@@ -285,11 +287,12 @@ index 2dbf0bb..9cdd185 100644
  #include "nigiri/loader/build_footpaths.h"
  #include "nigiri/loader/build_lb_graph.h"
  #include "nigiri/loader/register.h"
-@@ -223,6 +224,7 @@ void finalize(timetable& tt, finalize_options const opt) {
+@@ -223,6 +224,8 @@ void finalize(timetable& tt, finalize_options const opt) {
    rebuild_route_traffic_days(tt);
    build_lb_graph<direction::kForward>(tt, kDefaultProfile);
    build_lb_graph<direction::kBackward>(tt, kDefaultProfile);
 +  add_walks(tt);
++  tt.locations_.preprocessing_footpaths_in_.clear();  // (given_time)
    build_location_tree(tt);
    assign_stops_to_flex_areas(tt);
    assign_importance(tt);

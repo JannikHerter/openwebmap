@@ -95,4 +95,12 @@ with tempfile.TemporaryDirectory() as work:
         [],
     ], plans
     assert wanted == [], wanted
-    print("The walk between two stops is planned once it is known. None where there is no way.")
+
+    # the feed itself says 20 minutes from A to B: too long for the bus 6 minutes later
+    with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
+        for name, text in {**files, "transfers.txt": "from_stop_id,to_stop_id,transfer_type,min_transfer_time\nA,B,2,1200\n"}.items():
+            z.writestr(name, text)
+    plans, _ = run()
+    assert plans == [[], [], []], plans
+    print("The walk between two stops is planned once it is known. None where there is no way, "
+          "and none shorter than the time the feed gives.")
