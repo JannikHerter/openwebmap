@@ -56,6 +56,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       if (!s) { T.noRowLeft++; console.log("NO ROW LEFT", day, z.join(","), p(g)); continue; }
       touched.add(key(s));
       const k = `${p(g)}  =>  ${p(s)}`, e = pairs.get(k) ?? { n: 0, days: new Set(), where: new Set(), g: g.tripId, s: s.tripId, lack: [] };
+      pairs.set(k, e); // (before the first await: four workers share the map)
       e.n++; e.days.add(day); e.where.add(g.place.name);
       const [a, b] = await Promise.all([calls(g.tripId), calls(s.tripId)]);
       if (!a || !b) e.lack.push("no trip page");
@@ -63,7 +64,6 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       const own = await Promise.all(inFile.map((r) => calls(r.tripId)));
       if (a && inFile.length && !own.some((c) => c && !lacks(side(a, g, arrive), c).length)) e.file = true;
       if (!inFile.length) e.joined = true;
-      pairs.set(k, e);
     }
     for (const r of A) { const n = kept.get(key(r)); if (n && !touched.has(key(r)) && JSON.stringify(n) !== JSON.stringify(r)) T.changedOthers++; }
     for (const [i, r] of B.entries()) if (no(r) && !['BUS','COACH','TRAM','SUBWAY','FERRY'].includes(r.mode)) for (const o of B.slice(i + 1)) { if (at(o) - at(r) > 60000) break; if (o.mode === "BUS") continue; if (no(o) === no(r) && B.some((x) => x !== r && x !== o && no(x) === no(r) && Math.abs(at(x) - at(r)) <= 60000)) { T.sameFileTwiceLeft++; const k = [r, o].map(p).join("  ||  "); left.set(k, (left.get(k) ?? 0) + 1); } }
