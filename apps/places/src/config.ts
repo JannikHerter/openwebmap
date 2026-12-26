@@ -40,7 +40,7 @@ export const config = {
     /** Per publisher: parallel requests and average requests per second. */
     concurrency: Number(env("IMAGERY_UPSTREAM_CONCURRENCY", "6")),
     ratePerSecond: Number(env("IMAGERY_UPSTREAM_RPS", "10")),
-    /** Sources that are off by default (see imagery.ts `disabled`), e.g. "de-sl". */
+    /** Sources that are off by default (see imagery.ts `disabled`), e.g. "si". */
     enable: env("IMAGERY_ENABLE", "")
       .split(",")
       .map((s) => s.trim())

@@ -32,7 +32,7 @@
         <item>Lituanie – Via Lietuva</item>
         <item>Islande – Vegagerðin</item>
         <item>Italie – Autostrada del Brennero</item>
-        <item>Espagne – Ajuntament de Barcelona</item>
+        <item>Espagne – Ajuntament de Barcelona et Ayuntamiento de Madrid</item>
     </string-array>
     <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>

@@ -23,11 +23,9 @@ import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
   IMAGERY_MIN_ZOOM,
-  ORTHO_MIN_ZOOM,
   OVERVIEW_SOURCE,
   publicInfo,
   type ResolvedSource,
-  selectSource,
   sourcesInView,
   tileLayers,
 } from "./imagery.ts";
@@ -543,7 +541,7 @@ export function createApp(
     return c.json(deps.occupancy?.snapshot() ?? { venues: {} });
   });
 
-  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
+  /** Live free spaces in car parks in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
     // Wide Nearby searches use stored counts only. A separate parameter means an
     // older server rejects the request instead of fetching every Dutch site's count.
@@ -561,11 +559,11 @@ export function createApp(
 
   /**
    * How full a car park usually is per hour of the week, learnt from the operator's live
-   * counts (`?id=rdw:…`, `mobidata-bw:…` or `gent:…`); 404 while too few days were counted.
+   * counts (`?id=rdw:…`, `mobidata-bw:…`, `gent:…` or `vdl:…`); 404 while too few days were counted.
    */
   app.get("/v1/parking/typical", (c) => {
     const id = c.req.query("id") ?? "";
-    if (!/^(rdw|mobidata-bw|gent):[\w.-]{1,80}$/.test(id))
+    if (!/^(rdw|mobidata-bw|gent|vdl):[\w.-]{1,80}$/.test(id))
       return c.json({ error: "id required" }, 400);
     const typical = deps.parking?.typical(id);
     if (!typical) return c.json({ error: "not enough counts yet" }, 404);
@@ -1055,18 +1053,22 @@ export function createApp(
         number,
       ];
       const entry = imagery.history?.get(year);
-      // further out than the photos the overview, as on the current tiles
-      const source =
-        z < ORTHO_MIN_ZOOM
-          ? selectSource(imagery.sources, z, x, y)
-          : entry && selectSource([entry], z, x, y);
-      if (!source)
+      // The same overview (including transparent edge tiles), then only that year's Dutch photos.
+      const [layer] = tileLayers(entry ? [entry] : [], z, x, y);
+      if (!layer)
         return c.body(EMPTY_PNG, 200, {
           "content-type": "image/png",
           "cache-control": "public, max-age=86400",
           "x-imagery-source": "none",
         });
-      const result = await imagery.tiles.get(source, z, x, y, false, c.req.raw.signal);
+      const result = await imagery.tiles.get(
+        layer.source,
+        z,
+        x,
+        y,
+        layer.transparent,
+        c.req.raw.signal,
+      );
       if (result.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
@@ -1075,7 +1077,7 @@ export function createApp(
         "content-type": result.tile.contentType,
         // a past year's photos don't change
         "cache-control": "public, max-age=2592000",
-        "x-imagery-source": source.id,
+        "x-imagery-source": layer.source.id,
       });
     });
 

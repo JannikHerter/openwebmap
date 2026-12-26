@@ -28,18 +28,23 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   The capabilities link the notice with a capital `S` (404); the lowercase file works.
   Required source note: "European Union, contains modified Copernicus Sentinel data (current
   year)" ("Europäische Union, enthält veränderte Copernicus Sentinel-Daten (aktuelles Jahr)").
-- Beyond its data (the open sea away from the coast) the service answers with
-  `BGCOLOR=0x1C404E`, the colour of the mosaic's own sea at its edge, instead of white.
-- Tile zooms 6–11 (map zoom 5 to 10.5; 256 px tiles are drawn a zoom further in), inside the
-  box around all coverage polygons plus 1° (the desktop camera's range, `CAMERA_BOUNDS`).
-  So there is nothing north of about 63.4° N (Iceland, the north of Norway, Sweden and Finland),
-  and nothing for Cyprus.
-  Below map zoom 5 the satellite map shows the normal map (the credit line says "zoom in").
+- At tile zooms 6–11 (map zoom 5 to 10.5), the overview has its own bounds. Basing them
+  on the available orthophotos cut off Iceland, northern Norway, Sweden and Finland, and
+  Cyprus even though the mosaic has them. Below map zoom 5 the normal map shows.
+- Checked 2026-12-26 with a single GetMap of Europe and 256 px tiles at z10. Reykjavík,
+  Tromsø, North Cape, Kiruna, Rovaniemi, Nicosia, Chișinău and Bucharest each gave detailed
+  images. Ankara and Van each gave 913 bytes of solid blue. We bound requests to 26° W–32° E,
+  33–72° N, plus Cyprus to 35° E, 34–36° N. This is a request limit, not a coverage guarantee.
+  The mosaic ends in steps around the Aegean and includes only parts of Türkiye.
+- The usual JPEG fills gaps at sea with the mosaic's own sea colour (`BGCOLOR=0x1C404E`).
+  For tiles reaching south of 38° N (North Africa), or east of 25° E and south of 43° N
+  (Türkiye), use transparent PNG so a gap over land shows the map. This costs more
+  (İstanbul z9, 101 kB), but even the WMS's mixed
+  JPEG/PNG format gave opaque JPEGs over **partly** covered tiles there and at Cyprus z6.
 - Credit: the apps send `tilted=1` with `/v1/imagery/sources` when the map is pitched or a
   globe below zoom 12 (MapLibre's globe is flat from there). MapLibre then draws lower-zoom tiles towards the horizon and higher ones towards
   the camera, so the overview is named at any zoom and the photos from a few zooms further
-  out. Flat views name only what their tile zoom shows (and nothing over Saarland, so the
-  app can say there are no photos). The map's attribution carries the source note with the year at all
+  out. Flat views name only what their tile zoom shows. The map's attribution carries the source note with the year at all
   times (`attrImagery`; on Android in the map credits), for moments the credit line misses: tiles still loading from a zoom
   before, older app builds. The credit is looked up while a live location is followed as well: the
   photos' tiles tell the places service the area anyway.
@@ -48,7 +53,7 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
 - With a past year picked (NL history), the tiles further out are this overview as well,
   everywhere it covers.
-- Tile zoom 11 showed photos before this overview: the apps' tile URLs carry `?v=2`, so
+- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=6` (history `?v=3`), so
   browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
   whenever what a tile URL returns changes.
 
@@ -81,6 +86,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-th` | Thüringen | GDI-Th / TLBG | WMS `www.geoproxy.geoportal-th.de/geoproxy/services/DOP`, `th_dop` | CC BY 4.0 | © GDI-Th (CC BY 4.0) | 20 cm |
 | `de-he` | Hessen | HVBG | WMS `www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows`, `he_dop_rgb` | free use without conditions (§ 24 HVGG); a source note must mention changes (§ 18) | HVBG Hessen (Daten bearbeitet) | 20 cm |
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP | WMS `geo4.service24.rlp.de/wms/rp_dop20.fcgi`, `rp_dop20` | dl-de/by-2-0 | ©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de | 20 cm |
+| `de-sl` | Saarland | LVGL Saarland | WMS `geoportal.saarland.de/freewms/dop2025`, `sl_dop20_rgb` | [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [ATKIS DOP 2025](https://registry.gdi-de.org/id/de.sl/f808a27f-16c5-40a2-bd0d-9ff49fdb0a35) | © GeoBasis DE/LVGL-SL ({year}), DOP 2025 (bearbeitet), dl-de/by-2-0 | 20 cm |
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0) | 40 cm (open DOP40; DOP20 is not open) |
 | `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
@@ -263,12 +269,19 @@ Offered years: 2016, 2018, 2020, 2022, 2024 (`HISTORIC_YEARS`), cached and limit
 current imagery. Germany's states publish historic DOP only as separate services per state
 and year, Belgium's and Luxembourg's not as open tiles — not included.
 
+### Saarland
+
+The 2025 [WMS capabilities](https://geoportal.saarland.de/freewms/dop2025?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
+say no fees or access limits. Follow the RGB layer's `MetadataURL` to the
+[dataset record](https://geoportal.saarland.de/gdi-sl/csw?SERVICE=CSW&VERSION=2.0.2&REQUEST=GetRecordById&ELEMENTSETNAME=full&OUTPUTSCHEMA=http://www.isotc211.org/2005/gmd&ID=f808a27f-16c5-40a2-bd0d-9ff49fdb0a35)
+for the licence and credit. [LVGL](https://www.shop.lvgl.saarland.de/index.php?id=18&option=com_content&view=article)
+specifies the year of provision. The credit also names the flight year and flags processing
+because we combine tiles at borders. Checked 2026-12-26 on a state-wide image and eight
+tiles, including Saarbrücken at z12 and z19, Perl, Homburg and the north. Both the French
+and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheets.
+
 ### Not available (yet)
 
-- **Saarland** (`de-sl`, off): `geoportal.saarland.de/freewms/dop2023` works, but neither the
-  capabilities (`AccessConstraints: noLimitations`, `Fees: None`) nor a page we found state a
-  licence. LVGL publishes its other open data (e.g. DGM1) under dl-de/by-2-0. Enable with
-  `IMAGERY_ENABLE=de-sl` once confirmed.
 - **Other countries**, checked 2026-12-23 (what would unlock them:
   [licence-requests.md](licence-requests.md)):
 
@@ -278,7 +291,7 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   | Poland | The [WMS](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?SERVICE=WMS&REQUEST=GetCapabilities) excludes "automatycznego pobierania i kolekcjonowania obrazów (tzw. harvesting)", which our cache may be |
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
-  | Slovakia | Its [service](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) was down for maintenance (503) and the terms page unreachable; said to be CC BY 4.0, not confirmed |
+  | Slovakia | [GKÚ lists the WMS under CC BY 4.0](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html), [credit](https://www.gku.sk/gku/produkty-sluzby/na-stiahnutie/zbgis.html) “Ortofotomozaika SR © GKÚ Bratislava, NLC”. The [WMS](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) still returned HTTP 503 for maintenance on 2026-12-26 |
   | San Marino | AGEA's portal doesn't list it ([Italy](#italy)). Services of its own weren't looked for |
   | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
   | Sweden | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |

@@ -45,6 +45,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   gipod: "Flanders",
   hamburg: "Hamburg",
   "hamburg-flow": "Hamburg",
+  "madrid-flow": "Madrid M-30",
   miv: "Flanders",
   "rennes-flow": "Rennes",
   saxony: "Saxony",
@@ -82,6 +83,7 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
   parking: {
     be: "part",
     de: "part",
+    lu: "part",
     nl: "part",
   },
   air: {

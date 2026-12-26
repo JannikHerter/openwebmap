@@ -51,7 +51,13 @@ import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
-import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
+import {
+  assignSites,
+  fetchParking,
+  freeLabel,
+  parkingCredit,
+  sameCarPark,
+} from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -277,10 +283,11 @@ function useListAnswer<T>(stations: Nearby[], empty: T) {
   return [answer?.ids === ids ? answer.value : empty, publish] as const;
 }
 
-/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
+/** Live free spaces for the car parks in the list. */
 function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const parks = places.filter((p) => p.def?.id === "parking");
-  const [byId, setById] = useListAnswer(parks, new Map<string, { free: number; total?: number }>());
+  type ParkingBadge = { free: number; credit: string };
+  const [byId, setById] = useListAnswer(parks, new Map<string, ParkingBadge>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     if (!parks.length) return;
@@ -295,10 +302,10 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
       .then(async (res) => {
         if (tap.current) await tap.current;
         if (controller.signal.aborted) return;
-        const map = new Map<string, { free: number; total?: number }>();
+        const map = new Map<string, ParkingBadge>();
         for (const [id, site] of assignSites(parks, res.sites)) {
           const label = freeLabel(site);
-          if (label) map.set(id, label);
+          if (label) map.set(id, { free: label.free, credit: parkingCredit(site) });
         }
         setById(map);
       })
@@ -1197,6 +1204,7 @@ export function CategoryPanel() {
   const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
+  const parkingSources = new Set(visible.map((p) => parking.get(p.id)?.credit).filter(Boolean));
   const chargingSources = visible.flatMap((p) =>
     [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
       (s) => s !== undefined,
@@ -1590,6 +1598,13 @@ export function CategoryPanel() {
           );
         })}
       </ul>
+      {parkingSources.size ? (
+        <p className="muted small parking-source">
+          <LicensedText
+            text={`${t("parkingLive")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
+          />
+        </p>
+      ) : null}
       {chargingSources.length ? (
         // the live counts name their publishers once, as the prices do
         <p className="muted small charging-source">
