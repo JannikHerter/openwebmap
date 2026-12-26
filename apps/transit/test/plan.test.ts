@@ -88,6 +88,53 @@ function setup(origin: { lat: number; lon: number }) {
 }
 
 describe("plan", () => {
+  it("cycles only to the first stop, allows time to park and shares the search with the preview", async () => {
+    const from = { lat: 50.95, lon: 7.123 };
+    const { motis, valhalla, deps, X } = setup(from);
+    const rack = { stopId: "rack", name: "Rack", ...offset(from, 2000, 0) };
+    motis.stops.push(rack);
+    valhalla.points.push(rack);
+    valhalla.streetM = 60;
+    const parking = Buffer.alloc(8);
+    parking.writeFloatLE(rack.lat);
+    parking.writeFloatLE(rack.lon, 4);
+    const q = new URLSearchParams({
+      fromPlace: `${from.lat},${from.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      numItineraries: "1",
+      preTransitModes: "WALK,BIKE",
+      additionalTransferTime: "5",
+      transitModes: "BUS",
+    });
+    motis.answer = (starts, ends) => {
+      const bike = starts.find((o) => o.stopId === "rack" && o.mode === "BIKE");
+      if (!bike) return motisAnswer(starts, ends);
+      const trip = motisAnswer([bike], ends);
+      const first = trip.itineraries[0]?.legs[0];
+      if (first) Object.assign(first, { mode: "BIKE", from: { ...first.from, ...from }, to: rack });
+      return trip;
+    };
+    const ask = () => plan({ ...deps, bikeParking: parking }, q);
+    const [page] = await Promise.all([ask(), ask()]);
+    const first = page.itineraries[0]?.legs[0];
+    expect(first?.mode).toBe("BIKE");
+    expect(first?.legGeometry.length).toBeGreaterThan(2);
+    expect(first?.distance).toBeCloseTo(2000, -2);
+    expect(motis.lastPlan?.from).toEqual(
+      expect.arrayContaining([
+        { stopId: "rack", mode: "BIKE", duration: 660 },
+        { stopId: "far", mode: "BIKE", duration: 780 },
+      ]),
+    );
+    expect(motis.lastPlan?.to.every((o) => o.mode === "WALK")).toBe(true);
+    expect(motis.lastPlan?.query.get("additionalTransferTime")).toBe("5");
+    expect(motis.lastPlan?.query.get("transitModes")).toBe("BUS");
+    expect(valhalla.calls.filter((c) => c.includes("bicycle"))).toEqual(["expansion bicycle fwd"]);
+    q.set("pedestrianProfile", "WHEELCHAIR");
+    await ask();
+    expect(motis.lastPlan?.from.every((o) => o.mode === "WALK")).toBe(true);
+  });
+
   it.each([
     { abort: "quick", lon: 6.95 },
     { abort: "full", lon: 6.96 },

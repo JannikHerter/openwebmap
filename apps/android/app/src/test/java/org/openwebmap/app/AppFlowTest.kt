@@ -3581,6 +3581,36 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun noConnectionOffersToAllowOneModeAndKeepsTheTimeToChange() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("optionsChip")
+        tap("bikeToStop")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.last()["preTransitModes"] == "WALK,BIKE" }
+        tap("extraChange-5")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.last()["additionalTransferTime"] == "5" }
+        tap("transitModes")
+        tap("exclude-BUS")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.last()["transitModes"]?.contains("BUS") == false }
+        fakeHttp().noTransitRoute = true
+        tap("exclude-TRAIN")
+        waitForTag("allow-TRAIN")
+        fakeHttp().noTransitRoute = false
+        tap("allow-TRAIN")
+        waitForTag("itinerary-0")
+        val params = fakeHttp().planQueries.last()
+        assertTrue("REGIONAL_RAIL" in params.getValue("transitModes"))
+        assertFalse("BUS" in params.getValue("transitModes"))
+        assertEquals("5", params["additionalTransferTime"])
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.changeTime, "4 " + app.getString(R.string.minAbbr)))
+    }
+
+    @Test
     fun laterConnectionsAreATapAwayWhenThereIsOnlyTheWalk() {
         fakeHttp().walkOnly = true
         launch()

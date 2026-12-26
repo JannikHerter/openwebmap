@@ -172,7 +172,7 @@ private fun hasRide(leg: OutingLeg?) = leg?.itinerary?.legs?.any { it.kind == Le
 private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE, parkRide: Boolean = false, beforeLongWalk: suspend () -> Unit = {}): OutingLeg? {
     val plan = deps.plan(
         // a bike Tour: the bike goes along there and back
-        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, bike = input.tour.mode == TravelMode.BIKE, parkRide = parkRide),
+        TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, filters = input.options.transitFilters, bike = input.tour.mode == TravelMode.BIKE, parkRide = parkRide),
         beforeLongWalk,
     )
     return (bestItinerary(plan.itineraries.filter { it.start <= latestStart }, arriveBy) ?: plan.walk)?.let(::leg)

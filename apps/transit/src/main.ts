@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { Airports } from "./airports.ts";
+import { loadBikeParking } from "./bike-access.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
@@ -52,6 +53,7 @@ if (existsSync(config.gbfsFeeds)) {
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
 // Park and ride: car parks from OSM (scripts/data/build-overlays.sh)
+const bikeParkingFile = join(dirname(config.carParks), "bike-parking.bin");
 const carParks = await CarParks.load(config.carParks);
 log(
   carParks.size
@@ -113,6 +115,7 @@ const deps: AppDeps = {
   motis,
   valhalla,
   stationExits,
+  bikeParking: await loadBikeParking(bikeParkingFile),
   ...(store
     ? {
         rental: new RentalPlanner(store, motis, valhalla),
@@ -143,6 +146,9 @@ watchFile(config.carParks, { interval: 10 * 60_000, persistent: false }, async (
   const next = await CarParks.load(config.carParks);
   deps.carParks = next.size ? next : undefined;
   log(`park and ride: reloaded, ${next.size} car parks`);
+});
+watchFile(bikeParkingFile, { interval: 10 * 60_000, persistent: false }, async () => {
+  deps.bikeParking = await loadBikeParking(bikeParkingFile);
 });
 watchFile(config.venues, { interval: 10 * 60_000, persistent: false }, async () => {
   deps.airports = await Airports.load(config.venues);

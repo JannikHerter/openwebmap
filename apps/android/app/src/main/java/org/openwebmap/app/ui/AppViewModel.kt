@@ -3683,6 +3683,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fitTransit()
     }
 
+    fun toggleExcludedMode(mode: VehicleKind) {
+        val options = routing
+        val filters = options.transitFilters
+        val excluded = filters.excludedModes
+        val next = if (mode in excluded) excluded - mode else excluded + mode
+        if (mode in prefs.value.preferredModes) c.settings.update { it.copy(preferredModes = it.preferredModes - mode) }
+        setOptions(options.copy(transitFilters = filters.copy(excludedModes = next)))
+    }
+
     fun togglePreferredMode(mode: VehicleKind) {
         c.settings.update { it.copy(preferredModes = if (mode in it.preferredModes) it.preferredModes - mode else it.preferredModes + mode) }
         _ui.update { it.copy(transitSearch = it.transitSearch?.copy(preferredModes = prefs.value.preferredModes)) }
@@ -4628,7 +4637,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, bikeToStop = routing.bikeToStop, filters = routing.transitFilters, missedChanges = true)
                 val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
                     val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
@@ -4663,7 +4672,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val asked = now()
             val time = s.tripTime ?: asked
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, bikeToStop = routing.bikeToStop, filters = routing.transitFilters, missedChanges = true)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
@@ -4744,7 +4753,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide, bikeToStop = options.bikeToStop, filters = options.transitFilters)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e

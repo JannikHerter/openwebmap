@@ -120,7 +120,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
-      // for transit only `{ sharing, wheelchair, regionalOnly, bikeOnBoard, parkRide }` (`key`)
+      // for transit only the fields read by optionsQuery (routeRequestKey)
       RouteOptions,
       TripTime | null,
     ];
