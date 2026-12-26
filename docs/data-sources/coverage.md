@@ -1,8 +1,14 @@
 # Which country has which data
 
-The map, search, routing, terrain, forecast and street names are there in every served country
-(`SERVED` in `scripts/data/regions.sh`). This table is about the rest: what comes from a feed or a
-service per country. ✅ the whole country, ◐ a part of it, – nothing.
+The map, search, routing, terrain, forecast and street names are available in every served
+country. This table shows which additional services cover the whole country (✅), part of
+it (◐) or none of it (–).
+
+The table follows the [default region](../../scripts/data/regions.sh) in this checkout.
+A server can use a smaller region or still be running an earlier build. Check
+[openwebmap.org's current country codes](https://openwebmap.org/tiles/region.json),
+[traffic feeds](https://openwebmap.org/api/traffic/v1/sources) and
+[timetable publishers](https://openwebmap.org/api/transit/v1/credits) for the live service.
 
 <!-- table: node scripts/data/coverage.ts -->
 

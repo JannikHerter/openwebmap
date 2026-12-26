@@ -50,13 +50,15 @@ the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)
 because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
-`at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb). Belgium's `be-tec`
+timetable covers Wallonia only and remains off. The apps currently show Belgium as having
+no domestic timetables.
 
 **France**: 376 feeds are on (Monaco's buses are `mc`'s feed), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
-2026-12-23, together with today's four. All 413 downloaded and imported:
+2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
-| | Today's four | With France |
+| | Original four | With France |
 |---|---|---|
 | Import | 168 s | 254 s |
 | Heap of the import | 4.4 GB | 4.4 GB |
@@ -64,7 +66,7 @@ transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered.
 
 All 42 searches in and between French cities found trips, and 12 in the networks that came last (Caen,
 Alençon, Saint-Lô, Montluçon, Le Puy). So did 26 across the border and 12 for local transport only,
-those without a TGV, Eurostar or Trenitalia train. Of 80 in today's countries 73 gave the same answer
+those without a TGV, Eurostar or Trenitalia train. Of 80 in the original region 73 gave the same answer
 with France, the others got one more connection (which can push the last one off the list), a train
 1 min earlier or another name for it. Our changes alone, without France: the same answer to all 172.
 What an earlier trial that day and this one found, and what became of it:
@@ -961,7 +963,6 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **SNCB/NMBS** (BE rail) | GTFS + GTFS-RT | Download link is personal, issued after accepting the [SNCB open data licence](https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data) | Request access, put the personal URL into `TRANSIT_FEEDS` (id `be-sncb`) and `TRANSIT_RT_FEEDS` |
 | **De Lijn** (Flanders) | GTFS + GTFS-RT (trip updates, alerts) | API key (`bmc-partner-key`) from the [De Lijn open data portal](https://data.delijn.be) | Register, then the download needs a header: extend `download-transit.sh` with per-feed headers |
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
-| **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
@@ -969,10 +970,9 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
-Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
-trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
-Aachen–Liège …). Domestic Belgian trains, trams, buses and metro are missing until the owner
-registers.
+Belgium still has cross-border trains from neighbouring countries' feeds, such as the
+Amsterdam–Brussels IC, and [international coaches](transit-timetable.md#coaches-across-borders).
+The static [TEC timetable](#feeds) for Wallonia is available without registration but disabled.
 
 ## Import
 
@@ -1409,6 +1409,7 @@ makes of it.
 | Donkey Republic | 37 | FI 11, CH 6, DE 6, NL 5, BE 3, DK 3, GB 2, FR 1 |
 | MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
 | Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
+| sharedmobility.ch (Velospot, Voi, Dott, Bolt, Pick-e-Bike, LIEmobil; [off](#sharedmobilitych-switzerland)) | 13 | CH 12, LI 1 |
 | Ecovelo | 27 | FR |
 | JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
 | Beryl | 16 | GB |
@@ -1416,7 +1417,7 @@ makes of it.
 | other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
 | esel.ac (Aachen) | 1 | DE |
 
-340 systems in 28 countries, 304 of them without Entur (2026-12-25). Donkey Republic's systems are
+353 systems in 29 countries, 304 of them without Entur and sharedmobility.ch (2026-12-26). Donkey Republic's systems are
 accounts, not places: several can list the same bikes, one of them with the stations (the Oxford one and eleven
 others). Check a new one against those we have by its vehicles.
 
@@ -1425,7 +1426,7 @@ Systems of one operator are alike, so a sample of each family is a fixture
 
 ### Licences of the sharing systems
 
-All read on 2026-12-25; for the families by a script in every single feed.
+Read on 2026-12-25 where nothing else is said; for the families by a script in every single feed.
 
 | Systems | Licence | Where it says so |
 | --- | --- | --- |
@@ -1437,6 +1438,7 @@ All read on 2026-12-25; for the families by a script in every single feed.
 | Oslo, Bergen, Trondheim (Urban Sharing) | NLOD 2.0 | <https://oslobysykkel.no/en/open-data>, <https://bergenbysykkel.no/en/open-data>, <https://trondheimbysykkel.no/en/open-data>: "The data is published under the Norwegian Licence for Open Government Data (NLOD) 2.0" |
 | BikeMi Milano (Urban Sharing) | NLOD 2.0 | <https://bikemi.com/dati-aperti>: "I dati pubblicati ai sensi di Norwegian Licence for Open Government Data (NLOD) 2.0" |
 | Entur (Norway) | NLOD 2.0 | <https://entur.atlassian.net/wiki/spaces/PUBLIC/pages/1883439205>: "All data exchanged with Entur will be distributed as open data under the NLOD-license." |
+| sharedmobility.ch (Swiss Federal Office of Energy) | Opendata BY | <https://github.com/SFOE/sharedmobility/blob/main/Access%20the%20data.md>, read 2026-12-26: "Open use. Must provide the source. […] You may use this dataset for commercial purposes. You must provide the source (author, title and link to the dataset)." One licence for all operators' data; its open feed names none for a single one |
 | esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
 | the other French systems | Licence Ouverte 1.0 or 2.0, or ODbL | the record of each on transport.data.gouv.fr (`licence_at`) |
 
@@ -1582,15 +1584,39 @@ client for a name in the header `ET-Client-Name`, as "company-application". They
 the service sends Entur nothing. No request was made with a name so far, so look at `/health`
 after setting it, and at the return rules of its three car systems, which are `off`. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
 
+### sharedmobility.ch (Switzerland)
+
+The Swiss Federal Office of Energy publishes 46 systems (an operator can have several, Dott has five). It has two feeds:
+
+- **GBFS 2.3**, in which each of them is a normal system, which it recommends. Every client has to send a mail address in
+  the header `Authorization`, else it answers 401. The 13 systems we use are in the list with `header`, like Entur's, and
+  **off until `TRANSIT_SHAREDMOBILITY_CONTACT` is set** in `infra/.env`: without it the service sends nothing there.
+  Give an address of the project there, no private one. One with a space or a line break in it counts as not set.
+- **GBFS 2.0** without a key, all operators in one system. It has no vehicle types and calls the scooters of Voi and Lime
+  "E-Bike", so people would be sent to a bike where a scooter stands. Not used.
+
+No operator's file of the first feed was opened so far. **After setting the address:**
+
+- `/health` has the number of vehicles and stations of each system, and its errors. A system that lists its zones
+  on another server shows one, and nothing of it is offered until its zones could be read once: the address goes only to `https://sharedmobility.ch`. (The zones of
+  the 2.0 feed are at `uvek-gis.admin.ch`.)
+- In the files themselves, asked for with the address: whether each system has `vehicle_types`, whether its
+  `system_information` names a licence of its own, and whether Bolt's `last_updated` says how old Bolt's data is. A
+  status is deleted 15 minutes after that time, also when newer requests fail, as Bolt's licence wants it.
+
+The other 33 are `off` in the list: Donkey Republic and nextbike come from their own feeds, Lime has terms of its own,
+and cars and cargo bikes that go back to where they were taken are of no use to a trip.
+
+**Size** (2.0 feed, 2026-12-26): 12,957 stations and 22,433 vehicles of all 46 take 0.9 MB packed. In the cache of
+16 MB for systems in use Voi takes 2.1 MB and Velospot 1.6 MB, without the zones and vehicle types.
+
 ### Not included
 
 - **ODbL outside France:** City Bikes Helsinki, swabi Augsburg and MugiBIKE Vitoria-Gasteiz.
-- **sharedmobility.ch** (Switzerland, one feed for all operators): its vehicles and stations of
-  dozens of operators are in one GBFS system. The service takes a feed for one system with one
-  set of rules and one credit, so it would have to split the files by `provider_id` first, each part
-  with the rules of its provider, and the licence of each has to be read.
+- **Warsaw** (Veturilo): its nextbike feed answered 404 on 2026-12-26, perhaps for the winter: look again in March 2027.
+- **London** (Santander Cycles): no GBFS feed.
 - **NS OV-fiets** (CC BY-SA 4.0), **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
-  outside of Baden-Württemberg and Norway: no licence stated.
+  outside of Baden-Württemberg, Norway and Switzerland: no licence stated.
 - **French systems whose licence isn't clear:** the feed says ODbL and the record
   Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
   Auxerre, Saint-Étienne), or the record says none (Caen, Metz).
@@ -2579,10 +2605,11 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia:** [trains](#slovakias-trains) and Bratislava. **Romania:** nothing yet, its trains [are prepared](#romania-ro). **Slovenia, Croatia, Serbia, Albania,
-  Latvia, Iceland:** only [a part](#seven-small-countries). **Austria:** only [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb).
-  **Spain, Portugal, Italy, Poland:** only [a part](#spain-portugal-italy-and-poland), in the last three without (most of) the trains.
-  **Bulgaria:** only [Sofia](#denmark-lithuania-sofia-and-cyprus).
+- **Coverage** varies by operator and region. See the [country table](coverage.md) and
+  [individual feeds](#in-use). For example, the default import includes Italian trains in
+  [Lombardy and Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki)
+  but lacks a national rail timetable. Check the [live timetable credits](https://openwebmap.org/api/transit/v1/credits)
+  for the feeds in the running service.
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

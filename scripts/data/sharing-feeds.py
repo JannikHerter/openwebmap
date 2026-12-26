@@ -17,7 +17,7 @@ The list is sharing-feeds.jsonl, one system per line:
     credit, credit_url     who to name under a trip with one of its vehicles, and on the page of
                   all publishers. One name for all systems of an operator with one licence
     header        a request header its publisher asks for, by name. The service has the value from
-                  its settings (TRANSIT_ENTUR_CLIENT_NAME) and leaves the system out without one
+                  its settings (gbfsHeaders in apps/transit/src/config.ts) and leaves the system out without one
     docks         true: its stations' num_docks_available is right, so none takes a ride's return
                   at 0. Many systems say 0 always, or don't count bikes beside the docks: compare
                   some hundred stations' numbers with their capacity first
@@ -44,6 +44,8 @@ LICENCES = {
     "Licence-Ouverte-1.0": "Licence Ouverte 1.0",
     "Licence-Ouverte-2.0": "Licence Ouverte 2.0",
     "NLOD-2.0": "NLOD 2.0",
+    # opendata.swiss: "Open use. Must provide the source."
+    "Opendata-BY": "Opendata BY",
     # share-alike: only with the conditions of France's access point, see the docs
     "ODbL-1.0": "ODbL 1.0",
 }

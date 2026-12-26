@@ -104,6 +104,17 @@ describe("licenseParts", () => {
       ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
     ]);
+    expect(
+      urls(
+        "Velospot / Swiss Federal Office of Energy, “Locations and availability of shared mobility services in real time” (Opendata BY)",
+      ),
+    ).toEqual([
+      [
+        "Locations and availability of shared mobility services in real time",
+        "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
+      ],
+      ["Opendata BY", "https://opendata.swiss/en/terms-of-use#terms_by"],
+    ]);
     expect(urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified")).toEqual([
       ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
       ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
