@@ -660,7 +660,7 @@ def handed_on(headers):
         if isinstance(notes, list) and all(isinstance(note, str) for note in notes):
             "".join(notes).encode()  # (half a character can't be saved: a ValueError)
             return [note[:300] for note in notes[:10]]
-    except (IndexError, ValueError):
+    except (IndexError, ValueError, RecursionError):
         pass
     return []
 
