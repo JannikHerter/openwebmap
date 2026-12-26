@@ -117,6 +117,22 @@ test("a country without areas is hatched and named, and never looks like no warn
   expect(button("Tomorrow")).toBeTruthy();
 });
 
+test("where only warnings for the coast are missing it says so, and doesn't hatch the country", async () => {
+  const { map, asked, $ } = await open("/#map=8/54/16");
+  await waitFor(() => expect(map.data("owm-warnings-gaps")).toHaveLength(1));
+  expect(asked(MAP).at(-1)?.searchParams.get("coast")).toBe("1");
+  await waitFor(() =>
+    expect(legend().textContent).toContain("for the coast or the sea that are not on the map: Pol"),
+  );
+  for (const wrong of ["No data for this area", "Nothing in this part", "No warnings available"])
+    expect(legend().textContent).not.toContain(wrong);
+  await tap(map, [16, 54]);
+  expect($(".warnings-popup")?.textContent).toContain(
+    "Poland: there are warnings for the coast or the sea, which the map doesn't show.",
+  );
+  expect($(".warnings-popup")?.textContent).not.toContain("An empty map here");
+});
+
 test("says how old the warnings are, and when they can't be loaded", async () => {
   let up = true;
   const { asked } = await open("/#map=8/40/20", {
