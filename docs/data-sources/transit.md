@@ -2234,8 +2234,8 @@ It means: take this connection for as long as its changes work out, and the best
 3. **The answer** is ours, in MOTIS ([The chances of a trip](../../scripts/data/transit-motis/README.md#the-chances-of-a-trip)): the chance of each minute of arrival, for each connection.
 
 It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same expected arrival on its random
-timetables. MOTIS' ordinary searches don't do: made of 60 of them, the chances kept 77 % (64 to 91) of what looking at all vehicles wins in the replay of
-real days in Germany, and we had asked for 80. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
+timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the chances kept 80 % (68 to 94) of what looking at all vehicles wins in the replay of
+real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
 What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
