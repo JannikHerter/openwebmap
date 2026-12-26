@@ -191,6 +191,10 @@ class Bad(Exception):
     """Why a feed has no new file today."""
 
 
+class Refused(Bad):
+    """The server gave a file, but it can't be used."""
+
+
 class Waits(Bad):
     """A new file that starts only later (its check's result): the older one is used until then."""
 
@@ -549,33 +553,49 @@ def runs_out(stats, day):
     busiest = max(stats["trips"][:until + 1])
     if busiest < 20 or max(trips_on(stats, d) for d in week) >= busiest / 2:
         return None
-    first = week[0]
-    while first > day and trips_on(stats, first - dt.timedelta(days=1)) < busiest / 2:
-        first -= dt.timedelta(days=1)
-    return first
+    # (that can be days ago)
+    i = until - 6
+    while i > 0 and stats["trips"][i - 1] < busiest / 2:
+        i -= 1
+    return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
+
+
+def starts_fully(new, old):
+    """The first day on which a new file (its check's result) has at least half of the older one's trips
+    (of its busiest day), or None. A few trains can start days before the buses."""
+    for i, n in enumerate(new["trips"]):
+        if n and n >= busiest(old) / 2:
+            return (dt.date.fromisoformat(new["from"]) + dt.timedelta(days=i)).isoformat()
+    return None
 
 
 def next_starts(feed, st, day):
-    """The day on which the next file starts, if it's known already: the publisher has it, but it had to
-    wait (refuse), or the address changes with the timetable year. Else None."""
-    if "next" in st and st["next"]["busiest"] >= busiest(st) / 2:
-        return dt.date.fromisoformat(st["next"]["starts"])
+    """The first day of the next file and its first one with most trips, if it's known already: the
+    publisher has it, but it had to wait (refuse), or the address changes with the timetable year."""
+    if "next" in st and st["next"]["full"]:
+        return dt.date.fromisoformat(st["next"]["starts"]), dt.date.fromisoformat(st["next"]["full"])
     end = dt.date.fromisoformat(st["last_day"])
     if "{timetable_year}" in feed["url"] and 0 <= (end - day).days <= ENDS_SOON_DAYS:
         after = end + dt.timedelta(days=1)
-        return after if timetable_year(after) != timetable_year(day) else None
+        if timetable_year(after) != timetable_year(day):
+            return after, after
     return None
 
 
 def follows(feed, st, day):
     """Whether the next file is known and leaves no gap, so the end of this one is no reason to look."""
-    starts = next_starts(feed, st, day) if "last_day" in st else None
-    # (on its day it was to be taken: if it wasn't, something is wrong)
-    if not starts or starts <= day or (starts - dt.date.fromisoformat(st["last_day"])).days > 1:
+    known = next_starts(feed, st, day) if "last_day" in st else None
+    if not known:
         return False
-    # (a weekend or holidays before it can have few trips, more days are a gap)
+    starts, full = known
+    end = dt.date.fromisoformat(st["last_day"])
+    # (on its day it was to be taken: if it wasn't, something is wrong)
+    if starts <= day or (starts - end).days > 1:
+        return False
+    # Around the change a weekend or holidays can have few trips, 1 to 3 January 2027 are both. More days
+    # are a gap.
     thin = runs_out(st, day)
-    return not thin or (starts - thin).days <= 3
+    return (full - thin).days <= 3 if thin else (full - end).days <= 4
 
 
 def refuse(new, old, day):
@@ -662,16 +682,16 @@ def fetch_from(address, feed, old, seconds, checks):
         broken = old.get("broken")
         if broken and broken["sha256"] == digest and not force:
             if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
-                raise Bad(f"still the file that broke the import on {broken['on']}: {broken['why']}")
+                raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
         with checks:
             c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if c.returncode:
-            raise Bad(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
+            raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
         stats = json.loads(c.stdout)
         why = refuse(stats, old if os.path.exists(path) and old.get("trips") else None, today())
         if why:
-            raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Bad(f"file: {why}")
+            raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
         size = os.path.getsize(part)
         new = {**stats, **where, "sha256": digest, "bytes": size,
                "date": dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date().isoformat()}
@@ -728,10 +748,10 @@ def download_feeds(feeds):
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
                 # (kept while the publisher is away, not when it has another file now: see follows)
-                if new["error"].startswith("file: "):
+                if isinstance(e, Refused):
                     new.pop("next", None)
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "busiest": busiest(e.stats), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, old), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)

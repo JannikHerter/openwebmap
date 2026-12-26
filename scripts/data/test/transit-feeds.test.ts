@@ -2,6 +2,7 @@
 // daily download from a server of this test, what happens to a file that breaks the import, the
 // daily report, and the store that keeps the last good copies (a GitHub of this test).
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -1010,15 +1011,21 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     Object.assign(st.a, { trips, last_day });
     // the next file starts on the day after: nothing to look at. With a day between them there is
     st.a.error = "file: starts on 2027-01-06, the older file has 60 trips on 2027-01-04";
-    st.a.next = { starts: "2027-01-06", busiest: 60, seen: "2027-01-03T06:00:00+00:00" };
+    st.a.next = { starts: "2027-01-06", full: "2027-01-06", seen: "2027-01-03T06:00:00+00:00" };
     const next = await report("2027-01-04");
     expect(next.code, next.out).toBe(0);
     expect(next.out).toContain("starts on 2027-01-06");
-    // (or a next file with a fraction of the trips)
-    st.a.next.busiest = 20;
-    expect((await report("2027-01-04")).code).toBe(1);
+    // (or a next file that has only a few trips, always or for days)
+    for (const [full, code] of [
+      [null, 1],
+      ["2027-01-10", 1],
+      ["2027-01-09", 0],
+    ] as const) {
+      st.a.next.full = full;
+      expect((await report("2027-01-04")).code, String(full)).toBe(code);
+    }
     st.a.error = "file: starts on 2027-01-07, the older file has 60 trips on 2027-01-04";
-    st.a.next = { ...st.a.next, starts: "2027-01-07", busiest: 60 };
+    st.a.next = { ...st.a.next, starts: "2027-01-07", full: "2027-01-07" };
     expect((await report("2027-01-04")).out).toMatch(
       /starts on 2027-01-07, .*; ends on 2027-01-05 \|/,
     );
@@ -1031,13 +1038,15 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
       });
     };
     thinned("2027-01-06", "2027-01-11");
-    st.a.next.starts = "2027-01-12";
-    expect((await report("2027-01-03")).code).toBe(1);
-    st.a.next.starts = "2027-01-09";
+    st.a.next.starts = st.a.next.full = "2027-01-12";
+    // (all the days until then)
+    for (const day of ["2027-01-03", "2027-01-08", "2027-01-11"])
+      expect((await report(day)).code, day).toBe(1);
+    st.a.next.starts = st.a.next.full = "2027-01-09";
     expect((await report("2027-01-03")).code).toBe(0);
     // a few trips go on for months, and the next file has them all from the first day without most
     thinned("2027-01-06", "2027-03-01");
-    st.a.next.starts = "2027-01-06";
+    st.a.next.starts = st.a.next.full = "2027-01-06";
     expect((await report("2027-01-05")).code).toBe(0);
     // it should have been taken by now
     expect((await report("2027-01-06")).code).toBe(1);
@@ -1072,7 +1081,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const st = state();
     for (const id of ids) {
       expect(st[id].error).toMatch(/^file: starts on 2027-01-01/);
-      expect(st[id].next).toMatchObject({ starts: "2027-01-01", busiest: 30 });
+      expect(st[id].next).toMatchObject({ starts: "2027-01-01", full: "2027-01-01" });
       // the old file is there no more, so it is confirmed no more. The next one was seen today
       st[id].checked = "2026-12-28T06:00:00+00:00";
       st[id].next.seen = "2026-12-30T06:00:00+00:00";
@@ -1103,6 +1112,15 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(state().c.error).toMatch(/^file: collapsed/);
     expect(state().c.next).toBeUndefined();
     expect(state().a.next).toBeDefined();
+    // or the one that broke the import
+    const known = state();
+    const sha256 = createHash("sha256").update(files["/c.zip"].body).digest("hex");
+    known.c.next = known.b.next;
+    known.c.broken = { sha256, on: TODAY, why: "why" };
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(known));
+    await run(["download"]);
+    expect(state().c.error).toMatch(/^still the file that broke/);
+    expect(state().c.next).toBeUndefined();
     // on its day the next file is taken
     const day = { OWM_TODAY: "2027-01-01" };
     await run(["download"], day);
