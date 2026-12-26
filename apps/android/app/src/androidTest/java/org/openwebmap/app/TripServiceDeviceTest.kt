@@ -3,7 +3,6 @@ package org.openwebmap.app
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.os.Build
@@ -50,37 +49,11 @@ class TripServiceDeviceTest : AppTest() {
         app.getSystemService(NotificationManager::class.java).activeNotifications
             .associate { it.id to it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
 
-    /** What Android says about the service and its notifications. */
-    private fun system(): String {
-        val service = shell("dumpsys activity services ${app.packageName}")
-        val permission = shell("dumpsys package ${app.packageName}").lines().filter { "POST_NOTIFICATIONS" in it }
-        val notifications = shell("dumpsys notification").lines().filter { app.packageName in it }
-        // (which of them the phone shows at all)
-        val manager = app.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("probe", "Probe", NotificationManager.IMPORTANCE_DEFAULT))
-        fun plain(channel: String) = Notification.Builder(app, channel).setSmallIcon(R.drawable.ic_train).setContentTitle(channel)
-        val probes = listOf(
-            plain("probe"),
-            plain("followed"),
-            plain("probe").setOngoing(true),
-            plain("probe").setCategory(Notification.CATEGORY_NAVIGATION),
-            plain("probe").setShowWhen(true).setWhen(System.currentTimeMillis() + 60_000).setUsesChronometer(true).setChronometerCountDown(true),
-        )
-        val posted = probes.mapIndexed { i, n -> runCatching { manager.notify(60 + i, n.build()) }.exceptionOrNull()?.toString() }
-        settle(5_000)
-        val seen = "probes: $posted, seen: ${shownNotifications()}, channels: ${manager.notificationChannels}"
-        screens?.let { dir ->
-            dir.mkdirs()
-            for (what in listOf("notification --noredact", "activity services", "deviceidle", "alarm"))
-                File(dir, "dumpsys-${what.substringBefore(' ')}.txt").writeText(shell("dumpsys $what"))
-        }
-        return (listOf(seen) + service.lines() + permission + notifications).take(80).joinToString("\n")
-    }
-
     private fun waitFor(what: String, condition: () -> Boolean) = try {
         compose.waitUntil(60_000, condition)
     } catch (e: ComposeTimeoutException) {
-        throw IllegalStateException("not seen: $what. Notifications: ${shownNotifications()}, deep sleep: ${shell("dumpsys deviceidle get deep").trim()}\n${system()}", e)
+        throw IllegalStateException("not seen: $what. Notifications: ${shownNotifications()}, deep sleep: ${shell("dumpsys deviceidle get deep").trim()}, " +
+            "service: ${shell("dumpsys activity services ${app.packageName}").take(2_000)}", e)
     }
 
     @After
