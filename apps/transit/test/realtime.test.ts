@@ -1,9 +1,20 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+  copiesDir,
   feedMessageProblem,
+  plausible,
   type RtAnswer,
   type RtFeed,
   RtRelay,
@@ -44,7 +55,8 @@ function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
     new Response(body.slice(), { headers: etag ? { etag } : {} });
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, at: now, headers: (init?.headers ?? {}) as Record<string, string> });
+    const at = (extra.now ?? clock.now)();
+    calls.push({ url, at, headers: (init?.headers ?? {}) as Record<string, string> });
     const queue = answers.get(url);
     const next = queue && (queue.length > 1 ? queue.shift() : queue[0]);
     return next ? next() : ok(url.includes("alerts") ? ALERTS : TRIPS)();
@@ -73,6 +85,98 @@ async function run(t: ReturnType<typeof setup>, s: number) {
     t.clock.advance(1);
   }
 }
+
+/** One field of a protobuf message: a number, text or messages. */
+function pb(num: number, value: number | bigint | string | Uint8Array[]): Uint8Array {
+  const varint = (n: bigint) => {
+    const out: number[] = [];
+    for (let v = BigInt.asUintN(64, n); ; v >>= 7n) {
+      if (v < 128n) return Buffer.from([...out, Number(v)]);
+      out.push(Number(v & 127n) | 128);
+    }
+  };
+  if (typeof value !== "string" && !Array.isArray(value))
+    return Buffer.concat([varint(BigInt(num * 8)), varint(BigInt(value))]);
+  const body = typeof value === "string" ? Buffer.from(value) : Buffer.concat(value);
+  return Buffer.concat([varint(BigInt(num * 8 + 2)), varint(BigInt(body.length)), body]);
+}
+const feedAt = (iso: string, ...entities: Uint8Array[]) =>
+  Buffer.concat([pb(1, [pb(1, "2.0"), pb(3, Date.parse(iso) / 1000)]), ...entities]);
+/** A trip whose departure from its first stop has this delay (s). */
+const delayed = (trip: string, delay: number, more: Uint8Array[] = []) =>
+  pb(2, [
+    pb(1, trip),
+    pb(3, [pb(1, [pb(1, trip), ...more]), pb(2, [pb(1, 1), pb(3, [pb(1, delay)])])]),
+  ]);
+const DATE = [pb(3, "20261225")];
+
+describe("plausible", () => {
+  const left = (iso: string, ...entities: Uint8Array[]) => {
+    const feed = feedAt(iso, ...entities);
+    const out = plausible(feed, Date.parse(iso));
+    expect(feedMessageProblem(out)).toEqual({ timestamp: Date.parse(iso) / 1000 });
+    return entities.map((e) => Buffer.from(out).includes(e));
+  };
+
+  it("leaves a feed that is all right as it is", () => {
+    for (const feed of [TRIPS, ALERTS]) expect(plausible(feed, Date.UTC(2026, 11, 4))).toBe(feed);
+  });
+
+  it("leaves out trips without a date at night, when they may be yesterday's", () => {
+    const vehicle = pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")]), pb(4, 7)])]);
+    const cancelled = pb(2, [pb(1, "c"), pb(3, [pb(1, [pb(1, "train"), pb(4, 3)])])]);
+    const notice = pb(2, [pb(1, "n"), pb(5, [pb(5, [pb(4, [pb(1, "bus")])])])]);
+    const all = [
+      delayed("a", 60),
+      delayed("b", 60, DATE),
+      vehicle,
+      cancelled,
+      notice,
+      delayed("e", 0),
+      delayed("empty", 0, [pb(3, "")]),
+      delayed("scheduled", 0, [pb(4, 0)]),
+      delayed("added", 0, [pb(4, 1)]),
+      delayed("new", 0, [pb(4, 8)]),
+    ];
+    // 1:30 in Kraków is 0:30 UTC of the day after the bus's own
+    const kept = [false, true, false, true, true, false, false, false, true, true];
+    for (const night of ["2026-12-26T00:00:00Z", "2026-12-26T03:59:59Z", "2026-07-04T02:59:59Z"])
+      expect(left(night, ...all)).toEqual(kept);
+    // 5:00 in Central Europe
+    for (const day of ["2026-12-25T23:59:59Z", "2026-12-26T04:00:00Z", "2026-07-04T03:00:00Z"])
+      expect(left(day, ...all)).toEqual(all.map(() => true));
+  });
+
+  it("leaves out trips hours before their time, or a day late", () => {
+    const delays = [-14_879, -3600, 0, 43_200, 43_201, 86_218, -86_300];
+    expect(
+      left("2026-12-26T12:00:00Z", ...delays.map((s, i) => delayed(`t${i}`, s, DATE))),
+    ).toEqual([false, true, true, true, false, false, false]);
+    const arrival = (delay: number, more: Uint8Array[] = []) =>
+      pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x"), ...more]), pb(2, [pb(2, [pb(1, delay)])])])]);
+    // (MOTIS doesn't look at a cancelled trip's times)
+    expect(
+      left("2026-12-26T12:00:00Z", arrival(60), arrival(-7200), arrival(-7200, [pb(4, 3)])),
+    ).toEqual([true, false, true]);
+  });
+
+  it("reads a delay in any encoding a decoder takes", () => {
+    const trip = (varint: number[]) => {
+      const event = [Uint8Array.of(0x08, ...varint)];
+      return pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x")]), pb(2, [pb(3, event)])])]);
+    };
+    const minute = trip([0xbc, 0x80, 0x00]); // 60, padded
+    const early = trip([0xc4, 0xff, 0xff, 0xff, 0x0f]); // -60 in 5 bytes
+    const more = trip([0xbc, 0x80, 0x80, 0x80, 0x10]); // 60 + 2^32: the low 32 bits count
+    const tooEarly = trip([0xe0, 0xab, 0xff, 0xff, 0x0f]); // -10,784 in 5 bytes
+    expect(left("2026-12-26T12:00:00Z", minute, early, more, tooEarly)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+});
 
 describe("feedMessageProblem", () => {
   it("accepts real feeds and reads their header timestamp", () => {
@@ -195,7 +299,11 @@ describe("feedMessageProblem", () => {
   });
 });
 
-describe("RtRelay", () => {
+// The relay writes real files, many small waits that a busy machine stretches from milliseconds to
+// seconds: room for that. The time in the tests is simulated, so none of them checks speed.
+const FILES = { timeout: 60_000 };
+
+describe("RtRelay", FILES, () => {
   it("asks each publisher one feed at a time, its gap apart", async () => {
     const t = setup();
     await run(t, 95);
@@ -243,6 +351,16 @@ describe("RtRelay", () => {
     const s = t.relay.status().find((f) => f.id === "nl-3");
     expect(s).toMatchObject({ served: true, bytes: ALERTS.length, ok: 1, failed: 1 });
     expect(s?.error).toBe("not a protobuf message");
+  });
+
+  it("serves a feed without the trips that may be another day's, by the feed's own time", async () => {
+    const t = setup(); // at 8:00 UTC
+    const [bus, cancelled] = [delayed("bus", 60), delayed("train", 0, [pb(4, 3)])];
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, cancelled))]);
+    await run(t, 1);
+    expect(await bytesOf(t.relay.get("nl-1"))).toEqual(
+      new Uint8Array(feedAt("2026-12-04T00:30:00Z", cancelled)),
+    );
   });
 
   it("asks with the copy's ETag and takes a 304 as a confirmation", async () => {
@@ -301,6 +419,9 @@ describe("RtRelay", () => {
 
   it("asks a publisher of many feeds for each of them every minute, some of them broken", async () => {
     const t = setup({ feeds: proxied });
+    // (unchanged after the first round: a new copy each time is 260 files to pack and write)
+    const same = () => new Response(null, { status: 304 });
+    for (const f of proxied) t.answers.set(f.url, [t.ok(TRIPS, '"a"'), same]);
     // ten in a row fail, two hang behind the proxy (its 504)
     for (const f of proxied.slice(3, 13))
       t.answers.set(f.url, [() => new Response("", { status: f.id === "fr-4" ? 504 : 404 })]);
@@ -332,7 +453,7 @@ describe("RtRelay", () => {
 
   it("keeps the downloads under way together under maxLoadingBytes, not the copies", async () => {
     const t = setup({ feeds: proxied, maxLoadingBytes: 1.5 * TRIPS.length });
-    await run(t, 300);
+    await run(t, 80); // every feed once, 2 s apart
     expect(t.relay.status().every((f) => f.served)).toBe(true);
 
     // two publishers whose responses don't end: the second one read gives up
@@ -498,7 +619,193 @@ describe("RtRelay", () => {
   });
 });
 
-describe("GET /internal/gtfs-rt/:id", () => {
+describe("RtRelay.restore", FILES, () => {
+  // the message's own timestamp (s): the clock starts there, not hours later
+  const made = feedMessageProblem(TRIPS).timestamp ?? 0;
+  const startAtMade = (t: ReturnType<typeof setup>) => t.clock.advance(made - t.clock.now() / 1000);
+  const TRIPS_ONLY = FEEDS.filter((f) => !f.url.includes("alerts"));
+
+  /** A relay that has all its copies, and `again()`: one started on its folder after it. */
+  async function before(extra: Parameters<typeof setup>[0] = {}) {
+    const t = setup({ feeds: TRIPS_ONLY, hostGaps: {}, ...extra });
+    startAtMade(t);
+    await run(t, 80);
+    expect(t.relay.status().every((f) => f.served)).toBe(true);
+    t.calls.length = 0;
+    const again = (more: Parameters<typeof setup>[0] = {}) => {
+      const next = setup({
+        feeds: TRIPS_ONLY,
+        hostGaps: {},
+        ...extra,
+        dir: t.dir,
+        now: t.clock.now,
+        ...more,
+      });
+      return { ...next, clock: t.clock };
+    };
+    return { ...t, again };
+  }
+
+  it("serves the copies of before the restart at once", async () => {
+    const t = await before();
+    t.clock.advance(20);
+    const u = t.again();
+    expect(u.relay.get("nl-1").status).toBe(503);
+    expect(await u.relay.restore()).toBe(3);
+    expect(await bytesOf(u.relay.get("nl-1"))).toEqual(TRIPS);
+    expect(u.relay.status().every((f) => f.served && f.feedAgeS !== null)).toBe(true);
+    // nobody was asked for that
+    expect(u.calls).toEqual([]);
+  });
+
+  it("doesn't ask a publisher sooner than without the restart", async () => {
+    // when each feed is asked (s), with a restart after `at` s
+    const asked = async (feeds: RtFeed[], gapS: number, at: number, s: number) => {
+      const options = { feeds, hostGaps: { "gtfs.openov.nl": gapS } };
+      const t = setup(options);
+      startAtMade(t);
+      await run(t, at);
+      const u = setup({ ...options, dir: t.dir, now: t.clock.now });
+      await u.relay.restore();
+      await run({ ...u, clock: t.clock }, s - at);
+      return [...t.calls, ...u.calls].map((c) => [
+        FEEDS.find((f) => f.url === c.url)?.id,
+        c.at / 1000 - made,
+      ]);
+    };
+    // the gap between two feeds of a host: nl-3 is due at 31 s, but not allowed yet
+    expect(await asked(FEEDS.slice(0, 3), 30, 31, 91)).toEqual([
+      ["nl-1", 0],
+      ["nl-2", 30],
+      ["nl-3", 60],
+      ["nl-1", 90],
+    ]);
+    // the feed's own minute: its host could be asked after a second
+    expect(await asked(FEEDS.slice(0, 1), 1, 20, 61)).toEqual([
+      ["nl-1", 0],
+      ["nl-1", 60],
+    ]);
+  });
+
+  it("starts without copies when the folder has what it can't delete", async () => {
+    const t = setup({ feeds: TRIPS_ONLY });
+    mkdirSync(join(t.dir, "x.pb.zst"));
+    expect(await t.relay.restore()).toBe(0);
+    expect(t.logs).toHaveLength(1);
+    rmSync(t.dir, { recursive: true });
+    expect(await t.relay.restore()).toBe(0);
+    expect(t.logs).toHaveLength(2);
+  });
+
+  it("asks for the whole feed again when its file is gone", async () => {
+    const t = setup({ feeds: FEEDS.slice(0, 1) });
+    const same = () => new Response(null, { status: 304 });
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS, '"a"'), same, t.ok(TRIPS, '"a"')]);
+    await run(t, 1);
+    rmSync(join(t.dir, readdirSync(t.dir)[0] ?? ""));
+    await run(t, 60);
+    expect(t.relay.get("nl-1").status).toBe(503);
+    await run(t, 200);
+    expect(t.calls[2]?.headers["If-None-Match"]).toBeUndefined();
+    expect(await bytesOf(t.relay.get("nl-1"))).toEqual(TRIPS);
+  });
+
+  it("serves no copy longer than restoredMaxAgeS after the publisher's last answer", async () => {
+    const t = await before({ restoredMaxAgeS: 120 });
+    const down = () => new Response(null, { status: 500 });
+    const u = t.again();
+    for (const f of TRIPS_ONLY) u.answers.set(f.url, [down]);
+    t.clock.advance(30);
+    expect(await u.relay.restore()).toBe(3);
+    await run(u, 1);
+    expect(u.relay.get("nl-1").status).toBe(200);
+    // without a restart it would be served for 10 min
+    t.clock.advance(120);
+    expect(u.relay.get("nl-1").status).toBe(503);
+    expect(t.relay.get("nl-1").status).toBe(200);
+    // after a long stop: gone, the file too
+    const v = t.again();
+    expect(await v.relay.restore()).toBe(0);
+    expect(readdirSync(t.dir)).toEqual([]);
+  });
+
+  it("goes by the feed's own timestamp too, until the publisher answers again", async () => {
+    const t = await before();
+    // the publisher still answers, with the same old message
+    t.clock.advance(300);
+    await run(t, 70);
+    expect(t.relay.get("nl-1").status).toBe(200);
+    const u = t.again();
+    expect(await u.relay.restore()).toBe(0);
+    expect(u.relay.get("nl-1").status).toBe(503);
+    await run(u, 70);
+    expect(u.relay.get("nl-1").status).toBe(200);
+  });
+
+  it("keeps a restored copy by the usual rules once the publisher has answered", async () => {
+    const t = await before();
+    const u = t.again();
+    expect(await u.relay.restore()).toBe(3);
+    await run(u, 70);
+    t.clock.advance(400);
+    expect(u.relay.get("nl-1").status).toBe(200);
+  });
+
+  it("counts a 304 as an answer: the copy's age starts again", async () => {
+    const t = setup({ feeds: FEEDS.slice(0, 1), restoredMaxAgeS: 100 });
+    startAtMade(t);
+    t.answers.set(FEEDS[0]?.url ?? "", [
+      t.ok(TRIPS, '"a"'),
+      () => new Response(null, { status: 304 }),
+    ]);
+    await run(t, 61); // 200 at 0 s, 304 at 60 s
+    expect(t.calls).toHaveLength(2);
+    const file = readdirSync(t.dir)[0] ?? "";
+    expect(statSync(join(t.dir, file)).mtimeMs).toBe((made + 60) * 1000);
+  });
+
+  it("uses no broken file, no copy of another URL, and deletes what it doesn't need", async () => {
+    const t = await before();
+    const files = readdirSync(t.dir).sort(); // de-1, nl-1, nl-2
+    expect(files).toHaveLength(3);
+    const at = new Date(t.clock.now());
+    const put = (name: string, bytes: Uint8Array) => {
+      writeFileSync(join(t.dir, name), bytes);
+      utimesSync(join(t.dir, name), at, at);
+    };
+    const nl1 = files[1] ?? "";
+    put(nl1, readFileSync(join(t.dir, nl1)).subarray(0, -20)); // cut off
+    put(`${nl1}.tmp`, new Uint8Array([1, 2]));
+    put("notes.txt", new Uint8Array([1]));
+    // a new import: nl-2 is another feed now, de-1 is gone
+    const feeds = [FEEDS[0], { id: "nl-2", url: "https://gtfs.openov.nl/other.pb" }] as RtFeed[];
+    const u = t.again({ feeds });
+    expect(await u.relay.restore()).toBe(0);
+    expect(readdirSync(t.dir)).toEqual(["notes.txt"]);
+    await run(u, 70);
+    expect(u.relay.status().every((f) => f.served)).toBe(true);
+    // one file per feed, however often they are written
+    await run(u, 200);
+    expect(readdirSync(t.dir)).toHaveLength(3);
+  });
+});
+
+describe("copiesDir", () => {
+  it("falls back when the folder can't be used", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gtfs-rt-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const logs: string[] = [];
+    const log = (m: string) => logs.push(m);
+    expect(copiesDir("", "/tmp/x", log)).toBe("/tmp/x");
+    expect(copiesDir(join(dir, "new"), "/tmp/x", log)).toBe(join(dir, "new"));
+    expect(logs).toEqual([]);
+    writeFileSync(join(dir, "file"), "");
+    expect(copiesDir(join(dir, "file", "sub"), "/tmp/x", log)).toBe("/tmp/x");
+    expect(logs).toHaveLength(1);
+  });
+});
+
+describe("GET /internal/gtfs-rt/:id", FILES, () => {
   it("serves MOTIS the relayed feed, 503 without a copy, 404 for unknown feeds", async () => {
     const t = setup();
     const app = createApp({

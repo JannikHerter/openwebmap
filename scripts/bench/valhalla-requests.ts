@@ -271,6 +271,7 @@ export function transitTree(rand: () => number, bike: boolean): BenchRequest {
       reverse: rand() < 0.5,
       skip_opposites: bike,
       expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+      format: "pbf",
     },
   };
 }

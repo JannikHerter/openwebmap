@@ -88,6 +88,11 @@ internal val CHARGING_SOURCES = mapOf(
     "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
     "bfe" to "Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)",
     "ecomovement" to "Eco-Movement (CC BY 4.0)",
+    "irve" to "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0)",
+    "fintraffic" to "Fintraffic / digitraffic.fi (CC BY 4.0), modified",
+    "vialietuva" to "Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified",
+    "tii" to "Transport Infrastructure Ireland (CC BY 4.0), modified",
+    "yme" to "Υπουργείο Υποδομών και Μεταφορών / data.gov.gr (CC BY 4.0), modified",
 )
 
 @Composable

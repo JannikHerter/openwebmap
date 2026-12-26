@@ -200,7 +200,7 @@ fun avoidsClosures(
 ): Boolean {
     val candidate by lazy(LazyThreadSafetyMode.NONE) { LineIndex(candidateShape) }
     fun passes(c: TrafficEvent): Boolean {
-        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c.geometry, candidate)
+        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c, candidate)
         val spot = snapToLine(currentShape, g.at)?.point ?: return false
         return candidate.near(spot, SAME_SPOT_M) != null
     }

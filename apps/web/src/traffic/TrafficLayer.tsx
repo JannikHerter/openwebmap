@@ -16,6 +16,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
@@ -31,6 +32,8 @@ const layers = {
   [EVENTS_SOURCE]: ["owm-events-line", "owm-events-icon"],
 };
 const REFRESH_MS = 60_000;
+/** The pause after a failed refresh: doubled with each further one, up to `REFRESH_MS`. */
+const RETRY_MS = 5_000;
 const DEBOUNCE_MS = 300;
 /** Road shapes are kept this long for an unchanged view, then revalidated (new sites). */
 const SHAPES_MS = 10 * 60_000;
@@ -57,6 +60,7 @@ const SOURCE_NAMES: Record<string, string> = {
   gipod: "Digitaal Vlaanderen (GIPOD)",
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
+  berlin: "Verkehrsinformationszentrale Berlin",
   hamburg: "Polizei Hamburg",
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
@@ -67,6 +71,8 @@ const SOURCE_NAMES: Record<string, string> = {
   "bordeaux-flow": "Bordeaux Métropole",
   "rennes-flow": "Rennes Métropole",
   "strasbourg-flow": "Ville et Eurométropole de Strasbourg",
+  "charente-maritime": "Département de la Charente-Maritime",
+  zagreb: "Grad Zagreb",
   digitraffic: "Fintraffic (Digitraffic)",
   "digitraffic-tms": "Fintraffic (Digitraffic)",
   eismoinfo: "Via Lietuva (eismoinfo.lt)",
@@ -74,6 +80,10 @@ const SOURCE_NAMES: Record<string, string> = {
   vegagerdin: "Vegagerðin",
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
+  sct: "Servei Català de Trànsit",
+  saxony: "Baustelleninformationssystem Sachsen",
+  brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
@@ -509,6 +519,12 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     let preview: TrafficView | undefined;
     /** The request on its way: what it asks for. */
     let pending: { bbox: [number, number, number, number]; band: number } | undefined;
+    /** The last refresh failed: the view it was for, and the timer that asks again. */
+    let failure:
+      | { bbox: TrafficView["bbox"]; band: number; retry: ReturnType<typeof setTimeout> }
+      | undefined;
+    /** Failed refreshes in a row, wherever they were for. */
+    let failures = 0;
 
     const refresh = (mode: "preview" | "move" | "force") => {
       const force = mode === "force";
@@ -553,6 +569,9 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
       // camera move (navigation moves it every second) never finished one on a slow
       // connection, and asked again each second.
       if (!force && pending && pending.band === band && contains(pending.bbox, view)) return;
+      // The service didn't answer for this view: `retry` asks again. With a request for every
+      // camera move, each phone in navigation kept hitting a service that was down.
+      if (!force && failure && failure.band === band && contains(failure.bbox, view)) return;
       // same view as before: same bbox and zoom, so only the speeds need downloading
       const keep = inLoaded && loaded && now - loaded.shapesAt < SHAPES_MS ? loaded : undefined;
       // Pad the view generously, and load at least ~4 × 4 km: when zoomed in (navigation at
@@ -593,10 +612,24 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
       keep?: TrafficView,
     ) => {
       controller?.abort();
+      // this request takes over from the retry, and sets the next one if it fails too
+      clearTimeout(failure?.retry);
+      failure = undefined;
       controller = new AbortController();
       const { signal } = controller;
       const asked = { bbox, band };
       pending = asked;
+      // Traffic is optional: keep the last data of what failed, but tell the user it isn't
+      // live. What's drawn is no longer one view's, so it can't be `loaded`.
+      const fail = () => {
+        loaded = undefined;
+        recent.clear();
+        // ± 25 %: the phones that lost the service together don't all come back together
+        const pause = Math.min(RETRY_MS * 2 ** failures++, REFRESH_MS);
+        const retry = setTimeout(() => refresh("force"), pause * (0.75 + Math.random() / 2));
+        failure = { ...asked, retry };
+        setFailed(true);
+      };
       try {
         // Draw each layer as soon as its answer arrives. A closure shouldn't wait for all
         // the road shapes, and a slow reports request shouldn't hold up the traffic colours.
@@ -651,14 +684,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
         };
         const [flow, events] = await Promise.allSettled([showFlow(), showEvents()]);
         if (signal.aborted) return; // a newer request replaces this one
-        // traffic is optional: keep the last data of what failed, but tell the user it isn't
-        // live. What's drawn is no longer one view's: the next move asks again.
-        if (flow.status === "rejected" || events.status === "rejected") {
-          loaded = undefined;
-          recent.clear();
-          setFailed(true);
-          return;
-        }
+        if (flow.status === "rejected" || events.status === "rejected") return fail();
         loaded = {
           bbox,
           band,
@@ -669,9 +695,10 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
           ...(events.value ? { events: events.value } : {}),
         };
         recent.add(loaded);
+        failures = 0;
         setFailed(false);
       } catch {
-        if (!signal.aborted) setFailed(true);
+        if (!signal.aborted) fail();
       } finally {
         if (pending === asked) pending = undefined;
       }
@@ -693,7 +720,10 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     // debounced first load: when a shared link fits the map to a route right after load, we
     // fetch for the fitted view instead of the whole default view
     schedule();
-    const interval = setInterval(() => refresh("force"), REFRESH_MS);
+    // (while the service is down `retry` asks instead)
+    const interval = setInterval(() => !failures && refresh("force"), REFRESH_MS);
+    const onOnline = () => failures && refresh("force");
+    window.addEventListener("online", onOnline);
     const onVisible = () => {
       if (document.hidden) return;
       if (!loaded || Date.now() - loaded.at >= REFRESH_MS) refresh("force");
@@ -753,6 +783,8 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
 
     return () => {
       controller?.abort();
+      clearTimeout(failure?.retry);
+      window.removeEventListener("online", onOnline);
       clearTimeout(timer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
@@ -784,11 +816,13 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
 
   if (!visible || !failed) return null;
   return (
-    <div className="radar-bar traffic-alert" role="status">
-      <span>{t("trafficUnavailable")}</span>{" "}
-      <button type="button" className="link-button" onClick={() => refreshRef.current()}>
-        {t("tryAgain")}
-      </button>
-    </div>
+    <LayerLegend
+      icon="traffic"
+      title={t("layerTraffic")}
+      state="failed"
+      onRetry={() => refreshRef.current()}
+      className="traffic-alert"
+      alert
+    />
   );
 }

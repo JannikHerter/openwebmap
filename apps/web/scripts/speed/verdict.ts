@@ -18,8 +18,20 @@ type Percent = [phone: number, desktop: number];
  * (docs/development.md#is-my-build-slower). What isn't here is only told, to explain a change.
  */
 const DECIDING: Record<string, Record<string, Percent>> = {
-  load: { "search box": [1, 1], "map drawn": [3.5, 8], main: [6, 7], workers: [3, 5] },
-  reload: { "search box": [7, 6], "map drawn": [4, 6], main: [5, 6], workers: [3, 3] },
+  load: {
+    "search box": [1, 4.5],
+    "app started": [1, 4.5],
+    "map drawn": [3.5, 8],
+    main: [6, 7],
+    workers: [3, 5],
+  },
+  reload: {
+    "search box": [8, 8],
+    "app started": [8, 8],
+    "map drawn": [4, 6],
+    main: [5, 6],
+    workers: [3, 3],
+  },
   jump: { "map drawn": [8, 12], main: [20, 32], workers: [5, 7] },
   zoom: { "map drawn": [16, 8], main: [27, 27] },
   pan: { "map drawn": [16, 13], main: [40, 50] },

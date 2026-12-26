@@ -133,7 +133,14 @@ fun rowMediaOf(media: PlaceMedia): RowMedia {
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
 
 @Serializable
-data class ForecastHour(val time: String = "", val tempC: Double = 0.0, val sky: String = "cloudy")
+data class ForecastHour(
+    /** The temperature and the wind are at this time, [sky] and [precipMm] of the hour before it (`hoursAhead`). */
+    val time: String = "",
+    val tempC: Double = 0.0,
+    val sky: String = "cloudy",
+    val precipMm: Double? = null,
+    val windKph: Double? = null,
+)
 
 @Serializable
 data class ForecastDay(
@@ -159,6 +166,9 @@ data class Forecast(
     val hours: List<ForecastHour> = emptyList(),
     val days: List<ForecastDay> = emptyList(),
 )
+
+/** An ES256 signature, base64url. */
+private val REVIEW_ID = Regex("[A-Za-z0-9_-]{86}")
 
 /** Photo paths are only ever ones of the places service's image proxy. */
 fun isProxiedImage(path: String): Boolean {
@@ -223,6 +233,10 @@ data class WeatherWarning(
     /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
     val issuer: String? = null,
     val issued: String? = null,
+    /** MeteoAlarm: the area in the service's own words, when its outline is an administrative boundary from OSM ("" without a name). */
+    val osmArea: String? = null,
+    /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+    val areasMissing: Boolean = false,
     /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
@@ -484,6 +498,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         )?.warnings.orEmpty()
     }
 
+    /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
+    suspend fun warningsMap(): WarningsMapAnswer? =
+        get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(",")))
+
+    /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
+    suspend fun warningAreas(ids: List<String>): WarningAreas? =
+        get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
+
     /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
     suspend fun air(at: LngLat): AirQuality? =
         get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
@@ -544,8 +566,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.city?.let { add("city" to it) }
         }
+        // only images of our own proxy
         return get<ReviewsResponse>("/api/places/v1/reviews", query)
+            ?.let { r -> r.copy(reviews = r.reviews.map { it.copy(photos = it.photos.filter { p -> isProxiedImage(p.url) }) }) }
     }
+
+    /** The review as it was signed, to edit it: the card's text has lost its line breaks. */
+    suspend fun reviewOriginal(id: String): ReviewOriginal? =
+        if (REVIEW_ID.matches(id)) get<ReviewOriginal>("/api/places/v1/reviews/original/$id", emptyList()) else null
 
     /** Summaries already had, by place id: a list shown again doesn't ask again. */
     private val reviewsByPlace = ServerCache(http) { java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>() }
@@ -575,7 +603,12 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         return places.mapNotNull { p -> summaries[p.id]?.orElse(null)?.let { p.id to it } }.toMap()
     }
 
-    /** Publishes a signed review; false when the service says no (or isn't reached). */
+    /** After a review of the place was written, edited or deleted here: the next list asks again. */
+    fun forgetSummary(place: Place) {
+        reviewsByPlace.current().values.remove(place.id)
+    }
+
+    /** Publishes a signed review, edit or deletion; false when the service says no (or isn't reached). */
     suspend fun publishReview(jwt: String): Boolean = try {
         http.postJson("/api/places/v1/reviews", reviewBody(jwt)).ok
     } catch (_: ApiException) {
