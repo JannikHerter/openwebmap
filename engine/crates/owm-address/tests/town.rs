@@ -245,7 +245,7 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
 
     // a part of the city that is longer than its border here says; the line between two cities; an island
     let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
-    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=12, name=Au")), (true, true));
     let mut line = river(12_000.0, "");
     line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
     assert_eq!(is_in(8, &line), (false, false));
