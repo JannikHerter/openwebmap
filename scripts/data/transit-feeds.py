@@ -633,6 +633,8 @@ def fetch_from(address, feed, old, seconds, checks):
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
+        if served and re.findall(r"^x-source:\s*(\S+)\s*$", headers, re.I | re.M) != [feed["url"]]:
+            raise Away("download: a file of another address than the list's")
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         # our server may have asked the publisher some days ago
         confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
@@ -820,7 +822,7 @@ def serve():
             name, text = LICENCES[f["licence"]]
             entries[fid] = {
                 "id": fid, "how": how, "made": made, **about,
-                "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
                 "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
                 "fileOf": st["date"], "confirmed": st["checked"],
             }
@@ -938,9 +940,8 @@ def broken(fid, why):
         return 1
     else:
         os.remove(path)
-        # (stays: its size, see watched, and that it was a trial's stored file, not one it loaded, see trial)
-        state[fid] = {**noted(st), "busiest": busiest(st), **{k: st[k] for k in ("stored",) if k in st},
-                      "broken": mark, "error": f"import: {mark['why']}"}
+        # (its size stays, see watched)
+        state[fid] = {**noted(st), "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -975,6 +976,15 @@ def listed_in(before):
     return old
 
 
+def from_there(feed, st):
+    """Whether a stored file came from the address the list has now."""
+    if "listed" in st:
+        return st["listed"] == feed["url"]
+    # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved):", feed["url"])
+    return bool(resolved) or st.get("source") in (None, feed["url"])
+
+
 def trial(before):
     """The download of a trial import (a pull request's, a branch's). It starts from the files of the last
     daily import (transit-store.py) and asks no publisher about them: on 2026-12-26 some ten trials
@@ -988,11 +998,23 @@ def trial(before):
     kept, load = [], set()
     for f in active():
         # (the stored file can be older than main's address)
-        same = (f["id"], f["url"]) in old and state.get(f["id"], {}).get("listed", f["url"]) == f["url"]
-        if same and os.path.exists(zip_of(f["id"])):
+        if (f["id"], f["url"]) in old and from_there(f, state.get(f["id"], {})) and os.path.exists(zip_of(f["id"])):
             kept.append(f["id"])
         else:
             load.add(f["id"])
+
+    # (so nobody takes a green trial as proof that a publisher answers, or for its newest file. Before
+    # anything can fail)
+    days = {fid: (state.get(fid, {}).get("checked") or "?")[:10] for fid in kept}
+    newest = max(days.values(), default="?")
+    older = [f"{fid} ({day})" for fid, day in days.items() if day != newest]
+    said = (f"This trial asks only for these feeds: {', '.join(f['id'] for f in active() if f['id'] in load) or 'none'}. "
+            f"The other {len(kept)} are stored files of the daily import, last confirmed on {newest}"
+            + (f", but {', '.join(older)}" if older else "") + ".\n")
+    print(f"==> {said}", flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(said + "\n")
 
     def again(fid):
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
@@ -1004,12 +1026,10 @@ def trial(before):
             # (what went wrong in the daily import isn't this branch's fault)
             st = state.setdefault(fid, {})
             st.pop("error", None)
-            st["stored"] = (st.get("checked") or "?")[:10]
             if why:
                 st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
                 print(f"    {fid}: {st['error']}")
     save_state(state)
-    print(f"==> {len(kept)} feeds from the last daily import, {len(load)} to load")
     if load:  # (none would mean all)
         download(load)
 
@@ -1041,15 +1061,6 @@ def new(before):
     print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
     if missing:
         print("Was a publisher only away for a moment? Then run the job again.")
-    # (so nobody takes a green trial as proof that a publisher answers, or for its newest file)
-    stored = {f["id"]: state[f["id"]]["stored"] for f in active() if "stored" in state.get(f["id"], {})}
-    if stored:
-        newest = max(stored.values())
-        loaded = [f["id"] for f in active() if f["id"] not in stored]
-        older = [f"{fid} ({day})" for fid, day in sorted(stored.items()) if day != newest]
-        print(f"Asked the publisher in this trial: {', '.join(loaded) or 'none'}. "
-              f"The other {len(stored)} feeds are files of the daily import, last confirmed on {newest}"
-              + (f", but {', '.join(older)}" if older else "") + ".")
     for fid, why in sorted(bad.items()):
         print(f"{fid} loaded, but the import had trouble with it: {why}", file=sys.stderr)
     if bad:

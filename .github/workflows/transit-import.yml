@@ -206,8 +206,9 @@ jobs:
         env:
           TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
         run: |
+          # (HEAD^1 is a pull request's target branch, and that needn't be main)
           main=HEAD^1
-          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+          if [[ $GITHUB_BASE_REF != main ]]; then
             git fetch -q --depth=1 origin main
             main=FETCH_HEAD
           fi

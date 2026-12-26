@@ -1489,7 +1489,7 @@ the import scripts runs the import too, without the upload,
 once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
 from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
 ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
-stops at any request that would change it. Its summary names the feeds it loaded: it says nothing about whether the other
+stops at any request that would change it. Its summary begins with the feeds it asks for. A green trial says nothing about whether the other
 publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
 the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
 (`workflow_dispatch`) on main uploads as well.
