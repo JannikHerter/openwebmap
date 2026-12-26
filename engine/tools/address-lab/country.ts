@@ -45,6 +45,29 @@ export function split(box: Box, spots: [number, number][], most: number): Box[] 
   ];
 }
 
+/**
+ * The dump often has several rows about one object, and not always at quite the same place: near a cut they would be in two pieces, and
+ * the object counted twice. All of them go to the piece of the one farthest west (of those the farthest south). Remembers only
+ * places as near to a cut as this, in degrees; in six regions two rows are at most 0.0084 apart.
+ */
+const APART = 0.02;
+
+/** In which piece the rows of an object belong, once all are noted; -1 for one that lies in none. */
+export function together(boxes: Box[]) {
+  const has = (b: Box, [lon, lat]: [number, number], more = 0) =>
+    lon >= b.w - more && lon < b.e + more && lat >= b.s - more && lat < b.n + more;
+  const first = new Map<string, [number, number]>();
+  return {
+    note(id: string, at: [number, number]) {
+      if (boxes.filter((b) => has(b, at, APART)).length < 2) return;
+      const known = first.get(id);
+      if (!known || at[0] < known[0] || (at[0] === known[0] && at[1] < known[1])) first.set(id, at);
+    },
+    piece: (id: string, at: [number, number]): number =>
+      boxes.findIndex((b) => has(b, first.get(id) ?? at)),
+  };
+}
+
 async function* lines(file: string) {
   for await (const line of createInterface({ input: createReadStream(file) })) yield line;
 }
@@ -106,16 +129,22 @@ if (import.meta.main) {
   mkdirSync(work, { recursive: true });
   writeFileSync(`${work}/places`, `${[...places].sort().join("\n")}\n`);
   await deal(`${dir}/truth.tsv`, boxes, (n) => `${work}/${n}.tsv`, REGISTER, point);
-  await deal(
-    `${dir}/dump.slim`,
-    boxes,
-    (n) => `${work}/${n}.slim`,
-    { lon: 0, lat: 0 },
-    (line) => {
-      const at = /"centroid":\[([-\d.e]+),([-\d.e]+)\]/.exec(line);
-      return at ? [Number(at[1]), Number(at[2])] : undefined;
-    },
-  );
+  const objects = together(boxes);
+  const slim = boxes.map((_, n) => createWriteStream(`${work}/${n}.slim`));
+  for (const last of [false, true])
+    for await (const line of lines(`${dir}/dump.slim`)) {
+      const place = /"centroid":\[([-\d.e]+),([-\d.e]+)\]/.exec(line);
+      const object = /"object_id":(\d+),"object_type":"(\w)"/.exec(line);
+      if (!place || !object) continue;
+      const [id, at] = [
+        `${object[2]}${object[1]}`,
+        [Number(place[1]), Number(place[2])] as [number, number],
+      ];
+      if (!last) objects.note(id, at);
+      const stream = last ? slim[objects.piece(id, at)] : undefined;
+      if (stream && !stream.write(`${line}\n`)) await new Promise((go) => stream.once("drain", go));
+    }
+  await Promise.all(slim.map((o) => new Promise((done) => o.end(done))));
   // settlements and borders are few, but needed from farther away; and the largest borders everywhere: one that is all around a
   // piece has no line near it
   const [far, large] = [`${work}/places.osm.pbf`, `${work}/large.osm.pbf`];

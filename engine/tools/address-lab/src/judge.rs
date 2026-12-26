@@ -332,9 +332,10 @@ impl Register {
         if agreed(|t| &t.place) {
             out[3] = verdict(same_place(&places, &first.place), !row.parts[CITY].is_empty());
             let shown = &row.parts[CITY];
-            let right = [&first.place, &first.municipality, &first.post, &first.post_short]
-                .iter()
-                .any(|t| same_place(shown, t));
+            // (any of them may be the right address)
+            let names =
+                |w: &Truth| [&w.place, &w.municipality, &w.post, &w.post_short].map(|t| same_place(shown, t));
+            let right = witnesses.iter().any(|w| names(w).contains(&true));
             out[4] = verdict(right, !shown.is_empty());
             out[5] = verdict(self.false_places(row, witnesses).is_empty(), true);
         }
@@ -426,6 +427,10 @@ mod tests {
         assert_eq!(verdict, judge([lines[1], lines[0]]));
         // the postcode and the village, but not the municipality and the post's town
         assert_eq!([1, 2, 3, 7].map(|f| verdict[f].is_some()), [true, false, true, false]);
+        // either town may be shown
+        let register = Register::read(lines.join("\n").as_bytes()).unwrap();
+        let shown = ["West", "East", "Nord"].map(|town| shows_in(&register, town, "Dorf")[4]);
+        assert_eq!(shown, [Some(Ok(())), Some(Ok(())), Some(Err(false))]);
     }
 
     #[test]
