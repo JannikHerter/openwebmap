@@ -124,9 +124,10 @@ describe("the timetable files our server passes on", () => {
   it("answers while the files are being replaced, and without any", async () => {
     list(entry("a", { sha256: "new" }));
     expect((await get("a.zip")).status).toBe(503);
-    for (const broken of ["[{", "{}", "null"]) {
+    const long = `${JSON.stringify([entry("a")])}${" ".repeat(1_000_000)}`;
+    for (const broken of ["[{", "{}", "null", "[null]", long]) {
       writeFileSync(join(dir, "files.json"), broken);
-      expect((await get("a.zip")).status, broken).toBe(404);
+      expect((await get("a.zip")).status, broken.slice(0, 9)).toBe(404);
     }
     expect((await get("a.zip", {}, app(100, { publishers: join(dir, "none") }))).status).toBe(404);
   });

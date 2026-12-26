@@ -7,7 +7,7 @@
 // And the transfers.txt of some feeds with the times to change that our timetable has, whose
 // publisher's portal asks for them: <id>-transfers.txt, from a list of the same kind that the import
 // writes (docs/data-sources/transit-timetable.md#the-times-to-change-we-use-as-files).
-import { open, readFile } from "node:fs/promises";
+import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
@@ -34,18 +34,25 @@ export interface ServedFile {
  * feed failed, and takes its own last good file. Three daily tries may fail before that.
  */
 const MAX_AGE_MS = 3 * 86_400_000;
+/** A list has under 1 KB per file. A longer one isn't read: the import's was uploaded. */
+const MAX_LIST_BYTES = 1_000_000;
 
 /** The file on the folder's list with this id. */
 async function find(dir: string, id: string): Promise<ServedFile | undefined> {
   let list: ServedFile[];
+  let handle: FileHandle | undefined;
   try {
-    list = JSON.parse(await readFile(join(dir, "files.json"), "utf8")) as ServedFile[];
+    handle = await open(join(dir, "files.json"));
+    if ((await handle.stat()).size > MAX_LIST_BYTES) return undefined;
+    list = JSON.parse(await handle.readFile("utf8")) as ServedFile[];
     if (!Array.isArray(list)) return undefined;
   } catch {
     return undefined; // (no file yet)
+  } finally {
+    await handle?.close();
   }
   // (the hash becomes part of a path, and the import's list was uploaded: a plain word only)
-  return list.find((f) => f.id === id && /^[\w-]+$/.test(f.sha256));
+  return list.find((f) => f?.id === id && /^[\w-]+$/.test(f.sha256));
 }
 
 /**
