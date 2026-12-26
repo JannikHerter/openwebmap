@@ -995,6 +995,15 @@ map tiles that look different after them. Its rule: a store that took changes eq
 built from nothing (`owm-living compare`). It is the first part of taking edits over within minutes instead of
 once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
 
+### The search's records from OSM (`engine/tools/owm-places`, not in use yet)
+
+The search index is built from Photon's dumps, which somebody else computes with Nominatim. This program
+is to make the same records from OSM itself. It has the parts around the address rules: it finds the
+places in OSM, writes records with names and addresses as in the dumps, lists what an update changed, and scores the result against
+a dump, row by row. The rules themselves (which street, town and postcode something belongs to) are written
+separately, from scratch, because Nominatim's are under a licence that can't be combined with ours
+([its README](../engine/tools/owm-places/README.md)).
+
 ## Data flow of a traffic report
 
 1. Autobahn API returns a closure on the A1 with a LineString in driving direction.
