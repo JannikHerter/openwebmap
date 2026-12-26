@@ -107,7 +107,7 @@ done
 # Only known, bounded commands may share a small host. Never infer the contents
 # of a shell batch. A nested call inherits its outer job's limits and ticket.
 if [[ $profile == auto ]]; then
-  profile=batch
+  profile="batch"
   # (own-network.sh changes only the network the command sees: `test:e2e`)
   inner=("$@")
   [[ ${inner[0]##*/} == own-network.sh ]] && inner=("${inner[@]:1}")
@@ -158,7 +158,7 @@ if [[ -r /proc/self/cgroup ]]; then
   # A runner can have a user bus while the agent runs in a system service.
   # Only processes inside this user's manager can inherit their user slice.
   elif [[ $path == */user@"$UID".service/* && -S ${XDG_RUNTIME_DIR:-}/systemd/private ]] &&
-       systemd-run --help 2>/dev/null | grep -q -- --expand-environment; then
+       systemd-run --help 2>/dev/null | grep -- --expand-environment >/dev/null; then
     props=()
     if ((limit)); then
       props=(-p "MemoryMax=${limit}M" -p MemorySwapMax=0 -p "CPUQuota=$cpu%")
@@ -582,7 +582,7 @@ coproc GUARD {
     check || stop $?
   done
   if [[ $action == gone ]]; then kill -TERM -- "-$job" 2>/dev/null; fi
-  if [[ $action != done ]]; then linger; fi
+  if [[ $action != "done" ]]; then linger; fi
   exit "$stopped"
 }
 guard=$!
@@ -609,8 +609,11 @@ wait_for_exit() {
       wait "$1"
       return $?
     fi
-    # wait returns early (>128) when a trapped signal arrives
-    kill -0 "$1" 2>/dev/null || return "$status"
+    # wait returns early (>128) when a trapped signal arrives. If the process has ended since,
+    # that status is still the signal's: ask again for its own.
+    kill -0 "$1" 2>/dev/null && continue
+    wait "$1"
+    return $?
   done
 }
 wait_for_exit "$job"
@@ -627,7 +630,7 @@ rm -f "$status_file"
 if ((${#forwarded[@]})); then
   echo wait
 else
-  echo done
+  echo "done"
 fi >&"${GUARD[1]}"
 wait_for_exit "$guard"
 stopped_by=$?

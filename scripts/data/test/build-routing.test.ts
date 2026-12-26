@@ -33,7 +33,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
-    "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
+    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_STAMP=\${PAIRS:-}\nOVERTURE_COUNTRIES=(DE NL)\n`,
   );
   writeFileSync(
     join(root, "scripts/data/download.sh"),
@@ -41,6 +41,11 @@ beforeEach(() => {
     {
       mode: 0o755,
     },
+  );
+  mkdirSync(join(root, "scripts/data/default-speeds"));
+  copyFileSync(
+    join(SCRIPTS, "default-speeds/default_speeds.json.gz"),
+    join(root, "scripts/data/default-speeds/default_speeds.json.gz"),
   );
   // compiles the patched image, prints its name
   writeFileSync(
@@ -100,6 +105,16 @@ exit 0
 `,
   );
   chmodSync(join(root, "bin/docker"), 0o755);
+  // the download of default_speeds.json: STUB_SPEEDS, or a server that fails if that is empty
+  writeFileSync(
+    join(root, "bin/curl"),
+    `#!/bin/sh
+[ -n "$STUB_SPEEDS" ] || exit 22
+while [ "$1" != -o ]; do shift; done
+echo "$STUB_SPEEDS" >"$2"
+`,
+    { mode: 0o755 },
+  );
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -118,6 +133,7 @@ function buildRouting(
           STUB_CODES: "DE NL",
           STUB_BOUNDARIES_EXIT: "0",
           STUB_ADMINS_EXIT: "0",
+          STUB_SPEEDS: '["new"]',
           VALHALLA_IMAGE: "example/our-valhalla:1",
           ...env,
         },
@@ -147,7 +163,24 @@ describe("build-routing.sh", () => {
     );
     expect(calls()).not.toContain("docker compose");
     expect(config("build.json")).toEqual({ max_cache_size: 200_000_000 });
-    expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
+    expect(config("valhalla.json")).toEqual({
+      max_cache_size: 1_000_000_000,
+      owm_limit_speeds: true,
+    });
+  });
+
+  it("takes the list of closed ferries along, and builds no extract made with another", async () => {
+    const list = "region.closed-ferries";
+    const other = await buildRouting({ PAIRS: "cy-tr" });
+    expect(other.code).toBe(1);
+    expect(other.out).toContain("run scripts/data/download.sh osm");
+    expect(calls()).not.toContain("docker run");
+    writeFileSync(join(root, "data/valhalla", list), "cy-tr\n");
+    const same = await buildRouting({ PAIRS: "cy-tr" });
+    expect(same.code, same.out).toBe(0);
+    expect(readFileSync(join(root, "data/valhalla-next", list), "utf8")).toBe("cy-tr\n");
+    // opened again
+    expect((await buildRouting()).code).toBe(1);
   });
 
   it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
@@ -170,6 +203,7 @@ describe("build-routing.sh", () => {
     expect(r.code, r.out).toBe(0);
     expect(calls()).not.toContain("compiled");
     expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
+    expect(config("valhalla.json")).not.toHaveProperty("owm_limit_speeds");
     expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
   });
 
@@ -185,6 +219,8 @@ describe("build-routing.sh", () => {
   });
 
   it("still publishes the graph when the lower bounds fail, and can compute them later", async () => {
+    expect((await buildRouting({ LOWER_BOUNDS: "0" })).code).toBe(0);
+    expect(calls()).not.toContain("valhalla_build_lower_bounds");
     const failed = await buildRouting({ STUB_BOUNDS_EXIT: "137" });
     expect(failed.code, failed.out).toBe(0);
     expect(failed.out).toContain("WARNING: no lower bounds");
@@ -217,6 +253,7 @@ describe("build-routing.sh", () => {
       max_cache_size: 1_000_000_000,
       use_lru_mem_cache: false,
       lru_mem_cache_hard_control: false,
+      owm_limit_speeds: true,
     });
   });
 
@@ -351,6 +388,20 @@ describe("build-routing.sh", () => {
     expect(rebuilt.code, rebuilt.out).toBe(0);
     expect(rebuilt.out).toContain("cannot check admins.sqlite");
     expect(rebuilt.out).toContain("building admins.sqlite");
+  });
+
+  it("gets default_speeds.json before the build, or takes the kept copy", async () => {
+    const speeds = () =>
+      JSON.parse(readFileSync(join(root, "data/valhalla-next/default_speeds.json"), "utf8"));
+    expect((await buildRouting()).code).toBe(0);
+    expect(speeds()).toEqual(["new"]);
+    // a failed download, an error page
+    for (const answer of ["", "<html>"]) {
+      const r = await buildRouting({ STUB_SPEEDS: answer });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("using the copy in scripts/data/default-speeds");
+      expect(speeds()).toContainEqual(expect.objectContaining({ "iso3166-1": "LU" }));
+    }
   });
 
   it("only compresses build scratch and removes the loose tiles after a successful extract", async () => {

@@ -1,10 +1,11 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
+import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
+import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
-  around,
   chargedOffsets,
   isOn,
   LONG_WALK_S,
@@ -25,9 +26,13 @@ import type {
   MotisPlace,
   MotisPlan,
   PlanOffset,
+  Turn,
 } from "./motis.ts";
+import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import { namesPublishers } from "./sharing-credits.ts";
+import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
 /** How the walks to, from and between stops are made: on foot, or step-free. */
@@ -51,13 +56,19 @@ export interface AccessSide {
 }
 
 export interface PlanDeps {
+  /** Every search of the plan in MOTIS waits for its turn here (line.ts); none: at once. */
+  turn?: Turn;
   motis: Motis;
   valhalla: Valhalla;
   stationExits?: StationExits;
   /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
   rental?: RentalPlanner;
+  /** The feeds for an app that doesn't ask with `credits=1` (sharing-credits.ts); none: all. */
+  forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
   carParks?: CarParks;
+  /** Airports' terminals (airports.ts); none: a plan to an airport goes to the middle of it. */
+  airports?: Airports;
   /**
    * MOTIS' street_routing_max_prepost_transit_seconds / _max_direct_seconds. To and from the
    * stops only for vehicles: walks may take LONG_WALK_S.
@@ -207,6 +218,9 @@ async function fillLegs(
   };
 }
 
+/** Longer walks are routed: the tree doesn't tell whether they take a ferry. */
+const TREE_WALK_S = 900;
+
 export async function directWalk(
   valhalla: Valhalla,
   from: LatLon,
@@ -223,10 +237,12 @@ export async function directWalk(
   if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
   let r: { timeS: number; distM: number; shape: Array<[number, number]> } | undefined;
   const reach = walkFrom?.tree.snap(to.lat, to.lon);
-  if (walkFrom && reach)
+  if (walkFrom && reach && reach.timeS <= TREE_WALK_S)
     r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
   else {
     const routed = await valhalla.route(from, to, costing, signal);
+    // the ferry may not run then: the route knows no timetable (MOTIS has those with one)
+    if (routed?.ferry) return undefined;
     if (routed)
       r = {
         timeS: routed.timeS,
@@ -301,42 +317,70 @@ function cachedWalk(
   return v;
 }
 
-/** Plans looking for longer walks at once: in a city each holds ~30 MB (two large trees). */
+/**
+ * Plans looking for longer walks at once: in a city each holds ~30 MB (two large trees). So do up
+ * to MAX_AHEAD others, whose trees are there before it is their turn.
+ */
 const longWalkLimiter = new Limiter(3);
 
-/** After this the plan goes out without them: the apps wait 15 s for it. */
-const LONG_WALK_MS = 5_000;
+/** This long after the plain search the plan goes out without them: the apps wait 15 s for it. */
+const LONG_WALK_MS = 3_000;
 
 /**
- * MOTIS' answer (`plain`, its trips filled in) with those trips that walk farther than asked
- * for to the first or from the last stop and are worth it (longwalks.ts).
+ * They are only looked for if that won't take MOTIS longer than this: about as long again as the
+ * plain search, but for a day at most where that had to search several. (It takes longer for trips
+ * across countries, or when MOTIS is busy.)
  */
-async function planLongWalks(
-  deps: PlanDeps,
-  plain: Promise<{ res: MotisPlan; kept: MotisItinerary[]; filled: MotisItinerary[] }>,
-  q: {
-    from: LatLon;
-    to: LatLon;
-    time: Date;
-    query: URLSearchParams;
-    preMaxS: number;
-    postMaxS: number;
-    fast: ReturnType<typeof fastestDirect>;
-    /** The ways that aren't on foot (shared vehicles, park and ride). */
-    otherStart: AccessSide[];
-    otherDest: AccessSide[];
-    exits?: StationExits;
-  },
-  signal: AbortSignal,
-): Promise<MotisPlan> {
-  signal.throwIfAborted();
-  const [walkFrom, walkTo, { res, kept, filled }] = await Promise.all([
-    cachedWalk(deps, q.from, LONG_WALK_S, false, "pedestrian"),
-    cachedWalk(deps, q.to, LONG_WALK_S, true, "pedestrian"),
-    plain,
+const LONG_WALK_SEARCH_MS = 2_000;
+/** Nor after a plain search that took this long: the apps would give up. */
+const LONG_WALK_LAST_MS = 8_000;
+
+/**
+ * When MOTIS' first search took longer than this, those for better trips (transfers.ts,
+ * longwalks.ts) together get this share of that time: the apps wait 15 s, and the first answer
+ * is right without them. What missed changes cost has a limit of its own.
+ * The time in line for MOTIS (line.ts) counts too: the apps wait through both.
+ */
+const SLOW_MS = 3_000;
+const SLOW_MORE = 0.3;
+
+/**
+ * Nor is that search started before the plain trips are final (`withoutPointlessWalks`) when MOTIS'
+ * first one took longer than this for the same time of day: it may turn out to take too long.
+ */
+const LONG_WALK_EARLY_MS = 1_000;
+/** Plans that compute the two large trees while MOTIS still looks for the plain trips. */
+const MAX_AHEAD = 3;
+let plansAhead = 0;
+
+type LongWalkTrees = [WalkAccess | undefined, WalkAccess | undefined];
+
+/** The trees for the longer walks. Not tied to a request, see `cachedWalk`. */
+async function longWalkTrees(deps: PlanDeps, from: LatLon, to: LatLon): Promise<LongWalkTrees> {
+  return Promise.all([
+    cachedWalk(deps, from, LONG_WALK_S, false, "pedestrian"),
+    cachedWalk(deps, to, LONG_WALK_S, true, "pedestrian"),
   ]);
-  const page = pageOf(res, q.query);
-  if (!page) return res;
+}
+
+interface LongWalkInput {
+  query: URLSearchParams;
+  preMaxS: number;
+  postMaxS: number;
+  fast: ReturnType<typeof fastestDirect>;
+  /** The ways that aren't on foot (shared vehicles, park and ride). */
+  otherStart: AccessSide[];
+  otherDest: AccessSide[];
+  exits?: StationExits;
+}
+
+/** The searches for trips with longer walks, once the trees are there. */
+function longWalkSearch(
+  deps: PlanDeps,
+  [walkFrom, walkTo]: LongWalkTrees,
+  q: LongWalkInput,
+  signal: AbortSignal,
+) {
   const start = [walkSide(walkFrom), ...q.otherStart];
   const dest = [walkSide(walkTo, q.exits), ...q.otherDest];
   const pre = mergeOffsets(start);
@@ -347,59 +391,91 @@ async function planLongWalks(
     o.mode === "WALK" && o.duration > ceilMinutes(maxS);
   const farFrom = fromOffsets.filter(farther(q.preMaxS));
   const farTo = toOffsets.filter(farther(q.postMaxS));
-  if (!farFrom.length && !farTo.length) return res;
   const nearFrom = fromOffsets.filter((o) => !farFrom.includes(o));
-  const nearTo = toOffsets.filter((o) => !farTo.includes(o));
-  // MOTIS would drop a walk to a bus that runs for one near by that has to be called, where the
-  // timetable doesn't type that as such: then the stops farther away are searched on their own
-  const sides: Array<[PlanOffset[], PlanOffset[]]> = res.itineraries.some(onCall)
-    ? [
-        [farFrom, toOffsets],
-        [nearFrom, farTo],
-        [nearFrom, nearTo],
-      ]
-    : [[fromOffsets, toOffsets]];
-  const search = async (time: Page) => {
-    const found = await Promise.all(
-      longWalkQueries(q.query, time, q.preMaxS, q.postMaxS).flatMap((query) =>
-        sides
-          .filter(([a, b]) => a.length && b.length)
-          .map(([a, b]) =>
-            deps.motis.plan(
-              query,
-              chargedOffsets(a, q.preMaxS),
-              chargedOffsets(b, q.postMaxS),
-              signal,
-            ),
-          ),
-      ),
-    );
-    return found.flatMap((r) => r.itineraries);
+  const done = new Map<string, Promise<MotisItinerary[]>>();
+  return {
+    start,
+    dest,
+    any: farFrom.length > 0 || farTo.length > 0,
+    /**
+     * MOTIS' trips in `time`, which must be answered `until` then (epoch ms). `plain`: the page's
+     * trips, of which only what the search depends on counts. The same search is made only once.
+     */
+    find(time: Page, plain: MotisItinerary[], until: number): Promise<MotisItinerary[]> {
+      // one change more than the page's trips: a walk is rarely worth it for a trip with even more
+      const maxTransfers = plain.length
+        ? Math.max(...plain.map((it) => it.transfers)) + 1
+        : undefined;
+      const called = plain.some(onCall);
+      const key = `${time.from} ${time.to} ${maxTransfers} ${called}`;
+      const known = done.get(key);
+      if (known) return known;
+      // MOTIS would drop a walk to a bus that runs for one near by that has to be called, where the
+      // timetable doesn't type that as such: then the stops farther away are searched on their own
+      const sides: Array<[PlanOffset[], PlanOffset[]]> = called
+        ? [
+            [farFrom, toOffsets],
+            [nearFrom, farTo],
+          ]
+        : [[fromOffsets, toOffsets]];
+      const timeoutS = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+      const found = Promise.all(
+        longWalkQueries(q.query, time, q.preMaxS, q.postMaxS, maxTransfers, timeoutS).flatMap(
+          (query) =>
+            sides
+              .filter(([a, b]) => a.length && b.length)
+              .map(([a, b]) =>
+                deps.motis.plan(
+                  query,
+                  chargedOffsets(a, q.preMaxS),
+                  chargedOffsets(b, q.postMaxS),
+                  signal,
+                  deps.turn,
+                ),
+              ),
+        ),
+      ).then((all) => all.flatMap((r) => r.itineraries));
+      done.set(key, found);
+      return found;
+    },
   };
+}
+
+/**
+ * MOTIS' answer (`plain`, its trips filled in) with those trips that walk farther than asked
+ * for to the first or from the last stop and are worth it (longwalks.ts).
+ */
+async function planLongWalks(
+  { res, kept, filled }: { res: MotisPlan; kept: MotisItinerary[]; filled: MotisItinerary[] },
+  page: Page,
+  { preMaxS, postMaxS, fast }: LongWalkInput,
+  search: Promise<ReturnType<typeof longWalkSearch>>,
+  /** When the plan goes out without them (epoch ms). */
+  until: number,
+  /** Only in the first stretch of the page: there is no time for more. */
+  once: boolean,
+): Promise<MotisPlan> {
+  const { any, start, dest, find } = await search;
+  if (!any) return res;
   const trips = filled.map((it, i) => ({ it, at: timeOn(page, kept[i] ?? it) }));
-  for (const stretch of stretches(page)) {
-    // also the trips around it, only to compare with: the pages before and after have them
-    const time = around(stretch, q.time);
-    const others = [...filled];
+  for (const stretch of stretches(page).slice(0, once ? 1 : undefined)) {
     const far = new Map<MotisItinerary, number>();
-    for (const it of await search(time)) {
-      const long = realWalks(it, q.preMaxS, q.postMaxS);
-      const at = timeOn(page, long ?? it);
-      if (!isOn(time, at) || slowerThanDirect(long ?? it, q.fast)) continue;
-      if (long) far.set(await fillLegs(long, start, dest), at);
-      // on the page only those it shows count: this one may have gone for an on-call bus
-      else if (!isOn(page, at)) others.push(it);
+    for (const it of await find(stretch, res.itineraries, until)) {
+      const long = realWalks(it, preMaxS, postMaxS);
+      if (!long || !isOn(stretch, timeOn(page, long)) || slowerThanDirect(long, fast)) continue;
+      far.set(await fillLegs(long, start, dest), timeOn(page, long));
     }
-    const added = worthWalking(others, [...far.keys()])
-      .map((it) => ({ it, at: far.get(it) ?? 0 }))
-      .filter((t) => isOn(stretch, t.at));
+    const added = worthWalking(filled, [...far.keys()]).map((it) => ({ it, at: far.get(it) ?? 0 }));
     if (added.length) return withLongWalks(res, trips, added, page, stretch);
   }
   return res;
 }
 
 export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    p.catch(() => {}); // nobody waits for it: its own failure would end the process
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
@@ -420,7 +496,13 @@ export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
  * Shared-vehicle options being computed, per trip: the app asks for a quick and a full plan
  * of the same trip at once. Only while in flight: a finished one holds its Valhalla trees.
  */
-const rentalInFlight = new Map<string, { waiting: number; trip?: Promise<RentalTrip> }>();
+const rentalInFlight = new Map<string, RentalJob>();
+
+interface RentalJob {
+  /** Requests that want its answer now, from when they join until they have it or go away. */
+  waiting: number;
+  trip?: Promise<RentalTrip>;
+}
 
 async function cachedRental(
   rental: RentalPlanner,
@@ -441,35 +523,91 @@ async function cachedRental(
     q.postMaxS,
     q.directMaxS,
     q.arriveBy,
+    // (an old app must not get a new one's vehicles)
+    !q.feeds,
     Math.floor(q.time.getTime() / 60_000),
   ].join(",");
-  let job = rentalInFlight.get(key);
-  if (!job) {
-    job = { waiting: 0 };
-    rentalInFlight.set(key, job);
-  }
+  const job: RentalJob = rentalInFlight.get(key) ?? { waiting: 0 };
+  rentalInFlight.set(key, job);
+  // (after a skipped one there may be a new one for the same trip already)
+  const forget = () => {
+    if (rentalInFlight.get(key) === job) rentalInFlight.delete(key);
+  };
+  // Asked when its turn comes. Whoever joins until then gets this one's answer; if nobody waits,
+  // it is forgotten in the same step, so nobody can join it and get the skip's error.
+  const wanted = () => {
+    if (!job.waiting) forget();
+    return job.waiting > 0;
+  };
   // Join before waiting so a request that needs a fresh walking tree can still use
   // a ride that finishes first. Each request can cancel its own wait for the walks.
-  if (!job.trip) {
-    job.waiting++;
-    try {
+  job.waiting++;
+  try {
+    if (!job.trip) {
       const [walkFrom, walkTo] = await Promise.all([walkFromP, walkToP]);
       signal?.throwIfAborted();
       if (!job.trip) {
-        job.trip = detach(() => rental.plan({ ...q, walkFrom, walkTo }));
-        const done = () => rentalInFlight.delete(key);
-        job.trip.then(done, done);
+        job.trip = detach(() => rental.plan({ ...q, walkFrom, walkTo }, wanted));
+        job.trip.then(forget, forget);
       }
-    } finally {
-      job.waiting--;
-      if (!job.waiting && !job.trip) rentalInFlight.delete(key);
     }
+    return await (signal ? raceAbort(job.trip, signal) : job.trip);
+  } finally {
+    job.waiting--;
+    if (!job.waiting && !job.trip) forget();
   }
-  return signal ? raceAbort(job.trip, signal) : job.trip;
+}
+
+/** Not marked by `withoutSteps`, which only looks at trips in a wheelchair. */
+const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
+
+/** No further terminal is tried after this: the apps wait 15 s. */
+const OTHER_TERMINALS_MS = 5_000;
+
+/**
+ * Where to plan to (or from) when that end of the trip is an airport's own point: its terminals
+ * with a stop in reach, the main one first (none: no stop near any). Undefined: no airport.
+ */
+function terminalDoors(
+  deps: PlanDeps,
+  place: string | null,
+  signal?: AbortSignal,
+): Promise<Door[]> | undefined {
+  const p = parsePlace(place);
+  const doors = p && deps.airports?.doorsAt(deps, p);
+  if (!doors) return undefined;
+  return (signal ? raceAbort(doors, signal) : doors).catch((e) => {
+    if (signal?.aborted) throw e;
+    console.error(
+      `${new Date().toISOString()} terminals failed, planning to the airport's middle:`,
+      e instanceof Error ? e.message : e,
+    );
+    return [];
+  });
+}
+
+/** The terminals' names at the ends of the trips: MOTIS calls both ends START and END. */
+function nameTerminals(plan: MotisPlan, from?: Door, to?: Door): MotisPlan {
+  if (!from?.name && !to?.name) return plan;
+  const named = (it: MotisItinerary): MotisItinerary => {
+    const legs = [...it.legs];
+    const first = legs[0];
+    if (from?.name && first?.from.name === "START")
+      legs[0] = { ...first, from: { ...first.from, name: from.name } };
+    const last = legs.at(-1);
+    if (to?.name && last?.to.name === "END")
+      legs[legs.length - 1] = { ...last, to: { ...last.to, name: to.name } };
+    return { ...it, legs };
+  };
+  return { ...plan, direct: plan.direct.map(named), itineraries: plan.itineraries.map(named) };
 }
 
 /** Parameters MOTIS must not see: we do the street routing. */
 const STREET_PARAMS = [
+  // (ours: what missing a change costs, changes.ts)
+  "missedChanges",
+  // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
+  "credits",
   "preTransitModes",
   "postTransitModes",
   "directModes",
@@ -489,6 +627,53 @@ export async function plan(
   params: URLSearchParams,
   signal?: AbortSignal,
 ): Promise<MotisPlan> {
+  const starts = terminalDoors(deps, params.get("fromPlace"), signal);
+  const goals = terminalDoors(deps, params.get("toPlace"), signal);
+  // (most plans: at once, with nothing to wait for)
+  if (!starts && !goals) return planBetween(deps, params, signal);
+  const [from = [], to = []] = await Promise.all([starts, goals]);
+  // The main terminal is the largest, which isn't always one that public transport serves then:
+  // the others follow, the pairs with the main ones first
+  const pairs = (from.length ? from : [undefined])
+    .flatMap((a, i) => (to.length ? to : [undefined]).map((b, j) => ({ a, b, rank: i + j })))
+    .filter(({ a, b }) => a || b)
+    .sort((x, y) => x.rank - y.rank);
+  const until = Date.now() + OTHER_TERMINALS_MS;
+  /** The way to a terminal without public transport: on foot, and only by a shared bike. */
+  let walk: { res: MotisPlan; fast: ReturnType<typeof fastestDirect> } | undefined;
+  let ride: MotisPlan | undefined;
+  for (const { a, b, rank } of pairs) {
+    if (rank && Date.now() > until) break;
+    const query = new URLSearchParams(params);
+    if (a) query.set("fromPlace", `${a.lat},${a.lon}`);
+    if (b) query.set("toPlace", `${b.lat},${b.lon}`);
+    const found = await planBetween(deps, query, signal);
+    const res = nameTerminals(found, a, b);
+    // (no bus to a terminal farther away instead of a shorter walk)
+    const { fast } = walk ?? {};
+    if (found.itineraries.some((it) => !fast || !slowerThanDirect(it, fast))) return res;
+    const direct = fastestDirect(found.direct.filter(stepFree), directFactor(params));
+    if (Number.isFinite(direct.walk)) walk ??= { res, fast: direct };
+    else if (res.direct.length) ride ??= res;
+  }
+  if (walk) return walk.res;
+  // (a shared bike to a terminal must not hide the bus to the airport either)
+  const middle = await planBetween(deps, params, signal);
+  return ride && !middle.itineraries.length ? ride : middle;
+}
+
+/** How much longer than walking the whole way a trip may take (MOTIS' parameter). */
+function directFactor(params: URLSearchParams): number {
+  const factor = Number(params.get("fastestDirectFactor") ?? "1");
+  return Number.isFinite(factor) && factor > 0 ? factor : 1;
+}
+
+async function planBetween(
+  deps: PlanDeps,
+  params: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<MotisPlan> {
+  const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
   if (!from || !to) throw new PlanError(400, "fromPlace and toPlace must be coordinates");
@@ -505,7 +690,6 @@ export async function plan(
   const directMax = seconds(params, "maxDirectTime", 1800, deps.maxDirectS);
   // MOTIS returns the direct trips on the first page only
   const firstPage = !params.get("pageCursor");
-  const factor = Number(params.get("fastestDirectFactor") ?? "1");
   // MOTIS' parameter: without its street graph MOTIS ignores it, so the walks (ours) are
   // step-free here; shared bikes and scooters are no option in a wheelchair
   const wheelchair = params.get("pedestrianProfile") === "WHEELCHAIR";
@@ -517,10 +701,15 @@ export async function plan(
   // the car park isn't checked for steps (withoutSteps looks at the first and last leg)
   const parkRide = preModes.has("CAR") && !wheelchair && !!deps.carParks?.size;
   if (parkRide) preModes.delete("RENTAL");
-  const rentalAny =
-    !wheelchair &&
-    !!deps.rental &&
-    (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
+  const sharing =
+    !wheelchair && (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
+  const rentalAny = sharing && !!deps.rental;
+  // With shared vehicles the apps ask for 20 min, which is meant for the ride. Trips are compared
+  // with the walk they ask for without, or some slower than walking would be left.
+  const walkMax =
+    sharing && directMax > 0
+      ? Math.max(directMax, Math.min(COMPARED_WALK_S, deps.maxDirectS))
+      : directMax;
   const sharedFrom =
     preModes.has("WALK") || preModes.has("RENTAL") || rentalAny
       ? cachedWalk(deps, from, preMax, false, walking)
@@ -539,7 +728,7 @@ export async function plan(
     walkToP,
     firstPage && directModes.has("WALK")
       ? walkFromP.then((wf) =>
-          directWalk(deps.valhalla, from, to, directMax, time, arriveBy, signal, wf, walking),
+          directWalk(deps.valhalla, from, to, walkMax, time, arriveBy, signal, wf, walking),
         )
       : undefined,
     rentalAny && deps.rental
@@ -556,6 +745,7 @@ export async function plan(
             directMaxS: directMax,
             time,
             arriveBy,
+            ...(deps.forOldApps && !namesPublishers(params) && { feeds: deps.forOldApps }),
           },
           walkFromP,
           walkToP,
@@ -592,9 +782,9 @@ export async function plan(
   if (preModes.has("WALK") || preModes.has("RENTAL")) startSides.push(walkSide(walkFrom));
   if (postModes.has("WALK") || postModes.has("RENTAL"))
     destSides.push(walkSide(walkTo, wheelchair ? undefined : deps.stationExits));
-  if (rent?.start) startSides.push(rent.start);
+  if (rent?.start) startSides.push(shorterRides(rent.start, rent.direct));
   if (parked) startSides.push(parked);
-  if (rent?.dest) destSides.push(rent.dest);
+  if (rent?.dest) destSides.push(shorterRides(rent.dest, rent.direct));
   let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
   );
@@ -605,25 +795,27 @@ export async function plan(
   // keep public transport out (it can't be taken), a step-free detour counts with its own time
   if (wheelchair) direct = await withoutSteps(deps.valhalla, direct, signal, window);
   // only a walk known to be step-free counts
-  const usable = wheelchair
-    ? direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked))
-    : direct;
-  // As MOTIS did with its own direct trips: nothing that takes as long as going directly
-  const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
+  const usable = wheelchair ? direct.filter(stepFree) : direct;
+  // Nothing that takes as long as walking the whole way (MOTIS' rule for all its direct trips)
+  const fast = fastestDirect(usable, directFactor(params));
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
   for (const p of STREET_PARAMS) query.delete(p);
   query.set("directModes", "");
+  // the walks between stops of the import (transfers.ts): only the first search has them
+  query.set("useRoutedTransfers", "false");
 
+  const keep = (its: MotisItinerary[]) =>
+    withoutPointlessDrives(its.filter((it) => !slowerThanDirect(it, fast)));
   const fill = async (res: MotisPlan) => {
-    const kept = withoutPointlessDrives(
-      res.itineraries.filter((it) => !slowerThanDirect(it, fast)),
-    );
+    const kept = keep(res.itineraries);
+    // (a ride routed only now can turn out some minutes longer, now and then longer than the walk:
+    // the trip stays, as the walk to its tram isn't in MOTIS' answer)
     const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
     return { res: { ...res, direct, itineraries: filled }, kept, filled };
   };
-  // MOTIS doesn't look for public transport when the fastest direct trip takes ≤ 5 min
+  // MOTIS doesn't look for public transport when walking takes ≤ 5 min
   if (!fromOffsets.length || !toOffsets.length || fast.all <= 300)
     // no stop in reach on one side (MOTIS would find nothing either), or right next door
     return {
@@ -632,50 +824,257 @@ export async function plan(
       direct,
       itineraries: [],
     };
-  const plain = deps.motis.plan(query, fromOffsets, toOffsets, signal).then(fill);
+  /** When the searches for better trips must be done (epoch ms), if the first one was slow. */
+  const slow: { until?: number } = {};
+  // with the walks between stops; not in a wheelchair: they have whatever steps there are
+  const routed = new URLSearchParams(query);
+  routed.set("useRoutedTransfers", String(!wheelchair));
+  /** The search for the ways on after missed changes, if they are asked for. */
+  const waysOn = (res: MotisPlan) => {
+    if (params.get("missedChanges") !== "true" || !res.itineraries.length) return undefined;
+    const until = Math.min(Date.now() + MISSED_CHANGES_MS, began + MISSED_CHANGES_UNTIL_MS);
+    const left = () => Math.max(0, until - Date.now());
+    const ended = left() > 0 ? AbortSignal.timeout(left()) : AbortSignal.abort();
+    const stop = signal ? AbortSignal.any([signal, ended]) : ended;
+    const search: SearchOn = async (q, departures) => {
+      const found = await deps.motis.departures(q, departures, toOffsets, left(), stop, deps.turn);
+      const complete = async (itineraries: MotisItinerary[]) => {
+        for (const { legs } of itineraries) nameTrains(legs);
+        const filled = await Promise.all(itineraries.map((it) => fillLegs(it, [], destSides)));
+        return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+      };
+      return Promise.all(found.map((its) => its && complete(its).catch(() => undefined)));
+    };
+    return { search, stop };
+  };
+  /** Those of MOTIS' first trips: most stay in the plan. */
+  let ahead: WaysAhead | undefined;
+  /** The plan with what each missed change costs, if asked for: last, over all its trips. */
+  const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
+    const ways = waysOn(res);
+    if (!ways) return res;
+    // no trip is recommended where walking is quicker than all of them
+    const suggesting = firstPage && !quickestOnFoot(res);
+    const { search, stop } = ways;
+    const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
+    const itineraries = await suggest(res.itineraries, o);
+    signal?.throwIfAborted();
+    return { ...res, itineraries };
+  };
+  const search = async (
+    first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
+  ) => {
+    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
+    const began = Date.now();
+    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
+    const tookMs = Date.now() - began;
+    if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
+    try {
+      const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
+        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
+        const leftMs = Math.max(0, slow.until - Date.now());
+        q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
+        const deadline = AbortSignal.timeout(leftMs);
+        const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
+      });
+      repaired.catch(() => {}); // (awaited below)
+      if (!slow.until) {
+        // (after it: in the line for MOTIS it comes first)
+        const trips = keep(res.itineraries);
+        const ways = waysOn({ ...res, itineraries: trips });
+        if (ways) ahead = waysAhead(trips, routed, ways.search, ways.stop);
+        first?.(res, trips, tookMs);
+      }
+      return { ...res, itineraries: await repaired };
+    } catch (e) {
+      // (the trips are right, some may walk more than they need to)
+      if (signal?.aborted) throw e;
+      console.error(
+        `${new Date().toISOString()} plan without walks between stops failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return res;
+    }
+  };
   if (wheelchair) {
-    const { res, filled } = await plain;
-    return { ...res, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
+    const { res, filled } = await search().then(fill);
+    const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
+    return weighed({ ...res, itineraries });
   }
+  const shown = async (found: MotisPlan) => {
+    let res = found;
+    // (a walk known already has dropped all that is slower)
+    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+      const deadline = AbortSignal.timeout(COMPARE_MS);
+      const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);
+      try {
+        res = await withoutMuchSlowerThanWalking(
+          found,
+          distanceM(from, to) / deps.valhalla.walkSpeed,
+          () => raceAbort(walk(), stop),
+          firstPage,
+        );
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        console.error(
+          `${new Date().toISOString()} walk to compare with failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+    const [chosen, filled] = await Promise.all([
+      weighed(res),
+      fillTransfers(deps.valhalla, res.itineraries, signal),
+    ]);
+    // (`weighed` leaves out trips and changes rides, not walks)
+    const walks = new Map<MotisLeg, MotisLeg | undefined>();
+    for (const [i, it] of res.itineraries.entries())
+      for (const [k, leg] of it.legs.entries()) walks.set(leg, filled[i]?.legs[k]);
+    const itineraries = chosen.itineraries.map((it) => ({
+      ...it,
+      legs: it.legs.map((leg) => walks.get(leg) ?? leg),
+    }));
+    return { ...chosen, itineraries };
+  };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
   const quick = params.get("numItineraries") === "1";
   const onFoot = preModes.has("WALK") && postModes.has("WALK");
-  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return (await plain).res;
-  const deadline = AbortSignal.timeout(LONG_WALK_MS);
-  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  const longer = raceAbort(
-    longWalkLimiter.run(() =>
-      planLongWalks(
-        deps,
-        plain,
-        {
-          from,
-          to,
-          time,
-          query,
-          preMaxS: preMax,
-          postMaxS: postMax,
-          fast,
-          otherStart: startSides.slice(1),
-          otherDest: destSides.slice(1),
-          ...(deps.stationExits ? { exits: deps.stationExits } : {}),
-        },
-        stop,
-      ),
-    ),
-    stop,
-  ).catch((e) => {
-    // the plain trips are right without them
-    if (!signal?.aborted)
-      console.error(
-        `${new Date().toISOString()} longer walks failed:`,
-        e instanceof Error ? e.message : e,
-      );
-    return undefined;
-  });
-  const { res } = await plain;
-  return (await longer) ?? res;
+  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S)
+    return shown((await search().then(fill)).res);
+  const input: LongWalkInput = {
+    query,
+    preMaxS: preMax,
+    postMaxS: postMax,
+    fast,
+    otherStart: startSides.slice(1),
+    otherDest: destSides.slice(1),
+    ...(deps.stationExits ? { exits: deps.stationExits } : {}),
+  };
+  const over = new AbortController();
+  const stop = signal ? AbortSignal.any([signal, over.signal]) : over.signal;
+  const longer = (trees: Promise<LongWalkTrees>) => {
+    const s = trees.then((t) => {
+      stop.throwIfAborted();
+      return longWalkSearch(deps, t, input, stop);
+    });
+    s.catch(() => {}); // (whoever needs it awaits it)
+    return s;
+  };
+  // What doesn't depend on MOTIS' first answer starts next to it: the trees take as long
+  let early: ReturnType<typeof longer> | undefined;
+  const inTime = plansAhead < MAX_AHEAD;
+  if (inTime) plansAhead++;
+  try {
+    const asked = Date.now();
+    const plain = search((res, trips, tookMs) => {
+      // and what probably does not change any more, next to `withoutPointlessWalks`
+      const page = pageOf(res, query);
+      const day = page && stretches(page)[0];
+      if (!early || !day || tookMs * shareOf(day, page) > LONG_WALK_EARLY_MS) return;
+      const until = Date.now() + LONG_WALK_MS;
+      early.then((s) => (s.any ? s.find(day, trips, until) : undefined)).catch(() => {});
+    }).then(fill);
+    if (inTime) early = longer(longWalkTrees(deps, from, to));
+    const found = await plain;
+    const page = pageOf(found.res, query);
+    const day = page && stretches(page)[0];
+    if (!page || !day) return await shown(found.res);
+    const tookMs = Date.now() - asked;
+    const leftMs = slow.until ? slow.until - Date.now() : LONG_WALK_MS;
+    if (
+      tookMs * shareOf(day, page) > Math.min(LONG_WALK_SEARCH_MS, leftMs) ||
+      tookMs > LONG_WALK_LAST_MS
+    )
+      return await shown(found.res);
+    const deadline = AbortSignal.timeout(leftMs);
+    const until = Date.now() + leftMs;
+    const res = await raceAbort(
+      longWalkLimiter.run(() => {
+        deadline.throwIfAborted();
+        stop.throwIfAborted();
+        const s = early ?? longer(longWalkTrees(deps, from, to));
+        return planLongWalks(found, page, input, s, until, !!slow.until);
+      }),
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+    ).catch((e) => {
+      // the plain trips are right without them
+      if (!signal?.aborted)
+        console.error(
+          `${new Date().toISOString()} longer walks failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      return found.res;
+    });
+    over.abort();
+    return await shown(res);
+  } finally {
+    over.abort();
+    // the trees go on without the plan
+    const free = () => {
+      plansAhead--;
+    };
+    if (early) early.then(free, free);
+    else if (inTime) free();
+  }
+}
+
+/** The part of a page that a stretch of it covers. */
+const shareOf = (stretch: Page, page: Page): number =>
+  (stretch.to - stretch.from) / (page.to - page.from);
+
+/** Longer than this nobody waits for what a missed change costs: the plan goes without. */
+const MISSED_CHANGES_MS = 2500;
+/**
+ * Nor later than this after the plan began: the apps give up after 15 s, and the walks at the
+ * changes (transfers.ts) come after it. A slow first search leaves less time, or none.
+ */
+const MISSED_CHANGES_UNTIL_MS = 12_000;
+
+/** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
+function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {
+  const walks = direct.filter((it) => it.legs.every((l) => l.mode === "WALK"));
+  const walk = Math.min(...walks.map((it) => it.duration));
+  return itineraries.every((it) => it.duration >= walk);
+}
+
+/** The longest walk every trip is compared with: the apps' limit for one without sharing. */
+const COMPARED_WALK_S = 3600;
+
+/** After this a plan goes out without comparing it with a long walk. */
+const COMPARE_MS = 2_000;
+
+/** A trip that takes this many times as long as walking the whole way is none. */
+const MUCH_SLOWER = 3;
+
+/**
+ * Every trip is compared with a walk of up to an hour (COMPARED_WALK_S). Beyond that nobody
+ * compared: from the Gare du Nord to the Gare de Lyon, 67 min on foot, came trains by way of
+ * Strasbourg. Such trips are dropped, and the walk is shown if no trip that is left is faster.
+ * One that is only slower than a long walk stays: many would rather sit in a bus.
+ * (docs/data-sources/transit.md#much-slower-than-walking)
+ */
+export async function withoutMuchSlowerThanWalking(
+  res: MotisPlan,
+  /** no walk is faster (seconds): most plans need no route */
+  atLeastS: number,
+  walk: () => Promise<MotisItinerary | undefined>,
+  /** the direct ways are on the first page only */
+  firstPage: boolean,
+): Promise<MotisPlan> {
+  if (!res.itineraries.some((it) => it.duration >= MUCH_SLOWER * atLeastS)) return res;
+  const onFoot = await walk();
+  if (!onFoot) return res;
+  const itineraries = res.itineraries.filter((it) => it.duration < MUCH_SLOWER * onFoot.duration);
+  if (itineraries.length === res.itineraries.length) return res;
+  const faster = itineraries.some((it) => it.duration < onFoot.duration);
+  return {
+    ...res,
+    itineraries,
+    direct: firstPage && !faster ? [onFoot, ...(res.direct ?? [])] : res.direct,
+  };
 }
 
 /**
@@ -837,24 +1236,32 @@ export async function withoutSteps(
 
 const minutes = (s: number) => Math.round(s / 60) * 60;
 
-/** The fastest direct trip (seconds, whole minutes) overall, on foot and by shared vehicle. */
-export function fastestDirect(
-  direct: MotisItinerary[],
-  factor = 1,
-): { all: number; walk: number; rental: number } {
+/**
+ * The fastest direct walk (seconds, whole minutes), and `all`: what every trip has to beat. MOTIS
+ * counts a direct ride too, but then a bike of 14 min hides every tram of 15, for people who'd
+ * rather not ride as well.
+ */
+export function fastestDirect(direct: MotisItinerary[], factor = 1): { all: number; walk: number } {
   let walk = Number.POSITIVE_INFINITY;
-  let rental = Number.POSITIVE_INFINITY;
-  for (const d of direct) {
-    const s = minutes(d.duration);
-    if (d.legs.some((l) => l.mode === "RENTAL")) rental = Math.min(rental, s);
-    else walk = Math.min(walk, s);
-  }
-  return { all: minutes(Math.min(walk, rental) * factor), walk, rental };
+  for (const d of direct)
+    if (!d.legs.some((l) => l.mode === "RENTAL")) walk = Math.min(walk, minutes(d.duration));
+  return { all: minutes(walk * factor), walk };
+}
+
+/**
+ * Without the rides to (from) a stop that take as long as riding the whole way. They have to go
+ * before MOTIS plans: of the trips with the same tram it answers only the one that gets to it
+ * sooner, so if a trip with a ride were left out of its answer, the tram would be gone, though
+ * one can walk to it.
+ */
+function shorterRides(side: AccessSide, direct: MotisItinerary[]): AccessSide {
+  const ride = Math.min(...direct.map((d) => minutes(d.duration)));
+  return { ...side, offsets: side.offsets.filter((o) => o.duration < ride) };
 }
 
 /**
  * MOTIS' remove_slower_than_fastest_direct: an offset that, with the shortest one on the
- * other side, takes as long as the fastest direct trip can't be part of a faster trip.
+ * other side, takes as long as walking the whole way can't be part of a faster trip.
  */
 export function pruneOffsets(
   side: PlanOffset[],
@@ -868,13 +1275,9 @@ export function pruneOffsets(
 
 /**
  * MOTIS' direct_filter and nigiri's bound: an itinerary is dropped when it takes as long as
- * the fastest direct trip, or walks (rides) as long as walking (riding) the whole way at its
- * start, its end or both together.
+ * walking the whole way, or walks as long as that at its start, its end or both together.
  */
-export function slowerThanDirect(
-  it: MotisItinerary,
-  fast: { all: number; walk: number; rental: number },
-): boolean {
+export function slowerThanDirect(it: MotisItinerary, fast: { all: number; walk: number }): boolean {
   if (minutes(it.duration) >= fast.all) return true;
   const first = it.legs[0];
   const last = it.legs[it.legs.length - 1];
@@ -887,11 +1290,8 @@ export function slowerThanDirect(
       : undefined;
   const a = offsetLeg(first, "START");
   const b = it.legs.length > 1 ? offsetLeg(last, "END") : undefined;
-  const directFor = (l: MotisLeg) => (l.mode === "WALK" ? fast.walk : fast.rental);
-  if (a && a.duration >= directFor(a)) return true;
-  if (b && b.duration >= directFor(b)) return true;
-  const kind = (l: MotisLeg) => (l.mode === "WALK" ? "WALK" : "RENTAL");
-  return !!a && !!b && kind(a) === kind(b) && a.duration + b.duration >= directFor(a);
+  const walked = (l: MotisLeg | undefined) => (l?.mode === "WALK" ? l.duration : 0);
+  return walked(a) + walked(b) >= fast.walk;
 }
 
 /** One offset per stop and mode: the fastest. */

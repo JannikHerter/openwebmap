@@ -25,7 +25,8 @@ test("a named stop changes active guidance only on Add stop, and driving closes 
       ...straightRoutes((body) => {
         const stops = stopsOf(body);
         const via = stops.length === 3;
-        if (via) detours.push(stops);
+        // (this answer doesn't end at every stop asked for: the app then asks if a closure is why)
+        if (via && !body.costing_options.auto.ignore_closures) detours.push(stops);
         const turn = (type: number, instruction: string, at: number, time: number) => ({
           ...{ type, instruction, time, length: 2.22 },
           ...{ begin_shape_index: at, end_shape_index: at + 1 },

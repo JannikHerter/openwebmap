@@ -9,7 +9,7 @@ the user or the address of a pin was impossible. Offline apps such as CoMaps shi
 index with every downloaded region and search it on the phone.
 
 Our server search is our own geocoder (ADR 0011): tantivy over the Photon dumps, with its own
-ranking (`apps/geocoder/src/search.rs`). A second ranking on the phone would give other answers
+ranking (`engine/crates/owm-search/src/search.rs`). A second ranking on the phone would give other answers
 for the same query, and the online one is tuned and measured per category
 (`apps/geocoder/eval`).
 
@@ -46,7 +46,7 @@ Every **offline region** gets a third file, its **region search index**
    whose index fails while searching is left out and the others answer. `OfflineGeocoder` answers the geocoder's
    two requests (`/api`, `/reverse`) with the same GeoJSON as `format.rs`, so the app's
    `Geocoder` client stays as it is. The text folding is shared through test vectors that the
-   Rust side writes (`apps/geocoder/testdata/text-vectors.json`).
+   Rust side writes (`engine/crates/owm-search/testdata/text-vectors.json`).
 4. **A fallback, as for routing.** `SearchHttp` asks the server first; the phone answers when
    offline mode is on, Android reports no connection, or the server gives no geocoder's answer
    (no connection, nothing within 5 s, 5xx, something that is no FeatureCollection or no 400

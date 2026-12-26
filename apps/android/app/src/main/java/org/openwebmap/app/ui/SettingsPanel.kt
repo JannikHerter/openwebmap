@@ -129,6 +129,8 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
             hint = stringResource(R.string.rememberRecentHint), onChange = vm::setRememberRecent,
         )
         DataSettings(vm)
+        Title(stringResource(R.string.yourReviews))
+        ReviewKeySettings(vm)
 
         Title(stringResource(R.string.theme))
         for ((choice, label) in listOf(

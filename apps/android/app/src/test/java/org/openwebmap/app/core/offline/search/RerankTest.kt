@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Port of apps/geocoder/src/rerank.rs's tests. */
+/** Port of engine/crates/owm-search/src/rerank.rs's tests. */
 class RerankTest {
     @Test
     fun `house number in the street name`() {
@@ -27,6 +27,42 @@ class RerankTest {
     }
 
     @Test
+    fun `short names`() {
+        fun view(name: String, short: String, terms: List<String> = emptyList()) = View(
+            name = normPhrase(name),
+            secondary = listOf(normPhrase(name), normPhrase(short)),
+            short = listOf(normPhrase(short)),
+            terms = terms,
+        )
+        val store = view("Kaufhaus des Westens", "KaDeWe", listOf("berlin"))
+        // as exact as a name in another language, however it is typed
+        assertEquals(0.95, rerank(RerankQuery("KaDeWe"), store), 0.0)
+        assertEquals(0.95, rerank(RerankQuery("kadewe"), store), 0.0)
+        assertEquals(0.75, rerank(RerankQuery("KaDe"), store), 0.0)
+        assertTrue(rerank(RerankQuery("KaDeWe Berlin"), store) > 0.6)
+        // a few letters are one in capitals, else the start of a name ("Tumblingerstraße")
+        val uni = view("Technische Universität München", "TUM")
+        assertEquals(0.95, rerank(RerankQuery("TUM"), uni), 0.0)
+        assertEquals(rerank(RerankQuery("tum"), View(name = normPhrase("Tumblingerstraße"))), rerank(RerankQuery("tum"), uni), 0.0)
+        assertEquals(0.8, rerank(RerankQuery("Tum"), uni), 0.0)
+        // … which never counts less than without it
+        assertEquals(0.9, rerank(RerankQuery("burg"), view("Burg (Spreewald)", "Burg")), 0.0)
+        val eth = View(name = "swiss federal institute of technology", secondary = listOf("eth zurich", "eth"), short = listOf("eth"))
+        assertEquals(0.85, rerank(RerankQuery("eth"), eth), 0.0)
+    }
+
+    @Test
+    fun `a typo search doesn't correct words to abbreviations and official names`() {
+        fun names(vararg names: Pair<String, String>, typed: String) =
+            DocInfo("R1", mapOf(*names), null, null, IntArray(5), null, "DE", emptyMap(), null, 0, DoubleArray(0))
+                .onlyTypedRight(normPhrase(typed).split(' ')).names
+        val verden = arrayOf("default" to "Verden (Aller)", "short" to "Verden")
+        assertEquals(mapOf("default" to "Verden (Aller)"), names(*verden, typed = "Verdun"))
+        val uni = arrayOf("default" to "Heinrich-Heine-Universität", "short" to "Uni Düsseldorf;HHU")
+        assertEquals(mapOf(uni[0], "short" to "HHU"), names(*uni, typed = "hhu düseldorf"))
+    }
+
+    @Test
     fun `old names`() {
         val v = View(name = normPhrase("Institut für theatrale Zukunftsforschung"), old = listOf(normPhrase("Löwen")))
         // below an exact match (0.95 and up), as a current name that starts with the query
@@ -39,5 +75,44 @@ class RerankTest {
         val v = View(name = normPhrase("Avenue Clemenceau - Clemenceaulaan"), others = listOf("Avenue Clemenceau", "Clemenceaulaan").map(::normPhrase))
         assertEquals(0.95, rerank(RerankQuery("Avenue Clemenceau"), v), 0.0)
         assertEquals(0.8, rerank(RerankQuery("Avenue Clem"), v), 0.0)
+    }
+
+    private val names = mapOf("default" to "Gedimino pr.", "de" to "Gediminas-Prospekt", "old" to "Stalino al.")
+
+    private fun house(query: String, names: Map<String, String> = this.names): Pair<Double, View> {
+        val shown = View(housenumber = "16", street = normPhrase(names["de"] ?: names.getValue("default")), terms = listOf("vilnius"))
+        return rerankStreet(RerankQuery(query), shown, names)
+    }
+
+    @Test
+    fun `a house is found by the street's name on the sign, whatever language the app is in`() {
+        val translated = house("Gediminas-Prospekt 16 Vilnius")
+        assertEquals("gediminas prospekt", translated.second.street)
+        val sign = house("Gedimino pr. 16 Vilnius")
+        assertEquals("gedimino pr", sign.second.street)
+        // as with the app in the street's own language
+        assertEquals(house("Gedimino pr. 16 Vilnius", names - "de").first, sign.first, 0.0)
+        // the street itself, which has no number, explains less
+        val street = View(name = "gediminas prospekt", secondary = listOf("gedimino pr"), local = "gedimino pr", terms = listOf("vilnius"))
+        assertTrue(sign.first > rerank(RerankQuery("Gedimino pr. 16 Vilnius"), street))
+    }
+
+    @Test
+    fun `a street's other name in its own language counts less than its name`() {
+        val giuseppe = mapOf("default" to "Via Giuseppe Garibaldi", "alt" to "Via Garibaldi")
+        val (rr, view) = house("Via Garibaldi 16", giuseppe)
+        assertEquals("via garibaldi", view.street)
+        assertTrue(rr < house("Via Garibaldi 16", mapOf("default" to "Via Garibaldi")).first)
+        // both names in one tag
+        assertEquals("beta", house("Beta 16", mapOf("default" to "Alpha;Beta")).second.street)
+    }
+
+    @Test
+    fun `a street's former name and another street change nothing`() {
+        for (q in listOf("Stalino al. 16 Vilnius", "Pilies g. 16 Vilnius")) {
+            val (rr, view) = house(q)
+            assertEquals(q, "gediminas prospekt", view.street)
+            assertEquals(q, rerank(RerankQuery(q), view), rr, 0.0)
+        }
     }
 }
