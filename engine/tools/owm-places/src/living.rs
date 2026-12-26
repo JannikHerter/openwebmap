@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
