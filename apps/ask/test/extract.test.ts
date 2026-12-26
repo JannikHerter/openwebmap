@@ -354,6 +354,29 @@ Gutschein 50,00 €`,
     { url: "https://gasthof.example/speisekarte" },
   );
 
+  it("trusts one line only where a PDF's names and prices came apart", () => {
+    const names = (text: string, kind: Doc["kind"]) =>
+      extractMenu(doc(text, { kind, url: "https://sushi.example/karte.pdf" }))
+        .filter((d) => !d.apart)
+        .map((d) => d.name);
+    const lines = [
+      "Tuna Platte 19,00 €",
+      "Mix Platte 28,00 €",
+      "Ebi Platte 6,80 €",
+      "Unagi Platte 8,00 €",
+    ];
+    const text = (foot: string) =>
+      ["Speisekarte", "Hauptgerichte", ...lines, "Gekochter Tofu", "5,50 €", foot, "5,70 €"].join(
+        "\n",
+      );
+    const sure = ["Tuna Platte", "Mix Platte", "Ebi Platte", "Unagi Platte"];
+    // (the address at the foot of the page "costs" 5.70: whose is the 5.50?)
+    expect(names(text("W W W.SUSHI - KARTE . D E"), "pdf")).toEqual(sure);
+    expect(names(text("https://sushi.example"), "pdf")).toEqual(sure);
+    expect(names(text("https://sushi.example"), "html")).toEqual([...sure, "Gekochter Tofu"]);
+    expect(names(text("Sojabohnen"), "pdf")).toEqual([...sure, "Gekochter Tofu", "Sojabohnen"]);
+  });
+
   it("takes no side dish and no scrap for what a main dish costs", () => {
     const names = ["Süßkartoffel-Fritten", "nach", "Burger mit Pommes", "Schnitzel", "Rostbraten"];
     const text = `Speisekarte\nHauptgerichte\n${names.map((n, i) => `${n} ${9 + i},90 €`).join("\n")}`;

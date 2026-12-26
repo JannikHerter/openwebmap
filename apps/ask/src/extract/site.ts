@@ -16,6 +16,8 @@ const READ = new Set<AskCurrency>(["EUR", "CHF", "GBP"]);
 export interface Read {
   facts: Fact[];
   dishes: Dish[];
+  /** Dishes whose price isn't sure: they only say what is a dish. */
+  names: Dish[];
   /** The pages it is from. */
   pages: Doc[];
 }
@@ -50,6 +52,7 @@ export function readSite(
   });
   const facts = new Map<string, Fact>();
   const dishes = new Map<string, Dish>();
+  const names: Dish[] = [];
   const hours: Record<"hours" | "kitchen", Fact[]> = { hours: [], kitchen: [] };
   const paidIn = currencyAt(place.lon, place.lat);
   for (const doc of pages) {
@@ -71,6 +74,10 @@ export function readSite(
     // a branch's prices are its own ("speisekarte-kirchheim.pdf")
     if (branch && !speaksOf(place, doc, "chain", near)) continue;
     for (const d of said.dishes) {
+      if (d.apart) {
+        names.push(d);
+        continue;
+      }
       const key = `${d.name.toLowerCase()} ${d.price}`;
       if (!dishes.has(key)) dishes.set(key, { ...d, quote: shown(doc, d.quote) });
     }
@@ -88,7 +95,7 @@ export function readSite(
     if (first && !unclear && hours[type].every((f) => open(f) === open(first)))
       facts.set(type, first);
   }
-  return { facts: [...facts.values()], dishes: [...dishes.values()].slice(0, 400), pages };
+  return { facts: [...facts.values()], dishes: [...dishes.values()].slice(0, 400), names, pages };
 }
 
 /**

@@ -152,7 +152,7 @@ for await (const line of textLines(createReadStream(crawlFile))) {
   }
 }
 
-const dishes = dishWords([...read.values()].map((r) => r.dishes));
+const dishes = dishWords([...read.values()].map((r) => [...r.dishes, ...r.names]));
 const named = new Map([...read].map(([id, r]) => [id, mentions(r.pages, dishes)]));
 const spread = new Map<string, Spread>();
 const sites: Spread = { eating: 0, others: 0 };

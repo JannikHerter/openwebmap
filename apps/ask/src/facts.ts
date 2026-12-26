@@ -55,6 +55,8 @@ export interface Dish extends Source {
   course: Course;
   vegan: boolean;
   vegetarian: boolean;
+  /** Whose price it is isn't sure (menu.ts): good for its name only, and never stored. */
+  apart?: true;
 }
 
 export const QUOTE_MAX = 120;

@@ -2851,12 +2851,15 @@ function onTheDay(
   const time = sameDay(last, stop.time, question);
   if (time.day === stop.time.day && time.at === stop.time.at) return read;
   if (JSON.stringify(query.where) !== JSON.stringify(previous.where)) return read;
-  // ("pharmacy near me open at 8pm" is a question of its own, and so is "Döner zum Mittagessen",
-  // where no town was named before)
+  // ("where is a pharmacy open at 8pm?": the pharmacy has nothing to do with the Sunday)
+  if (!stop.find.every((f) => W.EATING.includes(f))) return read;
+  // ("restaurant near me for lunch" is a question of its own, and so is "Döner zum Mittagessen",
+  // where no town was named before. But "is there lunch nearby?" after a museum in Ulm isn't.)
+  const own = readRules(question, undefined, lexicon).query?.where.kind;
   const goesOn =
-    query.where.kind === "map"
+    query.where.kind === "map" || query.where.kind === "me"
       ? SOMEWHERE.test(foldWords(question).join(" "))
-      : readRules(question, undefined, lexicon).query?.where.kind === "map";
+      : own === "map" || own === "me";
   return goesOn ? { left, query: { ...query, stops: [{ ...stop, time }] } } : read;
 }
 const DIET_WORD = {
@@ -3007,7 +3010,8 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
         return { ...any, query: elsewhere(previous, any.query, question) };
       // ("gibt es irgendwo Pizza?")
       const { query } = read;
-      if (query?.where.kind === "map" && query.stops.length === 1)
+      const isOpen = query?.where.kind === "map" || (query && isNearIt(previous, query, question));
+      if (query && isOpen && query.stops.length === 1)
         return { ...read, query: elsewhere(previous, query, question) };
     }
     if (generic && asksIf) {
@@ -3020,8 +3024,13 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   }
   // ("Museum in Ulm on Sunday", "what's open for lunch?": the restaurants, the museum isn't)
   if (previous?.stops.length && !can && isAnyMeal(read) && WHATS_OPEN.test(question)) {
+    // ("Italiener" are asked for lunch, but no pizza, no breakfast and no bar)
+    const stays =
+      last?.find.some((f) => DINES.test(f)) &&
+      !last.dish &&
+      !last.traits.some((t) => IS_MEAL.has(t.id) || MEALS.has(t.id));
     const its = keepsAll(previous, read.query) ? read : staysWith(previous, read, question, true);
-    if (its) return its;
+    if (stays && its) return its;
     if (read.query && !read.left.length)
       return { ...read, query: elsewhere(previous, read.query, question) };
   }
@@ -3164,11 +3173,12 @@ const OF_THESE =
  * bring along and when they go is still so, breakfast is on the same day.
  */
 function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuery {
-  const where = any.where.kind === "map" ? previous.where : any.where;
+  const isOpen = any.where.kind === "map" || isNearIt(previous, any, question);
+  const where = isOpen ? previous.where : any.where;
   const [stop, last] = [any.stops[0], previous.stops.at(-1)];
   if (!stop || !last) return { ...any, where };
   // ("irgendwo Eis": on the same day. When a car park is open hardly anybody writes down)
-  if (!stop.find.every((f) => W.EATING.includes(f))) {
+  if (stop.find.join() !== W.EATING.join() && !stop.find.every(isRestaurant)) {
     const day =
       last.time && stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream")
         ? { day: last.time.day }
@@ -3194,17 +3204,26 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
 const TODAY =
   /(?<!\p{L})(?:heut|today|tonight|this\s+(?:morning|noon|lunch|afternoon|evening)|(?:right\s+)?now(?!\p{L})|jetzt|gerade|vandaag|van(?:avond|middag|morgen|ochtend|nacht)|nu(?!\p{L})|aujourd|ce\s+(?:midi|soir|matin)|cet(?:te)?\s+(?:apr|nuit)|maintenant)/iu;
 /** "Am Sonntag", "which ones are open for lunch?": on Sunday. */
-function sameDay({ find, time: was }: AskStop, time: AskTime, question: string): AskTime {
+function sameDay({ find, traits, time: was }: AskStop, time: AskTime, question: string): AskTime {
   if (!was || time.day !== "today" || time.at === "now" || TODAY.test(question)) return time;
-  // ("Restaurant um 20 Uhr", "zum Abendessen?": at eight. But a museum's hour is no meal's)
+  // ("Restaurant um 20 Uhr", "zum Abendessen?": at eight. But a museum's hour is no meal's, and
+  // the brunch's is no lunch's)
   const [from, to] = time.at === "12:30" ? ["11:00", "15:00"] : ["17:00", "23:59"];
   const isMealtime =
     find.some((f) => DINES.test(f)) &&
+    !traits.some((t) => MORNING.has(t.id)) &&
     (time.at === "12:30" || time.at === "19:00") &&
     !/\d/.test(question);
   const at = isMealtime && was.at && was.at >= from && was.at <= to ? was.at : time.at;
   return { ...time, day: was.day, ...(at ? { at } : {}) };
 }
+/** "Museum in Ulm", "somewhere nearby for lunch": near the museum, not near me. */
+const isNearIt = (previous: AskQuery, { where }: AskQuery, question: string) =>
+  where.kind === "me" &&
+  previous.where.kind !== "map" &&
+  NEARBY_SAID.test(question) &&
+  !OF_ME.test(question);
+const OF_ME = /(?<!\p{L})(?:mir|mich|meine[rm]?|me|mij|mijn|moi|hier|here|ici)(?!\p{L})/iu;
 const ALONG = new Set<TraitId>(["dogs", "wheelchair", "wheelchairToilet"]);
 /** "these places", "this hotel", "diese Läden": they, it. "At these places": there. */
 const THE_PLACES = (
@@ -4039,7 +4058,7 @@ const NEAR_THERE =
   /(?<!\p{L})(?:(?:near|close to|around|next to) there|(?:dort|da)(?: ganz)? in der n[äa]he|in der n[äa]he (?:davon|von dort)|daar(?: vlak)? (?:in de buurt|bij)|in de buurt daarvan|(?:pr[èe]s|[àa] c[ôo]t[ée]) de (?:l[àa][- ]bas|là|la(?=\s*(?:[?!.,;]|$))))(?!\p{L})/iu;
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
-  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|konnten?|koennten?|darf|soll|bekomm|krieg|find|ist|sind|essen|hat|haben)|where (can|could|do|does|is|s|are|to|should|would|might)|waar (kan|kun|is|vind|mag|zou|zijn|heb)|ou (trouver|manger|prendre|acheter|peu|puis|pourr|pouvons|est ce|est|sont|dejeuner|diner|on (peut|pourrait)))/;
+  /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|konnten?|koennten?|darf|soll|bekomm|krieg|find|ist|sind|essen|hat|haben|gehen|zu )|where (can|could|do|does|is|s|are|to|should|would|might|will|shall|for)|waar (kan|kun|is|vind|mag|zou|zijn|heb|gaan|lunch|eten|dineren|ontbijt)|ou (trouver|manger|prendre|acheter|peu|puis|pourr|pouvons|est ce|est|sont|dejeuner|diner|on (peut|pourrait)))/;
 const HAS = /(^| )(hat|haben|has|have|heeft|hebben)( |$)/i;
 const TO_DO =
   "machen|mache|unternehmen|sehen|anschauen|ansehen|angucken|besichtigen|besuchen|erleben|do|see|visit|explore|faire|voir|visiter|doen|zien|bezoeken|bekijken";

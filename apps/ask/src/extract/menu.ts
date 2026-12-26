@@ -87,6 +87,8 @@ const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|s
 const NOT_FOOD =
   /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied|konzert(?!men[üu]|teller)|concerts?\b|live-?musi[ck]|lesung|pubquiz|open mic|karaoke|flohmarkt|\bvvk\b|vorverkauf|abendkasse|erm[äa](ß|ss)igt|^\W*erm\.|^\W*(jan|feb|m[äa]r|mrz|apr|mai|jun|jul|aug|sept?|okt|nov|dez)\.?$/i;
 
+/** "W W W.EXAMPLE.DE", "https://…": nobody pays for that. */
+const WEB_ADDRESS = /(?<!\p{L})(?:https?:\/\/|w\s?w\s?w\s?\.)/iu;
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
 
 /** Not a price but opening hours, a day or allergens: "11.30 - 14.00", "12.00 Uhr", "ab 15.00", "7.30pm", "am 24.12.". */
@@ -466,6 +468,9 @@ export function extractMenu(doc: Doc): Dish[] {
         ? "first"
         : undefined;
   const out: Dish[] = [];
+  /** In a PDF with columns the names and the prices may come apart: then only one line says both. */
+  let scattered = false;
+  const onLine = new Set<number>();
   const seen = new Set<string>();
   let course: Course = "other";
   // (growers and grapes aren't dishes, whatever stands above them)
@@ -700,6 +705,11 @@ export function extractMenu(doc: Doc): Dish[] {
       // ("9,50 € Zuschlag glutenfrei 2,00 €")
       if (surcharge || ON_TOP.test(before)) continue;
       if (TIME_OR_DATE.test(name)) continue;
+      if (WEB_ADDRESS.test(name)) {
+        // (the address at the foot of the page got the price of a dish: so did others)
+        if (!own && doc.kind === "pdf") scattered = true;
+        continue;
+      }
       // (sauce for 2 €, or cheese noodles beside another dish)
       if (addOns) continue;
       // (a line with a price of its own: this one is something else's)
@@ -754,6 +764,7 @@ export function extractMenu(doc: Doc): Dish[] {
           : own && !sized
             ? `${before} ${cost}`
             : `${name} · ${cost}`;
+      if (own) onLine.add(out.length);
       out.push({
         name: name.slice(0, 80),
         text: text.slice(0, 300),
@@ -768,7 +779,8 @@ export function extractMenu(doc: Doc): Dish[] {
     }
   });
   // a news page with three prices isn't a menu
-  return out.length >= 4 ? out : [];
+  if (out.length < 4) return [];
+  return scattered ? out.map((d, i) => (onLine.has(i) ? d : { ...d, apart: true })) : out;
 }
 
 /** "Süßkartoffel-Fritten groß", "Fritten mit Cheddarcreme", but not "Burger mit Pommes". */
