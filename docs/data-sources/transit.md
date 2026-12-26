@@ -1790,8 +1790,9 @@ question without them first, then the whole one. The service knows nothing of it
   there is one list from the whole answer and no line.
 - **The second list** has the trips of the whole answer with a rental leg, below the first one. The line becomes a
   button that leads there. Nothing in the first list moves, and a selected trip stays selected; its details are
-  between the lists, below the one it is in, so the later one doesn't push them away. If the second
-  request fails or finds no such trip, the line says so and the first list stays.
+  between the lists, below the one it is in, and so are the buttons under them (pin, live location): the later
+  one pushes away only the credits. If the second request fails or finds no such trip, the line says so and the
+  first list stays.
 - **Why not one merged list:** MOTIS doesn't add trips with shared vehicles, it replaces others with them. It leaves out
   a trip when another leaves no earlier, arrives no later and has no more changes, so a trip on foot goes once
   a bike reaches the same line. In 25 questions in as many cities and regions (2026-12-26, for a Monday at 10:00) 310 trips

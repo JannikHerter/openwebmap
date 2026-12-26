@@ -1442,7 +1442,10 @@ function useSharingJump() {
   };
 }
 
-/** `actions`: shown after the connections, before the timetable credits (the last line). */
+/**
+ * `actions`: shown after the connections, before those with shared vehicles (which come later and
+ * would push them away) and the timetable credits (the last line).
+ */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
   const { rentals, transitTime, transitRequestedAt, preferredModes } = state;
@@ -1528,18 +1531,18 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           ) : null}
           <Connections {...list} groups={lists[0]} />
           {theirs ? null : details}
-          {shared.length ? (
-            <>
-              <h2 className="sharing-title" ref={jump.heading} tabIndex={-1}>
-                {t("useSharing")}
-              </h2>
-              <Connections {...list} groups={lists[1]} theirs />
-              {theirs ? details : null}
-            </>
-          ) : null}
         </>
       ) : null}
       {actions}
+      {shared.length ? (
+        <>
+          <h2 className="sharing-title" ref={jump.heading} tabIndex={-1}>
+            {t("useSharing")}
+          </h2>
+          <Connections {...list} groups={lists[1]} theirs />
+          {theirs ? details : null}
+        </>
+      ) : null}
       {itineraries.length ? (
         <TransitAttribution timetable={!rentals} sharing={sharingCredits(itineraries)} />
       ) : null}

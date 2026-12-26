@@ -153,6 +153,9 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
     await line.evaluate(top),
     await page.locator(".itinerary-option").first().evaluate(top),
   ];
+  // after scrolling: the browser rounds how far to its own pixels
+  const near = (now: number[], then: number[]) =>
+    now.every((y, i) => Math.abs(y - (then[i] ?? 0)) <= 1);
   const details = page.locator(".route-details");
   const before = await places();
   const read = await details.evaluate(top);
@@ -175,12 +178,12 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
   await ride.click();
   await expect(ride).toHaveAttribute("aria-pressed", "true");
   expect(await details.evaluate(top)).toBeGreaterThan(tapped);
-  expect(await ride.evaluate(top)).toBe(tapped);
+  expect(near([await ride.evaluate(top)], [tapped])).toBe(true);
 
   // back also from a folded sheet, where nothing scrolls
   await page.locator(".sheet-toggle").click();
   await expect(page.locator(".panel-body")).toBeHidden();
   await page.goBack();
   await expect(line.getByRole("button")).toBeFocused();
-  await expect.poll(places).toEqual(before);
+  await expect.poll(async () => near(await places(), before)).toBe(true);
 });

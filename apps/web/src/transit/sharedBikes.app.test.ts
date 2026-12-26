@@ -98,6 +98,9 @@ test("the trips without shared bikes come first, and those with them in a list o
   await waitFor(() => expect(plans().map(asksForBikes)).toEqual([false, true]));
   const before = app.lists()[0];
   await click(before?.[1]);
+  /** All there is but the credits, the last line: buttons too, to pin the route for example. */
+  const shown = [...($(".transit-results")?.children ?? [])].slice(0, -1);
+  expect(shown.map((el) => el.textContent)).toContain("Pin route");
 
   // half an hour sooner there than the quickest without
   answer(
@@ -112,6 +115,10 @@ test("the trips without shared bikes come first, and those with them in a list o
   expect(app.lists()[0]).toEqual(before);
   expect(selected()).toBe(1);
   expect($(".rental-leg")).toBeNull();
+  // and what comes is below everything
+  const now = [...($(".transit-results")?.children ?? [])];
+  expect(now.slice(0, shown.length)).toEqual(shown);
+  expect(now[shown.length]).toBe($(".sharing-title"));
   expect(line()).toMatch(/3 trips from 10 min · there 30 min sooner$/);
 
   const [ride] = app.lists()[1] ?? [];
