@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import {
   MeteoAlarm,
@@ -70,6 +70,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: false,
         polygon: true,
         codes: [],
+        coast: false,
       },
       {
         url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/coded",
@@ -77,6 +78,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: true,
         polygon: false,
         codes: ["EMMA_ID:XX001", "EMMA_ID:XX002"],
+        coast: false,
       },
     ]);
   });
@@ -146,10 +148,15 @@ describe("CAP files", () => {
       /<polygon>[^<]*<\/polygon>/g,
       "<geocode><valueName>NUTS3</valueName><value>XX1</value></geocode>",
     );
-    expect(parseCap(coded, "x", undefined)).toMatchObject({ warnings: [], unplaced: 1 });
+    expect(parseCap(coded, "x", undefined)).toMatchObject({
+      warnings: [],
+      unplaced: [Date.parse("2026-12-22T05:00:00Z")],
+    });
     const outline = square(9, 47, 10, 48);
     const codes = new Map([["NUTS3:XX1", outline]]);
-    expect(parseCap(coded, "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
+    expect(parseCap(coded, "x", undefined, { eumetnet: codes }).warnings[0]?.shapes).toEqual([
+      outline,
+    ]);
     const both = (use: string) =>
       CAP.replaceAll(
         "<polygon>",
@@ -158,10 +165,26 @@ describe("CAP files", () => {
         "<parameter><valueName>awareness_type",
         `<parameter><valueName>use_polygon_over_geocode</valueName><value>${use}</value></parameter>$&`,
       );
-    expect(parseCap(both("False"), "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
-    expect(parseCap(both("True"), "x", undefined, codes).warnings[0]?.shapes).not.toEqual([
-      outline,
-    ]);
+    expect(
+      parseCap(both("False"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).toEqual([outline]);
+    expect(
+      parseCap(both("True"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).not.toEqual([outline]);
+  });
+
+  it("makes a warning each of blocks that say the same, paired by language", () => {
+    const [block = ""] = /<info>[\s\S]*<\/info>/.exec(CAP) ?? [];
+    // (a feed gone wrong can repeat one thousands of times)
+    const get = vi.spyOn(Map.prototype, "get");
+    const { warnings } = parseCap(CAP.replace(block, block.repeat(50)), "x", undefined);
+    const lookups = get.mock.calls.length;
+    get.mockRestore();
+    expect(warnings).toHaveLength(50);
+    for (const { warning } of warnings)
+      expect([warning.lang, Object.keys(warning.translations ?? {})]).toEqual(["de", ["en"]]);
+    // a few for each block, not one for each block before it
+    expect(lookups).toBeLessThan(50 * 3 * 10);
   });
 
   it("refuses broken polygons", () => {
@@ -333,7 +356,7 @@ describe("polling MeteoAlarm", () => {
     expect(at(store)).toEqual(["meteoalarm:coded:0"]);
     // EUMETNET's outline is not passed on: the map doesn't draw it and says that one is missing
     const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
-    expect(all.onMap(["ch"], ["meteoalarm"], DURING).warnings).toEqual([]);
+    expect(all.onMap(["ch"], ["meteoalarm"], { now: DURING }).warnings).toEqual([]);
     expect(all.areasOf(["meteoalarm:coded:0"], DURING).areas).toEqual([]);
     expect(store.mapFeeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
   });

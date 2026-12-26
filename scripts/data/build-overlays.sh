@@ -69,11 +69,12 @@ run() {
 tiles() { run tippecanoe -t /data/overlays "$@"; }
 # publish <name>: data/overlays/<name>.mbtiles as data/tiles/<name>.pmtiles
 publish() {
-  "$DATA/bin/pmtiles" convert "$OUT/$1.mbtiles" "$DATA/tiles/$1.pmtiles.tmp"
+  lean_pmtiles convert "$OUT/$1.mbtiles" "$DATA/tiles/$1.pmtiles.tmp"
   mv "$DATA/tiles/$1.pmtiles.tmp" "$DATA/tiles/$1.pmtiles"
   ls -la "$DATA/tiles/$1.pmtiles"
 }
 source "$ROOT/scripts/data/filter-layer.sh"
+source "$ROOT/scripts/data/regions.sh"
 if [[ "${parts[*]}" =~ (routes|indoor|junctions|pois|carparks) ]]; then layers_input; fi
 
 # Every tile layer of overlays.pmtiles goes up to zoom 15, the archive's maximum (indoor):
@@ -115,7 +116,6 @@ build_junctions() {
     -where "rcn_ref IS NOT NULL OR rwn_ref IS NOT NULL" -select osm_id,rcn_ref,rwn_ref -overwrite
   node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
     "$OUT/junctions.geojsonl" "$DATA/tiles"
-  source "$ROOT/scripts/data/regions.sh"
   # only a faster way to the files above: without the cells the apps load those. The previous
   # build's cells must go then, their junctions are older.
   if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"; then

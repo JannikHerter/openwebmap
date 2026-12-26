@@ -31,7 +31,7 @@ data class MapWarning(
 data class WarningGap(
     /** ISO code in lower case. */
     val country: String,
-    /** "none": no service we read. "areas": a warning's area is missing. "old": no answer lately. */
+    /** "none": no service we read. "areas": a warning's area is missing. "old": no answer lately. "coast": only some for the coast or the sea are missing. */
     val why: String,
     val shape: WarningShape = emptyList(),
 )
