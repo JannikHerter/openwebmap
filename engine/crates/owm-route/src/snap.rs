@@ -257,15 +257,15 @@ fn nearest_road(
     Ok((best, missing))
 }
 
-/// Whether a car can start on this road, in one of its directions, and get away; or get there and stop.
+/// Whether one can start on this road, in one of its directions, and get away; or get there and stop.
 fn usable(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving: bool) -> bool {
     directions(all, links, road, leaving).iter().any(|&r| r != NONE)
 }
 
-/// The road and its other direction, `NONE` where a car can't use it for its start or its end.
+/// The road and its other direction, `NONE` where it can't be used for a start or an end.
 fn directions(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving: bool) -> [u32; 2] {
     [road, all.opposite(road)].map(|r| {
-        if r == NONE || !all.lane(r).open {
+        if r == NONE || !all.mode.begins_on(&all.lane(r)) {
             return NONE;
         }
         let (b, k) = all.place(r);
@@ -277,7 +277,7 @@ fn directions(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving
     })
 }
 
-/// The roads a car can leave a junction by, or those by which it can get there.
+/// The roads to leave a junction by, or those by which to get there.
 fn roads_at(
     all: &Roads,
     links: &BTreeMap<BlockKey, Links>,

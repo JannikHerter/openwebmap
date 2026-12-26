@@ -6,7 +6,7 @@
 //! - `shared`, `roads`, `shapes`, `guide`: what `owm-graph` reads
 //! - `places`, by map cell of zoom 12: which blocks have roads there ([`Places`])
 //!
-//! Pack `hierarchy.car`:
+//! Pack `hierarchy.<vehicle>`, one for each of [`crate::vehicle::Vehicle::NAMES`]:
 //! - `links`, by block of the graph: which of its states are in the hierarchy, and where ([`Links`]). Of a
 //!   road all states are, or none
 //! - `near`, by map cell like `places`: what the ends of a route there need ([`Near`])

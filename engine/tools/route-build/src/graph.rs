@@ -134,7 +134,10 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
 pub fn copy(pack: &str, folder: &str, bbox: &str) {
     let to = format!("{folder}/graph.pack");
     let same = std::fs::canonicalize(&to).is_ok_and(|to| to == std::fs::canonicalize(pack).unwrap());
-    assert!(!same, "{pack} can't be copied onto itself");
+    if same {
+        // for another vehicle
+        return;
+    }
     let mut files = Files::graph(pack);
     let mut p = open(&to);
     let data = files.data.clone();

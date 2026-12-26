@@ -7,6 +7,7 @@ use owm_graph::block::Block;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
 use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
+use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
 use route_build::util::*;
@@ -83,7 +84,7 @@ fn main() {
         }
     }
     drop(c);
-    let roads = Roads::new(Rc::new(d), blocks);
+    let roads = Roads::new(Mode::Car, Rc::new(d), blocks);
     let mut states = Graph::new(&roads);
     let turns = states.complete();
     let states = states;
@@ -137,7 +138,7 @@ fn main() {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
     };
     let none = |_: u32| Live::Unknown;
-    let ms = states.all_costs(&turns, &Car::default(), &none);
+    let ms = states.all_costs(&turns, &Vehicle::default(), &none);
     let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
     let l = Layout::new(&h, &usual, &group, number("--cell", 512) as u32, number("--kb", 32) as f32, None);
 
@@ -306,7 +307,7 @@ fn main() {
     let wanted = |part: &str| option("--parts").is_none_or(|p| p.contains(part));
     for (name, car, special) in wishes.into_iter().filter(|_| wanted("corridor")) {
         let state = |r: u32| special.get(r as usize).copied().unwrap_or_default();
-        let costs = states.all_costs(&turns, &car, &state);
+        let costs = states.all_costs(&turns, &Vehicle::Car(car), &state);
         let truths: Vec<Option<u32>> =
             asked.iter().map(|&(x, y)| plain.run(&costs, &begin(x, &car, &state), &finish(y))).collect();
         println!("corridor for \"{name}\"");
@@ -408,7 +409,7 @@ fn main() {
         println!("\nlive: {known} roads, {closed} of them closed");
         let now = h.metric(
             arcs.iter().copied(),
-            tenths(states.all_costs(&turns, &Car::default(), &|r| live[r as usize])),
+            tenths(states.all_costs(&turns, &Vehicle::default(), &|r| live[r as usize])),
         );
         l.changes(&h, &usual, &now);
     }
@@ -422,7 +423,7 @@ fn main() {
     .filter(|_| wanted("options"))
     {
         println!("\n{name}");
-        let m = h.metric(arcs.iter().copied(), tenths(states.all_costs(&turns, &car, &none)));
+        let m = h.metric(arcs.iter().copied(), tenths(states.all_costs(&turns, &Vehicle::Car(car), &none)));
         l.changes(&h, &usual, &m);
     }
     println!("peak {} MB", rss_mb());

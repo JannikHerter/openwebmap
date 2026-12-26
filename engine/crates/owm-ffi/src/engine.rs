@@ -42,7 +42,7 @@ pub struct Engine {
     /// what `owm_wants` returned last
     wants: Vec<u8>,
     #[cfg(feature = "route")]
-    route: Option<std::rc::Rc<owm_route::data::Data>>,
+    route: BTreeMap<&'static str, std::rc::Rc<owm_route::data::Data>>,
 }
 
 impl Engine {
@@ -54,7 +54,7 @@ impl Engine {
             last: 0,
             wants: Vec::new(),
             #[cfg(feature = "route")]
-            route: None,
+            route: BTreeMap::new(),
         }
     }
 
@@ -68,9 +68,13 @@ impl Engine {
         #[cfg(feature = "route")]
         {
             // what was unpacked may be of the release before
-            self.route = self.data.get("graph").zip(self.data.get("hierarchy.car")).map(|(graph, tree)| {
-                std::rc::Rc::new(owm_route::data::Data::new(graph.clone(), tree.clone()))
-            });
+            use owm_route::{data::Data, vehicle::Vehicle};
+            let files = |name| {
+                let (graph, tree) = (self.data.get("graph")?, self.data.get(&format!("hierarchy.{name}"))?);
+                let mode = Vehicle::named(name)?.mode();
+                Some((name, std::rc::Rc::new(Data::new(graph.clone(), tree.clone(), mode))))
+            };
+            self.route = Vehicle::NAMES.into_iter().filter_map(files).collect();
         }
     }
 
@@ -97,7 +101,9 @@ impl Engine {
             }
             // owm_route::ask
             #[cfg(feature = "route")]
-            "route" => Some(Box::new(owm_route::ask::Asked::new(self.route.clone()?, request))),
+            "route" if !self.route.is_empty() => {
+                Some(Box::new(owm_route::ask::Asked::new(|name| self.route.get(name).cloned(), request)))
+            }
             _ => None,
         }
     }

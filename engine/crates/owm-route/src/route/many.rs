@@ -1,4 +1,4 @@
-//! How long a car takes from one place to many others, without the ways: for a list of search results.
+//! How long it takes from one place to many others, without the ways: for a list of search results.
 //!
 //! The search from the start is made once and each destination's is small, so many cost little more than one. The
 //! time isn't what the hierarchy counts (that is what the driver minds), so its arcs have a second number for it
@@ -10,7 +10,7 @@ use super::*;
 pub struct Many {
     pub from: Point,
     pub to: Vec<Point>,
-    pub car: Car,
+    pub vehicle: Vehicle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ impl Job for ManyJob {
 impl ManyJob {
     pub fn new(data: Rc<Data>, ask: Many) -> Self {
         let n = ask.to.len();
-        let one = Request { from: ask.from, to: ask.from, car: ask.car };
+        let one = Request { from: ask.from, to: ask.from, vehicle: ask.vehicle };
         ManyJob {
             one: RouteJob::new(data, one),
             to: ask.to,
@@ -98,10 +98,10 @@ impl ManyJob {
         if self.close.is_some() {
             return Ok(());
         }
-        let car = self.one.ask.car;
+        let vehicle = self.one.ask.vehicle;
         for (end, &at) in self.ends.iter_mut().zip(&self.to) {
             if end.is_none() {
-                *end = self.one.data.end(at, car);
+                *end = self.one.data.end(at, vehicle);
             }
         }
         let left: Vec<usize> = (0..self.to.len()).filter(|&i| self.ends[i].is_none()).collect();
@@ -123,7 +123,7 @@ impl ManyJob {
         for i in left {
             let mut there = None;
             match self.end(s, self.to[i], false, &mut there) {
-                Ok(end) => self.ends[i] = Some(self.one.data.keep_end(self.to[i], car, end)),
+                Ok(end) => self.ends[i] = Some(self.one.data.keep_end(self.to[i], vehicle, end)),
                 Err(e) => missing = Err(e),
             }
             if let (Some(from), Some(to)) = (&near, &there) {
