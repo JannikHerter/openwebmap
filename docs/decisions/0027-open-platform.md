@@ -29,7 +29,13 @@ Options for the layer:
 - Built from the published types (MIT), the documentation (CC BY 4.0) and Google's open examples (Apache-2.0).
   Nobody who works on it loads or reads Google's script, uses a key, or copies its look. The pin,
   colours and controls are ours. [`packages/compat/SOURCES.md`](../../packages/compat/SOURCES.md) keeps the list.
-- No request ever goes to Google, also not for marker pictures a site names there: ours stand in for them.
+- The layer itself never asks Google for anything: where a site names a marker, glyph or cursor picture there, ours stands in.
+  What a page or its plugins load past the layer (fonts, an old clusterer's pictures, tiles, HTML of their own) still goes
+  where the page says.
+- **It says no where it doesn't know.** Public transport, "open now", prices, ratings and unknown kinds of place are refused
+  with `REQUEST_DENIED` and a line in the console, never answered with something else. What a place's data lacks stays unset.
+- **First only the map:** maps, markers, windows and shapes. Search and routes (the interfaces below) stay switched off until a few
+  sites have used the map. Without them the layer answers `REQUEST_DENIED`, which pages know how to handle.
 - It says "compatible with the Google Maps JavaScript API" and lists what is missing. It isn't called a clone,
   and no name, path or package has `google` or `gmaps` in it.
 

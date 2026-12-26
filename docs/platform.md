@@ -15,11 +15,11 @@ Change the address of the script, nothing else:
 <!-- before -->
 <script src="https://maps.googleapis.com/maps/api/js?key=…&libraries=places&callback=initMap" async></script>
 <!-- after -->
-<script src="https://api.maps.example.org/compat/v0/maps.js?libraries=places&callback=initMap" async></script>
+<script src="https://api.maps.example.org/compat/v0/maps.js?libraries=places&callback=initMap" referrerpolicy="no-referrer" async></script>
 ```
 
-`callback`, `language` and `region` mean the same as before. `key`, `v` and `libraries` may stay: everything is
-always there, without a key. Loaders that build the address themselves need it changed in their code.
+`callback`, `language` and `region` mean the same as before. `v` and `libraries` may stay: everything is
+always there. Take your `key` out: nobody needs it here, and it would be sent to a server that isn't Google's. Loaders that build the address themselves need it changed in their code.
 A site with a `Content-Security-Policy` has to allow the new host in `script-src`, `worker-src` (`blob:` too),
 `connect-src` and `img-src`.
 
@@ -30,7 +30,13 @@ distance matrix, place search and autocomplete (the classes from before 2025).
 **Different or missing:**
 - Details, search and routes only in our [countries](../README.md). Elsewhere: a coarse map of the world.
 - No aerial images: `satellite` and `hybrid` show the road map. No Street View, no 3D globe.
-- Places have no ratings, photos and prices. Place ids are ours: ids you stored from elsewhere aren't found.
+- Places have no ratings, photos, prices and no "open now". Place ids are ours: ids you stored from elsewhere aren't found. Ours are found
+  again later, as long as the place is on the map: store them as they are.
+- **What we can't answer is refused** with `REQUEST_DENIED`, not answered with something else: public transport (`TRANSIT`), a search by
+  "open now", price, rating or phone number, and kinds of place we don't know. The same goes for all searches and routes where a server offers only the map.
+- If you show search results without a map, show the credits: `html_attributions` (`attributions` of a `Place`), as before. Our own
+  suggestion lists show them themselves.
+- Our script asks Google for nothing. Your page may: web fonts, pictures an old clusterer names, tiles of your own. Look at the network panel of your browser.
 - Newer parts that are there: `Place`, `AutocompleteSuggestion`, `gmp-place-autocomplete` (without opening hours, photos, ratings), `gmp-map` and `gmp-advanced-marker`.
 - Names and addresses never contain `<`, `>`, quotes or `\`, but characters that look like them (`‹ › ” ’ /`): anybody can write on
   OpenStreetMap, and many pages show `place.name` as HTML. A `website` is always `http(s)`.

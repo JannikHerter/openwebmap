@@ -6,7 +6,7 @@ The experiments behind [ADR 0027](../decisions/0027-open-platform.md). The law i
 
 **Often, but not always, and only where our data knows the site's country.** Of 20 real projects nobody had looked at, 12 worked at the
 first try with only the script's address changed. That is the number to expect for a site we have never seen: about 6 of 10. Three more
-ran too, but asked about places outside our 13 countries.
+ran too, but asked about places outside the 13 countries we had on 24 December.
 
 After we corrected what the projects showed, 43 of the 50 main ones work and 16 of those 20 (the rest mostly lack our data). Those numbers say
 that the mistakes can be found and corrected, not how the next site will do: they were counted on the same projects we corrected with.
@@ -109,6 +109,9 @@ A CDN is the other way. Ours can't use one well: its caches don't keep parts of 
 
 ## Who learns what
 
-Checked in the runs: no request leaves for Google, also not where a page names a marker picture on its servers (ours stand in), and
-none has a cookie or says which page asks. The site's own address does come along (`Origin`): browsers send it, and the limits need it.
+Checked in the runs: the layer sends no request to Google, also not where a page names a marker picture on its servers (ours stand in).
+**The pages themselves still do:** 17 of the 50 projects and 7 of the 20 kept aside, nearly all for fonts (`fonts.googleapis.com`), four for pictures
+an old plugin names (`markerclusterer`, `infobox`). Whoever moves to be rid of Google has to change those, too.
+
+No request to our server has a cookie or says which page asks. The site's own address does come along (`Origin`): browsers send it, and the limits need it.
 Our server counts by it and forgets it at midnight.
