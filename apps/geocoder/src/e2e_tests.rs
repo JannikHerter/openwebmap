@@ -1118,16 +1118,33 @@ fn addresses_with_a_village_the_address_does_not_have() {
     };
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
-        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}}]}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}},{"country_code":"nl","name":{"name":"Nederland"}}]}"#.to_string(),
         village(1, [4.30, 51.00], "Steenhuffel", "district", "Londerzeel"),
         village(2, [4.30, 51.03], "Londerzeel", "city", "Londerzeel"),
         village(3, [4.40, 51.00], "Heilige Kruis", "district", "Meise"),
         // the village's, the next town's (better known), and one far away
-        street(10, [4.301, 51.001], 0.05, "Hendolfstraat", "Londerzeel", &["15", "17"]),
+        street(10, [4.301, 51.001], 0.05, "Hendolfstraat", "Londerzeel", &["15", "17", "61/63", "71-73"]),
         street(20, [4.38, 51.00], 0.2, "Hendolfstraat", "Meise", &["15", "99"]),
         street(30, [5.30, 51.00], 0.3, "Hendolfstraat", "Hasselt", &["15", "77"]),
         // a longer name beside it
         street(40, [4.30, 51.00], 0.04, "Oude Hendolfstraat", "Londerzeel", &["15", "33"]),
+        // the town's street without the second s, and with it in the next town
+        village(4, [3.30, 50.85], "Harelbeke", "city", "Harelbeke"),
+        street(50, [3.31, 50.853], 0.05, "Vooruitgangstraat", "Harelbeke", &["21"]),
+        street(60, [3.272, 50.821], 0.05, "Vooruitgangsstraat", "Kortrijk", &["21"]),
+        // the next town's street is nearer than that of the village's own town
+        village(5, [2.97, 51.20], "Zandvoorde", "district", "Oostende"),
+        street(70, [2.93, 51.22], 0.05, "Dorpsstraat", "Oostende", &["103"]),
+        street(80, [2.97, 51.185], 0.05, "Dorpsstraat", "Gistel", &["103"]),
+        // two villages of one name, in two countries
+        village(6, [4.50, 51.36], "Heide", "district", "Kalmthout"),
+        street(90, [4.51, 51.36], 0.05, "Kapelstraat", "Kalmthout", &["3"]),
+        village(7, [5.98, 51.50], "Heide", "district", "Venray").replace(r#""be""#, r#""nl""#),
+        street(100, [5.98, 51.501], 0.05, "Kapelstraat", "Venray", &["3"]).replace(r#""be""#, r#""nl""#),
+        // a village, and far away (on a phone: in another region) a town of its name with the same street
+        village(8, [3.40, 50.93], "Wakken", "district", "Dentergem"),
+        street(110, [3.401, 50.93], 0.05, "Statiestraat", "Dentergem", &["88"]),
+        street(120, [9.00, 51.00], 0.05, "Statiestraat", "Wakken", &["90"]),
     ];
     let dir = TempDir::new("near-village");
     let opts = options(&dir);
@@ -1140,10 +1157,19 @@ fn addresses_with_a_village_the_address_does_not_have() {
         ("Steenhuffel,+Hendolfstraat+15", 11),
         ("Hendolfstraat+15+Heilige+Kruis", 21),
         ("15+Hendolfstraat+Heilige+Kruis", 21),
+        // a number that the house has in another form
+        ("Hendolfstraat+61-63+Steenhuffel", 13),
+        ("Hendolfstraat+71-73+Steenhuffel", 14),
+        ("Vooruitgangsstraat+21+Harelbeke", 51),
+        ("Dorpsstraat+103+Zandvoorde", 71),
+        ("Kapelstraat+3+Heide&lat=51.36&lon=4.5&zoom=12", 91),
+        ("Kapelstraat+3+Heide&lat=51.36&lon=4.8&zoom=8", 91),
+        ("Kapelstraat+3+Heide&lat=51.5&lon=5.98&zoom=12", 101),
         // whatever the map shows
         ("Hendolfstraat+15+Steenhuffel&lat=51.0&lon=5.3&zoom=14", 11),
         // the town that the address has, whose street lacks the number: not the next town's house
         ("Hendolfstraat+99+Londerzeel", 10),
+        ("Statiestraat+88+Wakken", 120),
     ] {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");

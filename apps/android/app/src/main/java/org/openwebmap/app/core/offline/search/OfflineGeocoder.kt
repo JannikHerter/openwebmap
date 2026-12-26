@@ -148,12 +148,24 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
         }
         if (failed == engines.size) throw NoAnswer()
-        // … and similar streets only if none has the street typed
-        val typo = begun.values.none { it.strong }
+        // … and similar streets, or a house near the village typed, only if none has the street typed
         val foundStreet = begun.values.any { it.foundStreet }
+        val foundHouse = begun.values.any { it.foundHouse }
+        var near = false
+        if (begun.values.any { it.wantsVillage(foundHouse, foundStreet) }) {
+            val searched = begun.keys.toList()
+            for ((e, r) in searched.zip(inParallel(searched) { begun.getValue(it).lookNearVillage() })) {
+                r.onSuccess { near = near || it }.onFailure { x ->
+                    regions.failed(e, x)
+                    begun.remove(e)
+                }
+            }
+            if (begun.isEmpty()) throw NoAnswer()
+        }
+        val typo = !near && begun.values.none { it.strong }
         // … and a doctor in one puts off the far villages of another that only begin so
         val calledNear = begun.values.any { it.calledNear }
-        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet, calledNear) }
+        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet, calledNear, near) }
     }
 
     /**

@@ -219,10 +219,10 @@ class OfflineSearchTest {
     @Test
     fun `a village that the address does not have is typed`() {
         // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
-        val file = File("src/test/resources/fixtures/offline/near-village.search.sqlite")
-        val local = OfflineGeocoder { listOf(open(file)) }
-        fun places(q: String, vararg at: Pair<String, String>): List<JsonObject> {
-            val answer = local.answer("/api", listOf("q" to q) + at)
+        val region = open(File("src/test/resources/fixtures/offline/near-village.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun places(q: String, vararg at: Pair<String, String>, of: OfflineGeocoder = local): List<JsonObject> {
+            val answer = of.answer("/api", listOf("q" to q) + at)
             assertEquals(answer.body, 200, answer.status)
             return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
         }
@@ -235,11 +235,30 @@ class OfflineSearchTest {
             "15 Hendolfstraat Heilige Kruis" to "21",
             // the town that the address has, whose street lacks the number: not the next town's house
             "Hendolfstraat 99 Londerzeel" to "10",
+            // a number that the house has in another form
+            "Hendolfstraat 61-63 Steenhuffel" to "13",
+            "Hendolfstraat 71-73 Steenhuffel" to "14",
+            // the town's street without the second s, and with it in the next town
+            "Vooruitgangsstraat 21 Harelbeke" to "51",
+            // the next town's street is nearer than that of the village's own town
+            "Dorpsstraat 103 Zandvoorde" to "71",
+            "Statiestraat 88 Wakken" to "111",
         )) {
             assertEquals(q, id, places(q).firstOrNull()?.s("osm_id"))
         }
         // whatever the map shows
         assertEquals("11", places("Hendolfstraat 15 Steenhuffel", "lat" to "51.0", "lon" to "5.3", "zoom" to "14").first().s("osm_id"))
+        // two villages of one name, in two countries
+        for ((lat, lon, id) in listOf(Triple("51.36", "4.5", "91"), Triple("51.36", "4.52", "91"), Triple("51.5", "5.98", "101"))) {
+            assertEquals(id, places("Kapelstraat 3 Heide", "lat" to lat, "lon" to lon, "zoom" to "12").first().s("osm_id"))
+        }
+        // another region has a town of the village's name with this street, without the number: not the house near the village
+        val other = open(File("src/test/resources/fixtures/offline/near-village-2.search.sqlite"))
+        for (both in listOf(listOf(region, other), listOf(other, region))) {
+            assertEquals("120", places("Statiestraat 88 Wakken", of = OfflineGeocoder { both }).first().s("osm_id"))
+            assertEquals("121", places("Statiestraat 90 Wakken", of = OfflineGeocoder { both }).first().s("osm_id"))
+            assertEquals("51", places("Vooruitgangsstraat 21 Harelbeke", of = OfflineGeocoder { both }).first().s("osm_id"))
+        }
         // the only number 77 is far from the village, the only 33 on a street of another name
         for (q in listOf("Hendolfstraat 77 Steenhuffel", "Hendolfstraat 33 Steenhuffel")) {
             assertTrue(q, places(q).none { it.s("type") == "house" })
