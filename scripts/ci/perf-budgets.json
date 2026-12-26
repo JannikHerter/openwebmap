@@ -33,6 +33,11 @@
       "unit": "bytes",
       "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
     },
+    "web.plan": {
+      "budget": 12000,
+      "unit": "bytes",
+      "what": "Picking alternative routes, shared with the Android app, as WebAssembly, Brotli: loaded after the first route"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",

@@ -12,14 +12,14 @@ use std::{ptr::null_mut, slice};
 
 #[cfg(all(target_arch = "wasm32", not(feature = "engine")))]
 mod arena;
-#[cfg(feature = "core")]
+#[cfg(any(feature = "core", feature = "plan"))]
 mod call;
 #[cfg(feature = "engine")]
 mod engine;
-#[cfg(all(feature = "core", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "core", feature = "plan", not(target_arch = "wasm32")))]
 mod jni;
 
-#[cfg(feature = "core")]
+#[cfg(any(feature = "core", feature = "plan"))]
 pub use call::*;
 #[cfg(feature = "engine")]
 pub use engine::*;

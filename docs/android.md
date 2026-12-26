@@ -32,9 +32,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
   web tests and tell a port that drifted.
 - **Car alternatives are our own.** Valhalla answers one route when a departure time is sent
-  (`date_time`), which both apps do for live traffic; `core/api/Alternatives.kt` (a port of the
-  web app's `directions/alternatives.ts`, see [architecture.md](architecture.md)) asks again
-  with a spot of the best route excluded. The phone adds them to the list when they arrive;
+  (`date_time`), which both apps do for live traffic; `Router.moreAlternatives` asks again with a
+  spot of the best route excluded. Which spots, and which answers are a real choice, is decided in Rust for
+  both apps ([shared logic](development.md#shared-logic-engine)). The phone adds them to the list when they arrive;
   the car screen waits for them (rows added later would count as another step of the task).
   A car trip planned ahead asks them at that time, as its route; none when its planned
   closures are avoided, nor for a followed track or with charging stops (two points only).

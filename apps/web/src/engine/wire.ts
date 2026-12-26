@@ -44,6 +44,16 @@ export class Writer {
     new Uint8Array(this.view.buffer).set(bytes, at);
   }
 
+  point([lon, lat]: [number, number]) {
+    this.f64(lon);
+    this.f64(lat);
+  }
+
+  list<T>(items: T[], write: (item: T) => void) {
+    this.i32(items.length);
+    for (const item of items) write(item);
+  }
+
   bytes(): Uint8Array {
     return new Uint8Array(this.view.buffer, 0, this.length);
   }
@@ -64,6 +74,11 @@ export class Reader {
   i32(): number {
     this.at += 4;
     return this.view.getInt32(this.at - 4, true);
+  }
+
+  f64(): number {
+    this.at += 8;
+    return this.view.getFloat64(this.at - 8, true);
   }
 
   list<T>(read: () => T): T[] {

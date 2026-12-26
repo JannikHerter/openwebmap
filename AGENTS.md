@@ -45,9 +45,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
-engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours so
-                         far), behind `owm-ffi`, WebAssembly in the web app and a native library in the
-                         Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
+engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours and
+                         alternative routes so far), behind `owm-ffi`, WebAssembly in the web app and a native
+                         library in the Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
                          static files of blocks, by byte range; `owm-search` is the search's ranking (ADR 0026).
                          `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
                          changes, and the map tiles made from it.
@@ -143,7 +143,7 @@ build, update-region) only there: through the links they change what the Docker 
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
 - Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
-  (opening hours so far): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+  (opening hours, alternative routes): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
 - The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
