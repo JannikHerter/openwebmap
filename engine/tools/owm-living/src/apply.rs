@@ -164,6 +164,11 @@ pub fn apply(store: &mut Store, changes: Vec<Change>) -> io::Result<Delta> {
     apply_ways_and_nodes(&mut edit, nodes, ways)?;
     apply_relations(&mut edit, relations)?;
 
+    {
+        let ids: usize = edit.indexes.values().map(|i| i.0.len()).sum();
+        let refs: usize = edit.cells.values().flat_map(|c| c.objects.ways.values()).map(|w| w.nodes.len()).sum();
+        crate::mem::phase(&format!("edit cells {} refs {refs} indexes {} ids {ids} relations {} before {}", edit.cells.len(), edit.indexes.len(), edit.relations.len(), edit.delta.before.len()));
+    }
     let Edit { cells, indexes, relations, delta, .. } = edit;
     for (cell, open) in cells.into_iter().filter(|(_, open)| open.dirty) {
         store.kv.put((Section::Objects, cell.0), open.objects.encode()?)?;

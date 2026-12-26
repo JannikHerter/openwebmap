@@ -93,17 +93,22 @@ pub fn take(
     let first_zoom = store.kv.tiles.as_ref().map(|t| t.first_zoom);
     let mut touched = BTreeSet::new();
     while !changes.is_empty() {
-        let rest = changes.split_off(changes.len().min(PART));
+        let rest = changes.split_off(changes.len().min(crate::mem::knob("PART", PART)));
         let delta = apply(store, std::mem::replace(&mut changes, rest))?;
+        crate::mem::phase("apply");
         places::update(store, &delta)?;
+        crate::mem::phase("places");
         taken.objects += delta.before.len();
         if first_zoom.is_some() {
             touched.append(&mut tiles::touched(store, &delta)?);
         }
+        crate::mem::phase("touched");
         store.kv.relieve(WAITING)?;
+        crate::mem::phase("relieve");
     }
     if let Some(first_zoom) = first_zoom {
         let drawn = tiles::update(store, base, touched, first_zoom, WAITING)?;
+        crate::mem::phase("drawn");
         (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
     }
     store.kv.sequence = sequence;
@@ -146,8 +151,11 @@ pub fn take_minutes(
         }
         sequence += 1;
         picked.add(osc::read(file)?)?;
+        if sequence % 20 == 0 { crate::mem::phase(&format!("picked {sequence} {}", picked.size())); }
     }
+    crate::mem::phase(&format!("picked all {}", picked.size()));
     let changes = picked.finish();
+    crate::mem::phase("finish");
     take(store, base, changes, sequence)
 }
 

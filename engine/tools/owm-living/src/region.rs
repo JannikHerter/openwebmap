@@ -95,6 +95,15 @@ impl<'a> Picked<'a> {
         Picked { store, region, changes: BTreeMap::new(), indexes: HashMap::new(), cells: HashMap::new() }
     }
 
+    pub fn size(&self) -> String {
+        let ids: usize = self.indexes.values().map(|i| i.len()).sum();
+        let runs: usize = self.indexes.values().map(|i| { let mut last = None; i.values().filter(|v| { let new = last != Some(*v); last = Some(*v); new }).count() }).sum();
+        let nodes: usize = self.cells.values().map(|c| c.nodes.len()).sum();
+        let ways: usize = self.cells.values().map(|c| c.ways.len()).sum();
+        let refs: usize = self.cells.values().flat_map(|c| c.ways.values()).map(|w| w.nodes.len()).sum();
+        format!("changes {} indexes {} ids {ids} runs {runs} cells {} nodes {nodes} ways {ways} refs {refs}", self.changes.len(), self.indexes.len(), self.cells.len())
+    }
+
     pub fn finish(self) -> Vec<Change> {
         self.changes.into_values().collect()
     }
@@ -190,7 +199,7 @@ impl<'a> Picked<'a> {
         }
         for cell in self.list(Section::NodeCells, node)? {
             if !self.cells.contains_key(&cell) {
-                if self.cells.len() >= MOST_CELLS {
+                if self.cells.len() >= crate::mem::knob("CELLS", MOST_CELLS) {
                     self.cells.clear();
                 }
                 self.cells.insert(cell, self.store.objects(crate::cell::Cell(cell))?);
@@ -207,7 +216,7 @@ impl<'a> Picked<'a> {
     fn list(&mut self, section: Section, id: i64) -> io::Result<Vec<u64>> {
         let block = (section, (id / INDEX_IDS) as u64);
         if !self.indexes.contains_key(&block) {
-            if self.indexes.len() >= MOST_INDEXES {
+            if self.indexes.len() >= crate::mem::knob("INDEXES", MOST_INDEXES) {
                 self.indexes.clear();
             }
             self.indexes.insert(block, self.store.index(section, block.1)?);
