@@ -583,6 +583,8 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
   // (the list is what the timetable reaches, not a promise of a way back for each)
   expect(screen.getByText(/only for the place you choose/)).toBeTruthy();
+  expect(screen.getByText("Fits your wishes, in reach by the timetable")).toBeTruthy();
+  expect(screen.queryByText("Fits")).toBeNull();
   expect(day.querySelector(".error")).toBeNull();
 });
 

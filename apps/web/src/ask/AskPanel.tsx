@@ -981,7 +981,7 @@ function Answers({
             <div {...(trip ? { role: "radiogroup", "aria-label": title } : {})}>
               {fits.length ? (
                 <>
-                  <Group className="ask-group">{t("askFits")}</Group>
+                  <Group className="ask-group">{t(byTrain ? "askFitsReach" : "askFits")}</Group>
                   {byTrain ? <p className="muted small">{t("askReachNote")}</p> : null}
                   {rows(fits, false)}
                 </>
