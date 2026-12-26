@@ -1415,7 +1415,9 @@ the screen. The list of the five must not grow: those apps name nobody else.
 The web and Android apps ask `/api/transit/v1/sharing?credits=1&lat=…&lon=…`. A server without
 that route leaves the place card as it was and the optional layer says it failed to load. Deploy
 the transit service and gateway first, then the apps. Existing search indexes work. The next regular search import
-also keeps `ref` and `network` on these two kinds of rental place when present in the dump.
+also keeps `network` on these two kinds of rental place. Don't count on a station reference
+from search. In Luxembourg's Photon dump (2026-12-26) 113 of 163 rental places had a network
+and none had a `ref`, even where OSM had one.
 
 - On a **place card**, `card=bike` or `card=car` first looks at the stations the store already has.
   The fleet must fit the place. Within 25 m, the operator, network or brand must match the system

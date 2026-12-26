@@ -764,11 +764,10 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         }
         let languages: Vec<&String> = cfg.languages.iter().chain(own).collect();
         add_short_and_official(&mut p.names, d.name.as_ref(), &extra, &languages);
-        // Station matching needs these on rental places only. Keeping every road's ref
-        // and every route's network would add unrelated tags to the index.
+        // Station matching needs the network on rental places only.
         let rental = p.key == "amenity" && matches!(p.value.as_str(), "bicycle_rental" | "car_sharing");
         for (k, v) in extra.0 {
-            if cfg.extra_tags.contains(&*k) || (rental && matches!(&*k, "ref" | "network")) {
+            if cfg.extra_tags.contains(&*k) || (rental && &*k == "network") {
                 let s = match v {
                     ExtraValue::Text(s) => s.into_owned(),
                     ExtraValue::Other(Value::Null) => continue,
@@ -794,13 +793,13 @@ mod tests {
     }
 
     #[test]
-    fn rental_station_tags() {
+    fn rental_station_network() {
         for kind in ["bicycle_rental", "car_sharing", "parking"] {
             let line = format!(
-                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"amenity","osm_value":"{kind}","centroid":[1,1],"extra":{{"ref":"17","network":"City"}}}}]}}"#
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"amenity","osm_value":"{kind}","centroid":[1,1],"extra":{{"network":"City"}}}}]}}"#
             );
             let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!() };
-            assert_eq!(p.extra.len(), if kind == "parking" { 0 } else { 2 });
+            assert_eq!(p.extra.contains_key("network"), kind != "parking");
         }
     }
 
