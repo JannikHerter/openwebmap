@@ -357,6 +357,8 @@ export function Following(followed: FollowedTrip) {
   // (next to the vehicles, however soon they are: it is later with each minute that one waits, so
   // the best of the two would change on the way there)
   const walk = lost && !current?.own && !current?.pending ? current?.plan?.walk : undefined;
+  /** (Without a connection the answer is from a while ago, and they may still be where they were.) */
+  const walkEnd = Math.max(walk?.end ?? 0, now + (walk?.durationS ?? 0) * 1000);
   const own = current?.own ? current.plan?.itineraries[0] : undefined;
   const chancesOf = (it: TransitItinerary | undefined) => it && current?.known?.get(it.id)?.chances;
   // They may be in it all the same: it waited, they ran, or what is reported isn't true.
@@ -403,7 +405,7 @@ export function Following(followed: FollowedTrip) {
         {walk ? (
           <p className="follow-walk">
             {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
-            {t("followThere", { time: formatTime(...endsOf(walk, zoneAt)[1]) })}
+            {t("followThere", { time: formatTime(walkEnd, endsOf(walk, zoneAt)[1][1]) })}
           </p>
         ) : null}
       </div>
