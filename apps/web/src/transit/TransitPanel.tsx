@@ -2,11 +2,13 @@ import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import {
   Fragment,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -494,7 +496,7 @@ function ItineraryOption({
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (e: MouseEvent<HTMLElement>) => void;
 }) {
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
@@ -1216,6 +1218,7 @@ function Connections({
   current,
   every,
   isOtherDay,
+  hold,
   theirs = false,
 }: {
   groups: Connection[];
@@ -1223,6 +1226,8 @@ function Connections({
   every: ReturnType<typeof frequencies>;
   /** Whether a connection leaves on another day than the search's. */
   isOtherDay: (group: Connection) => boolean;
+  /** Keeps a card where it is when it gets selected. */
+  hold: (card: Element) => void;
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
@@ -1268,9 +1273,10 @@ function Connections({
                 itinerary={group.trip}
                 everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                 selected={group === current}
-                onSelect={() =>
-                  dispatch({ type: rentals ? "selectRental" : "selectRoute", index: group.index })
-                }
+                onSelect={(e) => {
+                  hold(e.currentTarget);
+                  dispatch({ type: rentals ? "selectRental" : "selectRoute", index: group.index });
+                }}
               />
               <JourneyDepartures group={group} />
             </li>
@@ -1318,17 +1324,16 @@ function SharingLine({
         ? [t("sharingSooner", { duration: formatDuration(soonerMin * 60) })]
         : []),
     ].join(" · ");
-  // On a narrow phone the text can take two lines. The room for the longest one is there from the
-  // start: nobody is there before the time asked for, and the shortest trip with sharing is hardly
-  // longer than the one without. (As many digits as minutes can have, and the hours with them.)
+  // On a narrow phone the text can take two lines. The room for the longest ones is there from the
+  // start (as many digits as minutes can have, and the hours with them). A trip that is there
+  // sooner takes no longer than from the time asked for until the first one of the others is there.
   const [longest] = useState(() => {
     const roomy = (min: number) => min - (min % 60) + 58;
-    const wait = soonest(others) - minute(transitTime.time ?? transitRequestedAt);
-    return result(
-      20,
-      roomy(Math.floor(shortest(others) / 60) + 10) * 60,
-      transitTime.arriveBy ? 0 : roomy(wait),
-    );
+    const wait = roomy(soonest(others) - minute(transitTime.time ?? transitRequestedAt));
+    return [
+      result(20, roomy(Math.floor(shortest(others) / 60) + 60) * 60, 0),
+      ...(Number.isFinite(wait) && !transitTime.arriveBy ? [result(20, wait * 60, wait)] : []),
+    ];
   });
   const texts = {
     gone: t("sharingGone"),
@@ -1343,7 +1348,7 @@ function SharingLine({
         <strong>{t("useSharing")}</strong>
         <span className="sharing-text">
           <span>{text}</span>
-          {[longest, ...Object.values(texts)].map((room) => (
+          {[...longest, ...Object.values(texts)].map((room) => (
             <span key={room} data-room={room} />
           ))}
         </span>
@@ -1383,6 +1388,23 @@ function bringTo(el: HTMLElement | null, px: number) {
     panel.getBoundingClientRect().height - el.getBoundingClientRect().height,
   );
   panel.scrollTop += belowTop(el) - (px > room ? room / 2 : px);
+}
+
+/**
+ * The details of the trip selected before may go from above a card that gets selected: the panel
+ * is scrolled so that the card stays under the finger. (Not every browser does that by itself.)
+ */
+function useHeld() {
+  const held = useRef<{ card: Element; top: number }>(undefined);
+  useLayoutEffect(() => {
+    const { card, top = 0 } = held.current ?? {};
+    held.current = undefined;
+    const panel = card && panelOf(card);
+    if (panel) panel.scrollTop += belowTop(card) - top;
+  });
+  return useCallback((card: Element) => {
+    held.current = { card, top: belowTop(card) };
+  }, []);
 }
 
 /** From the line above the connections to the list below them, and with Back to where one was. */
@@ -1460,8 +1482,34 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   // (of the first list: what comes later with shared vehicles doesn't take the note away)
   const modesMissing =
     !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
-  const list = { current, every: frequencies(itineraries), isOtherDay };
+  const list = { current, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
+  // Below the list the trip is in: a list that comes later is under them.
+  const theirs = !!sharing && !!found && usesSharing(found);
+  const own = lists[theirs ? 1 : 0];
+  const details =
+    selected && found ? (
+      <div className="route-details">
+        <div className="route-summary">
+          <div>
+            <strong>{formatDuration(selected.durationS)}</strong>
+            <span className="muted">
+              {" · "}
+              {formatSpan(...endsOf(selected, zoneAt), undefined, own.some(isOtherDay))}
+            </span>
+            <WalkWarnings itinerary={selected} />
+          </div>
+          {current ? <JourneyDepartures group={current} compact /> : null}
+        </div>
+        {fare ? (
+          <p className="fare-note muted small">
+            <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
+          </p>
+        ) : null}
+        {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
+        <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
+      </div>
+    ) : null;
   return (
     <div className="transit-results">
       {itineraries.length ? (
@@ -1479,37 +1527,17 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             <p role="status">{t(sharing ? "transitModesUnshared" : "transitModesUnavailable")}</p>
           ) : null}
           <Connections {...list} groups={lists[0]} />
+          {theirs ? null : details}
           {shared.length ? (
             <>
               <h2 className="sharing-title" ref={jump.heading} tabIndex={-1}>
                 {t("useSharing")}
               </h2>
               <Connections {...list} groups={lists[1]} theirs />
+              {theirs ? details : null}
             </>
           ) : null}
         </>
-      ) : null}
-      {selected && found ? (
-        <div className="route-details">
-          <div className="route-summary">
-            <div>
-              <strong>{formatDuration(selected.durationS)}</strong>
-              <span className="muted">
-                {" · "}
-                {formatSpan(...endsOf(selected, zoneAt), undefined, groups.some(isOtherDay))}
-              </span>
-              <WalkWarnings itinerary={selected} />
-            </div>
-            {current ? <JourneyDepartures group={current} compact /> : null}
-          </div>
-          {fare ? (
-            <p className="fare-note muted small">
-              <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
-            </p>
-          ) : null}
-          {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
-          <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
-        </div>
       ) : null}
       {actions}
       {itineraries.length ? (

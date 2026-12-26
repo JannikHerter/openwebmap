@@ -452,6 +452,29 @@ test("the line goes by the delays known by now", async () => {
   await waitFor(() => expect(app.line()).toMatch(/No longer possible$/));
 });
 
+test("the line has room for the longest text there can be", async () => {
+  // the others leave in an hour and three quarters, a slow one with a shared bike at once
+  const late = structuredClone(connections);
+  for (const it of late.itineraries) {
+    it.startTime = moved(it.startTime, 100);
+    it.endTime = moved(it.endTime, 100);
+    it.duration = 45 * 60;
+  }
+  const slow = withBikes((plan) => {
+    for (const it of plan.itineraries) it.duration = 72 * 60;
+  });
+  const app = await openTrip(
+    `${SHARING}&at=2026-11-20T17:45:00Z`,
+    (url) => (asksForBikes(url) ? slow : late),
+    { now: NOW },
+  );
+  await waitFor(() =>
+    expect(app.line()).toContain("3 trips from 1 h 12 min · there 1 h 40 min sooner"),
+  );
+  const rooms = app.$$("[data-room]").map((el) => el.dataset.room);
+  expect(rooms).toContain("20 trips from 2 h 58 min · there 2 h 58 min sooner");
+});
+
 test("the line counts only the trips that still work", async () => {
   const bikes = withBikes((plan) => {
     Object.assign(plan.itineraries[1]?.legs[1] ?? {}, { cancelled: true });

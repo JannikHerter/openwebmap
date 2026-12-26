@@ -153,11 +153,14 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
     await line.evaluate(top),
     await page.locator(".itinerary-option").first().evaluate(top),
   ];
+  const details = page.locator(".route-details");
   const before = await places();
+  const read = await details.evaluate(top);
 
   answer();
   await expect(line.getByRole("button")).toContainText("sooner");
   expect(await places()).toEqual(before);
+  expect(await details.evaluate(top)).toBe(read);
 
   await line.getByRole("button").click();
   const title = page.locator(".sharing-title");
@@ -165,6 +168,14 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
   await expect(title).toBeInViewport();
   // the sheet's content scrolled, not the page with the sheet
   expect(await page.locator(".panel").evaluate(top)).toBe(before[0]);
+
+  // a trip chosen there stays under the finger, though the details above its list go below it
+  const ride = page.locator(".route-list").last().locator(".itinerary-option").first();
+  const tapped = await ride.evaluate(top);
+  await ride.click();
+  await expect(ride).toHaveAttribute("aria-pressed", "true");
+  expect(await details.evaluate(top)).toBeGreaterThan(tapped);
+  expect(await ride.evaluate(top)).toBe(tapped);
 
   // back also from a folded sheet, where nothing scrolls
   await page.locator(".sheet-toggle").click();
