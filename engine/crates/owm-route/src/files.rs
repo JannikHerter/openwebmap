@@ -402,22 +402,23 @@ impl Part {
 
 /// The time of an arc in milliseconds, from its cost (in tenths of a second) and a byte, which is the share of it in
 /// parts of `whole` ([`crate::vehicle::Mode::shares`]). The cost is more than the time where one minds more than that: bad roads,
-/// ferries. A few short arcs take much longer than they cost, by a traffic light: from [`FINE`] on the bytes count in
-/// large steps.
+/// ferries. A few arcs take much longer than they cost: turning back where a road ends is hardly a cost, but takes half
+/// a minute. From [`FULL`] on each more is a [`STEP`] on top.
 pub fn time(cost: u32, share: u8, whole: u32) -> u32 {
-    let share = u64::from(share.min(FINE)) + u64::from(share.saturating_sub(FINE)) * COARSE;
-    (u64::from(cost) * 100 * share / u64::from(whole)).min(u64::from(u32::MAX / 4)) as u32
+    let part = u64::from(cost) * 100 * u64::from(share.min(FULL)) / u64::from(whole);
+    part.min(u64::from(u32::MAX / 4)) as u32 + u32::from(share.saturating_sub(FULL)) * STEP
 }
 
-const FINE: u8 = 240;
-const COARSE: u64 = 40;
+const FULL: u8 = 240;
+/// In milliseconds.
+const STEP: u32 = 2_500;
 
 /// The byte for [`time`].
 pub fn time_share(cost: u32, time: u32, whole: u32) -> u8 {
     let c = u64::from(cost.max(1)) * 100;
     let share = (u64::from(time) * u64::from(whole) + c / 2) / c;
-    let more = share.saturating_sub(FINE.into());
-    (share - more + (more + COARSE / 2) / COARSE).min(255) as u8
+    let more = time.saturating_sub(self::time(cost, FULL, whole));
+    (share.min(FULL.into()) as u32 + (more + STEP / 2) / STEP).min(255) as u8
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.
@@ -522,8 +523,8 @@ mod tests {
             let share = time_share(10_000, seconds * 1000, mode.shares());
             assert!(time(10_000, share, mode.shares()).abs_diff(seconds * 1000) <= 3_400, "{mode:?}");
         }
-        // a short road after a traffic light
-        assert_eq!(time(10, time_share(10, 3_000, 200), 200), 3_000);
+        // turning back at the end of a road: half a minute that costs next to nothing
+        assert!(time(8, time_share(8, 28_331, 200), 200).abs_diff(28_331) <= STEP / 2);
     }
 
     #[test]
