@@ -195,6 +195,11 @@ export function WarningDetails({
   warning: WeatherWarning;
   timeZone?: string | undefined;
 }) {
+  const notes = [
+    ...(w.osmArea ? [t("wxOsmArea", { area: w.osmArea })] : []),
+    ...(w.osmArea === undefined ? [] : [t("wxOsmOutline")]),
+    ...(w.areasMissing ? [t("wxAreasMissing")] : []),
+  ];
   return (
     <details className={`weather-warning ${w.severity}`}>
       <summary>
@@ -208,6 +213,7 @@ export function WarningDetails({
         </span>
       </summary>
       <WarningText warning={w} />
+      {notes.length ? <p className="muted">{notes.join(" ")}</p> : null}
       <WarningCredits warnings={[w]} />
     </details>
   );
