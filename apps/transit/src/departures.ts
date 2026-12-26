@@ -11,8 +11,8 @@ export interface StopTime {
   tripShortName?: string;
   /** What the apps show: the line's name, else the trip's. */
   displayName?: string;
-  tripFrom?: { stopId?: string; lat?: number; lon?: number };
-  tripTo?: { stopId?: string; lat?: number; lon?: number };
+  tripFrom?: { stopId?: string; name?: string; lat?: number; lon?: number };
+  tripTo?: { stopId?: string; name?: string; lat?: number; lon?: number };
   place: {
     parentId?: string;
     stopId?: string;
@@ -210,34 +210,6 @@ function covered(group: Listing[]): Listing[] {
   return group.filter((l) => !twice.includes(l) && !reported(l.row) && reach(l) - far <= BORDER_M);
 }
 
-/** A way over a stop in between is at most this much longer than the straight line, as the crow flies. */
-const DETOUR = 1.25;
-
-/** Whether the train of `whole` also goes where the one of `part` ends (or comes from there): not if that lies off its way. */
-function onWay(part: Listing, whole: Listing, end: End): boolean {
-  const [a, b] = [point(part.row[end]), point(whole.row[end])];
-  if (!a || !b) return false;
-  return (
-    distanceM(a, b) <= BORDER_M ||
-    distanceM(whole.at, a) + distanceM(a, b) <= DETOUR * distanceM(whole.at, b)
-  );
-}
-
-/**
- * One file has a train in parts, so twice at a station in both, and another has it whole: DELFI has rj 174 from
- * Štúrovo and from Kúty, both only to Děčín, Slovakia's file from Budapest to Kiel. That one is the train. Not if one
- * of them ends off its way: a portion for somewhere else. Nor with a live report, which might be about any of them.
- */
-function whole(group: Listing[], size: Map<string, number>): Listing | undefined {
-  if (group.some((l) => reported(l.row))) return;
-  const all = group.filter((l) =>
-    group.every(
-      (o) => o === l || (o.feed !== l.feed && onWay(o, l, "tripTo") && onWay(o, l, "tripFrom")),
-    ),
-  );
-  return all.length ? furthest(all, size) : undefined;
-}
-
 /** The listing that comes from furthest away. */
 const start = (group: Listing[]): Listing =>
   group.reduce((a, b) => (beyond(a, b, "tripFrom") > 0 ? b : a));
@@ -351,11 +323,6 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
   for (const group of [...trains.values()].flatMap(despiteTimes)) {
     if (group.length < 2) continue;
     if (new Set(group.map((l) => l.feed)).size < group.length) {
-      const train = whole(group, size);
-      if (train) {
-        replace(instead, group, train, train);
-        continue;
-      }
       const third = covered(group);
       if (!third.length) continue;
       const both = group.filter((l) => !third.includes(l));
@@ -373,6 +340,57 @@ function oncePerTrain(rows: StopTime[]): StopTime[] {
     replace(instead, group, live[0] ?? (differ ? mainFile(group, size) : goal), goal);
   }
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
+}
+
+/** A way over a station in between is at most this much longer than the straight line, as the crow flies. */
+const DETOUR = 1.25;
+
+/** Whether the train of `row` passes where the one of `part` ends (or comes from there), as far as that can be told. */
+function onWay(part: StopTime, row: StopTime, end: End): boolean {
+  const [here, a, b] = [point(part.place), point(part[end]), point(row[end])];
+  if (!here || !a || !b) return false;
+  return (
+    distanceM(a, b) <= SAME_END_M ||
+    distanceM(here, a) + distanceM(a, b) <= DETOUR * distanceM(here, b)
+  );
+}
+
+/** Whether `row` is the same file's listing of a long-distance train of which `part` has only a part of the way. */
+function hasPart(part: Listing, row: Listing): boolean {
+  const same = (x?: number, y?: number) => x === undefined || y === undefined || x === y;
+  return (
+    part.feed === row.feed &&
+    apart(part, row) === 0 &&
+    same(part.leaves, row.leaves) &&
+    same(part.arrives, row.arrives) &&
+    distanceM(part.at, row.at) <= SAME_STATION_M &&
+    onWay(part.row, row.row, "tripTo") &&
+    onWay(part.row, row.row, "tripFrom")
+  );
+}
+
+/**
+ * DELFI has some long-distance trains twice: "RJ" 174 Štúrovo – Děčín, on to Kiel, and "27" 174 Kúty – Děčín. The second is
+ * only a part of the first, so it goes. Only if it ends where its headsign says: else people stay seated in it to
+ * somewhere further, which a board's row doesn't tell. A portion for another place ends off the other's way, and stays.
+ */
+function withoutParts(rows: StopTime[]): StopTime[] {
+  const trains = new Map<string, Listing[]>();
+  for (const row of rows) {
+    const l = listing(row);
+    if (l?.far) trains.set(l.train, [...(trains.get(l.train) ?? []), l]);
+  }
+  const skip = new Set<StopTime>();
+  for (const group of trains.values()) {
+    // (of two with the same way the one named by a number: "90" is DELFI's own, "RJX" is on the train)
+    const digits = (l: Listing) => /^\d+$/.test(l.row.routeShortName ?? "");
+    for (const part of [...group].sort((a, b) => Number(digits(b)) - Number(digits(a)))) {
+      const { row } = part;
+      if (updated(row) || !row.headsign || row.headsign !== row.tripTo?.name) continue;
+      if (group.some((o) => o !== part && !skip.has(o.row) && hasPart(part, o))) skip.add(row);
+    }
+  }
+  return rows.filter((s) => !skip.has(s));
 }
 
 const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
@@ -501,7 +519,7 @@ function oncePerRide(rows: StopTime[]): StopTime[] {
 
 /** A board of departures or arrivals as people expect it: each train, bus and tram once. */
 export function departures(rows: StopTime[]): StopTime[] {
-  return oncePerRide(oncePerTrain(oncePerFeed(rows)));
+  return oncePerRide(oncePerTrain(withoutParts(oncePerFeed(rows))));
 }
 
 /** A delay, a cancellation or "on time". */
