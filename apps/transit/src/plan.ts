@@ -32,6 +32,7 @@ import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
+import { type Aboard, isSameTrip, staysOn } from "./strategy/underway.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -74,6 +75,8 @@ export interface PlanDeps {
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
+  /** For somebody on their way: what is left of their trip, the vehicle they sit in, and when they want to be there. */
+  following?: { rest: MotisItinerary; aboard?: Aboard; deadline?: number };
 }
 
 export class PlanError extends Error {
@@ -673,6 +676,8 @@ export async function plan(
     destSides.push(walkSide(walkTo, wheelchair ? undefined : deps.stationExits));
   if (rent?.start) startSides.push(rent.start);
   if (parked) startSides.push(parked);
+  const { following } = deps;
+  if (following?.aboard) startSides.push(following.aboard.side);
   if (rent?.dest) destSides.push(rent.dest);
   let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
@@ -750,11 +755,36 @@ export async function plan(
     signal?.throwIfAborted();
     return { ...res, itineraries };
   };
+  /** The trip somebody is on first, then the other ways, among them to stay where they sit. */
+  const withTheirs = async (
+    others: MotisItinerary[],
+    { rest, aboard }: NonNullable<PlanDeps["following"]>,
+  ): Promise<MotisItinerary[]> => {
+    const end = { name: "END", lat: to.lat, lon: to.lon };
+    const staying = aboard?.staying(toOffsets, end);
+    const ways = [
+      ...(staying ? [await fillLegs(staying, [], destSides)] : []),
+      // (MOTIS doesn't know that one changes from a vehicle to the first of its own)
+      ...(aboard
+        ? others.flatMap((it) => (staysOn(it) ? [] : [{ ...it, transfers: it.transfers + 1 }]))
+        : others),
+    ];
+    return [rest, ...ways.filter((it) => !isSameTrip(it, rest))];
+  };
   /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
-  const withChancesId = (res: MotisPlan): MotisPlan => {
+  const withChancesId = async (found: MotisPlan): Promise<MotisPlan> => {
+    const res = following
+      ? { ...found, itineraries: await withTheirs(found.itineraries, following) }
+      : found;
     if (params.get("chances") !== "true" || !deps.chances) return res;
-    const deadline = arriveBy ? time.getTime() : undefined;
-    const of = chancesOf(res.itineraries, { query: routed, fromOffsets, toOffsets, deadline });
+    const deadline = arriveBy ? time.getTime() : following?.deadline;
+    const of = chancesOf(res.itineraries, {
+      query: routed,
+      fromOffsets,
+      toOffsets,
+      deadline,
+      ...(following ? { following: { now: time.getTime(), aboard: !!following.aboard } } : {}),
+    });
     if (!of) return res;
     const id = randomUUID();
     deps.chances.set(id, of);

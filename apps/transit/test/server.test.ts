@@ -34,6 +34,16 @@ describe("server", () => {
     expect(parseTransitCredits(credits)).toEqual(credits);
   });
 
+  it("follows a trip that comes in a body, and only that way", async () => {
+    const server = app();
+    const headers = { "x-client-ip": "3.3.3.3" };
+    const post = (body: string) =>
+      server.request("/api/v6/follow", { method: "POST", headers, body });
+    expect((await post("{}")).status).toBe(400);
+    expect((await post(" ".repeat(30_000))).status).toBe(400);
+    expect((await server.request("/api/v6/follow?query=x", { headers })).status).toBe(404);
+  });
+
   it("says a plan's chances after it, by its id", async () => {
     const stop = (stopId: string, lat: number, lon: number) => ({
       stopId,

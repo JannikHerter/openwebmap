@@ -55,6 +55,8 @@ export interface ChancesOf {
   deadline?: number;
   /** One of them is to be suggested. */
   suggesting: boolean;
+  /** Somebody is on their way with the first one: another one has to be clearly better. */
+  following?: true;
   /** The ways to and from the stops, the trips' own among them. */
   fromOffsets: PlanOffset[];
   toOffsets: PlanOffset[];
@@ -72,6 +74,9 @@ const MORNING = 8 * HOUR;
 /** MOTIS doesn't look further ahead. */
 const LONGEST = 36 * HOUR;
 const SURE = 0.95;
+/** What another way has to be better by for somebody who is on theirs: minutes, or chances to be in time. */
+const SWITCH_MIN = 5;
+const SWITCH_CHANCE = 0.05;
 /**
  * What MOTIS calls 80, 95 and 99 % was 76, 90 and 95 % on real days (apps/transit/replay/README.md): it takes
  * the delays of a day for independent of each other, but they come together, and some things no past day
@@ -104,7 +109,7 @@ function untilOf(trips: MotisItinerary[]): number {
 }
 
 /** A trip as MOTIS wants to be told about it; undefined: no vehicle, or it doesn't say which. */
-function asked(it: MotisItinerary): StrategyQuestion["trips"][number] | undefined {
+function asked(it: MotisItinerary, aboard: boolean): StrategyQuestion["trips"][number] | undefined {
   const rides: StrategyQuestion["trips"][number]["rides"] = [];
   let egress = 0;
   for (const leg of it.legs) {
@@ -125,7 +130,8 @@ function asked(it: MotisItinerary): StrategyQuestion["trips"][number] | undefine
       rides.push({ tripId: leg.tripId, fromStopId, departure, toStopId, arrival });
     }
   }
-  return rides.length ? { rides, egress: Math.round(egress) } : undefined;
+  if (!rides.length) return undefined;
+  return { rides, egress: Math.round(egress), ...(aboard ? { aboard: true as const } : {}) };
 }
 
 /**
@@ -173,9 +179,17 @@ interface Rated {
  * The one to suggest. To be there by a time: the last one to leave that is there in time in 95 of 100
  * cases, or the surest. Else as `weigh` in changes.ts, with the arrival one can expect.
  */
-function best(rated: Rated[], { until, worth, deadline }: ChancesOf): Rated["trip"] | undefined {
+function best(rated: Rated[], of: ChancesOf): Rated["trip"] | undefined {
+  const { until, worth, deadline } = of;
+  const own = of.following && of.trips[0];
   if (deadline !== undefined) {
     const chance = ({ arrival }: Rated) => inTime(arrival, deadline);
+    if (own) {
+      const surest = rated.toSorted((a, b) => chance(b) - chance(a))[0];
+      const theirs = rated.find((r) => r.trip === own);
+      const enough = surest && Math.min(SURE, chance(surest) - SWITCH_CHANCE);
+      return theirs && enough !== undefined && chance(theirs) >= enough ? own : surest?.trip;
+    }
     const sure = rated.filter((r) => chance(r) >= SURE);
     const leaves = ({ trip }: Rated) => trip.leaves;
     return sure.length
@@ -185,7 +199,10 @@ function best(rated: Rated[], { until, worth, deadline }: ChancesOf): Rated["tri
   const cost = ({ trip, arrival: { arrivals, never } }: Rated) => {
     const expected = arrivals.reduce((sum, a) => sum + a.chance * (ms(a.time) - until), 0);
     // (not to be there counts as an hour later than the last that was looked at)
-    return (expected + never * HOUR) / MIN + 0.25 * trip.minutes + trip.transfers * worth;
+    const there = (expected + never * HOUR) / MIN;
+    // (who is on the way doesn't leave later any more)
+    if (own) return there + trip.transfers * worth + (trip === own ? 0 : SWITCH_MIN);
+    return there + 0.25 * trip.minutes + trip.transfers * worth;
   };
   return rated.toSorted((a, b) => cost(a) - cost(b))[0]?.trip;
 }
@@ -198,13 +215,19 @@ export function chancesOf(
     fromOffsets: PlanOffset[];
     toOffsets: PlanOffset[];
     deadline?: number | undefined;
+    /** Somebody is on their way with the first trip, `aboard`: all of them start in its vehicle. */
+    following?: { now: number; aboard: boolean };
   },
 ): ChancesOf | undefined {
+  const { following } = plan;
   const first = Math.min(...trips.map((it) => ms(it.endTime)));
-  const asking = trips.map((it) => (ms(it.endTime) <= first + MUCH_LATER ? asked(it) : undefined));
+  const asking = trips.map((it) =>
+    ms(it.endTime) <= first + MUCH_LATER ? asked(it, following?.aboard === true) : undefined,
+  );
   const known = trips.filter((_, i) => asking[i]);
   if (!known.length) return undefined;
-  const time = Math.min(...known.map((it) => ms(it.startTime)));
+  const leaves = Math.min(...known.map((it) => ms(it.startTime)));
+  const time = following?.aboard ? following.now : leaves;
   const query = queryOn(plan.query, undefined);
   query.set("time", iso(time));
   // (the way on the map isn't needed)
@@ -225,10 +248,11 @@ export function chancesOf(
     }),
     worth: changeWorth(known),
     ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
-    suggesting: trips.some((it) => it.recommended === true),
+    suggesting: !!following || trips.some((it) => it.recommended === true),
+    ...(following ? { following: true as const } : {}),
     fromOffsets: withOwn(
       plan.fromOffsets,
-      trips.flatMap(({ legs }, i): PlanOffset[] => {
+      (following?.aboard ? [] : trips).flatMap(({ legs }, i): PlanOffset[] => {
         const stopId = asking[i]?.rides[0]?.fromStopId;
         const access = legs.slice(0, legs.findIndex(isRide));
         const duration = Math.round(access.reduce((sum, l) => sum + l.duration, 0));

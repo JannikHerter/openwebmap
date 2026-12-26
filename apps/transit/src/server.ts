@@ -15,6 +15,7 @@ import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";
 import { transitSources } from "./sources.ts";
 import { askForChances, type ChancesOf, type TripChances } from "./strategy/chances.ts";
+import { follow, parseFollowed } from "./strategy/follow.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -58,6 +59,8 @@ function remoteOf(c: { env?: unknown }): string | undefined {
 
 /** A plan waits this long at most, then 503: the apps say so, and give up by themselves at 15 s. */
 const MAX_WAIT_MS = 10_000;
+/** Characters of a trip to follow: one of ten rides has 2,500. */
+const MAX_FOLLOWED = 20_000;
 
 /** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
 const MAX_TOUR_HALF_S = 4 * 3600;
@@ -174,6 +177,42 @@ export function createApp(deps: AppDeps): Hono {
       if (e instanceof MotisError && e.status < 500) return c.json({ error: "no chances" }, 501);
       console.error(`${new Date().toISOString()} chances failed:`, e);
       return c.json({ error: "chances failed" }, 502);
+    }
+  });
+
+  // How a trip does that somebody is on, and what else they can do from where they are. In a body:
+  // the trip is nobody's business but theirs, and a query would be in logs
+  app.post("/api/v6/follow", async (c) => {
+    if (!limits.plans.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const text = await c.req.text();
+    const trip = text.length <= MAX_FOLLOWED ? parseFollowed(text) : undefined;
+    if (!trip) return c.json({ error: "bad trip" }, 400);
+    const until = Date.now() + MAX_WAIT_MS;
+    const { signal } = c.req.raw;
+    let leave: (() => void) | undefined;
+    try {
+      const reach = reachOf(trip.from, trip.to);
+      leave = await plans.enter(reach, until, signal);
+      const turn = turnsIn(searches, reach, until);
+      const keep = { set: (id: string, of: ChancesOf) => chances.set(id, { of }) };
+      const res = await follow({ ...deps, turn, chances: keep }, trip, signal);
+      if (res.plan) {
+        for (const { legs } of res.plan.itineraries) nameTrains(legs);
+        planNotices(res.plan.itineraries);
+      }
+      return c.json({ ...res, credits: TRANSIT_CREDITS });
+    } catch (e) {
+      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
+      if (signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
+      console.error(
+        `${new Date().toISOString()} follow failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "follow failed" }, 502);
+    } finally {
+      leave?.();
     }
   });
 

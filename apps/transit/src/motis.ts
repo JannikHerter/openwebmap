@@ -171,6 +171,8 @@ export interface StrategyQuestion {
     }>;
     /** Seconds from the last stop to the destination. */
     egress: number;
+    /** One already sits in the first of them. */
+    aboard?: true;
   }>;
 }
 
@@ -290,6 +292,18 @@ export class Motis {
 
   async stopTimes(query: string, signal?: AbortSignal): Promise<{ stopTimes: StopTime[] }> {
     return (await this.get(`/api/v6/stoptimes${query}`, signal)) as { stopTimes: StopTime[] };
+  }
+
+  /** A vehicle's whole way with its live times; undefined: MOTIS doesn't have it (any more). */
+  async vehicle(tripId: string, signal?: AbortSignal): Promise<MotisLeg | undefined> {
+    const query = new URLSearchParams({ tripId, detailedLegs: "false" });
+    try {
+      const trip = (await this.get(`/api/v6/trip?${query}`, signal)) as MotisItinerary;
+      return trip.legs[0];
+    } catch (e) {
+      if (e instanceof MotisError && e.status < 500) return undefined;
+      throw e;
+    }
   }
 
   /**
