@@ -276,8 +276,6 @@ export class MapImpl extends MVCObjectImpl {
     state.idle = setTimeout(() => {
       state.idle = undefined;
       event.trigger(this, "idle");
-      // without an engine nothing will ever load: sites that wait for the tiles go on anyway
-      if (state.failed) event.trigger(this, "tilesloaded");
     });
   }
 
@@ -291,7 +289,6 @@ export class MapImpl extends MVCObjectImpl {
     p.setAttribute("role", "alert");
     p.textContent = text("failed");
     this._view().root.append(p);
-    event.trigger(this, "tilesloaded");
   }
 
   /** Whether this map may be turned and tilted: only where a site asks for a vector map. */

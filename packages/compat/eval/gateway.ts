@@ -34,7 +34,7 @@ const cache = values.cache;
 mkdirSync(cache, { recursive: true });
 
 /** What the opened gateway would offer to other sites. */
-const OPEN = /^\/(tiles|map-assets|api\/(search|route|transit|traffic))\//;
+const OPEN = /^\/(tiles|map-assets|api\/(search|route))\//;
 const KEEP = ["content-type", "content-range", "etag", "accept-ranges", "cache-control"];
 
 const CORS = {
@@ -43,24 +43,31 @@ const CORS = {
   "cross-origin-resource-policy": "cross-origin",
 };
 
+const plenty = {
+  sitePerDay: 1e6,
+  allPerDay: 1e6,
+  visitorBurst: 1e5,
+  visitorPerSecond: 1e3,
+  visitorPerDay: 1e9,
+};
 const self = `http://127.0.0.1:${values.port}`;
 const platform = createApp({
   // through the cache below
   upstreams: {
     geocoder: `${self}/api/search`,
     valhalla: `${self}/api/route`,
-    transit: `${self}/api/transit`,
   },
+  limits: "http://limits",
+  site: self,
   offers: new Set(OFFERS),
   live: false,
-  // the runs of all projects are one visitor
-  budget: new Budget({
-    sitePerDay: 1e6,
-    allPerDay: 1e6,
-    visitorBurst: 1e5,
-    visitorPerSecond: 1e3,
-    visitorPerDay: 1e9,
-  }),
+  // the runs of all projects are one visitor, and every question costs one point
+  budget: new Budget(plenty),
+  traffic: new Budget(plenty),
+  fetch: async (url, init) =>
+    String(url).startsWith("http://limits")
+      ? new Response(null, { headers: { "x-points": "1" } })
+      : fetch(url, init),
 });
 
 let asked = 0;
@@ -75,11 +82,15 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
   if (req.method === "OPTIONS") {
     console.log(`preflight ${url.pathname}`);
     return send(204, {
-      "access-control-allow-headers": "range",
+      "access-control-allow-headers": "range, x-owm-newer",
       "access-control-max-age": "86400",
     });
   }
-  if (req.method !== "GET" && req.method !== "HEAD") return send(405, {});
+  // (the router's questions, from the front door below)
+  const asks = req.method === "POST" && url.pathname.startsWith("/api/route/");
+  if (!asks && req.method !== "GET" && req.method !== "HEAD") return send(405, {});
+  let question = "";
+  for await (const chunk of req) question += chunk;
   const file = (path: string, type: string, maxAge: number) =>
     existsSync(path)
       ? send(
@@ -88,7 +99,7 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
           readFileSync(path),
         )
       : send(404, {});
-  const own = /^\/compat\/v1\/([\w.-]+)$/.exec(url.pathname);
+  const own = /^\/compat\/v0\/([\w.-]+)$/.exec(url.pathname);
   if (own?.[1]) return file(join(dist, own[1]), "text/javascript", 0);
   // this checkout's sprite: the style of the build names its version
   const sprite = /^\/map-sprites\/([\w]+\/[\w@]+\.(json|png))$/.exec(url.pathname);
@@ -99,7 +110,7 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
       60,
     );
   // the public interfaces, through the real front door (apps/platform)
-  if (url.pathname.startsWith("/v1/")) {
+  if (url.pathname.startsWith("/v0/")) {
     const answer = await platform.request(url.pathname + url.search, {
       headers: { origin: req.headers.origin ?? "", "x-client-ip": "127.0.0.1" },
     });
@@ -110,7 +121,9 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
   if (!OPEN.test(url.pathname)) return send(404, {});
 
   const range = req.headers.range ?? "";
-  const id = createHash("sha256").update(`${url.pathname}${url.search} ${range}`).digest("hex");
+  const id = createHash("sha256")
+    .update(`${url.pathname}${url.search} ${range}${question}`)
+    .digest("hex");
   const path = join(cache, id);
   if (!existsSync(`${path}.json`)) {
     let fetching = running.get(id);
@@ -118,6 +131,7 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
       fetching = (async () => {
         asked++;
         const answer = await fetch(`${values.from}${url.pathname}${url.search}`, {
+          ...(asks ? { method: "POST", body: question } : {}),
           headers: { ...(range ? { range } : {}), "user-agent": "owm-compat-eval" },
           signal: AbortSignal.timeout(30_000),
         });

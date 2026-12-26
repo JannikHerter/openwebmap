@@ -7,7 +7,7 @@ import { decodePolyline, encoding } from "../geometry/poly.ts";
 import type { MapImpl } from "../map/map.ts";
 import { Marker, type MarkerImpl } from "../overlays/marker.ts";
 import { Polyline, type PolylineImpl } from "../overlays/shapes.ts";
-import { answer, ask, HttpError, statusOf } from "./api.ts";
+import { answer, ask, HttpError, MapsRequestError, refuse, statusOf } from "./api.ts";
 import { Geocoder } from "./geocoder.ts";
 import { type GeocoderResult, harmless } from "./photon.ts";
 
@@ -45,7 +45,29 @@ interface Stop {
   address?: string;
 }
 
-async function locate(place: PlaceLike | null | undefined): Promise<Stop | undefined> {
+/** How to travel, in our router's words, with what the site wants to avoid. */
+function travel(request: Record<string, unknown>) {
+  const costing = COSTING[String(request.travelMode ?? "DRIVING").toUpperCase()];
+  if (!costing)
+    refuse(
+      `there are no routes by ${String(request.travelMode)}: only DRIVING, TWO_WHEELER, BICYCLING, WALKING`,
+    );
+  if (request.drivingOptions)
+    tell("drivingOptions: times are for usual traffic, whenever the trip starts");
+  const options = {
+    ...(request.avoidFerries ? { use_ferry: 0 } : {}),
+    ...(costing === "auto" && request.avoidHighways ? { use_highways: 0 } : {}),
+    ...(costing === "auto" && request.avoidTolls ? { use_tolls: 0 } : {}),
+    // (scooters have no motorways and tolls to avoid, only main roads)
+    ...(costing === "motor_scooter" && request.avoidHighways ? { use_primary: 0 } : {}),
+  };
+  return { costing, costing_options: { [costing]: options } };
+}
+
+async function locate(
+  place: PlaceLike | null | undefined,
+  region: unknown,
+): Promise<Stop | undefined> {
   if (!place) return undefined;
   if (typeof place === "object") {
     const at = toLatLng(place) ?? toLatLng((place as { location?: LatLngLike }).location);
@@ -58,11 +80,15 @@ async function locate(place: PlaceLike | null | undefined): Promise<Stop | undef
   const text = typeof place === "string" ? place : query;
   if (!text && !placeId) return undefined;
   try {
-    const { results } = await new Geocoder().geocode(text ? { address: text } : { placeId });
+    const { results } = await new Geocoder().geocode(
+      text ? { address: text, region: region as string } : { placeId },
+    );
     const found = results[0];
     return found && { at: found.geometry.location, found, address: found.formatted_address };
-  } catch {
-    return undefined;
+  } catch (error) {
+    // no such place; anything else is no answer about the place
+    if ((error as MapsRequestError).code === "ZERO_RESULTS") return undefined;
+    throw error;
   }
 }
 
@@ -247,11 +273,7 @@ async function route(
 ): Promise<{ status: string; result: DirectionsResult }> {
   const result: DirectionsResult = { routes: [], request, geocoded_waypoints: [] };
   const mode = String(request.travelMode ?? "DRIVING").toUpperCase();
-  const costing = COSTING[mode];
-  if (!costing) {
-    tell("directions by public transport aren't available yet");
-    return { status: "ZERO_RESULTS", result };
-  }
+  const way = travel(request);
   const waypoints = (request.waypoints as Array<{ location: PlaceLike; stopover?: boolean }>) ?? [];
   // our router's limit: start, end and eight between
   if (waypoints.length > 8) return { status: "MAX_WAYPOINTS_EXCEEDED", result };
@@ -260,7 +282,7 @@ async function route(
       request.origin as PlaceLike,
       ...waypoints.map((w) => w.location ?? w),
       request.destination as PlaceLike,
-    ].map((p) => locate(p as PlaceLike)),
+    ].map((p) => locate(p as PlaceLike, request.region)),
   );
   if (stops.some((s) => !s)) return { status: "NOT_FOUND", result };
   const known = (stops as Stop[]).map((s, i) =>
@@ -275,26 +297,15 @@ async function route(
       lon: s.at.lng(),
       type: s.passed ? "through" : "break",
     })),
-    costing,
-    ...(costing === "auto"
-      ? {
-          costing_options: {
-            auto: {
-              ...(request.avoidHighways ? { use_highways: 0 } : {}),
-              ...(request.avoidTolls ? { use_tolls: 0 } : {}),
-              ...(request.avoidFerries ? { use_ferry: 0 } : {}),
-            },
-          },
-        }
-      : {}),
+    ...way,
     ...(request.provideRouteAlternatives && known.length === 2 ? { alternates: 2 } : {}),
     directions_options: {
       units: "kilometers",
-      language: LANGUAGES[env.language.slice(0, 2)] ?? "en-US",
+      language: LANGUAGES[String(request.language ?? env.language).slice(0, 2)] ?? "en-US",
     },
   };
   const { trip, alternates } = await ask<{ trip: Trip; alternates?: Array<{ trip: Trip }> }>(
-    optimize ? "/v1/route/optimized" : "/v1/route",
+    optimize ? "/v0/route/optimized" : "/v0/route",
     { json: JSON.stringify(json) },
   );
   const order = optimize
@@ -306,7 +317,7 @@ async function route(
   );
   result.geocoded_waypoints = known.map((s) => ({
     geocoder_status: "OK",
-    place_id: s.found?.place_id ?? `at:${s.at.toUrlValue()}`,
+    place_id: s.found?.place_id ?? `at:${s.at.toUrlValue(5)}`,
     types: s.found?.types ?? ["street_address"],
   }));
   return { status: result.routes.length ? "OK" : "ZERO_RESULTS", result };
@@ -314,6 +325,8 @@ async function route(
 
 /** What the router says when there is no way, in the API's words. */
 function routingStatus(error: unknown): string {
+  // (a place to look up first: the geocoder has said why not)
+  if (error instanceof MapsRequestError) return error.code;
   if (error instanceof HttpError) {
     const code = (error.body as { error?: { code?: string } } | undefined)?.error?.code;
     if (code === "no_route") return "ZERO_RESULTS";
@@ -492,11 +505,9 @@ async function matrix(request: Record<string, unknown>) {
     return { status: "MAX_DIMENSIONS_EXCEEDED", result: null };
   if (origins.length * destinations.length > 100)
     return { status: "MAX_ELEMENTS_EXCEEDED", result: null };
-  const [from, to] = await Promise.all([
-    Promise.all(origins.map(locate)),
-    Promise.all(destinations.map(locate)),
-  ]);
-  const costing = COSTING[String(request.travelMode ?? "DRIVING").toUpperCase()] ?? "auto";
+  const way = travel(request);
+  const all = (places: PlaceLike[]) => Promise.all(places.map((p) => locate(p, request.region)));
+  const [from, to] = await Promise.all([all(origins), all(destinations)]);
   const known = (list: Array<Stop | undefined>) => list.filter((s): s is Stop => !!s);
   const place = (s: Stop) => ({ lat: s.at.lat(), lon: s.at.lng() });
   const [a, b] = [known(from), known(to)];
@@ -505,8 +516,8 @@ async function matrix(request: Record<string, unknown>) {
       ? (
           await ask<{
             sources_to_targets: Array<Array<{ distance: number | null; time: number | null }>>;
-          }>("/v1/matrix", {
-            json: JSON.stringify({ sources: a.map(place), targets: b.map(place), costing }),
+          }>("/v0/matrix", {
+            json: JSON.stringify({ sources: a.map(place), targets: b.map(place), ...way }),
           })
         ).sources_to_targets
       : [];

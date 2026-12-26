@@ -3,19 +3,20 @@ import { spherical } from "../geometry/spherical.ts";
 import { addStyles } from "../map/css.ts";
 import { Base } from "../overlays/advancedMarker.ts";
 import { MapsRequestError, statusOf } from "./api.ts";
-import { type Found, idOf } from "./photon.ts";
+import { type Found, idOf, lookUp } from "./photon.ts";
 import {
   around,
   biasOf,
   centreOf,
   insideOf,
-  lookUp,
+  known,
   oldPlaces,
+  type PlaceResult,
   placeResult,
   prediction,
   Suggestions,
   search,
-  TAGS,
+  tagsOf,
 } from "./places.ts";
 
 /**
@@ -24,45 +25,43 @@ import {
  */
 
 /** What a place can tell, by the API's names. Other fields it knows are `null` with us. */
-const FIELDS: Record<string, (f: Found) => unknown> = {
-  addressComponents: (f) =>
-    placeResult(f).address_components.map((c) => ({
+const FIELDS: Record<string, (p: PlaceResult, f: Found) => unknown> = {
+  addressComponents: (p) =>
+    p.address_components.map((c) => ({
       longText: c.long_name,
       shortText: c.short_name,
       types: c.types,
     })),
   adrFormatAddress: () => null,
-  attributions: () => [{ provider: "OpenStreetMap", providerURI: "https://openstreetmap.org" }],
+  attributions: (_, f) => (f.credits ?? []).map((c) => ({ provider: c.name, providerURI: c.url })),
   businessStatus: () => null,
-  displayName: (f) => placeResult(f).name,
+  displayName: (p) => p.name,
   displayNameLanguageCode: () => null,
   editorialSummary: () => null,
-  formattedAddress: (f) => placeResult(f).formatted_address,
-  googleMapsURI: (f) => placeResult(f).url,
+  formattedAddress: (p) => p.formatted_address,
+  googleMapsURI: (p) => p.url,
   iconBackgroundColor: () => null,
-  internationalPhoneNumber: (f) => phoneOf(f),
-  location: (f) => placeResult(f).geometry.location,
-  nationalPhoneNumber: (f) => phoneOf(f),
+  internationalPhoneNumber: (p) => p.formatted_phone_number ?? null,
+  location: (p) => p.geometry.location,
+  nationalPhoneNumber: (p) => p.formatted_phone_number ?? null,
   openingHours: () => null,
   photos: () => [],
   plusCode: () => null,
   postalAddress: () => null,
   priceLevel: () => null,
-  primaryType: (f) => placeResult(f).types[0] ?? null,
+  primaryType: (p) => p.types[0] ?? null,
   primaryTypeDisplayName: () => null,
   rating: () => null,
   regularOpeningHours: () => null,
   reviews: () => [],
-  shortFormattedAddress: (f) => placeResult(f).vicinity || placeResult(f).formatted_address,
+  shortFormattedAddress: (p) => p.vicinity || p.formatted_address,
   svgIconMaskURI: () => null,
-  types: (f) => placeResult(f).types,
+  types: (p) => p.types,
   userRatingCount: () => null,
   utcOffsetMinutes: () => null,
-  viewport: (f) => placeResult(f).geometry.viewport,
-  websiteURI: (f) => (placeResult(f) as { website?: string }).website ?? null,
+  viewport: (p) => p.geometry.viewport,
+  websiteURI: (p) => p.website ?? null,
 };
-const phoneOf = (f: Found) =>
-  (placeResult(f) as { formatted_phone_number?: string }).formatted_phone_number ?? null;
 
 /** The promise of these classes fails with an error that has a `code`. */
 const failed = (service: string) => (error: unknown) => {
@@ -90,9 +89,9 @@ export class Place {
   }
 
   async fetchFields(options: { fields: Iterable<string> }): Promise<{ place: Place }> {
-    const f = await lookUp(this.id).catch(failed("PLACES_GET_PLACE"));
-    if (!f) throw new MapsRequestError("PLACES_GET_PLACE", "NOT_FOUND");
-    fill(this, f, options.fields);
+    const place = await lookUp(this.id).catch(failed("PLACES_GET_PLACE"));
+    if (!place) throw new MapsRequestError("PLACES_GET_PLACE", "NOT_FOUND");
+    fill(this, place.found, options.fields, placeResult(place.found, place.level));
     return { place: this };
   }
   /** (We hand no opening hours on yet: `undefined` is the API's word for "not known".) */
@@ -103,7 +102,7 @@ export class Place {
     return undefined;
   }
   toJSON() {
-    return { id: this.id, ...known.get(this) };
+    return { id: this.id, ...values.get(this) };
   }
 
   static async searchByText(
@@ -113,16 +112,23 @@ export class Place {
       fields: string[];
       includedType?: string;
       maxResultCount?: number;
+      language?: string;
+      region?: string;
     },
   ): Promise<{ places: Place[] }> {
-    const tags = TAGS[request.includedType ?? ""];
-    const found = await search({
-      text: String(request.textQuery ?? request.query ?? request.includedType ?? ""),
-      bias: biasOf(request),
-      inside: insideOf(request),
-      limit: Math.min(20, request.maxResultCount ?? 20),
-      ...(tags ? { tags } : {}),
-    }).catch(failed("PLACES_SEARCH_TEXT"));
+    const find = async () => {
+      known(request);
+      return search({
+        text: String(request.textQuery ?? request.query ?? request.includedType ?? ""),
+        bias: biasOf(request),
+        inside: insideOf(request),
+        limit: Math.min(20, request.maxResultCount ?? 20),
+        tags: tagsOf(request.includedType ? [request.includedType] : []),
+        language: request.language,
+        region: request.region,
+      });
+    };
+    const found = await find().catch(failed("PLACES_SEARCH_TEXT"));
     return { places: found.map((f) => placeOf(f, request.fields)) };
   }
 
@@ -131,39 +137,56 @@ export class Place {
     locationRestriction: { center?: LatLngLike; radius?: number; getRadius?(): number };
     includedTypes?: string[];
     includedPrimaryTypes?: string[];
+    excludedTypes?: string[];
+    excludedPrimaryTypes?: string[];
     maxResultCount?: number;
+    language?: string;
   }): Promise<{ places: Place[] }> {
     const area = request.locationRestriction;
     const centre = centreOf(area);
     if (!centre) throw new MapsRequestError("PLACES_NEARBY_SEARCH", "INVALID_REQUEST");
     const types = [...(request.includedTypes ?? []), ...(request.includedPrimaryTypes ?? [])];
-    const found = await around({
-      centre,
-      radius: Number(area.radius ?? area.getRadius?.() ?? 0),
-      tags: types.flatMap((t) => TAGS[t] ?? []),
-      limit: Math.min(20, request.maxResultCount ?? 20),
-    }).catch(failed("PLACES_NEARBY_SEARCH"));
+    const not = [...(request.excludedTypes ?? []), ...(request.excludedPrimaryTypes ?? [])];
+    const find = async () => {
+      known(request);
+      tagsOf(not);
+      const near = await around({
+        centre,
+        radius: Number(area.radius ?? area.getRadius?.() ?? 0),
+        tags: tagsOf(types),
+        limit: 50,
+        language: request.language,
+      });
+      return near
+        .filter((f) => !placeResult(f).types.some((t) => not.includes(t)))
+        .slice(0, Math.min(20, request.maxResultCount ?? 20));
+    };
+    const found = await find().catch(failed("PLACES_NEARBY_SEARCH"));
     return { places: found.map((f) => placeOf(f, request.fields)) };
   }
 }
 
 /** The fields a site asked for, by place. One it didn't ask for is `undefined`, as documented. */
-const known = new WeakMap<Place, Record<string, unknown>>();
-function fill(place: Place, f: Found, fields: Iterable<string> | undefined) {
+const values = new WeakMap<Place, Record<string, unknown>>();
+function fill(
+  place: Place,
+  f: Found,
+  fields: Iterable<string> | undefined,
+  result = placeResult(f),
+) {
   const names = new Set(fields ?? []);
-  const values = known.get(place) ?? {};
+  const own = values.get(place) ?? {};
   for (const [name, read] of Object.entries(FIELDS))
-    if (names.has("*") || names.has(name)) values[name] = read(f);
-  for (const name of names)
-    if (!(name in values) && name !== "id" && name !== "*") values[name] = null;
-  known.set(place, values);
+    if (names.has("*") || names.has(name)) own[name] = read(result, f);
+  for (const name of names) if (!(name in own) && name !== "id" && name !== "*") own[name] = null;
+  values.set(place, own);
 }
 for (const name of Object.keys(FIELDS))
   Object.defineProperty(Place.prototype, name, {
     configurable: true,
     enumerable: true,
     get(this: Place) {
-      return known.get(this)?.[name];
+      return values.get(this)?.[name];
     },
   });
 function placeOf(f: Found, fields?: Iterable<string>): Place {

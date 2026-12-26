@@ -50,7 +50,7 @@ const site = createServer((_, res) =>
   res
     .setHeader("content-type", "text/html")
     .end(`<div id="m" style="width:${width}px;height:${height}px"></div>
-<script src="${origin}/compat/v1/maps.js"></script><script>
+<script src="${origin}/compat/v0/maps.js"></script><script>
 const at = { lat: ${lat}, lng: ${lng} };
 const map = new google.maps.Map(document.getElementById("m"), { zoom: ${zoom}, center: at });
 new google.maps.Marker({ map, position: at });

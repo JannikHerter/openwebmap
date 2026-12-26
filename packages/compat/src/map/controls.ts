@@ -127,7 +127,7 @@ export class Controls {
       " · ",
       link("https://protomaps.com", "Protomaps"),
       " · ",
-      link(env.origin, "OpenWebMap"),
+      link(`${env.origin}/legal-notice.html`, "OpenWebMap"),
       ...(relief ? [" · ", link("https://mapterhorn.com/attribution", "Mapterhorn")] : []),
     );
   }

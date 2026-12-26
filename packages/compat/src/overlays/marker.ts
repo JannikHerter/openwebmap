@@ -6,7 +6,16 @@ import { stateOf } from "../base/state.ts";
 import { isMap, type MapImpl } from "../map/map.ts";
 import { type MapMouseEvent, mouseEvent, Press, take } from "../map/mouse.ts";
 import type { View } from "../map/view.ts";
-import { isOpenPath, PIN_COLOR, PIN_SIZE, pinSvg, standIn, svgUrl, symbolPath } from "./pin.ts";
+import {
+  cursorOf,
+  isOpenPath,
+  PIN_COLOR,
+  PIN_SIZE,
+  pinSvg,
+  standIn,
+  svgUrl,
+  symbolPath,
+} from "./pin.ts";
 
 type Px = { x: number; y: number };
 type Dim = { width: number; height: number };
@@ -398,7 +407,7 @@ class MarkerDrawing {
     const { el } = this;
     el.style.pointerEvents = clickable || this.marker.getDraggable() ? "auto" : "none";
     el.toggleAttribute("data-clickable", clickable);
-    el.style.cursor = this.marker.getCursor() ?? "";
+    el.style.cursor = cursorOf(this.marker.getCursor() ?? "");
     if (acts) {
       el.tabIndex = 0;
       el.setAttribute("role", "button");

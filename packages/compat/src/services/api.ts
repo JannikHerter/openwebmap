@@ -1,4 +1,4 @@
-import { env } from "../base/env.ts";
+import { env, tell } from "../base/env.ts";
 import { reportAsync } from "../base/event.ts";
 
 const TIMEOUT_MS = 20_000;
@@ -11,6 +11,14 @@ export class HttpError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+/** Something a site asks for that we don't do: it hears `REQUEST_DENIED`, and why in the console. */
+export class Refused extends Error {}
+/** An option that would change the answer mustn't be left out in silence. */
+export function refuse(message: string): never {
+  tell(message);
+  throw new Refused(message);
 }
 
 /** One question to our server: no cookies, and not which page asks. */
@@ -36,8 +44,10 @@ export function statusOf(error: unknown): string {
   if (error instanceof HttpError) {
     if (error.status === 429) return "OVER_QUERY_LIMIT";
     if (error.status === 400) return "INVALID_REQUEST";
-    if (error.status === 403) return "REQUEST_DENIED";
+    // (404: this server doesn't offer that service)
+    if (error.status === 403 || error.status === 404) return "REQUEST_DENIED";
   }
+  if (error instanceof Refused) return "REQUEST_DENIED";
   return "UNKNOWN_ERROR";
 }
 

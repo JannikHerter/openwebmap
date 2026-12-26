@@ -1,7 +1,8 @@
-import { env, tell } from "../base/env.ts";
+import { env } from "../base/env.ts";
+import { first } from "../base/first.ts";
 import {
   type LatLng,
-  type LatLngBounds,
+  LatLngBounds,
   type LatLngBoundsLiteral,
   type LatLngLike,
   toBounds,
@@ -12,16 +13,19 @@ import { publish } from "../base/publish.ts";
 import { stateOf } from "../base/state.ts";
 import { spherical } from "../geometry/spherical.ts";
 import { addStyles } from "../map/css.ts";
-import { call, statusOf } from "./api.ts";
+import { call, refuse, statusOf } from "./api.ts";
 import { searchLanguage } from "./geocoder.ts";
 import {
   askSearch,
+  components,
+  creditLinks,
   type Found,
   formatted,
   geocoderResult,
   harmless,
-  idOf,
+  inRegion,
   levelOf,
+  lookUp,
 } from "./photon.ts";
 
 type Country = string | string[] | null | undefined;
@@ -39,14 +43,6 @@ interface Prediction {
   terms: Array<{ offset: number; value: string }>;
   types: string[];
 }
-
-/** What a search found, by the id we gave it: details are answered from here, without a question. */
-const seen = new Map<string, Found>();
-const remember = (f: Found) => {
-  if (seen.size > 500) seen.clear();
-  seen.set(idOf(f), f);
-  return f;
-};
 
 /** The API's place types as tags of OpenStreetMap. */
 export const TAGS: Record<string, string[]> = {
@@ -111,35 +107,75 @@ const TYPE_OF = new Map(
   Object.entries(TAGS).flatMap(([type, tags]) => tags.map((t) => [t, type] as const)),
 );
 
-function typesOf(f: Found): string[] {
+/** Types that every place with a name has. */
+const ANY = new Set(["establishment", "point_of_interest"]);
+/** The tags of these types; none: all places. */
+export function tagsOf(types: readonly string[]): string[] {
+  const named = types.filter((t) => t && !ANY.has(t));
+  const unknown = first(named, (t) => !TAGS[t]);
+  if (unknown) refuse(`places of the type "${unknown}" can't be searched`);
+  return named.length === types.length ? named.flatMap((t) => TAGS[t] ?? []) : [];
+}
+
+/** Wishes about what we don't know of a place. Without an answer: it would have the wrong places. */
+const UNKNOWN: Record<string, string> = {
+  openNow: "whether a place is open",
+  opennow: "whether a place is open",
+  isOpenNow: "whether a place is open",
+  minPriceLevel: "prices",
+  maxPriceLevel: "prices",
+  priceLevels: "prices",
+  minRating: "ratings",
+  evSearchOptions: "a charger's plugs and power",
+};
+export function known(request: object) {
+  for (const [option, what] of Object.entries(UNKNOWN)) {
+    const wish = (request as Record<string, unknown>)[option];
+    if (Array.isArray(wish) ? wish.length : wish)
+      refuse(`${option}: we don't know ${what}, so a search for it isn't answered`);
+  }
+}
+
+function typesOf(f: Found, level = levelOf(f)): string[] {
   const { osm_key, osm_value } = f.properties;
   const own = TYPE_OF.get(`${osm_key}:${osm_value}`);
-  const level = levelOf(f);
-  if (level !== "address") return geocoderResult(f).types;
+  if (level !== "address") return geocoderResult(f, level).types;
   return own ? [own, "point_of_interest", "establishment"] : geocoderResult(f).types;
 }
 
-/** A place as `PlaceResult`. */
-export function placeResult(f: Found) {
+/** The place on openstreetmap.org: our server has no page of its own for it. */
+function pageOf(f: Found): string {
+  const { osm_type, osm_id } = f.properties;
+  const kind = { N: "node", W: "way", R: "relation" }[osm_type ?? ""];
+  const [lon, lat] = f.geometry.coordinates;
+  return `https://www.openstreetmap.org/${kind && osm_id ? `${kind}/${osm_id}` : `?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`}`;
+}
+
+/** A place as `PlaceResult`. What isn't known isn't there: hours, prices, ratings, whether it still exists. */
+export function placeResult(f: Found, level = levelOf(f)) {
   const p = f.properties;
-  const base = geocoderResult(f);
-  const extra = p.extra ?? {};
+  const base = geocoderResult(f, level);
+  // (the town around a place has none of these)
+  const itself = level === levelOf(f);
+  const extra = (itself && p.extra) || {};
   const phone = extra.phone ?? extra["contact:phone"];
   const website = extra.website ?? extra["contact:website"];
   const street = [p.street, p.housenumber].filter(Boolean).join(" ");
   return {
     ...base,
-    types: typesOf(f),
-    name: p.name || street || base.formatted_address.split(",")[0] || "",
-    vicinity: [street, p.city].filter(Boolean).join(", "),
+    types: typesOf(f, level),
+    name:
+      (itself ? p.name || street : components(f, level)[0]?.long_name) ||
+      base.formatted_address.split(",")[0] ||
+      "",
+    vicinity: [itself && street, p.city].filter(Boolean).join(", "),
     adr_address: "",
-    url: `${env.origin}/?place=${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`,
+    url: pageOf(f),
     icon: "",
-    html_attributions: [] as string[],
+    html_attributions: creditLinks(f.credits),
     utc_offset_minutes: undefined,
     ...(phone ? { formatted_phone_number: phone, international_phone_number: phone } : {}),
     ...(website ? { website } : {}),
-    business_status: "OPERATIONAL",
   };
 }
 export type PlaceResult = ReturnType<typeof placeResult>;
@@ -157,7 +193,15 @@ interface Search {
   types?: string[] | undefined;
   tags?: string[];
   limit?: number;
+  language?: string | null | undefined;
+  region?: string | null | undefined;
 }
+
+const LEVEL_TYPES = new Set(
+  "(cities) (regions) address geocode locality sublocality postal_code country route street_address political administrative_area_level_1 administrative_area_level_2".split(
+    " ",
+  ),
+);
 
 /** `types` of an autocomplete, as what of our results fits. */
 function fits(f: Found, types: string[] | undefined): boolean {
@@ -170,17 +214,18 @@ function fits(f: Found, types: string[] | undefined): boolean {
       return ["city", "district", "county", "state", "country", "postcode"].includes(level);
     if (t === "address") return level === "address" || level === "street";
     if (t === "geocode") return true;
-    if (t === "establishment") return level === "address" && poi && !!f.properties.name;
+    if (ANY.has(t)) return level === "address" && poi && !!f.properties.name;
     return typesOf(f).includes(t);
   });
 }
 
 export async function search(s: Search): Promise<Found[]> {
-  const url = new URL("/v1/search", env.origin);
+  tagsOf((s.types ?? []).filter((t) => !LEVEL_TYPES.has(t)));
+  const url = new URL("/v0/search", env.origin);
   url.searchParams.set("q", s.text);
   const narrowed = !!s.countries?.length || !!s.types?.length;
-  url.searchParams.set("limit", String(narrowed ? 20 : (s.limit ?? 5)));
-  const lang = searchLanguage();
+  url.searchParams.set("limit", String(narrowed ? 20 : Math.max(10, s.limit ?? 5)));
+  const lang = searchLanguage(s.language ?? undefined);
   if (lang) url.searchParams.set("lang", lang);
   if (s.bias) {
     url.searchParams.set("lat", String(s.bias.lat()));
@@ -192,15 +237,16 @@ export async function search(s: Search): Promise<Found[]> {
   }
   for (const tag of s.tags ?? []) url.searchParams.append("osm_tag", tag);
   const features = await askSearch(`${url.pathname}${url.search}`, {});
-  return features
-    .filter(
-      (f) =>
-        (!s.countries?.length ||
-          s.countries.includes((f.properties.countrycode ?? "").toUpperCase())) &&
-        fits(f, s.types),
-    )
-    .slice(0, s.limit ?? 5)
-    .map(remember);
+  const fitting = features.filter(
+    (f) =>
+      (!s.countries?.length ||
+        s.countries.includes((f.properties.countrycode ?? "").toUpperCase())) &&
+      fits(f, s.types) &&
+      // (a circle: the search only knows its box)
+      (!s.inside ||
+        s.inside.contains({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] })),
+  );
+  return inRegion(fitting, s.region).slice(0, s.limit ?? 5);
 }
 
 /** What is near a place, the nearest first. */
@@ -211,9 +257,10 @@ export async function around(s: {
   tags: string[];
   box?: LatLngBounds | undefined;
   limit?: number;
+  language?: string | null | undefined;
 }): Promise<Found[]> {
   const { centre, box } = s;
-  const radius = Math.min(50_000, s.radius || 5000);
+  const radius = Math.min(50_000, s.radius || 50_000);
   const near = (f: Found) => {
     const [lng, lat] = f.geometry.coordinates;
     return spherical.computeDistanceBetween(centre, { lat, lng });
@@ -223,17 +270,17 @@ export async function around(s: {
       .filter((f) => (box ? box.contains(placeResult(f).geometry.location) : near(f) <= radius))
       .sort((a, b) => near(a) - near(b))
       .slice(0, s.limit ?? 20);
-  if (s.text) return within(await search({ text: s.text, bias: centre, tags: s.tags, limit: 50 }));
-  const url = new URL("/v1/reverse", env.origin);
+  if (s.text) return within(await search({ ...s, text: s.text, bias: centre, limit: 50 }));
+  const url = new URL("/v0/reverse", env.origin);
   url.searchParams.set("lat", String(centre.lat()));
   url.searchParams.set("lon", String(centre.lng()));
   url.searchParams.set("radius", String(Math.max(0.1, radius / 1000)));
   url.searchParams.set("limit", "50");
-  const lang = searchLanguage();
+  const lang = searchLanguage(s.language ?? undefined);
   if (lang) url.searchParams.set("lang", lang);
   for (const tag of s.tags) url.searchParams.append("osm_tag", tag);
   const features = await askSearch(`${url.pathname}${url.search}`, {});
-  return within(features.filter((f) => !!f.properties.name).map(remember));
+  return within(features.filter((f) => !!f.properties.name));
 }
 
 /** Where in `text` the words of the query are. */
@@ -286,6 +333,8 @@ interface Bias {
   locationBias?: unknown;
   locationRestriction?: unknown;
   strictBounds?: boolean;
+  language?: string | null;
+  region?: string | null;
 }
 
 export function centreOf(area: unknown): LatLng | undefined {
@@ -299,8 +348,30 @@ export const biasOf = (b: Bias) =>
   toBounds(b.bounds)?.getCenter() ??
   centreOf(b.locationBias) ??
   centreOf(b.locationRestriction);
-export const insideOf = (b: Bias) =>
-  toBounds(b.locationRestriction) ?? (b.strictBounds ? toBounds(b.bounds) : undefined);
+
+/** Only what is in here. A circle is one with `contains` of its own. */
+class Round extends LatLngBounds {
+  readonly centre: LatLng;
+  readonly radius: number;
+  constructor(centre: LatLng, radius: number) {
+    super();
+    this.centre = centre;
+    this.radius = radius;
+    for (const to of [0, 90, 180, 270]) this.extend(spherical.computeOffset(centre, radius, to));
+  }
+  override contains(at: LatLngLike): boolean {
+    const point = toLatLng(at);
+    return !!point && spherical.computeDistanceBetween(this.centre, point) <= this.radius;
+  }
+}
+export function insideOf(b: Bias): LatLngBounds | undefined {
+  const area = b.locationRestriction as { radius?: number; getRadius?(): number } | null;
+  const box = toBounds(area) ?? (b.strictBounds ? toBounds(b.bounds) : undefined);
+  if (box) return box;
+  const centre = centreOf(area) ?? (b.strictBounds ? toLatLng(b.location) : undefined);
+  const radius = Number(area?.radius ?? area?.getRadius?.() ?? b.radius);
+  return centre && radius > 0 ? new Round(centre, radius) : undefined;
+}
 
 /** `google.maps.places.AutocompleteService` */
 export class AutocompleteServiceImpl {
@@ -321,6 +392,8 @@ export class AutocompleteServiceImpl {
           inside: insideOf(request),
           countries: countriesOf(request.componentRestrictions),
           types: request.types,
+          language: request.language,
+          region: request.region,
         }).then((found) => found.map((f) => prediction(f, input)))
       : Promise.resolve([]);
     return work.then(
@@ -352,45 +425,31 @@ export const AutocompleteSessionToken = publish(
   "AutocompleteSessionToken",
 );
 
-/** One found place by its id. */
-export async function lookUp(id: string): Promise<Found | undefined> {
-  const known = seen.get(id);
-  if (known) return known;
-  const at = /^at:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
-  if (at) {
-    const features = await askSearch("/v1/reverse", {
-      lat: at[1],
-      lon: at[2],
-      limit: 1,
-      lang: searchLanguage(),
-    });
-    return features[0];
-  }
-  if (!id.startsWith("osm:") && !id.startsWith("overture:"))
-    tell("place ids from Google can't be looked up: store the position or the address instead");
-  return undefined;
-}
-
 type Results = (results: PlaceResult[] | null, status: string, pagination?: object) => void;
 
 /** `google.maps.places.PlacesService` */
 export class PlacesServiceImpl {
-  _init(_attribution?: unknown) {}
+  /** Where the credits stand when a site shows results without a map. */
+  private place: HTMLElement | undefined;
+  _init(attribution?: unknown) {
+    if (attribution instanceof HTMLElement) this.place = attribution;
+  }
 
   textSearch(
     request: Bias & { query?: string; type?: string; types?: string[] },
     callback: Results,
   ) {
-    const type = request.type ?? request.types?.[0];
-    this._answer(
+    const types = request.type ? [request.type] : (request.types ?? []);
+    this._answer(request, callback, async () =>
       search({
-        text: String(request.query ?? type ?? ""),
+        text: String(request.query ?? types[0] ?? ""),
         bias: biasOf(request),
         inside: insideOf(request),
         limit: 20,
-        ...(type && TAGS[type] ? { tags: TAGS[type] } : {}),
+        tags: tagsOf(types),
+        language: request.language,
+        region: request.region,
       }),
-      callback,
     );
   }
 
@@ -411,27 +470,27 @@ export class PlacesServiceImpl {
       return;
     }
     const types = request.type ? [request.type] : (request.types ?? []);
-    this._answer(
+    this._answer(request, callback, async () =>
       around({
         centre,
         radius: Number(request.radius ?? 0),
         text: [request.keyword, request.name].filter(Boolean).join(" "),
-        tags: types.flatMap((t) => TAGS[t] ?? []),
+        tags: tagsOf(types),
         box,
+        language: request.language,
       }),
-      callback,
     );
   }
 
   findPlaceFromQuery(request: Bias & { query: string }, callback: Results) {
-    this._answer(
+    this._answer(request, callback, async () =>
       search({ text: String(request.query ?? ""), bias: biasOf(request), limit: 1 }),
-      callback,
     );
   }
-  findPlaceFromPhoneNumber(_request: object, callback: Results) {
-    tell("searching a place by its phone number isn't available");
-    call(callback, [], "ZERO_RESULTS");
+  findPlaceFromPhoneNumber(request: object, callback: Results) {
+    this._answer(request, callback, async () =>
+      refuse("searching a place by its phone number isn't available"),
+    );
   }
 
   getDetails(
@@ -444,16 +503,28 @@ export class PlacesServiceImpl {
       return;
     }
     lookUp(id).then(
-      (f) => call(callback, f ? placeResult(f) : null, f ? "OK" : "NOT_FOUND"),
+      (place) => {
+        this._credit(place?.found);
+        const result = place ? placeResult(place.found, place.level) : null;
+        call(callback, result, result ? "OK" : "NOT_FOUND");
+      },
       (error: unknown) => call(callback, null, statusOf(error)),
     );
   }
 
-  _answer(work: Promise<Found[]>, callback: Results) {
+  _credit(found: Found | undefined) {
+    if (this.place && found) credit(this.place, found);
+  }
+  _answer(request: object, callback: Results, find: () => Promise<Found[]>) {
     const pagination = { hasNextPage: false, nextPage() {} };
-    work.then(
+    const work = async () => {
+      known(request ?? {});
+      return find();
+    };
+    work().then(
       (found) => {
-        const results = found.map(placeResult);
+        this._credit(found[0]);
+        const results = found.map((f) => placeResult(f));
         call(callback, results, results.length ? "OK" : "ZERO_RESULTS", pagination);
       },
       (error: unknown) => call(callback, null, statusOf(error), pagination),
@@ -461,6 +532,15 @@ export class PlacesServiceImpl {
   }
 }
 export const PlacesService = publish(PlacesServiceImpl, "PlacesService");
+
+/** The credits of what was found, as one line of links at the end of `parent`. */
+function credit(parent: HTMLElement, f: Found) {
+  first([...parent.children], (el) => el.className === "owm-credit-list")?.remove();
+  const line = parent.ownerDocument.createElement("div");
+  line.className = "owm-credit-list";
+  line.innerHTML = creditLinks(f.credits).join(" · ") || "© OpenStreetMap";
+  parent.append(line);
+}
 
 /** After the last key, before we ask: our search takes about this long too. */
 const PAUSE_MS = 150;
@@ -575,12 +655,7 @@ export class Suggestions {
         return item;
       }),
     );
-    if (found.length) {
-      const credit = doc.createElement("div");
-      credit.className = "owm-credit-list";
-      credit.textContent = "© OpenStreetMap";
-      this.box.append(credit);
-    }
+    if (found[0]) credit(this.box, found[0]);
     if (found.length && this.focused()) this.open();
     else this.close();
   }
@@ -720,7 +795,11 @@ export class SearchBoxImpl extends MVCObjectImpl {
       input,
       (text) => find(text, 5),
       (found, text) => {
-        const done = (list: Found[]) => this.set("places", list.map(placeResult));
+        const done = (list: Found[]) =>
+          this.set(
+            "places",
+            list.map((f) => placeResult(f)),
+          );
         if (found) done(found);
         else if (text.trim())
           find(text, 20).then(done, () => {

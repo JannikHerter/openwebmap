@@ -17,6 +17,7 @@ import { fromWorld, toWorld, type Xy } from "../map/projection.ts";
 import type { View } from "../map/view.ts";
 import { type Box, clipLine, clipRing } from "./clip.ts";
 import { type IconLike, symbolElement } from "./marker.ts";
+import { cursorOf } from "./pin.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 /** A line is easier to hit than it is wide. */
@@ -519,7 +520,7 @@ class ShapeDrawing {
     const clickable = get("clickable") !== false || this.shape.getDraggable();
     this.fill.setAttribute("pointer-events", clickable && closed ? "all" : "none");
     this.hit.setAttribute("pointer-events", clickable && weight > 0 ? "stroke" : "none");
-    this.group.style.cursor = clickable ? String(get("cursor") ?? "pointer") : "";
+    this.group.style.cursor = clickable ? cursorOf(String(get("cursor") ?? "pointer")) : "";
     this.group.style.display = this.shape.getVisible() ? "" : "none";
   }
 

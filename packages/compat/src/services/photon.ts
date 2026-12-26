@@ -1,4 +1,5 @@
-import { env } from "../base/env.ts";
+import { env, tell } from "../base/env.ts";
+import { first } from "../base/first.ts";
 import { LatLng, LatLngBounds } from "../base/latlng.ts";
 import { ask } from "./api.ts";
 
@@ -25,6 +26,12 @@ export interface Found {
     extent?: [number, number, number, number];
     extra?: Record<string, string>;
   };
+  /** Who has to be named where this is shown, as our server's answer says. */
+  credits?: Credit[];
+}
+interface Credit {
+  name: string;
+  url: string;
 }
 
 const INSTEAD: Record<string, string> = {
@@ -70,10 +77,52 @@ function clean(f: Found): Found {
   return { ...f, properties: { ...properties, extra } };
 }
 
+/** The credits as links, for `html_attributions`. */
+export const creditLinks = (credits: Credit[] = []) =>
+  credits.map(
+    ({ name, url }) =>
+      `<a href="${webAddress(url) ?? ""}" target="_blank" rel="noopener">${harmless(name)}</a>`,
+  );
+
+/** What a search found, by its id: details are answered from here, without a question. */
+const seen = new Map<string, Found>();
+
 /** Asks our search. All it finds comes in here. */
 export async function askSearch(path: string, params: Parameters<typeof ask>[1]): Promise<Found[]> {
-  const { features } = await ask<{ features: Found[] }>(path, params);
-  return features.map(clean);
+  const { features, attribution: credits = [] } = await ask<{
+    features: Found[];
+    attribution?: Credit[];
+  }>(path, params);
+  if (seen.size > 500) seen.clear();
+  return features.map((feature) => {
+    const f = { ...clean(feature), credits };
+    seen.set(idOf(f), f);
+    return f;
+  });
+}
+
+const ID =
+  /^((?:(?:osm:[NWR]\d+|overture:[\w-]+)@|at:)(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?))(?::([a-z]+))?$/;
+
+/**
+ * The place an id of ours stands for, also one that a site has saved: the id has the position, and
+ * there our search finds it again. The one lookup for the geocoder, the places and the routes.
+ */
+export async function lookUp(id: string): Promise<{ found: Found; level: Level } | undefined> {
+  const [, own = "", lat, lon, part] = ID.exec(id) ?? [];
+  if (!own) {
+    tell("place ids from Google can't be looked up: store the position or the address instead");
+    return undefined;
+  }
+  let found = seen.get(own);
+  if (!found) {
+    const near = await askSearch("/v0/reverse", { lat, lon, radius: 0.1, limit: 50 });
+    const name = own.replace(/@.*/, "");
+    found = own.startsWith("at:") ? near[0] : first(near, (f) => nameOf(f) === name);
+  }
+  if (!found) return undefined;
+  const level = part as Level | undefined;
+  return { found, level: level && LEVELS.includes(level) ? level : levelOf(found) };
 }
 
 export interface AddressComponent {
@@ -294,14 +343,36 @@ export function viewportOf(f: Found, level: Level): LatLngBounds {
   });
 }
 
-/** Ours, not Google's: `osm:N123`. A `place_id` a site stored from Google can't be looked up. */
-export function idOf(f: Found): string {
-  const p = f.properties;
+const nameOf = ({ properties: p }: Found): string | undefined => {
   if (p.osm_type && p.osm_id) return `osm:${p.osm_type}${p.osm_id}`;
   const overture = p.extra?.["overture:id"];
-  if (overture) return `overture:${overture}`;
+  return overture && `overture:${overture}`;
+};
+
+/**
+ * Ours, not Google's: `osm:N123@52.51627,13.37770`, and `…:city` for the city around it. A `place_id` a
+ * site stored from Google can't be looked up, one of ours can (`lookUp`).
+ */
+export function idOf(f: Found, level = levelOf(f)): string {
   const [lng, lat] = f.geometry.coordinates;
-  return `at:${lat.toFixed(6)},${lng.toFixed(6)}`;
+  const name = nameOf(f);
+  const at = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+  return `${name ? `${name}@` : "at:"}${at}${level === levelOf(f) ? "" : `:${level}`}`;
+}
+
+/**
+ * What a search found, with the site's country first (`region`): only another place of the same name
+ * there goes before the best, so that "Paris" stays in France for a German page.
+ */
+export function inRegion(found: Found[], region: string | null | undefined): Found[] {
+  const wanted = (region || env.region).toUpperCase().replace(/^UK$/, "GB");
+  const best = found[0];
+  const same = (f: Found) =>
+    f.properties.countrycode?.toUpperCase() === wanted &&
+    levelOf(f) === levelOf(best as Found) &&
+    f.properties.name?.toLowerCase() === best?.properties.name?.toLowerCase();
+  const own = wanted && first(found, same);
+  return own ? [own, ...found.filter((f) => f !== own)] : found;
 }
 
 export function geocoderResult(f: Found, level = levelOf(f)): GeocoderResult {
@@ -326,7 +397,7 @@ export function geocoderResult(f: Found, level = levelOf(f)): GeocoderResult {
       viewport: viewportOf(f, level),
       ...(extent && level !== "address" ? { bounds: extent } : {}),
     },
-    place_id: own ? idOf(f) : `${idOf(f)}:${level}`,
+    place_id: idOf(f, level),
     types: poi
       ? p.housenumber
         ? ["street_address"]

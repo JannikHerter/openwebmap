@@ -3,7 +3,7 @@ import { type LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
 import { isMap, type MapImpl } from "../map/map.ts";
 import { mouseEvent, Press, take } from "../map/mouse.ts";
 import type { View } from "../map/view.ts";
-import { PIN_COLOR, PIN_SIZE, pinSvg } from "./pin.ts";
+import { PIN_COLOR, PIN_SIZE, pinSvg, standIn } from "./pin.ts";
 import { track } from "./shapes.ts";
 
 /** (A page rendered on a server has no HTMLElement: the script must still load there.) */
@@ -54,7 +54,11 @@ export class PinElement extends Base {
     const { background, borderColor, glyph, glyphText, glyphColor } = this.look;
     const scale = Number(this.look.scale ?? 1);
     const text = glyphText ?? (typeof glyph === "string" ? glyph : undefined);
-    const own = glyph && typeof glyph === "object" ? glyph : undefined;
+    // (a picture on Google's servers would tell Google about every visitor: the dot stays instead)
+    const own =
+      glyph && typeof glyph === "object" && !(glyph instanceof URL && standIn(glyph.href))
+        ? glyph
+        : undefined;
     this.style.cssText = `display:block;position:relative;width:${PIN_SIZE.width * scale}px;height:${PIN_SIZE.height * scale}px`;
     this.innerHTML = pinSvg({
       color: background ?? PIN_COLOR,

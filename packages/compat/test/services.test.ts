@@ -54,6 +54,191 @@ describe("Geocoder", () => {
   });
 });
 
+describe("what we don't know", () => {
+  const status = (ask: (callback: (result: unknown, status: string) => void) => unknown) =>
+    new Promise<string>((resolve) => {
+      const answered = ask((_result, status) => resolve(status));
+      if (answered instanceof Promise) answered.catch(() => {});
+    });
+  const places = () => new g.places.PlacesService(null);
+
+  it("is refused, not answered with something else", async () => {
+    const trip = { travelMode: "TRANSIT" };
+    const [from, to] = [
+      { lat: 1, lng: 1 },
+      { lat: 2, lng: 2 },
+    ];
+    const near = { location: from, radius: 500 };
+    for (const ask of [
+      (done: never) =>
+        new g.DistanceMatrixService().getDistanceMatrix(
+          { origins: [from], destinations: [to], ...trip },
+          done,
+        ),
+      (done: never) =>
+        new g.DirectionsService().route({ origin: from, destination: to, ...trip }, done),
+      (done: never) => places().nearbySearch({ ...near, type: "pharmacy", openNow: true }, done),
+      (done: never) => places().textSearch({ query: "pizza", minPriceLevel: 1 }, done),
+      (done: never) => places().nearbySearch({ ...near, type: "casino" }, done),
+      (done: never) => places().findPlaceFromPhoneNumber({ phoneNumber: "+49" }, done),
+    ])
+      expect(await status(ask as never)).toBe("REQUEST_DENIED");
+    await expect(
+      g.places.Place.searchByText({ textQuery: "pharmacy", fields: [], isOpenNow: true }),
+    ).rejects.toMatchObject({ code: "REQUEST_DENIED" });
+    expect(asked).toEqual([]);
+  });
+
+  it("is refused, too, when this server doesn't offer it", async () => {
+    reply = () => Response.json({ error: { code: "not_offered" } }, { status: 404 });
+    expect(await status((done) => new g.Geocoder().geocode({ address: "x" }, done))).toBe(
+      "REQUEST_DENIED",
+    );
+    const from = "Weg 1";
+    expect(
+      await status((done) =>
+        new g.DirectionsService().route({ origin: from, destination: from }, done),
+      ),
+    ).toBe("REQUEST_DENIED");
+  });
+
+  it("stays unset", async () => {
+    const found = await new Promise<object[]>((resolve) =>
+      places().textSearch({ query: "x" }, resolve),
+    );
+    expect(found[0]).not.toHaveProperty("business_status");
+    expect(found[0]).not.toHaveProperty("opening_hours");
+  });
+
+  it("but what a trip avoids goes to the router, for a matrix as for a route", async () => {
+    reply = () => Response.json({ sources_to_targets: [[{ distance: 1, time: 60 }]] });
+    const at = { lat: 1, lng: 1 };
+    await new g.DistanceMatrixService().getDistanceMatrix({
+      origins: [at],
+      destinations: [at],
+      travelMode: "DRIVING",
+      avoidTolls: true,
+    });
+    const { costing_options } = JSON.parse(asked[0]?.searchParams.get("json") ?? "");
+    expect(costing_options).toEqual({ auto: { use_tolls: 0 } });
+  });
+});
+
+describe("a place's id", () => {
+  const id = "osm:N7@52.52000,13.40000";
+  /** As a page that was loaded again: nothing is known from before. */
+  const freshly = async () => {
+    vi.resetModules();
+    // biome-ignore lint/suspicious/noExplicitAny: used as a page's own script would
+    return (await import("../src/namespace.ts")).maps as any;
+  };
+  const other = { ...cafe, properties: { ...cafe.properties, osm_id: 8, name: "Next door" } };
+
+  it("finds the place again after a reload, wherever a site uses it", async () => {
+    const maps = await freshly();
+    reply = () => Response.json({ features: [other, cafe] });
+    const { results } = await new maps.Geocoder().geocode({ placeId: id });
+    expect(results).toHaveLength(1);
+    expect(results[0].place_id).toBe(id);
+    expect(asked[0]?.pathname).toBe("/v0/reverse");
+    expect(asked[0]?.searchParams.get("lat")).toBe("52.52000");
+
+    const { place } = await new (await freshly()).places.Place({ id }).fetchFields({
+      fields: ["displayName"],
+    });
+    expect(place.displayName).toBe("Café Eins");
+    const details = await new Promise<{ name: string }>((resolve) =>
+      maps.places.PlacesService.prototype.getDetails.call(
+        new maps.places.PlacesService(null),
+        { placeId: id },
+        resolve,
+      ),
+    );
+    expect(details.name).toBe("Café Eins");
+  });
+
+  it("is of the town, where it was the town's", async () => {
+    const { results } = await new g.Geocoder().geocode({ location: { lat: 52.52, lng: 13.4 } });
+    const town = results.find((r: { types: string[] }) => r.types.includes("locality"));
+    expect(town.place_id).toBe(`${id}:city`);
+    const maps = await freshly();
+    const again = await new maps.Geocoder().geocode({ placeId: town.place_id });
+    expect(again.results[0].formatted_address).toBe(town.formatted_address);
+    const { place } = await new maps.places.Place({ id: town.place_id }).fetchFields({
+      fields: ["displayName", "websiteURI"],
+    });
+    expect([place.displayName, place.websiteURI]).toEqual(["Berlin", null]);
+  });
+
+  it("that isn't there any more isn't something else", async () => {
+    const maps = await freshly();
+    reply = () => Response.json({ features: [other] });
+    await expect(new maps.Geocoder().geocode({ placeId: id })).rejects.toMatchObject({
+      code: "ZERO_RESULTS",
+    });
+  });
+});
+
+describe("who has to be credited", () => {
+  it("stands with the results where a site shows them without a map", async () => {
+    const attribution = [
+      { name: "© OpenStreetMap contributors", url: "https://www.openstreetmap.org/copyright" },
+      { name: "Address registers", url: "https://api.example.org/legal-notice.html" },
+    ];
+    reply = () => Response.json({ features: [cafe], attribution });
+    const box = document.createElement("div");
+    document.body.append(box);
+    const service = new g.places.PlacesService(box);
+    const search = () =>
+      new Promise<Array<{ html_attributions: string[] }>>((resolve) =>
+        service.textSearch({ query: "x" }, resolve),
+      );
+    await search();
+    const [found] = await search();
+    expect(found?.html_attributions[1]).toBe(
+      '<a href="https://api.example.org/legal-notice.html" target="_blank" rel="noopener">Address registers</a>',
+    );
+    expect(box.querySelectorAll("a")).toHaveLength(2);
+    const { places } = await g.places.Place.searchByText({
+      textQuery: "x",
+      fields: ["attributions"],
+    });
+    expect(places[0].attributions[1].provider).toBe("Address registers");
+  });
+});
+
+describe("a site's country", () => {
+  const paris = (countrycode: string, osm_id: number, type = "city") => ({
+    geometry: { coordinates: [osm_id, 48] },
+    properties: { osm_type: "R", osm_id, type, name: "Paris", countrycode },
+  });
+  it("goes first among places of the same name, and only there", async () => {
+    const first = async (region: string) =>
+      (await new g.Geocoder().geocode({ address: "Paris", region })).results[0].place_id;
+    reply = () =>
+      Response.json({ features: [paris("FR", 1), paris("DE", 2, "house"), paris("DK", 3)] });
+    expect(await first("dk")).toContain("osm:R3");
+    expect(await first("de")).toContain("osm:R1");
+  });
+});
+
+describe("a circle", () => {
+  it("keeps out what is in its corners", async () => {
+    const at = (lat: number, lng: number, osm_id: number) => ({
+      geometry: { coordinates: [lng, lat] },
+      properties: { ...cafe.properties, osm_id },
+    });
+    reply = () => Response.json({ features: [at(0.08, 0.08, 1), at(0.08, 0, 2)] });
+    const { places } = await g.places.Place.searchByText({
+      textQuery: "x",
+      fields: [],
+      locationRestriction: { center: { lat: 0, lng: 0 }, radius: 10_000 },
+    });
+    expect(places.map((p: { id: string }) => p.id.split("@")[0])).toEqual(["osm:N2"]);
+    expect(asked[0]?.searchParams.get("bbox")).toBeTruthy();
+  });
+});
+
 describe("what anybody can write on the map", () => {
   it("can't become a script on a site's page", async () => {
     const properties = {
@@ -166,7 +351,7 @@ describe("the places classes since 2025", () => {
       locationRestriction: { center: { lat: 52.52, lng: 13.4 }, radius: 500 },
     });
     expect(near.places[0].displayName).toBe("Café Eins");
-    expect(asked[1]?.pathname).toBe("/v1/reverse");
+    expect(asked[1]?.pathname).toBe("/v0/reverse");
     expect(asked[1]?.searchParams.get("osm_tag")).toBe("amenity:cafe");
   });
   it("fail with a code", async () => {
@@ -196,7 +381,7 @@ describe("the places classes since 2025", () => {
     expect(items).toHaveLength(1);
     items[0]?.click();
     expect(element.value).toContain("Café Eins");
-    expect(select.mock.calls[0]?.[0].placePrediction.placeId).toBe("osm:N7");
-    expect(first.mock.calls[0]?.[0].place.id).toBe("osm:N7");
+    expect(select.mock.calls[0]?.[0].placePrediction.placeId).toBe("osm:N7@52.52000,13.40000");
+    expect(first.mock.calls[0]?.[0].place.id).toBe("osm:N7@52.52000,13.40000");
   });
 });

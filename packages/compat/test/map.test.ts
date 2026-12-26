@@ -45,6 +45,23 @@ describe("Map", () => {
     expect(log).toEqual(["dragstart", "center_changed", "dragend", "idle"]);
     expect(map.getCenter().lat()).toBe(52);
   });
+  it("doesn't say that the tiles are there when the map can't be drawn", async () => {
+    const { provideEngine } = await import("../src/map/engine.ts");
+    provideEngine(() => Promise.reject(new Error("no WebGL")));
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const log: string[] = [];
+    for (const n of ["idle", "tilesloaded"]) map.addListener(n, () => log.push(n));
+    await settle();
+    await vi.waitFor(() => expect(div.querySelector('[role="alert"]')).not.toBeNull());
+    map.setZoom(11);
+    await settle();
+    expect(new Set(log)).toEqual(new Set(["idle"]));
+    quiet.mockRestore();
+    warned.mockRestore();
+  });
   it("ends at the place when a zoom follows a movement at once", async () => {
     const map = new g.Map(box(), { center: berlin, zoom: 12 });
     await settle();
@@ -560,6 +577,18 @@ describe("Marker and InfoWindow", () => {
     expect(markersOn(div)).toBe(3);
     expect(div.innerHTML).not.toMatch(/https?:\/\/[^"]*(google|gstatic)/);
   });
+  it("nor for a cursor or a pin's glyph", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const at = "https://maps.gstatic.com/mapfiles";
+    new g.Marker({ position: berlin, map, cursor: `url("${at}/openhand.cur"), move` });
+    new g.Circle({ center: berlin, radius: 9, map, cursor: `url(${at}/closedhand.cur) 8 8, help` });
+    const { element } = new g.marker.PinElement({ glyph: new URL(`${at}/x.png`) });
+    new g.marker.AdvancedMarkerElement({ map, position: berlin, content: element });
+    expect(div.innerHTML).toMatch(/cursor: move/);
+    expect(div.innerHTML).toMatch(/cursor: help/);
+    expect(div.innerHTML).not.toContain("gstatic");
+  });
   it("tells a DOM listener on an advanced marker of a click once", () => {
     const map = new g.Map(box(), { center: berlin, zoom: 10 });
     const marker = new g.marker.AdvancedMarkerElement({ map, position: berlin });
@@ -642,7 +671,7 @@ describe("Geocoder", () => {
     },
   };
   it("answers a callback and a promise in the API's form", async () => {
-    const asked = answerWith({ "/v1/search": { features: [house] } });
+    const asked = answerWith({ "/v0/search": { features: [house] } });
     const back = vi.fn();
     const { results } = await new g.Geocoder().geocode({ address: "Alexanderplatz 1" }, back);
     expect(back).toHaveBeenCalledWith(results, "OK");
@@ -663,7 +692,7 @@ describe("Geocoder", () => {
     expect(asked[0]?.searchParams.get("q")).toBe("Alexanderplatz 1");
   });
   it("says when there is nothing, and when we are asked too often", async () => {
-    answerWith({ "/v1/search": { features: [] } });
+    answerWith({ "/v0/search": { features: [] } });
     const back = vi.fn();
     new g.Geocoder().geocode({ address: "nowhere" }, back);
     await settle();

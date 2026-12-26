@@ -100,6 +100,12 @@ export function standIn(url: string): PinLook | undefined {
   };
 }
 
+/** A cursor's picture on one of those servers is left out: what stands behind it is the browser's own. */
+export const cursorOf = (cursor: string) =>
+  cursor.replace(/url\(\s*["']?([^"')]*)["']?\s*\)[^,]*,?\s*/gi, (all, url: string) =>
+    GOOGLE_HOST.test(url) ? "" : all,
+  );
+
 /** The API's built-in symbols, one unit wide paths around (0, 0). */
 export function symbolPath(path: unknown): string {
   switch (path) {

@@ -14,8 +14,10 @@ import {
   type Found,
   type GeocoderResult,
   geocoderResult,
+  inRegion,
   type Level,
   levelOf,
+  lookUp,
 } from "./photon.ts";
 
 export interface GeocoderRequest {
@@ -31,6 +33,8 @@ export interface GeocoderRequest {
     country?: string | string[];
     locality?: string;
     postalCode?: string;
+    administrativeArea?: string;
+    route?: string;
   } | null;
 }
 
@@ -67,13 +71,15 @@ async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {
   let at = toLatLng(request.location ?? request.latLng);
   const address = request.address?.toString().trim();
   const id = request.placeId?.toString();
-  const own = /^at:(-?[\d.]+),(-?[\d.]+)/.exec(id ?? "");
-  if (own) at = toLatLng({ lat: Number(own[1]), lng: Number(own[2]) });
+  if (id) {
+    const place = await lookUp(id);
+    return place ? [geocoderResult(place.found, place.level)] : [];
+  }
   const typed = COORDINATES.exec(address ?? "");
   if (typed) at = toLatLng({ lat: Number(typed[1]), lng: Number(typed[2]) });
 
   if (at) {
-    const features = await askSearch("/v1/reverse", {
+    const features = await askSearch("/v0/reverse", {
       lat: at.lat(),
       lon: at.lng(),
       limit: 10,
@@ -82,28 +88,31 @@ async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {
     });
     return around(features);
   }
-  if (id) {
-    tell("place ids from Google can't be looked up: store the position or the address instead");
-    return [];
-  }
-  const country = request.componentRestrictions?.country;
+  const { country, postalCode, locality, administrativeArea, route } =
+    request.componentRestrictions ?? {};
+  if (locality || administrativeArea || route)
+    tell(
+      "componentRestrictions: only country and postalCode rule places out, the rest is searched",
+    );
   const countries = (Array.isArray(country) ? country : [country]).flatMap((c) =>
     c ? [c.toUpperCase()] : [],
   );
   const box = toBounds(request.bounds);
   const centre = box?.getCenter();
-  const features = await askSearch("/v1/search", {
-    q: [address, request.componentRestrictions?.postalCode, request.componentRestrictions?.locality]
-      .filter(Boolean)
-      .join(", "),
-    limit: countries.length ? 15 : 5,
+  const features = await askSearch("/v0/search", {
+    q: [address, route, postalCode, locality, administrativeArea].filter(Boolean).join(", "),
+    limit: 15,
     lang,
     ...(centre ? { lat: centre.lat(), lon: centre.lng() } : {}),
   });
-  const allowed = countries.length
-    ? features.filter((f) => countries.includes((f.properties.countrycode ?? "").toUpperCase()))
-    : features;
-  return allowed.slice(0, 5).map((f) => geocoderResult(f));
+  const allowed = features.filter(
+    ({ properties: p }) =>
+      (!countries.length || countries.includes((p.countrycode ?? "").toUpperCase())) &&
+      (!postalCode || (p.postcode ?? p.name)?.replace(/\s/g, "") === postalCode.replace(/\s/g, "")),
+  );
+  return inRegion(allowed, request.region)
+    .slice(0, 5)
+    .map((f) => geocoderResult(f));
 }
 
 /** `google.maps.Geocoder` */

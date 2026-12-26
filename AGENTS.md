@@ -49,8 +49,8 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
-apps/platform            Front door for other websites (Node + Hono, off by default; ADR 0027): `/v1` search,
-                         routing and transit with limits per site and credits in each answer.
+apps/platform            Front door for other websites (Node + Hono, off by default; ADR 0027): `/v0` search
+                         and routing with limits and credits in each answer.
 packages/compat          Lets sites with code for the Google Maps JavaScript API run on our map (ADR 0027).
                          Read its SOURCES.md first: never load or read Google's script, nor write down code of it.
                          eval/ runs real projects against it.
