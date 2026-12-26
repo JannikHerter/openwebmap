@@ -450,12 +450,13 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    tail -f data/transit/switch.log   # until "switched", or "rolling back"
    ```
 
-   It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off
-   (no "switched", no "rolling back"), clean up first, then look which image MOTIS runs:
+   It gives MOTIS a new container and asks for a plan. If that fails, it puts the old image and the old timetable back. **Whenever the
+   log doesn't end with "switched"** (failed or cut off, also during the way back), clean up first, then look which image MOTIS runs:
    `scripts/data/swap-staged.sh "$PWD" transit-repair && $COMPOSE ps motis`.
-   - The image of this switch: the switch is done, **only the last line is missing. Run just that `docker tag`**, not the switch again.
+   - The image of this switch: the switch is done, only the last line is missing. **Run just that `docker tag`**, not the switch again.
      Until then any `up -d` starts the other image on this timetable, which it can't read.
-   - The other one: nothing is switched. Run it again.
+   - The other one (`…:before-switch` is what ran before): nothing is switched. After a cut run the switch again. After a failed check the new timetable is in
+     `data/transit/live.failed`: find out why first, then `mv -T` it back to `live.upload`.
 
    The previous timetable stays in
    `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
@@ -471,8 +472,8 @@ nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:befor
   docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap && echo back' >data/transit/switch.log 2>&1 &
 ```
 
-If it is cut off, the same as above. Here a second run would even switch forth again, with the wrong image, and only the check
-would bring it back.
+Without "back" at its end, the same as above (a failed check leaves the old timetable in `live.before`). After a way back that worked,
+a second run would even switch forth again, with the wrong image, and only the check would bring it back.
 
 The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
 again. Once the new version has proved itself: `scripts/data/packed-files.sh drop data/transit/live.before`. A computer that imports for
