@@ -191,6 +191,8 @@ export interface AppState {
   /** Track to follow while its ends match the trip (see `activeTrack`). */
   track?: FollowedTrack;
   selectedRoute: number;
+  /** Somebody has picked it, be it the suggested one: nothing else is selected by itself then. */
+  isRouteChosen?: boolean;
   routeStatus: RouteStatus;
   /** With "error": the server has had enough of this connection for now, and nothing is broken. */
   tooManyRequests?: boolean;
@@ -513,7 +515,14 @@ function clearRoutes(state: AppState): AppState {
     following: _following,
     ...rest
   } = state;
-  return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
+  return {
+    ...rest,
+    routes: [],
+    itineraries: [],
+    selectedRoute: 0,
+    isRouteChosen: false,
+    routeStatus: "idle",
+  };
 }
 
 /**
@@ -1223,8 +1232,7 @@ export function reducer(state: AppState, action: Action): AppState {
       // the selection follows to the trip suggested now, but not from one somebody has chosen, or
       // may be reading by the time of a second page
       const isFirst = !state.itineraries.some(knownChances);
-      const isChosen = selectTransitDefault(state).selectedRoute !== state.selectedRoute;
-      return isFirst && !isChosen ? selectTransitDefault(next) : next;
+      return isFirst && !state.isRouteChosen ? selectTransitDefault(next) : next;
     }
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or
@@ -1243,7 +1251,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...clearRoutes(state), transitTime: action.time }
         : { ...state, transitTime: action.time };
     case "selectRoute":
-      return { ...state, selectedRoute: action.index };
+      return { ...state, selectedRoute: action.index, isRouteChosen: true };
     case "pickOnMap":
       if (action.index === undefined) {
         const { picking: _picking, ...rest } = state;
@@ -1403,7 +1411,7 @@ function selectTransitDefault(state: AppState): AppState {
     ? undefined
     : choices.find(([, it]) => it.recommended && !it.cancelled);
   const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
-  return { ...state, selectedRoute: choice?.[0] ?? 0 };
+  return { ...state, selectedRoute: choice?.[0] ?? 0, isRouteChosen: false };
 }
 
 /** What counts as sure. */

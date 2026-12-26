@@ -414,6 +414,7 @@
     <string name="followNotOn">Je ne suis pas à bord</string>
     <string name="followOn">Je suis dans %1$s</string>
     <string name="followStale">Pas de connexion : horaires de %1$s.</string>
+    <string name="followHeld">Pas d’horaires en direct pour l’instant : les retards datent de %1$s.</string>
     <string name="followTimetable">Pas d’horaires en direct : voici les horaires prévus.</string>
     <string name="followInMinutes">dans %1$s min</string>
     <string name="followNow">maintenant</string>
@@ -423,8 +424,11 @@
     <string name="chancesSure">Arrivée avant %1$s, sûre à 95 %%</string>
     <string name="chancesUnsure">Arrivée avant %1$s, sûre à 50 %%, mais cela peut être bien plus tard</string>
     <string name="chancesInTime">À l\'heure, sûr à %1$s %%</string>
-    <string name="chancesGuess">estimation</string>
-    <string name="chancesGuessNote">Tous les retards ne sont pas mesurés ici : c\'est une estimation.</string>
+    <string name="chancesGuess">Arrivée probable avant %1$s (estimation)</string>
+    <string name="chancesGuessOpen">Cela peut être bien plus tard (estimation)</string>
+    <string name="chancesGuessInTime">Probablement à l\'heure (estimation)</string>
+    <string name="chancesGuessLate">Peut-être pas à l\'heure (estimation)</string>
+    <string name="chancesGuessNote">Tous les retards de ce trajet, ou des trajets possibles après une correspondance manquée, n\'ont pas été mesurés. C\'est donc une estimation, sans pourcentage.</string>
     <string name="chancesNote">Dans la moitié des cas, vous arrivez avant %1$s, dans 95 sur 100 avant %2$s. Les correspondances manquées sont comptées, avec la meilleure suite.</string>
     <string name="chancesNoneInTime">Aucun de ces trajets n\'est assez sûr d\'arriver à l\'heure. Regardez les précédents.</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
@@ -439,7 +443,7 @@
     <string name="fewerTransfers">Moins de correspondances</string>
     <string name="regionalOnlyNote">Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.</string>
     <string name="transitChances">Montrer si l\'arrivée est sûre</string>
-    <string name="transitChancesNote">D\'après des retards mesurés : l\'heure à laquelle vous êtes arrivé dans 95 cas sur 100, quoi qu\'il arrive à vos correspondances. C\'est un essai : dites-nous si c\'est faux.</string>
+    <string name="transitChancesNote">L\'heure à laquelle vous êtes arrivé dans 95 cas sur 100, quoi qu\'il arrive à vos correspondances, là où les retards ont été mesurés : pour l\'instant pour les trains en Allemagne et en Suisse. Ailleurs, c\'est une estimation, sans pourcentage. C\'est un essai : dites-nous si c\'est faux.</string>
     <string name="steps">Étapes</string>
     <string name="previewStep">Voir sur la carte</string>
     <string name="stepNumber">Étape %1$d sur %2$d</string>

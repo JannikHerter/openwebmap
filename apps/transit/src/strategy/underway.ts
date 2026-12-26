@@ -23,6 +23,24 @@ export interface FollowedRide {
   toParentId?: string;
 }
 
+/** What was live about a ride, and when: `time` is a departure or an arrival. */
+interface Heard {
+  time: string;
+  at: string;
+}
+
+/**
+ * What the last answers knew about a ride. The app keeps it with the trip and sends it back: live data
+ * can be gone for a while (a publisher that is down), and its train is not in time again because of that.
+ */
+export interface LastKnown {
+  departure?: Heard;
+  arrival?: Heard;
+  /** When it was said that it doesn't run, or not to where they get off. */
+  cancelled?: string;
+  skipped?: string;
+}
+
 /** A ride with the times of now, and where it is on its vehicle's whole way. */
 export interface Riding {
   leg: MotisLeg;
@@ -160,6 +178,88 @@ export function rideOf(vehicle: MotisVehicle, ride: FollowedRide): Riding | unde
   };
 }
 
+/** Whether a time is live, not the timetable's: a vehicle has live times only from some stop on. */
+const isLive = (why: unknown, realTime: boolean) =>
+  why === undefined ? realTime : why !== "NO_RT_DATA";
+
+const isLiveAt = ({ from, to, realTime }: Pick<MotisLeg, "from" | "to" | "realTime">) => ({
+  departure: isLive(from.departureTimestampReason, realTime),
+  arrival: isLive(to.arrivalTimestampReason, realTime),
+});
+
+/**
+ * The vehicle as late as it was known to be, from where `ride` starts, at each stop without live data:
+ * in between by and by.
+ */
+export function withKnown(
+  vehicle: MotisVehicle,
+  ride: FollowedRide,
+  { departure, arrival, cancelled, skipped }: LastKnown,
+): MotisVehicle {
+  const found = rideOf(vehicle, ride);
+  if (!found) return vehicle;
+  const { on, off } = found;
+  const live = isLiveAt({ ...found.leg, realTime: vehicle.realTime });
+  const late = (heard: Heard | undefined, planned: string) => heard && ms(heard.time) - ms(planned);
+  const first = late(departure, ride.departure);
+  const last = late(arrival, ride.arrival) ?? first;
+  const [start, end] = [ms(ride.departure), ms(ride.arrival)];
+  const heldAt = (planned: string, last: number) => {
+    const share = end > start ? Math.min(1, Math.max(0, (ms(planned) - start) / (end - start))) : 1;
+    return iso(ms(planned) + Math.round((first ?? last) * (1 - share) + last * share));
+  };
+  const silent = !live.departure && !live.arrival;
+  const stops = stopsOf(vehicle).map((stop, i): MotisPlace => {
+    if (i < on) return stop;
+    const { scheduledArrival, scheduledDeparture } = stop;
+    const holds = (why: unknown) => !isLive(why, vehicle.realTime);
+    return {
+      ...stop,
+      ...(last !== undefined && i > on && scheduledArrival && holds(stop.arrivalTimestampReason)
+        ? { arrival: heldAt(scheduledArrival, last) }
+        : {}),
+      ...(last !== undefined && scheduledDeparture && holds(stop.departureTimestampReason)
+        ? { departure: heldAt(scheduledDeparture, last) }
+        : {}),
+      ...(silent && ((i === on && cancelled) || (i === off && skipped)) ? { cancelled: true } : {}),
+    };
+  });
+  const [from, to] = [stops[0] as MotisPlace, stops.at(-1) as MotisPlace];
+  return { ...vehicle, from, to, intermediateStops: stops.slice(1, -1) };
+}
+
+/**
+ * What is known of a ride for the next time, from the `leg` as the timetable has it now, and since when,
+ * where that isn't from now and matters: for what is still to come.
+ */
+export function remember(
+  leg: MotisLeg,
+  before: LastKnown,
+  now: number,
+): { known: LastKnown; since: string[] } {
+  const live = isLiveAt(leg);
+  const at = iso(now);
+  const departure = live.departure ? { time: leg.startTime, at } : before.departure;
+  const arrival = live.arrival ? { time: leg.endTime, at } : before.arrival;
+  // (what is live about either end also says that it runs)
+  const silent = !live.departure && !live.arrival;
+  const said = (is: boolean, old: string | undefined) => (is ? at : silent ? old : undefined);
+  const cancelled = said(leg.cancelled === true, before.cancelled);
+  const skipped = said(leg.to.cancelled === true, before.skipped);
+  const known = {
+    ...(departure ? { departure } : {}),
+    ...(arrival ? { arrival } : {}),
+    ...(cancelled ? { cancelled } : {}),
+    ...(skipped ? { skipped } : {}),
+  };
+  if (leg.cancelled) return { known, since: [] };
+  const open = [
+    ...(ms(departure?.time ?? leg.startTime) > now ? [departure?.at, cancelled] : []),
+    ...(ms(arrival?.time ?? leg.endTime) > now ? [arrival?.at, skipped] : []),
+  ];
+  return { known, since: open.filter((t): t is string => !!t && t !== at) };
+}
+
 function part(
   { numbers: _, ...vehicle }: MotisVehicle,
   stops: MotisPlace[],
@@ -180,9 +280,7 @@ function part(
     scheduledEndTime: to.scheduledArrival ?? endTime,
     duration: (ms(endTime) - ms(startTime)) / 1000,
     // (the vehicle's own is about its first and last stop, which may be in another country)
-    realTime: [from.departureTimestampReason, to.arrivalTimestampReason].some((why) =>
-      why === undefined ? vehicle.realTime : why !== "NO_RT_DATA",
-    ),
+    realTime: Object.values(isLiveAt({ from, to, realTime: vehicle.realTime })).some(Boolean),
     // (the vehicle may have had another number before they got on)
     interlineWithPreviousLeg: false,
     // (when only the stop to get off is left out, it still takes them)

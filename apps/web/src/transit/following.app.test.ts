@@ -66,35 +66,55 @@ interface Answer {
   direct?: object[];
   /** No chances this time, or not before this. */
   busy?: boolean | Promise<void>;
+  /** They are a guess. */
+  guessed?: boolean;
+  /** What the service knows of the rides, and since when it has no live data. */
+  known?: object[];
+  since?: string;
 }
 
 /** Follows the first recorded connection, from 17:45 on. `answer`: the service's; none: it is down. */
-async function follow(answer: () => Answer | undefined, mobile = false) {
+async function follow(
+  answer: () => Answer | undefined,
+  {
+    mobile = false,
+    now = "2026-11-20T17:45:00Z",
+    plan = (_url: string): object => connections,
+  } = {},
+) {
   const app = await openApp(KOELN_DUESSELDORF, {
-    now: "2026-11-20T17:45:00Z",
+    now,
     timeZone: "UTC",
     mobile,
     stored: { "route-options": { chances: true } },
     routes: {
       ...driveRoutes,
-      [PLAN]: connections,
+      [PLAN]: ({ url }) => plan(url),
       [FOLLOW]: () => {
         const found = answer();
         if (!found) return new Response("", { status: 503 });
-        const { rides, own: left = true, aboard = false, way = other, direct = [] } = found;
+        const {
+          rides,
+          own: left = true,
+          aboard = false,
+          way = other,
+          direct = [],
+          known,
+          since,
+        } = found;
         const itineraries = [...(left ? [own] : []), ...(way ? [way] : [])];
         return {
           rides,
-          own: left,
+          ...{ own: left, known, since },
           at: { aboard },
           plan: { direct, itineraries, ...(way ? { chancesId: "a-follow" } : {}) },
         };
       },
       [CHANCES]: async () => {
-        const { own: left = true, better = !left, busy } = answer() ?? {};
+        const { own: left = true, better = !left, busy, guessed = false } = answer() ?? {};
         if ((await busy) === true) return new Response("", { status: 503 });
         const trips = [50, 51].map((min, i) => ({
-          chances: { likely: "2026-11-20T18:30:00Z", sure: `2026-11-20T18:${min}:00Z` },
+          chances: { likely: "2026-11-20T18:30:00Z", sure: `2026-11-20T18:${min}:00Z`, guessed },
           recommended: better === (i === 1),
         }));
         return { trips: left ? trips : trips.slice(1) };
@@ -140,9 +160,12 @@ test("on the way: the next step by the clock, and when one is there", async () =
 });
 
 test("another platform stays while the live data is gone", async () => {
-  const at = (track: string, realTime: boolean) => {
+  // (the arrival's times stay live: they say nothing about the platform)
+  const at = (track: string, isLive: boolean) => {
     const leg = ride(1) as Leg;
-    return { ...leg, realTime, from: { ...leg.from, track, scheduledTrack: "7" } };
+    const departureTimestampReason = isLive ? "PROPAGATED" : "NO_RT_DATA";
+    const from = { ...leg.from, track, scheduledTrack: "7", departureTimestampReason };
+    return { ...leg, from, to: { ...leg.to, arrivalTimestampReason: "PROPAGATED" } };
   };
   let first = at("99", true);
   let app: Pick<App, "$" | "requests"> = await follow(() => ({ rides: [first, ride(3)] }));
@@ -383,6 +406,11 @@ test("the walk doesn't wait for the chances of the vehicles", async () => {
   const morning = await waiting(shifted(other, 10 * 60));
   await waitFor(() => expect(morning.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
   expect(morning.text(".follow-way")).not.toContain("ICE 104");
+  // (it is the train that leaves then, however long the walk to it is)
+  const far = shifted(other, 65);
+  const early = { ...far, startTime: other.startTime };
+  const later = await waiting({ ...early, legs: far.legs });
+  await waitFor(() => expect(later.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
   // but when one leaves soon: that is on its way to the page, and they would set off on foot
   const soon = await waiting(other);
   await waitFor(() => expect(soon.text(".follow-way")).toContain("does not stop"));
@@ -468,8 +496,13 @@ test("what is suggested has the times of now, also when nothing is known about i
   busy = true;
   await tick(MIN);
   await waitFor(() =>
-    expect(app.text(".follow-way")).toMatch(/better way now.*7:18\sPM.*95% sure/),
+    expect(app.text(".follow-way")).toMatch(/better way now.*7:18\sPM.*There at/),
   );
+  // (how sure it was is about the times of before)
+  expect(app.text(".follow-way")).not.toContain("95%");
+  busy = false;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toContain("95% sure"));
 });
 
 test("a train that runs although it is reported as cancelled", async () => {
@@ -504,7 +537,7 @@ test("without a connection, ways that have all gone are not called none", async 
 });
 
 test("on a phone a place on the map covers the trip, and Back returns to it", async () => {
-  const app = await follow(() => ({ rides: [ride(1), ride(3)] }), true);
+  const app = await follow(() => ({ rides: [ride(1), ride(3)] }), { mobile: true });
   await tick(8 * MIN);
   await click(button("I’m not on it"));
   await waitFor(() => expect(app.text(".follow-way")).toContain("RB 48 has left without you"));
@@ -520,7 +553,9 @@ test("on a phone a place on the map covers the trip, and Back returns to it", as
 test("the way they were told stays while they change to it", async () => {
   const known = promised<void>();
   let out = false;
-  const inIt = { ...own, legs: [...own.legs.slice(1, 3), ...other.legs.filter((l) => l.tripId)] };
+  const { endTime } = other;
+  const legs = [...own.legs.slice(1, 3), ...other.legs.filter((l) => l.tripId)];
+  const inIt = { ...own, endTime, legs };
   const app = await follow(() => ({
     rides: [ride(1, 6), ride(3)],
     ...(out ? { own: false, busy: known.promise } : { aboard: true, way: inIt, better: true }),
@@ -603,7 +638,7 @@ test("a page that was closed goes back to the trip, until it is ended", async ()
   await click(button(/Back to your trip/));
   await waitFor(() => expect(again.$(".follow-step")?.textContent).toContain("Get off at"));
   // (the service is down here)
-  await waitFor(() => expect(again.$(".following")?.textContent).toContain("No live times now"));
+  await waitFor(() => expect(again.$(".following")?.textContent).toContain("No connection"));
   await click(button("End trip"));
   await waitFor(() => expect(again.$(".following")).toBeNull());
   await waitFor(() =>
@@ -623,6 +658,98 @@ test("a tab that was reloaded opens the trip again, and only then", async () => 
   await click(button("End trip"));
   await waitFor(() => expect(again.$(".following")).toBeNull());
   expect((await reload()).$(".following")).toBeNull();
+});
+
+test("a train is as late as it was while the live data is gone, also on a page opened again", async () => {
+  const known = [{ arrival: { time: "2026-11-20T18:00:00Z" } }, {}];
+  let answer: Answer = { rides: [ride(1, 6), ride(3)], known };
+  const app = await follow(() => answer);
+  await waitFor(() => expect(app.text(".follow-way")).toContain("probably miss ICE 118"));
+  // (held by the service, which has it from the app)
+  const held = { ...ride(1, 6), realTime: false };
+  answer = { rides: [held, ride(3)], known, since: "2026-11-20T17:45:00Z" };
+  await tick(MIN);
+  await waitFor(async () => expect((await app.asked()).known).toEqual(known));
+  await waitFor(() =>
+    expect(app.text(".following")).toMatch(/delays are those known at .*5:45\sPM/),
+  );
+  expect(app.text(".follow-step")).toMatch(/RB 48.*\+6/);
+  expect(app.$(".follow-when .on-time, .follow-when .late")).toBeNull();
+  const tab = Object.fromEntries(Object.entries(sessionStorage));
+  const again = await openApp(KOELN_DUESSELDORF, {
+    ...{ keepStorage: true, tab, now: "2026-11-20T17:50:00Z", timeZone: "UTC" },
+  });
+  await waitFor(() => expect(again.$(".following")?.textContent).toContain("No connection"));
+  expect(again.$(".following")?.textContent).toMatch(/the times are from 5:45\sPM/);
+  expect(again.$(".follow-way")?.textContent).toContain("probably miss ICE 118");
+});
+
+test("a departure is live only when that stop's is, not when the arrival is", async () => {
+  const leg = ride(1) as Leg;
+  const from = { ...leg.from, departureTimestampReason: "NO_RT_DATA" };
+  const to = { ...leg.to, arrivalTimestampReason: "PROPAGATED" };
+  const app = await follow(() => ({ rides: [{ ...leg, from, to }, ride(3)] }));
+  await waitFor(() => expect(app.$(".follow-then .on-time, .legs .on-time")).not.toBeNull());
+  expect(app.$(".follow-step .on-time")).toBeNull();
+  await tick(8 * MIN);
+  expect(app.$(".follow-step > .follow-when .on-time")).not.toBeNull();
+});
+
+test("without measured delays there is no percentage", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)], guessed: true }));
+  await waitFor(() => expect(app.text(".follow-there")).toMatch(/Probably there by .*a guess/));
+  expect(app.text(".following")).not.toContain("95%");
+});
+
+test("a trip found with long walks is followed with them", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)] }), {
+    plan: (url) =>
+      new URL(url).searchParams.get("maxPreTransitTime") === "2700"
+        ? connections
+        : { ...connections, itineraries: [] },
+  });
+  await waitFor(async () => expect(new URLSearchParams((await app.asked()).query).get("maxPreTransitTime")).toBe("2700")); // biome-ignore format: a row
+});
+
+test("a way that wasn't checked for steps says so", async () => {
+  const legs = other.legs.map((l, i) => (i ? l : { ...l, stepsUnchecked: true }));
+  const app = await follow(() => ({
+    ...{ rides: [ride(1), ride(3)], better: true, way: { ...other, legs } },
+  }));
+  await waitFor(() =>
+    expect(app.text(".follow-way")).toMatch(/ICE 104.*Couldn’t check for steps to the first stop/),
+  );
+});
+
+test("a day before, its times say so, and hardly anything is asked for", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)] }), { now: "2026-11-19T17:45:00Z" });
+  const asked = () => app.requests.filter((r) => r.url.endsWith(FOLLOW)).length;
+  await waitFor(() => expect(app.text(".follow-there")).toContain("95% sure"));
+  const first = asked();
+  expect(app.text(".follow-step")).toMatch(/Friday, November 20.*Leave at Fri, Nov 20/);
+  expect(app.text(".follow-there")).toMatch(/There at Fri, Nov 20/);
+  await tick(20 * MIN);
+  expect(asked()).toBe(first);
+  await tick(11 * MIN);
+  await waitFor(() => expect(asked()).toBe(first + 1));
+});
+
+test("a trip that is over is deleted", async () => {
+  const app = await follow(() => ({ rides: [ride(1), ride(3)] }));
+  const asked = () => app.requests.filter((r) => r.url.endsWith(FOLLOW)).length;
+  const kept = () => localStorage.getItem("owm:following");
+  await waitFor(() => expect(kept()).toContain("tripId"));
+  const stored = JSON.parse(kept() ?? "");
+  // (an hour after they should have been there it is asked for now and then only)
+  await tick(105 * MIN);
+  const before = asked();
+  await tick(20 * MIN);
+  expect(asked() - before).toBeLessThanOrEqual(1);
+  await tick(100 * MIN);
+  expect(kept()).toBe("null");
+  // also by a page that opens long after it, whatever it shows
+  await openApp("/", { now: "2026-11-21T08:00:00Z", stored: { following: stored } });
+  expect(kept()).toBe("null");
 });
 
 test("following is part of the trial: only with the chances switched on", async () => {

@@ -56,16 +56,19 @@ class TripServiceTest : ViewModelTestBase() {
 
     /** Then the next train there leaves so many hours later. */
     private var morning: Long? = null
+    private var chancesId: String? = null
     private var now = at("17:45")
 
     private fun at(time: String) = Instant.parse("2026-11-20T$time:00Z").toEpochMilli()
 
     private fun answer(): String {
-        val plan = JSONObject(recorded)
+        val plan = JSONObject(recorded).apply { chancesId?.let { put("chancesId", it) } }
         val legs = plan.getJSONArray("itineraries").getJSONObject(0).getJSONArray("legs")
         val rides = (0 until legs.length()).map { JSONObject(legs.getJSONObject(it).toString()) }.filter { it.has("tripId") }
         for (time in listOf("startTime", "endTime")) rides[0].put(time, Instant.parse(rides[0].getString(time)).plusSeconds(late * 60).toString())
         if (cancelled) rides[1].put("cancelled", true)
+        // (the recorded trip has no live data)
+        for (ride in rides) if (isLive) for (end in listOf("from", "to")) ride.put(end, JSONObject(ride.getJSONObject(end).toString()).apply { remove("departureTimestampReason"); remove("arrivalTimestampReason") })
         platform?.let { rides[0].getJSONObject("from").put("track", it).put("scheduledTrack", "7") }
         val ways = plan.getJSONArray("itineraries")
         for (i in 1 until ways.length()) for (time in listOf("startTime", "endTime")) ways.getJSONObject(i).apply { put(time, Instant.parse(getString(time)).plusSeconds(moved * 60).toString()) }
@@ -129,6 +132,17 @@ class TripServiceTest : ViewModelTestBase() {
         wakeAt("18:26")
         assertEquals(app.getString(R.string.followWalk), step)
         assertNull(alert)
+    }
+
+    @Test
+    fun `tomorrow's train has its day, and no percentage where delays aren't measured`() {
+        now -= 86_400_000
+        http.on("/api/transit/v6/chances") { ok("""{"trips":[{"chances":{"likely":"2026-11-20T18:30:00Z","sure":"2026-11-20T18:50:00Z","guessed":true}}]}""") }
+        chancesId = "c1"
+        follow()
+        assertTrue(step!!, "Fri" in step!!)
+        val text = text(shadowOf(manager).getNotification(40))!!
+        assertTrue(text, "There at Fri" in text && "Probably there by" in text && "95" !in text)
     }
 
     @Test
