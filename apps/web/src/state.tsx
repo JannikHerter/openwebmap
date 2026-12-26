@@ -192,8 +192,8 @@ export interface AppState {
     behind?: { page: TransitPage }[];
   };
   /**
-   * Went from the line above the trips to that list: a page of its own, Back returns. How far the
-   * panel was scrolled then.
+   * Went from the line above the trips to that list: a page of its own, Back returns. How far (px)
+   * that line was under the panel's top then.
    */
   atSharing?: number;
   /** Departure / arrival time for public transport (undefined time = now). */

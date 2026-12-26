@@ -33,17 +33,22 @@
   color: var(--fg-muted);
   font-size: 0.9em;
 }
-/* the text and, unseen, one about as long as the result's, in the same place */
+/* the text and, unseen, the longest there can be, in the same place */
 .sharing-line .sharing-text {
   display: grid;
 }
 .sharing-text > *,
+.sharing-text::before,
 .sharing-text::after {
   grid-area: 1 / 1;
 }
+.sharing-text::before,
 .sharing-text::after {
   content: attr(data-room);
   visibility: hidden;
+}
+.sharing-text::before {
+  content: attr(data-other);
 }
 .sharing-line .icon {
   flex: none;

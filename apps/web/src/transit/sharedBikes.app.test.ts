@@ -125,16 +125,22 @@ test("the trips without shared bikes come first, and those with them in a list o
   expect($$(".transit-attribution")).toHaveLength(1);
 });
 
+/** (No layout here.) The line is `above()` px down in the panel, and the second list 608 px under it. */
+function layOut(above: () => number) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const under = this.className === "sharing-title" ? 608 : 0;
+    const placed = under || this.matches(".sharing-line button");
+    const scrolled = this.closest(".panel-body")?.scrollTop ?? 0;
+    return new DOMRect(0, placed ? above() + under - scrolled : 0, 300, 40);
+  });
+}
+
 test("the line above the connections leads to the list with shared bikes, and Back returns", async () => {
   const app = await openTrip(SHARING, (url) => (asksForBikes(url) ? withBikes() : connections));
   await waitFor(() => expect(app.counts()).toEqual([3, 3]));
   const panel = app.$(".panel-body") as HTMLElement;
   panel.scrollTop = 120;
-  // (no layout here: the list is 780 px below the panel's top unless the panel is scrolled)
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const top = this.className === "sharing-title" ? 908 - panel.scrollTop : 0;
-    return new DOMRect(0, top, 300, 40);
-  });
+  layOut(() => 300);
   const line = button(/^Shared bikes and scooters/);
   const there = () => document.activeElement?.className;
   await click(line);
@@ -312,12 +318,16 @@ async function openBoth(options: AppOptions = {}) {
 test("on a phone the arrow leads from a place over the second list to the trip, not around", async () => {
   const { $, atList, jump, tap } = await openBoth({ mobile: true });
   const panel = () => $(".panel-body") as HTMLElement;
-  panel().scrollTop = 120;
+  let above = 400;
+  layOut(() => above);
+  panel().scrollTop = 350;
   await jump();
   const pushed = vi.spyOn(history, "pushState");
   await tap();
   await waitFor(() => expect($(".place-card")).not.toBeNull());
   expect(pushed).toHaveBeenCalledTimes(1);
+  // (the options were open, and are closed when the trip comes back)
+  above = 160;
   await click(button("Back"));
   await waitFor(() => expect($(".sharing-line")).not.toBeNull());
   expect(atList()).toBe(true);
@@ -325,8 +335,8 @@ test("on a phone the arrow leads from a place over the second list to the trip, 
   await waitFor(() => expect(atList()).toBe(false));
   expect($(".place-card")).toBeNull();
   expect($(".sharing-line")).not.toBeNull();
-  // where the list was before the way to the second one
-  expect(panel().scrollTop).toBe(120);
+  // where the line was before the way to the second list
+  expect(panel().scrollTop).toBe(110);
   expect(pushed).toHaveBeenCalledTimes(1);
 });
 

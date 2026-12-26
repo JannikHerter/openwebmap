@@ -1317,7 +1317,8 @@ function SharingLine({
         : []),
     ].join(" · ");
   // On a narrow phone the result can take two lines. The room for it is there from the start,
-  // for one about as long as it gets: sharing is rarely slower than the shortest without.
+  // for one about as long as it gets (sharing is rarely slower than the shortest without) and for
+  // the longest of the other texts.
   const usual = shortest(others);
   const room = result(20, usual, transitTime.arriveBy ? 0 : Math.ceil(usual / 60));
   const body = (text: string) => (
@@ -1325,7 +1326,7 @@ function SharingLine({
       <Icon name="bike" />
       <span>
         <strong>{t("useSharing")}</strong>
-        <span className="sharing-text" data-room={room}>
+        <span className="sharing-text" data-room={room} data-other={t("sharingUnknown")}>
           <span>{text}</span>
         </span>
       </span>
@@ -1355,40 +1356,39 @@ function SharingLine({
   );
 }
 
+const panelOf = (el: Element) => el.closest(".panel-body");
+
+/** How far under the top of the panel something is now. */
+const belowTop = (el: Element) =>
+  el.getBoundingClientRect().top - (panelOf(el)?.getBoundingClientRect().top ?? 0);
+
+/** Focuses it and scrolls the panel until it is so far under the top (scrollIntoView moves the page behind it too). */
+function bringTo(el: HTMLElement | null, px: number) {
+  const panel = el && panelOf(el);
+  if (!panel) return;
+  el.focus({ preventScroll: true });
+  panel.scrollTop += belowTop(el) - px;
+}
+
 /** From the line above the connections to the list below them, and with Back to where one was. */
 function useSharingJump() {
   const { atSharing } = useAppState();
   const dispatch = useDispatch();
   const button = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  /** Scrolls the panel (scrollIntoView moves the page behind it too). */
-  const jump = useCallback(() => {
-    const panel = heading.current?.closest(".panel-body");
-    if (!heading.current || !panel) return;
-    heading.current.focus({ preventScroll: true });
-    const below = heading.current.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    panel.scrollTop += below - 8;
-    return panel;
-  }, []);
+  const jump = useCallback(() => bringTo(heading.current, 8), []);
   useEffect(() => {
-    const panel = atSharing !== undefined && jump();
-    if (!panel) return;
-    return () => {
-      // (gone with the trip, or under another page)
-      if (!button.current) return;
-      button.current.focus({ preventScroll: true });
-      panel.scrollTop = atSharing;
-    };
+    if (atSharing === undefined) return;
+    jump();
+    // (no button: gone with the trip, or under another page)
+    return () => bringTo(button.current, atSharing);
   }, [atSharing, jump]);
   return {
     button,
     heading,
     open: () => {
       if (atSharing !== undefined) jump();
-      else {
-        const from = heading.current?.closest(".panel-body")?.scrollTop ?? 0;
-        dispatch({ type: "showSharing", from });
-      }
+      else dispatch({ type: "showSharing", from: button.current ? belowTop(button.current) : 0 });
     },
   };
 }
