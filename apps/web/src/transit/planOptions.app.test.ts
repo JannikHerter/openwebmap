@@ -147,6 +147,7 @@ test("time to change and exclusions survive a reload, and a missing connection o
   }
   await click(screen.getByText("Allow Train"));
   await waitFor(() => expect(again.$(".itinerary-option")).not.toBeNull());
+  expect(again.$(".legs")?.textContent).toContain("Change: 2 min");
   const modes = again.asked(PLAN).at(-1)?.searchParams.get("transitModes");
   expect(modes).toContain("REGIONAL_RAIL");
   expect(modes).not.toContain("BUS");

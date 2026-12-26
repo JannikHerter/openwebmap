@@ -156,7 +156,7 @@ build_pois() {
 }
 
 build_carparks() {
-  run osmium tags-filter "/data/$LAYERS_PBF" nwr/park_ride nwr/hiking=yes \
+  run osmium tags-filter "/data/$LAYERS_PBF" nwr/park_ride nwr/hiking=yes nwr/amenity=bicycle_parking \
     -o carparks.osm.pbf --overwrite
   run osmium export carparks.osm.pbf -a type,id -f geojsonseq -o carparks.geojsonseq --overwrite
   python3 "$ROOT/scripts/data/transit-carparks.py" "$OUT/carparks.geojsonseq" "$DATA/tiles/carparks.json"

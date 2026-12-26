@@ -181,6 +181,7 @@ const OVERLAYS = [
   "junctions-cycling.json",
   "junctions-hiking.json",
   "carparks.json",
+  "bike-parking.bin",
   "hiking-routes.json",
 ];
 
@@ -215,6 +216,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
         const swapped = await remoteBuild(env, ["swap", "swap"]);
         expect(swapped.code, swapped.out).toBe(0);
       }
+      expect(tile("bike-parking.bin")).toBe("complete");
       expect(tile("junctions-cycling.json")).toBe(JSON.stringify(rows));
       expect(tile("junctions-hiking.json")).toBe("[]");
       expect(JSON.parse(tile("junctions/cycling-10-104.json") ?? "null")).toEqual({

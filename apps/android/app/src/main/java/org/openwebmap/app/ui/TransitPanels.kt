@@ -518,7 +518,11 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
 }
 
 /** A walk, a ride on one's own bike, a drive (park and ride), or a shared bike, scooter or car. */
+private val TransitLeg.isChange: Boolean
+    get() = kind == LegKind.WALK && from.stopId != null && to.stopId != null
+
 private fun streetLegIcon(leg: TransitLeg): Int = when {
+    leg.isChange -> R.drawable.ic_clock
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
     leg.kind == LegKind.CAR -> R.drawable.ic_car
     leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
@@ -552,7 +556,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                         // park and ride: "Drive 6 min to P+R Mechernich"
                         LegKind.BIKE -> stringResource(R.string.bikeAndPark, leg.to.name, duration(leg.durationS))
                         LegKind.CAR -> stringResource(R.string.driveTo, duration(leg.durationS), leg.to.name)
-                        LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
+                        LegKind.WALK -> stringResource(if (leg.isChange) R.string.changeTime else R.string.walkFor, duration(leg.durationS))
                         else -> stringResource(R.string.rideLeg, duration(leg.durationS))
                     },
                     leg.distanceM?.let { displayDistance(it, locale) },

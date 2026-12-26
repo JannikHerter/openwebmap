@@ -988,6 +988,7 @@
     <string name="noTransitWithExclusions">Geen verbinding gevonden met deze uitsluitingen. Probeer een vervoermiddel toe te staan.</string>
     <string name="bikeToStop">Fiets naar de halte</string>
     <string name="bikeToStopNote">Je fiets blijft daar. We geven voorrang aan haltes met fietsenstallingen op de kaart in de buurt. Controleer beschikbaarheid en kosten.</string>
+    <string name="changeTime">Overstap · %1$s</string>
     <string name="bikeAndPark">Fiets naar %1$s en stal je fiets · %2$s</string>
     <string name="transitModesNote">Toon eerst reizen met minstens één van de gekozen vervoermiddelen.</string>
     <string name="transitModesUnavailable">Geen van deze reizen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>

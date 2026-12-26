@@ -68,8 +68,8 @@ export interface PlanDeps {
   forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
   carParks?: CarParks;
-  /** OSM bike parking near the start, if the geocoder is available. */
-  bikeParking?: (from: LatLon) => Promise<LatLon[]>;
+  /** OSM bike parking, sorted by latitude. */
+  bikeParking?: Buffer;
   /** Airports' terminals (airports.ts); none: a plan to an airport goes to the middle of it. */
   airports?: Airports;
   /**
