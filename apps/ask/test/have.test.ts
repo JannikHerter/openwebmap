@@ -1802,6 +1802,10 @@ it('takes neither "bei uns" nor "am ruhigsten" for a place', () => {
     ["Restaurant bij ons in Ulm", { text: "Ulm" }],
     ["Restaurant bei uns zum Abendessen", { kind: "map" }],
     ["Bäckerei bei uns um die Ecke", { kind: "me" }],
+    // (one is missed)
+    ["Is er bij ons geen bakker open op zondag?", { kind: "map" }],
+    ["Is er bij ons in Ulm geen Italiaan?", { text: "Ulm" }],
+    ["Gibt es bei uns keinen Italiener?", { kind: "map" }],
   ] as const) {
     const { query, left } = ask(question);
     expect(left, question).toEqual([]);
@@ -1816,6 +1820,14 @@ it('takes neither "bei uns" nor "am ruhigsten" for a place', () => {
     "Bij ons is er geen wifi, waar is een café?",
     "Waar is een café? Hier is er geen wifi.",
     "Waar is een café? Bij ons is geen wifi.",
+    "Wo ist ein Café? Bei uns zu Hause gibt es kein WLAN.",
+    "Wo ist ein Café? Bei uns im Büro ist leider kein WLAN.",
+    "Wo ist ein Café? Bei mir haben wir kein WLAN.",
+    "Hier bei uns gibt es kein WLAN. Café, bitte.",
+    "Waar is een café? Bij ons in het appartement is geen wifi.",
+    "Where is a cafe? At our hotel there is no wifi.",
+    "Where is a cafe? There's no wifi where we are.",
+    "Où est un café ? Ici il n'y a pas de wifi.",
     "Welches Café ist am ehesten ruhig?",
   ]) {
     const { query, left } = ask(question);

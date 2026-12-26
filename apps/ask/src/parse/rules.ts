@@ -2679,9 +2679,23 @@ function askedAt(text: string): number | undefined {
   }
   return undefined;
 }
+/** "Hier gibt es", "bei uns zu Hause ist", "bij ons in het dorp hebben we", "at home there is" */
+const AT_OURS = `(?:${[
+  "(?:(?:hier\\s+)?bei (?:uns|mir)(?:\\s+(?:hier|zu ?hause|daheim|vor ort|(?:im|am|in der|auf dem|in unsere\\p{L}+)\\s+\\p{L}+))?|hier|zu ?hause|daheim|im\\s+\\p{L}+|in unsere\\p{L}+\\s+\\p{L}+)\\s+(?:gibt(?: es|['’]?s)|ist|sind|haben wir|habe? ich)",
+  "(?:(?:hier\\s+)?bij (?:ons|mij)(?:\\s+(?:hier|thuis|(?:in|op) (?:het|de|ons|onze)\\s+\\p{L}+))?|hier|thuis|in (?:ons|onze)\\s+\\p{L}+)\\s+(?:(?:is|zijn)(?: er)?|hebben (?:we|wij)|heb ik)",
+  "(?:here|at home|(?:at|in) (?:our|my)\\s+\\p{L}+|where (?:we are|i am)),?\\s+(?:is|there (?:is|are)|there['’]s|(?:we|i) have|(?:we|i)['’]ve got)",
+  "(?:ici|chez (?:nous|moi)|[àa] (?:la maison|l['’]h[ôo]tel)|dans (?:notre|mon)\\s+\\p{L}+),?\\s+(?:il )?(?:n['’])?(?:y a|on (?:n['’])?a|nous (?:n['’])?avons|je n['’]ai|on n['’]a)",
+].join("|")})`;
+/** "Bei uns gibt es kein WLAN. Restaurant in Ulm": no question word says where it begins. */
+const STATED_FIRST = new RegExp(
+  `^\\s*${AT_OURS}\\s+(?:(?:hier|leider|helaas|unfortunately|here)\\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\\p{L})[^,;.!?]*[,;.!?]\\s*(?=\\p{L})`,
+  "iu",
+);
 /** "Wo gibt es ein Café? Wir haben kein WLAN": the same behind the question. */
-const STATED_LAST =
-  /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here|bij ons) (?:ist|is)(?: er)?|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
+const STATED_LAST = new RegExp(
+  `(?:[,;.!?]\\s*|\\s+(?=(?:da\\s+(?:wir|ich|es|hier|unser\\p{L}*|mein\\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\\s+|parce qu(?:e\\s+|['’]\\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\\p{L}*\\s*\\p{L}+)\\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|${AT_OURS}|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\\p{L})(?:hier|here|ici|hotel|hôtel|where\\s+(?:we|i))(?!\\p{L})))\\s+(?:(?:hier|leider|helaas|unfortunately|malheureusement|got|here)\\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\\p{L})[^,;.!?]*|(?:da|weil|omdat)\\s+[^,;.!?]*?(?<!\\p{L})(?:kein(?:e[nrms]?)?|geen)\\s[^,;.!?]*(?<!\\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\\s]*(?:vielen dank|danke\\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\\s]*$`,
+  "iu",
+);
 /** "Und wo kann man danach was trinken?": "danach" in the middle. */
 const LATER_ON =
   /^(?<front>\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L}))(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
@@ -2707,9 +2721,10 @@ const IN_TOTAL = /(?<!\p{L})(?:in total|in totaal|au total)(?!\p{L})(?<!\d.*)(?!
 const WITH_US =
   /(?<!\p{L})(?<!(?:f[üu]r|voor)\s+(?:\p{L}+\s+)?)(?:hund(?:e[ns]?)?|hond(?:en)?|rollst[uü]hl(?:en?|s)?|rolstoel(?:en)?|kind(?:ern?|eren)?)(?<us>\s+(?:bei\s+(?:uns|mir)|bij\s+(?:ons|mij|me)))(?=\s*(?:$|[,.;!?]|(?:haben?|hebben|heb)(?!\p{L})))/iu;
 /** "gibt es bei uns was zum Essen?": that is around here, and "bij ons hotel" is another place.
- * "Bei uns gibt es kein WLAN" says how things are (`askedAt`, `STATED_LAST`). */
+ * "Bei uns gibt es kein WLAN" says how things are: that is looked for before.
+ */
 const AROUND_US =
-  /(?<!(?<!\p{L})(?:kein\p{L}*|nicht|geen|niet)(?!\p{L})[^,;.!?]*)(?<!\p{L})(?:bei\s+uns|bij\s+ons)(?!\p{L})(?!\s+(?:in\s+der\s+(?:ganz\s+)?n[äa]he|in\s+de\s+buurt|um\s+die\s+ecke|om\s+de\s+hoek)(?!\p{L}))(?!\s+(?:hotel|t?huis|appartement|vakantie|pension|camping|adres|kantoor|werk|hostel|kamer|dorp|station))(?![^,;.!?]*(?<!\p{L})(?:kein\p{L}*|nicht|geen|niet)(?!\p{L}))/iu;
+  /(?<!\p{L})(?:bei\s+uns|bij\s+ons)(?!\p{L})(?!\s+(?:in\s+der\s+(?:ganz\s+)?n[äa]he|in\s+de\s+buurt|um\s+die\s+ecke|om\s+de\s+hoek)(?!\p{L}))(?!\s+(?:hotel|t?huis|appartement|vakantie|pension|camping|adres|kantoor|werk|hostel|kamer|dorp|station))/iu;
 /** "accessible toilet near the town hall": the toilet is looked for, and no town hall with one. */
 const TOILET_NEAR = new RegExp(
   `(?<!\\p{L})(?<toilet>${(W.TRAITS.find(([id]) => id === "wheelchairToilet")?.[1] ?? "").replaceAll(" ", "[\\s-]+")})\\s+(?:near|close\\s+to|next\\s+to|by|bei[m]?|neben|nahe|in\\s+der\\s+n[äa]he\\s+(?:vom?n?|des|der)|vlak\\s?bij|bij|naast|pr[èe]s\\s+d(?:e|u|es)|[àa]\\s+c[ôo]t[ée]\\s+d(?:e|u|es))\\s+(?!(?:me|us|here|mir|uns|mij|ons|moi|nous)(?!\\p{L}))\\p{L}`,
@@ -2733,8 +2748,6 @@ function reworded(asked: string, first: boolean) {
   const beside = WITH_US.exec(text);
   if (beside?.groups?.us)
     put(beside.groups.us, "", beside.index + beside[0].length - beside.groups.us.length);
-  const us = AROUND_US.exec(text);
-  if (us) put(us[0], "", us.index);
   const wc = TOILET_NEAR.exec(text);
   const { toilet } = wc?.groups ?? {};
   if (
@@ -2784,7 +2797,8 @@ function reworded(asked: string, first: boolean) {
     if (!chair) text = text.replace(/,\s*in (?:das|die|den) (?:ich|man|wir)(?!\p{L})/iu, "");
   }
   const at = askedAt(text);
-  const clause = at === undefined ? BACKGROUND.exec(text)?.[0] : text.slice(0, at);
+  const clause =
+    at === undefined ? (BACKGROUND.exec(text) ?? STATED_FIRST.exec(text))?.[0] : text.slice(0, at);
   if (clause) {
     const wished = pieces(tokensOf(text.slice(clause.length))).some(isWished);
     // ("In Ulm gibt es keinen Zoo, wo ist der nächste?": what is asked for stands in the clause)
@@ -2804,6 +2818,8 @@ function reworded(asked: string, first: boolean) {
     left.push(said.trim());
     text = text.slice(0, last.index);
   }
+  const us = AROUND_US.exec(text);
+  if (us) put(us[0], "", us.index);
   // ("is there no live music?" misses it, "there is no live music" may be a wish)
   if (!/\?\s*$/.test(text)) text = text.replace(NO_LIVE, "$1");
   const missed = /\?\s*$/.test(text) ? MISSED : MISSED_SAID;
