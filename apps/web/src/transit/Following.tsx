@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
-import { type AppState, useDispatch } from "../state.tsx";
+import { useDispatch } from "../state.tsx";
 import { OVER_MS, rememberOpen, useFollowedTrip } from "./followed.ts";
 import {
   brokenAt,
+  type FollowedTrip,
   followedRides,
+  isOpen,
   type Ride,
   ridesOf,
   type Said,
@@ -34,11 +36,15 @@ import {
 } from "./TransitPanel.tsx";
 import "./following.css";
 
-type Followed = NonNullable<AppState["following"]>;
-type Answer = Awaited<ReturnType<typeof fetchFollowed>> & {
+interface Answer extends Awaited<ReturnType<typeof fetchFollowed>> {
   at: number;
+  /** What they said when it was asked for: what it suggests is only about that. */
+  said: Said | undefined;
+  /** The ride they will miss by it. */
+  warned: number | undefined;
   known?: Map<string, TripChances> | undefined;
-};
+  knownAt?: number | undefined;
+}
 
 const MIN = 60_000;
 
@@ -59,30 +65,73 @@ function useNow(): number {
   return now;
 }
 
-/** How the trip does, asked for every minute until `over`. */
-function useAnswer(question: string, over: number) {
+/** The ways next to their trip, or instead of what is left of it. */
+const waysOf = ({ plan, own }: Answer) => plan?.itineraries.slice(own ? 1 : 0) ?? [];
+
+/** The chances of an answer are worked out again when it says something else, or after this long. */
+const SAME_CHANCES_MS = 5 * MIN;
+const digest = ({ rides, plan, own, aboard, warned }: Answer) =>
+  JSON.stringify([
+    rides?.map((l) => [l.start, l.end, l.cancelled, l.to.cancelled]),
+    plan?.itineraries.map((it) => [it.id, it.end]),
+    ...[own, aboard, warned],
+  ]);
+
+/** How the trip does, asked for every minute until it is long over. */
+function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
   const [answer, setAnswer] = useState<Answer>();
   const [failed, setFailed] = useState(false);
+  const newest = useRef<Answer>(undefined);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    let first = true;
+    const show = (next: Answer) => {
+      newest.current = next;
+      setAnswer(next);
+    };
     let last = 0;
     const ask = async () => {
       const now = Date.now();
+      const before = newest.current;
+      const { end } = before?.rides ? withLive(trip, before.rides) : trip;
       // (somebody may look at it every few seconds)
-      if (now > over || now - last < 20_000) return;
+      if (now > Math.max(end, trip.end) + OVER_MS || now - last < 20_000) return;
       last = now;
       try {
-        const found: Answer = { ...(await fetchFollowed(question, signal)), at: Date.now() };
+        const question = JSON.stringify({
+          ...{ query, said, start: new Date(trip.start).toISOString() },
+          rides: followedRides(trip) ?? [],
+          told: {
+            missed: before?.warned,
+            better: !!before && waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
+          },
+        });
+        const found = await fetchFollowed(question, signal);
         if (signal.aborted) return;
         setFailed(false);
+        const live = ridesOf(found.rides ? withLive(trip, found.rides) : trip);
+        const broken = brokenAt(live, { said, warned: before?.warned });
+        const warned = broken?.why === "missed" ? broken.ride.index : undefined;
+        const next: Answer = { ...found, at: Date.now(), said, warned };
         // (a later one waits for the chances: what is suggested must not come and go)
-        if (first) setAnswer(found);
-        first = false;
+        if (before?.said !== said || !before) show(next);
         const asked = found.plan?.chances;
+        const old =
+          before?.known &&
+          before.said === said &&
+          before.own === next.own &&
+          before.aboard === next.aboard
+            ? { plan: before.plan, known: before.known, knownAt: before.knownAt }
+            : undefined;
+        const fresh = old && now - (old.knownAt ?? 0) < SAME_CHANCES_MS;
+        if (asked && fresh && digest(before as Answer) === digest(next)) {
+          show({ ...next, ...old });
+          return;
+        }
         const known = asked && (await fetchChances(asked, signal).catch(() => undefined));
-        if (!signal.aborted) setAnswer({ ...found, known });
+        if (signal.aborted) return;
+        // (none this time: what was suggested before still holds)
+        show(known ? { ...next, known, knownAt: now } : asked ? { ...next, ...old } : next);
       } catch {
         if (!signal.aborted) setFailed(true);
       }
@@ -93,15 +142,15 @@ function useAnswer(question: string, over: number) {
       stop();
       controller.abort();
     };
-  }, [question, over]);
+  }, [trip, query, said]);
   return { answer, failed };
 }
 
 /** The way to show next to the trip: a clearly better one, or how to go on when it breaks. */
-function wayOf({ plan, own, known }: Answer, needed: boolean): TransitItinerary | undefined {
-  const ways = plan?.itineraries ?? [];
-  const others = own ? ways.slice(1) : ways;
-  const best = others.find((it) => known?.get(it.id)?.recommended);
+function wayOf(answer: Answer, needed: boolean, now: number): TransitItinerary | undefined {
+  // (what has left meanwhile is no way any more, however old the answer is)
+  const others = waysOf(answer).filter((it) => isOpen(it, answer.aboard, now));
+  const best = others.find((it) => answer.known?.get(it.id)?.recommended);
   if (best || !needed) return best;
   return others.toSorted((a, b) => a.end - b.end)[0];
 }
@@ -203,14 +252,13 @@ function NextStep({
 }
 
 /** Another way: where to get off, for who sits in its first vehicle, and what to take then. */
-function WayOn({ trip, now }: { trip: TransitItinerary; now: number }) {
+function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean; now: number }) {
   const zoneAt = useZoneAt();
-  const step = stepAt(ridesOf(trip), now);
-  const aboard = step.kind === "alight" ? step.ride : undefined;
-  const legs = aboard ? trip.legs.slice(trip.legs.indexOf(aboard.off) + 1) : trip.legs;
+  const ride = aboard ? ridesOf(trip)[0] : undefined;
+  const legs = ride ? trip.legs.slice(trip.legs.indexOf(ride.off) + 1) : trip.legs;
   return (
     <>
-      {aboard ? <NextStep trip={trip} step={{ kind: "alight", ride: aboard }} now={now} /> : null}
+      {ride ? <NextStep trip={trip} step={{ kind: "alight", ride }} now={now} /> : null}
       <div className="leg-stops">
         <TripRides trip={{ ...trip, legs }} day={endsOf(trip, zoneAt)[1]} />
       </div>
@@ -224,11 +272,10 @@ const nameOf = ({ on }: Ride) => on.line ?? on.headsign ?? on.to.name;
  * Somebody's trip while it runs: the next step in large, then when they are there, and another way only
  * when they need one. By the clock: nobody has to share where they are.
  */
-export function Following({ trip, query }: Followed) {
+export function Following(followed: FollowedTrip) {
+  const { trip, query } = followed;
   const dispatch = useDispatch();
   const [, keep] = useFollowedTrip();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only for another trip
-  useEffect(() => keep({ trip, query }), [trip, query]);
   // the next step first, however far down the button to get here was
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -236,30 +283,48 @@ export function Following({ trip, query }: Followed) {
     rememberOpen(true);
     return () => rememberOpen(false);
   }, []);
-  const [said, setSaid] = useState<Said>();
+  const [said, setSaid] = useState(followed.said);
   const now = useNow();
-  const { answer, failed } = useAnswer(
-    JSON.stringify({ query, rides: followedRides(trip) ?? [], said }),
-    trip.end + OVER_MS,
-  );
+  const { answer, failed } = useAnswer(followed, said);
+  /** What it suggests is about what they say now. */
+  const current = answer?.said === said ? answer : undefined;
   const shown = answer?.rides ? withLive(trip, answer.rides) : trip;
+  const { end } = shown;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only for what is kept
+  useEffect(() => keep({ trip, query, said, end }), [trip, query, said, end]);
   const rides = ridesOf(shown);
-  const step = stepAt(rides, now, said);
-  const broken = brokenAt(rides);
-  const missed = said?.aboard === false && step.kind === "board" ? step.ride : undefined;
+  const known = { said, warned: answer?.warned };
+  const step = stepAt(rides, now, known);
+  const broken = brokenAt(rides, known);
+  const notOn = said?.aboard === false && step.kind === "board" ? step.ride : undefined;
+  // it is only late: they wait for it, and the clock knows again when it leaves
+  const late = !!notOn && !!current && notOn.on.start > now;
+  useEffect(() => {
+    if (late) setSaid(undefined);
+  }, [late]);
+  const missed = late ? undefined : notOn;
   const lost = missed ?? broken?.ride;
-  /** The next vehicle is the one they can't take. */
-  const stuck = step.kind === "board" && lost === step.ride;
-  const way = step.kind === "walk" || !answer ? undefined : wayOf(answer, !!lost);
-  const own = answer?.own ? answer.plan?.itineraries[0] : undefined;
-  const chancesOf = (it: TransitItinerary | undefined) => it && answer?.known?.get(it.id)?.chances;
+  /** The vehicle they wait for or sit in is the one that doesn't work. */
+  const stuck = step.kind !== "walk" && lost === step.ride;
+  const way = step.kind === "walk" || !current ? undefined : wayOf(current, !!lost, now);
+  const own = current?.own ? current.plan?.itineraries[0] : undefined;
+  const chancesOf = (it: TransitItinerary | undefined) => it && current?.known?.get(it.id)?.chances;
+  // they may have caught it all the same: it waited, or they ran
+  const maybeOn =
+    said?.aboard === false
+      ? said.ride
+      : broken?.why === "missed" && broken.ride.on.start - 2 * MIN <= now
+        ? broken.ride.index
+        : undefined;
   const problem = missed
     ? t("followMissed", { line: nameOf(missed) })
     : broken?.why === "cancelled"
       ? t("followCancelled", { line: nameOf(broken.ride) })
-      : broken
-        ? t("followMissing", { line: nameOf(broken.ride), stop: broken.ride.on.from.name })
-        : t("followBetter");
+      : broken?.why === "skipped"
+        ? t("followSkips", { line: nameOf(broken.ride), stop: broken.ride.off.to.name })
+        : broken
+          ? t("followMissing", { line: nameOf(broken.ride), stop: broken.ride.on.from.name })
+          : t("followBetter");
   // above what they were told before when that doesn't work any more
   const otherWay =
     lost || way ? (
@@ -267,7 +332,7 @@ export function Following({ trip, query }: Followed) {
         <h2 role="alert">{problem}</h2>
         {way ? (
           <>
-            <WayOn trip={way} now={now} />
+            <WayOn trip={way} aboard={current?.aboard === true} now={now} />
             <There trip={way} chances={chancesOf(way)} />
             <button
               type="button"
@@ -283,7 +348,7 @@ export function Following({ trip, query }: Followed) {
               {t("followTakeWay")}
             </button>
           </>
-        ) : answer ? (
+        ) : current ? (
           <p>{t("followNone")}</p>
         ) : null}
       </div>
@@ -299,11 +364,15 @@ export function Following({ trip, query }: Followed) {
       {lost ? null : otherWay}
       {stuck ? null : <There trip={shown} chances={chancesOf(own)} />}
       <div className="follow-actions">
-        {said ? (
-          <button type="button" className="action" onClick={() => setSaid(undefined)}>
+        {maybeOn !== undefined ? (
+          <button
+            type="button"
+            className="action"
+            onClick={() => setSaid({ ride: maybeOn, aboard: true })}
+          >
             {t("followOn")}
           </button>
-        ) : step.kind === "alight" ? (
+        ) : step.kind === "alight" && !stuck ? (
           <button
             type="button"
             className="action"

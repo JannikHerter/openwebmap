@@ -35,6 +35,12 @@ interface Answer {
   own?: boolean;
   /** The service suggests the ICE 104 at 18:11 instead of it. */
   better?: boolean;
+  /** They sit in a vehicle, and all ways start in it. */
+  aboard?: boolean;
+  /** The other way than the ICE 104. */
+  way?: object;
+  /** No chances this time. */
+  busy?: boolean;
 }
 
 /** Follows the first recorded connection, from 17:45 on. `answer`: the service's; none: it is down. */
@@ -49,16 +55,18 @@ async function follow(answer: () => Answer | undefined) {
       [FOLLOW]: () => {
         const found = answer();
         if (!found) return new Response("", { status: 503 });
-        const { rides, own: left = true } = found;
-        const itineraries = left ? [own, other] : [other];
+        const { rides, own: left = true, aboard = false, way = other } = found;
+        const itineraries = left ? [own, way] : [way];
         return {
           rides,
           own: left,
+          at: { aboard },
           plan: { direct: [], itineraries, chancesId: "a-follow" },
         };
       },
       [CHANCES]: () => {
-        const { own: left = true, better = !left } = answer() ?? {};
+        const { own: left = true, better = !left, busy } = answer() ?? {};
+        if (busy) return new Response("", { status: 503 });
         const trips = [50, 51].map((min, i) => ({
           chances: { likely: "2026-11-20T18:30:00Z", sure: `2026-11-20T18:${min}:00Z` },
           recommended: better === (i === 1),
@@ -99,7 +107,7 @@ test("on the way: the next step by the clock, and when one is there", async () =
   // nothing is wrong: no other way
   expect(app.$(".follow-way")).toBeNull();
   await tick(20 * MIN);
-  expect(step()).toContain("Walk to your destination");
+  expect(step()).toContain("On to your destination");
 });
 
 test("a train that will be missed: how to go on, and that way from then on", async () => {
@@ -141,6 +149,104 @@ test("the train left without them: what they say counts, until they take it back
   await click(button("I’m on it after all"));
   await waitFor(() => expect(app.text(".follow-step")).toContain("Düsseldorf Hbf"));
   await waitFor(() => expect(app.$(".follow-way")).toBeNull());
+});
+
+test("a train that they caught all the same", async () => {
+  const app = await follow(() => ({ rides: [ride(1, 6), ride(3)], own: false }));
+  await waitFor(() => expect(app.text(".follow-way")).toContain("probably miss ICE 118"));
+  // (too early to know)
+  expect(screen.queryByRole("button", { name: /on it after all/ })).toBeNull();
+  await tick(15 * MIN);
+  expect(app.text(".follow-way")).toContain("probably miss ICE 118");
+  await click(button("I’m on it after all"));
+  expect(app.text(".follow-step")).toMatch(/Get off at.*Düsseldorf Hbf/);
+  await waitFor(async () => expect((await app.asked()).said).toEqual({ ride: 1, aboard: true }));
+  // a page that is opened again still knows it
+  await goBack();
+  const again = await openApp("/", { keepStorage: true, now: "2026-11-20T18:05:00Z" });
+  await click(button(/Back to your trip/));
+  await waitFor(() => expect(again.$(".follow-step")?.textContent).toContain("Get off at"));
+});
+
+test("a train that is only late has not left without them", async () => {
+  let late = 0;
+  const app = await follow(() => ({ rides: [ride(1, late), ride(3, late)] }));
+  await tick(8 * MIN);
+  await click(button("I’m not on it"));
+  await waitFor(() => expect(app.text(".follow-way")).toContain("RB 48 has left without you"));
+  late = 10;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-step")).toMatch(/Take RB 48.*\+10/));
+  expect(app.$(".follow-way")).toBeNull();
+  // and once it leaves, they are in it
+  await tick(9 * MIN);
+  await waitFor(() => expect(app.text(".follow-step")).toContain("Get off at"));
+});
+
+test("no way is shown that was asked for before they said where they are", async () => {
+  let there = true;
+  const inIt = { ...own, legs: own.legs.slice(1) };
+  const app = await follow(() =>
+    there ? { rides: [ride(1), ride(3)], aboard: true, way: inIt, better: true } : undefined,
+  );
+  await tick(8 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/better way.*Get off at/));
+  there = false;
+  await click(button("I’m not on it"));
+  await waitFor(() => expect(app.text(".following")).toContain("No connection"));
+  expect(app.text(".follow-way")).toBe("RB 48 has left without you.");
+});
+
+test("a way whose train has gone is none any more", async () => {
+  let there = true;
+  const gone = { ...ride(1), cancelled: true };
+  const app = await follow(() => (there ? { rides: [gone, ride(3)], own: false } : undefined));
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/RB 48 is cancelled.*ICE 104/));
+  there = false;
+  // (the ICE 104 leaves at 18:11: before that it is what to take, not where to get off)
+  await tick(24 * MIN);
+  expect(app.text(".follow-way")).not.toContain("Get off");
+  expect(app.text(".follow-way")).toContain("ICE 104");
+  await tick(5 * MIN);
+  expect(app.text(".follow-way")).not.toContain("ICE 104");
+});
+
+test("a train that leaves out their stop: how to go on from it", async () => {
+  const past = ride(1) as Leg;
+  const skips = { ...past, to: { ...past.to, cancelled: true } };
+  const app = await follow(() => ({ rides: [skips, ride(3)], own: false, aboard: true }));
+  await tick(8 * MIN);
+  await waitFor(() =>
+    expect(app.text(".follow-way")).toContain("RB 48 does not stop in Köln Messe/Deutz"),
+  );
+  expect(app.$(".follow-step")).toBeNull();
+});
+
+test("a suggestion stays when the chances can't be had once, and isn't worked out again for nothing", async () => {
+  let late = 0;
+  let busy = false;
+  const app = await follow(() => ({ rides: [ride(1, late), ride(3)], better: true, busy }));
+  const chances = () => app.requests.filter((r) => r.url.includes(CHANCES)).length;
+  await waitFor(() => expect(app.text(".follow-way")).toContain("There is a better way now"));
+  expect(chances()).toBe(1);
+  const first = await app.asked();
+  expect(first.start).toBe("2026-11-20T17:50:00.000Z");
+  await tick(3 * MIN);
+  expect(chances()).toBe(1);
+  expect((await app.asked()).told).toEqual({ better: true });
+  busy = true;
+  late = 2;
+  await tick(MIN);
+  await waitFor(() => expect(chances()).toBe(2));
+  await tick(1000);
+  expect(app.text(".follow-way")).toContain("There is a better way now");
+});
+
+test("what another version of the app has kept is no trip", async () => {
+  const end = Date.parse("2026-11-20T19:00:00Z");
+  const stored = { following: { trip: { end }, query: "" } };
+  await openApp("/", { now: "2026-11-20T18:00:00Z", stored, routes: driveRoutes });
+  expect(screen.queryByRole("button", { name: /Back to your trip/ })).toBeNull();
 });
 
 test("without a connection it goes on with the last times, and says so", async () => {

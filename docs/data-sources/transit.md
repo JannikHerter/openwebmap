@@ -1818,20 +1818,26 @@ aren't known; and nothing is measured outside Switzerland and Germany.
 "Follow this trip" (web, part of the same trial) shows somebody on their way the next step: where to get off or what to take, when, from which platform, and when they are there. Another way appears only
 when a train is cancelled or will be missed, or when another way has become clearly better.
 
-`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. Nothing is kept on the server: the app sends the trip each time, in a body, so that it is in no log.
+`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. The server doesn't know who follows what: the app sends the trip each time, in a body, so that it is in no log. As for any plan
+with chances, what those are worked out from (trip ids, times, the stops near both ends) stays in the server's memory for five minutes, under a random id.
 
 ```json
-{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "said": { "ride": 0, "aboard": false } }
+{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "start": "2026-12-28T07:50:00Z", "said": { "ride": 0, "aboard": false }, "told": { "missed": 1, "better": false } }
 ```
 
-`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each. The answer:
+`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each; `fromParentId` and `toParentId`, the stations, help to find a stop that is at another platform now. `start`: when they were to leave. Before that no
+way starts, else any earlier train would look better. `told`: what the app shows already, a ride that they will miss or a better way. That holds until it is wrong by two minutes, so that it doesn't come and go with each minute of a
+delay. The answer:
 
 - `rides`: the same rides with the times of now. None: the timetable has been replaced since.
-- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time: they say so themselves (`said`).
-- `broken`: the first ride they can't take any more, cancelled or missed.
-- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stops it still gets to, with two minutes to change, or it is best to stay in it. At a stop they start there. `own`: the first
+- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
+- `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops.
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. At a stop they start there. `own`: the first
   one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
   When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
+
+The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
+Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works.
 
 The web app asks once a minute while somebody looks, and goes on by the clock with the last times when there is no connection, as in a tunnel. The trip is kept in `localStorage` until it is ended, because phones forget
 pages that aren't looked at.

@@ -55,10 +55,14 @@ export interface ChancesOf {
   deadline?: number;
   /** One of them is to be suggested. */
   suggesting: boolean;
-  /** Somebody is on their way with the first one: another one has to be clearly better. */
+  /** Somebody is on their way: the soonest counts, not the last one to leave in time. */
   following?: true;
+  /** They can go on with the first one: another one has to be clearly better. */
+  own?: true;
   /** One can't take one of that trip's rides any more, as foreseen. */
   broken?: true;
+  /** They were told of a better way before. */
+  suggested?: true;
   /** The ways to and from the stops, the trips' own among them. */
   fromOffsets: PlanOffset[];
   toOffsets: PlanOffset[];
@@ -79,6 +83,9 @@ const SURE = 0.95;
 /** What another way has to be better by for somebody who is on theirs: minutes, or chances to be in time. */
 const SWITCH_MIN = 5;
 const SWITCH_CHANCE = 0.05;
+/** Once they were told of it, it stays better by this: it mustn't come and go with each minute of a delay. */
+const STAY_MIN = 2;
+const STAY_CHANCE = 0.02;
 /**
  * What MOTIS calls 80, 95 and 99 % was 76, 90 and 95 % on real days (apps/transit/replay/README.md): it takes
  * the delays of a day for independent of each other, but they come together, and some things no past day
@@ -183,16 +190,33 @@ interface Rated {
  */
 function best(all: Rated[], of: ChancesOf): Rated["trip"] | undefined {
   const { until, worth, deadline } = of;
-  const own = of.following && of.trips[0];
+  const own = of.own && of.trips[0];
   // (to go for a change that won't work, and see then, may be as good: but it is no advice)
   const others = of.broken ? all.filter((r) => r.trip !== own) : [];
   const rated = others.length ? others : all;
+  // (without its chances nobody knows whether another one is better than theirs)
+  if (own && !of.broken && !all.some((r) => r.trip === own)) return own;
+  const cost = ({ trip, arrival: { arrivals, never } }: Rated) => {
+    const expected = arrivals.reduce((sum, a) => sum + a.chance * (ms(a.time) - until), 0);
+    // (not to be there counts as an hour later than the last that was looked at)
+    const there = (expected + never * HOUR) / MIN;
+    // (who is on the way doesn't leave later any more)
+    if (of.following) {
+      const more = of.suggested ? STAY_MIN : SWITCH_MIN;
+      return there + trip.transfers * worth + (trip === own ? 0 : more);
+    }
+    return there + 0.25 * trip.minutes + trip.transfers * worth;
+  };
+  const cheapest = () => rated.toSorted((a, b) => cost(a) - cost(b))[0]?.trip;
   if (deadline !== undefined) {
     const chance = ({ arrival }: Rated) => inTime(arrival, deadline);
-    if (own) {
-      const surest = rated.toSorted((a, b) => chance(b) - chance(a))[0];
+    // (too late with all of them: the soonest then)
+    if (!rated.some((r) => chance(r) > 0)) return cheapest();
+    if (of.following) {
+      const surest = rated.toSorted((a, b) => chance(b) - chance(a) || cost(a) - cost(b))[0];
       const theirs = rated.find((r) => r.trip === own);
-      const enough = surest && Math.min(SURE, chance(surest) - SWITCH_CHANCE);
+      const more = of.suggested ? STAY_CHANCE : SWITCH_CHANCE;
+      const enough = surest && Math.min(SURE, chance(surest) - more);
       return theirs && enough !== undefined && chance(theirs) >= enough ? own : surest?.trip;
     }
     const sure = rated.filter((r) => chance(r) >= SURE);
@@ -201,15 +225,7 @@ function best(all: Rated[], of: ChancesOf): Rated["trip"] | undefined {
       ? sure.reduce((a, b) => (leaves(b) > leaves(a) ? b : a)).trip
       : rated.toSorted((a, b) => chance(b) - chance(a) || leaves(b) - leaves(a))[0]?.trip;
   }
-  const cost = ({ trip, arrival: { arrivals, never } }: Rated) => {
-    const expected = arrivals.reduce((sum, a) => sum + a.chance * (ms(a.time) - until), 0);
-    // (not to be there counts as an hour later than the last that was looked at)
-    const there = (expected + never * HOUR) / MIN;
-    // (who is on the way doesn't leave later any more)
-    if (own) return there + trip.transfers * worth + (trip === own ? 0 : SWITCH_MIN);
-    return there + 0.25 * trip.minutes + trip.transfers * worth;
-  };
-  return rated.toSorted((a, b) => cost(a) - cost(b))[0]?.trip;
+  return cheapest();
 }
 
 /** What to ask for the chances of a plan's trips; undefined: nothing, there is no vehicle in them. */
@@ -224,7 +240,14 @@ export function chancesOf(
      * Somebody is on their way, with the first trip if it is their `own`. `aboard`: all of them
      * start in the vehicle they sit in. `broken`: a ride of theirs is cancelled or will be missed.
      */
-    following?: { now: number; aboard: boolean; own: boolean; broken?: boolean };
+    following?: {
+      now: number;
+      aboard: boolean;
+      own: boolean;
+      broken?: boolean;
+      /** They were told of a better way before. */
+      suggested?: boolean;
+    };
   },
 ): ChancesOf | undefined {
   const { following } = plan;
@@ -257,8 +280,10 @@ export function chancesOf(
     worth: changeWorth(known),
     ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
     suggesting: !!following || trips.some((it) => it.recommended === true),
-    ...(following?.own ? { following: true as const } : {}),
+    ...(following ? { following: true as const } : {}),
+    ...(following?.own ? { own: true as const } : {}),
     ...(following?.broken ? { broken: true as const } : {}),
+    ...(following?.suggested ? { suggested: true as const } : {}),
     fromOffsets: withOwn(
       plan.fromOffsets,
       (following?.aboard ? [] : trips).flatMap(({ legs }, i): PlanOffset[] => {

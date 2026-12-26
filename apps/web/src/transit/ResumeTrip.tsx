@@ -16,7 +16,7 @@ export function ResumeTrip() {
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
   if (!followed) return null;
-  const { end, legs } = followed.trip;
+  const { end, legs } = { ...followed.trip, ...followed };
   const last = legs.findLast((l) => l.kind === "transit");
   if (!last) return null;
   return (

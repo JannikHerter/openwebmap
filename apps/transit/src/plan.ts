@@ -76,7 +76,13 @@ export interface PlanDeps {
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
   /** For somebody on their way: what is left of their trip (if they can take its next ride) and whether a later one breaks, the vehicle they sit in, and when they want to be there. */
-  following?: { rest?: MotisItinerary; broken?: boolean; aboard?: Aboard; deadline?: number };
+  following?: {
+    rest?: MotisItinerary;
+    broken?: boolean;
+    suggested?: boolean;
+    aboard?: Aboard;
+    deadline?: number;
+  };
 }
 
 export class PlanError extends Error {
@@ -762,11 +768,15 @@ export async function plan(
   ): Promise<MotisItinerary[]> => {
     const end = { name: "END", lat: to.lat, lon: to.lon };
     const staying = aboard?.staying(toOffsets, end);
+    const stepFree = async (its: MotisItinerary[]) =>
+      wheelchair ? withoutSteps(deps.valhalla, its, signal, undefined) : its;
     const ways = [
-      ...(staying ? [await fillLegs(staying, [], destSides)] : []),
+      ...(staying ? await stepFree([await fillLegs(staying, [], destSides)]) : []),
       // (MOTIS doesn't know that one changes from a vehicle to the first of its own)
       ...(aboard
-        ? others.flatMap((it) => (staysOn(it) ? [] : [{ ...it, transfers: it.transfers + 1 }]))
+        ? others.flatMap((it) =>
+            staysOn(it, aboard.numbers) ? [] : [{ ...it, transfers: it.transfers + 1 }],
+          )
         : others),
     ];
     return rest ? [rest, ...ways.filter((it) => !isSameTrip(it, rest))] : ways;
@@ -790,6 +800,7 @@ export async function plan(
               aboard: !!following.aboard,
               own: !!following.rest,
               broken: !!following.broken,
+              suggested: !!following.suggested,
             },
           }
         : {}),

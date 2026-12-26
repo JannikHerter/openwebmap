@@ -1,9 +1,8 @@
 import { readStored, useStored } from "../lib/storage.ts";
 import type { AppState } from "../state.tsx";
+import type { FollowedTrip } from "./following.ts";
 
 /** The trip by public transport somebody is on, as this device keeps it: phones forget pages. */
-
-type Followed = NonNullable<AppState["following"]>;
 
 const KEY = "following";
 /** In this tab its page is open: a reload opens it again. */
@@ -12,12 +11,17 @@ const OPEN = "owm:following-open";
 /** So long after it should have ended a trip is not offered any more. */
 export const OVER_MS = 3 * 3_600_000;
 
-const running = (followed: Followed | null) =>
-  followed && followed.trip.end + OVER_MS > Date.now() ? followed : undefined;
+/** (What another version of the app kept in another form is none.) */
+const running = (followed: FollowedTrip | null) =>
+  followed?.trip &&
+  Array.isArray(followed.trip.legs) &&
+  (followed.end ?? followed.trip.end) + OVER_MS > Date.now()
+    ? followed
+    : undefined;
 
 /** The trip, unless it is long over, and what keeps another one (or none). */
 export function useFollowedTrip() {
-  const [followed, keep] = useStored<Followed | null>(KEY, null);
+  const [followed, keep] = useStored<FollowedTrip | null>(KEY, null);
   return [running(followed), keep] as const;
 }
 
@@ -37,6 +41,6 @@ export function withFollowed(state: AppState): AppState {
   } catch {
     return state;
   }
-  const following = running(readStored<Followed | null>(KEY, null));
+  const following = running(readStored<FollowedTrip | null>(KEY, null));
   return following ? { ...state, following } : state;
 }

@@ -1,4 +1,4 @@
-import type { MotisItinerary, MotisLeg, MotisPlace, PlanOffset } from "../motis.ts";
+import type { MotisItinerary, MotisLeg, MotisPlace, MotisVehicle, PlanOffset } from "../motis.ts";
 import type { AccessSide } from "../plan.ts";
 
 /**
@@ -18,6 +18,26 @@ export interface FollowedRide {
   walk: number;
   /** One stays in the vehicle of the ride before: it goes on under another number. */
   stay?: boolean;
+  /** The stations of the two stops: live, a train may stop at another platform of them. */
+  fromParentId?: string;
+  toParentId?: string;
+}
+
+/** A ride with the times of now, and where it is on its vehicle's whole way. */
+export interface Riding {
+  leg: MotisLeg;
+  vehicle: MotisVehicle;
+  /** Where one gets on and off, among the vehicle's stops. */
+  on: number;
+  off: number;
+}
+
+/** What is known besides the times. */
+export interface Known {
+  /** What they say themselves about a ride: the clock can't know who missed a train that was in time. */
+  said?: { ride: number; aboard: boolean } | undefined;
+  /** They were told that they will miss this ride. */
+  warned?: number | undefined;
 }
 
 /** Where somebody is on their trip. */
@@ -31,15 +51,19 @@ export type Whereabouts =
 export interface Broken {
   /** The ride that one can't take. */
   ride: number;
-  why: "cancelled" | "missed";
+  /** `skipped`: it runs, but not to the stop where they get off. */
+  why: "cancelled" | "skipped" | "missed";
 }
 
 const MIN = 60_000;
 const ms = (iso: string) => Date.parse(iso);
 const iso = (at: number) => new Date(at).toISOString();
 
-/** Seconds to get from one vehicle to another one at the same stop, at least. */
+/** Seconds to get from one vehicle to another one at the same station, at least. */
 const CHANGE_S = 120;
+
+/** Who was told that they will miss a train isn't told otherwise for a minute more or less. */
+const STEADY_MS = 2 * MIN;
 
 const stopsOf = (leg: MotisLeg): MotisPlace[] => [
   leg.from,
@@ -47,19 +71,44 @@ const stopsOf = (leg: MotisLeg): MotisPlace[] => [
   leg.to,
 ];
 
+const stationOf = ({ parentId: id }: MotisPlace) =>
+  typeof id === "string" && id.trim() ? id : undefined;
+
 /** The part of a vehicle's whole way that somebody rides; undefined: it doesn't stop there (any more). */
-export function rideOf(vehicle: MotisLeg, ride: FollowedRide): MotisLeg | undefined {
+export function rideOf(vehicle: MotisVehicle, ride: FollowedRide): Riding | undefined {
   const stops = stopsOf(vehicle);
+  // (a bus is at two stops in the same minute; with live data the stop can be another platform's,
+  // with an id of its own)
+  const find = (is: (s: MotisPlace, i: number) => boolean, id: string, parent?: string) => {
+    const found = stops.flatMap((s, i) => (is(s, i) ? [i] : []));
+    const same = (of: (s: MotisPlace) => boolean) =>
+      found.filter((i) => of(stops[i] as MotisPlace));
+    return [
+      same((s) => s.stopId === id),
+      same((s) => parent !== undefined && stationOf(s) === parent),
+      found,
+    ].find((some) => some.length);
+  };
   const at = (time: string | undefined, by: string) => !!time && ms(time) === ms(by);
-  // (by the time alone: with live data a stop can be another platform's, with an id of its own)
-  const on = stops.findIndex((s) => at(s.scheduledDeparture, ride.departure));
-  const off = stops.findLastIndex((s) => at(s.scheduledArrival, ride.arrival));
-  if (on < 0 || off <= on) return undefined;
-  const found = part(vehicle, stops, on, off);
-  return ride.stay ? { ...found, interlineWithPreviousLeg: true } : found;
+  const { fromStopId, fromParentId, toStopId, toParentId } = ride;
+  const on = find((s) => at(s.scheduledDeparture, ride.departure), fromStopId, fromParentId)?.[0];
+  if (on === undefined) return undefined;
+  const off = find((s, i) => i > on && at(s.scheduledArrival, ride.arrival), toStopId, toParentId);
+  const last = off?.at(-1);
+  if (last === undefined) return undefined;
+  const leg = part(vehicle, stops, on, last);
+  return {
+    leg: ride.stay ? { ...leg, interlineWithPreviousLeg: true } : leg,
+    ...{ vehicle, on, off: last },
+  };
 }
 
-function part(vehicle: MotisLeg, stops: MotisPlace[], on: number, off: number): MotisLeg {
+function part(
+  { numbers: _, ...vehicle }: MotisVehicle,
+  stops: MotisPlace[],
+  on: number,
+  off: number,
+): MotisLeg {
   const [from, to] = [stops[on] as MotisPlace, stops[off] as MotisPlace];
   const startTime = from.departure ?? vehicle.startTime;
   const endTime = to.arrival ?? vehicle.endTime;
@@ -77,34 +126,58 @@ function part(vehicle: MotisLeg, stops: MotisPlace[], on: number, off: number): 
     realTime: [from.departureTimestampReason, to.arrivalTimestampReason].some((why) =>
       why === undefined ? vehicle.realTime : why !== "NO_RT_DATA",
     ),
-    cancelled: vehicle.cancelled === true || from.cancelled === true || to.cancelled === true,
+    // (when only the stop to get off is left out, it still takes them)
+    cancelled: vehicle.cancelled === true || from.cancelled === true,
     legGeometry: { points: "", precision: 6, length: 0 },
   };
 }
+
+/** Whether they say that this ride took them, by what they say of one. */
+const boarded = (i: number, { said }: Known) =>
+  !!said && (said.aboard ? i <= said.ride : i < said.ride);
 
 /** Where one is at `now` when all went as it should; undefined: there. */
 export function whereabouts(
   rides: MotisLeg[],
   walks: number[],
   now: number,
+  known: Known = {},
 ): Whereabouts | undefined {
+  const { said } = known;
+  if (said && !said.aboard) return { ride: said.ride, aboard: false, since: now };
   // (the last one that has left; what was cancelled or gone before one got there didn't take anybody)
-  const gone = brokenAt(rides, walks)?.ride ?? rides.length;
-  const last = rides.findLastIndex((r, i) => i < gone && ms(r.startTime) <= now);
+  const broken = brokenAt(rides, walks, known);
+  const skipped = broken?.why === "skipped" ? broken.ride : undefined;
+  const open = skipped === undefined ? (broken?.ride ?? rides.length) : skipped + 1;
+  const last = rides.findLastIndex(
+    (r, i) => boarded(i, known) || (i < open && ms(r.startTime) <= now),
+  );
   const leg = rides[last];
-  if (leg && ms(leg.endTime) > now) return { ride: last, aboard: true };
+  // (they can't have got off where it doesn't stop)
+  if (leg && (ms(leg.endTime) > now || skipped === last)) return { ride: last, aboard: true };
   if (last === rides.length - 1) return undefined;
   return { ride: last + 1, aboard: false, since: leg ? ms(leg.endTime) : now };
 }
 
-/** The first ride that one can't take any more, as foreseen. */
-export function brokenAt(rides: MotisLeg[], walks: number[]): Broken | undefined {
+/** The first ride that doesn't work any more, as foreseen. */
+export function brokenAt(
+  rides: MotisLeg[],
+  walks: number[],
+  known: Known = {},
+): Broken | undefined {
+  const { said, warned } = known;
   for (const [i, ride] of rides.entries()) {
-    if (ride.cancelled === true) return { ride: i, why: "cancelled" };
+    const took = boarded(i, known);
+    if (!took && ride.cancelled === true) return { ride: i, why: "cancelled" };
     const before = rides[i - 1];
-    // (a change of a minute that the timetable promises isn't missed because of ours)
-    if (before && ms(before.endTime) + (walks[i - 1] ?? 0) * 1000 > ms(ride.startTime))
-      return { ride: i, why: "missed" };
+    // (who says that they aren't in it is where it leaves, and a change of a minute that the
+    // timetable promises isn't missed because of ours)
+    if (before && !took && i !== said?.ride) {
+      const there = ms(before.endTime) + (walks[i - 1] ?? 0) * 1000;
+      if (there + (warned === i ? STEADY_MS : 0) > ms(ride.startTime))
+        return { ride: i, why: "missed" };
+    }
+    if (ride.to.cancelled === true && !(said && i < said.ride)) return { ride: i, why: "skipped" };
   }
   return undefined;
 }
@@ -147,41 +220,53 @@ export function restOf(
 
 /** Somebody who sits in a vehicle, for a plan from there (plan.ts). */
 export interface Aboard {
-  /** Where it stops next. */
-  next?: MotisPlace;
+  /** Where it stops next, or where it ends. */
+  next: MotisPlace;
+  /** The trip ids under which the vehicle runs, one after the other. */
+  numbers: string[];
   /** The stops it still gets to instead of ways to the stops. */
   side: AccessSide;
   /** Staying in it to the stop from which one is there first; `toOffsets`: the ways from the stops. */
   staying(toOffsets: PlanOffset[], to: MotisPlace): MotisItinerary | undefined;
 }
 
-/** `ride`: where they got on is where it starts; `vehicle`: its whole way. */
-export function aboard(vehicle: MotisLeg, ride: MotisLeg, now: number): Aboard {
+export function aboard({ vehicle, on }: Riding, now: number): Aboard {
   const stops = stopsOf(vehicle);
-  const on = stops.findIndex((s) => s.scheduledDeparture === ride.from.scheduledDeparture);
   const coming = stops.flatMap((stop, i) => {
     const open = i > on && stop.stopId && stop.arrival && ms(stop.arrival) > now;
     return open && !stop.cancelled && stop.dropoffType !== "NOT_ALLOWED" ? [{ stop, i }] : [];
   });
   const legTo = (i: number) => part(vehicle, stops, on, i);
   return {
-    ...(coming[0] ? { next: coming[0].stop } : {}),
+    next: (coming[0]?.stop ?? stops.at(-1)) as MotisPlace,
+    numbers: vehicle.numbers,
     side: {
-      offsets: coming.map(({ stop }) => ({
-        stopId: stop.stopId as string,
-        duration: Math.ceil((ms(stop.arrival as string) - now) / MIN) * 60 + CHANGE_S,
-        mode: "WALK" as const,
-      })),
-      legsFor(leg) {
-        const found = coming.find(({ stop }) => stop.stopId === leg.to.stopId);
-        return found ? [legTo(found.i)] : undefined;
+      // (MOTIS starts at a platform, and at all of them with their station's id)
+      offsets: coming.flatMap(({ stop }) => {
+        const duration = Math.ceil((ms(stop.arrival as string) - now) / MIN) * 60 + CHANGE_S;
+        const ids = new Set([stop.stopId, stationOf(stop)]);
+        return [...ids].flatMap((stopId) =>
+          stopId ? [{ stopId, duration, mode: "WALK" as const }] : [],
+        );
+      }),
+      legsFor({ to }) {
+        const station = stationOf(to) ?? to.stopId;
+        const found =
+          coming.find(({ stop }) => stop.stopId === to.stopId) ??
+          coming.find(({ stop }) => station && (stationOf(stop) ?? stop.stopId) === station);
+        if (!found) return undefined;
+        const off = legTo(found.i);
+        return [off, walkLeg(off.to, to, ms(off.endTime), CHANGE_S)];
       },
     },
     staying(toOffsets, to) {
-      const walks = new Map(toOffsets.map((o) => [o.stopId, o.duration]));
+      // (on foot: a shared bike would be another leg)
+      const walks = new Map(
+        toOffsets.flatMap((o) => (o.mode === "WALK" ? [[o.stopId, o.duration]] : [])),
+      );
       const best = coming
         .flatMap(({ stop, i }) => {
-          const walk = walks.get(stop.stopId as string);
+          const walk = walks.get(stop.stopId as string) ?? walks.get(stationOf(stop) ?? "");
           return walk === undefined
             ? []
             : [{ i, walk, there: ms(stop.arrival as string) + walk * 1000 }];
@@ -203,8 +288,8 @@ export function isSameTrip(a: MotisItinerary, b: MotisItinerary): boolean {
   return key(a) === key(b);
 }
 
-/** Whether it gets off the first vehicle and on again. */
-export function staysOn(it: MotisItinerary): boolean {
-  const [first, second] = it.legs.filter((l) => l.tripId);
-  return !!first && first.tripId === second?.tripId;
+/** Whether it gets off the vehicle that runs under these `numbers` and on again. */
+export function staysOn(it: MotisItinerary, numbers: string[]): boolean {
+  const second = it.legs.filter((l) => l.tripId)[1];
+  return !!second && numbers.includes(second.tripId as string);
 }

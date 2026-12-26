@@ -59,6 +59,11 @@ function remoteOf(c: { env?: unknown }): string | undefined {
 
 /** A plan waits this long at most, then 503: the apps say so, and give up by themselves at 15 s. */
 const MAX_WAIT_MS = 10_000;
+/** Shared vehicles take their own look at Valhalla: such plans have a limit of their own. */
+const isSharing = (params: URLSearchParams) =>
+  ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
+    (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
+  );
 /** Characters of a trip to follow: one of ten rides has 2,500. */
 const MAX_FOLLOWED = 20_000;
 
@@ -113,10 +118,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/plan", async (c) => {
     const params = new URL(c.req.url).searchParams;
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-    const sharing = ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
-      (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
-    );
-    if (!limits.plans.take(client) || (sharing && !limits.sharing.take(client)))
+    if (!limits.plans.take(client) || (isSharing(params) && !limits.sharing.take(client)))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     const from = parsePlace(params.get("fromPlace"));
     const to = parsePlace(params.get("toPlace"));
@@ -183,11 +185,14 @@ export function createApp(deps: AppDeps): Hono {
   // How a trip does that somebody is on, and what else they can do from where they are. In a body:
   // the trip is nobody's business but theirs, and a query would be in logs
   app.post("/api/v6/follow", async (c) => {
-    if (!limits.plans.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
-      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    const tooMany = () =>
+      c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    if (!limits.plans.take(client)) return tooMany();
     const text = await c.req.text();
     const trip = text.length <= MAX_FOLLOWED ? parseFollowed(text) : undefined;
     if (!trip) return c.json({ error: "bad trip" }, 400);
+    if (isSharing(trip.query) && !limits.sharing.take(client)) return tooMany();
     const until = Date.now() + MAX_WAIT_MS;
     const { signal } = c.req.raw;
     let leave: (() => void) | undefined;

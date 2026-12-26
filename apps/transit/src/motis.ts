@@ -44,6 +44,39 @@ export interface MotisLeg {
   [k: string]: unknown;
 }
 
+/** A vehicle's whole way ({@link Motis.vehicle}). */
+export interface MotisVehicle extends MotisLeg {
+  /** The trip ids under which it runs, one after the other. */
+  numbers: string[];
+}
+
+/** One way of the parts of a vehicle's, with the name of the one that is `tripId`. */
+export function joined(parts: MotisLeg[], tripId: string): MotisVehicle | undefined {
+  const [first, last] = [parts[0], parts.at(-1)];
+  if (!first || !last) return undefined;
+  const between = parts.flatMap((leg, i): MotisPlace[] => {
+    const next = parts[i + 1];
+    // (it is at the same stop when its number changes: there with one, gone with the other)
+    const change = next && {
+      ...next.from,
+      arrival: leg.to.arrival,
+      scheduledArrival: leg.to.scheduledArrival,
+      arrivalTimestampReason: leg.to.arrivalTimestampReason,
+      dropoffType: leg.to.dropoffType,
+    };
+    return [...(leg.intermediateStops ?? []), ...(change ? [change] : [])];
+  });
+  return {
+    ...(parts.find((l) => l.tripId === tripId) ?? first),
+    from: first.from,
+    to: last.to,
+    intermediateStops: between,
+    startTime: first.startTime,
+    endTime: last.endTime,
+    numbers: parts.flatMap((l) => (typeof l.tripId === "string" ? [l.tripId] : [])),
+  };
+}
+
 export interface MotisItinerary {
   duration: number;
   startTime: string;
@@ -295,11 +328,14 @@ export class Motis {
   }
 
   /** A vehicle's whole way with its live times; undefined: MOTIS doesn't have it (any more). */
-  async vehicle(tripId: string, signal?: AbortSignal): Promise<MotisLeg | undefined> {
-    const query = new URLSearchParams({ tripId, detailedLegs: "false" });
+  async vehicle(tripId: string, signal?: AbortSignal): Promise<MotisVehicle | undefined> {
+    // (one that goes on under another number comes in parts, as in a plan)
+    const query = new URLSearchParams({
+      ...{ tripId, detailedLegs: "false", joinInterlinedLegs: "false" },
+    });
     try {
-      const trip = (await this.get(`/api/v6/trip?${query}`, signal)) as MotisItinerary;
-      return trip.legs[0];
+      const { legs } = (await this.get(`/api/v6/trip?${query}`, signal)) as MotisItinerary;
+      return joined(legs, tripId);
     } catch (e) {
       if (e instanceof MotisError && e.status < 500) return undefined;
       throw e;
