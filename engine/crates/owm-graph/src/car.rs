@@ -29,7 +29,7 @@ const DENSITY: [u32; 16] = [10, 10, 10, 10, 10, 11, 12, 13, 14, 16, 19, 22, 25, 
 const SIZE: [(u32, u64); 4] = [(1, 160), (2, 190), (3, 270), (4, 80)];
 
 /// Whether a limit is one for cars that the car is too large for. (Limits by the hour need a time of departure.)
-fn too_large(x: &Limit) -> bool {
+pub fn too_large(x: &Limit) -> bool {
     u64::from(x.kind >> 6) & CAR != 0
         && SIZE.iter().any(|&(what, size)| x.kind & 63 == what && size > x.value)
 }
@@ -39,7 +39,7 @@ fn too_large(x: &Limit) -> bool {
 pub struct Lane {
     pub open: bool,
     /// A road that is too narrow or low for the car may be the first and the last one of a route, as in Valhalla:
-    /// whoever stands there got there.
+    /// whoever stands there got there. (But a route needs another one between two of them.)
     pub fits: bool,
     pub destination_only: bool,
     pub internal: bool,
@@ -101,10 +101,14 @@ pub fn passable(n: &Node) -> bool {
     u64::from(n.access) & CAR != 0
 }
 
-/// A left turn onto a very short road inside a junction: another left turn after it is a U-turn.
+/// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn.
+pub fn in_a_junction(lane: &Lane, e: &Edge) -> bool {
+    lane.internal && e.length <= 8
+}
+
 pub fn begins_u_turn(n: &Node, onto: &Lane, e: &Edge, turn: Turn) -> bool {
     let across = if drives_right(n) { matches!(turn.kind, 5 | 6) } else { matches!(turn.kind, 2 | 3) };
-    onto.internal && e.length <= 8 && across
+    in_a_junction(onto, e) && across
 }
 
 fn drives_right(n: &Node) -> bool {
