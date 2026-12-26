@@ -41,7 +41,7 @@ Importance in the search (run 51683788053): landmarks 86.3 → 88.4 %; other que
 
 ## Pull requests, in merge order (none merged)
 #877 rules (base main since 25 Dec: #814 is in main with #876), #900 town names and one row per place, #909 moved borders, #924 postcode areas,
-#926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town, #1062 hamlets: all reviewed and green. #1112 written names, level 11, second measurement: in review.
+#926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town, #1062 hamlets: all reviewed and green. #1112 written names, level 11, second measurement: approved after 2 rounds, merge after the numbers of 26 Dec, 23:05.
 They are no GitHub stack on purpose: GitHub refuses to change a base in one, and the merge train needs main as base.
 
 ## Sealed countries, first and blind (run 51702600135, night to 25 Dec, rules of 874f6d6be)
@@ -59,7 +59,8 @@ The dump is better in 15 of 183 numbers, by 0.9 points at most. Sums: `scores/se
 - Some GitHub runners can't reach download.geofabrik.de: the job fails at once, start it again.
 
 ## Next
-1. #1112: review, checks.
+1. 26 Dec 23:05: nine held-back regions once more with the changes of the review (scheduled; `~/.cache/owm-address-rules/night-3.sh`). Watch "place" in NL, BE, DK, CH, LI, SI and
+   Sachsen. Decide whether official and old names are shown. Then the table in the docs and #1112's text.
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
    the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):
