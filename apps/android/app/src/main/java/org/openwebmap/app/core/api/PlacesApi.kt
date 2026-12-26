@@ -233,6 +233,10 @@ data class WeatherWarning(
     /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
     val issuer: String? = null,
     val issued: String? = null,
+    /** MeteoAlarm: the area in the service's own words, when its outline is an administrative boundary from OSM ("" without a name). */
+    val osmArea: String? = null,
+    /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+    val areasMissing: Boolean = false,
     /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),

@@ -724,6 +724,9 @@
     <string name="wxFire">natuurbrandgevaar</string>
     <string name="wxDrought">droogte</string>
     <string name="wxIssued">uitgegeven %1$s</string>
+    <string name="wxOsmArea">Door de dienst genoemd gebied: %1$s.</string>
+    <string name="wxOsmOutline">De omtrek komt van bestuurlijke grenzen in OpenStreetMap.</string>
+    <string name="wxAreasMissing">Niet alle gebieden van deze waarschuwing staan op de kaart, maar ze geldt voor allemaal.</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
     <string name="wxWarnings">Weerwaarschuwingen</string>
     <string name="wxMapTime">Tijd van de waarschuwingen</string>

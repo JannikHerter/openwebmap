@@ -236,8 +236,8 @@ services:
       # weather warnings of the countries without a feed of their own here, from MeteoAlarm
       # (docs/data-sources/weather.md#meteoalarm); 0 leaves them out
       PLACES_METEOALARM: "${PLACES_METEOALARM:-1}"
-      # 1: also place the warnings that name their area only by a code (Belgium's), with
-      # EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
+      # 1: also place the warnings that name their area by a code OSM has no area for
+      # (Spain's zones, the sea), with EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
       PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
       # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
