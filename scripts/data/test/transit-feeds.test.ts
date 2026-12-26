@@ -348,7 +348,7 @@ let files: Record<
     etag?: string;
     confirmed?: string;
     source?: string;
-    notes?: unknown[];
+    notes?: unknown;
     /** It never answers. */
     silent?: boolean;
   }
@@ -430,7 +430,7 @@ beforeEach(async () => {
     if (f.silent) return;
     const confirmed = {
       ...(f.confirmed && { "x-confirmed": f.confirmed }),
-      ...(f.notes && { "x-notes": encodeURIComponent(JSON.stringify(f.notes)) }),
+      ...(f.notes !== undefined && { "x-notes": encodeURIComponent(JSON.stringify(f.notes)) }),
       // (as our server: the publisher's address)
       ...(path.startsWith("/served/") && {
         "x-source": f.source ?? `${host}${path.slice("/served".length)}`,
@@ -949,8 +949,11 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect((await run(["download"], env)).out).toContain("ro: not modified");
     expect((await run(["report", out])).out).not.toContain("a new kind of stop");
     // notes that are none
-    files["/served/ro.zip"] = { ...served, notes: [["x"]] };
-    expect((await run(["download"], env)).out).toContain("ro: not modified");
+    for (const none of [[["x"]], "left out Regio", ["\ud800"], { a: 1 }]) {
+      files["/served/ro.zip"] = { ...served, notes: none };
+      expect((await run(["download"], env)).out).toContain("ro: not modified");
+      expect(state().ro.notes).toEqual([]);
+    }
     expect((await run(["report", out])).code).toBe(0);
     // our server had to make a file without a company: the older one stays while it lasts
     const lacks = {

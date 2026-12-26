@@ -657,9 +657,12 @@ def handed_on(headers):
     """The notes in our server's answer (x-notes): short texts, or nothing."""
     try:
         notes = json.loads(urllib.parse.unquote(re.findall(r"^x-notes:\s*(\S+)\s*$", headers, re.I | re.M)[0]))
-        return [note[:300] for note in notes[:10]] if all(isinstance(note, str) for note in notes) else []
-    except (IndexError, ValueError, TypeError, KeyError):
-        return []
+        if isinstance(notes, list) and all(isinstance(note, str) for note in notes):
+            "".join(notes).encode()  # (half a character can't be saved: a ValueError)
+            return [note[:300] for note in notes[:10]]
+    except (IndexError, ValueError):
+        pass
+    return []
 
 
 def fetch(feed, old, seconds, checks):
