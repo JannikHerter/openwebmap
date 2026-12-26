@@ -217,6 +217,30 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the letters of the canton behind a town, and a street without house numbers`() {
+        // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
+        for ((q, id) in listOf(
+            "Hauptstrasse 11 Reinach AG" to "10",
+            "Hauptstrasse Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach Aargau" to "1",
+            "Hauptstrasse 10, 5734 Reinach AG" to "1",
+            "Hauptstrasse 9999 Reinach (AG)" to "1",
+            "Hauptstrasse 10 Reinach BL" to "2",
+            "Hauptstrasse 12 Reinach BL" to "20",
+            "Bahnhofstrasse 999 Brugg AG" to "4",
+            "Oxnerweg 15 Mauren FL" to "60",
+            "Oxnerweg 99 Mauren FL" to "6",
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+            assertEquals(q, id, found.firstOrNull()?.jsonObject?.get("properties")?.jsonObject?.s("osm_id"))
+        }
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))
