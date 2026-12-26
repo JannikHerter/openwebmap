@@ -73,7 +73,7 @@ Many services warn for ordinary administrative areas, and OSM has their borders.
 means. **A wrong or too small outline says "no warning" where there is one**, so an area counts
 only if OSM has its official number, or if the warning names it exactly as OSM does. The one exception is
 Hungary's old number `HU10`, by its two successors (below). Everything else stays
-without an outline, and the map hatches the country.
+without an outline, and the map hatches the country, unless it is surely the sea or the coast (`coast` below).
 
 | | Codes | Area in OSM | Found by | Warnings placed, before → after |
 |---|---|---|---|---|
@@ -179,12 +179,14 @@ time only.
 
 - **Access:** the KNMI Open Data API lists the dataset's files, newest first
   (`/open-data/v1/datasets/KNMI-public-weather-warnings/versions/1.0/files`), then asks for
-  a temporary download URL of the newest `.json` file: three requests every 10 minutes.
+  a temporary download URL of the newest `.json` file: one request every 10 minutes, three when there is a new file.
   The older `waarschuwingen_nederland_48h` dataset stopped updating on 2026-11-02.
 - **Key:** without `KNMI_API_KEY` the service uses KNMI's published **anonymous key**
   (valid until 2027-08-01). Its quota (50 requests/min, 3000/h) is shared by everyone who
-  uses it, so it answers 429 at busy times; the service then keeps the last warnings and
-  logs the hint. Production should set a free registered key
+  uses it, so it answers 429 at busy times, sometimes for hours; the service then keeps the last
+  warnings and logs the hint. The last answer is also on disk with the time it was checked
+  (`knmi-warnings.json.gz` in `PLACES_CACHE_DIR`, a few kB), so a restart doesn't lose it: it keeps
+  its real age, and from 35 minutes on the map says "not available". Production should set a free registered key
   (<https://developer.dataplatform.knmi.nl/open-data-api#token>) in `infra/.env`.
 - **Content:** one warning per phenomenon (`road-ice`, `wind`, `thunderstorm`, …) with
   `onset`/`expires`, `status` and parts per severity (yellow `Moderate`, orange `Severe`,
@@ -224,14 +226,21 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   the others' are from: the card adds that the warning holds for all of them. An area that several of the warnings share is sent once. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
   exact areas the same way.
 - **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
-  show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
+  show, or not all of them. They are hatched in grey (all but `coast`), the legend names those in view, a tap says
   why, and the layer doesn't say "nothing here" while one is in view:
 
   | `why` | When |
   |---|---|
   | `none` | We read no service for it: small states and neighbours of the region without a feed |
-  | `areas` | It has warnings now whose area we don't have, or may not pass on (below) |
+  | `areas` | It has warnings now whose area we don't have, or may not pass on (below), or a warning file couldn't be read |
+  | `coast` | The only warnings without an area are for the sea or the coast. On land the map is complete, so the country is not hatched; the legend and a tap say that these warnings are not drawn. Only for clients that ask with `&coast=1`: the Android app up to 0.10.0 gets `areas` |
   | `old` | Its service hasn't answered for 10 min (MeteoAlarm), 20 min (DWD, GeoSphere) or 35 min (KNMI, MeteoLux) |
+
+  An area is the sea or the coast only if its code is one of MeteoAlarm's 8xx **and** the service's own words
+  say so (`isCoast` in `osm-areas.ts`: "Western coastal zone", "Gulf of Riga East",
+  "Selkämeren eteläosa"), all of the name and in every language of the warning (so its file is read). The code alone isn't enough: EUMETNET publishes no definition we could find, and
+  Croatia, Montenegro, Ireland, Belgium and Portugal give such codes names that may be land ("Kvarner",
+  "Adriatic coast region"). Spain's "Costa - …" can be followed by any place name, and its land zones have no outline either. Those stay `areas`: where it is unclear, the hatching stays (decided on 2026-12-26).
 
   A country whose warnings name their area by a code only is no gap on a day without warnings:
   then the empty map is right. In the recorded feeds of 2026-12-23, 8 countries have some without an area (12 without
@@ -242,8 +251,8 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   2026-12-25: no line for it, because a notice that is nearly always there teaches people to ignore warnings.
   One week after OSM's outlines are live, count how often each country is still hatched and whether it is
   for a sea area, then decide again. To count: save `GET /api/places/v1/warnings/map?sources=meteoalarm` once an
-  hour and list the `gaps` with `why: "areas"`; no field says whether it is the sea, so look at the codes in that country's
-  Atom feed (in the recordings `EMMA_ID`s with an 8 after the country are sea and coast, like `HR802`).
+  hour and list the `gaps` with `why: "areas"` (add `&coast=1` to leave out the sea areas we recognise; for the
+  others look at the codes in that country's Atom feed).
 - **Age:** "Sources and age" in the legend says when each publisher was last asked with success
   (MeteoAlarm: the oldest of its countries that aren't gaps). An answer older than 10 minutes,
   or MeteoAlarm warnings the server had read more than 10 minutes ago, mark the layer as old.

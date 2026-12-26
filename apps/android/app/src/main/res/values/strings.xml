@@ -751,12 +751,14 @@
     <string name="wxMapExtreme">Extreme</string>
     <string name="wxMapNone">Not available</string>
     <string name="wxMapGaps">No warnings available here, or not all: %1$s.</string>
+    <string name="wxMapCoast">Warnings for the coast or the sea that are not on the map: %1$s.</string>
     <string name="wxMapNote">Tap an area to see its warnings. Minor warnings are left out. The areas are simplified.</string>
     <string name="wxMapSources">Sources and age</string>
     <string name="wxMapChecked">checked %1$s</string>
     <string name="wxMapTextsFailed">The texts can\'t be loaded right now.</string>
     <string name="wxGapNone">We have no weather warnings for %1$s.</string>
     <string name="wxGapAreas">%1$s: there are warnings we can\'t show on the map.</string>
+    <string name="wxGapCoast">%1$s: there are warnings for the coast or the sea, which the map doesn\'t show.</string>
     <string name="wxGapOld">%1$s: the warnings can\'t be loaded right now.</string>
     <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
     <string name="wxMapToday">Today</string>
