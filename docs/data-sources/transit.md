@@ -2097,13 +2097,53 @@ happens when a change fails. The connection list of both apps therefore asks wit
 - **leaves out trips** with more changes that save next to nothing: another trip with fewer
   changes and no more risk leaves and arrives within half of what the changes are worth.
 
-**How often a change fails is a guess** (`lateChance`), from the class of the arriving train and
-the minutes left after the walk to the platform. We have no delays of German trains. Deutsche
-Bahn reports [60.1 % of long-distance trains](https://www.deutschebahn.com/resource/blob/13792052/bdef59b876537ee9fb47f0e2c59f9270/DB-Presseinformation-Bilanz-2025-data.pdf)
-less than 6 minutes late in 2025, which is where that curve starts. That regional trains (10 %)
-and buses, trams and metros (7 %) are late less often, and how fast it gets less likely with more
-minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
-they come from the timetable, with live times where a feed has them.
+**How often a change fails** (`lateChance`) depends on the classes of the two vehicles, the minutes
+left after the walk to the platform, and the country in which the arriving vehicle was an hour before (as far
+as the trip shows its way; without measured delays there, the country of the stop): a train that comes from Germany to
+Basel is as late as German trains are. It goes by the stops' positions:
+MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too. MOTIS has one mode for all regional
+trains, so a regional express (RE, IR, MEX …) is told by its name.
+
+- **Trains, trams, buses and metros in Switzerland** and **trains in Germany** are measured: `apps/transit/src/change-risk.json`,
+  from what trains, trams and buses really did. Switzerland: 4 to 22 November and 1 to 22 December 2026,
+  [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2) of opentransportdata.swiss ([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). Germany:
+  1 to 24 October and 1 to 29 November 2026 (without the 11th), [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
+  by Piet Brömmel, CC BY 4.0.
+- **Everywhere else, and for all other vehicles, it is a guess**, the same in every country: how
+  often a class is late (65 % of long-distance trains, coaches and planes, 35 % of other trains, 30 % of the rest) and
+  how fast that gets less likely with more minutes. Onto a kind that wasn't measured counts as onto
+  a regional train.
+
+| Changes that fail | with 5 min to spare | with 10 min | the guess |
+| --- | --- | --- | --- |
+| Long-distance onto regional, Switzerland | 14.5 % | 8.9 % | 42.9 %, 28.2 % |
+| Long-distance onto regional, Germany | 38.4 % | 26.9 % | 42.9 %, 28.2 % |
+| Regional express onto regional, Switzerland | 3.6 % | 1.4 % | 12.9 %, 4.7 % |
+| Regional express onto regional, Germany | 18.3 % | 9.6 % | 12.9 %, 4.7 % |
+
+**Is it right?** Learned from the first of those months and compared with vehicles that really met at a station in the second
+(2026-12-26: nine days in Germany, five in Switzerland at a quarter of the stations; `change_risk.py --pairs`, which reads the
+table as the service does, minutes between two columns included):
+
+| Minutes to spare | Germany: the table says | really missed | Switzerland: the table says | really missed |
+| --- | --- | --- | --- | --- |
+| 2 to 4 | 17.0 % | 14.0 % | 7.9 % | 9.2 % |
+| 5 to 7 | 9.4 % | 8.2 % | 2.5 % | 2.8 % |
+| 8 to 10 | 6.0 % | 5.8 % | 1.1 % | 1.2 % |
+| 11 to 15 | 3.8 % | 3.8 % | 0.6 % | 0.6 % |
+
+For single pairs of kinds and minutes it is 1.7 and 0.8 points off on average, 6.8 and 5.4 at most: onto a suburban train in Germany
+fewer changes fail than it says, onto a bus in Switzerland more. These are any two vehicles at a station, not only
+changes that somebody planned. The table itself hardly changes from one month to the next (0.6 points in Switzerland, 0.5 in Germany; the guess
+is 9.2 and 4.0 away from the second month's), which says that it is steady, not that it is right. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
+9 instead of 22 of 44 Swiss trips get a warning, 33 of 134 instead of 34 of 135 German ones; the suggested
+trip stayed the same in all. Ways on looked for: 67 instead of 74, and 163 instead of 151.
+
+What the table can't say: it is the risk before the trip starts, also when live times are known; the
+two vehicles count as independent (what that costs is in the comparison above, trains that wait included); a train that
+doesn't run at all isn't in it; and a German train nobody reported looks punctual. Make it again with
+`apps/transit/replay/change_risk.py` (what it needs: that folder's README). The way on and its
+arrival come from the timetable, with live times where a feed has them.
 
 **What it costs.** One departure per change, searched for up to 2 hours after the trip's own arrival, and
 without that limit only if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a

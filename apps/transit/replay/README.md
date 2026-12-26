@@ -191,6 +191,15 @@ $r replay <model> <ch|de> <GTFS|-> <questions a day> <seed> <days…>  > rows.ts
 python3 score.py rows.tsv [<first day> <last day>]            # RIVAL=roomy1 compares with that one instead of guess
 ```
 
+The counts of `learn` also say how often a change fails. The transit service uses that table for its warnings
+([Missed changes](../../../docs/data-sources/transit.md#missed-changes)):
+
+```bash
+python3 change_risk.py ch=<model>[,<model of later days>…] de=<model>[,…] > ../src/change-risk.json   # then `pnpm fix`
+python3 change_risk.py --compare ch=<model> ch=<model of later days>        # how well one month foretells the next
+python3 change_risk.py --pairs ch=<model> <later days…>                     # against vehicles that really met there
+```
+
 `ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours
 before. Trace a few trips before believing an average: that found most mistakes here. The runs above were made on GitHub's
 runners: 80 Swiss questions take about 10 minutes there, 100 German ones 2.
