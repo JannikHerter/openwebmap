@@ -1,0 +1,57 @@
+name: Trial - changes
+# the change times of all files, before and after, with the timetables of the run named in changes.run
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/changes.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 50 }
+  changes:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Data and images
+        run: |
+          mkdir -p w out; from=$(cat trial/changes.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
+          for s in now given paris; do (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/$s") & done; wait
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-tests -D tests; chmod +x tests/nigiri-test; ls -l w/*/tt.bin
+      - name: What the files say
+        run: |
+          python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json
+          # DELFI's file says other times once it is prepared (filler_transfer)
+          python3 -I scripts/data/transit-feeds.py shell | grep '^prepare de|'
+          mapfile -t o < <(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^prepare de|//p' | tr '|' '\n')
+          mkdir -p data/transit/build/feeds; python3 -I scripts/data/transit-prepare-feed.py data/transit/feeds/de.gtfs.zip data/transit/build/feeds/de --first-day "$(date -u +%F)" --days 60 "${o[@]}" | tail -5
+          python3 -I trial/pairs.py w/given/config.yml data/transit out/pairs.tsv out/questions.txt | tee out/pairs.log | tail -60
+          gh release download trial-transit-countries -p pz-idfm-pairs.tsv.zst -O - | zstd -dcq >idfm.tsv
+          i=$(python3 -I -c 'import re; print(sorted(re.findall(r"^    ([a-z0-9-]+):\n      path:", open("w/paris/config.yml").read(), re.M)).index("fr-idfm"))'); awk -v i="$i" '{print i "\t" $0}' idfm.tsv >pairs-idfm.tsv; wc -l pairs-idfm.tsv; rm -rf data/transit/build data/transit/feeds
+      - name: Every change in the timetables
+        run: |
+          img=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          dump() { docker run --rm -u 0 -v "$PWD:/r" --entrypoint sh -e OWM_NOW=/r/w/$1/tt.bin -e OWM_GIVEN=/r/w/$2/tt.bin -e OWM_PAIRS=/r/$3 -e OWM_OUT=/r/out/$4 "$img" -c 'mkdir -p /w/motis/deps/nigiri; /r/tests/nigiri-test --gtest_filter=owm.dump' | tail -5; }
+          dump now given out/pairs.tsv changes.tsv; dump paris paris pairs-idfm.tsv idfm.out
+          sudo chown -R "$(id -u)" out; mv out/idfm.out idfm.out
+          python3 -I trial/sum.py out/changes.tsv w/given/config.yml >out/changes.txt; python3 -I trial/sum.py idfm.out w/paris/config.yml >out/changes-paris.txt; head -100 out/changes.txt; head -12 out/changes-paris.txt
+      - name: Trips before and after
+        run: |
+          for x in now:2.11.4-mmap:18201 given:given:18202; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+          for k in foot:true wheel:false; do python3 -I trial/given.py out/questions.txt 18201 18202 out/pairs.tsv x out/given-${k%:*}.json ${k#*:} | tee out/given-${k%:*}.txt | head -70; done
+      - if: ${{ !cancelled() }}
+        run: zstd -q --rm out/changes.tsv out/pairs.tsv || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-changes, path: out, retention-days: 1 }

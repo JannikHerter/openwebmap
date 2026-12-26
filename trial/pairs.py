@@ -11,7 +11,7 @@ def files(p):
 rows = 0
 with open(out, "w") as o, open(qout, "w") as q:
     for s, (fid, path) in enumerate(ids):
-        p = os.path.join(d, path.removeprefix("/transit/"))
+        p = f"{d}/build/feeds/{fid}"; p = p if os.path.isdir(p) else f"{d}/feeds/{fid}.gtfs.zip"  # (the prepared folder, where it says other times)
         try: rd = files(p); f = rd("transfers.txt")
         except Exception as e: print(fid, path, e); continue
         if not f: continue
