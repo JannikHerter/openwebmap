@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::crc::crc32;
+use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 use crate::sort::sort;
 
@@ -54,8 +54,8 @@ enum What {
     Page(usize, usize),
     /// how it is packed, its CRC, bytes at most after unpacking
     Stored(Codec, u32, usize),
-    /// starts with its CRC, exclusive-or this number
-    Own(Codec, u32, usize),
+    /// how it is packed, bytes at most after unpacking; starts with its CRC (`own_crc`)
+    Own(Codec, usize),
 }
 
 struct Kept {
@@ -172,9 +172,9 @@ impl Store {
             }
             What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
             What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
-            What::Own(codec, number, most) => {
+            What::Own(codec, most) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
-                if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
+                if own_crc(rest, r.offset) != u32::from_le_bytes(*crc) {
                     return None;
                 }
                 unpack_to(codec, rest, most)?
@@ -287,7 +287,7 @@ impl Store {
         if link.len as usize > MAX_STORED {
             return Err(Stop::Damaged);
         }
-        let what = What::Own(s.codec, link.at as u32, s.kind.most());
+        let what = What::Own(s.codec, s.kind.most());
         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
     }
 
@@ -307,7 +307,7 @@ impl Store {
             return Ok(None);
         }
         let offset = s.start.checked_add(number as u64 * SHEET as u64);
-        self.at(id, offset, SHEET, What::Own(s.codec, number, s.kind.most())).map(Some)
+        self.at(id, offset, SHEET, What::Own(s.codec, s.kind.most())).map(Some)
     }
 
     fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {

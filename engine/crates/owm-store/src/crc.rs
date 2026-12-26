@@ -1,5 +1,12 @@
 //! CRC-32 (the one of zip and gzip).
 
+/// The CRC a block starts with that nothing else holds: also of its place in the file, so that a
+/// good block of another place, in whatever section, isn't taken for it.
+pub(crate) fn own_crc(rest: &[u8], at: u64) -> u32 {
+    // (all bits of the place, mixed: 4 GB further on it has to be another number too)
+    crc32(rest) ^ (at.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32
+}
+
 const TABLES: [[u32; 256]; 4] = tables();
 
 const fn tables() -> [[u32; 256]; 4] {
