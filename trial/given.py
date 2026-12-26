@@ -19,7 +19,7 @@ def plan(port, q, body, t=None):
 def changes(i):
     """The changes of a trip: from, to, minutes between the two rides, minutes the file gives."""
     r = [l for l in i["legs"] if l["mode"] != "WALK" or l.get("tripId")]
-    return [(x["to"]["name"], y["from"]["name"], (ts(y["startTime"]) - ts(x["endTime"])) // 60, G.get((x["to"].get("stopId"), y["from"].get("stopId")), 0) / 60, x.get("displayName") or x.get("routeShortName"), y.get("displayName") or y.get("routeShortName"), y.get("interlineWithPreviousLeg")) for x, y in zip(r, r[1:])]
+    return [(x["to"]["name"], y["from"]["name"], (ts(y["startTime"]) - ts(x["endTime"])) // 60, G.get((x["to"].get("stopId"), y["from"].get("stopId")), 0) / 60, x.get("displayName") or x.get("routeShortName"), y.get("displayName") or y.get("routeShortName"), y.get("interlineWithPreviousLeg"), x["to"].get("stopId"), y["from"].get("stopId"), x.get("tripId"), y.get("tripId")) for x, y in zip(r, r[1:])]
 def one(k):
     u, body = request(int(pn), qs[k], k.split("-")[0]); q = dict(urllib.parse.parse_qsl(u.split("?")[1], keep_blank_values=True))
     x, y = plan(pn, q, body), plan(pg, q, body); r = []

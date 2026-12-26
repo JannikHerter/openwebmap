@@ -1,0 +1,44 @@
+name: Trial - shorter times for certain lines
+# changes the publisher allows in less time for certain lines or trips: which ones does nigiri-transfers hide? (the run's number is in promised.run)
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/promised.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-promised, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 50 }
+  promised:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Data and images
+        run: |
+          mkdir -p w out; from=$(cat trial/promised.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
+          for x in now2:now given3:given; do s=${x%:*}; (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/${x#*:}") & done; wait
+          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-changes -D c; zstd -dq c/changes.tsv.zst c/pairs.tsv.zst; ls -l w/*/tt.bin c
+          python3 -I scripts/data/transit-store.py restore; sha256sum data/transit/feeds/state.json | tee out/inputs.txt; F=data/transit/feeds
+          mapfile -t o < <(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^prepare de|//p' | tr '|' '\n')
+          mkdir -p data/transit/build/feeds; python3 -I scripts/data/transit-prepare-feed.py $F/de.gtfs.zip data/transit/build/feeds/de --first-day 2026-12-26 --days 60 "${o[@]}" | tail -2
+          for s in now:2.11.4-mmap:18201 given:given:18202; do IFS=: read -r s tag p <<<"$s"
+            docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+      - name: Everyday questions
+        run: |
+          python3 -I trial/given.py c/questions.txt 18201 18202 c/pairs.tsv x out/given.json true >out/given.txt; head -30 out/given.txt
+      - name: Shorter times for certain lines
+        run: python3 -I trial/promised.py w/given/config.yml data/transit c/changes.tsv out/given.json 18201 18202 out/promised.json | tee out/promised.txt | cut -c1-600
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-promised, path: out, retention-days: 1 }
