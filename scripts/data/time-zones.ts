@@ -20,10 +20,10 @@ import { REGION_TIME_ZONE } from "../../packages/shared/src/week.ts";
 import { BORDER_STEPS, zoneLookup } from "../../packages/shared/src/zone.ts";
 
 /** Europe with its islands: Iceland and the Azores to the Caucasus, the Canaries to the North Cape. */
-export const BOX = { west: -32, south: 27, east: 45, north: 72 } as const;
+export const BOX = { west: -32, south: 27, east: 48, north: 72 } as const;
 /** How far a simplified line may be off (m), on top of the rounding to 1/BORDER_STEPS degree. */
 const LAND_M = 60;
-/** At sea (the edge of the territorial waters), and where no European zone is on either side. */
+/** At sea (the edge of the territorial waters), and where no zone of our countries is on either side. */
 const SEA_M = 2000;
 
 export type Zones = {
@@ -208,9 +208,10 @@ export function encodeBorders(lines: Line[], rename: (zone: string) => string): 
   const names = [...new Set(lines.flatMap((l) => [l.left, l.right]))].filter(Boolean).sort();
   const letter = (zone: string) =>
     String.fromCharCode(65 + (zone ? names.indexOf(zone) : names.length));
-  const european = (zone: string) => zone.startsWith("Europe/");
+  // (Asia/Dubai: the clock of Georgia and Armenia, and here also of Azerbaijan and a part of Russia)
+  const served = (zone: string) => zone.startsWith("Europe/") || zone === "Asia/Dubai";
   const rows = lines.flatMap(({ left, right, points }) => {
-    const fine = left && right && (european(left) || european(right));
+    const fine = left && right && (served(left) || served(right));
     const line = simplify(points, fine ? LAND_M : SEA_M);
     // an islet smaller than the tolerance
     if (line.length < 3 && key(points[0] as Position) === key(points.at(-1) as Position)) return [];
