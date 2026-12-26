@@ -30,6 +30,15 @@ connection. Research code: nothing here runs on the server or in an app.
   a cancellation is announced.
 - Hardly any question had a trip without a change (19), so this says nothing about those.
 
+**Checked again after a review (26 December 2026).** The same questions with the corrected program: with closures known beforehand every row of `guess`, `strategy` and `foresight` is the same as before (all of Germany, and
+Switzerland to 10 December), so the tables stand. New is what the review asked for:
+
+- **If nobody knows in the morning that a line will be closed** (`FORESEEN=0`; the tables assume that everybody does, which is so for 2 to 8 % of the cancelled stretches of a day): `strategy` wins
+  5.2 minutes in Germany (3.6 to 6.8; 27.9 against 33.1) and 2.6 in Switzerland (1.8 to 3.4; 4.6 against 7.2). "95 %" was true for 94.2 and 97.9 %. So the gain doesn't come from knowing the closures.
+- **Only trips on which every time that counts was reported** (`SEEN=1`): 5.2 minutes in Germany (2,782 of 2,784 trips) and 2.7 in Switzerland (1,295 of 1,317), without knowing the closures either. When the first report of a vehicle comes at a later stop, the stops before it get that delay too; that
+  is so for 0.15 to 0.22 % of the Swiss stops, and never in Germany.
+- Who gave up isn't there, whatever time was named. That was counted as an arrival at 6:00 before; no share changes by it.
+
 What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
 left out). What was announced when isn't in the data (see the rules below for what we assumed).
 
@@ -268,21 +277,24 @@ says what it loses: `early100` of what `asks` wins, `net_early` (30 searches) of
 | | Minutes later than the timetable | kept |
 |---|---|---|
 | `today` | 40.4 | 0 % |
-| `early100` | 32.8 | **77 %** (64 to 91) of what `asks` wins |
+| `early100` | 32.5 | **80.4 %** (68 to 94) of what `asks` wins |
 | `asks` | 30.5 | |
 | `net_early` | 28.8 | **89 %** (81 to 96) of what `strategy` wins |
 | `strategy` | 27.4 | |
 
-Neither gets what the rules ask for, so **the search of its own inside MOTIS comes first**, for the start and for following a trip. The rules go by the lower of the two countries, so Switzerland couldn't change
-that and wasn't run. What the review had found on the questions already used (85 and 95 %) may have been partly luck. The misses are small (3 points and 1) and the ranges wide: when whole days are drawn again, 35 and 45 % of the draws reach the limits, and `early100` is still far better than `today`: it isn't a bad way, only not
-as good as we had asked for.
+These are the numbers of a second run (26 December). A review found that `asks` and the travellers like it lost patience some minutes too early: the 20 minutes counted from when one has to set out for a vehicle, not from when it
+leaves. The first run, with the same questions, had 32.8 minutes and 77 % (64 to 91) for `early100`; the rest is the same. The older sets of questions above weren't run again.
+
+So **for the start, ordinary searches reach what the rules ask for in Germany, by a hair; for following a trip they miss it by one point**. When whole days are drawn again, 53 and 45 % of the draws reach the limits. The rules go by the lower of
+the two countries, and Switzerland wasn't run: after the first run it couldn't have changed anything, now it could. What the review had found on the questions already used (85 and 95 %) was partly luck.
+We decided after the first run, by its numbers, to build **the search of its own inside MOTIS first**, for both. By the rules and the new numbers the start could have been built without it, if Switzerland isn't worse.
 
 One thing was corrected during the run. On 11 December a search went round in circles, and the program stopped by itself: a tram that had come 18 minutes early to
 a stop where it waits counted as early from there on, and so arrived before it had left. Now nothing arrives before it leaves. Three days of this run done again (129 questions)
 and 112 questions of the sealed test have the same rows as before, for every traveller. The review ran the first ten days of both countries again: all 500 German rows are the same, and in 400 Swiss ones 3 values
 differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no share (of the 80 Swiss questions of 12 and 13 December only `today` was compared). So the days already done stay, and so does the verdict.
 
-**What this doesn't show:** that a search of its own is *necessary*. The rules said what we would build, not what is impossible: both ranges reach over the limits (64 to 91 % around eight tenths,
+**What this doesn't show:** that a search of its own is *necessary*. The rules said what we would build, not what is impossible: both ranges reach over the limits (68 to 94 % around eight tenths,
 81 to 96 % around nine), and only searches asked in these ways were tried. Building it was a choice: it keeps all of what is won, and answers with one question instead of thirty.
 
 **How big would that be?** What one can still catch and what still arrives in time (`COUNT=1`, 100 questions on one day each, one core on a busy laptop):
@@ -370,27 +382,43 @@ A review of this text found two rules that could be read in two ways, and that w
 - Two things in `check.ts` are known to count against the service: a vehicle that leaves before its minute is missed by somebody who comes on it (5.7 % of the departures on 2 December in Switzerland), and somebody whose overdue train ends on the way can get
   stuck (one of 4,316 rows).
 
-**Result (26 December 2026, the first and only run): all rules hold in both countries. In Switzerland "95 % sure by" holds, but isn't proven.** All 25 days were complete, with commit b9eb2ae96 and the program named above, and nobody read a
-result before that.
+**Result (26 December 2026): all rules hold in both countries. In Switzerland "95 % sure by" holds, but isn't proven.** These are the numbers of a second run. A review found mistakes in `check.ts` after the first one,
+all in the traveller, none in the service: it knew that a late train would come where an app can't, lost an hour when it looked for a way again, stayed where it was after a walk to an overdue train, and percentages that
+the apps don't show (`guessed`) counted as named. Days, questions, rules and the correction's two numbers stayed as they were. In Germany "95 % sure by" was true for 94.8 % in the first run and 95.1 % now, in Switzerland
+for 94.9 and 94.6 %, where it is now named for 92.9 % instead of 99.7 %: the rest is a guess and shown as one.
 
 | Odd days, seed 22 | asked for | Germany (1,680 questions, 14 days) | Switzerland (440 questions, 11 days) |
 | --- | --- | --- | --- |
-| "95 % sure by" is true, recommended | 93 % | **94.8 %** (93.2 to 96.3) | **94.9 %** (91.9 to 97.6): not proven |
-| … and named for | 90 % | 98.3 % (97.3 to 99.2) | 99.7 % (99.0 to 100) |
-| said to be 95 % sure or more, in time, recommended | 93 % | 96.1 % (93.5 to 98.0) | 100 % (all 126; too few to tell from 98 %) |
-| in time over all chances, said / was, recommended | 5 points | 94.2 / 94.5 % | 95.2 / 100 %: 4.8 points (4.6 to 5.0), just within |
-| "half of the cases" is true | 40 to 65 % | 55.0 % | 59.6 % |
-| All connections: "95 % sure by" is true | – | 94.7 % (92.2 to 96.5) | 96.8 % (95.7 to 97.9) |
-| … said to be 95 % sure or more, in time | – | 97.4 % (95.9 to 98.8) | 100 % (all 351) |
-| … in time over all chances, said / was | – | 79.8 / 80.8 % | 84.0 / 91.4 %: 7.4 points |
+| "95 % sure by" is true, recommended | 93 % | **95.1 %** (93.8 to 96.4) | **94.6 %** (91.4 to 97.1): not proven |
+| … and named for | 90 % | 98.3 % (97.3 to 99.2) | 92.9 % (90.2 to 95.3) |
+| said to be 95 % sure or more, in time, recommended | 93 % | 96.1 % (93.5 to 98.0) | 100 % (all 123; too few to tell from 98 %) |
+| in time over all chances, said / was, recommended | 5 points | 94.2 / 94.5 % | 95.4 / 100 %: 4.6 points, just within |
+| "half of the cases" is true | 40 to 65 % | 55.0 % | 62.0 % |
+| All connections: "95 % sure by" is true | – | 95.0 % (92.8 to 96.6) | 96.8 % (95.7 to 97.9) |
+| … said to be 95 % sure or more, in time | – | 97.4 % (95.9 to 98.8) | 99.7 % (99.1 to 100) |
+| … in time over all chances, said / was | – | 79.8 / 80.8 % | 84.2 / 90.5 %: 6.3 points |
 
-- What the rules say to that: the option needn't be called a trial any more, and it stays off for everybody who doesn't switch it on until January's days say the same.
-- Germany's 94.8 % is less than the 96.0 % of the even days, on which the correction was fitted: the odd days are the ones to believe.
-- In Switzerland the service says too little about being in time, and whoever goes by it leaves earlier than they would have to. The 5-point rule holds there by 0.2 points, and only because it judges the recommended connections. That was made clear before this
-  run, but after the even days had been seen. Over all connections (7.4 points) Switzerland would have failed it, by being too careful, not by promising too much.
-- About half of those 7.4 points, and 3.8 of the 4.8, come from our correction, which was fitted to Germany and never says more than 97 %. The rest was there before it: Swiss vehicles are less late than the curves learned in November make them, or trouble
-  comes together less often there; which of these two isn't known. Without the correction, though, "95 % sure by" would have been true for only 91.9 % of the recommended connections there (91.0 % in Germany). That was looked at afterwards, not asked before.
-- One German question ("arrive by", 9 November) had no chances of being in time and is left out of those rows.
+**And with a traveller who knows less?** The one above hears of every delay and cancellation, as soon as it is there. Three others got the same questions ("95 % sure by" is true, recommended trips):
+
+| | Germany | Switzerland |
+| --- | --- | --- |
+| knows everything (`KNOWS=all`, above) | 95.1 % (93.8 to 96.4) | 94.6 % (91.4 to 97.1) |
+| sees what a departure board shows, at the stop they are at (`KNOWS=stop`) | 94.5 % (92.9 to 95.9) | not run |
+| has only the app and the train that comes or doesn't (`KNOWS=app`): no live times, as in production | 94.8 % (92.4 to 96.8) | 94.9 % (91.5 to 97.8) |
+| knows everything, but lines closed all day were in the plan as if they ran (`FORESEEN=0`) | 94.6 % (93.2 to 96.0) | CHU1 |
+| both: only the app, and no closures | 94.3 % (91.9 to 96.1) | CHU2 |
+
+So the promise doesn't hang on news on the way, and hardly on knowing the closures. `stop` and `app` give up on a late train by the same rule, so what a departure board is worth is the difference of those two: nothing that shows here.
+Whoever has only the app may wait for five cancelled trains in a row that nobody announces.
+
+- What the rules say to that: the option needn't be called a trial any more, and it stays off for everybody who doesn't switch it on until January's days say the same. We go further and keep calling it one: these days have now been read more than once.
+- Germany's 95.1 % is less than the 96.0 % of the even days (the same in both runs), on which the correction was fitted: the odd days are the ones to believe.
+- In Switzerland the service says too little about being in time, and whoever goes by it leaves earlier than they would have to. The 5-point rule holds there by 0.4 points, and only because it judges the recommended connections. That was made clear before the
+  first run, but after the even days had been seen. Over all connections (6.3 points) Switzerland would have failed it, by being too careful, not by promising too much.
+- Part of that comes from our correction, which was fitted to Germany and never says more than 97 %. The rest was there before it: Swiss vehicles are less late than the curves learned in November make them, or trouble
+  comes together less often there; which of these two isn't known. Without the correction, though, "95 % sure by" would have been true for only about 92 % of the recommended connections there and 91 % in Germany (looked at after the first run, not asked before).
+- One German question and seven Swiss ones ("arrive by") had no chances of being in time that could be shown, and are left out of those rows.
+- On trips on which every time that counts was reported (`score.py … seen`) it is 95.1 % in Germany and 95.5 % in Switzerland.
 - The price is as before: "95 % sure by" is 131 minutes after the planned arrival in the middle in Germany, 62 in Switzerland.
 
 What it can't show: the traveller and the service see the timetable at the start, not live delays, so the chances of a trip that starts now, with delays known already, aren't checked. In Germany there are only trains, no buses. And outside these two countries
