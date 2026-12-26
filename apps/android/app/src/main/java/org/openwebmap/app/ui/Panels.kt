@@ -201,6 +201,7 @@ internal fun PanelContent(
             else if (place.id == PARKED_ID) ParkedPanel(vm, prefs.parked, ui.movingParked, prefs.serverUrl)
             else PlacePanel(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
+                offline = ui.offline,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
                 // (public transport goes from start to destination only)
@@ -667,6 +668,7 @@ private fun PlacePanel(
     prefs: Prefs,
     fix: Fix?,
     nearbyChips: Boolean,
+    offline: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
     /** The stops of the trip under the card, if it can take this place as one. */
@@ -846,6 +848,7 @@ private fun PlacePanel(
                 }
             }
         }
+        if (!offline) SharingStation(vm, serverUrl, place)
         val occupancy = extras?.live?.occupancy
         remember(occupancy, place, boardNow) { occupancy?.forCard(place, boardNow) }?.let {
             HorizontalDivider(Modifier.padding(top = 12.dp))

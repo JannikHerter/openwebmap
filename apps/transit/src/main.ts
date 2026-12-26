@@ -115,6 +115,7 @@ const deps: AppDeps = {
   stationExits,
   ...(store
     ? {
+        sharingStore: store,
         rental: new RentalPlanner(store, motis, valhalla),
         sharingStatus: () => store?.status() ?? [],
         sharingHosts: new Map(sharingFeeds.map((f) => [f.id, feedDomain(f.url)])),

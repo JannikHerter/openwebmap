@@ -1144,6 +1144,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal suspend fun sharing(query: List<Pair<String, String>>) =
+        withContext(Dispatchers.Default) { org.openwebmap.app.core.api.sharingMap(c.http, query) }
+
     fun retryAir() = syncAir(keep = true)
 
     /** The weather warnings layer (WarningsLayer.kt). */

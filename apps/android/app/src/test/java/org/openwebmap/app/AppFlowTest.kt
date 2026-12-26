@@ -770,6 +770,18 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the sharing station and its live report")
+    fun rentalCardShowsCountsAndPublisher() {
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("N42", "Market", LngLat(8.0, 50.0), category = "amenity=bicycle_rental")) }
+        waitForTag("sharingReading")
+        scrollToInSheet(hasText("${app.getString(R.string.sharingBikes)} 7 · ${app.getString(R.string.sharingDocks)} 12")).assertIsDisplayed()
+        scrollToInSheet(hasText("Publisher (CC BY 4.0)")).assertIsDisplayed()
+        saveScreen("sharing-station")
+    }
+
+    @Test
     fun castleCardShowsVisitorAccessAndItsSource() {
         launch()
         val model = vm()

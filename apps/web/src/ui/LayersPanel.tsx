@@ -130,6 +130,13 @@ export function LayersPanel({
       toggle: () => setLayers({ transit: !layers.transit }),
     },
     {
+      id: "sharing",
+      icon: "bike",
+      label: t("layerSharing"),
+      on: layers.sharing,
+      toggle: () => setLayers({ sharing: !layers.sharing }),
+    },
+    {
       id: "hiking",
       icon: "hiking",
       label: t("layerHiking"),

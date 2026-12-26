@@ -73,6 +73,7 @@ import org.openwebmap.app.core.api.StreetPicture
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.api.SharingMap
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
 import org.openwebmap.app.core.model.isOldReading
@@ -255,6 +256,10 @@ private const val LAYER_ME_DOT = "owm-me-dot"
 private const val LAYER_ME_CONE = "owm-me-cone"
 private const val SRC_RADAR = "owm-radar"
 private const val SRC_RADAR_AROUND = "owm-radar-around"
+internal val SHARING_COLORS = listOf("#007d80", "#5544bd", "#d0294c", "#dc7b00", "#812a98")
+private const val SRC_SHARING = "owm-sharing"
+private const val SHARING_POINTS = "owm-sharing-points"
+private const val SHARING_ZONES = "owm-sharing-zones"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
 private const val SRC_WARNINGS = "owm-warnings"
@@ -345,6 +350,7 @@ sealed interface MapTap {
     data class Viewpoint(val picture: StreetPicture, val server: String) : MapTap
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
+    data class Sharing(val index: Int) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
     data class Routes(val routes: List<WaymarkedRoute>, val at: LngLat) : MapTap
     data object Nothing : MapTap
@@ -681,6 +687,7 @@ class MapController(
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
+                if (sharing != null) syncSharing(loaded)
                 if (warnings != null) syncWarnings(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
@@ -880,6 +887,47 @@ class MapController(
         if (image == radar) return
         radar = image
         style?.let(::syncRadar)
+    }
+
+    private var sharing: SharingMap? = null
+
+    fun setSharing(answer: SharingMap?) {
+        if (answer === sharing) return
+        sharing = answer
+        style?.let(::syncSharing)
+    }
+
+    private fun syncSharing(style: Style) {
+        val answer = sharing
+        if (answer == null) {
+            style.removeLayer(SHARING_POINTS)
+            style.removeLayer(SHARING_ZONES)
+            style.removeSource(SRC_SHARING)
+            return
+        }
+        val points = answer.points.mapIndexed { i, p ->
+            Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat), JsonObject().apply {
+                addProperty("index", i)
+                addProperty("color", SHARING_COLORS[if (p.station == null) 1 else 0])
+                addProperty("size", if (p.station == null) 6 else 9)
+            })
+        }
+        val areas = answer.zones.map { (w, s, e, n, rule) ->
+            val ring = listOf(Point.fromLngLat(w, s), Point.fromLngLat(e, s), Point.fromLngLat(e, n), Point.fromLngLat(w, n), Point.fromLngLat(w, s))
+            Feature.fromGeometry(Polygon.fromLngLats(listOf(ring)), JsonObject().apply {
+                addProperty("color", SHARING_COLORS[when (rule) { "ride" -> 2; "park" -> 3; else -> 4 }])
+            })
+        }
+        val features = FeatureCollection.fromFeatures(areas + points)
+        val existing = style.getSourceAs<GeoJsonSource>(SRC_SHARING)
+        if (existing != null) return existing.setGeoJson(features)
+        style.addSource(GeoJsonSource(SRC_SHARING, features))
+        style.addLayer(FillLayer(SHARING_ZONES, SRC_SHARING).withFilter(eq(Expression.geometryType(), literal("Polygon"))).withProperties(
+            PropertyFactory.fillColor(get("color")), PropertyFactory.fillOpacity(0.38f), PropertyFactory.fillAntialias(false),
+        ))
+        style.addLayer(CircleLayer(SHARING_POINTS, SRC_SHARING).withFilter(eq(Expression.geometryType(), literal("Point"))).withProperties(
+            circleColor(get("color")), circleRadius(get("size")), circleStrokeColor("#ffffff"), circleStrokeWidth(2f),
+        ))
     }
 
     private var airStations: List<AirStation>? = null
@@ -2321,6 +2369,9 @@ class MapController(
         if (routes.size > 1) {
             map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
                 ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        }
+        if (sharing != null) {
+            map.queryRenderedFeatures(box, SHARING_POINTS).firstOrNull()?.getNumberProperty("index")?.let { return MapTap.Sharing(it.toInt()) }
         }
         if (airStations != null) {
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }

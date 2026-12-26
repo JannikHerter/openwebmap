@@ -161,6 +161,7 @@ describe("parseStationStatus", () => {
     expect(st.find((s) => s.id === "16337")).toEqual({
       id: "16337",
       numVehiclesAvailable: 27,
+      reportedAt: 1795765885_000,
       vehicleTypesAvailable: [
         { vehicleTypeId: "71", count: 1 },
         { vehicleTypeId: "196", count: 14 },

@@ -226,6 +226,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val warningsLegend = { view: BBox?, center: LngLat ->
         warningsCard(warnings, view, center, vm.strings.language, vm.warnings::pick, vm.warnings::retry)
     }.takeIf { prefs.layers.warnings }
+    var tappedSharing by remember { mutableStateOf<Int?>(null) }
+    val sharing = if (prefs.layers.sharing && !ui.offline && !navigating && ui.liveView == null) {
+        sharingLayer(vm, controller, prefs.serverUrl, view, zoom, tappedSharing) { tappedSharing = null }
+    } else null
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
@@ -350,6 +354,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
                     is MapTap.Routes -> if (!navigating) tappedRoutes = tap
+                    is MapTap.Sharing -> if (!navigating) tappedSharing = tap.index
                     is MapTap.Air -> if (!navigating) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
                         vm.foldLegend(STREET_LEGEND, true)
@@ -690,7 +695,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline these layers aren't drawn: no legends for them either)
                     legends = {
-                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, sharing, warningsLegend, vm::foldLegend)
                     },
                     imagery = imagery,
                     imageryCreditShown = line.shown,

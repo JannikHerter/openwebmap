@@ -200,6 +200,7 @@ export interface SystemMeta {
   feedId: string;
   systemId: string;
   systemName: string;
+  operator?: string;
   /** MOTIS: the system name without commas, unless configured. */
   groupId: string;
   url: string;
@@ -309,6 +310,7 @@ function* buildSteps(
     feedId,
     systemId: si?.systemId || feedId,
     systemName,
+    ...(si?.operator && { operator: si.operator }),
     groupId: systemName.replaceAll(",", ""),
     url: si?.url ?? "",
     rentalApps: si?.rentalApps ?? {},
@@ -512,6 +514,11 @@ export class GbfsView {
     for (const s of systems) this.systems.set(s.meta.feedId, s);
     this.age = new StatusAge(opts);
     this.rentalAppFallback = opts.rentalAppFallback ?? false;
+  }
+
+  /** For the map, including empty stations the planner cannot start from. */
+  nearbySystems(): IterableIterator<GbfsSystem> {
+    return this.systems.values();
   }
 
   /** The pickup of an entry without distanceM; built once, frozen (shared between queries). */

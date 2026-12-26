@@ -582,6 +582,7 @@ private fun LayerList(
     val satellite = prefs.baseLayer == BaseLayer.SATELLITE
     SatelliteSwitch(satellite, onBaseLayer)
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
+    LayerSwitch(R.string.layerSharing, R.drawable.ic_bike, layers.sharing, "layerSharing") { onLayers(layers.copy(sharing = !layers.sharing)) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
     LayerSwitch(R.string.wxWarnings, R.drawable.ic_warning, layers.warnings, "layerWarnings") { onLayers(layers.copy(warnings = !layers.warnings)) }
     if (satellite) {

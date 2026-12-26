@@ -11,6 +11,7 @@ export interface MapLayers {
   radar: boolean;
   /** Air quality measured at stations (UBA, IRCEL-CELINE). */
   air: boolean;
+  sharing: boolean;
   /** Weather warnings as areas (the national services). */
   warnings: boolean;
   /** Sun and shade on the streets (sky/SkyLayer.tsx), where the server has the tiles. */
@@ -40,6 +41,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   contours: false,
   radar: false,
   air: false,
+  sharing: false,
   warnings: false,
   sky: false,
   hiking: false,
@@ -57,6 +59,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     terrain: stored.terrain === true,
     contours: stored.contours === true,
     radar: stored.radar === true,
+    sharing: stored.sharing === true,
     air: stored.air === true,
     warnings: stored.warnings === true,
     sky: stored.sky === true,

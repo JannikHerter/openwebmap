@@ -509,6 +509,7 @@ export function parseStationInformation(
     const uris = rentalUris(s);
     out.push({
       id,
+      ...(localized(s.short_name) && { shortName: localized(s.short_name) }),
       name: decode ? decoded(localized(s.name)) : localized(s.name),
       lat: la,
       lon: lo,
@@ -535,19 +536,26 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
       continue;
     }
     // GBFS 3.x (but some 2.x feeds use it as well), else 2.x
-    const num =
-      "num_vehicles_available" in s
-        ? (asCount(s.num_vehicles_available) ?? 0)
-        : (asCount(s.num_bikes_available) ?? 0);
+    const num = asNumber(
+      "num_vehicles_available" in s ? s.num_vehicles_available : s.num_bikes_available,
+    );
     const st: StationStatus = {
       id,
-      numVehiclesAvailable: num,
+      numVehiclesAvailable: asCount(num) ?? 0,
+      ...(num === undefined || !Number.isSafeInteger(num) || num < 0
+        ? { unknownCount: true as const }
+        : {}),
       isInstalled: bool(s, "is_installed", true),
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
-    const free = docks ? asCount(s.num_docks_available) : undefined;
-    if (free !== undefined) st.numDocksAvailable = free;
+    const reported = parseTimestamp(s.last_reported);
+    if (reported !== undefined) st.reportedAt = reported;
+    const free = docks ? asNumber(s.num_docks_available) : undefined;
+    if (free !== undefined) {
+      st.numDocksAvailable = asCount(free) ?? 0;
+      if (!Number.isSafeInteger(free) || free < 0) st.unknownDocks = true;
+    }
     if (Array.isArray(s.vehicle_types_available)) {
       st.vehicleTypesAvailable = [];
       for (const vt of s.vehicle_types_available) {
@@ -735,6 +743,22 @@ export function applyFile(
     }
     case "station_status": {
       const f = parseStationStatus(root, cfg.docks);
+      // Some publishers update the counts more often than the station clocks.
+      // Only trust the snapshot within one such cycle, with an explicit publication
+      // time and a documented faster cadence (docs/data-sources/transit.md#on-demand).
+      const published = plausibleTime(
+        f.lastUpdated ?? parseTimestamp((root as Obj).lastUpdatedOther),
+        fetchedAt,
+      );
+      if (published !== undefined) {
+        f.lastUpdated = published;
+        if (cfg.everyS && f.ttlS && cfg.everyS < f.ttlS) {
+          for (const station of f.data) {
+            if (station.reportedAt !== undefined && published - station.reportedAt <= f.ttlS * 1000)
+              station.reportedAt = published;
+          }
+        }
+      }
       if (cfg.everyS) f.ttlS = cfg.everyS;
       next.stationStatus = f.data;
       next.stationStatusAt = Math.min(
