@@ -25,6 +25,7 @@ jobs:
             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
           done | zstd -dc --long=31 | tar -x -C data) & index=$!
           (for i in 0 1 2; do gh run download "$(cat trial/pack-run)" -n europe-$i -D files/$i || exit 1; cat files/$i/part.$i >> files/europe.pack; rm -r files/$i; done) & pack=$!
+          node trial/gentle.mjs "$RUNNER_TEMP/pack/engine/tools/search-pack/src/measure.rs"
           (cd "$RUNNER_TEMP/pack/engine/tools/search-pack" && cargo build --release --locked --target-dir "$RUNNER_TEMP/t1" 2>&1 | tail -30); cp "$RUNNER_TEMP/t1/release/search-pack" bin/ || exit 1
           (cd "$RUNNER_TEMP/server/apps/geocoder" && cargo build --release --locked --target-dir "$RUNNER_TEMP/t2" 2>&1 | tail -3); cp "$RUNNER_TEMP/t2/release/geocoder" bin/ || exit 1
           wait $index && wait $pack; ls -l files; df -h . | tail -1
@@ -38,6 +39,13 @@ jobs:
           node trial/fair.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 "$(cat trial/seed)" "$(cat trial/spots)" > fair.md; code=$?
           tee -a "$GITHUB_STEP_SUMMARY" < fair.md; exit $code
         shell: bash {0}
+      - name: What typing loads
+        if: always()
+        run: |
+          ask() { echo "## $*"; env "$@" bin/search-pack typing --pack files/europe.pack --queries trial/typed.jsonl --every 4; }
+          ask EVERY=1 > loads-1.txt & ask DETAILS0=1 EVERY=1 > loads-2.txt & ask DETAILS0=1 EVERY=3 > loads-3.txt & ask EVERY=3 > loads-4.txt & wait
+          cat loads-*.txt | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash {0}
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: fair, path: "fair.*\n*.log" }
+        with: { name: fair, path: "fair.*\nloads-*.txt\n*.log" }
