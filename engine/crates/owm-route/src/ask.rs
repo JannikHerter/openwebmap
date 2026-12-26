@@ -5,12 +5,21 @@
 //! {"release": "…", "live": null, "route": {"time": 1409.2, "length": 19736, "cost": 1691.9, "line": "…"}, "work": …}
 //! ```
 //!
+//! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates.
+//! They are for the usual car: a `top_speed` is refused.
+//!
+//! ```text
+//! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958, 6.07, 49.52]}
+//! {"release": "…", "live": null, "times": [{"time": 1409.2, "cost": 1691.9}, null]}
+//! ```
+//!
 //! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
 //! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
 //! (yet) is refused with `{"error": "…"}` instead of being answered as if it weren't there.
 
 use crate::cost::Car;
 use crate::data::Data;
+use crate::route::many::{Many, ManyJob, Trip};
 use crate::route::{Answer, Request, RouteJob};
 use owm_graph::shapes::Point;
 use owm_store::{Job, Step, Store};
@@ -49,13 +58,19 @@ fn point(v: &[f64]) -> Option<Point> {
     inside.then(|| ((lon * 1e6).round() as i32, (lat * 1e6).round() as i32))
 }
 
-pub fn parse(text: &str) -> Result<Request, String> {
+/// The most destinations of one question: as many pairs as our Valhalla answers at once.
+pub const MOST: usize = 100;
+
+pub fn parse(text: &str) -> Result<Many, String> {
     let (mut from, mut to, mut car) = (None, None, Car::default());
     for (name, v) in fields(text).ok_or("not a question")? {
         let wrong = || format!("{name} is wrong");
         match name {
             "from" => from = Some(point(&v).ok_or_else(wrong)?),
-            "to" => to = Some(point(&v).ok_or_else(wrong)?),
+            "to" => {
+                let places: Option<Vec<Point>> = v.chunks(2).map(point).collect();
+                to = Some(places.filter(|p| p.len() <= MOST).ok_or_else(wrong)?);
+            }
             "top_speed" => match v[..] {
                 // the hierarchy is made for 140 km/h: with a much lower speed it would look in the wrong places
                 [s] if (100.0..=250.0).contains(&s) => car.top_speed = s as u32,
@@ -66,7 +81,12 @@ pub fn parse(text: &str) -> Result<Request, String> {
             _ => return Err(format!("{} is unknown", name.escape_default().to_string().replace('\\', ""))),
         }
     }
-    Ok(Request { from: from.ok_or("from is missing")?, to: to.ok_or("to is missing")?, car })
+    let (from, to) = (from.ok_or("from is missing")?, to.ok_or("to is missing")?);
+    // the hierarchy's times are the usual car's, and only a route works them out again
+    if to.len() != 1 && car != Car::default() {
+        return Err("top_speed needs a single destination".into());
+    }
+    Ok(Many { from, to, car })
 }
 
 /// Google's encoded polyline, with six digits.
@@ -85,10 +105,22 @@ fn polyline(line: &[Point], out: &mut String) {
     }
 }
 
+fn seconds(ms: u32) -> String {
+    format!("{}.{}", ms / 1000, ms / 100 % 10)
+}
+
+pub fn write_times(release: &str, trips: &[Option<Trip>]) -> String {
+    let one = |t: &Option<Trip>| match t {
+        Some(t) => format!("{{\"time\":{},\"cost\":{}}}", seconds(t.time), seconds(t.cost)),
+        None => "null".into(),
+    };
+    let all: Vec<String> = trips.iter().map(one).collect();
+    format!("{{\"release\":\"{release}\",\"live\":null,\"times\":[{}]}}", all.join(","))
+}
+
 pub fn write(release: &str, a: &Answer) -> String {
     let mut out = format!("{{\"release\":\"{release}\",\"live\":null,\"route\":");
     let Some(r) = a else { return out + "null}" };
-    let seconds = |ms: u32| format!("{}.{}", ms / 1000, ms / 100 % 10);
     let _ = write!(
         out,
         "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"",
@@ -116,13 +148,20 @@ pub fn write(release: &str, a: &Answer) -> String {
 /// A question as the apps ask it.
 pub enum Asked {
     Refused(String),
-    Running(Rc<Data>, Box<RouteJob>),
+    Route(Rc<Data>, Box<RouteJob>),
+    Times(Rc<Data>, Box<ManyJob>),
 }
 
 impl Asked {
     pub fn new(data: Rc<Data>, request: &[u8]) -> Self {
         match str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse) {
-            Ok(r) => Asked::Running(data.clone(), Box::new(RouteJob::new(data, r))),
+            Ok(m) => match m.to[..] {
+                [to] => {
+                    let r = Request { from: m.from, to, car: m.car };
+                    Asked::Route(data.clone(), Box::new(RouteJob::new(data, r)))
+                }
+                _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m))),
+            },
             Err(e) => Asked::Refused(e),
         }
     }
@@ -133,15 +172,21 @@ impl Job for Asked {
     fn step(&mut self, s: &Store) -> Step<Vec<u8>> {
         match self {
             Asked::Refused(e) => Step::Done(format!("{{\"error\":\"{e}\"}}").into_bytes()),
-            Asked::Running(data, job) => match job.step(s) {
-                Step::Load => Step::Load,
-                Step::Failed => Step::Failed,
-                Step::Done(a) => match data.release(s) {
-                    Ok(release) => Step::Done(write(&release, &a).into_bytes()),
-                    Err(_) => Step::Failed,
-                },
-            },
+            Asked::Route(data, job) => named(data, s, job.step(s), write),
+            Asked::Times(data, job) => named(data, s, job.step(s), |release, a| write_times(release, a)),
         }
+    }
+}
+
+/// The answer as text, with the release's name.
+fn named<T>(data: &Data, s: &Store, step: Step<T>, write: impl Fn(&str, &T) -> String) -> Step<Vec<u8>> {
+    match step {
+        Step::Load => Step::Load,
+        Step::Failed => Step::Failed,
+        Step::Done(a) => match data.release(s) {
+            Ok(release) => Step::Done(write(&release, &a).into_bytes()),
+            Err(_) => Step::Failed,
+        },
     }
 }
 
@@ -155,7 +200,9 @@ mod tests {
             "{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}",
         )
         .unwrap();
-        assert_eq!((r.from, r.to, r.car.top_speed), ((6_129_600, 49_611_600), (5_980_000, -49_495_800), 100));
+        let to = vec![(5_980_000, -49_495_800)];
+        assert_eq!((r.from, r.to, r.car.top_speed), ((6_129_600, 49_611_600), to, 100));
+        assert_eq!(parse("{\"from\":[1,2],\"to\":[1,2,3,4]}").unwrap().to.len(), 2);
     }
 
     #[test]
@@ -165,8 +212,10 @@ mod tests {
             ("{\"from\":[1,2],}", "not a question"),
             ("{\"from\":[1,2]}", "to is missing"),
             ("{\"from\":[1,99],\"to\":[1,2]}", "from is wrong"),
+            ("{\"from\":[1,2],\"to\":[1,2,3]}", "to is wrong"),
             ("{\"from\":[1,2],\"to\":[1,2],\"avoid\":1}", "avoid is unknown"),
             ("{\"from\":[1,nan]}", "not a question"),
+            ("{\"from\":[1,2],\"to\":[1,2,3,4],\"top_speed\":100}", "top_speed needs a single destination"),
         ];
         for (text, why) in wrong {
             assert_eq!(parse(text).unwrap_err(), why, "{text}");

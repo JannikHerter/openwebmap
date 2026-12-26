@@ -491,19 +491,22 @@ pub struct Ways {
     /// Per arc and direction where its list begins in `all`; `NONE` = no search needs the arc.
     at: Vec<[u32; 2]>,
     length: Vec<[u32; 2]>,
+    /// How long it takes, in milliseconds.
+    time: Vec<[u32; 2]>,
     all: Vec<u32>,
     /// Roads that any of these shortcuts uses.
     pub used: Vec<bool>,
 }
 
 impl Ways {
-    /// `place`: the block and the road of a node.
+    /// `place`: the block and the road of a node. `time`: from one node to the next.
     pub fn new(
         h: &Hierarchy,
         w: &Weighted,
         l: &Layout,
         roads: usize,
         place: &dyn Fn(u32) -> (u32, u32),
+        time: &dyn Fn(u32, u32) -> u32,
     ) -> Self {
         let c = &h.c;
         let mut n = 0;
@@ -519,6 +522,7 @@ impl Ways {
             first,
             at: vec![[NONE; 2]; n],
             length: vec![[0; 2]; n],
+            time: vec![[0; 2]; n],
             all: Vec::new(),
             used: vec![false; roads],
         };
@@ -534,6 +538,7 @@ impl Ways {
                         continue;
                     }
                     let from = ways.all.len();
+                    let mut sum = 0u32;
                     // without its first node: that belongs to the arc before
                     let mut open = vec![(i as u32, k == 0, v as u32)];
                     while let Some((i, up, tail)) = open.pop() {
@@ -542,6 +547,7 @@ impl Ways {
                         let known = at.map_or(NONE, |at| ways.at[at][usize::from(!up)]);
                         if let Some(at) = at.filter(|_| known != NONE) {
                             let len = ways.length[at][usize::from(!up)];
+                            sum = sum.saturating_add(ways.time[at][usize::from(!up)]);
                             for x in known..known + len {
                                 let b = ways.all[x as usize];
                                 push(&mut ways.all, from, b);
@@ -554,7 +560,10 @@ impl Ways {
                                 open.push((x[0].0, x[0].1, middle));
                             }
                             None => {
-                                let to = h.node[if up { c.head[i as usize] } else { tail } as usize];
+                                let (tail, head) =
+                                    (h.node[tail as usize], h.node[c.head[i as usize] as usize]);
+                                let (from_node, to) = if up { (tail, head) } else { (head, tail) };
+                                sum = sum.saturating_add(time(from_node, to));
                                 let (block, road) = place(to);
                                 push(&mut ways.all, from, block);
                                 ways.used[road as usize] = true;
@@ -564,6 +573,7 @@ impl Ways {
                     let at = ways.arc(v as u32, i);
                     ways.at[at][k] = from as u32;
                     ways.length[at][k] = (ways.all.len() - from) as u32;
+                    ways.time[at][k] = sum;
                 }
             }
         }
@@ -586,6 +596,13 @@ impl Ways {
                 (list, h.t.size[v as usize] >= least)
             })
             .collect()
+    }
+
+    /// How long the same arcs take, in the same order.
+    pub fn times(&self, h: &Hierarchy, nodes: &[u32], up: bool) -> Vec<u32> {
+        let k = usize::from(!up);
+        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize).map(move |i| self.arc(v, i)));
+        arcs.filter(|&i| self.at[i][k] != NONE).map(|i| self.time[i][k]).collect()
     }
 
     pub fn report(&self, h: &Hierarchy, l: &Layout) {

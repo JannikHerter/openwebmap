@@ -26,7 +26,7 @@ const TURN: [u32; 8] = [500, 750, 1000, 1500, 9500, 3500, 2500, 750];
 const DENSITY: [u32; 16] = [10, 10, 10, 10, 10, 11, 12, 13, 14, 16, 19, 22, 25, 28, 31, 35];
 
 /// What the driver chose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Car {
     pub avoid_motorways: bool,
     pub avoid_tolls: bool,

@@ -13,6 +13,7 @@
 //! - `up`, `down`, by search block: the arcs a search from the start and from the destination follows ([`Part`])
 //! - `ways-up`, `ways-down`: which blocks an arc passes through ([`ways_key`], [`put_lists`]), and whether their
 //!   fast roads are enough for it
+//! - `times-up`, `times-down`, by search block: how long an arc takes, one byte each ([`time`])
 //! - `fast`, `fast-shapes`, by block of the graph: the roads that long ways use ([`crate::fast`])
 
 use crate::states::{BlockKey, Phase};
@@ -390,6 +391,18 @@ impl Part {
         }
         Some(p)
     }
+}
+
+/// The time of an arc in milliseconds, from its cost (in tenths of a second) and a byte, which is the share of it in
+/// two hundredths. The cost is more than the time where the driver minds more than that: bad roads, ferries.
+pub fn time(cost: u32, share: u8) -> u32 {
+    (u64::from(cost) * u64::from(share) / 2).min(u64::from(u32::MAX / 4)) as u32
+}
+
+/// The byte for [`time`].
+pub fn time_share(cost: u32, time: u32) -> u8 {
+    let c = u64::from(cost.max(1));
+    ((u64::from(time) * 2 + c / 2) / c).min(255) as u8
 }
 
 /// So many arcs' lists are in one block of `ways-up` and `ways-down`.
