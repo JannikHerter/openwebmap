@@ -58,18 +58,18 @@ fn time(minute: u64) -> String {
 fn the_next_file_is_the_one_that_follows() {
     let next = |name: &str, sequence| next_file(Path::new(name), sequence).ok();
     assert_eq!(next("a/5008.osc.gz", 5007), Some(5008));
-    assert_eq!(next("a/008.osc.gz", 5007), Some(5008));
     assert_eq!(next("000002105.osc.gz", 2104), Some(2105));
-    // the folders on the server say the rest of the number
+    // as on the server: the folders say the rest of the number
     assert_eq!(next("minute/007/430/859.osc.gz", 7_430_858), Some(7_430_859));
-    assert_eq!(next("minute/007/429/859.osc.gz", 7_430_858), None);
-    assert_eq!(next("430/859.osc.gz", 7_430_858), Some(7_430_859));
-    assert_eq!(next("429/859.osc.gz", 7_430_858), None);
-    assert_eq!(next("003/928.osc.gz", 4927), None);
-    assert_eq!(next("2026/859.osc.gz", 7_430_858), Some(7_430_859));
-    // again, a gap, and names that say nothing
-    for wrong in ["5007.osc.gz", "007.osc.gz", "5009.osc.gz", "8.osc.gz", "changes.osc.gz", ""] {
-        assert_eq!(next(wrong, 5007), None, "{wrong}");
+    assert_eq!(next("004/928.osc.gz", 4927), Some(4928));
+    // again, a gap, names that say nothing, and another thousand's or million's file, or one that could be
+    for wrong in ["4927.osc.gz", "4929.osc.gz", "changes.osc.gz", "", "928.osc.gz", "003/928.osc.gz"] {
+        assert_eq!(next(wrong, 4927), None, "{wrong}");
+    }
+    for wrong in
+        ["minute/007/429/859.osc.gz", "minute/006/430/859.osc.gz", "430/859.osc.gz", "2026/859.osc.gz"]
+    {
+        assert_eq!(next(wrong, 7_430_858), None, "{wrong}");
     }
     assert_eq!(next("1.osc.gz", 0), None, "nobody knows what this store has");
 }
