@@ -318,6 +318,16 @@ lean_pmtiles() {
   [[ -z $scratch ]] || rm -rf "$scratch"
   return "$code"
 }
+# drop_built_shields <folder>: the road shields' tiles that build-shields.sh keeps there until they
+# are packed. For whoever deletes the basemap they were built from. Not under a running build
+drop_built_shields() {
+  [[ -d $1/.shields-built ]] || return 0
+  (
+    exec 7<"$1"
+    flock -n 7 || { echo "a build of the road shields is running in $1" >&2; exit 1; }
+    rm -rf "$1/.shields-built"
+  )
+}
 # extract_size <pmtiles extract arguments…>: how large that extract gets, "9.4 GB" (SI units), by
 # a dry run, which reads only the archive's directories. Needs DATA (data/bin/pmtiles).
 extract_size() {

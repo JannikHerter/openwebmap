@@ -115,6 +115,7 @@ case "$1 $*" in
   convert*) echo "converted $(basename "$2")" >"$3"
     [[ -z $(ls -A "\${4#--tmpdir=}") ]] || exit 1
     : >"\${4#--tmpdir=}/pmtiles123"; [[ ! -e "${root}/convert.fails" ]] || exit "$(cat "${root}/convert.fails")" ;;
+  verify*) [[ ! -e "${root}/verify.fails" ]] || exit 1 ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
@@ -510,21 +511,35 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     // another request, whose basemap doesn't come: the stage has nothing of the old one
     writeFileSync(join(root, "slim.fails"), "");
     const other = { STEPS: "tiles", TERRAIN_MAXZOOM: "11" };
+    /** Somebody else builds there. */
+    const whileLocked = async (message: string) => {
+      const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
+      try {
+        await once(holder.stdout, "data");
+        const r = await remoteBuild(other, ["tiles"]);
+        expect(r.code).not.toBe(0);
+        expect(r.out).toContain(message);
+      } finally {
+        holder.stdin.end();
+        await once(holder, "exit");
+      }
+    };
+    await whileLocked("a build of the road shields is running");
+    expect(existsSync(join(next, ".shields-built/shields.mbtiles"))).toBe(true);
     expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
     expect(existsSync(join(next, ".shields-built"))).toBe(false);
     rmSync(join(root, "slim.fails"));
     rmSync(join(root, "convert.fails"));
-    // somebody else builds there
-    const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
-    try {
-      await once(holder.stdout, "data");
-      const r = await remoteBuild(other, ["tiles"]);
-      expect(r.code).not.toBe(0);
-      expect(r.out).toContain("another build of the road shields is running");
-    } finally {
-      holder.stdin.end();
-      await once(holder, "exit");
-    }
+    await whileLocked("another build of the road shields is running");
+    // a basemap that fails its check takes them along
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(true);
+    writeFileSync(join(root, "verify.fails"), "");
+    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f))).toEqual([]);
+    rmSync(join(root, "verify.fails"));
+    rmSync(join(root, "convert.fails"));
     const r = await remoteBuild(other, ["tiles"]);
     expect(r.code, r.out).toBe(0);
   });

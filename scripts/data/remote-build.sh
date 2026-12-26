@@ -507,8 +507,8 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
-  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S"/*.from "\$S/region.json"
-  rm -rf "\$S/.shields-built"; echo $(tiles_request) > "\$S/.request"
+  (. "\$X/regions.sh"; drop_built_shields "\$S")
+  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S"/*.from "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()

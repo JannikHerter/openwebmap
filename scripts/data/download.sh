@@ -558,8 +558,8 @@ slim_basemap() {
     build="$old"
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
+    drop_built_shields "$TILES_OUT"
     rm -f "$slim" "$slim".*
-    rm -rf "$TILES_OUT/.shields-built" # (build-shields.sh's, from that basemap)
     printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
     echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
   fi
@@ -577,14 +577,14 @@ slim_basemap() {
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
     COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
   fi
-  lean_pmtiles verify "$slim" || { rm -f "$slim"; exit 1; }
+  lean_pmtiles verify "$slim" || { rm -f "$slim"; drop_built_shields "$TILES_OUT"; exit 1; }
   check_schema "$slim"
 }
 
 # download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
-  rm -rf "$TILES_OUT/.shields-built" # (build-shields.sh's, from an extract before this one)
+  drop_built_shields "$TILES_OUT" # (from an extract before this one)
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
   lean_pmtiles extract "https://build.protomaps.com/$build" "$tmp" \
     "$area" --download-threads=8
@@ -596,6 +596,7 @@ check_schema() {
   schema="$("$DATA/bin/pmtiles" show "$1" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
     rm -f "$1"
+    drop_built_shields "$TILES_OUT" || true
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi
