@@ -1,0 +1,206 @@
+name: Trial - an address with its village, before, after and Photon's
+# The search before and after "the house near the village typed" (pull request 1161), and Photon itself, on the same dump. The
+# registers' addresses are judged by distance (strict.py): the usual check also takes the same street in another town.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-near.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 110 }
+  compare:
+    needs: slots
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { index: 0, name: belgium, countries: be, files: belgium, four: be, registers: be-wal be-bru be-vlg }
+          - { index: 1, name: austria-liechtenstein, countries: at li, files: "austria,liechtenstein", four: at, registers: at li }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-municipality-phone, path: main, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-near-village, path: new, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache@v6
+        with:
+          path: data/photon
+          key: photon-${{ matrix.name }}-2026-52
+      - name: Dumps, registers and Photon
+        run: |
+          mkdir -p out data/photon new/data; ln -s "$PWD/data/photon" new/data/photon; ls -l data/photon; cd new
+          OWM_COUNTRIES="${{ matrix.countries }}" scripts/data/download.sh photon; ls -l data/photon; sha256sum data/photon/*.zst | tee ../out/dumps.txt
+          scripts/data/download-addresses.sh ${{ matrix.registers }}; ls -l data/addresses/jsonl
+          version=$(sed -n 's/^ARG PHOTON_VERSION=//p' infra/photon/Dockerfile)
+          curl -fsSL --retry 3 -o ../photon.jar "https://github.com/komoot/photon/releases/download/$version/photon-$version.jar"
+          "$JAVA_HOME_21_X64/bin/java" -version; ls -l ../photon.jar
+      - name: The two versions, and the branch with a counter
+        run: |
+          set -o pipefail
+          for v in main new; do echo "$v $(git -C $v rev-parse HEAD)"; done | tee out/versions.txt
+          (cd main/apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+          (cd new/apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+      - name: The indexes
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' new/scripts/data/import-geocoder.sh)"
+          files=(new/data/photon/*.jsonl.zst)
+          dump() { zstd -dcq "${files[0]}"; for f in "${files[@]:1}"; do zstd -dcq "$f" | tail -n +3; done; }
+          build() {
+            dump | /usr/bin/time -f "%E, peak %M KB: build $2" -a -o out/times.txt $1 build --out "index-$2" --tmp "tmp-$2" --mem-mb 4000 --threads 4 \
+              --max-bad-ratio 0.001 --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" > "out/build-$2.log" 2>&1 || { tail -20 "out/build-$2.log"; exit 1; }
+            tail -1 "out/build-$2.log"
+          }
+          build main/apps/geocoder/target/release/geocoder main; build new/apps/geocoder/target/release/geocoder new
+          du -sb index-* | tee out/sizes.txt
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES)\+?=' new/scripts/data/import-photon.sh)"
+          mkdir photon
+          dump | /usr/bin/time -f "%E, peak %M KB: import photon" -a -o out/times.txt "$JAVA_HOME_21_X64/bin/java" -Xmx8g -jar photon.jar import -import-file - \
+            -data-dir photon -languages "$LANGUAGES" -extra-tags "$EXTRA_TAGS" > out/photon-import.log 2>&1 || { tail -30 out/photon-import.log; exit 1; }
+          tail -3 out/photon-import.log; du -sb photon | tee -a out/sizes.txt; cat out/times.txt; df -h /
+      - name: The questions
+        run: |
+          set -o pipefail
+          for v in main new; do
+            port=2401; [ $v = new ] && port=2402
+            $v/apps/geocoder/target/release/geocoder serve --index "index-$v" --listen "127.0.0.1:$port" > "out/serve-$v.log" 2>&1 & echo $! > $v.pid
+          done
+          "$JAVA_HOME_21_X64/bin/java" -Xmx3g -jar photon.jar serve -data-dir photon -listen-ip 127.0.0.1 -listen-port 2403 > out/serve-photon.log 2>&1 & echo $! > photon.pid
+          for port in 2401 2402 2403; do curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://127.0.0.1:$port/status"; echo; done
+          engines=(--engine main=http://127.0.0.1:2401 --engine new=http://127.0.0.1:2402 --engine photon=http://127.0.0.1:2403)
+          cat > losses.py <<'P'
+          """Every question of a report (eval/run.ts) or of the registers' check where one engine finds what another doesn't.
+          losses.py <new> <than> <report.json> | losses.py <new> <than> <new.json> <than.json>"""
+          import collections, json, sys
+          new, than = sys.argv[1:3]
+          rows = []
+          if len(sys.argv) == 4:
+              for r in json.load(open(sys.argv[3]))["results"]:
+                  a, b = r["engines"][new], r["engines"][than]
+                  top = lambda e: "; ".join(" ".join(str(t.get(k)) for k in ("type", "name", "street", "housenumber", "postcode", "city", "osm") if t.get(k)) + f" ({t['d']} m)" for t in e["top"][:2])
+                  rows.append((r["category"] + ("/" + r["variant"] if r.get("variant") else ""), r.get("q") or r["id"], r.get("expected"), a["at1"], a["at5"], b["at1"], b["at5"], top(a), top(b)))
+          else:
+              # (the answers come in the order they arrive)
+              both = [collections.defaultdict(list) for _ in range(2)]
+              for d, path in zip(both, sys.argv[3:]):
+                  for r in json.load(open(path))["results"]: d[r["src"], r["q"]].append(r)
+              for k, list_a in both[0].items():
+                  for a, b in zip(list_a, both[1][k]):
+                      rows.append((k[0], k[1], None, a["r1"], a["r5"], b["r1"], b["r5"], a["top"], b["top"]))
+          n = collections.defaultdict(collections.Counter)
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              n[c]["n"] += 1
+              n[c]["+1"] += bool(a1) and not b1; n[c]["-1"] += bool(b1) and not a1
+              n[c]["+5"] += bool(a5) and not b5; n[c]["-5"] += bool(b5) and not a5
+          for c, v in sorted(n.items()):
+              if any(v[k] for k in ("+1", "-1", "+5", "-5")):
+                  print(f"{c:44} n {v['n']:5}  first: +{v['+1']} -{v['-1']}   in five: +{v['+5']} -{v['-5']}{'   WORSE' if v['-1'] > v['+1'] or v['-5'] > v['+5'] else ''}")
+          for c, q, want, a1, a5, b1, b5, ta, tb in rows:
+              if (b1 and not a1) or (b5 and not a5):
+                  print(f"LOST {c} | {q} | wanted {want} | {new}: {ta} | {than}: {tb}")
+          P
+          cat > strict.py <<'P'
+          """Addresses of the registers, judged by distance: strict.py <samples.jsonl> <out.jsonl> <engine url> [<source>]
+          right: a house with the number within 150 m. other house: a house first, but not that one."""
+          import collections, json, math, sys, urllib.parse, urllib.request
+          from concurrent.futures import ThreadPoolExecutor
+          path, out, url = sys.argv[1:4]
+          rows = [json.loads(l) for l in open(path)]
+          if len(sys.argv) > 4: rows = [r for r in rows if r["src"] == sys.argv[4]]
+          def dist(a, b, c, d):
+              return math.hypot((a - c) * 111320 * math.cos(math.radians(b)), (b - d) * 110540)
+          def ask(r):
+              q = f'{r["s"]["default"]} {r["n"]} {r["city"]["default"]}'
+              with urllib.request.urlopen(url + "/api?limit=5&q=" + urllib.parse.quote(q), timeout=60) as f:
+                  fs = json.load(f)["features"]
+              top = [(p.get("type"), p.get("street") or p.get("name"), p.get("housenumber"), p.get("city"), round(dist(*g, r["lon"], r["lat"])))
+                     for p, g in ((x["properties"], x["geometry"]["coordinates"]) for x in fs)]
+              def num(t):
+                  a, b = ((x or "").lower().replace(" ", "") for x in (t[2], r["n"]))
+                  # (a building's range has the number: "5A-5C", "1-7")
+                  return a == b or t[4] <= 50 and any(c in a for c in "-;,/") and a[:1] != ""
+              if not top: k = "nothing"
+              elif num(top[0]) and top[0][4] <= 150: k = "right"
+              elif any(num(t) and t[4] <= 150 for t in top): k = "in five"
+              elif top[0][0] == "house": k = "other house"
+              else: k = "street or place"
+              return {"src": r["src"], "q": q, "k": k, "top": top[:2]}
+          with ThreadPoolExecutor(3) as pool: done = list(pool.map(ask, rows))
+          json.dump(done, open(out, "w"), ensure_ascii=False)
+          n = collections.defaultdict(collections.Counter)
+          for d in done: n[d["src"]][d["k"]] += 1
+          for s, c in sorted(n.items()): print(s, dict(c.most_common()))
+          P
+          cat > diff.py <<'P'
+          import collections, json, sys
+          a, b = (json.load(open(p)) for p in sys.argv[1:3])
+          c = collections.Counter((x["k"], y["k"]) for x, y in zip(a, b) if x != y)
+          for (x, y), n in c.most_common(): print(f"{x} -> {y}: {n}")
+          want = sys.argv[3:]
+          if want:
+              for x, y in zip(a, b):
+                  if x != y and y["k"] in want: print(x["q"], "|", x["k"], x["top"][:1], "|", y["k"], y["top"][:2])
+          P
+          cd new; eval=apps/geocoder/eval
+          # 42: the seed every measurement had until now. 20261226: nobody has seen these
+          for seed in 42 20261226; do
+            node $eval/gen-europe.ts --dumps data/photon --files ${{ matrix.files }} --n 300 --seed $seed --out ../out/europe-$seed.jsonl | tail -2
+            node $eval/gen.ts --dumps data/photon --countries ${{ matrix.four }} --seed $seed --out ../out/four-$seed.jsonl | tail -2
+            countries="${{ matrix.countries }}"
+            node $eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries "${countries// /,}" --n 300 --seed $seed --out ../out/other-town-$seed.jsonl | tail -2
+          done
+          node $eval/landmarks.ts --out ../all.jsonl | tail -1
+          for c in ${{ matrix.countries }}; do grep "\"country\":\"$c\"" ../all.jsonl || true; done > ../out/landmarks.jsonl
+          for s in europe-42 europe-20261226 four-42 four-20261226 other-town-42 other-town-20261226 landmarks; do
+            [ -s ../out/$s.jsonl ] || continue
+            node $eval/run.ts --queries ../out/$s.jsonl "${engines[@]}" --timeout 30000 --out ../out/$s-report.json > ../out/$s.txt; sed -n 1,60p ../out/$s.txt
+            for than in main photon; do
+              { echo "== $s: new against $than"; python3 -I ../losses.py new $than ../out/$s-report.json; } > ../out/losses-$s-$than.txt; grep -v ^LOST ../out/losses-$s-$than.txt
+            done
+          done
+          for seed in 1 20261226; do
+            node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 3000 --seed $seed --samples ../out/register-$seed-town.jsonl data/addresses/jsonl/*.jsonl > /dev/null
+            jq -c '.city.default = (.loc // .city.default)' ../out/register-$seed-town.jsonl > ../out/register-$seed-post.jsonl
+            jq -c '.city.default = (.pc // "") + " " + .city.default' ../out/register-$seed-post.jsonl > ../out/register-$seed-postcode.jsonl
+            for s in town post postcode; do
+              port=2401
+              for v in main new photon; do
+                echo "== $v, $s, seed $seed"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples ../out/register-$seed-$s.jsonl --out ../out/register-$seed-$s-$v.json
+                port=$((port + 1))
+              done
+              port=2401
+              for v in main new photon; do
+                echo "== by distance: $v, $s, seed $seed"; python3 -I ../strict.py ../out/register-$seed-$s.jsonl ../out/strict-$seed-$s-$v.json http://127.0.0.1:$port
+                port=$((port + 1))
+              done
+              for than in main photon; do echo "-- $than -> new"; python3 -I ../diff.py ../out/strict-$seed-$s-$than.json ../out/strict-$seed-$s-new.json; done
+              for than in main photon; do
+                { echo "== registers $s, seed $seed: new against $than"; python3 -I ../losses.py new $than ../out/register-$seed-$s-new.json ../out/register-$seed-$s-$than.json; } > ../out/losses-register-$seed-$s-$than.txt
+                grep -v ^LOST ../out/losses-register-$seed-$s-$than.txt
+              done
+            done
+          done | tee ../out/register.txt
+          cd ..
+          for v in main new photon; do echo "peak $v while serving: $(grep -E 'VmHWM|RssAnon' /proc/$(cat $v.pid)/status | tr -s '\t \n' ' ')"; done | tee out/memory.txt
+          { echo '```'; cat out/{versions,sizes,times,memory}.txt; for f in out/losses-*.txt; do grep -v ^LOST "$f"; done; grep -A40 'by distance' out/register.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: photon-${{ matrix.name }}
+          path: out/
+          retention-days: 30
