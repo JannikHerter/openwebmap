@@ -137,7 +137,8 @@ export async function follow(
   if (!clock) return { rides: live };
   const sits = clock.aboard ? aboard(riding[clock.ride] as Riding, now) : undefined;
   // (a train that has ended before their stop: they are where it left them)
-  const ended = sits && !(ms(sits.last.arrival ?? "") > now);
+  const ended =
+    sits && rides[clock.ride]?.to.cancelled === true && !(ms(sits.last.arrival ?? "") > now);
   const [here, left] = ended ? [undefined, sits.last] : [sits, undefined];
   const at: Whereabouts = left
     ? { ride: clock.ride, aboard: false, since: ms(left.arrival ?? "") || now }
@@ -164,7 +165,8 @@ export async function follow(
   params.set("time", new Date(Math.max(now, since)).toISOString());
   const deadline = query.get("arriveBy") === "true" ? ms(query.get("time") ?? "") : Number.NaN;
   for (const p of ["arriveBy", "pageCursor", "directModes"]) params.delete(p);
-  params.set("directModes", "");
+  // (stranded, it may be near enough to walk)
+  params.set("directModes", own || at.aboard ? "" : "WALK");
   if (at.aboard) params.set("preTransitModes", "");
   // (a bike or a car is where it was left)
   else if (place) params.set("preTransitModes", "WALK");
@@ -176,11 +178,13 @@ export async function follow(
     ...(Number.isNaN(deadline) ? {} : { deadline }),
   };
   const found = await plan({ ...deps, following }, params, signal);
+  // (in a wheelchair only a walk that is known to have no steps)
+  const direct = found.direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked));
   return {
     rides: live,
     at: outside(at),
     ...(broken ? { broken: outside(broken) } : {}),
-    plan: found,
+    plan: { ...found, direct },
     own,
   };
 }

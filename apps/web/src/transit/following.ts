@@ -207,7 +207,9 @@ export function apart(ways: TransitItinerary[]): TransitItinerary[] {
 
 /** Whether one can still go this way; `aboard`: it starts in the vehicle they sit in. */
 export function isOpen(way: TransitItinerary, aboard: boolean, now: number): boolean {
-  const first = ridesOf(way)[0];
+  const [first, second] = ridesOf(way);
+  // (without a connection the last answer may be from before they got off)
+  const until = aboard ? (second?.on.start ?? way.end) : first?.on.start;
   // (a minute for the clocks)
-  return !first || (aboard ? first.off.end : first.on.start) > now - 60_000;
+  return until === undefined || until > now - 60_000;
 }

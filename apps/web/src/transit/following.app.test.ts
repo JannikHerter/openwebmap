@@ -49,7 +49,9 @@ interface Answer {
   /** They sit in a vehicle, and all ways start in it. */
   aboard?: boolean;
   /** The other way than the ICE 104. */
-  way?: object;
+  way?: object | null;
+  /** The walk there. */
+  direct?: object[];
   /** No chances this time, or not before this. */
   busy?: boolean | Promise<void>;
 }
@@ -67,13 +69,13 @@ async function follow(answer: () => Answer | undefined, mobile = false) {
       [FOLLOW]: () => {
         const found = answer();
         if (!found) return new Response("", { status: 503 });
-        const { rides, own: left = true, aboard = false, way = other } = found;
-        const itineraries = left ? [own, way] : [way];
+        const { rides, own: left = true, aboard = false, way = other, direct = [] } = found;
+        const itineraries = [...(left ? [own] : []), ...(way ? [way] : [])];
         return {
           rides,
           own: left,
           at: { aboard },
-          plan: { direct: [], itineraries, chancesId: "a-follow" },
+          plan: { direct, itineraries, ...(way ? { chancesId: "a-follow" } : {}) },
         };
       },
       [CHANCES]: async () => {
@@ -269,6 +271,8 @@ test("a way out is none any more when their own trip works again", async () => {
   late = 0;
   busy = true;
   await tick(MIN);
+  // (nor were they told that it is)
+  expect((await app.asked()).told).toEqual({ missed: 1, better: false });
   await waitFor(() => expect(app.text(".following")).not.toContain("miss ICE 118"));
   expect(app.$(".follow-way")).toBeNull();
   await tick(MIN);
@@ -290,6 +294,53 @@ test("a train that ended before their stop: the way on from there stays", async 
   await tick(3 * MIN);
   await waitFor(() => expect(app.text(".follow-way")).not.toContain("Get off"));
   expect(app.text(".follow-way")).toMatch(/does not stop.*ICE 104/);
+});
+
+test("somebody stranded a walk away from there walks", async () => {
+  const toStay = { ...ride(1), to: { ...own.legs[1]?.to, cancelled: true } };
+  const walk = {
+    ...own.legs[0],
+    startTime: "2026-11-20T17:54:00Z",
+    endTime: "2026-11-20T18:00:00Z",
+  };
+  const direct = [{ ...own, ...walk, duration: 360, legs: [{ ...walk, duration: 360 }] }];
+  const app = await follow(() => ({ rides: [toStay, ride(3)], own: false, way: null, direct }));
+  await tick(9 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
+  expect(app.text(".follow-way")).toMatch(/There at 7:00\sPM/);
+  // (nothing to follow on it)
+  expect(app.text(".follow-way")).not.toContain("Go this way");
+});
+
+test("without a connection the way on stays when they have got off for it", async () => {
+  const toStay = { ...ride(1), to: { ...own.legs[1]?.to, cancelled: true } };
+  const inIt = { ...own, legs: [own.legs[1], ...other.legs.filter((l) => l.tripId)] };
+  let down = false;
+  const app = await follow(() =>
+    down ? undefined : { rides: [toStay, ride(3)], own: false, aboard: true, way: inIt },
+  );
+  await tick(8 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/Get off.*ICE 104/));
+  down = true;
+  await tick(6 * MIN);
+  expect(app.text(".follow-way")).toMatch(/does not stop.*ICE 104/);
+  expect(app.text(".follow-way")).not.toContain("Get off");
+});
+
+test("they are stranded also when the ride after the one they missed runs again", async () => {
+  let cancelled = true;
+  const known = promised<void>();
+  const app = await follow(() => ({
+    ...{ rides: [ride(1), { ...ride(3), cancelled }], own: false },
+    ...(cancelled ? {} : { busy: known.promise }),
+  }));
+  await tick(8 * MIN);
+  await click(button("I’m not on it"));
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/left without you.*ICE 104/));
+  cancelled = false;
+  await tick(MIN);
+  expect(app.text(".follow-way")).toMatch(/left without you.*ICE 104/);
+  await known.resolve();
 });
 
 test("a new problem is shown at once, and the way out as soon as it is known", async () => {

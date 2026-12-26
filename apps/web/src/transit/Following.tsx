@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatTime } from "../lib/format.ts";
+import { formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useDispatch } from "../state.tsx";
@@ -74,7 +74,10 @@ function useNow(): number {
 }
 
 /** The ways next to their trip, or instead of what is left of it. */
-const waysOf = ({ plan, own }: Answer) => plan?.itineraries.slice(own ? 1 : 0) ?? [];
+const waysOf = ({ plan, own }: Answer) => [
+  ...(plan?.itineraries.slice(own ? 1 : 0) ?? []),
+  ...(!own && plan?.walk ? [plan.walk] : []),
+];
 
 /** The chances of an answer are worked out again when it says something else, or after this long. */
 const SAME_CHANCES_MS = 5 * MIN;
@@ -128,7 +131,10 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
           rides: followedRides(trip) ?? [],
           told: {
             missed: before?.warned,
-            better: !!before && waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
+            better:
+              !!before &&
+              !before.broken &&
+              waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
           },
         });
         const found = await fetchFollowed(question, signal);
@@ -140,7 +146,7 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
         const problem = JSON.stringify([broken?.why, broken?.ride.index, found.own, found.aboard]);
         const next: Answer = {
           ...{ ...found, at: Date.now(), said, warned, problem },
-          broken: !!broken,
+          broken: !!broken || said?.aboard === false,
         };
         const asked = found.plan?.chances;
         // (what was known of a way holds until it is worked out again, also when that fails)
@@ -284,12 +290,19 @@ function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean;
   const zoneAt = useZoneAt();
   const ride = aboard ? ridesOf(trip)[0] : undefined;
   const legs = ride ? trip.legs.slice(trip.legs.indexOf(ride.off) + 1) : trip.legs;
+  const walk = legs.reduce((sum, l) => sum + l.durationS, 0);
   return (
     <>
-      {ride ? <NextStep trip={trip} step={{ kind: "alight", ride }} now={now} /> : null}
-      <div className="leg-stops">
-        <TripRides trip={{ ...trip, legs }} day={endsOf(trip, zoneAt)[1]} />
-      </div>
+      {ride && ride.off.end > now - MIN ? (
+        <NextStep trip={trip} step={{ kind: "alight", ride }} now={now} />
+      ) : null}
+      {legs.some((l) => l.kind === "transit") ? (
+        <div className="leg-stops">
+          <TripRides trip={{ ...trip, legs }} day={endsOf(trip, zoneAt)[1]} />
+        </div>
+      ) : walk ? (
+        <p className="follow-then">{t("walkFor", { duration: formatDuration(walk) })}</p>
+      ) : null}
     </>
   );
 }
@@ -365,21 +378,24 @@ export function Following(followed: FollowedTrip) {
           <>
             <WayOn trip={way} aboard={current?.aboard === true} now={now} />
             <There trip={way} chances={chancesOf(way)} />
-            <button
-              type="button"
-              className="action primary"
-              onClick={() => {
-                const params = new URLSearchParams(query);
-                // (from where this way starts)
-                const [lng, lat] = way.legs[0]?.from.lngLat ?? [];
-                if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
-                // (it starts in the vehicle they sit in, whatever is reported about that)
-                const inIt = current?.aboard ? { said: { ride: 0, aboard: true } } : {};
-                dispatch({ type: "followTrip", trip: way, query: params.toString(), ...inIt });
-              }}
-            >
-              {t("followTakeWay")}
-            </button>
+            {/* (there is nothing to follow on a walk) */}
+            {ridesOf(way).length ? (
+              <button
+                type="button"
+                className="action primary"
+                onClick={() => {
+                  const params = new URLSearchParams(query);
+                  // (from where this way starts)
+                  const [lng, lat] = way.legs[0]?.from.lngLat ?? [];
+                  if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
+                  // (it starts in the vehicle they sit in, whatever is reported about that)
+                  const inIt = current?.aboard ? { said: { ride: 0, aboard: true } } : {};
+                  dispatch({ type: "followTrip", trip: way, query: params.toString(), ...inIt });
+                }}
+              >
+                {t("followTakeWay")}
+              </button>
+            ) : null}
           </>
         ) : current && !current.pending && !waysOf(current).length ? (
           <p>{t("followNone")}</p>
