@@ -91,6 +91,24 @@ pub fn zxy(id: u64) -> (u8, u32, u32) {
     (z, x as u32, y as u32)
 }
 
+/// The other way round. `x` and `y` are inside the zoom.
+pub fn tile_id(z: u8, x: u32, y: u32) -> u64 {
+    let (mut x, mut y, mut id) = (u64::from(x), u64::from(y), 0);
+    for i in (0..z).rev() {
+        let s = 1u64 << i;
+        let (rx, ry) = (x >> i & 1, y >> i & 1);
+        id = id << 2 | (3 * rx) ^ ry;
+        (x, y) = (x & (s - 1), y & (s - 1));
+        if ry == 0 {
+            if rx == 1 {
+                (x, y) = (s - 1 - x, s - 1 - y);
+            }
+            (x, y) = (y, x);
+        }
+    }
+    zoom_start(z) + id
+}
+
 /// A box of tiles: west, south, east, north in degrees.
 pub type Area = [f64; 4];
 
