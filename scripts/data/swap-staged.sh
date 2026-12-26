@@ -174,9 +174,7 @@ timetable_format() { head -c 8 "$1/tt.bin" 2>/dev/null | od -An -tx1 | tr -d ' \
 check_image() {
   local old new
   old="$(timetable_format "$1")" new="$(timetable_format "$2")"
-  # (a link is a packed file, compared with the plain one when it was packed: after a reboot it
-  # may not be mounted yet)
-  [[ ${#new} == 16 || -L $2/tt.bin ]] ||
+  [[ ${#new} == 16 ]] ||
     { echo "not swapped: $2/tt.bin is missing or cut off" >&2; return 1; }
   if [[ -z ${TRANSIT_IMAGE:-} ]]; then
     [[ -n $old && -n $new && $old != "$new" ]] || return 0
