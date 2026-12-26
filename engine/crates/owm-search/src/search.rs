@@ -330,6 +330,11 @@ fn is_addition(w: &str) -> bool {
     letters > 0 && (2..=5).contains(&w.len()) && w[letters..].bytes().all(|b| b.is_ascii_digit())
 }
 
+/// A house number read with an addition ("13-zw").
+fn has_addition(hn: &str) -> bool {
+    hn.split_once('-').is_some_and(|(_, next)| is_addition(next))
+}
+
 /// A normalized house number as its number and letters ("8a": (8, "a")), if it is one.
 fn hn_number(s: &str) -> Option<(u32, &str)> {
     let digits = s.chars().take_while(char::is_ascii_digit).count();
@@ -1018,15 +1023,16 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // has the other words as typed: then it lacks the number, and a street with a similar name
     // that has it is another address ("Neue Straße 22 Querfurt", not Neuwerkstraße 22 in Erfurt).
     if typos && house && !found.values().any(|f| f.hn) {
-        let mut asked: Vec<&Vec<String>> = Vec::new();
+        let mut asked: Vec<(&Vec<String>, bool)> = Vec::new();
         let mut streets: HashMap<u32, Found> = HashMap::new();
-        for (_, _, rest) in &readings {
+        for (_, hn, rest) in &readings {
             // ("12 a": what is found without the "a" includes what is found with it)
-            let known = asked.iter().any(|a| a.iter().all(|w| rest.contains(w)));
-            if known || asked.len() == 2 || rest.iter().all(|w| auto_distance(w) == 0) {
+            // (not "Haupstrase 5-Köln", where all streets of the name would leave no room for Köln's)
+            let known = asked.iter().any(|(a, addition)| !addition && a.iter().all(|w| rest.contains(w)));
+            if known || asked.iter().filter(|(_, addition)| !addition).count() == 2 || rest.iter().all(|w| auto_distance(w) == 0) {
                 continue;
             }
-            asked.push(rest);
+            asked.push((rest, has_addition(hn)));
             let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
             for word in rest {
                 match auto_distance(word) {
@@ -1497,6 +1503,9 @@ fn score(
         }
         hn_wanted.push((hn_of.get(*i).copied().unwrap_or(*i), text::norm_housenumber(hn)));
     }
+    // the numbers typed with an addition ("13-ZW"), by their word's place
+    let additions: Vec<(usize, &str)> =
+        readings.iter().filter(|(_, hn, _)| has_addition(hn)).map(|(i, hn, _)| (*i, hn.as_str())).collect();
     let codes = airport_codes_count(p);
     let wimp = if bias.is_some() { p.scale } else { 1.0 };
     let idf = Idf::new(e, &missing, &ctx.words)?;
@@ -1666,6 +1675,14 @@ fn score(
             let by_shown = matches(&ctx.words, &ctx.same, ctx.last_partial, &shown, &ctx_words, false);
             if !by_shown.0.iter().any(|k| matches!(k, Match::None)) {
                 (m, corrected) = by_shown;
+            }
+        }
+        // "Hauptstraße 5-Köln": a street outside Köln only fits if it has a house "5-Köln", not for its number 5
+        if let Some((_, want)) = additions.iter().find(|(i, _)| fl.hn && matches!(m.get(i + 1), Some(Match::None))) {
+            let Some((first, count)) = info.h else { continue };
+            match missing.now(find_hn(e, first, count, want))? {
+                Some(Some(_)) => {}
+                _ => continue,
             }
         }
         // reranked as written in the name ("bd" in "Boulevard …")

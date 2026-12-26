@@ -244,6 +244,9 @@ internal fun isAddition(w: String): Boolean {
     return letters > 0 && w.length in 2..5 && w.drop(letters).all { it in '0'..'9' }
 }
 
+/** A house number read with an addition ("13-zw"). (search.rs `has_addition`) */
+private fun hasAddition(hn: String): Boolean = '-' in hn && isAddition(hn.substringAfter('-'))
+
 /** A normalized house number as its number and letters ("8a": 8 to "a"), if it is one. (search.rs `hn_number`) */
 internal fun hnNumber(s: String): Pair<Int, String>? {
     val digits = s.takeWhile { it in '0'..'9' }.length
@@ -1098,13 +1101,14 @@ class OfflineSearch(val index: RegionIndex) {
         cells: List<Block>,
     ): HashMap<Int, Found> {
         val streets = HashMap<Int, Found>()
-        val asked = ArrayList<List<String>>()
-        for ((_, _, rest) in readings) {
-            if (asked.size == 2) break
+        val asked = ArrayList<Pair<List<String>, Boolean>>()
+        for ((_, hn, rest) in readings) {
+            if (asked.count { (_, addition) -> !addition } == 2) break
             val (long, short) = rest.partition { autoDistance(it) > 0 }
             // ("12 a": what is found without the "a" includes what is found with it)
-            if (long.isEmpty() || asked.any(rest::containsAll)) continue
-            asked += rest
+            // (not "Haupstrase 5-Köln", where all streets of the name would leave no room for Köln's)
+            if (long.isEmpty() || asked.any { (a, addition) -> !addition && rest.containsAll(a) }) continue
+            asked += rest to hasAddition(hn)
             val near = long.map(ctx.sets::nearNameOrCtx)
             val must = short.map(ctx.sets::nameOrCtx)
             // with all words, else without one: that lets every street of the town in
@@ -1621,6 +1625,8 @@ class OfflineSearch(val index: RegionIndex) {
             if (ctx.words.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
             hnWanted += hnOf.getOrElse(i) { i } to normHousenumber(hn)
         }
+        // the numbers typed with an addition ("13-ZW"), by their word's place
+        val additions = readings.filter { (_, hn, _) -> hasAddition(hn) }.map { (i, hn, _) -> i to hn }
         val codes = airportCodesCount(p)
         val wimp = if (bias != null) p.scale else 1.0
         val idf = ctx.frequencies
@@ -1734,6 +1740,9 @@ class OfflineSearch(val index: RegionIndex) {
                 null
             }
             val (m, corrected) = byShown ?: matches(ctx.words, ctx.same, ctx.lastPartial, nameWords, ctxWords, fuzzy)
+            // "Hauptstraße 5-Köln": a street outside Köln only fits if it has a house "5-Köln", not for its number 5
+            val whole = if (fl.hn) additions.firstOrNull { (i, _) -> m.getOrNull(i + 1) == Match.NONE } else null
+            if (whole != null && findHn(id, whole.second) == null) continue
             val q = when {
                 corrected == ctx.words -> query
                 // reranked as written in the name ("bd" in "Boulevard …")
