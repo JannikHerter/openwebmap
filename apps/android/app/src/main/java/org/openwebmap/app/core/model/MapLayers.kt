@@ -38,6 +38,7 @@ data class MapLayers(
     val streetPhotos: Boolean = false,
     /** Air quality measured at stations (Germany, Belgium): a dot per station. */
     val air: Boolean = false,
+    val sharing: Boolean = false,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,
 ) {

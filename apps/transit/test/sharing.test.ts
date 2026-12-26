@@ -2,10 +2,12 @@ import type { SharingMap } from "@openwebmap/shared/sharing";
 import { expect, it } from "vitest";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { parseStationStatus } from "../src/gbfs/parse.ts";
+import { restrictions } from "../src/gbfs/sharing.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed } from "../src/gbfs/types.ts";
 import { createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
+import { fixtureSystem } from "./gbfs-fixtures.ts";
 
 const station = { id: "farm", name: "Market", shortName: "12", lat: 50, lon: 8, isVirtual: false };
 const credit = { name: "City", licence: "CC BY 4.0" };
@@ -142,4 +144,34 @@ it("shows free scooters only once, and the selected provider's return ban", asyn
   expect(map.points[1]).toMatchObject({ kind: "scooter", lat: 50.001 });
   expect(map.zones).toBeUndefined();
   expect((await get("radius=500&provider=city")).zones?.map((z) => z[4])).toEqual(["park"]);
+});
+
+it("a freshly fetched file cannot make an old station report current", async () => {
+  const { get } = setup({
+    stationStatus: parseStationStatus({
+      data: {
+        stations: [
+          { station_id: "farm", num_bikes_available: 7, last_reported: Date.now() - 960_000 },
+        ],
+      },
+    }).data,
+  });
+  const card = await get("card=bike&name=Market");
+  expect(card.points[0]?.available).toBeUndefined();
+  expect(card.points[0]?.at).toBeUndefined();
+});
+
+it("the small no-parking area in Stuttgart takes priority over the surrounding city", () => {
+  const sys = fixtureSystem("dottstuttgart");
+  const lat = 48.768857,
+    lon = 9.152079;
+  const zones = restrictions(sys, { lat, lon, radiusM: 400 });
+  expect(
+    zones?.some(
+      ([w, s, e, n, rule]) => w <= lon && lon <= e && s <= lat && lat <= n && rule === "park",
+    ),
+  ).toBe(true);
+  expect(
+    zones?.some(([w, s, e, n]) => w <= lon && lon <= e && s <= lat + 0.002 && lat + 0.002 <= n),
+  ).toBe(false);
 });

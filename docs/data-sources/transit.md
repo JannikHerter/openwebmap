@@ -1381,8 +1381,7 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 Three operators' feeds name terms of their own:
 
 - Bolt (through MobiData BW): the licence of 15 minutes, quoted under [On demand](#on-demand).
-- Lime (through MobiData BW): <https://www.li.me/gbfs-terms>, a page a program can't read. Nobody has
-  read it for us yet.
+- Lime (through MobiData BW): <https://www.li.me/gbfs-terms>, see [Sharing on the map](#sharing-on-the-map).
 - Hopp (through MobiData BW): <https://hopp.bike/privacy-policy/>, which says nothing about data.
 
 The apps show operators' names as text only, without logos or brand colours.
@@ -1410,6 +1409,46 @@ request without `credits=1` gets only vehicles of those five and of CC0 systems,
 credit (`forOldApps`, 237 of the 304 systems on 2026-12-25), and always all five in
 `credits.sharing`: Android 0.9 and those pages put the last answer's publishers under every trip on
 the screen. The list of the five must not grow: those apps name nobody else.
+
+### Sharing on the map
+
+The web and Android apps ask `/api/transit/v1/sharing?credits=1&lat=…&lon=…`. A server without
+that route leaves the place card as it was and the optional layer says it failed to load. Deploy
+the transit service and gateway first, then the apps. No import or feed-list change is needed.
+
+- On a **place card**, `card=bike` or `card=car` first looks at the stations the store already has.
+  The fleet must fit the place. Within 25 m, the operator, network or brand must match the system
+  or its operator. Without those tags the station name has to match. When there is a `ref`, it
+  has to match the station id or short name and allows up to 50 m. Conflicting operators still
+  rule it out. Only one match wakes its feed. An empty station is worth showing too. Missing
+  counts, [unreliable docks](#where-a-ride-may-end) and old reports are unknown.
+- **Shared vehicles** starts off. From zoom 14 a settled view asks for the nearest 300 stations
+  and free vehicles within 1,500 m of its centre, then 800, 400 and 200 m at zooms 15, 16 and 17+.
+  A selected `provider` wakes only that system. Both views use [the planner's poller](#on-demand),
+  including its 20 minutes of activity and its idle interval. The service allows two requests
+  at a time and ten per client followed by one per two seconds. No answer is cached. The apps
+  clear it on hiding, leaving and refreshing once a minute. A status must have 90 seconds of
+  its 15 minutes left for transport and display. For station counts an earlier `last_reported`
+  wins over the file time too, so counts can be missing even when planning works.
+- **Restrictions** are approximate. In the square around the centre the service samples the
+  planner's geofence at the centres of 96 × 96 cells (about 31 m across at zoom 14, 4 m at 17).
+  This respects holes, overlapping areas in feed order and global rules. Narrow areas can go
+  missing. Only a ban on riding through or ending a ride for every vehicle type is marked.
+  No mark promises permission. Leave out the overlay beyond 32 types, four different sets of
+  rules or 1,000 rectangles. The point checks for planning keep their full precision.
+
+**Display rights**, checked 2026-12-26. The endpoint sends nothing without `credits=1` or
+without a known credit. The apps link the publisher and the licence for each reading.
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/), [CC BY](https://creativecommons.org/licenses/by/4.0/),
+[DL-DE-BY](https://www.govdata.de/dl-de/by-2-0), [NLOD](https://data.norge.no/nlod/en/2.0),
+[Licence Ouverte 1](https://developer.jcdecaux.com/files/Open-Licence-fr.pdf) and
+[2](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf)
+allow public display. So does [CDLA](https://cdla.dev/permissive-2-0/) with its text made available.
+For Swiss open data and French [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) see
+[above](#licences-of-the-sharing-systems). [Bolt](https://bolt.eu/en/legal/micromobility/security-gbfs-license/)
+allows showing availability subject to the 15 minutes. Omit [Lime](https://www.li.me/gbfs-terms)
+(display depends on local rules, ten-minute limit) and [Hopp](https://hopp.bike/privacy-policy/)
+(no clear display terms) from this endpoint.
 
 ### Where a ride may end
 

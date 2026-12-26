@@ -150,6 +150,38 @@ test("the layers of our own servers are drawn", {
     const floors = page.getByRole("group", { name: "Floor" }).getByRole("button");
     await expect.poll(() => floors.count()).toBeGreaterThan(1);
   });
+
+  await test.step("a sharing station and the selected provider's return ban", async () => {
+    await page.route("**/api/transit/v1/sharing?*", (route) =>
+      route.fulfill({
+        json: {
+          providers: [
+            { id: "w", name: "Wheel hire", credit: { name: "Publisher", licence: "CC BY 4.0" } },
+          ],
+          points: [
+            {
+              lat: 52.525,
+              lon: 13.3694,
+              provider: "w",
+              station: "Market",
+              kind: "bike",
+              available: 7,
+            },
+          ],
+          zones:
+            new URL(route.request().url()).searchParams.get("provider") === "w"
+              ? [[13.369, 52.524, 13.37, 52.526, "park"]]
+              : [],
+        },
+      }),
+    );
+    await openLayers(page);
+    await toggle("Shared vehicles");
+    await closeLayers(page);
+    await drawn(page, "owm-sharing-points");
+    await page.getByLabel("Riding and parking zones").selectOption("w");
+    await drawn(page, "owm-sharing-zones");
+  });
 });
 
 /** The app's automatic choice on a browser that draws WebGL on the CPU. */

@@ -1,0 +1,19 @@
+.sharing-key {
+  display: grid;
+  gap: 6px;
+  max-inline-size: 270px;
+  font-size: 0.9em;
+}
+.sharing-key select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 5px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.sharing-reading {
+  overflow-wrap: anywhere;
+}

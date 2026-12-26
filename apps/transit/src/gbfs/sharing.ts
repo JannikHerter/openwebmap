@@ -27,7 +27,7 @@ const LICENCES = new Set([
 export function canDisplay(credits: SharingCredits, id: string): boolean {
   const credit = credits.get(id);
   // MobiData lists a licence, but these operators also give their own terms.
-  return !!credit && LICENCES.has(credit.licence) && !/^(lime|hopp)/i.test(id);
+  return !!credit && LICENCES.has(credit.licence) && !/(^|-)(lime|hopp)/i.test(id);
 }
 
 function kind(form: FormFactor): SharingKind {
@@ -102,7 +102,8 @@ function stations(view: GbfsView, circle: Circle, now: number, card?: URLSearchP
         station: st.name.slice(0, 160),
       };
       const status = sys.status[i];
-      const at = sys.times.stationStatusAt;
+      const file = sys.times.stationStatusAt;
+      const at = file === undefined ? undefined : Math.min(file, status?.reportedAt ?? file);
       if (status?.isInstalled && recent(at, now)) {
         point.at = at;
         if (status.isRenting && !status.unknownCount) point.available = status.numVehiclesAvailable;
@@ -185,7 +186,7 @@ export async function sharingMap(
 ): Promise<SharingMap> {
   const empty = { points: [], providers: [] };
   const card = query.has("card");
-  const selected = query.get("provider");
+  const selected = card ? null : query.get("provider");
   const allowed = (id: string) => canDisplay(credits, id);
   // A card looks at static station information first. Other operators in the same street
   // (and places without a confident match) need no poll at all.
@@ -228,7 +229,7 @@ export async function sharingMap(
         ]
       : [];
   });
-  const chosen = !card && systems.find((s) => s.meta.feedId === selected);
+  const chosen = selected && systems.find((s) => s.meta.feedId === selected);
   const zones = chosen && restrictions(chosen, circle);
   return {
     providers,

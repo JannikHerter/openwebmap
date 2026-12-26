@@ -549,6 +549,8 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
+    const reported = parseTimestamp(s.last_reported);
+    if (reported !== undefined) st.reportedAt = reported;
     const free = docks ? asNumber(s.num_docks_available) : undefined;
     if (free !== undefined && Number.isSafeInteger(free) && free >= 0) st.numDocksAvailable = free;
     if (Array.isArray(s.vehicle_types_available)) {

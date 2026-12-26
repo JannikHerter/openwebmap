@@ -181,6 +181,7 @@ export interface StationStatus {
   numVehiclesAvailable: number;
   /** Routing treats missing counts as zero. Never display that as a reported zero. */
   unknownCount?: true;
+  reportedAt?: number;
   /** vehicle_types_available; undefined when the feed has none. */
   vehicleTypesAvailable?: Array<{ vehicleTypeId: string; count: number }>;
   /** vehicle_docks_available; undefined when the feed has none. */

@@ -84,6 +84,7 @@ const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const SharingLayer = lazyNamed(() => import("./sharing/SharingLayer.tsx"), "SharingLayer");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
@@ -690,6 +691,11 @@ function Panel({
   );
 }
 
+function SharedVehicles() {
+  const [{ sharing }] = useMapLayers();
+  return sharing ? <SharingLayer /> : null;
+}
+
 /** The legends of the style's own layers: their code comes with the first one that is on. */
 function StyleLegends() {
   const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
@@ -793,6 +799,7 @@ export function App() {
           </ErrorBoundary>
           <IndoorLevels />
           <ErrorBoundary>
+            {view !== "navigating" && !watchingLive && <SharedVehicles />}
             <StyleLegends />
           </ErrorBoundary>
           <LayerStack />

@@ -53,6 +53,7 @@ export const OVERLAY_LAYERS = [
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
   "owm-air-stations",
+  "owm-sharing-points",
 ];
 
 const POINTER_LAYERS = [

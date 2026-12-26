@@ -40,6 +40,7 @@ internal fun MapLegends(
     zoom: Double,
     tiles: Boolean,
     onRetryAir: () -> Unit,
+    sharing: LegendCard?,
     /** Of the weather warnings layer, while it is on. */
     warnings: ((view: BBox?, center: LngLat) -> LegendCard)?,
     onFold: (String, Boolean) -> Unit,
@@ -54,6 +55,7 @@ internal fun MapLegends(
             val state = airState(air.stations, air.failed, view, controller.center, air.atMs)
             add(LegendCard("air", R.drawable.ic_wind, R.string.airQuality, state, onRetryAir, "airLegend") { AirScale(air) })
         }
+        if (sharing != null) add(sharing)
         if (warnings != null) add(warnings(view, controller.center))
         if (!tiles) return@buildList
         for ((id, icon, title) in STYLE_LAYERS) {

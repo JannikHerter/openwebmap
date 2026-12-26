@@ -276,6 +276,9 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/radar/frames" ->
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""
             // two stations in Köln measured at 17:00, a Belgian one at 15:00 (old by the tests' clock)
+            path == "/api/transit/v1/sharing" ->
+                """{"providers":[{"id":"w","name":"Wheel hire","operator":"Town","credit":{"name":"Publisher","licence":"CC BY 4.0"}}],
+                   "points":[{"lat":50,"lon":8,"provider":"w","station":"Market","kind":"bike","available":7,"docks":12,"at":1796119200000}]}"""
             path == "/api/places/v1/air/stations" -> fixture("air-stations.json")
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
             path == "/api/places/v1/parking" ->

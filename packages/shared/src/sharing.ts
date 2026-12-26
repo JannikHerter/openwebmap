@@ -18,7 +18,7 @@ export interface SharingPoint {
   station?: string;
   available?: number;
   docks?: number;
-  /** Time of the status file in ms, capped at the time we got it. */
+  /** Report time in ms, capped at the file and fetch times. */
   at?: number;
 }
 

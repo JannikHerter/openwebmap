@@ -10,6 +10,7 @@ import {
   loadFeedList,
   validateFeedList,
 } from "../src/gbfs/poller.ts";
+import { sharingMap } from "../src/gbfs/sharing.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig } from "../src/gbfs/types.ts";
 import { fixtureText } from "./gbfs-fixtures.ts";
@@ -180,6 +181,47 @@ describe("GbfsPoller", () => {
     clock.advance(21_600);
     await poller.pollDue();
     expect(new Set(since(n))).toContain("vehicle_status.json");
+  });
+
+  it("a station card and repeated pans wake only the local feed, once per ttl", async () => {
+    const { clock, server, store, poller } = setup(FEEDS, {
+      idleIntervalS: 21_600,
+      hotS: 1200,
+      staticIntervalS: 3600,
+      tickMs: 1,
+    });
+    store.pollOnDemand((ids) => poller.want(ids), 1200);
+    poller.start();
+    onTestFinished(() => poller.stop());
+    await vi.waitFor(() => expect(store.status().every((s) => s.lastUpdate)).toBe(true));
+    await poller.want([]);
+    const n = server.calls.length;
+    clock.advance(1000);
+    const credits = new Map(FEEDS.map((f) => [f.id, { name: f.id, licence: "CC0" }]));
+    const station = JSON.parse(fixtureText("nextbikele", "station_information")).data.stations[0];
+    const view = (q: string) =>
+      sharingMap(
+        store,
+        credits,
+        { lat: station.lat, lon: station.lon, radiusM: q ? 50 : 800 },
+        new URLSearchParams(q),
+        new AbortController().signal,
+      );
+    await view(`card=bike&brand=nextbike&ref=${station.station_id}`);
+    const calls = () => server.calls.slice(n).map((c) => c.url.split("/").pop());
+    expect(calls()).toEqual(["station_status.json", "free_bike_status.json"]);
+    clock.advance(59);
+    await Promise.all([view(""), view(""), view("")]);
+    await poller.pollDue();
+    expect(calls()).toHaveLength(2);
+    clock.advance(1);
+    await poller.pollDue();
+    expect(calls()).toEqual([
+      "station_status.json",
+      "free_bike_status.json",
+      "station_status.json",
+      "free_bike_status.json",
+    ]);
   });
 
   it("lets time pass between two requests to one host, not for a feed somebody waits for", async () => {
