@@ -28,8 +28,8 @@ with its own street graph, which we don't have (ADR 0012).
 
 `nigiri-transfers.patch` is ours, for the import only. A file can say how long the change from one stop to
 another takes (`transfers.txt`). nigiri takes that as one way among others: when a chain over other stops, linked by the
-file or by nigiri itself because they are close, is shorter, that one counts. And it drops the seconds. In the file of
-Paris' region 42,678 of 193,577 changes became shorter by a minute or more that way.
+file or by nigiri itself because they are close, is shorter, that one counts. And it drops the seconds. In the timetable
+of 2026-12-26 the patch makes 166,053 of 8.2 million changes between two stops longer, 47,158 of them by two minutes or more.
 
 With the patch, the time that a file gives for A to B is the least that this change takes, whichever way it is found
 (`given_time()` in `build_footpaths.cc`), and it is rounded up. Changes without a time of their own stay as they were: as
@@ -43,11 +43,12 @@ built with the time as nigiri reads it, and only then it is raised (`apply_given
 
 - Only a row for everybody, with a time above 0, makes a minimum. But where the file gives certain trips or lines less for the
   same change, or lets them wait for each other (type 1), the minimum is that shorter time, rounded up: a change that the publisher
-  allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. A row for a station counts for its platforms too.
+  allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. (With everybody's time as the minimum, some
+  9,000 connections a day that the file promises there were gone.) A row for a station counts for its platforms too.
 - **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
   without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
 - Only the direction that the file gives. The way back has its own row or none.
-- Between stops of two files there is no given time.
+- Between stops of two files there is no given time. MOTIS keeps no time over 255 minutes: two Swedish stops ask for 5 and 10 hours.
 - Ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
   publisher's time, even when that is longer than 15 minutes. "Not possible" (type 3) isn't read, as before.
 
