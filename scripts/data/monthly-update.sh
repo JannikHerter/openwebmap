@@ -36,6 +36,7 @@
 #      kept for 90 days; the box keeps what it downloaded in the last 7 days),
 #      SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how Wikimedia
 #      reaches the operator; default names https://<OWM_SITE> from the box's infra/.env),
+#      OFFLINE_LIMIT_SPEEDS (build-offline.sh),
 #      and remote-build.sh's options (RSYNC_OPTS="--bwlimit=3m", DRY_RUN=1, …).
 set -euo pipefail
 
@@ -64,8 +65,9 @@ if [[ $ONLY != offline ]]; then
 fi
 
 log "step 2: the offline regions, on $SERVE"
-ua=""
-[[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
+pass=""
+[[ -n ${WIKI_USER_AGENT:-} ]] && pass="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
+[[ -n ${OFFLINE_LIMIT_SPEEDS:-} ]] && pass+=" OFFLINE_LIMIT_SPEEDS=$(printf '%q' "$OFFLINE_LIMIT_SPEEDS")"
 # As with the tiles and search jobs, the serve host's checkout can predate
 # the expansion. Send only these files and leave its checkout untouched.
 files=(build-offline.sh offline-regions.tsv offline-virtual.py offline-wiki-texts.py pack-routing.py regions.sh)
@@ -94,7 +96,7 @@ OFFLINE_SUMS
 )
 site=\$(sed -n 's/^OWM_SITE=//p' infra/.env | tail -n 1)
 export WIKI_USER_AGENT="OpenWebMap offline-region-builder (https://\${site:-openwebmap})"
-$ua setsid nohup nice -n 10 bash -c '
+$pass setsid nohup nice -n 10 bash -c '
   bash "\$1/scripts/data/build-offline.sh"
   result=\$?
   rm -r -- "\$1"

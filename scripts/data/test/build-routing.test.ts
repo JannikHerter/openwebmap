@@ -163,7 +163,10 @@ describe("build-routing.sh", () => {
     );
     expect(calls()).not.toContain("docker compose");
     expect(config("build.json")).toEqual({ max_cache_size: 200_000_000 });
-    expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
+    expect(config("valhalla.json")).toEqual({
+      max_cache_size: 1_000_000_000,
+      owm_limit_speeds: true,
+    });
   });
 
   it("takes the list of closed ferries along, and builds no extract made with another", async () => {
@@ -200,6 +203,7 @@ describe("build-routing.sh", () => {
     expect(r.code, r.out).toBe(0);
     expect(calls()).not.toContain("compiled");
     expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
+    expect(config("valhalla.json")).not.toHaveProperty("owm_limit_speeds");
     expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
   });
 
@@ -249,6 +253,7 @@ describe("build-routing.sh", () => {
       max_cache_size: 1_000_000_000,
       use_lru_mem_cache: false,
       lru_mem_cache_hard_control: false,
+      owm_limit_speeds: true,
     });
   });
 
