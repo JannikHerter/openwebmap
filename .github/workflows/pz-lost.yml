@@ -1,0 +1,39 @@
+name: Trial - lost trips
+# is a trip of the first list only pushed off it, or gone? The timetables of the run named in lost.run, without live data
+on:
+  push:
+    branches: [t3/transit-paris-trial]
+    paths: [trial/lost.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 25 }
+  lost:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Data and images
+        run: |
+          mkdir -p w out; from=$(cat trial/lost.run); sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-image -D i2; zstd -dcq i2/motis-given.tar.zst | docker load -q; rm -r i2) &
+          for s in now given paris; do (mkdir "p-$s"; gh release download trial-transit-countries -p "set-pz-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s"; mv "w/pz-$s" "w/$s") & done; wait
+      - name: Page on until each trip is found
+        run: |
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt; wc -l w/q.txt
+          for x in now:2.11.4-mmap:18201 given:given:18202 paris:given:18203; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --memory 4g --memory-swap 4g -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" localhost/openwebmap-motis:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null; done
+          python3 -I trial/lost.py w/q.txt 18202 18203 | tee out/paris.txt | head -60
+          python3 -I trial/lost.py w/q.txt 18201 18202 | tee out/given.txt | head -60
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-lost, path: out, retention-days: 1 }
