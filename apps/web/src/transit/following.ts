@@ -231,7 +231,8 @@ export function knownStill(
   const from = gotOff ? 1 : 0;
   const key = (way: TransitItinerary, of: typeof timesOf, skip = 0) =>
     of(way).slice(skip).join("|");
-  const old = new Map(before.ways.map((way) => [key(way, vehiclesOf, from), way]));
+  const rated = before.ways.filter((way) => known.has(way.id));
+  const old = new Map(rated.map((way) => [key(way, vehiclesOf, from), way]));
   /** How much later than with their trip one is there. */
   const both = own && before.own;
   const behind = (way: TransitItinerary, all: TransitItinerary[]) =>
