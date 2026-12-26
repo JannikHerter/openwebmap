@@ -122,7 +122,7 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
             val broken = brokenAt(ridesOf(live), Known(asked.said, before?.warned))
             val warned = broken?.takeIf { it.why == Lost.WILL_MISS }?.ride?.index
             val problem = "${broken?.why} ${broken?.ride?.index} ${found.own} ${found.aboard}"
-            showRated(asked, found.copy(warned = warned, problem = problem, broken = broken != null), before)
+            showRated(asked, found.copy(warned = warned, problem = problem, broken = broken != null || asked.said?.aboard == false), before)
         } catch (e: Exception) {
             if (e !is TransitException && e !is CancellationException) throw e
             currentCoroutineContext().ensureActive()

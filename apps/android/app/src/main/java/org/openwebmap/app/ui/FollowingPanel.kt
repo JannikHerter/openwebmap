@@ -44,6 +44,7 @@ import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
 import org.openwebmap.app.core.api.ridesOf
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.text.formatDuration
 import kotlin.math.roundToInt
 
 /**
@@ -204,11 +205,19 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
             )
             if (way != null) {
                 // (where to get off, for who sits in its first vehicle, and what to take then)
-                val aboard = ridesOf(way).firstOrNull()?.takeIf { moment.aboard }
-                if (aboard != null) GetOff(aboard, now)
-                TripRides(if (aboard == null) way else way.copy(legs = way.legs.drop(way.legs.indexOf(aboard.off) + 1)), now = way.end)
+                val rides = ridesOf(way)
+                val aboard = rides.firstOrNull()?.takeIf { moment.aboard }
+                if (aboard != null && aboard.off.end > now - 60_000) GetOff(aboard, now)
+                val legs = if (aboard == null) way.legs else way.legs.drop(way.legs.indexOf(aboard.off) + 1)
+                val walkS = legs.sumOf { it.durationS }
+                if (legs.any { it.kind == LegKind.TRANSIT }) {
+                    TripRides(way.copy(legs = legs), now = way.end)
+                } else if (walkS > 0) {
+                    Text(stringResource(R.string.walkFor, formatDuration(walkS, vm.strings)), style = MaterialTheme.typography.titleMedium)
+                }
                 There(way, way.chances)
-                Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
+                // (there is nothing to follow on a walk)
+                if (rides.isNotEmpty()) Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
             } else if (moment.none) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
             }

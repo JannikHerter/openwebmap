@@ -35,6 +35,9 @@ class TripServiceTest : ViewModelTestBase() {
     /** Minutes the first train is late, and whether the second one runs. */
     private var late = 0L
     private var cancelled = false
+
+    /** The second train ends early, and they can walk from there. */
+    private var walks = false
     private var now = at("17:45")
 
     private fun at(time: String) = Instant.parse("2026-11-20T$time:00Z").toEpochMilli()
@@ -45,7 +48,13 @@ class TripServiceTest : ViewModelTestBase() {
         val rides = (0 until legs.length()).map { JSONObject(legs.getJSONObject(it).toString()) }.filter { it.has("tripId") }
         for (time in listOf("startTime", "endTime")) rides[0].put(time, Instant.parse(rides[0].getString(time)).plusSeconds(late * 60).toString())
         if (cancelled) rides[1].put("cancelled", true)
-        return JSONObject().put("own", true).put("rides", JSONArray(rides.map { it.put("realTime", true) })).put("plan", plan).toString()
+        if (walks) {
+            rides[1].put("to", JSONObject(rides[1].getJSONObject("to").toString()).put("cancelled", true))
+            val whole = plan.getJSONArray("itineraries").getJSONObject(0)
+            plan.put("direct", JSONArray().put(JSONObject(whole.toString()).put("legs", JSONArray().put(legs.getJSONObject(0)))))
+            plan.put("itineraries", JSONArray())
+        }
+        return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", true) })).put("plan", plan).toString()
     }
 
     private fun follow(): ServiceController<TripService> {
@@ -116,6 +125,16 @@ class TripServiceTest : ViewModelTestBase() {
         assertNull(container.following.state.value)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
         assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    fun `a train that ends a walk away from there`() {
+        follow()
+        walks = true
+        wakeAt("17:46")
+        assertTrue(title(alert)!!, title(alert)!!.startsWith("ICE 118 does not stop in Düsseldorf Hbf"))
+        val text = alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, text.startsWith("${app.getString(R.string.followWalk)} · There at "))
     }
 
     @Test

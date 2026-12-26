@@ -95,7 +95,7 @@ data class FollowAnswer(
     val pending: Boolean = false,
 ) {
     /** The ways next to their trip, or instead of what is left of it. */
-    private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0)
+    private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0) + listOfNotNull(plan?.walk?.takeIf { !own })
     internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
 
     /** Tells whether an answer says something else than another one. */
@@ -133,8 +133,10 @@ data class FollowAnswer(
 
     /** (A minute for the clocks.) */
     private fun isOpen(way: TransitItinerary, now: Long): Boolean {
-        val first = ridesOf(way).firstOrNull() ?: return true
-        return (if (aboard) first.off.end else first.on.start) > now - 60_000
+        val rides = ridesOf(way)
+        // (without a connection the last answer may be from before they got off)
+        val until = (if (aboard) rides.getOrNull(1)?.on?.start ?: way.end else rides.firstOrNull()?.on?.start) ?: return true
+        return until > now - 60_000
     }
 }
 
@@ -400,6 +402,6 @@ internal data class MotisFollowing(
 internal data class MotisWhereabouts(val aboard: Boolean = false)
 
 internal fun followQuestion(followed: FollowedTrip): String? = followedRides(followed.trip)?.let { rides ->
-    val told = Told(followed.answer?.warned, better = followed.answer?.suggests == true)
+    val told = Told(followed.answer?.warned, better = followed.answer?.let { it.suggests && !it.broken } == true)
     lenientJson.encodeToString(FollowQuestion(followed.query, rides, Instant.ofEpochMilli(followed.trip.start).toString(), followed.said, told))
 }

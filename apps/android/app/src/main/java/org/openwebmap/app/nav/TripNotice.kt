@@ -26,7 +26,7 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
     val moment = trip.at(now)
     val there = there(context, trip.shown, trip.answer?.ownChances?.sure)
     // (with another way they aren't told to go on with the one that doesn't work any more)
-    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, moment.aboard) }.orEmpty())
+    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, moment.aboard, now) }.orEmpty())
     return when (val step = moment.step) {
         TripStep.Walk -> TripNotice(context.getString(R.string.followWalk), there, trip.shown.end)
         is TripStep.Board -> TripNotice(boardText(context, step.ride), lines(step.ride.on.from.name.forDisplay(60), there), step.ride.on.start)
@@ -42,7 +42,7 @@ internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNo
 /** What is said with a sound about `what`. */
 internal fun tripAlert(context: Context, trip: FollowedTrip, now: Long, what: News): TripNotice {
     val moment = trip.at(now)
-    val way = moment.way?.let { wayText(context, it, moment.aboard) }.orEmpty()
+    val way = moment.way?.let { wayText(context, it, moment.aboard, now) }.orEmpty()
     val step = moment.step
     return when {
         what == News.LOST -> TripNotice(lostText(context, moment), way)
@@ -72,12 +72,12 @@ private fun there(context: Context, trip: TransitItinerary, sure: Long?): String
 }
 
 /** What to do on another way: where to get off, for who sits in its first vehicle, or what to take. */
-private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean): String {
+private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean, now: Long): String {
     val rides = ridesOf(way)
     val take = rides.getOrNull(if (aboard) 1 else 0)
     return lines(
-        rides.firstOrNull()?.takeIf { aboard }?.let { offText(context, it) },
-        take?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" },
+        rides.firstOrNull()?.takeIf { aboard && it.off.end > now - 60_000 }?.let { offText(context, it) },
+        take?.let { "${rideText(context, it)} · ${it.on.from.name.forDisplay(40)}" } ?: context.getString(R.string.followWalk),
         there(context, way, way.chances?.sure),
     )
 }
