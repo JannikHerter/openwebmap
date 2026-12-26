@@ -558,6 +558,9 @@ async function cachedRental(
   }
 }
 
+/** No further terminal is tried after this: the apps wait 15 s. */
+const OTHER_TERMINALS_MS = 5_000;
+
 /**
  * Where to plan to (or from) when that end of the trip is an airport's own point: its terminals
  * with a stop in reach, the main one first (none: no stop near any). Undefined: no airport.
@@ -626,16 +629,27 @@ export async function plan(
   // (most plans: at once, with nothing to wait for)
   if (!starts && !goals) return planBetween(deps, params, signal);
   const [from = [], to = []] = await Promise.all([starts, goals]);
-  // the main terminal is the largest, which isn't always one that public transport serves then
-  for (let i = 0; i < Math.max(from.length, to.length); i++) {
-    const [a, b] = [from[Math.min(i, from.length - 1)], to[Math.min(i, to.length - 1)]];
+  // The main terminal is the largest, which isn't always one that public transport serves then:
+  // the others follow, the pairs with the main ones first
+  const pairs = (from.length ? from : [undefined])
+    .flatMap((a, i) => (to.length ? to : [undefined]).map((b, j) => ({ a, b, rank: i + j })))
+    .filter(({ a, b }) => a || b)
+    .sort((x, y) => x.rank - y.rank);
+  const until = Date.now() + OTHER_TERMINALS_MS;
+  /** The way to a terminal without public transport. */
+  let direct: MotisPlan | undefined;
+  for (const { a, b, rank } of pairs) {
+    if (rank && Date.now() > until) break;
     const query = new URLSearchParams(params);
     if (a) query.set("fromPlace", `${a.lat},${a.lon}`);
     if (b) query.set("toPlace", `${b.lat},${b.lon}`);
-    const res = await planBetween(deps, query, signal);
-    if (res.itineraries.length || res.direct.length) return nameTerminals(res, a, b);
+    const res = nameTerminals(await planBetween(deps, query, signal), a, b);
+    // (no bus to a terminal farther away instead of a shorter walk)
+    const walkS = direct?.direct[0]?.duration ?? Number.POSITIVE_INFINITY;
+    if (res.itineraries.some((it) => it.duration < walkS)) return res;
+    if (res.direct.length) direct ??= res;
   }
-  return planBetween(deps, params, signal);
+  return direct ?? planBetween(deps, params, signal);
 }
 
 async function planBetween(

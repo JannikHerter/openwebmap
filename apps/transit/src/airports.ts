@@ -65,9 +65,11 @@ const AT_TERMINAL_M = 300;
 /** Sides of a building looked at, and how far apart they are at least. */
 const MAX_SIDES = 3;
 const SIDES_APART_M = 100;
-/** Walks to a terminal's own stops, and to the nearest one where it has none. */
+/** Walks to a terminal's own stops, and to the nearest others where none of those is in reach. */
 const OWN_WALK_S = 15 * 60;
 const FAR_WALK_S = 45 * 60;
+/** Stops farther away than that looked at, the nearest ones. */
+const FAR_STOPS = 5;
 /** A walk this much longer than twice the straight line leads round the airfield. */
 const DETOUR_S = 5 * 60;
 
@@ -263,15 +265,30 @@ function onWalls(walls: Ring[], p: LatLon): { at: LatLon; m: number } {
  * at the building, as at a terminal no longer in use. Undefined: no stop in reach.
  */
 async function doorOf(
-  { motis, valhalla }: DoorDeps,
+  deps: DoorDeps,
   { name, at, walls }: Terminal,
 ): Promise<{ door: Door; served: boolean } | undefined> {
+  const { motis, valhalla } = deps;
   const near = (await motis.stopsNear(at, FAR_WALK_S * valhalla.walkSpeed))
     .map((stop) => ({ stop, ...onWalls(walls, stop) }))
     .sort((a, b) => a.m - b.m);
   const own = near.filter(({ m }) => m <= AT_TERMINAL_M);
-  const stops = own.length ? own : near.slice(0, 1);
-  const maxS = own.length ? OWN_WALK_S : FAR_WALK_S;
+  const beside = await bestSide(deps, at, own, OWN_WALK_S);
+  const best =
+    beside ?? (await bestSide(deps, at, near.slice(own.length).slice(0, FAR_STOPS), FAR_WALK_S));
+  if (!best) return undefined;
+  const door = { lat: best.p.lat, lon: best.p.lon, ...(name ? { name } : {}) };
+  return { door, served: !!beside?.direct };
+}
+
+/** The side with the shortest walks to these stops; `at`: the middle of the building. */
+async function bestSide(
+  { valhalla }: DoorDeps,
+  at: LatLon,
+  stops: Array<{ stop: LatLon; at: LatLon }>,
+  maxS: number,
+): Promise<{ p: LatLon; direct: boolean } | undefined> {
+  if (!stops.length) return undefined;
   // the points of the walls closest to a stop, those that all the stops are closest to first
   const sums = new Map(
     stops.map((s) => [s.at, stops.reduce((sum, { stop }) => sum + distanceM(s.at, stop), 0)]),
@@ -295,10 +312,7 @@ async function doorOf(
       };
     }),
   );
-  const best = walked.filter((w) => w.reached).sort((a, b) => a.sum - b.sum)[0];
-  if (!best) return undefined;
-  const door = { lat: best.p.lat, lon: best.p.lon, ...(name ? { name } : {}) };
-  return { door, served: own.length > 0 && best.direct };
+  return walked.filter((w) => w.reached).sort((a, b) => a.sum - b.sum)[0];
 }
 
 /**

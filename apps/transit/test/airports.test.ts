@@ -6,6 +6,7 @@ import { Airports, pointInside } from "../src/airports.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import type { MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
+import { type AppDeps, createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const O = { lat: 50, lon: 8 };
@@ -151,6 +152,16 @@ describe("a terminal's door", () => {
     expect(doors?.slice(0, 2).map((d) => d.name)).toEqual(["New", "Old"]);
   });
 
+  it("looks at stops farther away when no way leads to those at the building", async () => {
+    const airports = await load(airport, terminal(2, "T", at, 200));
+    const far = stopAt("far", offset(at, -600, 0));
+    const d = deps([far]);
+    // (its walking trees only lead to `far`)
+    d.motis = new FakeMotis([north, far], () => ({ direct: [], itineraries: [] })).asMotis();
+    const [door] = (await airports.doorsAt(d, MIDDLE)) ?? [];
+    expect(distanceM(door as LatLon, offset(at, -100, 0))).toBeLessThan(2);
+  });
+
   it("is asked for again after an error", async () => {
     const airports = await load(airport, terminal(2, "T", at, 200));
     const d = deps([north]);
@@ -212,16 +223,26 @@ describe("a plan with an airport", () => {
       };
     };
 
-  async function setup(runs: (from: string, to: string) => boolean = () => true) {
-    const stops = [city, at1, at2];
+  async function setup(
+    runs: (from: string, to: string) => boolean = () => true,
+    more: { stops?: MotisStop[]; outlines?: string[] } = {},
+  ) {
+    const stops = [city, at1, at2, ...(more.stops ?? [])];
     const motis = new FakeMotis(stops, answer(runs));
     const airports = await load(
       airport,
       terminal(2, "Terminal 1", T1, 300),
       terminal(3, "Terminal 2", T2, 200),
+      ...(more.outlines ?? []),
     );
     const valhalla = new FakeValhalla(stops);
-    const deps = { motis: motis.asMotis(), valhalla, airports, maxPrePostS: 1800, maxDirectS: 0 };
+    const deps: AppDeps = {
+      motis: motis.asMotis(),
+      valhalla,
+      airports,
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+    };
     const ask = (from: LatLon, to: LatLon, more = {}) =>
       plan(
         deps,
@@ -253,6 +274,49 @@ describe("a plan with an airport", () => {
     expect(ends(await ask(O, MIDDLE))).toEqual(["START", "Terminal 2"]);
   });
 
+  it("walks to the main terminal only if no trip to another one is faster", async () => {
+    const village = offset(T1, 3900, 0);
+    const stops = [stopAt("village", offset(village, 100, 0))];
+    const { ask } = await setup((_, to) => to === "t2", { stops });
+    // Terminal 2 is 3 km on: 20 min on foot to the first, 24 min by bus to the second
+    const near = await ask(offset(T1, 1450, 0), MIDDLE, { maxDirectTime: "3600" });
+    expect(near.itineraries).toEqual([]);
+    expect(near.direct[0]?.legs[0]?.to.name).toBe("Terminal 1");
+    // 54 min on foot
+    const far = await ask(village, MIDDLE, { maxDirectTime: "3600" });
+    expect(ends(far)[1]).toBe("Terminal 2");
+  });
+
+  it("tries every pair of terminals between two airports", async () => {
+    const other = offset(O, -10_000, 0);
+    const [N, S] = [offset(other, 1500, 0), offset(other, -1500, 0)];
+    const { ask } = await setup((from, to) => from === "n" && to === "t2", {
+      stops: [stopAt("n", offset(N, 200, 0)), stopAt("s", offset(S, -200, 0))],
+      outlines: [
+        area(11, { aeroway: "aerodrome" }, other, 4000, 4000),
+        terminal(12, "North", N, 300),
+        terminal(13, "South", S, 200),
+      ],
+    });
+    expect(ends(await ask(other, MIDDLE))).toEqual(["North", "Terminal 2"]);
+  });
+
+  it("knows the terminals of a new file without a restart", async () => {
+    const { deps, motis } = await setup();
+    const terminals = deps.airports;
+    deps.airports = undefined;
+    const app = createApp(deps);
+    const ask = () =>
+      app.request(
+        `/api/v6/plan?fromPlace=${O.lat},${O.lon}&toPlace=${MIDDLE.lat},${MIDDLE.lon}&maxPostTransitTime=2700&numItineraries=1`,
+      );
+    await ask();
+    expect(motis.lastPlan?.query.get("toPlace")).toBe(`${MIDDLE.lat},${MIDDLE.lon}`);
+    deps.airports = terminals;
+    const res = (await (await ask()).json()) as MotisPlan;
+    expect(ends(res)[1]).toBe("Terminal 1");
+  });
+
   it("goes to the airport's own point when nothing runs to any terminal", async () => {
     const { ask, motis } = await setup(() => false);
     const res = await ask(O, MIDDLE, { maxPostTransitTime: "2700" });
@@ -268,12 +332,12 @@ describe("a plan with an airport", () => {
   });
 
   it("still plans when the terminals can't be looked up", async () => {
-    const { ask, deps, motis } = await setup();
+    const { ask, motis } = await setup();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(deps.airports, "doorsAt").mockRejectedValue(new Error("down"));
+    vi.spyOn(Airports.prototype, "doorsAt").mockRejectedValue(new Error("down"));
     await ask(O, MIDDLE, { maxPostTransitTime: "2700" });
     expect(motis.lastPlan?.query.get("toPlace")).toBe(`${MIDDLE.lat},${MIDDLE.lon}`);
     expect(error).toHaveBeenCalledWith(expect.stringContaining("terminals failed"), "down");
-    error.mockRestore();
+    vi.restoreAllMocks();
   });
 });

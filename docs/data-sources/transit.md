@@ -2209,8 +2209,8 @@ instead (`apps/transit/src/airports.ts`), for every app that asks.
   file, or without a terminal, the plan goes to the airport's point as before.
 - **Which terminal:** the largest first (at most four, none smaller than a quarter of it). Those tried last: piers
   and the like by name, those without a stop within 300 m (a terminal no longer in use), and those whose own stops
-  are only reached by a long detour (behind security). If no trip is found, the next one is tried, at last the airport's
-  own point.
+  are only reached by a long detour (behind security). If no trip is found (or only one slower than walking to the main terminal), the next one is
+  tried for up to 5 s, between two airports every pair, at last the airport's own point.
 - **Which side of it:** the one from which its stops are the shortest walk. From the middle of the
   building the walk often begins behind security: 22 min to Helsinki's station instead of 4. The
   side is looked up once per airport (~0.2 s, up to 16 walking trees) and kept until the service restarts, as an import makes it.
