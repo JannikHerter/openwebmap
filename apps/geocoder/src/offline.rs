@@ -454,7 +454,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     let mut ctx = Postings::default();
     let mut ctx_prefixes = Postings::default();
     let mut part_cache: HashMap<u32, Option<Names>> = HashMap::new();
-    let mut around_cache: HashMap<u32, Vec<String>> = HashMap::new();
+    let mut around_cache: HashMap<(u32, [u32; 5]), Vec<String>> = HashMap::new();
     let mut ccs: BTreeSet<String> = BTreeSet::new();
     let mut rev_docs: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let mut rev_streets: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -562,10 +562,10 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                     }
                 }
             }
-            // (the same for all documents of an address)
+            // (the same for all documents of an address: the same words may be one's county and another's municipality)
             let m = match info.t {
                 0 => &Vec::new(),
-                t => around_cache.entry(t).or_insert_with(|| around(e, &info, &mut part_cache)),
+                t => around_cache.entry((t, info.a)).or_insert_with(|| around(e, &info, &mut part_cache)),
             };
             cw.extend(m.iter().flat_map(|n| text::words(n)));
             if let Some(pc) = &info.pc {

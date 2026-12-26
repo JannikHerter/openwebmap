@@ -1828,8 +1828,11 @@ class OfflineSearch(val index: RegionIndex) {
                     val around = townsAround(info, terms, q, streetName)
                     val hcity = when {
                         cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) } -> Named.TOWN
-                        around.isNotEmpty() -> Named.AROUND
-                        else -> null
+                        around.isEmpty() -> null
+                        // a street called like its village, and the municipality: the whole address
+                        // ("Kremsbrücke 2 Krems in Kärnten")
+                        wholeStreet && cityNamed(info, q, "") -> Named.TOWN
+                        else -> Named.AROUND
                     }
                     inTown?.house(Target(id, i), h, reading, info, wholeStreet, own, around)
                     val himp = W.HN_IMP * imp
