@@ -189,6 +189,9 @@ mod tests {
         for wrong in ["4927.osc.gz", "927.osc.gz", "4929.osc.gz", "28.osc.gz", "day.osc.gz"] {
             assert_eq!(next(wrong, 4927), None, "{wrong}");
         }
+        // as on the server: the folders have the other digits
+        let day = |a, b, c| next(&format!("minute/{a}/{b}/{c}.osc.gz"), 7_430_858);
+        assert_eq!((day("007", "430", "859"), day("007", "429", "859")), (Some(7_430_859), None));
         assert_eq!(next("1.osc.gz", 0), None, "the store doesn't know its day");
     }
 }

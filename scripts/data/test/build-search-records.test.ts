@@ -1,0 +1,130 @@
+// scripts/data/build-search-records.sh, the page views it fetches: with the real curl against a server here, and a
+// stub `docker` that writes what the container would.
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+
+const SCRIPT = resolve(import.meta.dirname, "../build-search-records.sh");
+const VIEWS = "qrank.csv.gz";
+
+let root = "";
+/** What the server has: the file and its ETag. "broken": half a file and no more. */
+let views = { etag: '"a"', text: "Q1,10\n", broken: false };
+/** The answers it gave: status and the ETag it was asked with. */
+let answers: string[] = [];
+let server: Server;
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const known = req.headers["if-none-match"];
+    const status = views.broken ? 200 : known === views.etag ? 304 : 200;
+    answers.push(`${status} ${known ?? "-"}`);
+    const file = gzipSync(views.text);
+    res.writeHead(status, { etag: views.etag });
+    res.end(status === 304 ? undefined : views.broken ? file.subarray(0, 12) : file);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+});
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "owm-records-"));
+  views = { etag: '"a"', text: "Q1,10\n", broken: false };
+  answers = [];
+  mkdirSync(join(root, "bin"));
+  mkdirSync(join(root, "data"));
+  writeFileSync(join(root, "in.osm.pbf"), "x");
+  const port = (server.address() as AddressInfo).port;
+  const stub = (name: string, body: string) => {
+    writeFileSync(join(root, "bin", name), `#!/bin/bash\n${body}`);
+    chmodSync(join(root, "bin", name), 0o755);
+  };
+  stub(
+    "curl",
+    `PATH="\${PATH#*:}" exec curl "\${@/#https:\\/\\/qrank.toolforge.org/http:\\/\\/127.0.0.1:${port}}"\n`,
+  );
+  stub("docker", `[ "$1" != run ] || echo records >"$OWM_DATA/records/region.jsonl.zst.part"\n`);
+  return () => rmSync(root, { recursive: true });
+});
+
+const run = () =>
+  new Promise<{ code: number; stderr: string }>((done) => {
+    const env = {
+      ...process.env,
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      OWM_DATA: join(root, "data"),
+    };
+    execFile("bash", [SCRIPT, join(root, "in.osm.pbf")], { env }, (error, _stdout, stderr) =>
+      done({ code: error ? Number(error.code) : 0, stderr }),
+    );
+  });
+const file = (name: string) => join(root, "data/records", name);
+const text = () => gunzipSync(readFileSync(file(VIEWS))).toString();
+const older = () => {
+  const then = new Date(Date.now() - 40 * 86_400_000);
+  utimesSync(file(VIEWS), then, then);
+};
+
+it("downloads the page views once, and again only when there are others", async () => {
+  expect((await run()).code).toBe(0);
+  expect([answers, text()]).toEqual([["200 -"], "Q1,10\n"]);
+
+  // less than a month old: nobody is asked
+  expect((await run()).code).toBe(0);
+  expect(answers).toHaveLength(1);
+
+  // a month later the server has the same: nothing is sent, and it isn't asked again for a month
+  older();
+  expect((await run()).code).toBe(0);
+  expect(answers[1]).toBe('304 "a"');
+  expect([text(), Date.now() - statSync(file(VIEWS)).mtimeMs < 86_400_000]).toEqual([
+    "Q1,10\n",
+    true,
+  ]);
+
+  older();
+  views = { etag: '"b"', text: "Q1,20\n", broken: false };
+  expect((await run()).code).toBe(0);
+  expect([answers[2], text()]).toEqual(['200 "a"', "Q1,20\n"]);
+  older();
+  await run();
+  expect(answers[3]).toBe('304 "b"');
+  expect(readdirSync(join(root, "data/records")).sort()).toEqual([
+    "qrank.csv.gz",
+    "qrank.etag",
+    "region.jsonl.zst",
+  ]);
+});
+
+it("keeps the page views it has when half a file comes, and asks for the whole one again", async () => {
+  await run();
+  older();
+  views = { etag: '"b"', text: "Q1,20\n", broken: true };
+  const half = await run();
+  expect([half.code, text()]).toEqual([0, "Q1,10\n"]);
+  expect(half.stderr).toContain("using those of");
+  views.broken = false;
+  await run();
+  expect([answers.at(-1), text()]).toEqual(['200 "a"', "Q1,20\n"]);
+});
+
+it("without any page views it stops instead of making records without them", async () => {
+  views.broken = true;
+  expect((await run()).code).toBe(1);
+  expect(existsSync(file("region.jsonl.zst"))).toBe(false);
+});
