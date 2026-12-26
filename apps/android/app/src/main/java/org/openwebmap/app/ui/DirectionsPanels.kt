@@ -329,8 +329,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                TransitResults(vm, ui, scroll)
-                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                TransitResults(vm, ui, scroll) {
+                    PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                }
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)

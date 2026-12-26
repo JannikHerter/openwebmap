@@ -3622,12 +3622,16 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("sharingLine").assertTextContains(app.getString(R.string.sharingSearching))
         assertEquals(0, shown("shared-0"))
         saveScreen("transit-sharing-searching")
+        // (also where it is below the fold)
+        val pin = { compose.onNodeWithTag("pinRoute").fetchSemanticsNode().positionInRoot.y }
+        val pinned = pin()
         val before = listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1"))
         held.complete(true)
         waitForTag("shared-0")
         // three trips, the shortest 25 minutes; none is there sooner than the first list's
         line.assertTextContains(app.resources.getQuantityString(R.plurals.sharingTrips, 3, 3, "25 min"))
         assertEquals("nothing in the first list moves", before, listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1")))
+        assertEquals("nor does the button below it", pinned, pin())
         saveScreen("transit-sharing-found")
         assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
         // to the second list, to one of its trips, back to that list, and back to where it began,

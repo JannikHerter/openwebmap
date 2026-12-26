@@ -210,10 +210,11 @@ internal fun RentalsPanel(vm: AppViewModel, ui: UiState) {
 /**
  * The connections found, with earlier and later ones a tap away. Those with shared vehicles come
  * later, in a list of their own below the others. [scroll]: of the panel they are in, for the way
- * from the line above the connections to that list and back.
+ * from the line above the connections to that list and back. [actions]: below the first list, where
+ * the later one doesn't push them away.
  */
 @Composable
-internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? = null) {
+internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? = null, actions: @Composable () -> Unit = {}) {
     val plan = ui.visiblePlan ?: return
     val strings = vm.strings
     val rentals = ui.panel == Panel.RENTALS
@@ -243,6 +244,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
+        actions()
         if (shared != null) {
             Text(
                 stringResource(R.string.useSharing),
