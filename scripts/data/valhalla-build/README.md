@@ -124,30 +124,30 @@ speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at
 Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
 
 The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
-on every ramp of at least 100 m. "Typical miss" is the median of how far we are off, whichever way:
+on the stretches of at least 100 m that are mostly ramp and have five good measurements or more. "Typical miss" is the median of how far we are off, whichever way:
 
 | Dutch ramps | Stretches | Time off, before | After | Typical miss |
 |---|---:|---:|---:|---:|
 | Measured by cars' positions, all | 3,344 / 3,314 | +25 % / +29 % | +5 % / +7 % | 28 → 13 % / 31 → 14 % |
-| of these in Zeeland, Groningen, Gelderland (not in the fit) | 420 / 405 | +31 % / +32 % | +6 % / +7 % | 34 → 13 % / 33 → 13 % |
+| of these in three areas not in the fit (rectangles around Zeeland, Groningen, Gelderland) | 420 / 405 | +31 % / +32 % | +6 % / +7 % | 34 → 13 % / 33 → 13 % |
 | Loops in the road | 202 / 201 | +17 % / +18 % | +10 % / +10 % | 18 → 11 % / 18 → 10 % |
 
 - Worse than before: motorway ramps with a limit of 70 (37 stretches, 5 % too long → 17 %) and 80 (81, 1 % → 5 %). The average is above
   the limit there, and we don't plan faster than the limit.
 - Motorway ramps with a limit of 130 (105 stretches, 12 % too fast) and with traffic lights (89, 31 % too fast) keep the average, because the
-  rule made them 21 % and 34 % too fast. The wait at lights isn't in the graph. For ramps with a light on other roads the rule helps.
+  rule made them 21 % and 34 % too fast. The wait at lights isn't in the graph. For ramps with a light on primary and secondary roads the rule helps, on trunk roads it hardly matters.
 - These two exceptions were computed edge by edge from two graphs from the same map data, with and without the rule, not measured on a graph built with them.
 - German ramps weren't measured.
 
 **Whole trips** got better with both rules, for roads and ramps (graphs with and without them, before the two exceptions). 1,094 random car trips,
 each with at least 60 % of its way (70 % of what differs) measured by cars' positions on 24 and 25 December, 18 s added per traffic light:
 
-| Dutch car trips | Typical miss of the planned time | Real time of the way we choose, mean of all trips |
+| Dutch car trips | Typical miss of the planned time | Estimated real time of the way we choose, mean of all trips |
 |---|---:|---:|
 | All | 9 → 4 % / 11 → 5 % | −6 s (−9 to −2) / −5 s (−9 to −3) |
 | Under 10 km | 7 → 7 % / 8 → 6 % | −2 s (−5 to +2) / −2 s (−6 to +2) |
 
-So the new ways are a little faster, and on short trips no slower as far as this shows. Short trips are now planned 4 to 7 % too short, before 4 to 6 % too
+So the new ways are a little faster. On short trips the difference is too small to tell. They are now planned 4 to 7 % too short, before 4 to 6 % too
 long: the router hardly counts the wait at lights. Rush hours weren't measured.
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
