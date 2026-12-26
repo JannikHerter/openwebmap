@@ -186,20 +186,20 @@ measured time is their median. "Miss" is the median distance from it, "change" t
 | Trunk roads, limit 100 | 387 | 5.5 → 3.9 % | −3.9 to −0.6 | 5.2 → 6.0 % | −3.2 to +2.1 |
 | Loops in the road, all | 696 | 4.9 → 4.5 % | −0.9 to 0.0 | 5.4 → 5.1 % | −0.8 to +0.1 |
 | Many lights: ramps of motorways | 8 | 31 → 10 % | −27.9 to −5.2 | 27 → 7 % | −20.5 to −4.9 |
-| Many lights: ramps of trunk roads | 10 | 27 → 36 % | +5.8 to +17.9 | 18 → 21 % | −9.9 to +19.7 |
-| Many lights: **ramps of primary roads** | 19 | 18 → 25 % | +0.7 to +15.5 | 11 → 20 % | +2.1 to +16.3 |
+| Many lights: ramps of trunk roads | 8 | 22 → 34 % | +3.5 to +17.9 | 14 → 17 % | −0.9 to +19.7 |
+| Many lights: **ramps of primary roads** | 18 | 20 → 26 % | +1.2 to +16.0 | 13 → 21 % | +2.6 to +16.3 |
 
 (The stretches are the first day's. The two graphs come from two copies of the same day's map; stretches with another road in them are left out, 1 of 7,504.) So
 single-carriageway roads and motorway ramps get clearly better, motorways hardly: cars drive faster than the limit there and we don't plan that. **Worse on both days:
-ramps of primary roads with many lights**, now planned 20 to 25 % too short. The router doesn't count the wait there, with or without learned speeds. On 307 ramps
+ramps of primary roads with many lights**, now 21 to 26 % off, planned too short. The router doesn't count the wait there, with or without learned speeds. On 307 ramps
 with a light in the provinces we learn from, each hidden in turn, the learned speeds are as near or nearer, and keeping the old speed on the piece up to the light has
 no clear advantage: so there is no rule for them. **Not shown:** a gain against loops in the road, and on trunk roads. It is the same roads twice, and both days are holidays:
 nothing here says how good it is on a working day. Roads above 50 with traffic lights have hardly any cameras to compare with (8 stretches): we are nearer
 to the cars' positions there too, but those miss a part of the wait.
 
 Of the 10.4 million edges both graphs have (without shortcuts), 269,912 got another speed from the file: none with a limit up to 50, none above its limit. The file as
-first learned, on two graphs from one copy of the map: no truck faster, 135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main
-roads without a bike lane as before) and 6 of 263 truck trips.
+first learned, on two graphs from one copy of the map: no truck faster, 135 of 882 car trips take another way, 8 of 300 bike trips (0.7 instead of 0.8 km
+of them on main roads without a bike lane) and 6 of 263 truck trips.
 **Whether the changed ways are really faster isn't known**: hardly any of them was measured from end to end in provinces nothing was learned from.
 
 To learn again, from the archive of the live feeds (docs/data-sources/archive.md): `scripts/data/learned-speeds/run.sh <from> <to>`
