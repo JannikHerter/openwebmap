@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
-use owm_living::follow::{Follow, Source, take};
+use owm_living::follow::{Follow, Source, next_file, take};
 use owm_living::osc;
 use owm_living::region::Region;
 use owm_living::store::{Store, compare};
@@ -51,6 +52,19 @@ fn way(id: i64, version: u32, nodes: &[i64]) -> String {
 
 fn time(minute: u64) -> String {
     format!("2026-12-24T{:02}:{:02}:30Z", minute / 60, minute % 60)
+}
+
+#[test]
+fn the_next_file_is_the_one_that_follows() {
+    let next = |name: &str, sequence| next_file(Path::new(name), sequence).ok();
+    assert_eq!(next("a/5008.osc.gz", 5007), Some(5008));
+    assert_eq!(next("a/008.osc.gz", 5007), Some(5008));
+    assert_eq!(next("000002105.osc.gz", 2104), Some(2105));
+    // again, a gap, and names that say nothing
+    for wrong in ["5007.osc.gz", "007.osc.gz", "5009.osc.gz", "8.osc.gz", "changes.osc.gz", ""] {
+        assert_eq!(next(wrong, 5007), None, "{wrong}");
+    }
+    assert_eq!(next("1.osc.gz", 0), None, "nobody knows what this store has");
 }
 
 #[test]
@@ -130,15 +144,28 @@ fn follows_and_starts_again_from_each_day() {
         take(&mut fresh, None, parse(changes), 0).unwrap();
     }
     assert_eq!(compare(&live(), &fresh).unwrap().different, vec![]);
-    // what isn't needed any more is gone
+    // what isn't needed any more is gone, but for the live store before. Nobody else's folder is
     let there = |name: &str| dir.join(name).exists();
-    assert!(!there("live-7") && !there("minutes/000002104.osc.gz") && there("minutes/000002105.osc.gz"));
-    // a live store that is broken doesn't keep the next one from its place
+    assert!(there("live-7") && !there("minutes/000002104.osc.gz") && there("minutes/000002105.osc.gz"));
+    let others = ["live-backup", "live-007", "live-8-old"];
+    others.iter().for_each(|name| std::fs::create_dir(dir.join(name)).unwrap());
+    // a live store that is broken doesn't keep the next one from its place, and isn't one to go back to
     std::fs::write(dir.join("live/manifest"), "sequence").unwrap();
     server.add("daily", 9, &time(1105), &node(1, 2, 6.15));
     assert!(follow.minutes().is_err());
     follow.days().unwrap();
-    assert_eq!((live().kv.sequence, there("live-8"), there("live-9")), (2105, false, true));
+    let days = || [7, 8, 9, 10].map(|n| there(&format!("live-{n}")));
+    assert_eq!((live().kv.sequence, days()), (2105, [true, false, true, false]));
+    // a server that knows less than before: the next live store is as far as this one
+    server.add("minute", 2106, &time(1106), &node(1, 3, 6.17));
+    follow.minutes().unwrap();
+    let old = server.files.borrow()["minute/000/002/105.state.txt"].clone();
+    let new = server.files.borrow_mut().insert("minute/state.txt".into(), old).unwrap();
+    server.add("daily", 10, &time(1105), "");
+    follow.days().unwrap();
+    assert_eq!((live().kv.sequence, days()), (2106, [false, false, true, true]));
+    server.files.borrow_mut().insert("minute/state.txt".into(), new);
+    assert!(others.iter().all(|name| there(name)));
     // nothing new: nothing to do
     let asked = server.asked.borrow().len();
     follow.days().unwrap();

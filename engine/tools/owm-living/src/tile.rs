@@ -14,7 +14,7 @@ use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
 use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 
-use crate::base::Ready;
+use crate::base::{Base, Ready};
 use crate::bytes::Writer;
 use crate::cell::World;
 use crate::draw::{Drawing, Form, MAX_ZOOM, Reader, is_kept, tolerance_of};
@@ -217,7 +217,17 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     if layers.is_empty() {
         return Ok(Vec::new());
     }
-    let mut ready: BTreeMap<Layer, Vec<Ready>> = match reader.base {
+    write(layers, reader.base, tile)
+}
+
+/// A tile where nothing is but the ocean and the landcover. `render` gives none there: the store doesn't keep what
+/// no change can change.
+pub fn without_objects(base: &Base, tile: TileId) -> io::Result<Vec<u8>> {
+    write(BTreeMap::new(), Some(base), tile)
+}
+
+fn write(mut layers: BTreeMap<Layer, Vec<Item>>, base: Option<&Base>, tile: TileId) -> io::Result<Vec<u8>> {
+    let mut ready: BTreeMap<Layer, Vec<Ready>> = match base {
         Some(base) => base.features(tile)?.into_iter().collect(),
         None => BTreeMap::new(),
     };

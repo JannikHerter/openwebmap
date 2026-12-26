@@ -45,7 +45,17 @@ OSM publishes its minutely changes only for the whole planet, and a store of one
 mean at its border: a new street there can use an old node from outside. Geofabrik's daily files for the region know
 it, a day late. So `follow` keeps two stores. `base` takes the daily files. `live` is a fork of it (the packs are
 shared, so it takes hardly any space) plus the minutes since. When a new day comes, a new fork takes the place of the
-old one, and with it goes whatever the minutes got wrong. The log says how much that was.
+old one, and with it goes whatever the minutes got wrong. The log says how much that was. The old one stays a day
+longer, to go back to.
+
+## What isn't on the map
+
+Where OSM's data has a mistake, or we don't have all of it, the store has what OSM says, and the map leaves it out:
+
+- A road has a gap where the position of a point isn't known (at the region's border, see above).
+- An area or a line in more than about four million tiles of zoom 15 isn't drawn (`MOST_TILES` in `draw.rs`): a wood
+  as large as a continent is a mistake or vandalism. The program says it when a change brings one. It is a rule
+  about the thing itself, so a new store leaves out the same ones.
 
 ## The rule, and how it is tested
 

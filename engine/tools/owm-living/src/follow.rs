@@ -2,7 +2,8 @@
 //! one starts as a fork of the base and takes the planet's minutely files since. At the region's border those can
 //! miss something (`region.rs`), so the live store starts again from every new base, and a mistake lasts a day at most.
 //!
-//! In the folder: `base`, `live` (a link to the current `live-<day>`), and `minutes`, the files since the base.
+//! In the folder: `base`, `live` (a link to the current `live-<day>`), the `live-<day>` before it, to go back to, and
+//! `minutes`, the files since the base.
 //! Each step can stop anywhere and be done again.
 
 use std::collections::BTreeSet;
@@ -129,6 +130,20 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
     Ok(Some(base))
 }
 
+/// The number of `file`, if it is the next one after `sequence`. Its name says it: "4927.osc.gz", or as on the server only the
+/// last three digits, "927.osc.gz". One that is missing would stay a gap, and one taken twice would count too far, so that a
+/// later one is skipped.
+pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let digits = name.split('.').next().unwrap_or_default();
+    let next = sequence + 1;
+    let is_next = |n: u64| n == next || digits.len() == 3 && n == next % 1000;
+    if sequence == 0 || !digits.parse().is_ok_and(is_next) {
+        return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
+    }
+    Ok(next)
+}
+
 /// Takes the planet's minutely files that follow into a region's store. Their names are their sequence numbers. None
 /// may be missing: a gap would stay.
 pub fn take_minutes(
@@ -140,11 +155,7 @@ pub fn take_minutes(
     let mut sequence = store.kv.sequence;
     let mut picked = Picked::new(store, region);
     for file in files {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        if name.split('.').next().and_then(|n| n.parse().ok()) != Some(sequence + 1) {
-            return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
-        }
-        sequence += 1;
+        sequence = next_file(file, sequence)?;
         picked.add(osc::read(file)?)?;
     }
     let changes = picked.finish();
@@ -188,15 +199,18 @@ impl Follow<'_> {
         // from a run that was stopped: it can have more minutes than were kept
         remove(&new)?;
         let mut live = Store { kv: base.kv.fork(&new, from)? };
-        self.catch_up(&mut live, self.newest()?.sequence)?;
         // the one before stays open, wherever `live` leads
         let link = self.dir.join("live");
+        let before = fs::read_link(&link).ok();
         let old = link.exists().then(|| Store::open(&link));
+        // the server can say less than it said before: readers don't go back
+        let has = old.iter().flatten().map(|old| old.kv.sequence).max().unwrap_or(0);
+        self.catch_up(&mut live, self.newest()?.sequence.max(has))?;
         self.switch(&name)?;
         if let Some(Err(e)) = old.map(|old| self.say_how_wrong(old?, &live)) {
             (self.say)(format!("{name}: not compared with the one before: {e}"));
         }
-        self.tidy(&name, from)
+        self.tidy(&name, before.as_deref(), from)
     }
 
     /// Takes the planet's new minutes into the live store. Gives what it has now.
@@ -311,11 +325,21 @@ impl Follow<'_> {
         Ok(())
     }
 
-    fn tidy(&self, live: &str, from: u64) -> io::Result<()> {
+    /// What isn't needed any more goes: minutes, and live stores but for the one before, to go back to. If that one
+    /// is broken, the newest that isn't.
+    fn tidy(&self, live: &str, before: Option<&Path>, from: u64) -> io::Result<()> {
         let names = |dir: &Path| -> io::Result<BTreeSet<String>> {
             fs::read_dir(dir)?.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect()
         };
-        for old in names(self.dir)?.iter().filter(|n| n.starts_with("live-") && *n != live) {
+        let day = |name: &str| {
+            name.strip_prefix("live-")?.parse::<u64>().ok().filter(|n| name == format!("live-{n}"))
+        };
+        let mut old: Vec<String> =
+            names(self.dir)?.into_iter().filter(|n| day(n).is_some() && n != live).collect();
+        old.sort_by_key(|n| (before != Some(Path::new(n)), std::cmp::Reverse(day(n))));
+        let is_whole = |n: &String| Store::open(&self.dir.join(n)).is_ok_and(|s| s.kv.sequence > 0);
+        let kept = old.iter().position(is_whole);
+        for (_, old) in old.iter().enumerate().filter(|(at, _)| Some(*at) != kept) {
             remove(&self.dir.join(old))?;
         }
         let minutes = self.dir.join("minutes");

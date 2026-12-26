@@ -7,7 +7,7 @@
 //! positions no change file says. So a store that takes these changes is a fork (`Kv::fork`) of one that takes the
 //! region's own daily files, and starts from it again every day.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 
 use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS};
@@ -85,6 +85,8 @@ pub struct Picked<'a> {
     region: &'a Region,
     /// Of each object the last change.
     changes: BTreeMap<ObjId, Change>,
+    /// Node, then way, of the ways in `changes`.
+    ways_of: BTreeSet<(i64, i64)>,
     /// Read from the store, which stays as it is: they can go at any time.
     indexes: HashMap<(Section, u64), Index>,
     cells: HashMap<u64, Objects>,
@@ -92,7 +94,14 @@ pub struct Picked<'a> {
 
 impl<'a> Picked<'a> {
     pub fn new(store: &'a Store, region: &'a Region) -> Picked<'a> {
-        Picked { store, region, changes: BTreeMap::new(), indexes: HashMap::new(), cells: HashMap::new() }
+        Picked {
+            store,
+            region,
+            changes: BTreeMap::new(),
+            ways_of: BTreeSet::new(),
+            indexes: HashMap::new(),
+            cells: HashMap::new(),
+        }
     }
 
     pub fn finish(self) -> Vec<Change> {
@@ -162,17 +171,28 @@ impl<'a> Picked<'a> {
                 break;
             }
         }
-        self.changes.extend(last.into_iter().filter(|(id, _)| ours.contains(id)));
+        for (id, change) in last.into_iter().filter(|(id, _)| ours.contains(id)) {
+            if let Some(Change::Set(Object::Way(old))) = self.changes.remove(&id) {
+                for (node, _) in &old.nodes {
+                    self.ways_of.remove(&(*node, id.id));
+                }
+            }
+            if let Change::Set(Object::Way(way)) = &change {
+                self.ways_of.extend(way.nodes.iter().map(|(node, _)| (*node, id.id)));
+            }
+            self.changes.insert(id, change);
+        }
         Ok(())
     }
 
-    /// Whether the store has it after the files so far. Of a node: its position.
+    /// Whether the store has it after the files so far. A node is there too if only a way of ours names it: when a
+    /// file says at last where it is, we want to know.
     fn is_there(&mut self, id: ObjId) -> io::Result<bool> {
-        if let Some(change) = self.changes.get(&id) {
+        if let Some(change) = self.changes.get(&id).filter(|_| id.kind != Kind::Node) {
             return Ok(matches!(change, Change::Set(_)));
         }
         match id.kind {
-            Kind::Node => Ok(self.position(id.id)?.is_some()),
+            Kind::Node => Ok(self.position(id.id)?.is_some() || self.is_in_a_way(id.id)?),
             Kind::Way => Ok(!self.list(Section::WayCells, id.id)?.is_empty()),
             Kind::Relation => {
                 // most of the planet's relations are in no block of ours
@@ -180,6 +200,21 @@ impl<'a> Picked<'a> {
                 Ok(self.store.relations(block)?.contains_key(&id.id))
             }
         }
+    }
+
+    /// Asked only for a node without a position: there are few in our ways.
+    fn is_in_a_way(&mut self, node: i64) -> io::Result<bool> {
+        if self.ways_of.range((node, i64::MIN)..=(node, i64::MAX)).next().is_some() {
+            return Ok(true);
+        }
+        for cell in self.list(Section::NodeCells, node)? {
+            let objects = self.store.objects(crate::cell::Cell(cell))?;
+            let mut ways = objects.ways.values().filter(|w| w.nodes.iter().any(|n| n.0 == node));
+            if ways.any(|w| !self.changes.contains_key(&ObjId { kind: Kind::Way, id: w.id })) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn position(&mut self, node: i64) -> io::Result<Option<Pos>> {

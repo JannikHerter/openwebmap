@@ -178,8 +178,13 @@ impl Random {
     }
 }
 
+fn dir_of(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()))
+}
+
+/// The same, empty.
 fn dir(name: String) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()));
+    let dir = dir_of(&name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -418,6 +423,61 @@ fn an_area_that_turns_round_looks_the_same() {
     old.push(way(1, FOREST, &ring));
     compare_states("turned-round", &old, &[way(1, FOREST, &back)]);
     compare_states("turned-round-and-changed", &old, &[way(1, FOREST, &changed)]);
+}
+
+#[test]
+fn a_road_has_a_gap_where_a_point_isnt_known() {
+    // about 700 m to the east each: tiles of zoom 15 are 0.8 km wide here
+    let mut old: Vec<Object> = [1, 2, 4, 5].map(|n| node(n, n as i32 * 1_000_000, 0)).into();
+    old.push(way(1, &[("highway", "residential")], &[1, 2, 3, 4, 5]));
+    let drawn = |name: &str| {
+        let store = Store::open(&dir_of(name)).unwrap();
+        let at = |lon: i32| {
+            let at = World::from(Pos { lon: 61_000_000 + lon, lat: 496_000_000 });
+            tiles::read(&store, TileId { z: 15, x: at.x >> 17, y: at.y >> 17 }).unwrap().is_some()
+        };
+        [1_500_000, 3_000_000, 4_500_000].map(at)
+    };
+    compare_states("gap", &old, &[]);
+    assert_eq!(drawn("gap"), [true, false, true]);
+    compare_states("gap-closed", &old, &[node(3, 3_000_000, 0)]);
+    assert_eq!(drawn("gap-closed"), [true, true, true]);
+}
+
+#[test]
+fn a_point_that_nobody_knew_is_taken_when_a_minute_has_it() {
+    let region = Region::parse("x\n1\n 6 49\n 7 49\n 7 50\n 6 50\nEND\nEND\n").unwrap();
+    let mut store = Store::open(&dir("unknown".into())).unwrap();
+    let road = |id, nodes: &[i64]| Change::Set(way(id, &[("highway", "residential")], nodes));
+    apply(&mut store, vec![Change::Set(node(1, 0, 0)), road(1, &[1, 2])]).unwrap();
+    // both outside of the region
+    let far = [2, 3].map(|id| Change::Set(node(id, 20_000_000, 0)));
+    let taken = |minutes: &[&[Change]]| {
+        let mut picked = Picked::new(&store, &region);
+        minutes.iter().for_each(|minute| picked.add(minute.to_vec()).unwrap());
+        picked.finish()
+    };
+    assert_eq!(taken(&[&far]), far[..1]);
+    // the road has another end now, or is gone
+    assert_eq!(taken(&[&[road(1, &[1, 3])], &far]), [far[1].clone(), road(1, &[1, 3])]);
+    let gone = Change::Delete(ObjId { kind: Kind::Way, id: 1 });
+    assert_eq!(taken(&[&[road(1, &[1, 3])], std::slice::from_ref(&gone), &far]), [gone]);
+}
+
+#[test]
+fn a_mistake_as_large_as_a_continent_isnt_drawn() {
+    // a wood of 60 by 60 degrees, and a road that goes from one end of it to the other 300 times
+    let corner =
+        |id, lon, lat| Object::Node(Node { id, version: 1, pos: Pos { lon, lat }, tags: Tags::default() });
+    let (west, east) = (-100_000_000, 500_000_000);
+    let mut old = vec![corner(1, west, 0), corner(2, east, 0), corner(3, east, 600_000_000)];
+    old.push(corner(4, west, 600_000_000));
+    let there_and_back: Vec<i64> = (0..300).flat_map(|_| [1, 2]).collect();
+    let new = [way(1, FOREST, &[1, 2, 3, 4, 1]), way(2, &[("highway", "motorway")], &there_and_back)];
+    compare_states("too-large", &old, &new);
+    let store = Store::open(&dir_of("too-large")).unwrap();
+    assert!(!store.kv.keys().iter().any(|k| k.0 == Section::Tiles));
+    assert_eq!(store.way(1).unwrap().map(|w| w.nodes.len()), Some(5), "the store has it all the same");
 }
 
 #[test]

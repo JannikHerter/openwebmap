@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::cell::{Bounds, World};
-use crate::model::Way;
+use crate::model::{Pos, Way};
 
 pub type Path = Vec<World>;
 
@@ -65,9 +65,14 @@ pub fn segment_touches(a: World, b: World, w: &Window) -> bool {
     clip_segment((a.x as i64, a.y as i64), (b.x as i64, b.y as i64), w).is_some()
 }
 
-/// A way's points as far as they are known, without points on top of each other.
-pub fn line(way: &Way) -> Path {
-    let mut path: Path = way.nodes.iter().filter_map(|n| n.1).map(World::from).collect();
+/// The lines of a way, without points on top of each other. Where a point isn't known the line ends, and the next
+/// one starts after it: nobody knows where the way goes in between.
+pub fn lines(way: &Way) -> impl Iterator<Item = Path> {
+    way.nodes.split(|n| n.1.is_none()).map(line).filter(|line| line.len() >= 2)
+}
+
+fn line(nodes: &[(i64, Option<Pos>)]) -> Path {
+    let mut path: Path = nodes.iter().filter_map(|n| n.1).map(World::from).collect();
     path.dedup();
     path
 }
@@ -86,7 +91,7 @@ pub fn rings(ways: &[&Way]) -> Vec<Path> {
         ways.iter().map(|w| w.nodes.len() >= 2 && w.nodes.iter().all(|n| n.1.is_some())).collect();
     for (at, way) in ways.iter().enumerate() {
         if free[at] && is_closed(way) {
-            rings.push(line(way));
+            rings.push(line(&way.nodes));
             free[at] = false;
         } else if free[at] {
             ends.entry(way.nodes[0].0).or_default().push(at);
