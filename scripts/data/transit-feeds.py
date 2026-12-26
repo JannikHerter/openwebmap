@@ -392,17 +392,27 @@ silent, silent_lock = collections.Counter(), threading.Lock()
 
 
 def connects(url, wait):
-    """Whether the server takes a connection now, and speaks TLS if it should (a refusal is an answer too)."""
+    """Whether one of the server's addresses takes a connection now, and speaks TLS if it should (a refusal
+    is an answer too). Takes `wait` seconds at most, for all of them."""
     to = urllib.parse.urlparse(url)
+    tls = to.scheme == "https"
     try:
-        with socket.create_connection((to.hostname, to.port or (443 if to.scheme == "https" else 80)), wait) as s:
-            if to.scheme == "https":
-                ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
-    except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
-        return True
+        found = socket.getaddrinfo(to.hostname, to.port or (443 if tls else 80), type=socket.SOCK_STREAM)
     except OSError:
         return False
-    return True
+    for family, _, _, _, address in found:
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as s:
+                s.settimeout(wait / len(found))
+                s.connect(address)
+                if tls:
+                    ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
+                return True
+        except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
+            return True
+        except OSError:
+            pass
+    return False
 
 
 def curl(url, *args):
@@ -416,8 +426,9 @@ def curl(url, *args):
     r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
                         "--connect-timeout", str(wait), "-A", UA, *args, url],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    away = r.returncode == 28 and not connects(url, wait)  # (28: a timeout)
+    away = r.returncode == 28 and host and not connects(url, wait)  # (28: a timeout)
     with silent_lock:
+        # (a file that was still loading may show that the server is back: then the others are tried again)
         silent[host] = silent[host] + 1 if away else 0
         if silent[host] == SILENT_FILES:
             print(f"    {host} doesn't answer: its other files aren't tried", flush=True)

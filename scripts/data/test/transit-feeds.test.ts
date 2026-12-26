@@ -655,6 +655,23 @@ print(s.getsockname()[1], flush=True); sys.stdin.read()`,
     }
   });
 
+  it("looks for a connection at all of a server's addresses", () => {
+    const out = python(
+      `import runpy, socket, sys
+connects = runpy.run_path(sys.argv[1])["connects"]
+good = socket.create_server(("127.0.0.1", 0)).getsockname()
+full = socket.create_server(("127.0.0.1", 0), backlog=0)
+silent = full.getsockname()
+first = socket.create_connection(silent)
+none = ("127.0.0.1", 1)
+for found in ([silent], [silent, good], [silent, none], [none, silent], [silent, silent]):
+    socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, 0, 0, "", address) for address in found]
+    print(connects("http://two.example/", 1))`,
+      join(SCRIPTS, "transit-feeds.py"),
+    );
+    expect(out.trim().split("\n")).toEqual(["False", "True", "True", "True", "False"]);
+  });
+
   it("asks a server again that takes connections but sends nothing in time", () => {
     const out = python(
       `import runpy, socket, sys
