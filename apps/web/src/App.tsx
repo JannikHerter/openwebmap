@@ -48,6 +48,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { readFollowed } from "./transit/followed.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -223,7 +224,8 @@ function UrlSync() {
       onCopy.current = false;
       const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
-      const before = { ...initialState, ...restored } as AppState;
+      const following = restored.following ? readFollowed() : undefined;
+      const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
       // opened after the card go too: that entry is the one under them.)
@@ -252,7 +254,7 @@ function UrlSync() {
       if (overTrip && sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({ type: "restore", snapshot: restored, following });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

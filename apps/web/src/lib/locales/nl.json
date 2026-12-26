@@ -1148,7 +1148,7 @@
   "followTakeWay": "Zo verder reizen",
   "followNone": "Geen andere route gevonden. Plan een nieuwe reis vanaf waar je bent.",
   "followNotOn": "Ik zit er niet in",
-  "followOn": "Ik zit er toch in",
+  "followOn": "Ik zit in {line}",
   "followStale": "Geen verbinding: de tijden zijn van {time}.",
   "followTimetable": "Nu geen actuele tijden: dit is de dienstregeling.",
   "chancesGuess": "geschat",

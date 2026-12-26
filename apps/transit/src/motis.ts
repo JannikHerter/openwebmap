@@ -51,9 +51,18 @@ export interface MotisVehicle extends MotisLeg {
 }
 
 /** One way of the parts of a vehicle's, with the name of the one that is `tripId`. */
-export function joined(parts: MotisLeg[], tripId: string): MotisVehicle | undefined {
+export function joined(legs: MotisLeg[], tripId: string): MotisVehicle | undefined {
+  // (when one number of it is cancelled the rest still runs)
+  const gone = (leg: MotisLeg, stop: MotisPlace) =>
+    leg.cancelled === true ? { ...stop, cancelled: true } : stop;
+  const parts = legs.map((leg) => ({
+    ...{ from: gone(leg, leg.from), to: gone(leg, leg.to), tripId: leg.tripId },
+    ...{ startTime: leg.startTime, endTime: leg.endTime },
+    between: (leg.intermediateStops ?? []).map((stop) => gone(leg, stop)),
+  }));
   const [first, last] = [parts[0], parts.at(-1)];
-  if (!first || !last) return undefined;
+  const named = legs.find((l) => l.tripId === tripId) ?? legs[0];
+  if (!first || !last || !named) return undefined;
   const between = parts.flatMap((leg, i): MotisPlace[] => {
     const next = parts[i + 1];
     // (it is at the same stop when its number changes: there with one, gone with the other)
@@ -63,11 +72,12 @@ export function joined(parts: MotisLeg[], tripId: string): MotisVehicle | undefi
       scheduledArrival: leg.to.scheduledArrival,
       arrivalTimestampReason: leg.to.arrivalTimestampReason,
       dropoffType: leg.to.dropoffType,
+      cancelled: leg.to.cancelled === true && next.from.cancelled === true,
     };
-    return [...(leg.intermediateStops ?? []), ...(change ? [change] : [])];
+    return [...leg.between, ...(change ? [change] : [])];
   });
   return {
-    ...(parts.find((l) => l.tripId === tripId) ?? first),
+    ...named,
     from: first.from,
     to: last.to,
     intermediateStops: between,

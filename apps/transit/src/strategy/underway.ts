@@ -74,6 +74,57 @@ const stopsOf = (leg: MotisLeg): MotisPlace[] => [
 const stationOf = ({ parentId: id }: MotisPlace) =>
   typeof id === "string" && id.trim() ? id : undefined;
 
+/** From getting on to getting off: a vehicle that goes on under another number is one ride. */
+export interface Seat {
+  /** Of its first part, among the trip's rides. */
+  first: number;
+  parts: FollowedRide[];
+  /** Seconds on foot after it. */
+  walk: number;
+}
+
+export function seatsOf(rides: FollowedRide[]): Seat[] {
+  const seats: Seat[] = [];
+  for (const [i, ride] of rides.entries()) {
+    const last = seats.at(-1);
+    if (last && ride.stay) {
+      last.parts.push(ride);
+      last.walk = ride.walk;
+    } else seats.push({ first: i, parts: [ride], walk: ride.walk });
+  }
+  return seats;
+}
+
+/** A seat's ride, from the `vehicles` of its parts. */
+export function rideIn({ parts }: Seat, vehicles: MotisVehicle[]): Riding | undefined {
+  const [first, last] = [parts[0] as FollowedRide, parts.at(-1) as FollowedRide];
+  const { toStopId, toParentId, arrival } = last;
+  const whole = { ...first, toStopId, toParentId, arrival };
+  // (one that is split goes on under two numbers: its last part's vehicle is the one)
+  for (const vehicle of vehicles) {
+    const found = rideOf(vehicle, whole);
+    if (found) return { ...found, leg: { ...found.leg, ...nameOf(vehicles[0] ?? vehicle) } };
+  }
+  return undefined;
+}
+
+/** For who sits in a vehicle that is reported as cancelled: it runs, so nothing of that report is true. */
+export function believed({ vehicle, leg, on, off }: Riding): Riding {
+  const stops = stopsOf(vehicle).map((stop) => ({ ...stop, cancelled: false }));
+  const runs = {
+    ...vehicle,
+    ...{ cancelled: false, from: stops[0] as MotisPlace, to: stops.at(-1) as MotisPlace },
+    intermediateStops: stops.slice(1, -1),
+  };
+  return { vehicle: runs, on, off, leg: { ...part(runs, stops, on, off), ...nameOf(leg) } };
+}
+
+/** Under which number and name one gets on. */
+const nameOf = ({ tripId, displayName, headsign, tripShortName, routeId }: MotisLeg) => ({
+  ...(tripId === undefined ? {} : { tripId }),
+  ...{ displayName, headsign, tripShortName, routeId },
+});
+
 /** The part of a vehicle's whole way that somebody rides; undefined: it doesn't stop there (any more). */
 export function rideOf(vehicle: MotisVehicle, ride: FollowedRide): Riding | undefined {
   const stops = stopsOf(vehicle);
@@ -98,7 +149,10 @@ export function rideOf(vehicle: MotisVehicle, ride: FollowedRide): Riding | unde
   if (last === undefined) return undefined;
   const leg = part(vehicle, stops, on, last);
   return {
-    leg: ride.stay ? { ...leg, interlineWithPreviousLeg: true } : leg,
+    // (who sits in it doesn't need the stop where its number changes)
+    leg: ride.stay
+      ? { ...leg, interlineWithPreviousLeg: true, cancelled: vehicle.cancelled === true }
+      : leg,
     ...{ vehicle, on, off: last },
   };
 }
@@ -279,12 +333,18 @@ export function aboard({ vehicle, on }: Riding, now: number): Aboard {
 
 /** Whether two trips use the same vehicles between the same stops. */
 export function isSameTrip(a: MotisItinerary, b: MotisItinerary): boolean {
-  const key = (it: MotisItinerary) =>
-    it.legs
-      .flatMap((l) =>
-        l.tripId ? [`${l.tripId} ${l.scheduledStartTime} ${l.scheduledEndTime}`] : [],
-      )
+  const key = ({ legs }: MotisItinerary) => {
+    const rides = legs.filter((l) => l.tripId);
+    // (one that goes on under another number is one ride here and may be two there)
+    return rides
+      .flatMap((l, i) => {
+        if (l.interlineWithPreviousLeg) return [];
+        const next = rides.findIndex((r, j) => j > i && !r.interlineWithPreviousLeg);
+        const last = rides.at(next < 0 ? -1 : next - 1) as MotisLeg;
+        return [`${l.tripId} ${l.scheduledStartTime} ${last.scheduledEndTime}`];
+      })
       .join("|");
+  };
   return key(a) === key(b);
 }
 

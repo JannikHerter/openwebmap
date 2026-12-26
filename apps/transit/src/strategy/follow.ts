@@ -3,12 +3,16 @@ import { type PlanDeps, parsePlace, plan } from "../plan.ts";
 import {
   aboard,
   type Broken,
+  believed,
   brokenAt,
   type FollowedRide,
   type Known,
   type Riding,
   restOf,
+  rideIn,
   rideOf,
+  type Seat,
+  seatsOf,
   type Whereabouts,
   whereabouts,
 } from "./underway.ts";
@@ -87,7 +91,10 @@ export function parseFollowed(text: string): Followed | undefined {
 export interface Following {
   /** Its rides with the times of now, without their way on the map. None: the timetable is another one now. */
   rides?: MotisLeg[];
-  /** Without: there. */
+  /**
+   * Without: there. A ride here and in `broken` is one from getting on to getting off: the first of
+   * those that one stays in.
+   */
   at?: Whereabouts;
   broken?: Broken;
   /** What one can do from here, with `chancesId` for `/v6/chances`, which suggests one of the ways. */
@@ -104,23 +111,46 @@ export async function follow(
 ): Promise<Following> {
   const now = (deps.now ?? (() => new Date()))().getTime();
   const vehicles = await Promise.all(asked.map((r) => deps.motis.vehicle(r.tripId, signal)));
-  const riding = vehicles.flatMap((v, i) => (v && rideOf(v, asked[i] as FollowedRide)) || []);
-  if (riding.length !== asked.length) return {};
+  const live = vehicles.flatMap((v, i) => (v && rideOf(v, asked[i] as FollowedRide)?.leg) || []);
+  const seats = seatsOf(asked);
+  // (what they say and were told is about a ride of the plan)
+  const seatOf = (ride: number) => seats.findLastIndex((s) => s.first <= ride);
+  const riding = seats.flatMap((seat) => {
+    const of = vehicles.slice(seat.first, seat.first + seat.parts.length).flatMap((v) => v ?? []);
+    const found = rideIn(seat, of);
+    if (!found) return [];
+    const inIt = said?.aboard && seats[seatOf(said.ride)] === seat;
+    return [inIt && found.leg.cancelled ? believed(found) : found];
+  });
+  if (live.length !== asked.length || riding.length !== seats.length) return {};
   const rides = riding.map((r) => r.leg);
-  const walks = asked.map((r) => r.walk);
-  const known = { said, warned: told?.missed };
+  const walks = seats.map((s) => s.walk);
+  const known = {
+    said: said && { ...said, ride: seatOf(said.ride) },
+    warned: told?.missed === undefined ? undefined : seatOf(told.missed),
+  };
+  const outside = <T extends { ride: number }>(it: T): T => ({
+    ...it,
+    ride: (seats[it.ride] as Seat).first,
+  });
   const at = whereabouts(rides, walks, now, known);
-  if (!at) return { rides };
+  if (!at) return { rides: live };
   const ride = rides[at.ride] as MotisLeg;
   const missed = said?.aboard === false && ms(ride.startTime) <= now;
   const broken = missed ? { ride: at.ride, why: "missed" as const } : brokenAt(rides, walks, known);
   const own = broken?.ride !== at.ride;
   const end = { name: "END", lat: to.lat, lon: to.lon };
   const here = at.aboard ? aboard(riding[at.ride] as Riding, now) : undefined;
-  // where they are: where the vehicle is next, where the last one left them, at the stop, or still
-  // at the start
-  const waiting = !!said || ms(ride.scheduledStartTime ?? ride.startTime) <= now;
-  const place = here ? here.next : waiting ? ride.from : rides[at.ride - 1]?.to;
+  // where they are: where the vehicle is next, at the stop once they have had the time to get there,
+  // where the last vehicle left them until then, or still at the start
+  const before = rides[at.ride - 1];
+  const there = at.aboard
+    ? now
+    : before
+      ? at.since + (walks[at.ride - 1] ?? 0) * 1000
+      : ms(ride.scheduledStartTime);
+  const waiting = said?.aboard === false || there <= now;
+  const place = here ? here.next : waiting ? ride.from : before?.to;
   const { lat, lon } = place ?? from;
   const params = new URLSearchParams(query);
   params.set("fromPlace", `${lat},${lon}`);
@@ -140,5 +170,11 @@ export async function follow(
     ...(Number.isNaN(deadline) ? {} : { deadline }),
   };
   const found = await plan({ ...deps, following }, params, signal);
-  return { rides, at, ...(broken ? { broken } : {}), plan: found, own };
+  return {
+    rides: live,
+    at: outside(at),
+    ...(broken ? { broken: outside(broken) } : {}),
+    plan: found,
+    own,
+  };
 }

@@ -1148,7 +1148,7 @@
   "followTakeWay": "Go this way",
   "followNone": "No other way was found. Plan a new trip from where you are.",
   "followNotOn": "I’m not on it",
-  "followOn": "I’m on it after all",
+  "followOn": "I’m on {line}",
   "followStale": "No connection: the times are from {time}.",
   "followTimetable": "No live times now: these are the timetable’s.",
   "chancesGuess": "a guess",

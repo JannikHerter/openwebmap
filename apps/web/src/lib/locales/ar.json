@@ -1260,7 +1260,7 @@
   "followTakeWay": "تابع بهذا الطريق",
   "followNone": "لم يُعثر على طريق آخر. خطّط لرحلة جديدة من مكانك.",
   "followNotOn": "لستُ على متنه",
-  "followOn": "أنا على متنه فعلاً",
+  "followOn": "أنا على متن {line}",
   "followStale": "لا يوجد اتصال: الأوقات منذ {time}.",
   "followTimetable": "لا أوقات مباشرة الآن: هذه أوقات الجدول.",
   "chancesGuess": "تقدير",

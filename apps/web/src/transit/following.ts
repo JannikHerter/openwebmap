@@ -137,7 +137,7 @@ export function brokenAt(rides: Ride[], known: Known = {}): Broken | undefined {
   const { said, warned } = known;
   for (const [i, ride] of rides.entries()) {
     const took = boarded(ride, known);
-    if (!took && (ride.on.cancelled || ride.off.cancelled)) return { ride, why: "cancelled" };
+    if (!took && ride.on.cancelled) return { ride, why: "cancelled" };
     const before = rides[i - 1];
     // (who says that they aren't in it is where it leaves)
     if (before && !took && ride.index !== said?.ride) {
@@ -145,7 +145,11 @@ export function brokenAt(rides: Ride[], known: Known = {}): Broken | undefined {
       if (there + (warned === ride.index ? STEADY_MS : 0) > ride.on.start)
         return { ride, why: "missed" };
     }
-    if (ride.off.to.cancelled && !(said && ride.index < said.ride)) return { ride, why: "skipped" };
+    // (or it doesn't go on under its other number; and of one that runs all the same, against the
+    // reports, they aren't true for its stops either)
+    const skips = ride.off.cancelled || ride.off.to.cancelled;
+    if (skips && !ride.on.cancelled && !(said && ride.index < said.ride))
+      return { ride, why: "skipped" };
   }
   return undefined;
 }
