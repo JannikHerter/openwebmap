@@ -1403,7 +1403,8 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn, and when a region starts downloading, for its progress. Both work without.
+  next turn, when a region starts downloading, for its progress, and when a trip by public
+  transport is [followed](#following-a-trip). All work without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1422,6 +1423,30 @@ install it from the track's opt-in link on the phone.
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.
 - Navigation needs the precise location. With only the approximate one the map and search
   work, and the navigation banner says what is missing.
+
+## Following a trip
+
+"Follow this trip" on an opened connection (part of the trial "95 % sure") shows the next step
+of a trip by public transport, and another way only when one is needed. How it works and what the
+service answers: [transit.md](data-sources/transit.md#following-a-trip). It goes by the clock and
+the live times: no position is asked for or sent. `core/api/Following.kt` is the port of the web
+app's `transit/following.ts`; `nav/TripFollower.kt` asks once a minute near a change and every three
+minutes between, until half an hour after the arrival. It is kept in memory: when Android ends
+the process, the trip is no longer followed.
+
+In the pocket (`nav/TripService`): one notification stays, with the next step and a countdown,
+also on the lock screen. A second one comes with a sound, once each, when they have to do something:
+
+- three minutes before getting off;
+- when a train is cancelled or will be missed, with the way to take instead;
+- when another way has become clearly better;
+- when their next train leaves from another platform.
+
+The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener: no
+permission needed) wakes it for the next question and the next step, and it stays awake until the
+answer is there, at most 30 s. The service is of type `specialUse`: none of Android's own types
+fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
+reason in the manifest.
 
 ## Timeline
 

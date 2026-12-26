@@ -1,8 +1,11 @@
 package org.openwebmap.app.nav
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,7 +94,10 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
             if (asked.answer?.plan == null) _state.update { it?.copy(answer = found, failed = false) }
             val full = questions.withChances(asked, found)
             _state.update { it?.copy(answer = full, failed = false) }
-        } catch (_: TransitException) {
+        } catch (e: Exception) {
+            if (e !is TransitException && e !is CancellationException) throw e
+            currentCoroutineContext().ensureActive()
+            // (cancelled, but not by us: another server was chosen, which doesn't know the trip)
             _state.update { it?.copy(failed = true) }
         }
     }

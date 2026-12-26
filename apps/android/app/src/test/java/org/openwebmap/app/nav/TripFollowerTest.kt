@@ -35,6 +35,7 @@ class TripFollowerTest {
 
     private val asked = mutableListOf<FollowedTrip>()
     private var down = false
+    private var otherServer = false
 
     private fun TestScope.follower() = TripFollower(
         this,
@@ -42,6 +43,7 @@ class TripFollowerTest {
             override suspend fun follow(trip: FollowedTrip): FollowAnswer {
                 asked += trip
                 if (down) throw TransitException("down")
+                if (otherServer) throw kotlinx.coroutines.CancellationException("another server")
                 return FollowAnswer(trip.trip.legs, TransitPlan(listOf(trip.trip, trip("other", 100, 200))), own = trip.said == null, at = testScheduler.currentTime)
             }
 
@@ -78,6 +80,12 @@ class TripFollowerTest {
         val state = follower.state.value!!
         assertTrue(state.failed && state.answer != null)
         down = false
+        otherServer = true
+        advanceTimeBy(min)
+        assertTrue(follower.state.value!!.failed)
+        otherServer = false
+        advanceTimeBy(min)
+        assertTrue(!follower.state.value!!.failed)
         follower.say(Said(0, aboard = false))
         runCurrent()
         assertEquals(Said(0, aboard = false), asked.last().said)
