@@ -553,7 +553,7 @@ def fetch(feed, old, seconds, checks):
         # (a file without a state is one from before state.json)
         if os.path.exists(path) and (old.get("imported") or not old):
             os.replace(path, path + ".prev")
-            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken")}
+            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken", *noted(good))}
         elif "prev" in old:
             new["prev"] = old["prev"]
         os.replace(part, path)

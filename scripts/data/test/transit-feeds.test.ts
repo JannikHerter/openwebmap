@@ -409,7 +409,13 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(late.out).toContain("a: its realtime couldn't be read since 2026-12-20");
     expect(await merged()).toBe(true);
     files["/rt"] = { body: live(field(5, LINE)) };
+    await run(["imported"]);
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-24", etag: '"2"' };
     expect((await on("2026-12-24")).code).toBe(0);
+    expect(state().a.rt_unread).toBeUndefined();
+    // not either when the file of that day breaks the import, and the one before is back
+    await run(["broken", "a", "why"]);
+    expect(state().a.date).toBe("2026-12-20");
     expect(state().a.rt_unread).toBeUndefined();
   });
 
