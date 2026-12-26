@@ -50,4 +50,5 @@ data steps.
   without osr (ADR 0012) 1.5 GB. Drop the patch once upstream has the change.
 - SNCB, De Lijn, STIB, TEC (all of domestic Belgium) and DELFI's realtime delays need a
   registration/API key; they are documented as "owner must register" and can be added to
-  transit-feeds.sh once keys exist.
+  transit-feeds.sh once keys exist. (Update, 2026-12-26: Belgium's timetables no longer need one, only its delays do:
+  [Belgium](../data-sources/transit.md#belgium-be).)
