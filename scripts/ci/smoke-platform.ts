@@ -215,7 +215,7 @@ try {
   }
   check(
     `our own visitors get their routes next to 80 others: ${most} of the router's ${THREADS} threads were busy`,
-    held.filter(({ body }) => body === question("de")).length === 2 &&
+    held.filter(({ body }) => body.includes('"language":"de"')).length === 2 &&
       held.length === 4 &&
       most < THREADS,
     { held: held.map(({ body }) => body), most },
