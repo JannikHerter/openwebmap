@@ -167,9 +167,20 @@ const between = (a: string, b: string) =>
   a === b ? (change.get(`${a} ${a}`) ?? 2 * MIN) : (onFoot(a).get(b) ?? NEVER) * 1000;
 const goes = (r: Ride) => call(r, "on").realDep < NEVER && call(r, "off").realArr < NEVER;
 
+/** When everybody hears that this ride isn't possible: before the first stretch on which the vehicle doesn't run, as in ../src/world.rs. */
+function told({ trip, on, off }: Ride): number {
+  const runs = (i: number) =>
+    (trip[i] as Call).realDep < NEVER && (trip[i + 1] as Call).realArr < NEVER;
+  let first = (trip[on] as Call).realDep === NEVER ? on : off - 1;
+  // (the stretch into the first stop that isn't served any more)
+  while (first > on && !runs(first - 1)) first--;
+  while (first <= on && first > 0 && !runs(first - 1)) first--;
+  return (trip[first] as Call).dep - NOTICE;
+}
+
 /** How late a vehicle is as far as one can know at `now`, NEVER if this ride of it is known not to be. */
 function lateAt(r: Ride, now: number): number {
-  if (!goes(r) && now >= call(r, "on").dep - NOTICE) return NEVER;
+  if (!goes(r) && now >= told(r)) return NEVER;
   let late = 0;
   for (const c of r.trip) {
     if (c.realArr <= now) late = c.realArr - c.arr;
@@ -248,6 +259,8 @@ async function lookAgain(
   now: number,
   ready: number,
   to: string,
+  /** Who came here with a vehicle has to change: not aboard the next one from here before that. */
+  changed = ready,
   deeper = LEVELS,
 ): Promise<{ rides: Ride[]; at: number } | undefined> {
   if (stop === to) return { rides: [], at: ready };
@@ -265,7 +278,9 @@ async function lookAgain(
     for (const [i, r] of rides.entries()) {
       const late = lateAt(r, now);
       const there =
-        i === 0 && where === call(r, "on").stop ? at : at + between(where, call(r, "on").stop);
+        i === 0 && where === call(r, "on").stop
+          ? Math.max(at, changed)
+          : at + between(where, call(r, "on").stop);
       // (gone, or not to be caught as it looks now)
       if (late === NEVER || call(r, "on").dep + late < there || call(r, "on").realDep < now) {
         if (i > 0) stuck.push({ rides: rides.slice(0, i), at, where });
@@ -294,7 +309,8 @@ async function lookAgain(
     for (const s of stuck)
       if (s.at < (seen.get(s.where)?.at ?? best?.at ?? NEVER)) seen.set(s.where, s);
     for (const s of [...seen.values()].sort((x, y) => x.at - y.at).slice(0, 4)) {
-      const on = await lookAgain(s.where, now, s.at + between(s.where, s.where), to, deeper - 1);
+      const change = s.at + between(s.where, s.where);
+      const on = await lookAgain(s.where, now, s.at, to, change, deeper - 1);
       if (on && on.at < (best?.at ?? NEVER)) best = { rides: [...s.rides, ...on.rides], at: on.at };
     }
   }
@@ -304,42 +320,63 @@ async function lookAgain(
 /** When one gets there with this connection as long as it works out, and what one finds after that. */
 async function follow(it: MotisItinerary, from: string, to: string, start: number) {
   let rides = ridesOf(it);
-  let [stop, ready, again] = [from, start, 0];
+  // where one is, since when, and from when on one can be aboard of something that leaves there
+  let [stop, ready, changed, again] = [from, start, start, 0];
   const giveUp = start + GIVE_UP;
+  const arrive = (at: Call) => {
+    [stop, ready] = [at.stop, at.realArr];
+    changed = ready + between(stop, stop);
+  };
   for (let i = 0; i < rides.length; ) {
     const r = rides[i] as Ride;
     const on = call(r, "on");
-    const there = stop === on.stop && i === 0 ? ready : ready + between(stop, on.stop);
+    const there = stop === on.stop ? changed : ready + between(stop, on.stop);
+    const known = goes(r) ? NEVER : told(r);
     let now: number | undefined;
-    if (!goes(r)) now = Math.max(ready, on.dep - NOTICE);
-    else if (on.realDep < there) now = there;
+    const cancelled = on.realDep === NEVER || known <= Math.max(ready, on.realDep);
+    const missed = !cancelled && on.realDep < there;
+    if (cancelled) now = Math.max(ready, known);
+    else if (missed) now = there;
     else if (again && on.realDep > Math.max(ready, on.dep + OVERDUE))
       now = Math.max(ready, on.dep + OVERDUE);
     if (now === undefined) {
+      // (it ends before one is there, which nobody knew: out at the last stop it serves)
+      const off = goes(r)
+        ? r.off
+        : r.trip.findLastIndex((c, k) => k > r.on && k < r.off && c.realArr < NEVER);
+      const left = off < 0 ? on : (r.trip[off] as Call);
       trace(
-        `    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} - ${clock(call(r, "off").realArr)} (${clock(call(r, "off").arr)}) ${call(r, "off").stop}`,
+        `    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} - ${clock(left.realArr)} (${clock(left.arr)}) ${left.stop}${off === r.off ? "" : ", where it ends"}`,
       );
-      [stop, ready] = [call(r, "off").stop, call(r, "off").realArr];
-      i++;
-      if (i === rides.length) return { at: stop === to ? ready : ready + between(stop, to), again };
-      continue;
+      if (off < 0) {
+        // (not even the next one: still where one got on)
+        [stop, ready, changed] = [on.stop, on.realDep, on.realDep];
+      } else arrive(left);
+      if (off === r.off) {
+        i++;
+        if (i === rides.length)
+          return { at: stop === to ? ready : ready + between(stop, to), again };
+        continue;
+      }
+      now = Math.max(ready, known);
+    } else {
+      // (who has walked over and missed it is there; the time to change is over)
+      if (missed) [stop, ready, changed] = [on.stop, there, there];
+      trace(
+        `    ${clock(now)} at ${stop}: ${cancelled ? "cancelled" : missed ? "missed" : "overdue"} the ${clock(on.dep)}`,
+      );
     }
-    // (who has walked over and missed it is there; the time to change is over)
-    if (on.realDep < there) [stop, ready] = [on.stop, there];
-    trace(
-      `    ${clock(now)} at ${stop}: ${goes(r) ? (on.realDep < there ? "missed" : "overdue") : "cancelled"} the ${clock(on.dep)}`,
-    );
     if (stop === to) return { at: ready, again };
     now = Math.max(now, ready);
-    let found = (await lookAgain(stop, now, now, to))?.rides;
+    let found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
     for (; !found && now < giveUp; now += 60 * MIN)
-      found = (await lookAgain(stop, now, now, to))?.rides;
+      found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
     if (!found || ++again > 30) return { at: NEVER, again };
-    ready = now;
+    [ready, changed] = [now, Math.max(now, changed)];
     // the late one is still the best: wait for it
-    if (found[0]?.trip === r.trip && goes(r) && on.realDep >= ready) {
+    if (found[0]?.trip === r.trip && goes(r) && on.realDep >= changed) {
       trace(`    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} waited for`);
-      [stop, ready] = [call(r, "off").stop, call(r, "off").realArr];
+      arrive(call(r, "off"));
       if (++i === rides.length)
         return { at: stop === to ? ready : ready + between(stop, to), again };
       continue;

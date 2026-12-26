@@ -1801,9 +1801,10 @@ timetables. MOTIS' ordinary searches don't do: made of 60 of them, the chances k
 real days in Germany, and we had asked for 80. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
-Delays and cancellations come together. Where a train hadn't run, 18 to 24 % of the regional ones that followed in the next hour at that station didn't either (2 to 3 % otherwise), and where the last
-four to the same place hadn't, 83 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before the first trouble two
-vehicles still count as independent.
+Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
+four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
 
 What it can't say: tickets for one train only
 aren't known; and nothing is measured outside Switzerland and Germany.

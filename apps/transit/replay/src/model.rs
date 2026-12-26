@@ -105,9 +105,11 @@ pub struct Learner {
     after_same: [[u32; 2]; ROW * CLASSES],
 }
 
-/// Another vehicle here came up to so many seconds late, later than that, or didn't run.
+/// What somebody at a stop has gone through: the last vehicle came up to so many seconds late, or later. Then the same again for somebody
+/// who on the way before had one that was later than the first limit, and for one that didn't run. Before these two: one didn't run here.
 const TROUBLE: [i32; 1] = [599];
-const TROUBLES: usize = TROUBLE.len() + 2;
+const RIDES: usize = TROUBLE.len() + 1;
+const TROUBLES: usize = 3 * RIDES + 1;
 /// How many other vehicles are looked at for each one.
 const OTHERS: usize = 3;
 /// The last one counts for so many seconds.
@@ -118,6 +120,11 @@ impl Default for Learner {
     fn default() -> Self {
         Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES], after: vec![0; TROUBLES * CLASSES * AHEADS * 2 * BINS], after_hops: [[0; 2]; TROUBLES * CLASSES], after_same: [[0; 2]; ROW * CLASSES] }
     }
+}
+
+/// One of `n`, the same each time.
+fn roll_among(n: u32, seed: u32) -> u32 {
+    (seed.wrapping_mul(2_654_435_761) >> 7) % n
 }
 
 fn cell(row: u16, ahead: i32, arrival: bool) -> usize {
@@ -195,66 +202,87 @@ impl Learner {
         }
     }
 
-    /// Delays and cancellations come together: what a vehicle does, by how another one here did.
+    /// Delays and cancellations come together: what a vehicle does, by what somebody may have gone through who changes to it.
     fn trouble(&mut self, w: &World) {
-        let mut at: Vec<Vec<u32>> = vec![Vec::new(); w.names.len()];
+        let mut here: Vec<Vec<u32>> = vec![Vec::new(); w.names.len()];
         for (c, call) in w.calls.iter().enumerate() {
-            at[call.stop as usize].push(c as u32);
+            here[call.stop as usize].push(c as u32);
         }
+        // when one is there with it; by the timetable, if it doesn't come
+        let comes = |c: u32| {
+            let call = &w.calls[c as usize];
+            if call.real_arr < NEVER { call.real_arr } else { call.arr }
+        };
+        for calls in &mut here {
+            calls.sort_unstable_by_key(|c| comes(*c));
+        }
+        let trip = |c: u32| w.trip_of[c as usize];
+        let end = |c: u32| w.trips[trip(c) as usize].first + w.trips[trip(c) as usize].calls;
+        let gone = |c: u32| if c + 1 < end(c) { !w.went(c) } else { w.calls[c as usize].real_arr >= NEVER };
         let mut dice = 1u32;
-        for here in &mut at {
-            here.sort_unstable_by_key(|c| w.calls[*c as usize].arr);
+        let mut roll = |n: usize| {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as usize % n
+        };
+        // some other vehicle that came within the hour before this one leaves
+        let mut other = |c: u32| {
+            let (calls, dep) = (&here[w.calls[c as usize].stop as usize], w.calls[c as usize].dep);
+            let from = calls.partition_point(|o| comes(*o) < dep - 3600);
+            let to = calls.partition_point(|o| comes(*o) < dep);
+            let o = (from < to).then(|| calls[from + roll(to - from)])?;
+            (trip(o) != trip(c) && !w.trips[trip(o) as usize].extra && !w.known(o)).then_some(o)
+        };
+        let late = |c: u32| bucket(&TROUBLE, comes(c) - w.calls[c as usize].arr);
+        for calls in &here {
             let mut same = std::collections::HashMap::new();
-            for c in here.iter() {
-                let call = &w.calls[*c as usize];
-                let trip = &w.trips[w.trip_of[*c as usize] as usize];
-                if *c + 1 >= trip.first + trip.calls || trip.extra || w.known(*c) || w.calls[trip.first as usize].dep >= crate::world::DAY {
+            let mut calls = calls.clone();
+            calls.sort_unstable_by_key(|c| w.calls[*c as usize].dep);
+            for c in calls {
+                let call = &w.calls[c as usize];
+                let t = &w.trips[trip(c) as usize];
+                if c + 1 >= end(c) || t.extra || w.known(c) || w.calls[t.first as usize].dep >= crate::world::DAY {
                     continue;
                 }
-                let way = |c: u32| (w.trips[w.trip_of[c as usize] as usize].class, w.calls[c as usize + 1].stop);
+                let gone_too = usize::from(!w.went(c));
                 // (how many in a row didn't run, and when the last one should have left)
-                let last: &mut (usize, i32) = same.entry(way(*c)).or_default();
+                let last: &mut (usize, i32) = same.entry((t.class, w.calls[c as usize + 1].stop)).or_default();
                 if call.dep - last.1 > SAME {
                     last.0 = 0;
                 }
                 if last.0 > 0 {
-                    self.after_same[(last.0.min(ROW) - 1) * CLASSES + trip.class as usize][usize::from(!w.went(*c))] += 1;
+                    self.after_same[(last.0.min(ROW) - 1) * CLASSES + t.class as usize][gone_too] += 1;
                 }
-                *last = (if w.went(*c) { 0 } else { last.0 + 1 }, call.dep);
-                let before = |m: i32| here.partition_point(|o| w.calls[*o as usize].arr < call.dep - m * 60);
-                let (from, to) = (before(60), before(5));
-                for _ in 0..OTHERS.min(to - from) {
-                    dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    let o = here[from + (dice >> 8) as usize % (to - from)];
-                    let other = &w.trips[w.trip_of[o as usize] as usize];
-                    if w.trip_of[o as usize] == w.trip_of[*c as usize] || other.extra || w.known(o) {
-                        continue;
-                    }
-                    let seen = &w.calls[o as usize];
-                    let gone = if o + 1 < other.first + other.calls { !w.went(o) } else { seen.real_arr >= NEVER };
-                    let state = if gone {
-                        TROUBLES - 1
-                    } else if seen.real_arr < NEVER {
-                        bucket(&TROUBLE, seen.real_arr - seen.arr)
+                *last = (if gone_too == 0 { 0 } else { last.0 + 1 }, call.dep);
+                for _ in 0..OTHERS {
+                    let Some(o) = other(c) else { continue };
+                    let state = if gone(o) {
+                        RIDES
                     } else {
-                        continue;
+                        // somebody came with it, from one of its stops before, and had something else in mind there
+                        let first = w.trips[trip(o) as usize].first;
+                        if o == first || w.calls[o as usize].real_arr >= NEVER {
+                            continue;
+                        }
+                        let on = first + roll_among(o - first, c);
+                        let before = if gone(on) { None } else { other(on) };
+                        match before {
+                            Some(b) if gone(b) => 1 + 2 * RIDES + late(o),
+                            Some(b) if late(b) > 0 => 1 + RIDES + late(o),
+                            _ => late(o),
+                        }
                     };
-                    self.after_hops[state * CLASSES + trip.class as usize][usize::from(!w.went(*c))] += 1;
-                    if trip.cut {
+                    self.after_hops[state * CLASSES + t.class as usize][gone_too] += 1;
+                    if t.cut {
                         continue;
                     }
-                    let start = w.calls[trip.first as usize].dep;
-                    for (i, x) in (*c..trip.first + trip.calls).enumerate() {
-                        let x_call = &w.calls[x as usize];
-                        let mut count = |ahead: i32, arrival: bool, diff: i32| {
-                            let cell = ((state * CLASSES + trip.class as usize) * AHEADS + bucket(&AHEAD, ahead)) * 2 + usize::from(arrival);
-                            self.after[cell * BINS + bin(diff)] += 1;
-                        };
-                        if i == 0 {
-                            count(call.dep - start, false, call.real_dep - call.dep);
-                        } else {
-                            count(x_call.arr - start, true, x_call.real_arr - x_call.arr);
-                        }
+                    let start = w.calls[t.first as usize].dep;
+                    let mut count = |ahead: i32, arrival: bool, diff: i32| {
+                        let cell = ((state * CLASSES + t.class as usize) * AHEADS + bucket(&AHEAD, ahead)) * 2 + usize::from(arrival);
+                        self.after[cell * BINS + bin(diff)] += 1;
+                    };
+                    count(call.dep - start, false, call.real_dep - call.dep);
+                    for x in &w.calls[c as usize + 1..end(c) as usize] {
+                        count(x.arr - start, true, x.real_arr - x.arr);
                     }
                 }
             }

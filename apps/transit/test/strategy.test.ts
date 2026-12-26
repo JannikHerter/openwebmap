@@ -99,8 +99,8 @@ describe("the delays for MOTIS", () => {
     for (const { kinds } of regions)
       for (const { curves, trouble: after } of kinds) {
         expect(curves).toHaveLength(cases);
-        // after one that was little late, very late, and didn't run
-        expect(after).toHaveLength(trouble.length + 2);
+        // after each kind of trouble (delay_curves.py)
+        expect(after).toHaveLength(3 * (trouble.length + 1) + 1);
         for (const x of after) expect(x.curves).toHaveLength((ahead.length + 1) * 2);
       }
     expect(regions[1]?.kinds.map((k) => k.kind)).toContain("REGIONAL_FAST");
@@ -111,15 +111,15 @@ describe("chances", () => {
   const tight = { ...trip(["1", "A", 0, "X", 60], ["2", "X", 66, "B", 120]), recommended: true };
   const direct = trip(["4", "A", 0, "B", 130]);
 
-  it("are when one is there in half of the cases, and in 95 of 100, on 3 of which something unforeseen happens", async () => {
+  it("are when one is there in half of the cases, and in 95 of 100 on real days", async () => {
     const { chances } = await run(
       [tight, direct],
       [
-        there({ 120: 0.3, 125: 0.2154, 180: 0.4646, 240: 0.02 }),
+        there({ 120: 0.3, 125: 0.2154, 180: 0.4716, 240: 0.013 }),
         there({ 131: 0.6, 150: 0.37 }, true),
       ],
     );
-    // (0.98 is 95 of 100; they come rounded)
+    // (0.987 is 95 of 100 there, and 0.515 half)
     expect(chances).toEqual([
       { likely: at(125), sure: at(180) },
       { likely: at(131), guessed: true },
@@ -203,11 +203,11 @@ describe("chances", () => {
     const earlier = trip(["7", "A", -90, "B", 40]);
     const answer = [
       there({ 120: 0.93, 200: 0.07 }),
-      there({ 75: 0.985, 300: 0.015 }),
+      there({ 75: 0.988, 300: 0.012 }),
       there({ 41: 1 }),
     ];
     const { chances, top } = await run([tight, early, earlier], answer, { deadline: 175 });
-    expect(chances.map((c) => c?.inTime)).toEqual([0.9, 0.95, 0.97]);
+    expect(chances.map((c) => c?.inTime)).toEqual([0.87, 0.95, 0.97]);
     expect(top).toBe(1);
     // or as surely as can be
     const none = await run([tight, early], answer.slice(0, 2), { deadline: 60 });

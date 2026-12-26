@@ -1,5 +1,5 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 1136df2..fbb0198 100644
+index 1136df2..4ae0f08 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
 @@ -1075,6 +1075,9 @@ paths:
@@ -12,7 +12,7 @@ index 1136df2..fbb0198 100644
      post:
        tags:
          - routing
-@@ -5695,6 +5698,257 @@ components:
+@@ -5695,6 +5698,260 @@ components:
          id:
            $ref: '#/components/schemas/ItineraryId'
  
@@ -79,10 +79,13 @@ index 1136df2..fbb0198 100644
 +            type: number
 +        trouble:
 +          description: |
-+            How late vehicles are of which nobody has heard yet, by how
-+            somebody's last one did: at most as late as each limit in the
-+            `trouble` of all, later, and for somebody who had one that didn't
-+            run. Only the first row of the curves. Without: as always.
++            How late vehicles are of which nobody has heard yet, by what
++            somebody has gone through who wants to change to one: their last
++            one was at most as late as each limit in the `trouble` of all, or
++            later; or one didn't run here. Then all but the last again for who
++            had one before that was later than the first limit, and again for
++            who had one that didn't run. Only the first row of the curves.
++            Without: as always.
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/DelayCurvesAfterTrouble'
@@ -270,7 +273,7 @@ index 1136df2..fbb0198 100644
      PlanOffset:
        description: |
          A client-computed first/last mile option: the given transit stop can
-@@ -5749,6 +6003,14 @@ components:
+@@ -5749,6 +6006,14 @@ components:
          body `{}` is equivalent to the GET endpoint.
        type: object
        properties:
@@ -286,7 +289,7 @@ index 1136df2..fbb0198 100644
            description: |
              Offsets for the `fromPlace` side: transit stops reachable from
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index 122bed8..ae738d2 100644
+index 122bed8..117ccf4 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -44,6 +44,8 @@
@@ -298,7 +301,7 @@ index 122bed8..ae738d2 100644
  #if defined(NIGIRI_CUDA)
  #include "nigiri/routing/gpu/raptor.h"
  #endif
-@@ -139,6 +141,220 @@ std::vector<n::routing::offset> client_offsets(
+@@ -139,6 +141,225 @@ std::vector<n::routing::offset> client_offsets(
    return ret;
  }
  
@@ -310,12 +313,18 @@ index 122bed8..ae738d2 100644
 +    return utl::to_vec(
 +        v, [](std::int64_t const x) { return static_cast<std::int32_t>(x); });
 +  };
++  auto const to_chance = [](double const x) {
++    utl::verify<net::bad_request_exception>(x >= 0. && x <= 1.,
++                                            "{} is not a chance", x);
++    return static_cast<float>(x);
++  };
 +  auto ret = delay_curves{};
 +  ret.late_ = to_seconds(d.late_);
 +  ret.ahead_ = to_seconds(d.ahead_);
 +  if (d.trouble_.has_value()) {
 +    ret.trouble_ = to_seconds(*d.trouble_);
 +  }
++  auto const n_troubles = 3U * (ret.trouble_.size() + 1U) + 1U;
 +  auto const n_curves = (ret.late_.size() + 2U) * (ret.ahead_.size() + 1U) * 2U;
 +  utl::verify<net::bad_request_exception>(
 +      !d.minutes_.empty() && utl::is_sorted(d.minutes_, std::less<>{}),
@@ -333,7 +342,7 @@ index 122bed8..ae738d2 100644
 +                                              "expected {} delay curves, got {}",
 +                                              n_curves, k.curves_.size());
 +      auto& kind = region.kinds_[static_cast<std::size_t>(k.kind_)];
-+      kind.runs_ = static_cast<float>(k.runs_);
++      kind.runs_ = to_chance(k.runs_);
 +      auto const to_curve = [&](auto const& c) {
 +        auto const ones = c.empty() ? 0 : c.front();
 +        return delay_curves::curve::from(utl::to_vec(
@@ -348,23 +357,22 @@ index 122bed8..ae738d2 100644
 +      };
 +      kind.curves_ = utl::to_vec(k.curves_, to_curve);
 +      if (k.again_.has_value()) {
-+        kind.again_ = utl::to_vec(
-+            *k.again_, [](double const x) { return static_cast<float>(x); });
++        kind.again_ = utl::to_vec(*k.again_, to_chance);
 +      }
 +      if (!k.trouble_.has_value()) {
 +        continue;
 +      }
 +      utl::verify<net::bad_request_exception>(
-+          k.trouble_->size() == ret.trouble_.size() + 2U,
-+          "expected the curves after {} kinds of trouble, got {}",
-+          ret.trouble_.size() + 2U, k.trouble_->size());
++          k.trouble_->size() == n_troubles,
++          "expected the curves after {} kinds of trouble, got {}", n_troubles,
++          k.trouble_->size());
 +      for (auto const& x : *k.trouble_) {
 +        auto& after = kind.after_.emplace_back();
 +        utl::verify<net::bad_request_exception>(
 +            x.curves_.size() == (ret.ahead_.size() + 1U) * 2U,
 +            "expected {} delay curves after trouble, got {}",
 +            (ret.ahead_.size() + 1U) * 2U, x.curves_.size());
-+        after.runs_ = static_cast<float>(x.runs_);
++        after.runs_ = to_chance(x.runs_);
 +        after.curves_ = utl::to_vec(x.curves_, to_curve);
 +      }
 +    }
@@ -519,7 +527,7 @@ index 122bed8..ae738d2 100644
  osr::location stop_to_osr_location(routing const& r,
                                     n::location_idx_t const l) {
    return osr::location{.pos_ = r.tt_->locations_.coordinates_[l],
-@@ -1153,6 +1369,21 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1153,6 +1374,21 @@ api::plan_response routing::route(api::plan_params const& query,
        q.prf_idx_ = 0U;
      }
  

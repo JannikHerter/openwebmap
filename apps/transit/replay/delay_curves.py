@@ -2,8 +2,9 @@
 
     python3 delay_curves.py ch=<model>[,<model>…] de=<model>[,…] > ../src/strategy/delay-curves.json
 
-`trouble` of a kind has the first row (not started yet) again, and `runs`, for after another vehicle at the stop came up to 599 seconds late
-(the limits are `trouble` of all), later, and for after one that didn't run (`Learner::trouble`, from <model>.trouble). `again`: the chance that it runs when the last one of its kind
+`trouble` of a kind has the first row (not started yet) again, and `runs`, by what somebody has gone through who changes to it: the last vehicle
+came up to 599 seconds late (the limits are `trouble` of all), or later; one didn't run here; then the first two again for somebody who on the way before
+had one that was later than the first limit, and for somebody who had one that didn't run (`Learner::trouble`, from <model>.trouble). `again`: the chance that it runs when the last one of its kind
 to the same next stop didn't, or the last 2, 3, 4 and more.
 
 Per country, kind of vehicle, how late it is now (`late`, first: not started yet), minutes from there to the event (`ahead`) and
@@ -20,7 +21,7 @@ AHEAD = [90, 210, 420, 780, 1500, 2700, 5400]
 MINUTES = [-10, -5, -3, -2, -1, -0.5, 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 45, 60, 75]
 ENOUGH = 50_000
 TROUBLE, ROW = [599], 4  # as there
-TROUBLES = len(TROUBLE) + 2
+TROUBLES = 3 * (len(TROUBLE) + 1) + 1
 PER_CLASS = STATES * AHEADS * 2 * BINS
 
 
@@ -82,7 +83,9 @@ def troubles(paths, kinds):
     for t in range(TROUBLES):
         of = [counts[(t * CLASSES + k) * size:(t * CLASSES + k + 1) * size] for k in range(CLASSES)]
         general = [sum(x) for x in zip(*of)]
-        yield {k: {"runs": round(runs[t * CLASSES + k][0] / max(1, sum(runs[t * CLASSES + k])), 4), "curves": table(of[k], general, AHEADS * 2)} for k in kinds}
+        row = runs[t * CLASSES:(t + 1) * CLASSES]
+        every = sum(r[0] for r in row) / max(1, sum(map(sum, row)))
+        yield {k: {"runs": round((row[k][0] + 50 * every) / (sum(row[k]) + 50), 4), "curves": table(of[k], general, AHEADS * 2)} for k in kinds}
     rows = [runs[t * CLASSES:(t + 1) * CLASSES] for t in range(TROUBLES, TROUBLES + ROW)]
     # (where there is little to learn from it leans on all kinds together; and never more likely after more of them)
     all_kinds = [sum(r[0] for r in row) / max(1, sum(map(sum, row))) for row in rows]

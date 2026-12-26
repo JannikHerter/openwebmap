@@ -292,7 +292,7 @@ differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no s
 Too much to hand from MOTIS to another service for each question. Inside MOTIS, which has the timetable in memory, it looks little enough, but the German table has trains only: Germany with its buses and trams, and all of Europe, were never timed.
 That is the first thing to measure there.
 
-## Does the finished service keep its word? (rules of 25 December 2026, 23:45, before the first run)
+## Does the finished service keep its word? (rules of 25 December 2026, before the first run)
 
 Everything above is about the replay's own search. What the apps show comes from somewhere else: MOTIS' plan, the service's question and answer (`src/strategy/chances.ts`) and the search inside MOTIS
 (`GET /v6/chances`). `service/` checks that: `days_to_gtfs.py` makes a timetable of the real days, MOTIS imports it, and `check.ts` asks the service's code for five connections and their chances, then sends
@@ -310,28 +310,54 @@ between 6:00 and 21:00. Two thirds leave at a time, one third has to be there by
 - **"There by … in half of the cases"** is true for 40 to 65 %.
 - If one of these fails, the option stays a trial, and the cause is looked for on half of the days (even ones) and checked on the other half.
 
+(The rules were committed at 23:27, eb1fe773e; the first run was at 23:35.)
+
 **First result: no.** Germany, even days (14 days, 420 questions, seed 21): "95 % sure by" was true for 88.5 % of the recommended connections (83.8 to 92.8), and connections said to be 95 % sure or more were
 in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right (53.6 %). Why, all on even days or on the days the delays were learned on:
 
 - **The 94.3 % further up belong to somebody who hears the news every three minutes.** With the same promise `paper`, who doesn't, was there in 88.6 to 92.3 % of the cases, `foresight`, who knows everything, in 95.6 to 97.5 %
-  (the German runs of seeds 8 to 11). A traveller who asks the service again after each miss, instead of taking what gets there first, does no better than the one in the rules (91.0 and 91.3 %, with the change below).
+  (the German runs of seeds 8 to 11).
 - **Trouble comes together**, and the search took every vehicle for itself. On seven days in October 14 % of the trains (same kind, same next stop) didn't run where the one before hadn't, 34 % after two, 86 % after six; otherwise 3 %. Of the
   regional trains 11 % are 10 minutes late 45 to 90 minutes after their start, but 30 % where another train had been 10 minutes late.
 - Learning good and bad days apart explains little: on the worst eight of 24 days in October 25 % of the long-distance trains were 10 minutes late, on the best eight 19 %.
-- Naming a later time without anything else doesn't do: what the search called 99.5 % was true for 93.1 %.
 
 **What changed:**
 
-1. `learn` also counts what vehicles do after another one at the same stop came 10 minutes late or more, or didn't run, and after 1, 2, 3, 4 in a row to the same next stop that didn't (`Learner::trouble`). MOTIS uses that from the moment
-   somebody has been let down. Four levels of lateness instead of two were no better.
-2. What is left has one size: over all chances from 70 % on, what happened was the chance × 0.97 (840 questions, even days: 80, 90, 95, 98, 99 % were 78, 87, 92, 95, 96 %). So the service counts 3 of 100 trips as going wrong in a way nobody
-   foresees, and never says more than 97 % (`UNFORESEEN`).
+1. `learn` also counts what vehicles do after others at the same stop (`Learner::trouble`): after one that came in time, 10 minutes late or more, or didn't run, each also for somebody who had been let down before that;
+   and after 1, 2, 3, 4 in a row to the same next stop that didn't run. MOTIS uses that from somebody's first ride on.
+2. A review found mistakes, in the search (it counted vehicles that had left before one got there as letdowns, and gave up too early on unlikely cases) and in `check.ts` (the traveller knew before boarding that a train would end early, and
+   had to change again after a cancellation). Numbers from before that aren't kept here.
+3. What is left has a shape: over all 3890 connections of the even days with a chance (840 questions, seed 21), what MOTIS called 70, 80, 90, 95, 98, 99 and 99.9 % was 67, 76, 85, 90, 93, 95 and 98 %. That is what one gets when delays come together
+   and the search takes them for independent: the surer it is, the more its doubt is too small. The service corrects that (`real()` in `chances.ts`): the odds to the power of 0.85, and 25 of 1000 trips go wrong whatever they are. Two numbers, fitted to these connections;
+   each half of the days gives nearly the same ones (0.9 and 0.03, 0.85 and 0.025). One factor for all chances fits worse (1.3 points off instead of 0.8).
 
-On the same even days (840 questions, 4308 connections) all rules hold then: 93.5 % (90.8 to 95.9), named for 99.1 %; in time 95.1 % (recommended) and 96.6 % (all); said and happened 2 points apart (recommended) and 1 (all); half of the
-cases 54.8 %. But that is what it was fitted to. The price: "95 % sure by" is 127 minutes after the planned arrival in the middle, not 85.
+What didn't help: four levels of lateness instead of two; steps for more than 90 minutes after the start (after 5 hours 49 % of the long-distance trains are 10 minutes late, after 2 hours 31 %, but the chances stayed the same);
+following unlikely cases further; a traveller who asks the service again after each miss instead of taking what gets there first (91.0 and 91.3 %).
 
-**The check (written down on 26 December, 1:15, before the run):** the odd days, once, with the rules above. Germany 1 to 29 November without the 11th, 60 questions a day, seed 22. Switzerland, whose days had no part in any of this, 1 to 21 December, 30 a day,
-seed 22. Whatever comes out stands here. If Germany or Switzerland fails, the option stays a trial.
+On the even days all rules hold then, but that is what it was fitted to:
+
+| Even days | Germany, new questions (840, seed 23) | Switzerland (160 on 2 to 8 December, seed 23) |
+| --- | --- | --- |
+| "95 % sure by" is true, recommended | 96.0 % (93.8 to 98.0) | 97.2 % (96.2 to 99.1) |
+| … and named for | 99.1 % | 99.1 % |
+| said to be 95 % sure or more, in time: recommended / all | 95.0 % / 96.6 % | 97.6 % / 97.4 % |
+| in time over all chances, said / was | 81.0 / 81.5 % | 84.4 / 89.7 % |
+| "half of the cases" is true | 54.6 % | 63.9 % |
+
+The price: "95 % sure by" is 132 minutes after the planned arrival in the middle in Germany (it was 85 when it wasn't true) and 67 minutes in Switzerland.
+
+**The check (written down and committed before the run):** the odd days, once, with the rules above and the version of this commit.
+
+- Germany 1 to 29 November without the 11th: 14 days, 120 questions a day, seed 22. Switzerland 1 to 21 December: 11 days, 40 a day, seed 22. The Swiss odd days haven't been looked at (the even ones from 2 to 20 December have). The German ones were seen once,
+  together with the even ones: 24 days of the very first run, which showed that the rules failed. Everything after that, causes, changes and fits, used even days only.
+- The rules judge the recommended connections. All connections are reported beside them, because the correction was fitted to all.
+- A rule holds if the share itself is 93 % or more. The range (whole days drawn again) is reported, and where it reaches below 93 % the result is called "holds, not proven".
+- "Half of the cases" may come out above 50 % in Switzerland, 63 % on even days: trains are so punctual there that half of the chance and more lies on the planned minute. The limit stays 65 %.
+- If Germany or Switzerland fails, the option stays a trial. There is no third half of the days: the next try then needs new ones (January).
+- Germany is the weaker test: odd days in November have the weather and the building sites of the even ones between them. Switzerland is the better one: the correction comes from Germany only, and the delays from the month before.
+
+What it can't show: the traveller and the service see the timetable at the start, not live delays, so the chances of a trip that starts now, with delays known already, aren't checked. In Germany there are only trains, no buses. And outside these two countries
+the correction is a precaution, not a measurement: the delays there are borrowed, and the apps say so.
 
 ## Data
 

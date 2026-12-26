@@ -34,6 +34,8 @@ def share(rows, what):
 
 leave, arrive = ([r for r in rows if r["by"] == w] for w in ("leave", "arrive"))
 print(len(days), "days,", len({(r["day"], r["question"]) for r in rows}), "questions,", len(rows), "connections")
+silent = [r for r in arrive if not r["in_time"]]
+print(f"{sum(r['recommended'] == '1' for r in silent)} recommended and {len(silent)} of all connections with \"arrive by\" have no chances: left out below")
 for name, some in (("recommended", lambda r: r["recommended"] == "1"), ("all", lambda r: True)):
     of = [r for r in leave if some(r)]
     named = [r for r in of if r["sure"]]
