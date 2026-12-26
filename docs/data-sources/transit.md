@@ -407,15 +407,16 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   3,226 doubles are left (rows in another order). 15 of the 70 have two line names as well (13 are IC and S35, Antwerp–Charleroi; the others L and P, P and IC). They aren't in those numbers and stay twice, as people look for either.
   On a day with only one of the two numbers that one stays, because the boards know a neighbour's copy of the train by it: the 22:09 from Lille to Antwerp is 19743, also at SNCF, and of the 60 days only the last two have it as 744 as well. On a day with both, the file doesn't
   tell which one the neighbour has. If it is the other one, the train is there twice, as it was before (927 here, 19906 at SNCF, in Baisieux).
+  With all countries' files the boards of Brussels-Midi have 13 departures twice on that Tuesday instead of 42, and Antwerp's 13: all of them are the IC and S35.
   Line, platform, minute and both ends alone wouldn't be enough: in ÖBB's file two S1 leave Wien Hbf together, and only one of them stops at Matzleinsdorfer Platz; in Karlsruhe two portions of the S52 come from different places.
 - **STIB's file is short:** the one of 21 December ends on 17 January, De Lijn's on 28 February, TEC's on 22 March. A new one comes in by itself with the next import. Without one, Brussels has no STIB departures from the day after,
   though the apps still count its trams, buses and metro as there. The daily report names the file from 6 days before its end. All four files are watched (`max_age_days`), as each is the only one for its cities or trains: the monitor alerts from the day after a file's end.
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
-- **Size and speed** (without SNCB; trial of 26 December with all countries, 476 → 479 datasets, MOTIS with 2.5 GB, equal arrival and departure times stored once in both): the timetable grows from 5.8 to 6.4 GB, `tt.bin` from 3.17 to 3.43 GB,
-  and the import takes about as long as before (708 and 727 s). 600 questions outside Belgium: 597 answers are the same, and two of the other three have better trips. In the third (southern France to Mons, "arrive by") later trips fill the
-  list, and the earlier ones are a page further on. Within Belgium trips take about 0.05 s in a city and 0.3 s between cities.
-- **Searches outside Belgium** cost 11 to 13 % more CPU, and the slowest twentieth of four at a time takes 1.8 to 2.2 s instead of 1.5 to 1.9 s. It isn't the disk: with 7 GB of memory it is 9 %. 408 of the 600 searches look at exactly as
-  many lines as before. Nearly all of the extra is in those whose first arrival is more than six hours away: while such a search waits, it spreads over Belgium's buses too.
+- **Size** (trial imports of 26 December, all countries without and with Belgium's four files, 473 → 477 datasets): the timetable grows from 5.3 to 5.9 GB, `tt.bin` from 2.73 to 3.00 GB, and MOTIS' heap during the import from 3.7 to 4.0 GB.
+- **Searches outside Belgium** cost 11 % more CPU with it. With the faster search (#1040, #1110 and #1111, which come first) they still need 21 to 23 % less than main without both on the morning of 26 December: 600 trips on three runners, four at a time,
+  live delays on, MOTIS with 2.5 GB. The slowest twentieth takes 1.3 to 1.6 s, before 1.7 to 2.0 s. Six of the 600 cost over 10 % and 50 ms more than before, the worst 1.28 instead of 1.02 s of CPU. Nearly all that Belgium adds is in searches whose first arrival
+  is more than six hours away: while such a search waits, it spreads over Belgium's buses too.
+- **Answers:** 592 of the 600 are the same with and without Belgium, and one differs only in a name or a stop. The other seven have better or later trips. Four of them are "arrive by": the later trips fill the list, and the earlier ones are a page further on.
 - **No live delays yet:** the portal has them, but polling them needs an account.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
