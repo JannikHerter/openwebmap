@@ -146,12 +146,25 @@ internal class TypedTown(
             .map { n -> normPhrase(n).split(' ').filter { it.codePointCount(0, it.length) > 3 && it !in typed } }
     }
 
-    /** A house on a street. `quarter`: the names of its own quarter. */
-    fun house(target: Target, hn: Hn, reading: Int, info: DocInfo, whole: Boolean, quarter: List<Map<String, String>>) {
+    /**
+     * A house on a street. `quarter`: the names of its own quarter. `around`: the municipality typed, if the house is in
+     * a village of it. That is no other town, but the town's street still comes before houses that are in one
+     * ("Kalverstraat 1 Utrecht": De Meern, a village of Utrecht, then Utrecht's street, then Loosdrecht in the province).
+     */
+    fun house(
+        target: Target,
+        hn: Hn,
+        reading: Int,
+        info: DocInfo,
+        whole: Boolean,
+        quarter: List<Map<String, String>>,
+        around: List<String>,
+    ) {
         if (there) return
         val own = own(info) + wordsOf(info.names.values).let(::listOf) + quarter.map { townWords(it, readings) }
-        val levels = readings[reading].map { levelOf(it, own) }
-        there = whole && levels.all { it == Level.WORD }
+        there = whole && readings[reading].all { levelOf(it, own) == Level.WORD }
+        val orAround = own.plusElement(wordsOf(around))
+        val levels = readings[reading].map { levelOf(it, orAround) }
         val postcode = index.postcodeText(hn.postcode) ?: info.postcode
         val names = today(info.names)
         houses += House(target, hn.lon, hn.lat, postcode, reading, whole, wordsOf(names.values), besides(names, reading), levels)

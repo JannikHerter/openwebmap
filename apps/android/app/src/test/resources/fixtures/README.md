@@ -73,3 +73,7 @@ geocoder's test `the_nearest_in_the_country`), with `--bbox 8,35,25,55 --region 
 `offline/other-town.search.sqlite` is made the same way from `offline/other-town.jsonl` (the dump of
 the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its
 district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).
+
+`offline/municipality.search.sqlite` is made the same way from `offline/municipality.jsonl` (the dump of
+the geocoder's test `the_municipality_of_a_village_is_typed`: villages and towns of Belgium with made-up
+streets; box 3,50,6,51.5).

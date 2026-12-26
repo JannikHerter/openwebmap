@@ -277,13 +277,7 @@ fn cuts_an_offline_region() {
     assert_eq!(page, 65536);
 
     // the documents, as JSON lines in zlib blocks
-    let mut docs: Vec<Value> = Vec::new();
-    let mut st = db.prepare("SELECT z FROM doc ORDER BY b").unwrap();
-    for z in st.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap() {
-        let mut text = String::new();
-        flate2::read::ZlibDecoder::new(&z.unwrap()[..]).read_to_string(&mut text).unwrap();
-        docs.extend(text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()));
-    }
+    let docs = offline_docs(&db);
     assert_eq!(docs.len() as u64, stats.docs);
     let osm: Vec<&str> = docs.iter().filter_map(|d| d["o"].as_str()).collect();
     assert!(osm.contains(&"R62578"), "{osm:?}");
@@ -929,6 +923,62 @@ fn the_municipality_of_a_village_is_typed() {
     assert!(has(r#""spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#), "{terms:?}");
     assert!(!has(r#""seraing","morlanwelz"]"#) && !has(r#""morlanwelz","seraing"]"#), "{terms:?}");
     assert!(!terms.iter().any(|t| t.contains("basse") || t.contains("be wal")), "{terms:?}");
+    // the phone's file has the towns that aren't among the address's parts (OfflineSearchTest searches this one)
+    let file = dir.0.join("municipality.sqlite");
+    let opts = crate::offline::Options { bbox: [3.0, 50.0, 6.0, 51.5], region: "municipality".into() };
+    crate::offline::write(&e, &file, &opts).unwrap();
+    let docs = offline_docs(&rusqlite::Connection::open(&file).unwrap());
+    // (houses without a street on the map: their street is a document, one per town)
+    let mut around: Vec<(String, String)> = docs.iter().map(|d| (d["n"]["default"].to_string(), d["m"].to_string())).collect();
+    around.sort();
+    let of = |street: &str| -> Vec<&str> {
+        around.iter().filter(|(n, _)| *n == format!("\"{street}\"")).map(|(_, m)| m.as_str()).collect()
+    };
+    assert_eq!(of("Rue de Boncelles"), [r#"["seraing"]"#]);
+    assert_eq!(of("Rue de Fraigneux"), ["null"], "in the town itself");
+    assert_eq!(of("Rue de Dave"), [r#"["dinant"]"#, r#"["namur"]"#], "Namur is its county too");
+    assert_eq!(of("Rue Neuve"), [r#"["spiere helkijn espierres helchin","espierres helchin","spiere helkijn"]"#, "null"]);
+}
+
+/// Two addresses with the same terms: Zwin is the one's county and the other's municipality. The phone's file
+/// has it only for the other, whichever is written first.
+#[test]
+fn the_same_words_as_county_and_as_municipality() {
+    let house = |id: u32, importance: f64, address: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"highway","osm_value":"residential","address_type":"street","importance":{importance},"name":{{"name":"Rue {id}"}},"address":{{{address}}},"country_code":"be","centroid":[4.5,50.6]}}]}}"#)
+    };
+    for (county, municipal) in [(0.05, 0.04), (0.04, 0.05)] {
+        let dump = [
+            r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+            r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"België"}}]}"#.to_string(),
+            house(1, county, r#""city":"Jambes","county":"Zwin""#),
+            house(2, municipal, r#""city":"Jambes","other":["Zwin"]"#),
+            municipality("be", 3, "Zwin", 8),
+        ];
+        let dir = TempDir::new("same-terms");
+        let opts = options(&dir);
+        build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
+        let e = Engine::open(&opts.out).unwrap();
+        let file = dir.0.join("same-terms.sqlite");
+        let opts = crate::offline::Options { bbox: [3.0, 50.0, 6.0, 51.5], region: "same-terms".into() };
+        crate::offline::write(&e, &file, &opts).unwrap();
+        let docs = offline_docs(&rusqlite::Connection::open(&file).unwrap());
+        let around = |name: &str| docs.iter().find(|d| d["n"]["default"] == name).unwrap()["m"].to_string();
+        assert_eq!((around("Rue 1").as_str(), around("Rue 2").as_str()), ("null", r#"["zwin"]"#));
+    }
+}
+
+/// The documents of a region's file, as the phone reads them: JSON lines in zlib blocks.
+fn offline_docs(db: &rusqlite::Connection) -> Vec<Value> {
+    use std::io::Read;
+    let mut docs = Vec::new();
+    let mut st = db.prepare("SELECT z FROM doc ORDER BY b").unwrap();
+    for z in st.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap() {
+        let mut text = String::new();
+        flate2::read::ZlibDecoder::new(&z.unwrap()[..]).read_to_string(&mut text).unwrap();
+        docs.extend(text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()));
+    }
+    docs
 }
 
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
