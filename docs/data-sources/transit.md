@@ -146,8 +146,9 @@ connection). On 2026-12-26 our server got the file at once.
   it already, and the pull request that turns it on is tested with its file.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
-server that allows less or more), at most 60 min in all. It asks with ETag and
-If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
+server that allows less or more), at most 60 min in all. A server that takes no connection at all for
+two files in a row, each tried four times, isn't asked for its other files in this run; they count as
+failed. One that is only slow or refuses a file is. It asks with ETag and If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
 is complete, hasn't expired, has started by today and tomorrow where the older file has trips, and has
 at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
 file that really shrank.

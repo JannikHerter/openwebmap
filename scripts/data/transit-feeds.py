@@ -86,6 +86,7 @@ Environment:
     TRANSIT_FEEDS_FILE        another list
     TRANSIT_SERVED_FROM       where the feeds with `fetch` are asked for first, before the publisher
                               (the import's workflow: our server's /api/transit/v1/timetables)
+    TRANSIT_CONNECT_SECONDS   how long a server may take for a connection (30)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
     FORCE=1                   downloads everything again and takes files that look too small
@@ -383,12 +384,42 @@ def timetable_year(day):
     return day.year + 1 if day > second_saturday else day.year
 
 
-def get(url):
-    r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, url],
+# Of a server that is away each file costs 2.5 minutes, and France's have hundreds
+SILENT_FILES = 2
+silent, silent_lock = collections.Counter(), threading.Lock()
+
+
+def curl(url, *args):
+    """Asks for `url`. Returns (the answer, the HTTP status), raises Away. A server that takes no
+    connection at all, for SILENT_FILES files in a row with four tries each, isn't asked again in this
+    run. One that is slow, or refuses a file, is."""
+    host = urllib.parse.urlparse(url).netloc
+    if silent[host] >= SILENT_FILES:
+        raise Away(f"not tried, {host} doesn't answer today")
+    wait = int(os.environ.get("TRANSIT_CONNECT_SECONDS") or 30)
+    r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
+                        "--connect-timeout", str(wait), "-A", UA, *args,
+                        "-w", "%{stderr}\n%{time_connect}\n%{http_code}", url],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # (the first server's: one that passes on to another that is away has answered)
+    error, connected, status = (r.stderr.decode(errors="replace").rsplit("\n", 2) + ["1", "?"])[:3]
+    with silent_lock:
+        if connected.strip("0."):  # (seconds)
+            silent[host] = 0
+        elif r.returncode == 28:  # (a timeout)
+            silent[host] += 1
+            if silent[host] == SILENT_FILES:
+                print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
     if r.returncode:
-        raise Bad(f"address: {' '.join(r.stderr.decode(errors='replace').split())[-200:]}")
-    return r.stdout
+        raise Away(" ".join(error.split())[-200:] or f"curl {r.returncode}")
+    return r.stdout, status
+
+
+def get(url):
+    try:
+        return curl(url, "--max-time", "60")[0]
+    except Away as e:
+        raise Bad(f"address: {e}") from e
 
 
 def server(url):
@@ -645,10 +676,9 @@ def fetch_from(address, feed, old, seconds, checks):
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     same = os.path.exists(path) and old.get("source") == url and not force
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
-    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", "10",
-            "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
+    args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
-            "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
+            "-o", part, "-D", head, "--remote-time"]
     served = address != feed["url"]
     if same:
         # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
@@ -656,9 +686,10 @@ def fetch_from(address, feed, old, seconds, checks):
         if old.get("etag"):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
-        r = subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if r.returncode:
-            raise Away(f"download: {' '.join(r.stderr.decode(errors='replace').split())[-200:] or f'curl {r.returncode}'}")
+        try:
+            status = curl(url, *args)[1]
+        except Away as e:
+            raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
@@ -672,7 +703,7 @@ def fetch_from(address, feed, old, seconds, checks):
         good = {k: v for k, v in old.items() if k not in ("error", "next")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
-                raise Away(f"download: HTTP {r.stdout.decode()} without a file")
+                raise Away(f"download: HTTP {status} without a file")
             return {**good, "checked": now}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now}

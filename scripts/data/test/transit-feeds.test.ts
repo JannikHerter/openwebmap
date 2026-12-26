@@ -1,7 +1,7 @@
 // scripts/data/transit-feeds.py and transit-store.py: the list of public transport feeds, their
 // daily download from a server of this test, what happens to a file that breaks the import, the
 // daily report, and the store that keeps the last good copies (a GitHub of this test).
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -324,7 +324,14 @@ let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
 let files: Record<
   string,
-  { body: Buffer; date?: string; etag?: string; confirmed?: string; source?: string }
+  {
+    body: Buffer;
+    date?: string;
+    etag?: string;
+    confirmed?: string;
+    source?: string;
+    slow?: boolean;
+  }
 > = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
@@ -397,8 +404,10 @@ beforeEach(async () => {
     });
     mostOpen = Math.max(mostOpen, ++open);
     await gate;
-    open--;
     const f = files[path];
+    // (slower than the tests' time for a connection)
+    if (f?.slow) await new Promise((done) => setTimeout(done, 1500));
+    open--;
     if (!f) return res.writeHead(404).end();
     const confirmed = {
       ...(f.confirmed && { "x-confirmed": f.confirmed }),
@@ -607,6 +616,41 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     expect(late.code).toBe(0);
     expect(late.out).toContain("5 feeds: 0 up to date, 5 failed");
     expect(asked.length).toBe(5);
+  });
+
+  it("gives up on a server that takes no connection, not on a slow one or one file", async () => {
+    // (one connection that nobody accepts fills its queue: Linux doesn't answer the next ones)
+    const away = spawn("python3", [
+      "-c",
+      `import socket, sys
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(0)
+first = socket.create_connection(s.getsockname())
+print(s.getsockname()[1], flush=True); sys.stdin.read()`,
+    ]);
+    try {
+      const port = await new Promise<string>((done) =>
+        away.stdout.once("data", (d) => done(String(d).trim())),
+      );
+      for (const id of ["slow1", "slow2", "slow3"])
+        files[`/${id}.zip`] = { body: gtfs(30), slow: true };
+      list(
+        ...["a", "b", "c", "d", "e"].map((id) => ({ id, url: `http://127.0.0.1:${port}/${id}` })),
+        { id: "f", url: `ckan:http://127.0.0.1:${port}#set` },
+        ...["none1", "none2", "none3", "slow1", "slow2", "slow3"].map((id) => ({ id })),
+      );
+      const { out } = await run(["download"], { TRANSIT_CONNECT_SECONDS: "1" });
+      expect(out).toContain("12 feeds: 3 up to date, 9 failed");
+      // (two at a time: the third may have begun before the second gave up)
+      const tried = out.match(/FAILED: download: .*timed out/g) ?? [];
+      expect([2, 3]).toContain(tried.length);
+      expect(
+        out.match(/FAILED: (download|address): not tried, 127\.0\.0\.1:\d+ doesn't/g),
+      ).toHaveLength(6 - tried.length);
+      expect(out.match(/none\d: FAILED: download: .*404/g)).toHaveLength(3);
+      expect(state().e.error).toMatch(/not tried/);
+    } finally {
+      away.kill();
+    }
   });
 
   it("finds today's address: timetable year, a portal's newest file, a directory", async () => {
