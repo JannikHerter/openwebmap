@@ -288,14 +288,15 @@ the same day.
   ([licences](data-sources/addresses.md#licences)), and the borders of the Dutch
   municipalities from Kadaster, CC BY 4.0). A house is matched by place and number only (≤ 60 m), never by the street that is to be
   judged. A POI counts if all register addresses within 20 m agree. A road is matched by its name to register addresses ≤ 150 m away.
-- **What is asked**: every object of the dump that is a house, a POI or a road *on the map*. Whether something is a house, its number and a
-  road's name come from OSM, never from one of the two answers. What the register can't judge, because no address of it can be meant, is counted
-  and printed: around Cottbus 1.3 % of the houses, 18 % of the roads and 65 % of the POIs, mostly bus stops and sights far from any house.
+- **What is asked**: every object of the dump that is a house, a POI or a road *on the map*, whatever the dump calls it. Its number and a road's
+  name come from the map too, never from one of the two answers. Places, borders, land and water aren't asked about. What the register can't judge,
+  because no address of it can be meant, or two streets' alike, is counted and printed: around Cottbus 1.3 % of the houses, 17 % of the roads and
+  65 % of the POIs. What the dump leaves out isn't asked about either.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"), and "Aaby" is "Åby". The same for both sides.
 - **Town shown**: is the town on the card one that people there use: the register's place, its municipality or the post's town? Whoever always says the
   municipality is right by this measure, so it can only show a wrong town, not which of the three is the best one.
-- **Post's town**: is it exactly the one that a letter has? Only where the register says it: Brandenburg, Sachsen, France, Belgium,
+- **Post's town**: is it exactly the one that a letter has? "Aarhus" isn't "Aarhus C" here. Only where the register says it: Brandenburg, France, Belgium,
   Luxembourg, the Netherlands, Denmark, Switzerland, Liechtenstein and Slovenia. The registers of Austria, Czechia and the other German states don't.
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
@@ -308,7 +309,8 @@ the same day.
 - Denmark's register names the post's town and no municipality: there both measures are the same.
 
 A whole country is judged in pieces (`country.ts`). Each has the names of all places in the register, the register's addresses 700 m around it, houses
-and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces doesn't matter:
+and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces doesn't matter. (osmium takes what has a point in a box. A road
+without a point for 14 km, or a village 80 km wide, could be missing in a piece; `score.txt` says how far apart they are, and in Tirol it is 7 km at most.)
 
 (Luxembourg and Brandenburg in three sizes: being measured)
 
