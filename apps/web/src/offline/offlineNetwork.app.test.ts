@@ -24,7 +24,12 @@ function stubCaches() {
   vi.stubGlobal("caches", {
     open: async (name: string) => {
       names.add(name);
-      return { add: async () => {}, put: async () => {} };
+      return {
+        add: async () => {},
+        put: async () => {},
+        match: async () => undefined,
+        keys: async () => [],
+      };
     },
     delete: async (name: string) => names.delete(name),
   });
@@ -63,7 +68,7 @@ test("offline saves require reported Wi-Fi unless the user allows other networks
   expect(names.size).toBe(0);
 });
 
-test("a save stops when Wi-Fi drops, also after the settings were closed", async () => {
+test("a save pauses when Wi-Fi drops, also after the settings were closed, and goes on with it", async () => {
   const report = stubConnection();
   const names = stubCaches();
   await report("wifi");
@@ -79,8 +84,62 @@ test("a save stops when Wi-Fi drops, also after the settings were closed", async
   expect(screen.queryByRole("checkbox", { name: /only on detected Wi-Fi/ })).toBeNull();
   await report("cellular");
   await click(button("Settings"));
-  await screen.findByText(/Saving stopped because/);
-  expect(save().disabled).toBe(true);
-  // no half-saved area
-  expect([...names]).toEqual([]);
+  await screen.findByText(/Saving paused because of the network/);
+  // what is missing, and that the map isn't usable yet
+  screen.getByText(/^About .+ missing\. This map can’t be used offline yet\./);
+  expect(button("Continue")).toHaveProperty("disabled", true);
+  expect(names.size).toBe(1);
+
+  const before = asked("/tiles/basemap.pmtiles").length;
+  await report("wifi");
+  await waitFor(() => expect(asked("/tiles/basemap.pmtiles").length).toBeGreaterThan(before));
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  await click(button("Cancel"));
+  await waitFor(() => expect([...names]).toEqual([]));
+  expect(save().disabled).toBe(false);
+});
+
+const unfinished = {
+  id: "update-1",
+  name: "Köln",
+  bbox: [6.958, 50.941, 6.959, 50.942],
+  minZoom: 14,
+  maxZoom: 15,
+  tiles: 100,
+  done: 60,
+};
+
+test("a visit goes on with an area that the last one didn't finish", async () => {
+  const report = stubConnection();
+  const names = stubCaches();
+  await report("wifi");
+  const { asked } = await openApp("/", {
+    stored: { "offline-unfinished": unfinished },
+    routes: { "/tiles/basemap.pmtiles": () => later().promise },
+  });
+  await waitFor(() => expect(asked("/tiles/basemap.pmtiles")).not.toEqual([]));
+  expect([...names]).toEqual(["owm-area-update-1"]);
+  await click(button("Settings"));
+  screen.getByText("60 / 100");
+  screen.getByText(/^If you close the page, saving stops\. It goes on the next time/);
+});
+
+test("on mobile data an unfinished area waits for a tap", async () => {
+  const report = stubConnection();
+  const names = stubCaches();
+  await report("cellular");
+  const { asked } = await openApp("/", {
+    stored: { "offline-unfinished": unfinished, "offline-wifi-only": false },
+    routes: { "/tiles/basemap.pmtiles": () => later().promise },
+  });
+  await click(button("Settings"));
+  screen.getByText("60 / 100");
+  screen.getByText("Köln.");
+  screen.getByText(/About 1\.7 MB missing/);
+  expect(names.size).toBe(0);
+  await click(button("Continue"));
+  await waitFor(() => expect(asked("/tiles/basemap.pmtiles")).not.toEqual([]));
+  await click(button("Cancel"));
+  await waitFor(() => expect(names.size).toBe(0));
+  save();
 });

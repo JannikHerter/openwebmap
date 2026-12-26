@@ -1,5 +1,4 @@
 import { readStored } from "../lib/storage.ts";
-import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
 
 export const wifiOnlyKey = "offline-wifi-only";
 
@@ -20,7 +19,7 @@ export function canDownload(network: ReturnType<typeof downloadNetwork>) {
   return network === "any" || network === "wifi";
 }
 
-export function subscribeNetwork(listener: () => void): () => void {
+export function subscribeNetwork(listener: (event: Event) => void): () => void {
   const info = connection();
   const events = ["online", "offline", "storage", "owm-storage"];
   for (const event of events) window.addEventListener(event, listener);
@@ -32,13 +31,14 @@ export function subscribeNetwork(listener: () => void): () => void {
 }
 
 /**
- * The running area download, outside React: going back to the map from the settings must
- * not cancel it.
+ * The running download, outside React: going back to the map from the settings must not cancel
+ * it. An area the user saves (unfinished.ts) or an update of the saved ones (updates.ts).
  */
 export interface Download {
   done: number;
   total: number;
-  failed?: "network" | "save";
+  /** Why it isn't running. "save": given up. After the others it goes on (unfinished.ts). */
+  failed?: "save" | "network" | "interrupted" | "closed";
 }
 
 let current: Download | undefined;
@@ -59,57 +59,25 @@ export function currentDownload(): Download | undefined {
   return current;
 }
 
-export async function startDownload(
-  name: string | ((signal: AbortSignal) => Promise<string>),
-  bbox: Bbox,
-  plan: AreaPlan,
-): Promise<void> {
-  if (controller || !canDownload(downloadNetwork())) return;
-  controller = new AbortController();
-  const { signal } = controller;
-  // Keep watching even when the settings panel closes or another tab changes the preference.
-  const unsubscribe = subscribeNetwork(() => {
-    if (!canDownload(downloadNetwork())) controller?.abort("network");
-  });
-  window.addEventListener("pagehide", cancelDownload);
-  set({ done: 0, total: plan.tiles });
-  try {
-    // Look the name up while the map downloads. Only publishing the area needs both.
-    const label = typeof name === "string" ? name : name(signal);
-    // Ask the browser not to evict saved maps first. Cancel needn't wait for its prompt.
-    const stopped = new Promise<void>((resolve) =>
-      signal.addEventListener("abort", () => resolve(), { once: true }),
-    );
-    await Promise.race([navigator.storage?.persist?.().catch(() => false), stopped]);
-    signal.throwIfAborted();
-    await saveArea(label, bbox, plan, (done, total) => set({ done, total }), signal);
-    set(undefined);
-  } catch {
-    const failed = signal.reason === "network" ? "network" : signal.aborted ? undefined : "save";
-    controller.abort(); // a failed save can still have a lookup in flight
-    set(failed ? { done: 0, total: 0, failed } : undefined);
-  } finally {
-    unsubscribe();
-    window.removeEventListener("pagehide", cancelDownload);
-    controller = undefined;
-  }
-}
-
 export function cancelDownload(): void {
   controller?.abort();
 }
 
-/** Share progress and Cancel with manual saves. Never ask for persistent storage
- * without a gesture, or interrupt a save the user already started. */
-export async function runUpdate(
-  work: (signal: AbortSignal, progress: (done: number, total: number) => void) => Promise<void>,
+/** One at a time in this tab: does nothing while another one is running. `work` returns why it
+ * stopped, if it did. */
+export async function runDownload(
+  work: (
+    controller: AbortController,
+    progress: (done: number, total: number) => void,
+  ) => Promise<Download["failed"]>,
 ) {
   if (controller) return;
   controller = new AbortController();
+  let failed: Download["failed"];
   try {
-    await work(controller.signal, (done, total) => set({ done, total }));
+    failed = await work(controller, (done, total) => set({ done, total }));
   } finally {
-    if (!current?.failed) set(undefined);
     controller = undefined;
+    set(failed && { done: 0, total: 0, failed });
   }
 }
