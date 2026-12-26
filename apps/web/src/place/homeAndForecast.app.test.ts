@@ -11,11 +11,9 @@ test("home with a note: one tap from the home screen to directions", async () =>
   const note = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note" });
   await click(button("Home"));
   await fill(note(), "Meet at the south tower");
-  await fill(box("List"), "Weekend");
-  await act(async () => box("List").blur());
+  await act(async () => note().blur());
   await openApp(CATHEDRAL, { keepStorage: true });
   expect(note().value).toBe("Meet at the south tower");
-  expect(box("List").value).toBe("Weekend");
 
   const { $, requests } = await openApp("/", {
     keepStorage: true,

@@ -14,7 +14,7 @@ re-architecting.
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (with France and the coaches they just do, with more countries give it 2.5 to 3 GB; 1.5 GB isn't measured: [transit.md](data-sources/transit.md#france-fr)); 4 GB disk | more replicas |
-| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.3 GB, up to ~0.4 GB with 15 plans at once and Europe's 300 sharing systems (limit 768 MB, heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
@@ -858,7 +858,7 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
-  Traffic's speeds go by their measurements, the closures of three German states by the newest
+  Traffic's speeds go by their measurements, the closures of three German states, Berlin, Zagreb and Charente-Maritime by the newest
   change in the file. Traffic's other events (roadworks, closures) and a few
   others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
@@ -866,7 +866,7 @@ one line per feed with its publisher, licence, last success, last error and its 
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the
   Bundesnetzagentur's register 7. They are in `apps/places/src/feeds.ts` and
   `apps/transit/src/sources.ts`. A traffic feed has a day. Data that changes seldom has a limit of
-  its own (`maxDataAgeS`, 20 days for the German states): a server that is down is still reported
+  its own (`maxDataAgeS`, 20 days for the German states and Charente-Maritime, 6 for Berlin): a server that is down is still reported
   after a day.
 - **When it mails**: once when a feed dies, once more for each further one, and once when all are
   back. (healthchecks.io mails when a check changes between up and down. For a further feed the
@@ -876,7 +876,10 @@ one line per feed with its publisher, licence, last success, last error and its 
   were; the site's own check reports that. The services forget their last successes when they
   restart, so the script remembers them in `~/.local/state/openwebmap/feeds.json`.
 - **France's realtime feeds** (about 250 operators, some 20 of them always down) are one line that
-  ages once more than half have stopped. So are the sharing operators.
+  ages once more than half have stopped. The shared vehicles have such a line for each operator that
+  runs several systems (`sharing-nextbike.net`), and `sharing-others` for the rest. A system
+  counts as stopped after a day without data, or when it answers without any vehicle and station.
+  The service asks a system nobody plans near every 6 hours, so that alone never looks dead.
 - Radar and forecasts are fetched only when someone looks. When nobody has for an hour, places
   asks each once, so that a quiet night doesn't look like a dead feed.
 
@@ -1489,7 +1492,8 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
    (OpenOV renumbers its trips every night). A feed that failed is in the import with its older
    file, so one publisher's outage doesn't hold the other countries back. When somebody should
-   look (a watched feed too old or running out, many failures at once), the import names the feeds in
+   look (a watched feed too old or running out, many failures at once, realtime that names trips of a feed
+   marked as if it named none), the import names the feeds in
    `.stale-feeds`, and the run fails after the upload.
 4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
    [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
@@ -1521,8 +1525,12 @@ once it has the `ready-to-merge` label. A run from the Actions tab
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime or shared-vehicle feeds are refused until the box's checkout lists them: deploy
-first. A change that needs a newer service image (like the
+new realtime feeds are refused until the box's checkout lists them: deploy first. **A change of
+the shared vehicles' list (`sharing-feeds.jsonl`): merge and deploy between two imports.** An upload
+is refused when it says something about a system that the box's list doesn't: a new system before
+the deploy, one that was removed or set to `off` after it, and a changed credit, licence or `docks` both
+ways, as long as only one side has it. A refused upload changes nothing, the box keeps the old
+timetables. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -1880,6 +1888,34 @@ ms right after it (11–74 ms before), routes in 0.24 s (0.25 s). Another thread
 benchmark (2.5 GB) ran on the box at the same time, so part of the drop is its share. The
 cache refills from the live requests; to see how fast, run
 `page-cache.py data/geocoder/index data/valhalla/valhalla_tiles.tar` a day later.
+
+### Closed areas and borders
+
+OSM often doesn't say that a border is closed: the roads over it have no access tag, or one that lets cars through.
+So `scripts/data/regions.sh` lists the lines that no route may cross, and `download.sh osm` leaves the roads, paths and
+ferries over them out of the routing graph (`closed-lines.ts`). Map and search keep everything. An entry does nothing until its country is served.
+
+| Setting | What it closes |
+|---|---|
+| `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
+| `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
+| `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
+| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+
+- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number.
+- **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
+  which every app version says. Without them the router would put it on the nearest road outside and lead people there.
+- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+- **To open one:** take it out of the list, then a new graph.
+
+**Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
+
+| Entry | Last look | Source |
+|---|---|---|
+| `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
 
 ### Building on your own machine
 

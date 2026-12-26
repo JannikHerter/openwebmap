@@ -469,7 +469,6 @@
     <string name="alongAt">após %1$s</string>
     <string name="offRoute">a %1$s do percurso</string>
     <string name="addAsStop">Adicionar como paragem</string>
-    <string name="addListOrNote">Adicionar uma lista ou uma nota</string>
     <string name="vehicleCar">Carro</string>
     <string name="vehicleMotorcycle">Mota</string>
     <string name="vehicleScooter">Ciclomotor / scooter (45 km/h)</string>
@@ -710,8 +709,6 @@
     <string name="sharedListFull">Os seus locais guardados atingiram o limite. Adicionados: %1$s; sem espaço: %2$s.</string>
     <string name="sharedListInvalid">Não é possível abrir esta lista partilhada: o link está incompleto ou danificado. Peça-o novamente ou peça a lista como ficheiro.</string>
     <string name="cancel">Cancelar</string>
-    <string name="placeList">Lista</string>
-    <string name="placeListNone">Locais guardados</string>
     <string name="placeNote">Nota</string>
     <string name="placeNoteHint">Só neste dispositivo</string>
     <string name="transferNone">Não há locais novos neste link.</string>

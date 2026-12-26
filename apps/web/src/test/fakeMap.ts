@@ -394,6 +394,11 @@ export class FakeMap extends Evented {
     if (filter) this.checkLayer(layer);
     return this;
   }
+  setLayerZoomRange(id: string, minzoom: number, maxzoom: number) {
+    const layer = this.getLayer(id);
+    if (layer) Object.assign(layer, { minzoom, maxzoom });
+    return this;
+  }
   getFilter = (id: string) => this.getLayer(id)?.filter;
   hasImage = (id: string) => this.images.has(id);
   addImage(id: string, image: Any) {

@@ -66,7 +66,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -216,6 +216,41 @@ for pair in $CLOSED_FERRIES; do
     awk -v a="${pair%-*}" -v b="${pair#*-}" 'NF == 5 && ($1 == a || $1 == b) { print "europe/" $3 }' <<<"$EUROPE_TABLE")
 done
 unset pair
+
+# <code>: the Geofabrik extract of a served country, nothing for another one
+country_extract() {
+  [[ " ${COUNTRY_CODES[*]} " == *" $1 "* ]] || return 0
+  awk -v a="$1" 'NF == 5 && $1 == a { print "europe/" $3 }' <<<"$EUROPE_TABLE"
+}
+# Lines that no route may cross: the routing graph is built without the roads and ferries over them
+# (closed-lines.ts, docs/hosting.md#closed-areas-and-borders). Search and map have everything.
+# OSM doesn't say reliably whether one can cross there, so each entry is a decision that somebody
+# has to look at again before every data update. The number is what OSM had at the last look: with
+# any other the build stops. An entry does nothing until its (first) country is served.
+#
+# CLOSED_AREAS, "ge:2": Georgia has two areas that OSM calls a partially recognized state, Abkhazia and
+# South Ossetia. The owner decided on 2026-12-25 that no route goes in, out or through.
+# CLOSED_BORDERS, "am-az:3": no road from Armenia to Azerbaijan, nor into its three enclaves in
+# Armenia. "am-az:3:trunk": but roads of this class and above run through the enclaves.
+# To open one: take it out, then a new graph.
+CLOSED_AREAS="${CLOSED_AREAS-ge:2}"
+CLOSED_BORDERS="${CLOSED_BORDERS-}"
+CLOSED_LINES=()
+for line in $CLOSED_AREAS $CLOSED_BORDERS; do
+  form='^[a-z]{2}:[1-9][0-9]*$' name=CLOSED_AREAS
+  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+)?$' name=CLOSED_BORDERS
+  code=${line:0:2}
+  if [[ ! $line =~ $form || $(awk -v a="$code" 'NF == 5 && $1 == a' <<<"$EUROPE_TABLE" | wc -l) != 1 ]]; then
+    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" for a border)" >&2
+    false
+  fi
+  # shellcheck disable=SC2034 # download.sh
+  [[ " ${COUNTRY_CODES[*]} " != *" $code "* ]] || CLOSED_LINES+=("$line")
+done
+unset line form name code
+# What the graph's OSM data was made without: a graph is only built from data with today's settings.
+CLOSED_STAMP="${CLOSED_FERRY_PAIRS[*]}${CLOSED_LINES[*]:+ ${CLOSED_LINES[*]}}"
+CLOSED_STAMP="${CLOSED_STAMP# }"
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file

@@ -68,7 +68,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -99,6 +98,7 @@ import org.openwebmap.app.core.model.IMAGERY_YEARS
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.splitEmoji
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
@@ -225,11 +225,16 @@ private class Shortcut(
     @DrawableRes val icon: Int,
     @StringRes val label: Int,
     val tag: String? = null,
+    /** The user's own label of a place, instead of `label`. */
+    val own: String? = null,
     val open: () -> Unit,
 )
 
+/** So many places with the user's own label next to home and work: the categories come after them. */
+private const val OWN_SHORTCUTS = 4
+
 /**
- * Home, work and nearby categories. With a place card open (`near`), only the categories around it.
+ * Home, work, places with the user's own label and nearby categories. With a place card open (`near`), only the categories around it.
  */
 @Composable
 fun ShortcutChips(
@@ -243,25 +248,23 @@ fun ShortcutChips(
     /** Over the map (raised, white) or in a panel (flat, outlined). */
     onMap: Boolean = true,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
     // When a map label resolves, keep the same chips but use the resolved place on a tap.
     val currentNear by rememberUpdatedState(near)
     val atHome = near == null
-    val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
+    val parked = atHome && vm.screenPrefs.collectAsStateWithLifecycle().value.parked != null
     val homePlaces = if (atHome) saved.saved else emptyList()
-    val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
+    val chips = remember(vm, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
-            if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
-                val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
-                vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
-            })
+            if (parked) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") { vm.showParkedCar() })
             if (atHome) for (label in PlaceLabel.entries) {
                 val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue
                 val icon = if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work
                 val title = if (label == PlaceLabel.HOME) R.string.home else R.string.work
                 add(Shortcut(icon, title) { vm.directionsTo(place) })
+            }
+            for (s in homePlaces.filter { it.ownLabel != null }.take(OWN_SHORTCUTS)) {
+                add(Shortcut(R.drawable.ic_star, R.string.ownLabel, own = s.ownLabel) { vm.directionsTo(s.place) })
             }
             for (category in Category.entries) {
                 if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, currentNear) })
@@ -296,8 +299,9 @@ private fun MapChip(chip: Shortcut, onMap: Boolean) {
     AssistChip(
         onClick = chip.open,
         modifier = chip.tag?.let { Modifier.testTag(it) } ?: Modifier,
-        label = { Text(stringResource(chip.label), maxLines = 1) },
-        leadingIcon = { OwmIcon(chip.icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+        label = { Text(chip.own ?: stringResource(chip.label), maxLines = 1) },
+        // (a label that begins with an emoji brings its own icon)
+        leadingIcon = if (chip.own != null && splitEmoji(chip.own).emoji != null) null else ({ OwmIcon(chip.icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) }),
         shape = CircleShape,
         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
             containerColor = MaterialTheme.colorScheme.surface,

@@ -114,9 +114,11 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
 import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.placesShown
 import org.openwebmap.app.core.model.radarState
 import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.outing.HikesRoute
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -259,8 +261,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             snackbar.currentSnackbarData?.dismiss()
             launch {
                 val answer = snackbar.showSnackbar(
-                    removal.name?.let { resources.getString(R.string.placeRemoved, it) }
-                        ?: resources.getString(R.string.recentCleared),
+                    resources.getString(removal.text, *removal.args.toTypedArray()),
                     actionLabel = resources.getString(R.string.undo),
                     duration = SnackbarDuration.Long,
                 )
@@ -329,6 +330,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 if (navigating && tap !is MapTap.Event) vm.closeNavEvent()
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
+                // "Move" on the parked car's card: the car goes there, also onto a label
+                if (!navigating && vm.ui.value.movesCar) return vm.moveParked(at)
                 when (tap) {
                     MapTap.MyLocation -> if (!navigating) snapshot = vm.locationSnapshot()
                     is MapTap.Event -> vm.openEvent(tap.id)
@@ -336,12 +339,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind, tap.overture)
                     is MapTap.Marker -> {
+                        if (tap.placeId == PARKED_ID) return vm.showParkedCar(moveMap = false)
                         val u = vm.ui.value
                         // a shared list's dot: the user's own saved place, if it is saved
                         val shared = vm.sharedList.value?.list?.places.orEmpty().takeIf { Panel.SHARED_LIST in u.stack }.orEmpty().map { it.place }
                         (u.categoryPlaces + u.along?.places.orEmpty().map { it.place }).firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                             ?: shared.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(vm.ownOr(it), moveMap = false) }
                     }
+                    is MapTap.Saved -> vm.onSavedTapped(tap.placeId)
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
                     is MapTap.Routes -> if (!navigating) tappedRoutes = tap
@@ -445,9 +450,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
-        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
-        WarningsOnMap(controller, vm.warnings, prefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
+        WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -998,6 +1003,7 @@ private fun MapEffects(
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
+    saved: org.openwebmap.app.data.Places,
 ) {
     val c = controller ?: return
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
@@ -1068,14 +1074,25 @@ private fun MapEffects(
             },
         )
     }
+    // the saved places, not while navigating: there only the way counts. An open list from any zoom
+    val savedShown = remember(saved.saved, saved.hiddenLists, navigating) {
+        if (navigating) emptyList() else placesShown(saved.saved, saved.hiddenLists)
+    }
+    val listOpen = Panel.SAVED_LIST in ui.stack && (ui.panel == Panel.SAVED_LIST || ui.panel == Panel.PLACE)
+    LaunchedEffect(c, savedShown, listOpen) { c.setSaved(savedShown, anyZoom = listOpen) }
     val liveName = stringResource(R.string.liveLocation)
+    // the parked car, unless a trip or its own card shows that spot (web: ParkedMarker)
+    val parked = prefs.parked?.takeIf {
+        !navigating && ui.panel !in ROUTE_PANELS && !ui.overTrip && ui.panel != Panel.ADD_PLACE && ui.panel != Panel.MEASURE && !(ui.panel == Panel.PLACE && ui.place?.id == PARKED_ID)
+    }?.lngLat
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
     val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
         val markers = buildList {
+            parked?.let { add(org.openwebmap.app.core.model.Place(id = PARKED_ID, name = "", lngLat = it) to "parked") }
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
             if (navigating) {

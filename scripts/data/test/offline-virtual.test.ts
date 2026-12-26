@@ -3,8 +3,9 @@
 // build-offline.sh wrote before (Python's tarfile, the tiles taken out of the archive), the
 // packed one unpacks into it, and the map has the tiles `pmtiles extract --bbox` takes (compared
 // with the real tool where data/bin/pmtiles is installed).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   existsSync,
   linkSync,
@@ -115,6 +116,10 @@ write_map(sys.argv[3], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEA
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Only stops a build-offline.sh that hangs: one takes seconds, on a busy machine half a minute
+ * and more. A test here runs it up to a dozen times, so those have a limit of their own. */
+const BUILD_LIMIT_MS = 120_000;
 
 describe("offline-virtual.py", () => {
   it("selects exactly the tiles of a rectangle at every zoom, including runs across gaps", () => {
@@ -254,6 +259,155 @@ import os; os.replace(sys.argv[2] + ".part", sys.argv[2])
       tool("write", recipe, join(dir, name));
       expect(sha(join(dir, name))).toBe(sha(join(dir, "lu-before.routing.tar")));
       expect(tool("size", recipe).trim()).toBe(String(readFileSync(join(dir, name)).length));
+    }
+  });
+
+  it("packs a tile piece by piece into the same bytes, and a cut tile not at all", () => {
+    py(
+      `${LOAD}
+import io, os, tarfile, zlib
+M = ov.MEMBER
+sizes = [0, 1, 511, 512, M - 513, M - 512, M - 511, M, M + 1, 2 * M - 512, 2 * M - 1, 2 * M + 9]
+path = sys.argv[1]
+with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as t:
+    for i, n in enumerate(sizes):
+        info = tarfile.TarInfo(f"{i}.gph")
+        info.size = n
+        t.addfile(info, io.BytesIO(bytes(j % 251 for j in range(1000)) * (n // 1000) + b"x" * (n % 1000)))
+raw = open(path, "rb").read()
+for m in ov.tar_members(path).values():
+    start = m.offset_data - 512
+    whole = raw[start : m.offset_data + (m.size + 511) // 512 * 512]
+    want = b""
+    for i in range(0, len(whole), M):
+        c = zlib.compressobj(ov.LEVEL, zlib.DEFLATED, 31)
+        want += c.compress(whole[i : i + M]) + c.flush()
+    assert ov._pack((path, m)) == (m.name, len(whole), want), m.size
+
+os.truncate(path, m.offset_data + M + 7)
+try:
+    ov._pack((path, m))
+    raise AssertionError("packed a cut tile")
+except OSError as e:
+    assert "changed while it was packed" in str(e), e
+`,
+      join(dir, "sizes.tar"),
+    );
+  });
+
+  it("drops of the graph only what packing itself brought into the page cache", () => {
+    py(
+      `${LOAD}
+import io, mmap, os, tarfile
+P = mmap.PAGESIZE
+path = sys.argv[1]
+with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as t:
+    for name, n in [("empty.gph", 0), ("tile.gph", 10 * P)]:
+        info = tarfile.TarInfo(name)
+        info.size = n
+        t.addfile(info, io.BytesIO(b"x" * n))
+empty, tile = ov.tar_members(path).values()
+with open(path + ".sparse", "wb") as f:
+    f.truncate(4 * P)
+    f.seek(2 * P)
+    f.write(b"x" * P)
+with open(path + ".sparse", "rb") as f:
+    # only the written page has ever been in the memory
+    assert [b & 1 for b in ov.cached(f, 0, 4 * P)] == [0, 0, 1, 0]
+    assert [b & 1 for b in ov.cached(f, 2 * P, 3 * P + 1)] == [1, 0]
+dropped, ahead = [], []
+def advise(fd, start, length, advice):
+    if advice == os.POSIX_FADV_DONTNEED:
+        dropped.append((start // P, length // P, start % P, length % P))
+    elif advice == os.POSIX_FADV_RANDOM:
+        ahead.append(length)
+ov.os.posix_fadvise = advise
+asked = []
+def cached(f, start, end):
+    asked.append((start, end))
+    # the tile's data begins in page 0 and ends in page 10; pages 0, 4 and 5 were there
+    return bytes([1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0])
+ov.cached = cached
+ov._pack((path, empty))
+assert not dropped and not asked, dropped
+ov._pack((path, tile))
+assert asked == [(0, tile.offset_data + 10 * P)], asked
+assert dropped == [(1, 3, 0, 0), (6, 5, 0, 0)], dropped
+assert ahead == [0], ahead
+`,
+      join(dir, "cached.tar"),
+    );
+  });
+
+  it("lets only a few packed tiles wait, and writes them to the disk and out of the memory", () => {
+    py(
+      `${LOAD}
+import os
+from concurrent.futures import ThreadPoolExecutor
+started = []
+def work(i):
+    started.append(i)
+    return i
+with ThreadPoolExecutor(2) as pool:
+    results = ov.in_order(pool, work, range(50), 4)
+    first = [next(results) for _ in range(3)]
+    pool.submit(work, 99).result()
+    assert max(i for i in started if i != 99) <= 5, started
+    assert first + list(results) == list(range(50))
+
+# the store itself: with threads, so that it runs with what is replaced here
+calls, limits, in_order = [], [], ov.in_order
+def limited(pool, function, jobs, ahead):
+    limits.append(ahead)
+    return in_order(pool, function, jobs, ahead)
+ov.in_order = limited
+ov.ProcessPoolExecutor = lambda workers, initializer: ThreadPoolExecutor(workers)
+ov.passing = lambda f, start, length: ov.closing(open(os.devnull))
+ov.os.fdatasync = lambda fd: calls.append(("disk", os.fstat(fd).st_size))
+ov.os.posix_fadvise = lambda fd, start, length, advice: (
+    advice == os.POSIX_FADV_DONTNEED and calls.append(("drop", start, length)))
+ov.DROP = 1 << 10
+os.environ["PACK_JOBS"] = "2"
+ov.store(sys.argv[1], sys.argv[2])
+assert limits == [4], limits
+assert calls and calls[1::2] == [("drop", 0, 0)] * (len(calls) // 2), calls
+sizes = [size for what, size in calls[::2]]
+assert sizes == sorted(set(sizes)) and all(sizes), calls
+`,
+      GRAPH(),
+      join(dir, "waiting"),
+    );
+  });
+
+  it("leaves no worker behind when the build is killed", async () => {
+    const code = `${LOAD}
+import multiprocessing, time
+multiprocessing.set_start_method("fork")
+def block(job):
+    print("packing", flush=True)
+    time.sleep(300)
+ov._pack = block
+ov.store(sys.argv[1], sys.argv[2])
+`;
+    const args = ["-I", "-c", code, GRAPH(), join(dir, "killed")];
+    const build = spawn("python3", args, { detached: true });
+    try {
+      // the workers have the same output: it ends when the last of them has
+      const over = once(build, "close");
+      let out = "";
+      for await (const text of build.stdout) {
+        out += text;
+        if (out.includes("packing")) build.kill("SIGKILL");
+      }
+      await over;
+      expect(out).toContain("packing");
+      expect(build.signalCode).toBe("SIGKILL");
+    } finally {
+      try {
+        process.kill(-(build.pid as number), "SIGKILL");
+      } catch {
+        // none is left
+      }
     }
   });
 
@@ -446,7 +600,7 @@ PY
           SEARCH_ONLY: searchOnly ? "1" : "0",
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: BUILD_LIMIT_MS,
       });
     const first = build("good");
     expect(first.status, first.stdout + first.stderr).toBe(0);
@@ -509,7 +663,7 @@ PY
     expect(fewer.status).not.toBe(0);
     expect(fewer.stderr).toContain("0 texts, the region the app offers now has 10");
     expect(readFileSync(catalog, "utf8")).toBe(now);
-  }, 90_000);
+  }, 600_000);
 
   it("lists each region when it is built and removes its older files then", () => {
     const root = join(dir, "one-by-one");
@@ -553,7 +707,7 @@ PY
           ...env,
         },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: BUILD_LIMIT_MS,
       });
     const listed = () =>
       JSON.parse(readFileSync(join(out, "regions.json"), "utf8")).regions as {
@@ -609,7 +763,7 @@ PY
     const without = build({ REGION: "" });
     expect(without.status, without.stdout + without.stderr).toBe(0);
     expect(listed().map((r) => r.id)).toEqual(["luxembourg"]);
-  }, 90_000);
+  }, 600_000);
 
   it("takes the search files of a release, only whole ones of the index that is live here", () => {
     const root = join(dir, "taking");

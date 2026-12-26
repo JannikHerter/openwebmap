@@ -96,6 +96,15 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds a house by street, number and postcode when it has another town`() {
+        fun first(q: String) = ask("/api", "q" to q).firstOrNull()?.let { "${it.s("street")} ${it.s("housenumber")}" }
+        assertEquals("Münzgasse 32", first("Münzgasse 32, 72070 Unterstadt"))
+        assertEquals("Münzgasse 32", first("72070 Unterstadt, Münzgasse 32"))
+        // (it has another postcode)
+        assertTrue(ask("/api", "q" to "Münzgasse 32, 10115 Unterstadt").none { it.s("housenumber") == "32" })
+    }
+
+    @Test
     fun `an address says its street's other names`() {
         val hit = ask("/api", "q" to "Kleine Reutlinger Straße 16", marktplatz, marktplatzLat).first()
         assertEquals("Reutlinger Straße", hit.s("street"))
@@ -123,6 +132,70 @@ class OfflineSearchTest {
             val first = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()
             assertEquals(q, id, first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
         }
+    }
+
+    @Test
+    fun `the nearest in the country comes before what is called so far away`() {
+        // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
+        // near Berlin, villages in Slovakia whose name begins so
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
+        fun ids(q: String): List<String?> {
+            val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
+            val answer = local.answer("/api", query)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals(setOf("1", "2", "3", "4", "5"), ids("hno").take(5).toSet())
+        assertEquals("103", ids("Hnojné 3").first())
+        // nothing in the city the query names is too far away, also with the city in its own name
+        assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
+        // the village, not the stop in it
+        assertEquals("303", ids("il-marsa").first())
+    }
+
+    @Test
+    fun `the street in the town typed comes before another town's house with the number`() {
+        // search.rs `a_street_without_the_number_in_the_town_typed`: a village's district is called
+        // like the town, whose street of the same name lacks the number
+        val file = File("src/test/resources/fixtures/offline/other-town.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for ((q, id) in listOf(
+            "Gartenstraße 17 Tübingen" to "10",
+            "Gartenstraße 17, 72074 Tübingen" to "10",
+            "Gartenstraße 16 Tübingen" to "11",
+            // half of a double number
+            "Gartenstraße 31 Tübingen" to "13",
+            "Lindenweg 5 Tübingen" to "30",
+            "Gartenstr. 17 Tübingen" to "10",
+            // (not the village's number 17, once its 18 comes after the street)
+            "Straße 17 Juni 18 Tübingen" to "90",
+            "Straße 17 Juni 16 Tübingen" to "91",
+            // the village's postcode, its name, the district's whole name
+            "Gartenstraße 17, 72119 Tübingen" to "21",
+            "Gartenstraße 17 Ammerbuch" to "21",
+            "Gartenstraße 17 Landkreis Tübingen" to "21",
+            // a house in the town itself, whatever a street's name has of the words
+            "St. Georgen 7 Tübingen" to "61",
+            // no street typed: the one that begins like the town, not any street there
+            "9 Tübingen" to "71",
+            // the house is on a street of the town that goes on into the village
+            "Talweg 6 Tübingen" to "83",
+            // the town has no such street, or it ends long before that number
+            "Mühlgasse 4 Tübingen" to "51",
+            "Gartenstraße 300 Tübingen" to "23",
+            "Kirchstr. 5 Tübingen" to "102",
+            "Schulstr. 9 Tübingen" to "110",
+        )) {
+            assertEquals(q, id, ids(q).first())
+        }
+        assertEquals(listOf("10", "21"), ids("Gartenstraße 17 Tübingen").take(2))
     }
 
     @Test
