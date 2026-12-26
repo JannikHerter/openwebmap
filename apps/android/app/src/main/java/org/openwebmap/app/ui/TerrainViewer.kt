@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -37,8 +39,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.ImageryNote
-import org.openwebmap.app.core.api.imageryNote
+import org.openwebmap.app.core.api.imageryNotes
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.servedRegion
@@ -101,13 +104,10 @@ internal fun TerrainViewer(
         return
     }
     var credit by remember { mutableStateOf<ImageryNote?>(null) }
-    var creditSeen by remember(satellite) { mutableStateOf(false) }
+    var creditLine by remember(satellite) { mutableStateOf(CreditLine()) }
     LaunchedEffect(camera, satellite) {
         val view = camera ?: return@LaunchedEffect
-        if (satellite) {
-            delay(300)
-            credit = imageryNote(app.http, view.bounds, view.zoom, tilted = true)
-        }
+        if (satellite) imageryNotes(app.http, view.bounds, view.zoom, tilted = true).collect { credit = it }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -175,16 +175,17 @@ internal fun TerrainViewer(
                     }
                     if (!ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom) {
-                        val note = imageryText(credit).takeIf { satellite }
-                        val inView = note.takeIf { credit is ImageryNote.Credit }
-                        // (as on the flat map: whole at first, then behind the button)
-                        if (inView != null && ready && !creditSeen) CreditTimeout { creditSeen = true }
-                        note?.takeUnless { inView != null && creditSeen }?.let {
+                        // (as on the flat map: whole for a moment, then behind the button)
+                        val note = credit.takeIf { satellite }
+                        val line = creditLine.inView(note)
+                        SideEffect { creditLine = line }
+                        if (line.shown && ready) CreditTimeout(note?.credits) { creditLine = line.stood(note) }
+                        imageryText(note)?.takeIf { line.shown || note?.credits.isNullOrEmpty() }?.let {
                             Surface(Modifier.weight(1f, fill = false).testTag("terrainCredit"), shape = LabelShape) {
-                                Text(licensed(it), Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
+                                Text(it, Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        MapCreditsButton(satellite, imagery = inView)
+                        MapCreditsButton(satellite, imagery = note)
                     }
                 }
             }
@@ -193,9 +194,10 @@ internal fun TerrainViewer(
 }
 
 @Composable
-internal fun imageryText(note: ImageryNote?): String? = when (note) {
+internal fun imageryText(note: ImageryNote?): AnnotatedString? = when (note) {
     null -> null
-    ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
-    ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
-    is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
+    ImageryNote.ZoomIn -> AnnotatedString(stringResource(R.string.imageryZoomIn))
+    ImageryNote.NoneHere -> AnnotatedString(stringResource(R.string.imageryNoneHere))
+    ImageryNote.Unknown -> licensed(stringResource(R.string.imageryCreditUnknown), IMAGERY_SOURCES)
+    is ImageryNote.Credit -> licensed("${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}")
 }
