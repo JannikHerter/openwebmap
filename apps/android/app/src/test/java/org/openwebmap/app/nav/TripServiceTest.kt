@@ -148,7 +148,7 @@ class TripServiceTest : ViewModelTestBase() {
         wakeAt("17:46")
         assertTrue(title(alert)!!, title(alert)!!.startsWith("ICE 118 does not stop in Düsseldorf Hbf"))
         val text = alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue(text, text.startsWith("${app.getString(R.string.followWalk)} · There at "))
+        assertTrue(text, text.startsWith("Walk "))
     }
 
     @Test

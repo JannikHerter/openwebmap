@@ -96,12 +96,17 @@ class FollowingTest {
         val walk = trip.copy(id = "walk", legs = trip.legs.take(1))
         val stranded = FollowAnswer(live(0, 0), TransitPlan(listOf(trip), walk), own = false, at = 0)
         assertEquals(trip.id, stranded.otherWay(needed = true, at("17:45"))?.id)
-        assertEquals("walk", stranded.otherWay(needed = true, at("18:30"))?.id)
+        // both, whichever is sooner
+        assertEquals("walk", stranded.walk?.id)
+        assertNull(stranded.otherWay(needed = true, at("18:30")))
         assertFalse(stranded.copy(plan = TransitPlan(emptyList(), walk)).none)
-        assertNull(stranded.copy(own = true).otherWay(needed = true, at("18:30")))
+        assertNull(stranded.copy(own = true).walk)
         // got off for the next one, which hasn't left yet
         val inIt = stranded.copy(plan = TransitPlan(listOf(trip.copy(legs = trip.legs.drop(1)))), aboard = true)
         assertEquals(listOf(trip.id, null), listOf("17:58", "18:00").map { inIt.otherWay(needed = true, at(it))?.id })
+        // (a better way than one that works ends where they would have got off)
+        val better = inIt.copy(own = true, known = mapOf(trip.id to TripChances(null, true)), plan = TransitPlan(listOf(trip) + inIt.plan!!.itineraries))
+        assertEquals(listOf(trip.id, null), listOf("17:54", "17:56").map { better.otherWay(needed = false, at(it))?.id })
     }
 
     @Test

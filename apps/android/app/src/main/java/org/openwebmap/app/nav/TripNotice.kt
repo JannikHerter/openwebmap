@@ -1,6 +1,7 @@
 package org.openwebmap.app.nav
 
 import android.content.Context
+import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.COUNTDOWN_MS
 import org.openwebmap.app.core.api.FollowedTrip
@@ -14,6 +15,7 @@ import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
 import org.openwebmap.app.core.api.ridesOf
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.clockSpan
 import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.forDisplay
@@ -26,7 +28,7 @@ internal data class TripNotice(val title: String, val text: String, val at: Long
 internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNotice {
     val moment = trip.at(now)
     // (with another way they aren't told to go on with the one that doesn't work any more)
-    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), moment.way?.let { wayText(context, it, moment.aboard, now) }.orEmpty())
+    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), instead(context, moment, now))
     return stepNotice(context, trip, moment, now)
 }
 
@@ -53,7 +55,7 @@ private fun counted(at: Long, now: Long) = at.takeIf { it - now in 1..COUNTDOWN_
 internal fun tripAlert(context: Context, trip: FollowedTrip, now: Long, what: News): TripNotice {
     val moment = trip.at(now)
     val way = moment.way
-    val wayOn = way?.let { wayText(context, it, moment.aboard, now) }.orEmpty()
+    val wayOn = instead(context, moment, now)
     return when (what) {
         News.LOST -> TripNotice(lostText(context, moment), wayOn)
         News.BETTER_WAY -> TripNotice(context.getString(R.string.followBetter), wayOn)
@@ -89,6 +91,12 @@ private fun there(context: Context, trip: TransitItinerary, sure: Long?): String
         sure?.let { context.getString(R.string.chancesSure, clockSpan(context, it, zone, now = trip.end)) },
     ).joinToString(" · ")
 }
+
+/** What to do instead: the way to take, and the walk there. (Without the time, which moves with each minute that one waits.) */
+private fun instead(context: Context, moment: TripMoment, now: Long) = lines(
+    moment.way?.let { wayText(context, it, moment.aboard, now) },
+    moment.walk?.let { context.getString(R.string.walkFor, formatDuration(it.durationS, (context.applicationContext as OwmApp).container.strings)) },
+)
 
 /** What to do on another way: where to get off (`off`), for who sits in its first vehicle, or what to take. */
 private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean, now: Long, off: Boolean = true): String {

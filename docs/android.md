@@ -1442,11 +1442,17 @@ also on the lock screen. A second one comes with a sound, once each, when they h
 - when another way has become clearly better;
 - when their next train leaves from another platform.
 
-The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener: no
-permission needed) wakes it for the next question and the next step, and it stays awake until the
-answer is there, at most 30 s. A phone that has lain still for a while, on the table of a train,
+Until 90 minutes before they leave it makes no sound, asks every half hour, and lets the phone sleep:
+an alarm that may be some minutes late does (`setAndAllowWhileIdle`).
+
+The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener) wakes it
+for the next question and the next step, and it stays awake until the answer is there, at most 30 s.
+Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`, declared for them only),
+and end the app that sets one without it. Who takes that permission away keeps the phone awake
+during the trip instead. A phone that has lain still for a while, on the table of a train,
 holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
-lock of a service in the foreground. `TripServiceDeviceTest` shows it on Android 17's emulator; the one
+lock of a service in the foreground. With notifications off nothing wakes the phone, and the page says
+so. `TripServiceDeviceTest` shows it on Android 17's emulator; the one
 of Android 11 has no motion sensor, and without one its sleep holds no alarm back. The service is of type `specialUse`: none of Android's own types
 fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
 reason in the manifest.

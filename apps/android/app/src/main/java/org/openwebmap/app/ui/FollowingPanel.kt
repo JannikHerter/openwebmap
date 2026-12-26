@@ -230,8 +230,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
             )
             if (way != null) {
                 // (where to get off, for who sits in its first vehicle, and what to take then)
-                val rides = ridesOf(way)
-                val aboard = rides.firstOrNull()?.takeIf { moment.aboard }
+                val aboard = ridesOf(way).firstOrNull()?.takeIf { moment.aboard }
                 if (aboard != null && aboard.off.end > now - 60_000) GetOff(aboard, now)
                 val legs = if (aboard == null) way.legs else way.legs.drop(way.legs.indexOf(aboard.off) + 1)
                 val walkS = legs.sumOf { it.durationS }
@@ -241,10 +240,19 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
                     Text(stringResource(R.string.walkFor, formatDuration(walkS, vm.strings)), style = MaterialTheme.typography.titleMedium)
                 }
                 There(way, way.chances)
-                // (there is nothing to follow on a walk)
-                if (rides.isNotEmpty()) Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
+                Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
             } else if (moment.none) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
+            }
+            moment.walk?.let {
+                Text(
+                    listOf(
+                        stringResource(R.string.walkFor, formatDuration(it.durationS, vm.strings)),
+                        stringResource(R.string.followThere, clockTime(LocalContext.current, it.end, zoneAt(it.legs.last().to.lngLat))),
+                    ).joinToString(" · "),
+                    Modifier.padding(top = 6.dp).testTag("followWalk"),
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
         }
     }

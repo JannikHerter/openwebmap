@@ -95,7 +95,13 @@ data class FollowAnswer(
     val pending: Boolean = false,
 ) {
     /** The ways next to their trip, or instead of what is left of it. */
-    private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0) + listOfNotNull(plan?.walk?.takeIf { !own })
+    private val ways: List<TransitItinerary> get() = plan?.itineraries.orEmpty().drop(if (own) 1 else 0)
+
+    /**
+     * To walk to the destination, when they are stranded near it. Next to the vehicles, however soon they are: it is
+     * later with each minute that one waits, so the best of the two would change on the way there.
+     */
+    internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own && !pending }
     internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
 
     /** Tells whether an answer says something else than another one. */
@@ -119,23 +125,24 @@ data class FollowAnswer(
     }
 
     /** No other way was found. (Ways that have all gone since say nothing, when there is no connection.) */
-    internal val none: Boolean get() = plan != null && !pending && ways.isEmpty()
+    internal val none: Boolean get() = plan != null && !pending && ways.isEmpty() && walk == null
 
     val ownChances: Chances? get() = if (own) plan?.itineraries?.firstOrNull()?.let { known[it.id]?.chances } else null
 
     /** The way to show next to the trip: a clearly better one, or how to go on when it breaks (`needed`). */
     fun otherWay(needed: Boolean, now: Long): TransitItinerary? {
         // (what has left meanwhile is no way any more, however old the answer is)
-        val open = ways.filter { isOpen(it, now) }
+        val open = ways.filter { isOpen(it, stranded = needed, now) }
         val way = open.firstOrNull { known[it.id]?.recommended == true } ?: if (needed && !pending) open.minByOrNull { it.end } else null
         return way?.copy(chances = known[way.id]?.chances, chancesAsked = null)
     }
 
-    /** (A minute for the clocks.) */
-    private fun isOpen(way: TransitItinerary, now: Long): Boolean {
-        val rides = ridesOf(way)
+    /** (A minute for the clocks.) `stranded`: they got off the vehicle for it, as their own trip doesn't work. */
+    private fun isOpen(way: TransitItinerary, stranded: Boolean, now: Long): Boolean {
+        val (first, second) = ridesOf(way).let { it.firstOrNull() to it.getOrNull(1) }
         // (without a connection the last answer may be from before they got off)
-        val until = (if (aboard) rides.getOrNull(1)?.on?.start ?: way.end else rides.firstOrNull()?.on?.start) ?: return true
+        val off = if (stranded) second?.on?.start ?: way.end else first?.off?.end
+        val until = (if (aboard) off else first?.on?.start) ?: return true
         return until > now - 60_000
     }
 }
@@ -297,6 +304,8 @@ data class TripMoment(
     val way: TransitItinerary?,
     /** It starts in the vehicle they sit in. */
     val aboard: Boolean = false,
+    /** To walk there instead: only when they are stranded near it. */
+    val walk: TransitItinerary? = null,
     /** They were asked for, and there is no other one. */
     val none: Boolean = false,
     /** The ride that they may be in all the same: it waited, they ran, or what is reported isn't true. */
@@ -373,7 +382,7 @@ data class FollowedTrip(
             said?.aboard == false || (it == broken?.ride && broken.why != Lost.SKIPS && it.on.start - early <= now)
         }
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
-        return TripMoment(step, lost, why, way, current?.aboard == true, none = current?.none == true, maybeOn)
+        return TripMoment(step, lost, why, way, current?.aboard == true, walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }, none = current?.none == true, maybeOn)
     }
 
     /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */
