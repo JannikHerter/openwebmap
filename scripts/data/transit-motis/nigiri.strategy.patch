@@ -19,10 +19,10 @@ index 3357720c..ef2b4ff2 100644
                                                raptor_state const& state,
 diff --git a/include/nigiri/routing/strategy.h b/include/nigiri/routing/strategy.h
 new file mode 100644
-index 00000000..5c553f3a
+index 00000000..ec88d0e0
 --- /dev/null
 +++ b/include/nigiri/routing/strategy.h
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,143 @@
 +#pragma once
 +
 +#include <array>
@@ -53,8 +53,10 @@ index 00000000..5c553f3a
 +  static constexpr auto const kAtoms = 8U;
 +  static constexpr auto const kWeights =
 +      std::array{.15F, .20F, .20F, .17F, .13F, .08F, .045F, .025F};
-+  // long distance, regional express, suburban, regional, tram, bus, subway
-+  static constexpr auto const kKinds = 7U;
++  // long distance, regional express, suburban, regional, tram, bus, subway; and
++  // two that nobody has measured, so that no other kind's delays count for them:
++  // coaches and planes, and the rest (ships, cable cars, …)
++  static constexpr auto const kKinds = 9U;
 +
 +  struct curve {
 +    // From points {minutes, chance to be at least that much later}, ascending.
@@ -88,8 +90,8 @@ index 00000000..5c553f3a
 +    std::array<kind, kKinds> kinds_;
 +  };
 +
-+  // 65 % of long-distance vehicles are late, 35 % of other trains, 30 % of the
-+  // rest, all leave on time. For where nothing was measured.
++  // 65 % of long-distance vehicles, coaches and planes are late, 35 % of other
++  // trains, 30 % of the rest, all leave on time. For where nothing was measured.
 +  static std::array<kind, kKinds> guess();
 +
 +  std::vector<std::int32_t> late_, ahead_;  // limits, seconds
@@ -118,7 +120,8 @@ index 00000000..5c553f3a
 +  bool require_bike_transport_{false};
 +  // It gives up when it takes longer, or when there is more to look at: a hop
 +  // is a vehicle from one stop to the next one, and all that is kept because of
-+  // it takes about 120 bytes (Paris to Berlin in 12 hours: 6.6 million hops).
++  // it takes about 120 bytes (Paris to Berlin in 12 hours: 6.6 million hops). Not
++  // more vehicles to take are kept at all stops together, either.
 +  std::optional<std::chrono::milliseconds> timeout_{};
 +  std::size_t max_hops_{3'000'000U};
 +};
@@ -131,7 +134,9 @@ index 00000000..5c553f3a
 +    // Ascending, "by then", with the chance of each.
 +    std::vector<std::pair<unixtime_t, float>> arrivals_;
 +    float lost_{0.F};  // the chance of not being there by until_
-+    bool guessed_{false};  // no measured delays for one of the trip's vehicles
++    // No delays were measured for one of the trip's vehicles, or for those that
++    // more than a few take when something goes wrong.
++    bool guessed_{false};
 +  };
 +
 +  // For each trip: with it as long as its changes work out, and with what is
@@ -227,10 +232,10 @@ index 7696cb09..67d73bcc 100644
  }  // namespace nigiri::routing
 diff --git a/src/routing/strategy.cc b/src/routing/strategy.cc
 new file mode 100644
-index 00000000..c32dca7b
+index 00000000..b0eeeba5
 --- /dev/null
 +++ b/src/routing/strategy.cc
-@@ -0,0 +1,1095 @@
+@@ -0,0 +1,1127 @@
 +#include "nigiri/routing/strategy.h"
 +
 +#include <algorithm>
@@ -273,6 +278,9 @@ index 00000000..c32dca7b
 +// What is less likely than this isn't followed any further: it arrives when it
 +// can be expected to.
 +constexpr auto const kUnlikely = 0.001F;
++// When so many have to take something of which no delays were measured, all of it
++// is a guess.
++constexpr auto const kGuessed = 0.01F;
 +constexpr auto const kMaxSteps = 100'000U;  // (a few hundred are normal)
 +
 +unsigned bucket(std::vector<std::int32_t> const& limits, std::int32_t const v) {
@@ -359,9 +367,9 @@ index 00000000..c32dca7b
 +std::array<delay_curves::kind, delay_curves::kKinds> delay_curves::guess() {
 +  auto kinds = std::array<kind, kKinds>{};
 +  for (auto const [i, k] : utl::enumerate(kinds)) {
-+    auto const [some, fade] = i == 0U  ? std::pair{.65F, 12.F}
-+                              : i <= 3 ? std::pair{.35F, 5.F}
-+                                       : std::pair{.3F, 4.F};
++    auto const [some, fade] = i == 0U || i == 7U ? std::pair{.65F, 12.F}
++                              : i <= 3U          ? std::pair{.35F, 5.F}
++                                                 : std::pair{.3F, 4.F};
 +    auto leaves = std::vector<std::pair<float, float>>{};
 +    auto arrives = leaves;
 +    for (auto m = 0.F; m <= 90.F; m += .5F) {
@@ -493,9 +501,11 @@ index 00000000..c32dca7b
 +      }
 +    };
 +    read.template operator()<direction::kForward>(earliest_, kNever);
++    give_up_if_late();
 +    q.start_time_ = q_.until_;
 +    std::swap(q.start_, q.destination_);
 +    read.template operator()<direction::kBackward>(latest_, -kNever);
++    give_up_if_late();
 +  }
 +
 +  bool is_between(location_idx_t const l) const {
@@ -514,16 +524,18 @@ index 00000000..c32dca7b
 +      return false;
 +    };
 +    switch (c) {
-+      case clasz::kAir:
 +      case clasz::kHighSpeed:
 +      case clasz::kLongDistance:
-+      case clasz::kCoach:
 +      case clasz::kNight: return 0U;
 +      case clasz::kRegional: return is_express() ? 1U : 3U;
 +      case clasz::kSuburban: return 2U;
 +      case clasz::kTram: return 4U;
++      case clasz::kBus: return 5U;
 +      case clasz::kSubway: return 6U;
-+      default: return 5U;
++      case clasz::kAir:
++      case clasz::kCoach:
++      case clasz::kRideSharing: return 7U;
++      default: return 8U;
 +    }
 +  }
 +
@@ -542,11 +554,16 @@ index 00000000..c32dca7b
 +    return r;
 +  }
 +
++  void give_up_if_late() const {
++    if (std::chrono::steady_clock::now() > give_up_at_) {
++      throw too_much{};
++    }
++  }
++
 +  // Called for everything there may be a lot of.
 +  void go_on_if_in_time() const {
-+    if ((++steps_ & 0xFFFU) == 0U &&
-+        std::chrono::steady_clock::now() > give_up_at_) {
-+      throw too_much{};
++    if ((++steps_ & 0xFFFU) == 0U) {
++      give_up_if_late();
 +    }
 +  }
 +
@@ -869,7 +886,8 @@ index 00000000..c32dca7b
 +      takes_.emplace_back();
 +    }
 +    auto& list = takes_[s.slot_];  // (the last one leaves first)
-+    auto from = list.size();
++    auto const before = list.size();
++    auto from = before;
 +    for (auto k = list.size();
 +         k != 0U && list[k - 1U].leave_ <= t.departs_.at_; --k) {
 +      auto const& o = list[k - 1U];
@@ -914,6 +932,10 @@ index 00000000..c32dca7b
 +      }
 +    }
 +    list.resize(kept);
++    n_takes_ += kept - before;  // (wraps around when there are fewer)
++    if (n_takes_ > q_.max_hops_) {
++      throw too_much{};
++    }
 +    s.leave_ = list.back().leave_;
 +    s.rest_ = list.back().rest_;
 +    s.least_ = std::min(s.least_, t.value_);
@@ -1065,6 +1087,7 @@ index 00000000..c32dca7b
 +          continue;
 +        }
 +        auto const& off = s_.last_hop(h);
++        count_guess(h, off, left * p);
 +        auto const arrives = s_.foresee(off, true);
 +        auto const late = std::max(
 +            0.F, at + static_cast<float>(t->walk_ - h.dep_));
@@ -1079,6 +1102,14 @@ index 00000000..c32dca7b
 +      lost_ += left;
 +    }
 +
++    // So many take a vehicle from `on` to the end of `off`.
++    void count_guess(hop const& on, hop const& off, float const mass) {
++      if (on.region_ == kNoRegion || off.region_ == kNoRegion) {
++        guessed_ += mass;
++      }
++    }
++
++    // `guessed`: so are the vehicles of the trip itself.
 +    strategy::outcome finish(bool const guessed) {
 +      while (!todo_.empty()) {
 +        auto const [key, mass] = *begin(todo_);
@@ -1086,7 +1117,9 @@ index 00000000..c32dca7b
 +        go_on(key.second, static_cast<float>(key.first) / 2.F, mass);
 +      }
 +      auto ret = strategy::outcome{
-+          .arrivals_ = {}, .lost_ = lost_, .guessed_ = guessed};
++          .arrivals_ = {},
++          .lost_ = lost_,
++          .guessed_ = guessed || guessed_ >= kGuessed};
 +      for (auto const& [at, mass] : arrivals_) {
 +        if (mass > 0.F) {
 +          ret.arrivals_.emplace_back(s_.to_unix(at), mass);
@@ -1100,6 +1133,7 @@ index 00000000..c32dca7b
 +    std::map<std::pair<minutes_t, std::uint32_t>, float> todo_;
 +    std::map<minutes_t, float> arrivals_;
 +    float lost_{0.F};
++    float guessed_{0.F};
 +    unsigned steps_{0U};
 +  };
 +
@@ -1256,6 +1290,7 @@ index 00000000..c32dca7b
 +  std::vector<std::uint8_t> regions_;  // by location, as far as known
 +  std::vector<spot> spots_;  // by location, and home
 +  std::vector<std::vector<take>> takes_;
++  std::size_t n_takes_{0U};
 +  std::chrono::steady_clock::time_point give_up_at_{
 +      std::chrono::steady_clock::time_point::max()};
 +  mutable std::size_t steps_{0U};
@@ -1301,7 +1336,9 @@ index 00000000..c32dca7b
 +    lap("collect_ms");
 +    s.weigh();
 +    lap("weigh_ms");
++    result.stats_["n_takes"] = s.n_takes_;
 +    for (auto const& t : q.trips_) {
++      s.give_up_if_late();
 +      result.trips_.emplace_back(s.outcome_of(t));
 +    }
 +  } catch (too_much const&) {
@@ -1328,10 +1365,10 @@ index 00000000..c32dca7b
 +}  // namespace nigiri::routing
 diff --git a/test/routing/strategy_test.cc b/test/routing/strategy_test.cc
 new file mode 100644
-index 00000000..54cd3caf
+index 00000000..245a0f8e
 --- /dev/null
 +++ b/test/routing/strategy_test.cc
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,456 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -1365,8 +1402,8 @@ index 00000000..54cd3caf
 +timetable load(std::vector<std::string> const& trips_in,
 +               int const n_stops,
 +               std::string_view const bikes = "") {
-+  constexpr auto const kNames = std::array{"ICE", "RE", "S"};
-+  constexpr auto const kTypes = std::array{101, 106, 109};
++  constexpr auto const kNames = std::array{"ICE", "RE", "S", "Coach"};
++  constexpr auto const kTypes = std::array{101, 106, 109, 202};
 +  auto stops = std::string{}, routes = std::string{}, trips = std::string{},
 +       times = std::string{};
 +  for (auto i = 0; i != n_stops; ++i) {
@@ -1557,6 +1594,12 @@ index 00000000..54cd3caf
 +  ASSERT_EQ(2U, none.trips_.size());
 +  EXPECT_EQ("-", arrivals(none.trips_.at(0)));
 +  EXPECT_EQ(1U, none.stats_.at("gave_up"));
++  // Or it takes too long, already before there is anything to weigh.
++  auto slow = q;
++  slow.timeout_ = 0ms;
++  auto const late_one = find_strategy(tt, nullptr, late, slow);
++  EXPECT_EQ("-", arrivals(late_one.trips_.at(0)));
++  EXPECT_EQ(0U, late_one.stats_.at("n_hops"));
 +
 +  // One in five doesn't run: also the first one.
 +  auto fewer = on_time;
@@ -1644,6 +1687,35 @@ index 00000000..54cd3caf
 +  EXPECT_EQ("550:1.00", by("ICE0", 0, 2, 2));
 +  EXPECT_EQ("615:1.00", by("ICE0", 0, 3, 3));  // (50 minutes after it started)
 +  EXPECT_EQ("670:1.00", by("ICE1", 0, 1, 3));
++}
++
++// The trip's own trains were measured. What is left when a change doesn't work
++// out may not have been, and a coach is none of the trains that were.
++TEST(strategy, a_guess_behind_it) {
++  auto curves = everywhere({{0, 1}, {1, 0}}, {{0, 1}, {.1F, 0}});
++  auto& there = curves.regions_.emplace_back();
++  there.min_ = {-.5, .5};
++  there.step_ = 4.;
++  there.width_ = 1U;
++  there.cells_.push_back(true);
++  there.kinds_[0].curves_ = {delay_curves::curve::from({{0, 1}, {1, 0}}),
++                             delay_curves::curve::from({{0, 1}, {.1F, 0}})};
++  auto const by = [&](std::string_view const next, float const late) {
++    // (that many are 10 minutes late)
++    there.kinds_[0].curves_[1] = delay_curves::curve::from(
++        {{0, 1}, {.1F, late}, {9.9F, late}, {10, 0}});
++    auto const tt = load({"0 0:480-480 1:510-510", "0 1:515-515 2:580-580",
++                          std::string{next} + " 1:535-535 2:600-600"},
++                         3);
++    auto q = ask(tt, 0, 2, 470, 700);
++    q.trips_ = {{{ride(tt, "ICE0", 0, 1), ride(tt, "ICE1", 0, 1)}, 0min}};
++    auto const s = find_strategy(tt, nullptr, curves, q);
++    return s.trips_.at(0)->guessed_;
++  };
++  EXPECT_FALSE(by("0", .48F));
++  EXPECT_TRUE(by("1", .48F));  // regional trains: not measured there
++  EXPECT_TRUE(by("3", .48F));
++  EXPECT_FALSE(by("3", 0.F));  // nobody needs it
 +}
 +
 +// Trips that aren't there.

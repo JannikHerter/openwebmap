@@ -1783,7 +1783,8 @@ minutes, in memory only. After that the answer is 404, and the app does without.
 
 - `likely`: there by then in half of the cases, `sure`: in 95 of 100. No `sure`: too much would have to go right to name a time.
 - `inTime`, with "arrive by" only: the chance to be there by the time asked for.
-- `guessed`: the delays of a vehicle on the way aren't measured where it runs.
+- `guessed`: it is no more than a guess, and an app mustn't show it as a percentage. The delays of a vehicle on the way aren't measured where it runs, or those of what at least 1 in 100 would have to take when something goes wrong.
+  Measured are trains, trams and buses in Switzerland and trains in Germany. No coach, plane, ship or cable car is, and none counts as the train or bus it comes closest to.
 - `recommended`: the connection to suggest by these chances, on a page on which the plan suggests one: the least of the arrival to expect + a quarter of the travel time + the changes. With "arrive by" it is the last
   connection to leave that is there in time in 95 of 100 cases, or else the surest one.
 

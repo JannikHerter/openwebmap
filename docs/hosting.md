@@ -801,6 +801,28 @@ builds the images on the box (`up -d --build`). Then also set
 `compose.images.yml`, "Report a problem" notes go to OSM's dev API (ADR 0006), where no
 mapper sees them.
 
+### A new MOTIS
+
+Our MOTIS is no image of CI, and its tag stays the same when a patch in `scripts/data/transit-motis` changes. So neither a deploy nor the daily import, which uploads only data,
+brings a new one to the box. When a merged change touches those patches (as the [chances](data-sources/transit.md#chances) do):
+
+1. Before the deploy, build it somewhere else (about an hour, 6 GB) and copy it over under a name of its own:
+
+   ```bash
+   scripts/data/build-transit-motis.sh
+   new=localhost/openwebmap-motis:2.11.4-$(git log -1 --format=%h -- scripts/data/transit-motis)
+   docker tag localhost/openwebmap-motis:2.11.4-mmap "$new"
+   docker save "$new" | zstd | ssh owm@<box> 'zstd -d | docker load'
+   ```
+
+2. On the box note the `MOTIS_IMAGE` that `infra/.env` has, write the new name there, and run `docker compose $files up -d motis`. Plans fail for the few seconds until it has
+   started. Nothing is imported: the patch for the chances leaves the timetable's format as it is. The transit service that runs then doesn't ask it for anything new.
+3. Look at its memory with the usual load, at least over a morning: `docker stats motis`, against the limit of `infra/compose.<size>.yml`.
+4. Deploy as [above](#deploying), so that the transit service asks the new questions. Then see that they are answered: `node scripts/dev/check-chances.ts https://openwebmap.org`. It fails when
+   MOTIS doesn't know them; the apps then show connections without chances, as before.
+
+Back: the old name in `infra/.env` and the same `up`. The old service and the old MOTIS each work with the new other one.
+
 ## Monitoring
 
 The box checks itself every 5 minutes and reports to a Healthchecks-style ping URL
