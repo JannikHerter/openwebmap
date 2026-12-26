@@ -1,4 +1,4 @@
-# #1040 + #1110 + #1111 + #1114 together (new) against the same without #1111 (base), without and with Belgium. The live part reads recorded messages in a fixed order (canned_rt)
+# #1040 + #1110 + #1111 + #1114 together (new) against the same without #1111 (base), without and with Belgium. The live part reads recorded messages in a fixed order (canned_rt) (#1040 36f8663af, #1110 cc7ce98b3, #1111 02467350d, #1114 fc65e4d72)
 name: Trial - search from both ends
 on:
   push:
