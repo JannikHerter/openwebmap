@@ -1779,6 +1779,43 @@ parameters and answer format, so the app didn't change.
   MOTIS' line. One whose clients have all gone away when its turn comes is skipped; one that has
   begun is finished.
 
+### Trips in two steps
+
+Looking for shared vehicles takes the service about three times as long as the trips alone. The web app
+therefore sends two requests when shared vehicles are on (`planInSteps` in `apps/web/src/transit/motis.ts`): the same
+question without them first, then the whole one. The service knows nothing of it.
+
+- **The first list** has the trips of the first answer, and is what a trip is preselected from. A line above it
+  says that shared vehicles are still being looked for. If the first answer is empty, fails or comes last,
+  there is one list from the whole answer and no line.
+- **The second list** has the trips of the whole answer with a rental leg, below the first one. The line becomes a
+  button that leads there. Nothing in the first list moves, and a selected trip stays selected. If the second
+  request fails or finds no such trip, the line says so and the first list stays.
+- **Why not one merged list:** MOTIS doesn't add trips with shared vehicles, it replaces others with them. It leaves out
+  a trip when another leaves no earlier, arrives no later and has no more changes, so a trip on foot goes once
+  a bike reaches the same line. In 25 questions in as many cities and regions (2026-12-26, for a Monday at 10:00) 310 trips
+  came without sharing and 330 with it, only 112 of them in both: 198 on foot were gone, and of the 218 new ones
+  217 had a shared vehicle. (The other one came where the first list was empty.) In Oslo, Berlin, Köln, Wien and
+  Milano no trip was in both. A list replaced by the second answer would change under the finger.
+- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles.
+- **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
+  as before.
+
+**The second request waits** for the first answer, at most 0.7 s (`HEAD_START_MS`). Both use the same 6 places in
+Valhalla, and a first plan sent at the same moment waits behind the walks and rides of the second. 12 trips against
+openwebmap.org, one after another, medians (slowest):
+
+| | First trips | Everything |
+|---|---|---|
+| One request | 1.63 s (2.9) | 1.63 s (2.9) |
+| Two at the same moment | 1.05 s (1.9) | 1.74 s |
+| **Two, the second after the first** | 0.56 s (0.77) | 2.34 s (3.2) |
+
+The first request adds about a fifth to the CPU time of a search with sharing (24 s for the 25 questions without, 110 s
+with; from the containers' counters, a rough number). It can't make the service refuse
+anybody sooner: a plan with sharing also counts as a plan, and its own limit (10 at once, then one per 5 s) is
+used up long before that of all plans (30, then one per 2 s), also at two plans a search.
+
 ### How many searches at once
 
 MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
