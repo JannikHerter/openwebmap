@@ -316,22 +316,23 @@ country it gets to, so each new country made them slower. Now they share their w
 
 The two searches need memory of their own per request.
 
-Measured on GitHub's runners against the image before it (2026-12-26), both with the smaller timetable of #1040. The timetables
-of 29 countries without and with Belgium, three CPUs and 2.5 GB per server, CPU time per search, p50 / p95 / highest:
+Measured on GitHub's runners (2026-12-26): the images with and without this change, both with #1040, #1110 and #1114. The
+timetables of 29 countries without and with Belgium, three CPUs and 2.5 GB per server, CPU time per search, p50 / p95 / highest:
 
 | | without Belgium, before | now | with Belgium, before | now |
 |---|---|---|---|---|
-| usual trips (600) | 100 / 742 / 2,135 ms | 96 / **586 / 1,310 ms** | 104 / 836 / 2,512 ms | 101 / **659 / 1,563 ms** |
-| slower ones (390) | 335 / 1,087 / 1,925 ms | **241 / 741 / 1,164 ms** | 357 / 1,148 / 2,274 ms | **263 / 829 / 1,323 ms** |
-| all 600, sum | 131 s | **103 s** | 143 s | **112 s** |
-| all 600 from four clients | 68.8 s | **55.7 s** | 75.0 s | **60.8 s** |
-| heap after the 600 | 453 MiB | 335 MiB | 475 MiB | 507 MiB |
+| usual trips (600) | 90 / 707 / 2,056 ms | **72 / 545 / 1,455 ms** | 93 / 783 / 2,477 ms | **76 / 585 / 1,700 ms** |
+| slower ones (390) | 374 / 1,145 / 2,126 ms | **273 / 818 / 1,528 ms** | 400 / 1,303 / 2,491 ms | **292 / 925 / 1,759 ms** |
+| in and around cities (300) | 20 / 101 / 1,496 ms | **18 / 66 / 253 ms** | 22 / 103 / 1,705 ms | **19 / 71 / 270 ms** |
+| all 600, sum | 121 s | **89 s** | 133 s | **97 s** |
+| all 600 from four clients | 61.3 s | **47.0 s** | 67.6 s | **51.4 s** |
+| heap after the 600 | 472 MiB | 423 MiB | 471 MiB | 493 MiB |
 
-- **Same answers:** all 2,980 are identical: these, the 440 hard cases from above (17 % less CPU) and 280 earlier or later
-  pages (5 % less).
-- **Dearer:** 28 of the 1,710 with Belgium cost over 10 % and 50 ms more, at worst 0.2 s.
-- **A country still costs what it did, in percent:** Belgium adds 9 % to these searches, before and now. The search just does less
-  of everything.
+- **Same answers:** all are identical: these, the 440 hard cases from above (16 % less CPU) and 280 earlier or later pages
+  (5 % less).
+- **Dearer:** 13 of the 2,010 with Belgium cost over 10 % and 50 ms more, at worst 0.2 s.
+- **A country still costs what it did, in percent:** Belgium adds 9 to 10 % to these searches, before and now. The search just does
+  less of everything.
 
 When to start anew and when to give up (`quick_search_limits`) only changes the speed. The tests also run with tiny limits:
 otherwise their small timetables never get to most of this.
