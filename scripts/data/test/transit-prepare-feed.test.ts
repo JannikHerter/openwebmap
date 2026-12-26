@@ -872,6 +872,40 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt").trim().split("\n")).toHaveLength(9);
   });
 
+  it("keeps the trips that stand for many departures, or that only such a one has", () => {
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const calls = (trip: string, hour: number) =>
+      `${trip},${hour}:00:00,${hour}:00:00,s1,1\n${trip},${hour}:10:00,${hour}:10:00,s2,2\n`;
+    const often = "trip_id,start_time,end_time,headway_secs\n";
+    const other = feed(
+      {
+        "calendar.txt": FILES["calendar.txt"],
+        "trips.txt": "route_id,service_id,trip_id\nr,now,one\nr,now,often\n",
+        "stop_times.txt": head + calls("one", 8) + calls("one", 10) + calls("often", 9),
+        "frequencies.txt": `${often}often,12:00:00,13:00:00,900\n`,
+      },
+      "other",
+    );
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,block_id\nr1,now,many,\nr1,now,single,\nr1,now,same,\n" +
+        "r1,now,stays,b\nr1,now,goesOn,b\n",
+      "stop_times.txt":
+        head +
+        calls("many", 8) +
+        calls("single", 9) + // the other file's doesn't run at nine
+        calls("same", 8) +
+        calls("stays", 8) + // people stay on to one of many
+        calls("goesOn", 10),
+      "frequencies.txt": `${often}many,08:00:00,09:00:00,900\ngoesOn,10:00:00,11:00:00,900\n`,
+    });
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
+    expect(log).toContain("1 trips left out");
+    expect(out("trips.txt")).not.toContain("same");
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(5);
+  });
+
   it("keeps a trip for the passengers that the other file's one doesn't take", () => {
     const head =
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n";
