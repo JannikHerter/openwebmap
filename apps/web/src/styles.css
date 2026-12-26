@@ -1664,6 +1664,23 @@ details[open] > summary:not(.plain)::after {
   width: 100%;
 }
 
+.own-vehicle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.own-vehicle-plugs legend {
+  padding: 0;
+}
+
+.own-vehicle-plugs {
+  border: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
 .route-list {
   list-style: none;
   margin: 14px 0 0;
@@ -2643,10 +2660,14 @@ details[open] > summary:not(.plain)::after {
   overflow-wrap: anywhere;
 }
 
-.location-dialog > .primary {
+.location-dialog > .action {
   width: 100%;
   justify-content: center;
   white-space: normal;
+}
+
+.location-dialog > .action + .action {
+  margin-block-start: 8px;
 }
 
 .marker {
@@ -5909,8 +5930,16 @@ details[open] > summary:not(.plain)::after {
 .departures {
   margin: 4px 0 16px;
 }
-.departures h3 {
-  margin: 0 0 6px;
+.departures .route-toolbar {
+  margin-block-end: 6px;
+}
+.departures .route-toolbar .chip-button {
+  padding: 5px 10px;
+}
+/* the rows from here on are of another day */
+.departure-list h4 {
+  margin: 10px 0 2px;
+  font-size: 0.85em;
 }
 .departure-list {
   list-style: none;

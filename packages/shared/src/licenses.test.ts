@@ -16,6 +16,13 @@ describe("licenseParts", () => {
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );
+    // (an older text)
+    const v1 = "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf";
+    expect(licenseUrl("Licence Ouverte 1.0")).toBe(v1);
+    expect(licenseParts("JCDecaux (Licence Ouverte 1.0)")[1]).toEqual({
+      text: "Licence Ouverte 1.0",
+      url: v1,
+    });
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
@@ -57,6 +64,9 @@ describe("licenseParts", () => {
     expect(urls("CC BY-SA 3.0 igo")).toEqual([
       ["CC BY-SA 3.0 igo", "https://creativecommons.org/licenses/by-sa/3.0/igo/"],
     ]);
+    expect(urls("Tper (CC BY 3.0 IT)")).toEqual([
+      ["CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"],
+    ]);
     expect(urls("CC BY-SA 2.5 nl")).toEqual([
       ["CC BY-SA 2.5 nl", "https://creativecommons.org/licenses/by-sa/2.5/nl/"],
     ]);
@@ -93,6 +103,17 @@ describe("licenseParts", () => {
         "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
       ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
+    ]);
+    expect(
+      urls(
+        "Velospot / Swiss Federal Office of Energy, “Locations and availability of shared mobility services in real time” (Opendata BY)",
+      ),
+    ).toEqual([
+      [
+        "Locations and availability of shared mobility services in real time",
+        "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
+      ],
+      ["Opendata BY", "https://opendata.swiss/en/terms-of-use#terms_by"],
     ]);
     expect(urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified")).toEqual([
       ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
@@ -138,8 +159,11 @@ describe("licenseParts", () => {
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
   });
 
-  it("knows the licences of Serbia's, Iceland's and Madrid's timetables", () => {
+  it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("ZTM open data")).toBe(
+      "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
+    );
     expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/terms/");
     expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
   });

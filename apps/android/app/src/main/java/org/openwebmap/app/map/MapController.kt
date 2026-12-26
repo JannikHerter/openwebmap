@@ -623,7 +623,7 @@ class MapController(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
     ) {
-        // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
+        // (the street photos, contours, air quality and weather warnings are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
@@ -1384,9 +1384,10 @@ class MapController(
                         stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"), stop("shared", "#7c3aed"),
                         // not the destination's red beside it (web: .marker.pin.over-trip)
                         stop("overTrip", "#2563eb"),
+                        stop("parked", "#1d4ed8"),
                     ),
                 ),
-                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f))),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f), stop("parked", 11f))),
                 circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
                 circleStrokeWidth(3f),
             ),
@@ -1659,6 +1660,7 @@ class MapController(
                     addProperty("id", place.id)
                     addProperty("role", role)
                     if (role == "charge" || role == "meet") addProperty("n", counts.merge(role, 1, Int::plus).toString())
+                    if (role == "parked") addProperty("n", "P")
                 },
             )
         })
