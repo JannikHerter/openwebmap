@@ -1,0 +1,45 @@
+name: Living map trial, parts by place, small
+# On a throwaway branch only, never merged. A real day on a small area, taken in every way, compared with freshly drawn tiles.
+on:
+  push:
+    branches: [t3/living-map-trial-germany]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: living-map-trial-germany
+  cancel-in-progress: true
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  small:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3) & a=$!
+          (sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null) & b=$!
+          wait $a; wait $b
+      - uses: actions/download-artifact@v8
+        with: { name: inputs, path: data, run-id: 51701736066, github-token: "${{ github.token }}" }
+      - name: The day in every way
+        timeout-minutes: 60
+        run: |
+          mkdir -p logs; B=engine/target/release/owm-living
+          read w s e n < <(python3 -c "d=0.6; print(17.5397-d, 50.0042-d*.7, 17.5397+d, 50.0042+d*.7)")
+          printf 'box\n1\n %s %s\n %s %s\n %s %s\n %s %s\n %s %s\nEND\nEND\n' $w $s $e $s $e $n $w $n $w $s > region.poly
+          osmium extract --no-progress -s smart -b $w,$s,$e,$n data/old.osm.pbf -o small.osm.pbf
+          $B build small.osm.pbf small > logs/build.log 2>&1; $B tiles small >> logs/build.log 2>&1
+          take() { $B fork small $1 7426612 > /dev/null; OPEN=$2 /usr/bin/time -f "%e s, %U s of CPU, %M KB" $B minutes $1 region.poly $3 data/minutes/*.osc.gz > logs/$1.log 2>&1; echo "== $1"; tail -n 1 logs/$1.log; }
+          # one by one takes longest: next to the others
+          take one 33554432 1 & one=$!
+          take day 33554432 1417; take crumbs 100000 1417; take hours 33554432 60; take hours-crumbs 300000 60
+          wait $one
+          $B fork one fresh 7428029 > /dev/null; $B tiles fresh > /dev/null 2>&1
+          for x in one day crumbs hours hours-crumbs; do echo "== $x"; $B compare $x fresh > logs/compare-$x.txt || true; grep differ logs/compare-$x.txt; grep -c "^MEM apply" logs/$x.log; done 2>&1 | tee logs/result.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: small, path: logs, retention-days: 14 }

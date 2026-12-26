@@ -157,6 +157,7 @@ pub fn apply(store: &mut Store, changes: Vec<Change>) -> io::Result<Delta> {
     apply_ways_and_nodes(&mut edit, nodes, ways)?;
     apply_relations(&mut edit, relations)?;
 
+    crate::mem::phase(&format!("edit cells {} indexes {} ids {} dirty {}", edit.cells.len(), edit.indexes.len(), edit.indexes.values().map(|i| i.0.len()).sum::<usize>(), edit.cells.values().filter(|c| c.dirty).count()));
     let Edit { cells, indexes, relations, delta, .. } = edit;
     for (cell, open) in cells.into_iter().filter(|(_, open)| open.dirty) {
         store.kv.put((Section::Objects, cell.0), open.objects.encode()?)?;

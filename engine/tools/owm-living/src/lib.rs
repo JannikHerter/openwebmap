@@ -19,6 +19,7 @@ pub mod geometry;
 pub mod kv;
 pub mod lines;
 pub mod model;
+pub mod mem;
 pub mod mvt;
 pub mod osc;
 pub mod parts;
