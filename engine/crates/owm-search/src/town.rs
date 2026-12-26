@@ -35,10 +35,10 @@ impl Parts {
     /// Reads the words of an address's town and quarters.
     fn read(&mut self, e: &dyn Index, missing: &Missing, a: &[u32; 5], typed: &[Vec<String>]) -> Answer<()> {
         for id in a[..=CITY].iter().filter(|id| **id != 0) {
-            if !self.0.contains_key(id) {
-                if let Some(names) = missing.now(e.part(*id))? {
-                    self.0.insert(*id, town_words(&names.unwrap_or_default(), typed));
-                }
+            if !self.0.contains_key(id)
+                && let Some(names) = missing.now(e.part(*id))?
+            {
+                self.0.insert(*id, town_words(&names.unwrap_or_default(), typed));
             }
         }
         Ok(())
@@ -75,7 +75,7 @@ fn level<'a>(word: &str, own: impl Iterator<Item = &'a HashSet<String>>) -> Leve
 
 /// A street's names without its former ones, which nobody sees.
 fn today(names: &Names) -> Names {
-    names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
+    crate::sort::map(names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())))
 }
 
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"

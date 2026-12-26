@@ -82,7 +82,8 @@ fn table() -> &'static BTreeMap<String, Country> {
     static T: OnceLock<BTreeMap<String, Country>> = OnceLock::new();
     T.get_or_init(|| {
         let table: Value = json::read(TABLE).unwrap_or_default();
-        table.as_object().into_iter().flatten().map(|(cc, row)| (cc.clone(), Country::new(row))).collect()
+        let rows = table.as_object().into_iter().flatten();
+        crate::sort::map(rows.map(|(cc, row)| (cc.clone(), Country::new(row))))
     })
 }
 
@@ -603,11 +604,8 @@ pub fn rows(codes: &BTreeSet<String>) -> String {
 /// its own, not the ones of `Meta.place_languages`.
 pub fn indexed_names(meta: &Meta, cc: &str, names: &Names) -> Names {
     let more = |l: &String| meta.place_languages.contains(l) && !meta.languages.contains(l);
-    names
-        .iter()
-        .filter(|(l, _)| !more(l) || languages(cc).contains(l))
-        .map(|(l, n)| (l.clone(), n.clone()))
-        .collect()
+    let indexed = names.iter().filter(|(l, _)| !more(l) || languages(cc).contains(l));
+    crate::sort::map(indexed.map(|(l, n)| (l.clone(), n.clone())))
 }
 
 /// The other names of the index's countries, folded, and their codes: "almanya" → "de".
