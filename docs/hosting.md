@@ -508,6 +508,11 @@ of the three places first, then in the same queue as the others.
   runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
   attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
   the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
+- **Long car routes on a busy server.** Car routes with alternatives under 1,000 km use a second thread for a moment, at most two at once in
+  the whole router ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)). With far more long routes than usual on full
+  cores, short routes and trips get slower by about a quarter (4 cores, 4 times the usual load; nothing with the usual mix). Then set `"second_searches": 0` under `thor` in
+  `data/valhalla/valhalla.json` and restart Valhalla: the answers stay the same, long routes take longer. A new graph brings a new
+  file, so set it again after that.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
