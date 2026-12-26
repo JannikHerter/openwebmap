@@ -64,6 +64,7 @@ import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.style.sources.TileSet
 import org.openwebmap.app.core.model.WaymarkedRoute
 import org.openwebmap.app.core.model.cyclewaysAt
+import org.openwebmap.app.core.model.trailSpotsAt
 import org.openwebmap.app.core.model.pistesAt
 import org.openwebmap.app.core.model.waymarkedRoutes
 import org.openwebmap.app.core.contours.CONTOUR_LAYER
@@ -132,6 +133,7 @@ import org.openwebmap.app.core.nav.LANDMARK_KINDS
 import org.openwebmap.app.core.offline.CYCLEWAYS
 import org.openwebmap.app.core.offline.PISTES
 import org.openwebmap.app.core.offline.THEMES
+import org.openwebmap.app.core.offline.TRAILS
 import org.openwebmap.app.core.offline.poisOf
 import org.openwebmap.app.core.offline.themeOf
 import org.openwebmap.app.core.nav.MapPoi
@@ -156,6 +158,7 @@ import org.openwebmap.app.core.model.LegendLayer
 import org.openwebmap.app.core.model.MAX_ROUTES_LISTED
 import org.openwebmap.app.core.model.NO_ANSWER_MS
 import org.openwebmap.app.core.model.Cycleway
+import org.openwebmap.app.core.model.TrailSpot
 import org.openwebmap.app.core.model.Piste
 import org.openwebmap.app.core.model.STREET_COLOR
 import org.openwebmap.app.core.model.parseLegends
@@ -238,6 +241,9 @@ private const val POI_LAYER = "pois"
 /** The offices and healthcare places the basemap leaves out (web: basemap/pois.ts EXTRA_POI_LAYER). */
 private const val EXTRA_POI_LAYER = "pois_extra"
 private val POI_LAYERS = arrayOf(POI_LAYER, EXTRA_POI_LAYER)
+
+/** The hiking map's huts are places like those. */
+private val PLACE_LAYERS = arrayOf(*POI_LAYERS, "owm-trails-huts")
 
 /** The indoor maps begin here (the style's minzoom of their layers). */
 const val INDOOR_MIN_ZOOM = 17.0
@@ -355,9 +361,10 @@ sealed interface MapTap {
     data class Viewpoint(val picture: StreetPicture, val server: String) : MapTap
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
-    /** Hiking or cycling routes, ski pistes and lifts, cycle tracks and lanes (web: RoutePopups.tsx). */
+    /** Hiking or cycling routes, ski pistes and lifts, cycle tracks and lanes, paths and shelters (web: RoutePopups.tsx). */
     data class Routes(
         val routes: List<WaymarkedRoute>, val at: LngLat, val pistes: List<Piste> = emptyList(), val cycleways: List<Cycleway> = emptyList(),
+        val trails: List<TrailSpot> = emptyList(),
     ) : MapTap
     data object Nothing : MapTap
 }
@@ -2337,7 +2344,7 @@ class MapController(
         }
         // (a tap right on another place's icon means that one, also with a saved place beside it)
         val onSaved = saved.isNotEmpty() &&
-            (map.queryRenderedFeatures(point, LAYER_SAVED, LAYER_SAVED_NAMES).isNotEmpty() || map.queryRenderedFeatures(point, *POI_LAYERS).isEmpty())
+            (map.queryRenderedFeatures(point, LAYER_SAVED, LAYER_SAVED_NAMES).isNotEmpty() || map.queryRenderedFeatures(point, *PLACE_LAYERS).isEmpty())
         if (onSaved) {
             // (their icons are close together in a town: the one nearest to the finger)
             map.queryRenderedFeatures(box, LAYER_SAVED, LAYER_SAVED_NAMES).minByOrNull { f ->
@@ -2367,7 +2374,7 @@ class MapController(
             if (picture != null) return MapTap.Viewpoint(picture, server)
             if (map.queryRenderedFeatures(box, LAYER_STREET_HIT).isNotEmpty()) return MapTap.StreetPhoto
         }
-        for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
+        for (f in map.queryRenderedFeatures(box, *PLACE_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
             return MapTap.Poi(
@@ -2379,7 +2386,8 @@ class MapController(
         // streets, a tap next to one means the spot
         val withPistes = PISTES !in gaps && "lifts" in styleLayers.styleGroups
         val withCycleways = CYCLEWAYS !in gaps && "cycleways" in styleLayers.styleGroups
-        if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit || withPistes || withCycleways) {
+        val withTrails = TRAILS !in gaps && "trails" in styleLayers.styleGroups
+        if (styleLayers.hiking || styleLayers.cycling || styleLayers.transit || withPistes || withCycleways || withTrails) {
             val near = 4 * context.resources.displayMetrics.density
             val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
             val features = buildList {
@@ -2402,7 +2410,14 @@ class MapController(
                 cyclewaysAt(under.map { f -> CYCLEWAY_PROPERTIES.associateWith { poiText(f.properties(), it) } })
                     .take(MAX_ROUTES_LISTED - named.size - pistes.size)
             }
-            if (named.isNotEmpty() || pistes.isNotEmpty() || cycleways.isNotEmpty()) return MapTap.Routes(named, toLngLat(point), pistes, cycleways)
+            val trails = if (!withTrails) emptyList() else {
+                val under = map.queryRenderedFeatures(box, *TRAIL_PLACES) + map.queryRenderedFeatures(box, *TRAIL_LINES)
+                trailSpotsAt(under.map { f -> TRAIL_PROPERTIES.associateWith { poiText(f.properties(), it) } })
+                    .take(MAX_ROUTES_LISTED - named.size - pistes.size - cycleways.size)
+            }
+            if (named.isNotEmpty() || pistes.isNotEmpty() || cycleways.isNotEmpty() || trails.isNotEmpty()) {
+                return MapTap.Routes(named, toLngLat(point), pistes, cycleways, trails)
+            }
         }
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
@@ -2423,6 +2438,9 @@ private val CYCLEWAY_LINES = listOf(
     "street", "track", "shared", "beside-both", "beside-side", "lane-both", "lane-side", "soft-both", "soft-side", "none",
 ).map { "owm-cycleways-$it" }.toTypedArray()
 private val CYCLEWAY_PROPERTIES = listOf("kind", "both", "against", "own", "signs", "farm")
+private val TRAIL_PLACES = arrayOf("owm-trails-places", "owm-trails-huts")
+private val TRAIL_LINES = arrayOf("owm-trails-easy", "owm-trails-mountain", "owm-trails-alpine", "owm-trails-ferrata")
+private val TRAIL_PROPERTIES = listOf("kind", "name", "spring", "seasonal", "grade", "ferrata", "scale", "ropes", "faint", "closed")
 private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network", "id", "g", "m", "refs")
 
 private fun poiText(properties: JsonObject?, key: String): String? =

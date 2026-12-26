@@ -1197,6 +1197,16 @@
     <string name="cycleBothSides">on both sides</string>
     <string name="cycleAgainst">against the one-way street</string>
     <string name="cycleGuests">Cars may be allowed too.</string>
+    <string name="trailMountain">T2–T3 mountain hiking</string>
+    <string name="trailAlpine">T4–T6 alpine hiking</string>
+    <string name="trailFerrata">Via ferrata</string>
+    <string name="trailNote">A path without such a line can be hard too: nobody has noted its difficulty yet. The map doesn’t know the conditions, or whether a hut is open.</string>
+    <string name="trailFaint">hard to find in places</string>
+    <string name="trailRopes">with ropes, rungs or ladders</string>
+    <string name="trailClosed">closed at certain times</string>
+    <string name="trailExposed">There can be exposed, steep places: for experienced, sure-footed people.</string>
+    <string name="trailSpring">Spring with drinking water</string>
+    <string name="trailSeasonal">not all year round</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>
     <string name="avoidsAClosure">Avoids a road closure</string>
     <string name="avoidsClosure">Avoids a closure on %1$s</string>

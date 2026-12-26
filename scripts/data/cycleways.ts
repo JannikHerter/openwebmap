@@ -25,6 +25,7 @@ import {
   middleOf,
   oplFields,
   oplNodes,
+  routesOn,
   type Tags,
   Totals,
 } from "./osm-ways.ts";
@@ -283,27 +284,12 @@ export class Parallel {
   }
 }
 
-/** `route` of the signed routes' ways, by the way's id. */
-async function routesOn(relationsOpl: string): Promise<Map<number, number>> {
-  const over = new Map<number, number>();
-  for await (const line of lines(createReadStream(relationsOpl))) {
-    if (!line) continue;
-    const { f } = oplFields(line);
-    const tags = parseOplTags(f.T ?? "");
-    if (tags.route !== "bicycle" && tags.route !== "mtb") continue;
-    const level = /^[in]cn$/.test(tags.network ?? "") ? 3 : tags.network === "rcn" ? 2 : 1;
-    for (const [, way] of (f.M ?? "").matchAll(/(?:^|,)w(\d+)@/g))
-      over.set(Number(way), Math.max(level, over.get(Number(way)) ?? 0));
-  }
-  return over;
-}
-
 async function main([relationsOpl, waysOpl, out]: string[]) {
   if (!relationsOpl || !waysOpl || !out) {
     console.error("usage: cycleways.ts <relations.opl> <ways.opl> <out dir>");
     process.exit(2);
   }
-  const routes = await routesOn(relationsOpl);
+  const routes = await routesOn(relationsOpl, ["bicycle", "mtb"]);
   const totals = new Totals();
   const whole: Drawn<CycleProps>[] = [];
   const sides: Drawn<CycleProps>[] = [];

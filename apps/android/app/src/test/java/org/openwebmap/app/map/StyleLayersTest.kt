@@ -12,6 +12,7 @@ import org.junit.Test
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.offline.CYCLEWAYS
 import org.openwebmap.app.core.offline.PISTES
+import org.openwebmap.app.core.offline.TRAILS
 import org.openwebmap.app.core.shields.fillShieldTemplate
 import java.io.File
 
@@ -114,6 +115,20 @@ class StyleLayersTest {
         val cache = StyleTemplates()
         val with = cache.get("light", MapLayers(pistes = true), null, asset = ::asset)
         assertTrue(cache.get("light", MapLayers(pistes = true), null, setOf(PISTES), asset = ::asset) != with)
+    }
+
+    @Test
+    fun `the hiking map has the paths under its routes and the huts among the places`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            fun style(layers: MapLayers, vararg missing: String) = ids(styleWithLayers(asset(name), layers, missing = missing.toSet()))
+            fun List<String>.trails() = filter { it.startsWith("owm-trails") }
+            val all = style(MapLayers(hiking = true))
+            assertTrue(all.indexOf("owm-trails-alpine") in 0 until all.indexOf("owm-routes-hiking"))
+            assertEquals(listOf("pois", "owm-trails-places", "owm-trails-huts"), all.subList(all.indexOf("pois"), all.indexOf("pois") + 3))
+            assertEquals(all.trails(), style(MapLayers(hiking = true).offline()).trails())
+            assertEquals(emptyList<String>(), style(MapLayers(hiking = true), TRAILS).trails())
+            assertEquals(emptyList<String>(), style(MapLayers(cycling = true)).trails())
+        }
     }
 
     @Test

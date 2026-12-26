@@ -1181,6 +1181,16 @@
     <string name="cycleBothSides">auf beiden Seiten</string>
     <string name="cycleAgainst">gegen die Einbahnstraße</string>
     <string name="cycleGuests">Autos können auch erlaubt sein.</string>
+    <string name="trailMountain">T2–T3 Bergwandern</string>
+    <string name="trailAlpine">T4–T6 Alpinwandern</string>
+    <string name="trailFerrata">Klettersteig</string>
+    <string name="trailNote">Auch ein Weg ohne so eine Linie kann schwer sein: Niemand hat seine Schwierigkeit eingetragen. Zustand und Öffnungszeiten der Hütten kennt die Karte nicht.</string>
+    <string name="trailFaint">stellenweise schwer zu finden</string>
+    <string name="trailRopes">mit Seilen, Tritten oder Leitern</string>
+    <string name="trailClosed">zeitweise gesperrt</string>
+    <string name="trailExposed">Ausgesetzte, steile Stellen sind möglich: für Erfahrene mit sicherem Tritt.</string>
+    <string name="trailSpring">Quelle mit Trinkwasser</string>
+    <string name="trailSeasonal">nicht das ganze Jahr</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>
     <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>
     <string name="avoidsClosure">Umfährt eine Sperrung auf %1$s</string>

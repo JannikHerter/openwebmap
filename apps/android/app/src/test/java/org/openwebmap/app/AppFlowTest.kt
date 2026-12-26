@@ -138,6 +138,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.CYCLEWAYS
+import org.openwebmap.app.core.offline.TRAILS
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
 import org.openwebmap.app.core.offline.areaId
@@ -3808,13 +3809,14 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("legend-hiking").assertDoesNotExist()
     }
 
-    /** Web: cycling/cycleways.app.test.ts. */
+    /** Web: cycling/cycleways.app.test.ts, hiking/trails.app.test.ts. */
     @Test
-    fun theCyclingMapHasTracksAndLanesAndADownloadKeepsThemWithoutTheRoutes() {
-        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "20261128T130623Z", themes = mapOf(CYCLEWAYS to 5L))
+    fun theMapsOfTheRoutesHaveTracksAndPathsAndADownloadKeepsThemWithoutTheRoutes() {
+        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "20261128T130623Z", themes = mapOf(CYCLEWAYS to 5L, TRAILS to 5L))
         val dir = File(app.cacheDir, "offline-cycleways-test").apply { mkdirs() }
         File(dir, "${region.files}.pmtiles").writeText("map!!")
         File(dir, "${region.files}.cycleways.pmtiles").writeText("ways!")
+        File(dir, "${region.files}.trails.pmtiles").writeText("paths")
         File(dir, "${region.files}.routing.tar").writeText("routing")
         File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -3827,16 +3829,22 @@ open class AppFlowTest : AppTest() {
         launch()
         val vm = vm()
         fun layerIds() = onMap { map, _ -> map.style?.layers?.map { it.id }.orEmpty() }
-        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = true)) }
-        compose.waitUntil(15_000) { "owm-cycleways-track" in layerIds() && "owm-routes-cycling" in layerIds() }
+        scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(cycling = true, hiking = true)) }
+        compose.waitUntil(15_000) { layerIds().containsAll(listOf("owm-cycleways-track", "owm-routes-cycling", "owm-trails-huts", "owm-routes-hiking")) }
         // (no tile ever comes in these tests, but the key and the note are there while they load)
         waitForTag("legend-cycling")
         waitForText(app.getString(R.string.cycleTrack))
         waitForText(app.getString(R.string.cycleNote))
-        saveScreen("cycleways")
+        waitForTag("legend-hiking")
+        waitForText(app.getString(R.string.trailMountain))
+        waitForText(app.getString(R.string.trailNote))
+        saveScreen("cycleways-trails")
         app.container.settings.update { it.copy(offline = true) }
-        compose.waitUntil(15_000) { layerIds().let { "owm-cycleways-track" in it && "owm-routes-cycling" !in it } }
+        compose.waitUntil(15_000) {
+            layerIds().let { ids -> "owm-cycleways-track" in ids && "owm-trails-easy" in ids && ids.none { it.startsWith("owm-routes-") } }
+        }
         waitForTag("legend-cycling")
+        waitForTag("legend-hiking")
     }
 
     @Test

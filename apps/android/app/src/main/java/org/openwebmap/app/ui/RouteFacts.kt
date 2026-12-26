@@ -78,7 +78,7 @@ private val LABELS = mapOf(
     "sac3" to R.string.sacPartT3,
 )
 
-private val SAC_NAMES = listOf(R.string.sac1, R.string.sac2, R.string.sac3, R.string.sac4, R.string.sac5, R.string.sac6)
+internal val SAC_NAMES = listOf(R.string.sac1, R.string.sac2, R.string.sac3, R.string.sac4, R.string.sac5, R.string.sac6)
 
 /** "T3 · Demanding mountain hiking" for SAC level 3 (web: RoadBreakdown.tsx `sacLabel`). */
 @Composable

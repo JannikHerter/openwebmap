@@ -1479,6 +1479,8 @@ the app's folder on the shared storage (Android removes them with the app):
   legend says so. The app downloads only the themes it knows.
 - `<id>.<build>.cycleways.pmtiles`, its cycle tracks and lanes, the same way
   ([cycleways.md](data-sources/cycleways.md)). Offline the cycling map has them without the signed routes.
+- `<id>.<build>.trails.pmtiles`, how hard its paths are, its huts, shelters and drinking water, the same way for
+  the hiking map ([trails.md](data-sources/trails.md)).
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the

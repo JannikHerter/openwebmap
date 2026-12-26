@@ -172,6 +172,10 @@ internal fun legendLabel(name: String): Int? = when (name) {
     "legendTour" -> R.string.legendTour
     "legendLift" -> R.string.legendLift
     "legendDragLift" -> R.string.legendDragLift
+    "sacPartT1" -> R.string.sacPartT1
+    "trailMountain" -> R.string.trailMountain
+    "trailAlpine" -> R.string.trailAlpine
+    "trailFerrata" -> R.string.trailFerrata
     "cycleTrack" -> R.string.cycleTrack
     "cycleLane" -> R.string.cycleLane
     "cycleShared" -> R.string.cycleShared
@@ -241,7 +245,7 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
             drawLine(color, Offset(1.dp.toPx(), y), Offset(size.width - 1.dp.toPx(), y), thick, if (round) StrokeCap.Round else StrokeCap.Butt, dash)
         swatch.casing?.let { line(middle, cssColor(it), all + 2.dp.toPx()) }
         // (the dots of a dotted line are round)
-        val round = swatch.dash.firstOrNull()?.let { it < 1 } == true
+        val round = swatch.dash.firstOrNull()?.let { it < 0.25 } == true
         val dash = swatch.dash.takeIf { it.isNotEmpty() }?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { d[it] * width }) }
         val lines = if (swatch.double) listOf(swatch.line[0], null, swatch.line[0]) else swatch.line
         lines.forEachIndexed { i, color -> if (color != null) line(middle - all / 2 + (i + 0.5f) * width, cssColor(color).copy(alpha = swatch.opacity), width, dash, round) }

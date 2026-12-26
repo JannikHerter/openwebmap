@@ -37,7 +37,7 @@ beforeEach(() => {
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq {carparks,areas}.geojsonseq \\
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq {carparks,areas,places}.geojsonseq \\
   {relations,ways}.opl \\
   {routes,indoor,junctions,pois}.mbtiles`,
   );
@@ -132,6 +132,21 @@ it("goes on without the cycle tracks where the region has none", () => {
   const some = build("cycleways");
   expect(some.code, some.out).toBe(0);
   expect(readFileSync(tiles("cycleways.pmtiles"), "utf8")).toBe("new\n");
+});
+
+it("goes on without graded paths and huts where the region has none", () => {
+  writeFileSync(tiles("trails.pmtiles"), "another region's");
+  const none = build("trails");
+  expect(none.code, none.out).toBe(0);
+  expect(existsSync(tiles("trails.pmtiles"))).toBe(false);
+
+  writeFileSync(
+    join(root, "data/overlays/ways.opl"),
+    "w1 Thighway=path,sac_scale=hiking Nn1x10.0y47.0,n2x10.1y47.1\n",
+  );
+  const some = build("trails");
+  expect(some.code, some.out).toBe(0);
+  expect(readFileSync(tiles("trails.pmtiles"), "utf8")).toBe("new\n");
 });
 
 it("joins only when every layer is there, and refuses a part it doesn't know", () => {

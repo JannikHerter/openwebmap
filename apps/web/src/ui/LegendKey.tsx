@@ -106,7 +106,7 @@ function LineSwatch(swatch: Extract<Swatch, { line: string[] }>) {
           strokeOpacity={opacity}
           strokeDasharray={dash?.map((d) => d * width).join(" ")}
           // (the dots of a dotted line are round)
-          strokeLinecap={(dash?.[0] ?? 1) < 1 ? "round" : undefined}
+          strokeLinecap={(dash?.[0] ?? 1) < 0.25 ? "round" : undefined}
         />
       ))}
       {ticks ? <path d="M7 4V12M19 4V12" stroke={line[0]} strokeWidth="1.5" /> : null}

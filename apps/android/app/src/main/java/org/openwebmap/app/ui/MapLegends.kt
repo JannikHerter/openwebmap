@@ -18,6 +18,7 @@ import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.airState
 import org.openwebmap.app.core.model.streetPhotosKey
 import org.openwebmap.app.core.offline.CYCLEWAYS
+import org.openwebmap.app.core.offline.TRAILS
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.MapController
@@ -34,6 +35,9 @@ private val STYLE_LAYERS = listOf(
     Triple("contours", R.drawable.ic_contours, R.string.layerContours),
     Triple("indoor", R.drawable.ic_indoor, R.string.layerIndoor),
 )
+
+/** The theme that a map of signed routes shows too, in the same card (web: map/MapLegends.tsx). */
+private val ROUTE_THEMES = mapOf("cycling" to CYCLEWAYS, "hiking" to TRAILS)
 
 /**
  * The legends of the layers that are on (the rain radar's is its bar). `tiles`: also those drawn
@@ -72,20 +76,26 @@ internal fun MapLegends(
             // the hiking map has the lifts too, where there are any (offline only them); with the
             // pistes on, their legend says it
             val lifts = if (id == "hiking" && layers.hiking && !layers.pistes && states["lifts"] == null) keyOf("lifts") else emptyList()
-            // … and the cycling map tracks and lanes (offline only them); the routes' tiles say how it
-            // is, but a failure of the others must not look like "no track here"
-            val ways = if (id == "cycling" && CYCLEWAYS in states) controller.legends[CYCLEWAYS] else null
-            val tracks = ways != null && zoom >= ways.from
+            // … and how hard paths are, and the cycling map tracks and lanes (offline only them); the
+            // routes' tiles say how it is, but a failure of the others must not look like "no track here"
+            val theme = ROUTE_THEMES[id]
+            val ways = if (theme != null && theme in states) controller.legends[theme] else null
+            val drawn = ways != null && zoom >= ways.from
             val byWays = ways != null &&
-                (id !in states || states[CYCLEWAYS] == LayerState.Failed || (tracks && states[id] == LayerState.Empty))
-            val state = states[if (byWays) CYCLEWAYS else id]
-            val key = keyOf(id) + lifts + if (ways != null) keyOf(CYCLEWAYS) else emptyList()
+                (id !in states || states[theme] == LayerState.Failed || (drawn && states[id] == LayerState.Empty))
+            val state = states[if (byWays) theme else id]
+            val key = keyOf(id) + lifts + if (theme != null) keyOf(theme) else emptyList()
             // (the floors are plain: only when there are none to see)
             if (key.isEmpty() && state == null) continue
             add(LegendCard(id, icon, title, state, controller::retryLayers) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     LegendKey(key, zoom, onPhotos = satellite && !dark)
-                    val note = if (id == "pistes") R.string.pisteNote else if (tracks) R.string.cycleNote else null
+                    val note = when {
+                        id == "pistes" -> R.string.pisteNote
+                        !drawn -> null
+                        theme == TRAILS -> R.string.trailNote
+                        else -> R.string.cycleNote
+                    }
                     if (note != null) Text(stringResource(note), style = MaterialTheme.typography.bodySmall)
                 }
             })

@@ -1,8 +1,10 @@
 /**
- * What the themes' builders (pistes.ts, cycleways.ts) share: OSM ways from osmium's OPL export,
+ * What the themes' builders (pistes.ts, cycleways.ts, trails.ts) share: OSM ways from osmium's OPL export,
  * joined into long lines for tippecanoe, and a table of what each country has.
  */
-import { chainCoords, planChains } from "./transit-lines.ts";
+import { createReadStream } from "node:fs";
+import { lines } from "./lines.ts";
+import { chainCoords, parseOplTags, planChains } from "./transit-lines.ts";
 
 export type Tags = Record<string, string>;
 
@@ -69,6 +71,25 @@ export function oplNodes(text: string): Omit<Drawn<never>, "props"> | undefined 
     coords.push(Number(m[2]), Number(m[3]));
   }
   return coords.length >= 4 ? { first, last, coords } : undefined;
+}
+
+/**
+ * Ways that signed routes run over, by the way's id: 3 international or national, 2 regional,
+ * 1 local. Their lines are drawn over a theme's.
+ */
+export async function routesOn(relationsOpl: string, kinds: string[]) {
+  const over = new Map<number, number>();
+  for await (const line of lines(createReadStream(relationsOpl))) {
+    if (!line) continue;
+    const { f } = oplFields(line);
+    const tags = parseOplTags(f.T ?? "");
+    if (!kinds.includes(tags.route ?? "")) continue;
+    const network = tags.network ?? "";
+    const level = /^[in][cw]n$/.test(network) ? 3 : /^r[cw]n$/.test(network) ? 2 : 1;
+    for (const [, way] of (f.M ?? "").matchAll(/(?:^|,)w(\d+)@/g))
+      over.set(Number(way), Math.max(level, over.get(Number(way)) ?? 0));
+  }
+  return over;
 }
 
 /** The point in the middle of a way's list, for its country. */

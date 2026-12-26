@@ -11,7 +11,7 @@ import { language, t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { POI_LAYER, POI_LAYERS } from "./basemap/pois.ts";
 import { NEUTRAL, shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
 import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
 import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
@@ -895,7 +895,8 @@ function withBuildings3d(
  * When the style is rebuilt (light/dark, map/satellite, terrain), keep our own overlay
  * sources and layers (traffic, routes, …). Overlay layers carry
  * `metadata["owm:below-labels"]` if they belong under the labels, and `metadata["owm:theme"]`
- * if under the waymarked routes too (theme.ts).
+ * if under the waymarked routes too (theme.ts). A theme's places (`owm:place`) belong right above
+ * those of the basemap.
  */
 export function carryOverOverlays(
   previous: StyleSpecification | undefined,
@@ -916,7 +917,8 @@ export function carryOverOverlays(
   );
   const themes = overlays.filter((l) => isMarked(l, "owm:theme"));
   const below = overlays.filter((l) => isMarked(l, "owm:below-labels"));
-  const above = overlays.filter((l) => !themes.includes(l) && !below.includes(l));
+  const places = overlays.filter((l) => isMarked(l, "owm:place"));
+  const above = overlays.filter((l) => ![...themes, ...below, ...places].includes(l));
   // While driving, put road overlays on the ground. The translucent buildings
   // leave a faint route visible around a blind corner without a second route layer.
   const labelIndex = next.layers.findIndex(
@@ -928,6 +930,7 @@ export function carryOverOverlays(
   // (while driving, the route is under the waymarked routes: the themes are under both)
   const first = base.findIndex((l, i) => i === labelIndex || l.id.startsWith("owm-routes-"));
   base.splice(first >= 0 ? first : base.length, 0, ...themes);
+  if (places.length) base.splice(base.findIndex((l) => l.id === POI_LAYER) + 1, 0, ...places);
   // Pitch and globe settings are applied on the live map. Resetting them here and
   // immediately setting them back makes MapLibre lay out all the visible tiles twice.
   const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);

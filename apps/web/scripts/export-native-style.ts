@@ -14,16 +14,18 @@
  * "About").
  *
  * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
- * transport, ski pistes and lifts, cycle tracks and lanes) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
- * drops the groups that are off before it loads the style (StyleLayers.kt), so they sit where
- * the web app puts them without one file per combination. The one basemap layer public
+ * transport, ski pistes and lifts, cycle tracks and lanes, how hard paths are and huts) are in
+ * every file, each tagged with its group in `metadata["owm:layer"]`: the app drops the groups that
+ * are off before it loads the style (StyleLayers.kt), so they sit where the web app puts them without one file per combination. The one basemap layer public
  * transport changes, the POIs, carries its filter for that in `metadata["owm:transit-filter"]`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { desktopCameraBounds } from "../src/config.ts";
 import { CYCLEWAY_LEGEND, CYCLEWAYS, cyclewayLayers } from "../src/cycling/style.ts";
-import { POI_LAYERS } from "../src/map/basemap/pois.ts";
+import { TRAIL_LEGEND, TRAILS, trailLayers } from "../src/hiking/style.ts";
+import { labelText } from "../src/map/basemap/layers.ts";
+import { POI_LAYER, POI_LAYERS } from "../src/map/basemap/pois.ts";
 import { LEGEND_LAYERS } from "../src/map/legend.ts";
 import {
   BASEMAP_SOURCE,
@@ -33,6 +35,7 @@ import {
   regionPolygon,
   type StyleOptions,
 } from "../src/map/style.ts";
+import { isPlace } from "../src/map/themeTap.ts";
 import { LIFT_LEGEND, liftLayers, PISTE_LEGEND, PISTES, pisteLayers } from "../src/ski/style.ts";
 import { shieldTemplate } from "./native-shields.ts";
 
@@ -55,6 +58,8 @@ export const OPTIONAL_LAYERS = [
   "lifts",
   // (with the cycle routes)
   "cycleways",
+  // (with the hiking routes)
+  "trails",
 ] as const;
 export type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
@@ -65,6 +70,7 @@ function groupOf(id: string): OptionalLayer {
   if (/^owm-(routes|junctions)-cycling\b/.test(id)) return "cycling";
   if (id.startsWith("owm-pt-")) return "transit";
   if (id.startsWith("owm-cycleways-")) return "cycleways";
+  if (id.startsWith("owm-trails-")) return "trails";
   if (id.startsWith("owm-pistes-")) return "pistes";
   if (/^owm-lifts\b/.test(id)) return "lifts";
   throw new Error(
@@ -73,11 +79,13 @@ function groupOf(id: string): OptionalLayer {
 }
 
 /** The style with the themes' layers where the web app adds them (src/map/theme.ts). */
-function withThemes(style: StyleSpecification, dark: boolean): StyleSpecification {
+function withThemes(style: StyleSpecification, dark: boolean, lang: string): StyleSpecification {
   const at = style.layers.findIndex(
     ({ id }) => id === LABELS_START_LAYER || id.startsWith("owm-route"),
   );
-  const themes = [PISTES, CYCLEWAYS].map(({ source, tiles }) => [
+  const poi = style.layers.findIndex(({ id }) => id === POI_LAYER) + 1;
+  const trails = trailLayers(dark, labelText(lang) as never);
+  const themes = [PISTES, CYCLEWAYS, TRAILS].map(({ source, tiles }) => [
     source,
     { type: "vector", url: `pmtiles://${ORIGIN}${tiles}` },
   ]);
@@ -90,7 +98,10 @@ function withThemes(style: StyleSpecification, dark: boolean): StyleSpecificatio
       ...liftLayers(dark),
       // (MapLibre Native doesn't find what it draws invisibly: the app asks for the lines)
       ...cyclewayLayers(dark).filter(({ id }) => !id.endsWith("hit")),
-      ...style.layers.slice(at),
+      ...trails.filter((l) => !isPlace(l) && !l.id.endsWith("hit")),
+      ...style.layers.slice(at, poi),
+      ...trails.filter(isPlace),
+      ...style.layers.slice(poi),
     ],
   };
 }
@@ -108,6 +119,7 @@ function withOptionalLayers(options: StyleOptions): StyleSpecification {
       transit: true,
     }),
     options.dark || options.base === "satellite",
+    options.lang ?? LANG,
   );
   return {
     ...all,
@@ -228,6 +240,7 @@ export function legendAsset(): string {
     pistes: PISTE_LEGEND,
     lifts: LIFT_LEGEND,
     cycleways: CYCLEWAY_LEGEND,
+    trails: TRAIL_LEGEND,
   };
   const legends = Object.entries(layers).map(([id, { key, ...layer }]) => [
     id,

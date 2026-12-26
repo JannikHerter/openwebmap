@@ -18,7 +18,7 @@ import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
 import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
-import { THEME_CLICK_LAYERS } from "./themeTap.ts";
+import { HUTS_LAYER, THEME_CLICK_LAYERS } from "./themeTap.ts";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 /** Town, region and country names of the basemap (Protomaps layers). */
@@ -38,7 +38,7 @@ export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: numb
 export const ROUTE_ALTERNATIVES = ["owm-route-alt", "owm-walk-alt-casing"];
 
 /** Layers that handle a click on them themselves: the map's own click does nothing there. */
-export const OVERLAY_LAYERS = [
+const OVERLAY_LAYERS = [
   "owm-events-icon",
   "owm-flow-line",
   ...ROUTE_ALTERNATIVES,
@@ -58,8 +58,11 @@ export const OVERLAY_LAYERS = [
 /** Lines that say in a popup what they are (RoutePopups), unless they give way (`lineYields`). */
 const LINE_LAYERS = [...TRANSIT_CLICK_LAYERS, ...THEME_CLICK_LAYERS];
 
+/** Layers whose features open the card of a place. */
+export const PLACES = [...POI_LAYERS, HUTS_LAYER];
+
 const POINTER_LAYERS = [
-  ...POI_LAYERS,
+  ...PLACES,
   ...OVERLAY_LAYERS,
   ...LINE_LAYERS,
   "owm-nearby-dots",
@@ -68,7 +71,7 @@ const POINTER_LAYERS = [
 ];
 
 /**
- * Public transport lines, pistes and cycle tracks (their popup: RoutePopups) give way to a place under the click,
+ * Public transport lines, pistes, cycle tracks and paths (their popup: RoutePopups) give way to a place under the click,
  * the stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
@@ -79,6 +82,28 @@ export function lineYields(
 ): boolean {
   return view === "directions" || !!savedAt(map, point) || poiAt(map, point) !== undefined;
 }
+
+/**
+ * The overlays under a click, which handle it themselves. A hut on a waymarked route is the place
+ * somebody means, not the route: most huts are on one.
+ */
+export function overlaysAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  const hut = hutAt(map, point);
+  const layers = OVERLAY_LAYERS.filter(
+    (l) => map.getLayer(l) && !(hut && l.startsWith("owm-routes-")),
+  );
+  return map.queryRenderedFeatures([point.x, point.y], { layers }).length > 0;
+}
+export const hutAt = (map: maplibregl.Map, point: { x: number; y: number }): boolean =>
+  !!map.getLayer(HUTS_LAYER) &&
+  map.queryRenderedFeatures(around(point), { layers: [HUTS_LAYER] }).length > 0;
+const around = (
+  { x, y }: { x: number; y: number },
+  r = 6,
+): [[number, number], [number, number]] => [
+  [x - r, y - r],
+  [x + r, y + r],
+];
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
 function pinAt(lngLat: LngLat): Place {
@@ -150,14 +175,9 @@ interface MapPoi {
  * pointer cursor shows over those too, so they have to open something.
  */
 export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): MapPoi | undefined {
-  const r = 6;
-  const features = map.queryRenderedFeatures(
-    [
-      [point.x - r, point.y - r],
-      [point.x + r, point.y + r],
-    ],
-    { layers: POI_LAYERS.filter((l) => map.getLayer(l)) },
-  );
+  const features = map.queryRenderedFeatures(around(point), {
+    layers: PLACES.filter((l) => map.getLayer(l)),
+  });
   let best: MapPoi | undefined;
   let bestD = Number.POSITIVE_INFINITY;
   for (const f of features) {
@@ -360,10 +380,7 @@ export function MapInteractions() {
         return;
       }
       // ignore clicks handled by overlay layers
-      const overlays = map.queryRenderedFeatures(e.point, {
-        layers: OVERLAY_LAYERS.filter((l) => map.getLayer(l)),
-      });
-      if (overlays.length) return;
+      if (overlaysAt(map, e.point)) return;
       const { panelView: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
       // one of the user's own places: that one, not the map's label near it
