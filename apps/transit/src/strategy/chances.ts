@@ -81,7 +81,7 @@ const MORNING = 8 * HOUR;
 const LONGEST = 36 * HOUR;
 const SURE = 0.95;
 /** What another way has to be better by for somebody who is on theirs: minutes, or chances to be in time. */
-const SWITCH_MIN = 5;
+export const SWITCH_MIN = 5;
 const SWITCH_CHANCE = 0.05;
 /** Once they were told of it, it stays better by this: it mustn't come and go with each minute of a delay. */
 const STAY_MIN = 2;

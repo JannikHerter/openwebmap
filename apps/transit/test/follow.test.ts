@@ -85,10 +85,16 @@ async function on(
     told?: object;
     steps?: boolean;
     rental?: PlanDeps["rental"];
+    /** A stop besides the stations: "N". */
+    stop?: typeof A;
   } = {},
 ) {
   const motis = new FakeMotis(
-    [...Object.entries(places), ["C2", platform] as const].map(([name, p]) => ({
+    [
+      ...Object.entries(places),
+      ["C2", platform] as const,
+      ...(o.stop ? [["N", o.stop] as const] : []),
+    ].map(([name, p]) => ({
       stopId: name,
       name,
       ...p,
@@ -103,7 +109,10 @@ async function on(
       return vehicle && joined(vehicle, id);
     },
   });
-  const valhalla = new FakeValhalla([...Object.values(places), platform, home, origin]);
+  const valhalla = new FakeValhalla([
+    ...[...Object.values(places), platform, home, origin],
+    ...(o.stop ? [o.stop] : []),
+  ]);
   if (o.steps) valhalla.stepsEverywhere = true;
   const kept: ChancesOf[] = [];
   const deps: PlanDeps = {
@@ -389,6 +398,33 @@ describe("following a trip", () => {
       expect(minutes(asked?.from)).toMatchObject({ C: 0 });
       expect(asked?.query.get("time")).toBe(at(now).replace("Z", ".000Z"));
     }
+  });
+
+  it("who is stranded near the destination walks, unless something is clearly sooner", async () => {
+    // (20 minutes on foot from C, where the train ends before their stop)
+    const near = offset(places.C as typeof A, 0, 1440);
+    const stop = offset(places.C as typeof A, 0, 1320);
+    const past = vehicle("1", [["A", 0], ["C", 60], ["D", 100]]); // biome-ignore format: a row
+    past.to.cancelled = true;
+    const toD = [{ ...rides[0], toStopId: "D", arrival: at(100), walk: 300 }];
+    const bus = (min: number): MotisItinerary => {
+      const leg = vehicle("bus", [["C", 62], ["N", min]]); // biome-ignore format: a row
+      Object.assign(leg.to, stop);
+      const { startTime, endTime } = leg;
+      return { ...{ startTime, endTime, legs: [leg] }, duration: (min - 62) * 60, transfers: 0 };
+    };
+    const plan = async (now: number, sooner?: number) => {
+      const query = { toPlace: `${near.lat},${near.lon}` };
+      const found = sooner === undefined ? [] : [bus(sooner)];
+      const { plan } = await on(now, [past], { rides: toD, query, found, stop });
+      return [plan?.itineraries.map(names), plan?.direct.map(names), !!plan?.chancesId];
+    };
+    const onFoot = ["walk START-END"];
+    expect(await plan(60)).toEqual([[], onFoot, false]);
+    expect(await plan(60, 76)).toEqual([[], onFoot, false]);
+    expect(await plan(60, 70)).toEqual([["bus C-N"], onFoot, true]);
+    // (who still sits in it gets off first)
+    expect((await plan(50))[1]).toEqual([]);
   });
 
   it("before it starts, no way that leaves earlier than they wanted to", async () => {
