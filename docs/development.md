@@ -782,6 +782,21 @@ first needs it (`apps/web/src/engine/core.ts`), the Android app has one native l
   tables of [Fares](data-sources/transit.md#fares-and-every-n-min). The apps hand in the rides, with the country
   each stop stands in and the length of each ride (web: `transit/fares.ts`; Android: `core/api/TransitFares.kt`).
 
+**Navigation is on its way** (`engine/crates/owm-core/src/nav`): where the car is on its route, which turn, stop or traffic
+report is due, when to ask for a new route and whether another way is worth taking. The core remembers
+the drive between two positions (`owm_keep`, `owm_ask`, `owm_drop`): sending a route of 11,000 points with each
+position would take hundreds of times as long as the answer. The apps keep what the platform has: timers, requests, texts, the voice, the
+screen. Both have the old rules and the shared ones, for comparing them on the road, until the old ones go:
+
+- Web: open the app with `?rules=shared` and start navigation once (it is remembered; `?rules=old` goes back). `useGuide` (`nav/guide.ts`) asks the shared
+  rules, `useOldGuide` (`nav/oldGuide.ts`) has the old ones. `OWM_SHARED_RULES=1` runs the app tests with them.
+- Android: Settings → "Shared navigation rules" in a debug build, from the next trip on. `CoreDrive` and `OldDrive` are the two `DriveRules`;
+  `SharedNavigationSessionTest` runs every test of `NavigationSessionTest` with the shared ones.
+
+A drive never waits for the shared rules. The web app fetches them when directions open; one that begins before they are
+there, or in a browser that can't run them, has the old ones. Should they fail on the way (a panic), the old rules take the drive over
+with the stops that are behind; at most a prompt is said twice.
+
 You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
 `engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
 `~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
@@ -797,7 +812,7 @@ node scripts/data/holidays.ts                # the holiday calendars, after an u
 The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
 what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
 each of them is larger than all of the logic. Sine and cosine come from `geo.rs`, not from Rust's library (5 kB of
-the download). Watch the size: `web.core` and `web.plan` in the [budgets](#performance-budgets).
+the download). Watch the size: `web.core`, `web.plan` and `web.nav` in the [budgets](#performance-budgets).
 
 ### The kinds of place the search knows
 

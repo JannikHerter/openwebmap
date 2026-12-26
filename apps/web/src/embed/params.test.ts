@@ -72,7 +72,7 @@ describe("parseEmbed", () => {
   });
 
   it("never passes a live-location id or a test drive on", () => {
-    const e = parseEmbed("?place=6.9,50.9&live=abc&simulate=1");
+    const e = parseEmbed("?place=6.9,50.9&live=abc&simulate=1&rules=shared");
     expect(e.appQuery).toBe("place=6.9%2C50.9");
   });
 });

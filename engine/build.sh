@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the shared logic (owm-core behind owm-ffi) as the apps load it, and copies it to a folder:
 #
-#   engine/build.sh wasm <folder>      core.wasm and plan.wasm for the browser
+#   engine/build.sh wasm <folder>      core.wasm, plan.wasm and nav.wasm for the browser
 #   engine/build.sh android <folder>   <abi>/libowm.so for each processor, needs ANDROID_NDK_HOME
 #   engine/build.sh host <folder>      libowm.so for this computer (the Android app's JVM tests)
 #
@@ -81,13 +81,13 @@ build() { CARGO_TARGET_DIR="$target_dir" cargo build --locked -p owm-ffi --no-de
 case $what in
   wasm)
     # one module per area, loaded when it is needed
-    for area in core plan; do
+    for area in core plan nav; do
       build "$area" --profile wasm --target wasm32-unknown-unknown
       cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/$area.wasm"
     done
     ;;
   host)
-    build core,plan --profile phone
+    build core,plan,nav --profile phone
     cp "$target_dir/phone/libowm_ffi.so" "$new/libowm.so"
     ;;
   android)
@@ -96,7 +96,7 @@ case $what in
     export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
     export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$bin/armv7a-linux-androideabi26-clang"
     export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android26-clang"
-    build core,plan --profile phone --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
+    build core,plan,nav --profile phone --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
     for abi in arm64-v8a:aarch64-linux-android armeabi-v7a:armv7-linux-androideabi x86_64:x86_64-linux-android; do
       mkdir -p "$new/${abi%%:*}"
       cp "$target_dir/${abi#*:}/phone/libowm_ffi.so" "$new/${abi%%:*}/libowm.so"

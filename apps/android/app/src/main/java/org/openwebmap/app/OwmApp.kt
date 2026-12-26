@@ -62,8 +62,10 @@ import org.openwebmap.app.data.LivePrefs
 import org.openwebmap.app.data.ReviewKeys
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
+import org.openwebmap.app.core.nav.CoreDrive
 import org.openwebmap.app.core.nav.KnownTraffic
 import org.openwebmap.app.core.nav.NavigationSession
+import org.openwebmap.app.core.nav.OldDrive
 import org.openwebmap.app.core.nav.phoneExclusions
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
@@ -277,7 +279,11 @@ class AppContainer(
     private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
-    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
+    private val navigationSession = NavigationSession(
+        scope, router, traffic, strings, voice, knownTraffic,
+        trafficKnown = { !offlineActive },
+        rulesOf = { route, places -> if (settings.prefs.value.sharedNavigationRules) CoreDrive(route, places) else OldDrive(route, places) },
+    ).also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
 
     /** The live location share this phone runs (ADR 0009). */

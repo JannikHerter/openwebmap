@@ -83,7 +83,10 @@ import kotlin.math.sin
  * The intended behaviour is the web app's nav/Navigation.tsx.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class NavigationSessionTest {
+open class NavigationSessionTest {
+    /** The rules of the drive: `SharedNavigationSessionTest` runs all of this with those in Rust. */
+    protected open val rules: (Route, List<Place>) -> DriveRules = ::OldDrive
+
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
@@ -177,7 +180,7 @@ class NavigationSessionTest {
         now = { testScheduler.currentTime }
         known = KnownTraffic { testScheduler.currentTime }
         try {
-            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known) { trafficKnown }).block()
+            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known, { trafficKnown }, rules)).block()
         } finally {
             scope.cancel()
         }

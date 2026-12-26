@@ -95,6 +95,7 @@ export function webMetrics(dist: string): Metrics {
     "web.app.total": sum(appFiles(dist)),
     "web.core": sum(appFiles(dist).filter((f) => /\/core-[^/]*\.wasm$/.test(f))),
     "web.plan": sum(appFiles(dist).filter((f) => /\/plan-[^/]*\.wasm$/.test(f))),
+    "web.nav": sum(appFiles(dist).filter((f) => /\/nav-[^/]*\.wasm$/.test(f))),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }
