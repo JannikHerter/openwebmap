@@ -40,8 +40,8 @@ describe("sameSign", () => {
     expect(sameSign(register("a"), register("b"))).toBe(false);
     // the register moved it: the answer was about another place
     expect(sameSign(register("a"), register("a", { lngLat: north(100) }))).toBe(false);
-    // the same sign, seen in photos too
-    expect(sameSign(register("a"), sign({ lngLat: north(4) }))).toBe(true);
+    // one placed from photos beside it is another question
+    expect(sameSign(register("a"), sign({ lngLat: north(4) }))).toBe(false);
   });
 });
 
@@ -63,13 +63,12 @@ describe("answersTo", () => {
   });
 
   it("gives an answer to one sign: its own, or the only one it can be", () => {
-    // the photos' sign and the register's, 9 m apart on two ways of the street
-    const photos = sign();
-    const register = { ...sign({ way: 2, lngLat: north(9) }), id: "register" };
-    expect(drawn([register, photos], [said(photos, "right")])).toEqual([[photos.id, "right"]]);
+    // 9 m apart on two ways of the street
+    const [one, two] = [sign(), sign({ way: 2, lngLat: north(9) })];
+    expect(drawn([two, one], [said(one, "right")])).toEqual([[one.id, "right"]]);
     // an older answer from between the two: nobody knows which
     const older = said(sign({ lngLat: north(5) }), "right");
-    expect(drawn([register, photos], [older])).toEqual([]);
-    expect(drawn([photos], [older])).toEqual([[photos.id, "right"]]);
+    expect(drawn([two, one], [older])).toEqual([]);
+    expect(drawn([one], [older])).toEqual([[one.id, "right"]]);
   });
 });

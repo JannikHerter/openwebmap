@@ -127,9 +127,12 @@ describe("publish", () => {
   });
 
   const signs = (files: SignAnswersFile[], ...features: Array<PhotoFinding | RegisterFinding>) =>
-    publish([list(...features)], files, "2026-12-26").signs.map((s) => [s.way, s.confirmed]);
+    publish([list(...features)], files, "2026-12-26").signs.map((s) => [
+      s.way,
+      s.confirmed ? "confirmed" : s.refused ? "refused" : "open",
+    ]);
 
-  it("marks what two people confirmed, and leaves out what two turned down", () => {
+  it("marks what two people confirmed, and what two turned down", () => {
     const said = (person: string) =>
       file(person, [
         [photo, "right"],
@@ -137,10 +140,13 @@ describe("publish", () => {
       ]);
     const both = [fromPhotos(), fromRegister()];
     expect(signs([said("a")], ...both)).toEqual([
-      [1, undefined],
-      [2, undefined],
+      [1, "open"],
+      [2, "open"],
     ]);
-    expect(signs([said("a"), said("b")], ...both)).toEqual([[1, true]]);
+    expect(signs([said("a"), said("b")], ...both)).toEqual([
+      [1, "confirmed"],
+      [2, "refused"],
+    ]);
   });
 
   it("takes only a person's newest file, in whatever order they come", () => {
@@ -148,11 +154,11 @@ describe("publish", () => {
     const no = file("a", [[photo, "wrong"]], "2026-12-26T18:00:00.000Z");
     const takenBack = file("a", [], "2026-12-26T18:00:00.000Z");
     const other = file("b", [[photo, "right"]]);
-    expect(signs([yes, yes], fromPhotos())).toEqual([[1, undefined]]);
-    expect(signs([yes, other], fromPhotos())).toEqual([[1, true]]);
+    expect(signs([yes, yes], fromPhotos())).toEqual([[1, "open"]]);
+    expect(signs([yes, other], fromPhotos())).toEqual([[1, "confirmed"]]);
     for (const later of [no, takenBack]) {
-      expect(signs([yes, later, other], fromPhotos())).toEqual([[1, undefined]]);
-      expect(signs([later, other, yes], fromPhotos())).toEqual([[1, undefined]]);
+      expect(signs([yes, later, other], fromPhotos())).toEqual([[1, "open"]]);
+      expect(signs([later, other, yes], fromPhotos())).toEqual([[1, "open"]]);
     }
   });
 
@@ -161,9 +167,15 @@ describe("publish", () => {
     beside.geometry.coordinates = [6.1, 50.7 + 9 / 111_195];
     const files = ["a", "b"].map((person) => file(person, [[photo, "right"]]));
     expect(signs(files, fromPhotos(), beside)).toEqual([
-      [1, true],
-      [2, undefined],
+      [1, "confirmed"],
+      [2, "open"],
     ]);
+  });
+
+  it("asks once about a sign that two lists put on different roads", () => {
+    const files = ["a", "b"].map((person) => file(person, [[photo, "right"]]));
+    const other = fromPhotos({ way: 7, name: "Nebenstraße" });
+    expect(signs(files, fromPhotos(), other)).toEqual([[1, "confirmed"]]);
   });
 
   it("lists a road once when areas overlap, with its photo", () => {

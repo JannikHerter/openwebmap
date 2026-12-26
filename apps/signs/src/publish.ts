@@ -12,7 +12,7 @@ import { LICENSE } from "./sources.ts";
  *   node src/publish.ts speed-signs.json findings.geojson… [--answers sign-answers.json]…
  * `--answers`: what people said about them, saved from the web app. One person's answer is an
  * opinion, and the sign stays a question. When a second person agrees and nobody disagrees, a
- * right sign is shown to everybody as checked, and a wrong one is left out.
+ * right sign is shown to everybody as checked, and a wrong one isn't shown.
  */
 
 type Finding = ReturnType<typeof photoFeature> | ReturnType<typeof registerFeature>;
@@ -81,11 +81,14 @@ export function publish(lists: Findings[], files: SignAnswersFile[], made: strin
     if (roads.has(road) && (roads.get(road)?.photo || !check.photo)) continue;
     roads.set(road, check);
   }
-  const listed = [...roads.values()];
+  // one sign can only speak for one road: lists that disagree about it ask once
+  const listed = [
+    ...new Map([...roads.values()].reverse().map((s) => [s.id, s])).values(),
+  ].reverse();
   const people = newestFiles(files).map((file) => answersTo(listed, file.answers));
-  const signs = listed.flatMap((sign) => {
+  const signs = listed.map((sign): SignCheck => {
     const said = verdict(people.map((answers) => answers.get(sign.id)?.answer));
-    return said === "wrong" ? [] : said === "right" ? { ...sign, confirmed: true as const } : sign;
+    return said ? { ...sign, [said === "right" ? "confirmed" : "refused"]: true } : sign;
   });
   const all = (of: (l: Findings) => string[] | undefined) =>
     [...new Set(lists.flatMap((l) => of(l) ?? []))].sort();
@@ -118,7 +121,10 @@ async function main() {
   const list = publish(lists, files, new Date().toISOString().slice(0, 10));
   await writeFile(output, `${JSON.stringify(list)}\n`);
   const confirmed = list.signs.filter((s) => s.confirmed).length;
-  console.log(`${list.signs.length} signs, ${confirmed} of them confirmed -> ${output}`);
+  const refused = list.signs.filter((s) => s.refused).length;
+  console.log(
+    `${list.signs.length} signs, ${confirmed} of them confirmed, ${refused} refused -> ${output}`,
+  );
 }
 
 if (import.meta.main) await main();

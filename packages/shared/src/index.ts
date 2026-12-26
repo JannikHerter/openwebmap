@@ -555,6 +555,8 @@ export interface SignCheck {
   };
   /** Two people looked at it and nobody disagreed: the sign is right. */
   confirmed?: true;
+  /** Two people turned it down: not shown. It stays in the list so that their answers stay with it. */
+  refused?: true;
 }
 
 export interface SignChecks {

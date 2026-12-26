@@ -233,7 +233,8 @@ export function SignChecks() {
 
   if (measure) return null;
   const given = mine.answers.length;
-  const save = given ? (
+  // (with none left too: that file takes back what an older one says)
+  const save = mine.person ? (
     <button
       type="button"
       className="link-button"

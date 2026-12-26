@@ -54,14 +54,14 @@ export type Said = ReadonlyMap<string, SignAnswered>;
 
 /**
  * open: a question. said: this person called it right, which is one opinion. confirmed: two
- * people did. gone: this person called it wrong or couldn't tell.
+ * people did. gone: this person called it wrong or couldn't tell, or two people turned it down.
  */
 export type SignState = "open" | "said" | "confirmed" | "gone";
 
 export function signState(sign: SignCheck, answer: SignAnswer | undefined): SignState {
   if (answer && answer !== "right") return "gone";
   if (sign.confirmed) return "confirmed";
-  return answer ? "said" : "open";
+  return answer ? "said" : sign.refused ? "gone" : "open";
 }
 
 export function nearestOpen(

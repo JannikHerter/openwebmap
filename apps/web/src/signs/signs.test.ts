@@ -28,6 +28,8 @@ describe("signState", () => {
     expect(signState(sign(1), "unclear")).toBe("gone");
     expect(signState(confirmed, undefined)).toBe("confirmed");
     expect(signState(confirmed, "wrong")).toBe("gone");
+    // two others turned it down
+    expect(signState(sign(1, { refused: true }), undefined)).toBe("gone");
   });
 });
 

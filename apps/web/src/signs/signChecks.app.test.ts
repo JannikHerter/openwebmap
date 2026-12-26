@@ -362,6 +362,20 @@ test("the answers can be saved as a file", async () => {
   expect(Date.parse(saved)).toBeGreaterThan(0);
 });
 
+test("taking back the only answer can be saved too: it replaces an older file", async () => {
+  await open([next, checked]);
+  const files = catchDownloads();
+  await click(await screen.findByRole("button", { name: "Start" }));
+  expect(screen.queryByRole("button", { name: /Save answers/ })).toBeNull();
+  await click(screen.getByRole("checkbox", { name: /I know this place/ }));
+  await click(button("Yes"));
+  await click(button("Undo"));
+  await click(button("Save answers (0)"));
+  const file = JSON.parse((await files[0]?.blob.text()) ?? "");
+  expect(file).toMatchObject({ person: stored()?.person, answers: [] });
+  expect(file.person).not.toBe("");
+});
+
 test("a list that can't be loaded says so, and is asked for again", async () => {
   let up = false;
   await openApp(HERE, {

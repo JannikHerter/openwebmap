@@ -115,7 +115,8 @@ node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson 
   So it finds its sign in a later list, and doesn't count for the sign across the road. When two
   signs of a list could be meant and neither is the very one, it counts for none, and both are asked again.
 - **One answer is an opinion.** The sign stays a question for everybody else. Only when two people
-  say yes and nobody says no, it is shown to everybody as a speed sign; two people's no leaves it out. A
+  say yes and nobody says no, it is shown to everybody as a speed sign; after two people's no
+  it is asked nobody any more. A
   random id in the file (`person`) keeps two files of one person from counting twice: the newest (`saved`)
   replaces the others, because an answer may have been taken back. Whoever makes the list has to know whom
   the files are from: the id proves nothing.

@@ -17,11 +17,11 @@ const fromPhotos = (id: string) => id.includes("@");
 
 /**
  * Whether two lists mean the same sign: the same limit, on the same road, at the same spot, for the
- * same direction. The sign across the road, or one moved down the road, is another one: what
+ * same direction, and in a register the same entry. The sign across the road, or one moved down the road, is another one: what
  * somebody said about this one says nothing about it.
  */
 export function sameSign(a: SignPlace, b: SignPlace): boolean {
-  if (a.id !== b.id && !fromPhotos(a.id) && !fromPhotos(b.id)) return false;
+  if (a.id !== b.id && !(fromPhotos(a.id) && fromPhotos(b.id))) return false;
   const turn = Math.abs(((a.heading - b.heading + 540) % 360) - 180);
   return (
     a.sign === b.sign &&
@@ -33,7 +33,7 @@ export function sameSign(a: SignPlace, b: SignPlace): boolean {
 
 /**
  * Which of these signs an answer is about. Its own when it is there. Another one that could be the
- * same only when there is just one: a photo's and a register's sign can stand side by side.
+ * same only when there is just one: signs placed from photos can stand side by side.
  */
 export function signFinder<S extends SignPlace>(signs: readonly S[]) {
   const byId = new Map(signs.map((sign) => [sign.id, sign]));
