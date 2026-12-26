@@ -20,7 +20,7 @@ jobs:
         run: |
           mkdir -p out kept img
           if [[ $SET == now* ]]; then gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img; echo "d46d24d4bf2fdc020c06b001c190cd4438cda77719444ed72d0292f763a3706b  img/motis-image.tar.zst" | sha256sum -c
-          else gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pz-image -D img; fi
+          else gh run download "$(cat trial/image.run)" -R "$GITHUB_REPOSITORY" -n pz-image -D img; fi
           zstd -dcq img/*.tar.zst | docker load -q; rm -r img
           # (the Swiss occupancy forecast is no part of this: don't load 250 MB three times)
           sed -i 's/if ! curl -fsSL --max-filesize 250000000/if ! false/' scripts/data/import-transit.sh; grep -c 'if ! false' scripts/data/import-transit.sh
