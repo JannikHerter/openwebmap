@@ -367,6 +367,26 @@ A review of this text found two rules that could be read in two ways, and that w
 - Two things in `check.ts` are known to count against the service: a vehicle that leaves before its minute is missed by somebody who comes on it (5.7 % of the departures on 2 December in Switzerland), and somebody whose overdue train ends on the way can get
   stuck (one of 4,316 rows).
 
+**Result (26 December 2026, the first and only run): all rules hold in both countries. In Switzerland "95 % sure by" holds, but isn't proven.** All 25 days were complete, with the commit and the program named above, and nobody read a
+result before that.
+
+| Odd days, seed 22 | asked for | Germany (1,680 questions, 14 days) | Switzerland (440 questions, 11 days) |
+| --- | --- | --- | --- |
+| "95 % sure by" is true, recommended | 93 % | **94.8 %** (93.2 to 96.3) | **94.9 %** (91.9 to 97.6): not proven |
+| … and named for | 90 % | 98.3 % (97.3 to 99.2) | 99.7 % (99.0 to 100) |
+| said to be 95 % sure or more, in time, recommended | 93 % | 96.1 % (93.5 to 98.0) | 100 % (all 126) |
+| in time over all chances, said / was, recommended | 5 points | 94.2 / 94.5 % | 95.2 / 100 %: 4.8 points, just within |
+| "half of the cases" is true | 40 to 65 % | 55.0 % | 59.6 % |
+| All connections: "95 % sure by" is true | – | 94.7 % (92.2 to 96.5) | 96.8 % (95.7 to 97.9) |
+| … said to be 95 % sure or more, in time | – | 97.4 % (95.9 to 98.8) | 100 % (all 351) |
+| … in time over all chances, said / was | – | 79.8 / 80.8 % | 84.0 / 91.4 %: 7.4 points |
+
+- What the rules say to that: the option needn't be called a trial any more, and it stays off for everybody who doesn't switch it on until January's days say the same.
+- Germany's 94.8 % is less than the 96.0 % of the even days, on which the correction was fitted: the odd days are the ones to believe.
+- In Switzerland the service says too little about being in time: over all connections by 7 points, more than the 5 that count for the recommended ones. Whoever goes by it leaves earlier than they would have to. Swiss vehicles are less late than the curves
+  learned in November make them, or trouble comes together less often there; which of the two isn't known.
+- The price is as before: "95 % sure by" is 131 minutes after the planned arrival in the middle in Germany, 62 in Switzerland.
+
 What it can't show: the traveller and the service see the timetable at the start, not live delays, so the chances of a trip that starts now, with delays known already, aren't checked. In Germany there are only trains, no buses. And outside these two countries
 the correction is a precaution, not a measurement: the delays there are borrowed, and the apps say so.
 
