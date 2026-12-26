@@ -139,12 +139,16 @@ test("on a phone Back returns to the trip from a tapped house, and from places a
     routes: { ...straightRoutes(), "/api/search/reverse": () => address.promise },
   });
   await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
-  await act(async () => app.map.jumpTo({ center: SPOT, zoom: 17 }));
-  await tap(app, SPOT, {
-    layer: { id: "buildings" },
-    // biome-ignore format: a ring
-    geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
-    properties: { kind: "building" },
+  // Zoomed in and tapped in one step: the trip fits the map to itself once more when its sheet has
+  // its size (`useTripRefit`), and between the two that zooms out to where a tap means no house.
+  await act(async () => {
+    app.map.jumpTo({ center: SPOT, zoom: 17 });
+    await tap(app, SPOT, {
+      layer: { id: "buildings" },
+      // biome-ignore format: a ring
+      geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+      properties: { kind: "building" },
+    });
   });
   // (the card is there before the answer, however slow the machine)
   expect(heading()).toBe("Dropped pin");

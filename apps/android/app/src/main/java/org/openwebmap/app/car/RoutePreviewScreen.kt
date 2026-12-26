@@ -3,15 +3,19 @@ package org.openwebmap.app.car
 import androidx.car.app.Screen
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
-import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.coveredBy
+import org.openwebmap.app.core.api.tripUse
+import org.openwebmap.app.core.api.Use
+import org.openwebmap.app.core.api.warmthAlong
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
-import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.Battery
+import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.ui.MAX_STOPS
 import org.openwebmap.app.core.api.planChargingStops
-import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.constraints.ConstraintManager
@@ -31,6 +35,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.location.awaitRecentFix
@@ -38,7 +43,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.OutsideRegion
 import org.openwebmap.app.core.geo.countryName
-import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -53,6 +57,9 @@ import kotlin.math.min
  * the extra requests take well under a second; a stalled one must not keep the driver waiting.
  */
 private const val MORE_ALTERNATIVES_WAIT_MS = 4_000L
+
+/** And for the weather on the way of an electric car: without it 10° are assumed. */
+private const val FORECAST_WAIT_MS = 2_000L
 
 /**
  * The ways to a destination from where the car is: up to three routes to choose from, drawn
@@ -176,7 +183,14 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 }).take(limit)
                 // Measure each alternative once on the worker. The template, the charging
                 // action and Start all use the same leg ends, even after a failed retry.
-                val plans = if (options.electric) routes.map { charging(it, chargers, options.evRangeKm) } else emptyList()
+                val plans = if (options.electric && routes.isNotEmpty()) {
+                    // The weather of one is that of all. Without the heights: they take a request
+                    // to the router for each route (the phone has them from its chart's).
+                    val warmth = withTimeoutOrNull(FORECAST_WAIT_MS) {
+                        warmthAlong(routes.first(), System.currentTimeMillis(), container.placeInfo::forecast)
+                    }.orEmpty()
+                    routes.map { charging(it, tripUse(it, warmth = warmth), chargers, options.battery) }
+                } else emptyList()
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
@@ -203,11 +217,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         get() = waypoint(carContext.getString(R.string.charging))
 
     /** One alternative's charging stops, the minutes to show and start with, and any remaining gap. */
-    private data class Charging(val stops: List<ChargingStop>, val minutes: List<Int>, val needsMore: Boolean)
+    private class Charging(val use: Use, val stops: List<ChargingStop>, val minutes: List<Int>, val needsMore: Boolean)
 
-    private fun charging(route: Route, chargers: List<ChargingStop>, rangeKm: Int): Charging {
-        // Use the line's length as in the planner, which can differ from the route summary.
-        val total = if (route.shape.isEmpty()) route.lengthM else lineLength(route.shape)
+    private fun charging(route: Route, use: Use, chargers: List<ChargingStop>, battery: Battery): Charging {
         // The leg ends mark the exact stops. Fall back to the nearest point of the line.
         val stops = if (chargers.isEmpty()) emptyList() else {
             val reached = stopsAlong(route, chargers.size)
@@ -215,8 +227,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at))
             }.sortedBy { it.alongM }
         }
-        val minutes = chargingMinutes(stops, total, rangeKm * 1000 * EV_USABLE)
-        return Charging(stops, minutes, !rangeCovers(total, rangeKm, stops.map { it.alongM }))
+        val minutes = chargePlan(stops, use, battery).minutes
+        return Charging(use, stops, minutes, !use.coveredBy(battery, stops.map { it.alongM }))
     }
 
     /**
@@ -234,7 +246,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         state = State.Loading
         job = lifecycleScope.launch {
             container.ensureServer(s.server)
-            val on = s.charging[index].stops
+            val charging = s.charging[index]
+            val on = charging.stops
             // nothing changes but the note: the route chosen stays the one Start drives
             // a server that can't be reached now says so, and the action stays to try again
             fun failed(note: Int, final: Boolean = true) {
@@ -245,7 +258,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             }
             val added = try {
                 container.computeForServer(s.server) {
-                    planChargingStops(container.charging, route.shape, s.options.evRangeKm, on.map { it.alongM }, s.server)
+                    planChargingStops(container.charging, route.shape, charging.use, s.options.battery, on.map { it.alongM }, s.server)
                 }
             } catch (e: CancellationException) {
                 throw e

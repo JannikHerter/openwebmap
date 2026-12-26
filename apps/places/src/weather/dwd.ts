@@ -1,7 +1,15 @@
-import type { WarningSeverity, WarningsResponse, WeatherWarning } from "@openwebmap/shared";
+import type {
+  Position,
+  WarningAreasResponse,
+  WarningSeverity,
+  WarningsMapResponse,
+  WarningsResponse,
+  WeatherWarning,
+} from "@openwebmap/shared";
 import { type Feed, feedOf } from "../feeds.ts";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
+import { type DrawnWarning, type MapFeed, WarningsMap } from "./map.ts";
 import type { MeteoAlarm } from "./meteoalarm.ts";
 import {
   METEOLUX_LANGS,
@@ -71,6 +79,15 @@ export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
   }
   return out;
 }
+
+/** The publishers, as a client names the ones it can credit. */
+export const WARNING_SOURCES: ReadonlyArray<WeatherWarning["source"]> = [
+  "dwd",
+  "knmi",
+  "geosphere",
+  "meteolux",
+  "meteoalarm",
+];
 
 const ORDER: Record<WarningSeverity, number> = { extreme: 0, severe: 1, moderate: 2 };
 
@@ -230,6 +247,13 @@ function pointsBox(points: Array<[number, number]>): Shape["bbox"] {
   return box;
 }
 
+/** A flat lon/lat ring as points; a float's spare digits are left out. */
+const positions = (ring: Float32Array): Position[] =>
+  Array.from({ length: ring.length / 2 }, (_, i) => [
+    Math.round((ring[2 * i] as number) * 1e5) / 1e5,
+    Math.round((ring[2 * i + 1] as number) * 1e5) / 1e5,
+  ]);
+
 export class WarningStore {
   private readonly status = {
     de: feedOf("warnings-de"),
@@ -257,6 +281,9 @@ export class WarningStore {
   private readonly luxembourg: Ring[];
 
   private readonly neighbours: Neighbours | undefined;
+  /** When each country's service last answered (ms). */
+  private readonly checked: { de?: number; nl?: number; at?: number; lu?: number } = {};
+  private readonly map = new WarningsMap();
 
   constructor(
     userAgent: string,
@@ -318,6 +345,55 @@ export class WarningStore {
     return { warnings, ...(this.fetched ? { fetched: this.fetched } : {}) };
   }
 
+  /** Every warning that can be drawn and hasn't ended, with its area as published. */
+  private *drawn(now: number): Generator<DrawnWarning> {
+    for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux])
+      if (!area.warning.expires || Date.parse(area.warning.expires) >= now)
+        yield { warning: area.warning, area, polygons: () => area.polygons };
+    for (const { warning, shapes, coded } of this.neighbours?.store.warnings(now) ?? [])
+      if (!coded)
+        yield {
+          warning,
+          area: shapes,
+          polygons: () => shapes.flatMap((s) => s.polygons.map((rings) => rings.map(positions))),
+        };
+  }
+
+  /** The map layer: all warnings of the publishers a client credits, and where we have none. */
+  onMap(
+    countries: readonly string[],
+    credited: readonly string[],
+    now = Date.now(),
+  ): WarningsMapResponse {
+    const own = (
+      source: MapFeed["source"],
+      country: keyof typeof this.checked,
+      missing = false,
+    ): MapFeed => ({ source, country, checked: this.checked[country], missing });
+    const feeds = [
+      own("dwd", "de"),
+      own("knmi", "nl"),
+      own("geosphere", "at"),
+      own("meteolux", "lu", this.meteoluxUnknown > 0),
+      ...(this.neighbours?.store.mapFeeds(now) ?? []),
+    ].filter((f) => credited.includes(f.source));
+    const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
+    return this.map.build({ warnings, feeds, countries }, now);
+  }
+
+  /** Some of the map's warnings with their texts, and their areas as published. */
+  areasOf(ids: readonly string[], now = Date.now()): WarningAreasResponse {
+    // (DWD has several areas with one id)
+    const found = [...this.drawn(now)].filter((w) => ids.includes(w.warning.id));
+    const texts = new Map(found.map(({ warning }) => [warning.id, warning]));
+    return {
+      warnings: mergeChains([...texts.values()]).sort(
+        (a, b) => ORDER[a.severity] - ORDER[b.severity],
+      ),
+      areas: found.map((w) => w.polygons()),
+    };
+  }
+
   async refresh(): Promise<void> {
     const res = await this.fetchImpl(DWD_WARNINGS_URL, {
       headers: { "user-agent": this.userAgent },
@@ -325,6 +401,7 @@ export class WarningStore {
     });
     if (!res.ok) throw new Error(`DWD warnings: HTTP ${res.status}`);
     this.set(parseDwd((await res.json()) as { features?: DwdFeature[] }));
+    this.checked.de = Date.now();
     this.status.de.ok(this.areas.length);
   }
 
@@ -336,6 +413,7 @@ export class WarningStore {
     });
     if (!res.ok) throw new Error(`GeoSphere warnings: HTTP ${res.status}`);
     this.geosphere = parseGeosphere((await res.json()) as Parameters<typeof parseGeosphere>[0]);
+    this.checked.at = Date.now();
     this.status.at.ok(this.geosphere.length);
   }
 
@@ -396,6 +474,7 @@ export class WarningStore {
       }),
     );
     if (!now.length) throw new Error(`MeteoLux warnings: ${errors.join("; ")}`);
+    if (now.length === METEOLUX_POINTS.length) this.checked.lu = Date.now();
     this.status.lu.ok(this.meteolux.length);
     if (errors.length) throw new Error(`MeteoLux warnings, not all answered: ${errors.join("; ")}`);
   }
@@ -419,7 +498,10 @@ export class WarningStore {
     const newest = files.find((f) => f.filename.endsWith(".json"));
     // KNMI publishes a new file only when the warnings change: one request a poll till then
     if (!newest) throw new Error("KNMI warnings: no file");
-    if (newest.filename === this.knmiFile) return this.status.nl.ok(this.knmi.length);
+    if (newest.filename === this.knmiFile) {
+      this.checked.nl = Date.now();
+      return this.status.nl.ok(this.knmi.length);
+    }
     const link = await this.fetchImpl(
       `${KNMI_DATASET}/files/${encodeURIComponent(newest.filename)}/url`,
       {
@@ -437,6 +519,7 @@ export class WarningStore {
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
     this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
     this.knmiFile = newest.filename;
+    this.checked.nl = Date.now();
     this.status.nl.ok(this.knmi.length);
   }
 

@@ -52,6 +52,17 @@ class RoadBreakdownTest {
     }
 
     @Test
+    fun `takes the heights in the middle of each edge, but not the mountain over a tunnel`() {
+        val edges = listOf(
+            EdgeKinds(length = 1.0, mean_elevation = 1100.0),
+            EdgeKinds(length = 15.0, mean_elevation = 2300.0, tunnel = true),
+            EdgeKinds(length = 2.0, mean_elevation = 1140.0, tunnel = false),
+            EdgeKinds(length = 1.0),
+        )
+        assertEquals(listOf(Height(5500.0, 1100.0), Height(22_000.0, 1140.0)), heightsOf(edges, 5000.0))
+    }
+
+    @Test
     fun `a hike's breakdown is matched with its SAC limit`() = runTest {
         val http = FakeHttp()
         http.on("/api/route/trace_attributes") { ok("""{"edges":[{"sac_scale":3,"length":1.0}]}""") }
