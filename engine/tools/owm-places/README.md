@@ -19,8 +19,9 @@ input always makes the same bytes: the order is that of the OSM ids, and there a
 | `changes <dump before> <dump> <changes>` | The objects whose records were added, changed or removed |
 | `score <our dump> <dump> <differences>` | Compares record by record: the share that is equal, by kind and field, and of those with the same street, town and postcode ("letter"). It prints which fields count. Every difference is a line in a file |
 | `records [--views <qrank.csv>] <store> [<dump> [<time>]]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version or there are new page views, and writes them as a dump, or to a pipe if it is `-`. `<time>`: how old the data is, for the dump's header |
-| `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included |
+| `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included. Each has to be the next one: their names are the numbers |
 | `follow <folder> <region.poly> <daily url> [once]` | `owm-living follow` with records: keeps `<folder>/live` up to date with OSM |
+| `mark <mark> <store>` | Remembers in the folder `<mark>` how the store is now, for `since` |
 | `since <mark> <store> <changes>` | Which records changed since `<mark>`, with what they are now, and sets the mark anew |
 | `check <store> <new store>` | Makes all records anew in a fork of the store, and compares byte by byte |
 
@@ -36,10 +37,15 @@ can be felt (`Thing::reach`) and where an object's own address comes from (`Thin
 **What is stored is a pure function of the OSM data.** After any edits it has to be, byte for byte, what a new store gets.
 A test with random edits checks it, and `check` a real store. In Luxembourg after four days: 206,529 blocks, none differ.
 
-A reader that wants only what changed, like a search index, keeps a mark: a fork of the store (`owm-living fork <store> <mark>
-<sequence>`), which shares its files and takes no space. `since` compares the two. So nothing is lost if the reader was
-away, or if the live store started again from a new day. Each line has an object's or a postcode's id, `added`, `changed` or `removed`,
-and all the records it has now.
+A reader that wants only what changed, like a search index, keeps a mark: `owm-places mark <mark> <store>` puts a fork of the
+store there, which shares its files and takes no space. `since` compares the two, and only then the new one takes the old
+one's place. So nothing is lost if the reader was away, if the run was stopped, or if the live store started again from a new
+day. Each line has the id of an object, a postcode (`lu 1234`) or a country (`country lu`: its names, which no other record
+has), `added`, `changed` or `removed`, and all the records it has now. A store whose records aren't finished is refused.
+
+The reader removes the file once what it has made of it is safe on the disk. Until then `since` refuses to write another one there:
+the mark has gone on, so these changes are nowhere else. If a run was stopped after it had set the mark, the next one hands out its
+changes, says so, and a further one has what came after them.
 
 A store with records takes changes only through this program: `owm-living` alone would leave them as they were, and refuses.
 After a new version of the rules or the format (`VERSION`) `records` makes them all again.
@@ -60,7 +66,8 @@ What differs from a downloaded dump:
   its own (`boundary=postal_code`) counts like one house
 - a postcode is in the town that most of its houses are in, as the address rules say (`postcodes::answer`). It can also be found
   with every other town that one house in 20 is in
-- houses that are on the map only as a line from one number to another (`addr:interpolation`) have the line's id. Which numbers
+- houses that are on the map only as a line from one number to another (`addr:interpolation`) have the line's id, and
+  `"on_line": true`: the search then shows them without an id, or all of them were one place for the apps. Which numbers
   there are and where decide the address rules (`Evidence::houses_along`)
 - a place with a `name:suffix` has the whole name as another one: "Blankenburg (Harz)"
 - if a town's border and its point spell a name in two ways, it has both

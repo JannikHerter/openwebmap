@@ -165,7 +165,13 @@ impl Knowledge<'_> {
             let Shape::Point(at) = house.shape else { continue };
             let house = Object::between(house, at);
             if let Some(answer) = answer(&house) {
-                houses.extend(self.lines(&house, &answer)?.iter().flat_map(dump::records).cloned());
+                for line in self.lines(&house, &answer)? {
+                    // (the search gives them no id: it is the line's, the same for all of them)
+                    houses.extend(dump::records(&line).cloned().map(|mut one| {
+                        one["on_line"] = true.into();
+                        one
+                    }));
+                }
             }
         }
         if !houses.is_empty() {

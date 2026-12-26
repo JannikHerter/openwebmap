@@ -163,6 +163,28 @@ pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
     Ok(Some(base))
 }
 
+/// The number of `file`, if it is the next one after `sequence`. Its name says it, "4927.osc.gz", or its name and its folders as
+/// on the server, "000/004/927.osc.gz" or "004/927.osc.gz". "927.osc.gz" alone is number 927: it could be that of any thousand.
+/// One that is missing would stay a gap, and one taken twice would count too far, so that a later one is skipped.
+pub fn next_file(file: &Path, sequence: u64) -> io::Result<u64> {
+    let next = sequence + 1;
+    let digits = |path: Option<&Path>| -> Option<String> {
+        let name = path?.file_name()?.to_str()?.split('.').next()?.to_owned();
+        name.bytes().all(|b| b.is_ascii_digit()).then_some(name)
+    };
+    let three = |path: Option<&Path>| digits(path).filter(|d| d.len() == 3);
+    let (thousands, millions) = (file.parent(), file.parent().and_then(Path::parent));
+    let number = match (digits(Some(file)), three(thousands), three(millions)) {
+        (Some(c), Some(b), Some(a)) if c.len() == 3 => format!("{a}{b}{c}"),
+        (Some(c), Some(b), None) if c.len() == 3 => format!("{b}{c}"),
+        (c, ..) => c.unwrap_or_default(),
+    };
+    if sequence == 0 || number.parse() != Ok(next) {
+        return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
+    }
+    Ok(next)
+}
+
 /// Takes the planet's minutely files that follow into a region's store. Their names are their sequence numbers. None
 /// may be missing: a gap would stay.
 pub fn take_minutes(

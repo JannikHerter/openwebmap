@@ -708,6 +708,38 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// Our own records (engine/tools/owm-places) keep the town as a house writes it, and have the names of the place on the map
+/// that is meant beside it: as the house's quarter if it is near, else as `other`. Both can be searched for, in the languages
+/// of the index and of the country.
+#[test]
+fn a_house_is_found_by_the_name_on_the_map_of_the_town_it_writes() {
+    let record = |id: u64, json: &str| {
+        format!(r#"{{"type":"Place","content":[{{"object_type":"N","object_id":{id},{json},"country_code":"dk","centroid":[11.{id},54.76]}}]}}"#)
+    };
+    let house = |id: u64, street: &str, address: &str| {
+        record(id, &format!(r#""osm_key":"place","osm_value":"house","address_type":"house","housenumber":"7","address":{{"street":"{street}","city":"Nykøbing F",{address}}}"#))
+    };
+    let names = |field: &str| format!(r#""{field}":"Nykøbing Falster","{field}:de":"Neukoping","{field}:ru":"Нюкёбинг""#);
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"owm-places"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"dk","name":{"name":"Danmark"}}]}"#.to_string(),
+        house(1, "Møllegade", &names("suburb")),
+        house(2, "Skolevej", &format!(r#""suburb":"Landsby",{}"#, names("other"))),
+        house(3, "Møllegade", r#""suburb":"Andenby""#).replace("Nykøbing F", "Køge"),
+        house(4, "Skolevej", r#""suburb":"Andenby""#).replace("Nykøbing F", "Køge"),
+    ];
+    let (_dir, e) = index_of("written-town", dump.to_vec());
+    for (street, id) in [("M%C3%B8llegade", 1), ("Skolevej", 2)] {
+        for town in ["Nyk%C3%B8bing+F", "Nyk%C3%B8bing+Falster", "Neukoping"] {
+            let p = first_of(&e, &format!("q={street}+7+{town}"));
+            assert_eq!((p["osm_id"].as_u64(), p["city"].as_str()), (Some(id), Some("Nykøbing F")), "{street}, {town}: {p}");
+        }
+        // Russian is no language of this index: the record has the name, and the search doesn't take it
+        let found = features(&e, &format!("q={street}+7+%D0%9D%D1%8E%D0%BA%D1%91%D0%B1%D0%B8%D0%BD%D0%B3"), false);
+        assert!(found.iter().all(|f| f["properties"]["osm_id"] != id), "{found:?}");
+    }
+}
+
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]

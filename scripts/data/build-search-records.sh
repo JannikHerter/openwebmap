@@ -9,7 +9,8 @@
 # In:  the region's extract, default data/valhalla/region.osm.pbf (download.sh osm). All countries
 #      in one file: a house near a border belongs to a country only if its border is in there.
 #      How often people read about a place decides which one comes first: QRank's page views (CC0,
-#      126 MB), fetched into data/records/qrank.csv.gz when there are none or they are a month old.
+#      126 MB), in data/records/qrank.csv.gz. Asked for again when they are a month old, and only
+#      downloaded if there are others by then (qrank.etag says which these are).
 # Out: data/records/region.jsonl.zst, only ever complete. The store it is made in
 #      (data/records/store) is removed again. It needs up to about three times the extract's
 #      size for a while: its files are merged into new ones before the old ones go.
@@ -26,13 +27,22 @@ in="$(realpath "${1:-$DATA/valhalla/region.osm.pbf}")"
 out="$DATA/records" name="owm-records-$$"
 mkdir -p "$out"
 views="$out/qrank.csv.gz"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part" "$out/qrank.csv.gz.part"' EXIT
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part" "$out/qrank.csv.gz.part" "$out/qrank.etag.part"' EXIT
 if [[ ${RECORDS_VIEWS:-} == none ]]; then
   views=/dev/null
 elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
-  if curl -fsSL --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" -o "$views.part" https://qrank.toolforge.org/download/qrank.csv.gz &&
-    gzip -t "$views.part"; then
+  known=()
+  [[ -s $views && -s $out/qrank.etag ]] && known=(--etag-compare "$out/qrank.etag")
+  # (left by a run that was cut off, they would count as this one's)
+  rm -f "$views.part" "$out/qrank.etag.part"
+  code=$(curl -fsSL --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" "${known[@]}" --etag-save "$out/qrank.etag.part" \
+      -w '%{http_code}' -o "$views.part" https://qrank.toolforge.org/download/qrank.csv.gz) || code=failed
+  if [[ $code == 304 ]]; then
+    echo "no newer page views than those of $(date -r "$views" +%F)" >&2
+    touch "$views"
+  elif [[ $code == 200 ]] && gzip -t "$views.part" 2>/dev/null; then
     mv "$views.part" "$views"
+    mv "$out/qrank.etag.part" "$out/qrank.etag"
   elif [[ -s $views ]]; then
     echo "no newer page views, using those of $(date -r "$views" +%F)" >&2
   else
