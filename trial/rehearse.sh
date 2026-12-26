@@ -80,7 +80,7 @@ if [[ $1 == short ]]; then
   echo "   left: $(ls $T | paste -sd ' '), $(docker ps -a --format '{{.Names}}={{.State}}' | grep motis | paste -sd ' ')"; rule; end; expect old
   [[ ! -d $T/live.failed ]] || mv -T $T/live.failed $T/live.upload
   begin "6. a switch cut off while the old container goes, then the README's rule, then the switch again"
-  events die; switch $NEW .upload cut; middle; kill -9 $pid; pkill -9 -x docker-compose; wait $pid 2>/dev/null; sleep 2
+  arm die; switch $NEW .upload cut; cut_at both; wait $pid 2>/dev/null; sleep 2
   echo "   left: $(ls $T | paste -sd ' '), $(docker ps -a --format '{{.Names}}={{.State}}' | grep motis | paste -sd ' ')"; [[ -e $T/live.swapping ]] || { echo "   !!! not cut in the middle"; bad=1; }
   rule; expect old
   bash "$OUT/there.sh"; end; expect new
