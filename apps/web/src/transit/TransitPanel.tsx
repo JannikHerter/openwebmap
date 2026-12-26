@@ -441,23 +441,24 @@ function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
-/** A trip's rides, a line each. `day`: the one that goes without saying. */
-export function TripRides({ trip, day }: { trip: TransitItinerary; day: Clock }) {
+/** A trip's rides, a line each. `day`: a time of the day that goes without saying. */
+export function TripRides({ trip, day }: { trip: TransitItinerary; day: number }) {
   const zoneAt = useZoneAt();
+  const clock = (at: number, stop: TransitLeg["from"]): Clock => [at, zoneAt(stop.lngLat)];
   return (
     <ol>
       {trip.legs.map((l) =>
         l.kind === "transit" ? (
           <li key={`${l.start}-${l.line ?? ""}`}>
             <span className="leg-stop-time">
-              {journeyTime([l.start, zoneAt(l.from.lngLat)], day)}
+              {journeyTime(clock(l.start, l.from), clock(day, l.from))}
             </span>
             <span>
               <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
               {l.from.track ? (
                 <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
               ) : null}{" "}
-              → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
+              → <bdi>{l.to.name}</bdi> {journeyTime(clock(l.end, l.to), clock(l.start, l.from))}
             </span>
           </li>
         ) : null,
@@ -507,7 +508,7 @@ function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: Transi
               ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
               : t("ifMissedOnTime", { line, time })}
           </summary>
-          <TripRides trip={trip} day={endsOf(itinerary, zoneAt)[1]} />
+          <TripRides trip={trip} day={itinerary.end} />
         </details>
         {hints}
       </div>

@@ -244,6 +244,18 @@ class FollowingTest {
         // (a minute or two says little)
         assertEquals(listOf(true to false, false to true), after(0, 2))
         assertEquals(listOf(true to false, false to false), after(0, 3))
+        // when its way loses a minute with each answer, that adds up
+        var last = before
+        val still = (1L..4L).map { min ->
+            last = before.copy(plan = TransitPlan(listOf(trip, later(other, min))), known = emptyMap()).keeping(last)
+            last.known["other"]?.recommended
+        }
+        assertEquals(listOf(true, true, false, false), still)
+        // a longer walk at the end changes how sure it is, and without live data nobody knows
+        val walk = before.copy(plan = TransitPlan(listOf(trip.copy(end = trip.end + 60_000), other)), known = emptyMap()).keeping(before)
+        assertNull(walk.known[trip.id]?.chances)
+        val gap = before.copy(known = emptyMap(), since = 0).keeping(before)
+        assertEquals(listOf(null, null, true), listOf(gap.known[trip.id]?.chances, gap.known["other"]?.chances, gap.known["other"]?.recommended))
         // and it is worked out again for each time that changes, not only the last one
         fun digest(way: TransitItinerary) = before.copy(plan = TransitPlan(listOf(way))).digest()
         assertFalse(digest(trip) == digest(later(trip, 5).copy(end = trip.end)))

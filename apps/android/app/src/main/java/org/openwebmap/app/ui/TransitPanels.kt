@@ -509,7 +509,7 @@ internal fun TripRides(trip: TransitItinerary, now: Long, modifier: Modifier = M
                 listOfNotNull(
                     ride.from.name.forDisplay(40),
                     ride.from.track?.let { platformText(ride.vehicle, it, ride.from.trackChanged) },
-                ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${clockTime(context, ride.end, zoneAt(ride.to.lngLat))}",
+                ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${dayTime(context, ride.end, zoneAt(ride.to.lngLat), now = ride.start)}",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )

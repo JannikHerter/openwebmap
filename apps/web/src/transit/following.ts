@@ -256,6 +256,11 @@ const vehiclesOf = ({ legs }: TransitItinerary) =>
 export const timesOf = ({ legs }: TransitItinerary) =>
   legs.flatMap(({ ride, start, end }) => (ride ? [`${start} ${end}`] : []));
 
+/** What is known of a way, and when it and their trip were to end when that was worked out. */
+export interface KnownWay extends TripChances {
+  rated?: { end: number; own: number | undefined };
+}
+
 /** An answer's ways. `own`: the first of them is what is left of their trip. */
 interface Ways {
   ways: TransitItinerary[];
@@ -265,33 +270,37 @@ interface Ways {
 /**
  * What was known of the ways before, for the same ones as they are now. `gotOff`: those of before began
  * in a vehicle that they have left since. How sure an arrival is goes with its times. A suggestion stays
- * until its way loses against their trip: it must not come and go with each minute.
+ * until its way loses against their trip, since it was made: it must not come and go with each minute.
  */
 export function knownStill(
   before: Ways,
-  known: Map<string, TripChances>,
+  known: Map<string, KnownWay>,
   { ways, own }: Ways,
   gotOff: boolean,
-): Map<string, TripChances> {
+): Map<string, KnownWay> {
   const from = gotOff ? 1 : 0;
   const key = (way: TransitItinerary, of: typeof timesOf, skip = 0) =>
     of(way).slice(skip).join("|");
   const rated = before.ways.filter((way) => known.has(way.id));
   const old = new Map(rated.map((way) => [key(way, vehiclesOf, from), way]));
-  /** How much later than with their trip one is there. */
-  const both = own && before.own;
-  const behind = (way: TransitItinerary, all: TransitItinerary[]) =>
-    way.end - (both ? (all[0]?.end ?? 0) : 0);
+  const endOf = (all: Ways) => (all.own ? all.ways[0]?.end : undefined);
+  const trip = endOf({ ways, own });
   return new Map(
     ways.flatMap((way) => {
       const was = old.get(key(way, vehiclesOf));
       const its = was && known.get(was.id);
       if (!its) return [];
       const { chances, recommended = false } = its;
-      const same = key(was, timesOf, from) === key(way, timesOf);
-      const holds = behind(way, ways) - behind(was, before.ways) <= STEADY_MS;
+      const { rated = { end: was.end, own: endOf(before) } } = its;
+      const same = was.end === way.end && key(was, timesOf, from) === key(way, timesOf);
+      // (how much their trip lost meanwhile, if it is still one)
+      const lost = trip === undefined || rated.own === undefined ? 0 : trip - rated.own;
+      const holds = way.end - rated.end - lost <= STEADY_MS;
       return [
-        [way.id, { ...(same && chances ? { chances } : {}), recommended: recommended && holds }],
+        [
+          way.id,
+          { ...(same && chances ? { chances } : {}), recommended: recommended && holds, rated },
+        ],
       ];
     }),
   );

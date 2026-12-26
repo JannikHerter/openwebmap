@@ -82,6 +82,8 @@ export interface PlanDeps {
     suggested?: boolean;
     aboard?: Aboard;
     deadline?: number;
+    /** A ride that is known not to be, which MOTIS doesn't know (any more). */
+    isGone?: (leg: MotisLeg) => boolean;
   };
 }
 
@@ -767,9 +769,10 @@ export async function plan(
   };
   /** The trip somebody is on first, then the other ways, among them to stay where they sit. */
   const withTheirs = async (
-    others: MotisItinerary[],
-    { rest, aboard }: NonNullable<PlanDeps["following"]>,
+    found: MotisItinerary[],
+    { rest, aboard, isGone }: NonNullable<PlanDeps["following"]>,
   ): Promise<MotisItinerary[]> => {
+    const others = isGone ? found.filter((it) => !it.legs.some(isGone)) : found;
     const end = { name: "END", lat: to.lat, lon: to.lon };
     const staying = aboard?.staying(toOffsets, end);
     const stepFree = async (its: MotisItinerary[]) =>

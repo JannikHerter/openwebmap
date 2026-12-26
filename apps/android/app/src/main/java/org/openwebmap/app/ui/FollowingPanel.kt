@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Chances
+import org.openwebmap.app.core.api.FollowedTrip
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.Lost
 import org.openwebmap.app.core.api.Ride
@@ -104,18 +106,26 @@ internal fun FollowingPanel(vm: AppViewModel) {
                 Modifier.padding(horizontal = 4.dp),
             ) { Text(stringResource(R.string.openAppSettings)) }
         }
-        // (how old the times are, where they aren't of now)
-        val since = answer?.takeIf { it.rides != null }?.let { it.since ?: it.at.takeIf { trip.failed } }
-        if (since != null || trip.failed || (answer != null && answer.rides == null)) {
+        staleText(context, trip, now)?.let {
             Text(
-                if (since == null) stringResource(R.string.followTimetable)
-                else stringResource(if (trip.failed) R.string.followStale else R.string.followHeld, dayTime(context, since, ZoneId.systemDefault(), now)),
+                it,
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("followOld"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         TripLegs(vm, shown)
         TransitAttribution()
+    }
+}
+
+/** How old the times are, where they aren't of now. */
+internal fun staleText(context: Context, trip: FollowedTrip, now: Long): String? {
+    val answer = trip.answer
+    val since = answer?.takeIf { it.rides != null }?.let { it.since ?: it.at.takeIf { trip.failed } }
+    return when {
+        since != null -> context.getString(if (trip.failed) R.string.followStale else R.string.followHeld, dayTime(context, since, ZoneId.systemDefault(), now))
+        trip.failed || (answer != null && answer.rides == null) -> context.getString(R.string.followTimetable)
+        else -> null
     }
 }
 

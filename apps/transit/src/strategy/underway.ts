@@ -198,17 +198,23 @@ export function withKnown(
 ): MotisVehicle {
   const found = rideOf(vehicle, ride);
   if (!found) return vehicle;
-  const { on, off } = found;
-  const live = isLiveAt({ ...found.leg, realTime: vehicle.realTime });
-  const late = (heard: Heard | undefined, planned: string) => heard && ms(heard.time) - ms(planned);
-  const first = late(departure, ride.departure);
-  const last = late(arrival, ride.arrival) ?? first;
+  const { on, off, leg } = found;
+  const live = isLiveAt({ ...leg, realTime: vehicle.realTime });
   const [start, end] = [ms(ride.departure), ms(ride.arrival)];
+  const late = (heard: string | undefined, planned: number) =>
+    heard === undefined ? undefined : ms(heard) - planned;
+  const left = late(live.departure ? leg.startTime : departure?.time, start);
+  const last = late(live.arrival ? leg.endTime : arrival?.time, end) ?? left;
+  // (nobody may miss it because only its arrival is known to be late, nor can it leave after it arrives)
+  const first = start + (left ?? 0) > end + (last ?? 0) ? (last ?? 0) : (left ?? 0);
   const heldAt = (planned: string, last: number) => {
     const share = end > start ? Math.min(1, Math.max(0, (ms(planned) - start) / (end - start))) : 1;
-    return iso(ms(planned) + Math.round((first ?? last) * (1 - share) + last * share));
+    return iso(ms(planned) + Math.round(first * (1 - share) + last * share));
   };
   const silent = !live.departure && !live.arrival;
+  // (when it isn't to go on under another number, it still gets to where that would have changed)
+  const ends = silent && !!cancelled && ride.stay === true;
+  const isGone = (i: number) => (ends ? i > on : i === on && cancelled) || (i === off && skipped);
   const stops = stopsOf(vehicle).map((stop, i): MotisPlace => {
     if (i < on) return stop;
     const { scheduledArrival, scheduledDeparture } = stop;
@@ -221,12 +227,22 @@ export function withKnown(
       ...(last !== undefined && scheduledDeparture && holds(stop.departureTimestampReason)
         ? { departure: heldAt(scheduledDeparture, last) }
         : {}),
-      ...(silent && ((i === on && cancelled) || (i === off && skipped)) ? { cancelled: true } : {}),
+      ...(silent && isGone(i) ? { cancelled: true } : {}),
     };
   });
   const [from, to] = [stops[0] as MotisPlace, stops.at(-1) as MotisPlace];
-  return { ...vehicle, from, to, intermediateStops: stops.slice(1, -1) };
+  const gone = ends && vehicle.tripId === ride.tripId ? { cancelled: true } : {};
+  return { ...vehicle, ...gone, from, to, intermediateStops: stops.slice(1, -1) };
 }
+
+/** Whether `leg` counts on what is known not to be: MOTIS forgets it when the live data is gone. */
+export const isKnownGone = (leg: MotisLeg, rides: FollowedRide[], known: LastKnown[]) =>
+  rides.some(
+    (ride, i) =>
+      ride.tripId === leg.tripId &&
+      (!!known[i]?.cancelled ||
+        (!!known[i]?.skipped && ms(leg.scheduledEndTime) === ms(ride.arrival))),
+  );
 
 /**
  * What is known of a ride for the next time, from the `leg` as the timetable has it now, and since when,

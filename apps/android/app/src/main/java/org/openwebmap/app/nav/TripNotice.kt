@@ -21,6 +21,7 @@ import org.openwebmap.app.ui.clockSpan
 import org.openwebmap.app.ui.dayTime
 import org.openwebmap.app.ui.forDisplay
 import org.openwebmap.app.ui.platformName
+import org.openwebmap.app.ui.staleText
 
 /** A notification about a followed trip. `at`: what the clock in it counts down to; none: no clock. */
 internal data class TripNotice(val title: String, val text: String, val at: Long? = null)
@@ -29,8 +30,9 @@ internal data class TripNotice(val title: String, val text: String, val at: Long
 internal fun tripNotice(context: Context, trip: FollowedTrip, now: Long): TripNotice {
     val moment = trip.at(now)
     // (with another way they aren't told to go on with the one that doesn't work any more)
-    if (moment.stuck || (moment.lost != null && moment.way != null)) return TripNotice(lostText(context, moment), instead(context, moment, now))
-    return stepNotice(context, trip, moment, now)
+    val notice = if (moment.stuck || (moment.lost != null && moment.way != null)) TripNotice(lostText(context, moment), instead(context, moment, now))
+    else stepNotice(context, trip, moment, now)
+    return notice.copy(text = lines(notice.text, staleText(context, trip, now)))
 }
 
 /** The next step of their own trip. */

@@ -107,7 +107,7 @@ async function follow(
           rides,
           ...{ own: left, known, since },
           at: { aboard },
-          plan: { direct, itineraries, ...(way ? { chancesId: "a-follow" } : {}) },
+          plan: { direct, itineraries, ...(way && !since ? { chancesId: "a-follow" } : {}) },
         };
       },
       [CHANCES]: async () => {
@@ -682,6 +682,50 @@ test("a train is as late as it was while the live data is gone, also on a page o
   await waitFor(() => expect(again.$(".following")?.textContent).toContain("No connection"));
   expect(again.$(".following")?.textContent).toMatch(/the times are from 5:45\sPM/);
   expect(again.$(".follow-way")?.textContent).toContain("probably miss ICE 118");
+});
+
+test("without live data there is no percentage, also when no time changes", async () => {
+  let since: string | undefined;
+  const app = await follow(() => ({ rides: [ride(1), ride(3)], ...(since ? { since } : {}) }));
+  await waitFor(() => expect(app.text(".follow-there")).toContain("95% sure"));
+  since = "2026-11-20T17:45:00Z";
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".following")).toContain("delays are those known at"));
+  expect(app.text(".following")).not.toContain("95%");
+  // (and it is back with the next answer that has live times)
+  since = undefined;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-there")).toContain("95% sure"));
+});
+
+test("a trip that was ended in another tab doesn't come back with this tab's next answer", async () => {
+  let late = 0;
+  const app = await follow(() => ({ rides: [ride(1, late), ride(3)] }));
+  const kept = () => localStorage.getItem("owm:following");
+  await waitFor(() => expect(kept()).toContain("tripId"));
+  await act(async () => {
+    localStorage.setItem("owm:following", "null");
+    window.dispatchEvent(new StorageEvent("storage", { key: "owm:following" }));
+  });
+  late = 3;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-step")).toContain("6:55"));
+  expect(kept()).toBe("null");
+});
+
+test("a way that arrives after midnight says which day that is", async () => {
+  const [first, ...more] = other.legs;
+  const legs = [first, ...more].map((l) =>
+    "tripId" in (l as object)
+      ? { ...l, startTime: "2026-11-20T22:30:00Z", endTime: "2026-11-20T23:20:00Z" }
+      : l,
+  );
+  const app = await follow(() => ({
+    ...{ rides: [ride(1), ride(3)], better: true, way: { ...other, legs } },
+  }));
+  await waitFor(() =>
+    expect(app.text(".follow-way .leg-stops")).toMatch(/^11:30\sPM.*Sat, Nov 21.*12:20\sAM/),
+  );
 });
 
 test("a departure is live only when that stop's is, not when the arrival is", async () => {
