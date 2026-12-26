@@ -238,6 +238,15 @@ internal fun nearExtent(e: DoubleArray?, lon: Double, lat: Double): Boolean {
     return lon >= e[0] - gx && lon <= e[2] + gx && lat >= e[3] - g && lat <= e[1] + g
 }
 
+/** A word that can be added to a house number with a dash: "zw", "h58", "gb35". (search.rs `is_addition`) */
+internal fun isAddition(w: String): Boolean {
+    val letters = w.takeWhile { it in 'a'..'z' }.length
+    return letters > 0 && w.length in 2..5 && w.drop(letters).all { it in '0'..'9' }
+}
+
+/** A house number read with an addition ("13-zw"). (search.rs `has_addition`) */
+private fun hasAddition(hn: String): Boolean = '-' in hn && isAddition(hn.substringAfter('-'))
+
 /** A normalized house number as its number and letters ("8a": 8 to "a"), if it is one. (search.rs `hn_number`) */
 internal fun hnNumber(s: String): Pair<Int, String>? {
     val digits = s.takeWhile { it in '0'..'9' }.length
@@ -353,6 +362,8 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
                 // ranges with letters: "8A-8C", "12-14a", "5a-c"
                 if (hnRangeEnd(w, next)) variants += "$w-$next" to i..i + 1
             }
+            // the Netherlands' additions: "13-ZW", "5a-H58", "580-GB35"
+            if (sep == '-' && isAddition(next)) variants += "$w-$next" to i..i + 1
             // "12/3": number 12, flat 3, where no house has the number "12/3"
             if (sep == '/' && isHnWord(next)) {
                 var last = i + 1
@@ -544,7 +555,15 @@ const val MAX_RADIUS_KM = 50.0
 private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY1, CTX_FUZZY2 }
 
 /** Per candidate: the best query that found it (3 whole name words … 0 only as a street with numbers). */
-private class Found(var rank: Int, var hn: Boolean)
+private class Found(
+    var rank: Int,
+    var hn: Boolean,
+    /**
+     * a street found only without the word after the number's dash ("Hauptstraße 5-Köln", in Bonn): it
+     * fits only if it has a house "5-Köln"
+     */
+    var joined: Boolean = false,
+)
 
 class OfflineSearch(val index: RegionIndex) {
     private val nDocs = index.docs
@@ -756,7 +775,7 @@ class OfflineSearch(val index: RegionIndex) {
         var strong = first.strong
         // the candidates scored so far (no typo candidates among them)
         val seen = HashSet(found.keys)
-        val foundHere = found.values.any { it.hn }
+        val foundHere = found.values.any { it.hn && !it.joined }
 
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
@@ -910,7 +929,12 @@ class OfflineSearch(val index: RegionIndex) {
         // streets for "street number" readings (hidden streets too)
         val readings = if (ctx.whole) wholeReadings(ctx.query, index.rules) else hnReadings(ctx.query, index.rules)
         val asked = HashSet<Pair<Int, List<String>>>()
-        for ((i, _, rest) in readings) {
+        // (those with an addition last: what only they find is `Found.joined`)
+        val (additions, others) = readings.partition { (_, hn, _) -> hasAddition(hn) }
+        var plain: Set<Int>? = null
+        for ((at, reading) in (others + additions).withIndex()) {
+            val (i, _, rest) = reading
+            if (at == others.size) plain = HashSet(found.keys)
             // ("18/2" and "18-2" are numbers of the same streets)
             if (!asked.add(i to rest)) continue
             val each = intersectAll(rest.map(sets::nameOrCtxOrSame))
@@ -945,6 +969,7 @@ class OfflineSearch(val index: RegionIndex) {
                 run(pool(named, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             }
         }
+        plain?.let { for ((id, f) in found) f.joined = id !in it }
         return found to readings
     }
 
@@ -1101,8 +1126,11 @@ class OfflineSearch(val index: RegionIndex) {
     ): HashMap<Int, Found> {
         val streets = HashMap<Int, Found>()
         val asked = ArrayList<List<String>>()
-        for ((_, _, rest) in readings) {
-            if (asked.size == 2) break
+        val (additions, others) = readings.partition { (_, hn, _) -> hasAddition(hn) }
+        for ((at, reading) in (others + additions).withIndex()) {
+            val rest = reading.third
+            val joined = at >= others.size
+            if (asked.size == 2 && !joined) continue
             val (long, short) = rest.partition { autoDistance(it) > 0 }
             // ("12 a": what is found without the "a" includes what is found with it)
             if (long.isEmpty() || asked.any(rest::containsAll)) continue
@@ -1115,8 +1143,10 @@ class OfflineSearch(val index: RegionIndex) {
                 for (m in must) ids = intersect(ids, m)
                 ids = filtered(ids.filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray(), p, includes, true)
                 if (ids.isEmpty()) continue
+                val before = HashSet(streets.keys)
                 addFound(streets, ids, W.K_GLOBAL, 1, true)
                 for (c in cells.take(W.FUZZY_ON - 1)) addFound(streets, firstIn(ids, c, W.K_LOCAL), W.K_LOCAL, 1, true)
+                if (joined) for ((id, f) in streets) if (id !in before) f.joined = true
                 break
             }
         }
@@ -1737,6 +1767,7 @@ class OfflineSearch(val index: RegionIndex) {
                 null
             }
             val (m, corrected) = byShown ?: matches(ctx.words, ctx.same, ctx.lastPartial, nameWords, ctxWords, fuzzy)
+            if (fl.joined && readings.none { (_, hn, _) -> hasAddition(hn) && findHn(id, hn) != null }) continue
             val q = when {
                 corrected == ctx.words -> query
                 // reranked as written in the name ("bd" in "Boulevard …")

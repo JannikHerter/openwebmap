@@ -217,6 +217,32 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a dash after the house number`() {
+        // search.rs `a_dash_after_the_house_number`: "13-ZW" is one number, "5-Köln" a number and a town
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/number-addition.search.sqlite"))) }
+        for ((q, houses) in listOf(
+            "Hoofdstraat 13-ZW, Haarlem" to listOf("13"),
+            "Hoofdstraat 13 Haarlem" to listOf("11"),
+            "Hauptstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln 50667" to listOf("31"),
+            "Hauptstraße 5-Kolx" to listOf("31"),
+            // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+            "Rue Haute 13-bis Paris" to listOf("52"),
+            "Rue Haute 15-bis Paris" to listOf("53"),
+            // a number that isn't there: none of another town, nor the number alone of a street elsewhere
+            "Hauptstraße 9-Köln" to emptyList(),
+            "Rue Haute 13-Köln" to emptyList(),
+            "Hoofdstraat 15-HS, Haarlem" to emptyList(),
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, houses, found.filter { it.s("type") == "house" }.map { it.s("osm_id") })
+        }
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))

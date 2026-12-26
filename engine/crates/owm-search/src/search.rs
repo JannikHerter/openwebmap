@@ -323,6 +323,18 @@ fn hn_range_end(w: &str, next: &str) -> bool {
     number || letter
 }
 
+/// A word that can be added to a house number with a dash: letters, then maybe digits ("zw", "h58",
+/// "gb35"). One letter alone is read above ("117-A", "5a-c").
+fn is_addition(w: &str) -> bool {
+    let letters = w.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+    letters > 0 && (2..=5).contains(&w.len()) && w[letters..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A house number read with an addition ("13-zw").
+fn has_addition(hn: &str) -> bool {
+    hn.split_once('-').is_some_and(|(_, next)| is_addition(next))
+}
+
 /// A normalized house number as its number and letters ("8a": (8, "a")), if it is one.
 fn hn_number(s: &str) -> Option<(u32, &str)> {
     let digits = s.chars().take_while(char::is_ascii_digit).count();
@@ -447,6 +459,10 @@ fn hn_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
                     variants.push((format!("{w}-{next}"), vec![i, i + 1]));
                 }
             }
+            // the Netherlands' additions: "13-ZW", "5a-H58", "580-GB35"
+            if q.seps[i + 1] == '-' && is_addition(next) {
+                variants.push((format!("{w}-{next}"), vec![i, i + 1]));
+            }
             // "12/3": number 12, flat 3, where no house has the number "12/3"
             if q.seps[i + 1] == '/' && is_hn_word(next) {
                 let more = (i + 2..words.len()).take_while(|&j| q.seps[j] == '/').count();
@@ -492,6 +508,9 @@ struct Found {
     /// house numbers
     rank: u8,
     hn: bool,
+    /// a street found only without the word after the number's dash ("Hauptstraße 5-Köln", in Bonn): it fits only
+    /// if it has a house "5-Köln"
+    joined: bool,
 }
 
 /// Goes on where something still has to be loaded, so that one pass asks for everything it can.
@@ -586,6 +605,13 @@ fn auto_distance(w: &str) -> u8 {
         3..=6 => 1,
         _ => 2,
     }
+}
+
+/// The readings, those with an addition ("5-köln") last and marked: what only they find is `Found::joined`.
+fn joined_last(readings: &[(usize, String, Vec<String>)]) -> impl Iterator<Item = (bool, &(usize, String, Vec<String>))> {
+    [false, true].into_iter().flat_map(move |joined| {
+        readings.iter().filter(move |(_, hn, _)| has_addition(hn) == joined).map(move |r| (joined, r))
+    })
 }
 
 fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
@@ -725,7 +751,11 @@ fn gather(
     let readings = if ctx.whole { whole_readings(&query, e.rules()) } else { hn_readings(&query, e.rules()) };
     let street_filter = ctx.street_filter();
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
-    for (i, _, rest) in &readings {
+    let mut plain: Option<HashSet<u32>> = None;
+    for (joined, (i, _, rest)) in joined_last(&readings) {
+        if joined && plain.is_none() {
+            plain = Some(g.found.keys().copied().collect());
+        }
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
@@ -764,6 +794,9 @@ fn gather(
         }
     }
     g.missing.check()?;
+    if let Some(plain) = plain {
+        g.found.iter_mut().for_each(|(id, f)| f.joined = !plain.contains(id));
+    }
     Ok((g.found, readings))
 }
 
@@ -1017,14 +1050,14 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // street, so the streets are asked for without it, and then for the house. Not when a street
     // has the other words as typed: then it lacks the number, and a street with a similar name
     // that has it is another address ("Neue Straße 22 Querfurt", not Neuwerkstraße 22 in Erfurt).
-    if typos && house && !found.values().any(|f| f.hn) {
+    if typos && house && !found.values().any(|f| f.hn && !f.joined) {
         let mut asked: Vec<&Vec<String>> = Vec::new();
         let mut streets: HashMap<u32, Found> = HashMap::new();
         let street_filter = ctx.street_filter();
-        for (_, _, rest) in &readings {
+        for (joined, (_, _, rest)) in joined_last(&readings) {
             // ("12 a": what is found without the "a" includes what is found with it)
             let known = asked.iter().any(|a| a.iter().all(|w| rest.contains(w)));
-            if known || asked.len() == 2 || rest.iter().all(|w| auto_distance(w) == 0) {
+            if known || (asked.len() == 2 && !joined) || rest.iter().all(|w| auto_distance(w) == 0) {
                 continue;
             }
             asked.push(rest);
@@ -1050,7 +1083,9 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                     pools: pools(),
                 })?;
                 if !ids.is_empty() {
-                    add(&mut streets, ids, 1, true);
+                    for id in ids {
+                        streets.entry(id).or_insert(Found { rank: 1, hn: true, joined });
+                    }
                     break;
                 }
             }
@@ -1667,6 +1702,16 @@ fn score(
             let by_shown = matches(&ctx.words, &ctx.same, ctx.last_partial, &shown, &ctx_words, false);
             if !by_shown.0.iter().any(|k| matches!(k, Match::None)) {
                 (m, corrected) = by_shown;
+            }
+        }
+        if fl.joined {
+            let Some((first, count)) = info.h else { continue };
+            let mut has = false;
+            for (_, hn, _) in readings.iter().filter(|(_, hn, _)| has_addition(hn)) {
+                has |= missing.now(find_hn(e, first, count, hn))?.flatten().is_some();
+            }
+            if !has {
+                continue;
             }
         }
         // reranked as written in the name ("bd" in "Boulevard …")
@@ -2868,6 +2913,13 @@ mod tests {
         assert_eq!((r[0].1.as_str(), &r[0].2), ("8a-8c", &vec!["letzeburgerstrooss".to_string(), "frisange".to_string()]));
         assert_eq!(hn_readings(&w("Hauptstraße 12-14a Köln"))[0].1, "12-14a");
         assert_eq!(hn_readings(&w("Hauptstraße 5a-c Köln"))[0].1, "5a-c");
+        // … and additions: the whole number, and still the number alone ("Hauptstraße 5-Köln")
+        for (typed, hn) in [("13-ZW", "13-zw"), ("5a-H58", "5a-h58"), ("580-GB35", "580-gb35"), ("14-BIS", "14-bis")] {
+            let r = hn_readings(&w(&format!("Hoofdstraat {typed}, Haarlem")));
+            assert!(r.iter().any(|x| x.1 == hn && x.2 == ["hoofdstraat", "haarlem"]), "{typed}: {r:?}");
+        }
+        assert!(hn_readings(&w("Hauptstraße 5-Köln")).iter().any(|x| x.1 == "5" && x.2 == ["hauptstrasse", "koln"]));
+        assert!(!hn_readings(&w("Hauptstraße 5 - Köln")).iter().any(|x| x.1.contains('-')));
         // … but not a letter after a number without one ("12 a" above), nor a postcode
         assert!(!hn_readings(&w("Hauptstraße 12a 50667 Köln")).iter().any(|x| x.1.contains('-')));
         // the house of a flat's number, after the numbers written with a slash

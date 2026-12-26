@@ -780,6 +780,57 @@ fn addresses_written_other_ways() {
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
 
+/// "13-ZW" is one house number of the Netherlands, "5-Köln" is a number and a town.
+#[test]
+fn a_dash_after_the_house_number() {
+    let place = |id: u64, cc: &str, at: [f64; 2], json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":{at:?}}}]}}"#)
+    };
+    let street = |id: u64, cc: &str, at: [f64; 2], name: &str, city: &str, numbers: &[&str]| {
+        let mut lines = vec![place(id, cc, at, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#))];
+        lines.extend((id + 1..).zip(numbers).map(|(id, n)| {
+            place(id, cc, at, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{n}","address":{{"street":"{name}","city":"{city}"}}"#))
+        }));
+        lines.join("\n")
+    };
+    let lines = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
+        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
+        street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
+        street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
+        street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
+        street(50, "fr", [2.35, 48.85], "Rue Haute", "Paris", &["13", "13bis", "15"]),
+    ];
+    let dir = TempDir::new("addition");
+    let opts = options(&dir);
+    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, houses) in [
+        ("Hoofdstraat+13-ZW,+Haarlem", vec![13]),
+        ("Hoofdstraat+13+Haarlem", vec![11]),
+        // the town, also with a typo, and not the same number elsewhere
+        ("Hauptstraße+5-Köln", vec![31]),
+        ("Haubtstraße+5-Köln", vec![31]),
+        ("Haubtstraße+5-Köln+50667", vec![31]),
+        ("Hauptstraße+5-Kolx", vec![31]),
+        // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+        ("Rue+Haute+13-bis+Paris", vec![52]),
+        ("Rue+Haute+15-bis+Paris", vec![53]),
+        // a number that isn't there: none of another town, nor the number alone of a street elsewhere
+        ("Hauptstraße+9-Köln", vec![]),
+        ("Rue+Haute+13-Köln", vec![]),
+        ("Hoofdstraat+15-HS,+Haarlem", vec![]),
+    ] {
+        let found: Vec<u64> = features(&e, &format!("q={q}"), false)
+            .iter()
+            .filter(|f| f["properties"]["type"] == "house")
+            .map(|f| f["properties"]["osm_id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(found, houses, "{q}");
+    }
+}
+
 /// The town of the post is often a village that the map only knows as part of a municipality:
 /// street, number and postcode find the house, and no postcode comes before it.
 #[test]
