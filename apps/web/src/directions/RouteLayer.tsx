@@ -10,6 +10,7 @@ import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
+import { isMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
@@ -322,6 +323,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (isMovingParked()) return; // the car goes there (MapInteractions)
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };

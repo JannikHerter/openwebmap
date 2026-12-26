@@ -409,6 +409,10 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   and `guessed` (no delays measured where one gets on or off, on the trip or for 1 in 100 or more behind it). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
 - **Limits:** it gives up after `timeout` seconds (the service asks for 8), which it looks at in each step (but not within its first two searches over all stops, which can't be stopped, as in a plan), and when there are more than 3 million rides from stop to stop to look at, or ways to go on worth keeping: some 350 MB. Paris to Berlin
   has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
+- **What it costs on all timetables of openwebmap.org** (434 feeds, 2026-12-26, a GitHub runner; 60 trips between 28 cities from Stockholm to Madrid, every third one to a
+  neighbour): 0.9 s in the middle, one in ten 1.7 s, 2.3 s at most; the same connections' plans took 0.3, 1.0 and 3.3 s. With a plan at the same time, 40 trips: 0.8, 2.7 and 3.3 s. Anonymous memory
+  went from 0.40 GB to 0.71 GB at the peak, with a plan beside it to 0.96 GB (plans alone: 0.46 GB). It gave up on 15 of the 60, all of them where it had to look 18 hours ahead or more. These servers had no memory
+  limit; on the server look at it as [hosting.md](../../../docs/hosting.md#a-new-motis) says.
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 

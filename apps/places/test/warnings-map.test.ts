@@ -13,6 +13,7 @@ import { createApp } from "../src/server.ts";
 import { DWD_WARNINGS_URL, WARNING_SOURCES, WarningStore } from "../src/weather/dwd.ts";
 import { type DrawnWarning, type MapFeed, WarningsMap } from "../src/weather/map.ts";
 import { MeteoAlarm } from "../src/weather/meteoalarm.ts";
+import { loadOsmAreas } from "../src/weather/osm-areas.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const NOW = Date.parse("2026-12-21T23:00:00Z");
@@ -31,8 +32,7 @@ const warned = (
   severity: WeatherWarning["severity"] = "moderate",
 ): DrawnWarning => ({
   warning: { id, group: "WIND", severity, headline: "Sturm", description: "Text", source: "dwd" },
-  area: {},
-  polygons: () => polygons,
+  parts: [{ area: {}, polygons: () => polygons }],
 });
 
 const feed = (country: string, more: Partial<MapFeed> = {}): MapFeed => ({
@@ -82,6 +82,28 @@ describe("the areas on the map", () => {
     expect(points(coarse)).toBeLessThanOrEqual(500);
     for (const map of [fine, coarse])
       for (let i = 0; i < 30; i++) expect(ringsOf(map, i)).toHaveLength(2);
+  });
+
+  it("simplifies an area once, however many warnings and answers need it", () => {
+    let read = 0;
+    const part = (x: number) => ({
+      area: {},
+      polygons: () => {
+        read++;
+        return [[circle(x, 50, 0.4)]];
+      },
+    });
+    const parts = [part(10), part(12), part(14)];
+    const warnings = Array.from({ length: 100 }, (_, i) => ({
+      warning: warned(`w${i}`, []).warning,
+      parts: i % 2 ? parts : parts.slice(1),
+    }));
+    const store = new WarningsMap();
+    const input = { warnings, feeds: [], countries: [] };
+    const first = store.build(input, NOW, 50);
+    expect(store.build(input, NOW, 50)).toEqual(first);
+    expect(first.shapes.map((shape) => shape.length)).toEqual([2, 3]);
+    expect(read).toBe(3);
   });
 
   it("keeps a warning whose whole area is tiny", () => {
@@ -227,6 +249,23 @@ describe("GET /v1/warnings/map and /areas", async () => {
       [8, 50],
       [12, 50],
     ]);
+  });
+
+  it("sends an area once that several of the warnings share", async () => {
+    const osm = loadOsmAreas();
+    const code = "<geocode><valueName>NUTS3</valueName><value>BG411</value></geocode>";
+    const cap = fixture("meteoalarm-cap.xml").replace(/<polygon>[^<]*<\/polygon>/g, code);
+    const entry = (id: string) =>
+      `<entry>${code}<expires>2026-12-22T07:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-bulgaria/${id}"/></entry>`;
+    const feed = `<feed>${["a", "b", "c"].map(entry).join("")}</feed>`;
+    const answer = (async (url: string) =>
+      new Response(url.includes("feeds-bulgaria") ? cap : feed)) as typeof fetch;
+    const store = new MeteoAlarm(["bg"], "test", answer, osm);
+    await store.poll(NOW);
+    const all = new WarningStore("test", answer, [], { store, own: [], asked: [] });
+    const ids = ["a", "b", "c"].map((id) => `meteoalarm:${id}:0`);
+    expect(all.onMap(["bg"], ["meteoalarm"], NOW).warnings).toHaveLength(3);
+    expect(all.areasOf(ids, NOW).areas).toHaveLength(1);
   });
 
   it("answers over HTTP, for a short time only", async () => {
