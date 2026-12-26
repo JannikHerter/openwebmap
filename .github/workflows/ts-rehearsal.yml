@@ -74,3 +74,4 @@ jobs:
       - if: always()
         run: shopt -s nullglob; for f in out/*/*.log; do echo "##[group]$f"; tail -40 "$f"; echo "##[endgroup]"; done; for f in out/*/all-events.txt; do echo "$f"; cat "$f"; done
 # (with the README's own commands)
+# (again: case 6 cuts in the middle)
