@@ -536,37 +536,46 @@ def trips_on(stats, day):
 
 
 def runs_out(stats, day):
-    """Whether most trips end within ENDS_NOW_DAYS, with the file or before it: Prague's has metro, trams
-    and buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
+    """The first day without most trips, if that is within ENDS_NOW_DAYS, or None. They end with the file or
+    before it: Prague's has metro, trams and buses for 14 days and trains for a year. Then the publisher
+    stopped renewing it."""
     week = [day + dt.timedelta(days=ENDS_NOW_DAYS + i) for i in range(7)]
     if "trips" not in stats:
-        return False
+        return None
     until = (week[-1] - dt.date.fromisoformat(stats["from"])).days
     if until >= len(stats["trips"]):
-        return False  # (counted too long ago to say)
+        return None  # (counted too long ago to say)
     # (not the days after: a file of the holidays has more once they are over)
     busiest = max(stats["trips"][:until + 1])
-    return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
+    if busiest < 20 or max(trips_on(stats, d) for d in week) >= busiest / 2:
+        return None
+    first = week[0]
+    while first > day and trips_on(stats, first - dt.timedelta(days=1)) < busiest / 2:
+        first -= dt.timedelta(days=1)
+    return first
 
 
-def follows(st):
-    """Whether the publisher has the next file already: it starts by the day after this one's last, and
-    isn't much smaller."""
-    return bool("next" in st and "last_day" in st and st["next"]["busiest"] >= busiest(st) / 2
-                and dt.date.fromisoformat(st["next"]["starts"]) <= dt.date.fromisoformat(st["last_day"]) + dt.timedelta(days=1))
-
-
-def next_is_there(feed, st, day):
-    """Whether the file that follows is known already, so the end of this one is no reason to look: the
-    publisher has it, but it starts only on the day after (refuse), or its address changes then."""
+def next_starts(feed, st, day):
+    """The day on which the next file starts, if it's known already: the publisher has it, but it had to
+    wait (refuse), or the address changes with the timetable year. Else None."""
+    if "next" in st and st["next"]["busiest"] >= busiest(st) / 2:
+        return dt.date.fromisoformat(st["next"]["starts"])
     end = dt.date.fromisoformat(st["last_day"])
-    if end < day or end - day >= dt.timedelta(days=ENDS_NOW_DAYS + 7):
-        # (ended, or most of its trips end long before it: runs_out. That one asks for a look even
-        # when the next file is known, which is rare)
+    if "{timetable_year}" in feed["url"] and 0 <= (end - day).days <= ENDS_SOON_DAYS:
+        after = end + dt.timedelta(days=1)
+        return after if timetable_year(after) != timetable_year(day) else None
+    return None
+
+
+def follows(feed, st, day):
+    """Whether the next file is known and leaves no gap, so the end of this one is no reason to look."""
+    starts = next_starts(feed, st, day) if "last_day" in st else None
+    # (on its day it was to be taken: if it wasn't, something is wrong)
+    if not starts or starts <= day or (starts - dt.date.fromisoformat(st["last_day"])).days > 1:
         return False
-    if "{timetable_year}" in feed["url"]:
-        return timetable_year(end + dt.timedelta(days=1)) != timetable_year(day)
-    return follows(st)
+    # (a weekend or holidays before it can have few trips, more days are a gap)
+    thin = runs_out(st, day)
+    return not thin or (starts - thin).days <= 3
 
 
 def refuse(new, old, day):
@@ -718,7 +727,10 @@ def download_feeds(feeds):
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
-                if isinstance(e, Waits):  # (kept while the publisher is away: see follows)
+                # (kept while the publisher is away, not when it has another file now: see follows)
+                if new["error"].startswith("file: "):
+                    new.pop("next", None)
+                if isinstance(e, Waits):
                     new["next"] = {"starts": e.stats["first_day"], "busiest": busiest(e.stats), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
@@ -1101,12 +1113,12 @@ def report(out):
             dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
         last = st.get("last_day", "9999") if there else "9999"
         ended = last < day.isoformat()
-        renewed = "last_day" in st and next_is_there(f, st, day)
+        renewed = follows(f, st, day)
         ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
-        fading = there and not ended and not renewed and runs_out(st, day)
+        fading = there and not ended and not renewed and runs_out(st, day) is not None
         look_at = watched(f, feeds, st)
         # (a next file that came lately says as much as this one confirmed again)
-        heard = max(confirmed, st["next"]["seen"][:10]) if follows(st) else confirmed
+        heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
         if look_at and (not there or ended or ending or fading
                         or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
             look.append(fid)
@@ -1115,7 +1127,7 @@ def report(out):
         if unread(f, state):
             blind.append(fid)
         # (a next file that waits for its day is no failure: on 31 December dozens can do)
-        if st.get("error") and not (follows(st) and st["error"].startswith("file: starts on")):
+        if st.get("error") and not (renewed and st["error"].startswith("file: starts on")):
             failed.append(fid)
         if st.get("error") or not there or ended or (ending or fading) and look_at:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"

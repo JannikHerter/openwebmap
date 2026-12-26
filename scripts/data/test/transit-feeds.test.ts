@@ -1022,6 +1022,30 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect((await report("2027-01-04")).out).toMatch(
       /starts on 2027-01-07, .*; ends on 2027-01-05 \|/,
     );
+    // few trips for days until the next file starts: it doesn't help. Over a weekend that's normal
+    const thinned = (from: string, last: string) => {
+      st.a.last_day = last;
+      st.a.trips = trips.map((n: number, i: number) => {
+        const day = new Date(Date.parse(st.a.from) + i * 86_400_000).toISOString().slice(0, 10);
+        return day < from ? n : day <= last ? 1 : 0;
+      });
+    };
+    thinned("2027-01-06", "2027-01-11");
+    st.a.next.starts = "2027-01-12";
+    expect((await report("2027-01-03")).code).toBe(1);
+    st.a.next.starts = "2027-01-09";
+    expect((await report("2027-01-03")).code).toBe(0);
+    // a few trips go on for months, and the next file has them all from the first day without most
+    thinned("2027-01-06", "2027-03-01");
+    st.a.next.starts = "2027-01-06";
+    expect((await report("2027-01-05")).code).toBe(0);
+    // it should have been taken by now
+    expect((await report("2027-01-06")).code).toBe(1);
+    // a calendar without an end
+    st.a.last_day = "9999-12-31";
+    const endless = await report("2027-01-05");
+    expect(endless.code, endless.out).toBe(0);
+    Object.assign(st.a, { trips, last_day });
     delete st.a.error;
     delete st.a.next;
     // nor when the address changes with the timetable year (from 12 December 2027)
@@ -1072,6 +1096,13 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     st.a.next.seen = "2026-12-28T06:00:00+00:00";
     save();
     expect((await report()).out).toContain("**Look at:** a (");
+    // the publisher has a file with a few trips instead: the next one is known no more
+    expect(state().c.next).toBeDefined();
+    files["/c.zip"] = { body: gtfs(2, "20261201", "20270630"), date: "2026-12-27" };
+    await run(["download"]);
+    expect(state().c.error).toMatch(/^file: collapsed/);
+    expect(state().c.next).toBeUndefined();
+    expect(state().a.next).toBeDefined();
     // on its day the next file is taken
     const day = { OWM_TODAY: "2027-01-01" };
     await run(["download"], day);
