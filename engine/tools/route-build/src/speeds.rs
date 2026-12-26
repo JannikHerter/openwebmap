@@ -62,7 +62,8 @@ pub fn traffic(path: &str, tiles: &str) -> HashMap<Place, Live> {
             let digits = f.iter().filter(|c| (b'0'..=b'7').contains(c));
             digits.fold(0usize, |a, &c| a * 8 + (c - b'0') as usize)
         };
-        if size > 32 {
+        let name = map[p..p + 100].split(|&c| c == 0).next().unwrap();
+        if size > 32 && name.ends_with(b".gph") {
             let d = &map[p + 512..p + 512 + size];
             let tile = valhalla::u64_at(d, 0) as u32 & 0x1ff_ffff;
             let roads = valhalla::u64_at(d, 16) as u32 as usize;
