@@ -229,6 +229,8 @@ class OfflineSearchTest {
             "Hauptstrasse 9999 Reinach (AG)" to "1",
             "Hauptstrasse 10 Reinach BL" to "2",
             "Hauptstrasse 12 Reinach BL" to "20",
+            // (not the 12 in Basel-Landschaft)
+            "Hauptstrasse 12 Basel BS" to "7",
             "Bahnhofstrasse 999 Brugg AG" to "4",
             "Oxnerweg 15 Mauren FL" to "60",
             "Oxnerweg 99 Mauren FL" to "6",

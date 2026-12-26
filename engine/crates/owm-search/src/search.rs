@@ -878,7 +878,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         };
         let (mut sfound, sreadings) = gather(&sctx, p, short)?;
         sfound.retain(|id, _| !seen.contains(id));
-        if !sfound.is_empty() {
+        // (nothing found yet, but a house number typed: the street may have none, `score_in_town`)
+        if !sfound.is_empty() || !sreadings.is_empty() {
             // with the original's comma (the reranker's "multi term" query)
             let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
             let scored = score_in_town(e, p, &sctx, &sq, &mut sfound, &sreadings, bias.as_ref(), short)?;

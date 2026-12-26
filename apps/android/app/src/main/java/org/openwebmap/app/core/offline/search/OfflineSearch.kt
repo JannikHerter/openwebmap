@@ -769,7 +769,8 @@ class OfflineSearch(val index: RegionIndex) {
             val sctx = Ctx(QueryWords.spaced(split), lastPartial, typing, phrases, Sets())
             val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
             sfound.keys.removeAll(seen)
-            if (sfound.isNotEmpty()) {
+            // (nothing found yet, but a house number typed: the street may have none, `scoreInTown`)
+            if (sfound.isNotEmpty() || sreadings.isNotEmpty()) {
                 // with the original's comma (the reranker's "multi term" query)
                 val sq = RerankQuery((if (q.multiTerm) "," else "") + sraw)
                 val scored = scoreInTown(p, sctx, sq, sfound, sreadings, bias, short, includes, cells)

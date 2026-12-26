@@ -121,6 +121,8 @@ fn builds_and_answers_queries() {
     // "Müller Straßenbahn" for "Müllerstraße Karlsruhe"
     assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+Karlsruhe"), vec![302]);
     assert_eq!(ids("q=M%C3%BCllerstr.+Karlsruhe"), vec![302]);
+    // it has no house numbers
+    assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+10+Karlsruhe"), vec![302]);
     // a comma in the query doesn't put the name written apart before the same name as typed
     assert_eq!(ids("q=rastatterstra%C3%9Fe,")[..2], [301, 300]);
     // written apart, the one-word name isn't found (that would be the reverse split)
@@ -1089,6 +1091,7 @@ fn letters_of_the_canton_behind_a_town() {
     let aargau = ("ch", r#""city":"Reinach","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
     let aargau_post = ("ch", r#""city":"Reinach AG","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
     let basel = ("ch", r#""city":"Reinach","county":"Bezirk Arlesheim","state":"Basel-Landschaft""#, "4153", (7.59, 47.49));
+    let basel_stadt = ("ch", r#""city":"Basel","state":"Basel-Stadt""#, "4051", (7.59, 47.56));
     let brugg = ("ch", r#""city":"Brugg","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
     let brugg_post = ("ch", r#""city":"Brugg AG","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
     let windisch = ("ch", r#""city":"Windisch","county":"Bezirk Brugg","state":"Aargau""#, "5210", (8.22, 47.48));
@@ -1115,6 +1118,7 @@ fn letters_of_the_canton_behind_a_town() {
         street(5, "Bahnhofstrasse", 0.06, windisch),
         house(50, "Bahnhofstrasse", "1", windisch),
         street(6, "Oxnerweg", 0.05, mauren),
+        street(7, "Hauptstrasse", 0.05, basel_stadt),
         house(60, "Oxnerweg", "15", mauren),
     ]
     .join("\n")
@@ -1133,6 +1137,8 @@ fn letters_of_the_canton_behind_a_town() {
         ("Hauptstrasse 9999 Reinach (AG)", 1),
         ("Hauptstrasse 10 Reinach BL", 2),
         ("Hauptstrasse 12 Reinach BL", 20),
+        // (not the 12 in Basel-Landschaft)
+        ("Hauptstrasse 12 Basel BS", 7),
         ("Bahnhofstrasse 999 Brugg AG", 4),
         ("Oxnerweg 15 Mauren FL", 60),
         ("Oxnerweg 99 Mauren FL", 6),
