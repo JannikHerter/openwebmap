@@ -89,6 +89,8 @@ data class FollowAnswer(
     val warned: Int? = null,
     /** What is wrong: the same as before, or something else. */
     val problem: String? = null,
+    /** Their trip doesn't work: what was suggested was a way out, not a better one. */
+    val broken: Boolean = false,
     /** Something else is wrong than before, and which way is best then is being worked out. */
     val pending: Boolean = false,
 ) {
@@ -110,7 +112,9 @@ data class FollowAnswer(
         val gotOff = before.aboard && !aboard
         if (!gotOff && before.own != own) return this
         val old = before.plan?.itineraries.orEmpty().mapNotNull { way -> before.known[way.id]?.let { vehiclesOf(way).drop(if (gotOff) 1 else 0) to it } }.toMap()
-        val now = plan?.itineraries.orEmpty().mapNotNull { way -> old[vehiclesOf(way)]?.let { way.id to it } }.toMap()
+        // (their trip works again: whether another way is better than it has to be worked out)
+        val again = before.broken && !broken
+        val now = plan?.itineraries.orEmpty().mapNotNull { way -> old[vehiclesOf(way)]?.let { way.id to if (again) it.copy(recommended = false) else it } }.toMap()
         return copy(known = now, knownAt = before.knownAt)
     }
 

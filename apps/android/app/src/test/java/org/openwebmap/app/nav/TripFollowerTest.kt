@@ -40,6 +40,8 @@ class TripFollowerTest {
     private var otherServer = false
     private var late = 0L
     private var busy = false
+    private var cancelled = false
+    private var suggested: String? = null
     private var rated = 0
 
     /** The chances take this long. */
@@ -52,7 +54,7 @@ class TripFollowerTest {
                 asked += trip
                 if (down) throw TransitException("down")
                 if (otherServer) throw kotlinx.coroutines.CancellationException("another server")
-                val legs = trip.trip.legs.map { it.copy(start = it.start + late * min, end = it.end + late * min) }
+                val legs = trip.trip.legs.map { it.copy(start = it.start + late * min, end = it.end + late * min, cancelled = cancelled) }
                 val plan = TransitPlan(listOf(trip.trip, trip("other", 100, 200)), chances = ChancesToAsk("c", emptyList()))
                 return FollowAnswer(legs, plan, own = trip.said == null, at = testScheduler.currentTime, said = trip.said)
             }
@@ -60,7 +62,7 @@ class TripFollowerTest {
             override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
                 rated++
                 delay(ratingMs)
-                return if (busy) answer else answer.copy(known = mapOf(trip.trip.id to TripChances(Chances(1, sure = 2), true)))
+                return if (busy) answer else answer.copy(known = mapOf((suggested ?: trip.trip.id) to TripChances(Chances(1, sure = 2), true)))
             }
         },
     ) { testScheduler.currentTime }
@@ -120,6 +122,31 @@ class TripFollowerTest {
         assertEquals(listOf(true, false, null), listOf(waiting.pending, waiting.none, waiting.otherWay(needed = true, testScheduler.currentTime)))
         advanceTimeBy(5_001)
         assertEquals("own", follower.state.value?.answer?.otherWay(needed = true, testScheduler.currentTime)?.id)
+        follower.stop()
+    }
+
+    @Test
+    fun `a way out is none any more when their own trip works again`() = runTest {
+        val follower = follower()
+        fun way() = follower.state.value!!.at(testScheduler.currentTime).way?.id
+        suggested = "other"
+        cancelled = true
+        follower.start(trip("own", 15, 100), "", "server")
+        runCurrent()
+        assertEquals("other", way())
+        // (and the chances can't be had: nobody knows that the other way is better)
+        cancelled = false
+        busy = true
+        advanceTimeBy(min + 1)
+        assertNull(way())
+        // what is better while their trip works stays, also without them
+        busy = false
+        advanceTimeBy(min)
+        assertEquals("other", way())
+        busy = true
+        late = 1
+        advanceTimeBy(min)
+        assertEquals("other", way())
         follower.stop()
     }
 
