@@ -44,12 +44,14 @@ built with the time as nigiri reads it, and only then it is raised (`apply_given
 - Only a row for everybody, with a time above 0, makes a minimum. But where the file gives certain trips or lines less for the
   same change, or lets them wait for each other (type 1), the minimum is that shorter time, rounded up: a change that the publisher
   allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. (With everybody's time as the minimum, some
-  9,000 connections a day that the file promises there were gone.) A row for a station counts for its platforms too.
+  9,000 connections a day that the file promises there were gone.) A shorter time for a station counts for its platforms too.
+- **Everybody's time for a station isn't passed on to its platforms**, as before the patch. Of our 434 files (2026-12-27) that concerns one:
+  8 changes at one stop of Saint-Nazaire's network (`fr-yceo`) stay 2 to 3 minutes under the station's time.
 - **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
   without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
 - Only the direction that the file gives. The way back has its own row or none.
 - Between stops of two files there is no given time. MOTIS keeps no time over 255 minutes: two Swedish stops ask for 5 and 10 hours.
-- Ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
+- In a group of more than two linked stops, ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
   publisher's time, even when that is longer than 15 minutes. "Not possible" (type 3) isn't read, as before.
 
 The timetable's format stays as it is, so the server needs no new image for it. MOTIS doesn't notice that the
