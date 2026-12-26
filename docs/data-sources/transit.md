@@ -114,6 +114,7 @@ files came to Germany at once. A pull request's import fails when a feed that is
 load. It doesn't look into the file: one that has no trips in the imported days counts as loaded. It also fails when
 any feed's file loaded but couldn't be read or unpacked, or broke the import: the import itself goes on with a warning (from the
 zip as it is, or without the feed), and a change of our scripts can do that to feeds that worked before.
+It loads only the new feeds, the others are the daily import's stored files ([hosting.md](../hosting.md#updating-data)).
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
@@ -1354,6 +1355,14 @@ before, after or instead of transit (`preTransitModes`/`postTransitModes`/`direc
 `WALK,RENTAL`), in MOTIS' format ([Streets](#streets)). A rental leg shows the system, the
 vehicle type, the pick-up station and the operator's web link.
 
+**Only walking hides connections, not a shared vehicle.** MOTIS leaves out every trip that takes as long as the
+fastest direct one, and so did we: in Prague a bike of 14 min hid all trams of 15 and 16, and one trip was left.
+Now every trip on the first page is only held to the walk, as without sharing (`fastestDirect` in `plan.ts`). A
+ride to or from a stop that takes as long as riding the whole way isn't offered (`shorterRides`, before MOTIS
+plans). Later pages know no direct trips and leave out neither. A connection can still come with a ride to its stop
+instead of a walk, or to another stop with a better line: MOTIS leaves out a trip when another one leaves no
+earlier, arrives no later and has no more changes, however one gets to the stop.
+
 On web and Android, **Rent a bike or scooter** in Bike or Transit asks only for direct
 rides now (`directModes=RENTAL`, empty pre/post modes). Both walks count toward the
 one-hour limit. The service returns at most the three fastest systems (shared cars, which
@@ -1922,8 +1931,10 @@ holds ~30 MB.
 
 ### Much slower than walking
 
-The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
-slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+The apps ask for a walk the whole way of up to an hour, and the first page has nothing
+slower than that walk. With shared vehicles they ask for 20 min, which is meant for the ride: the service
+looks for a walk of up to an hour then too. (A ride routed exactly only after that can make a trip a few
+minutes longer than the walk. It stays: without it its tram would be gone.) For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
 foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
 
 So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
@@ -2280,6 +2291,37 @@ or Monday morning:
 | Mechernich-Kommern → Köln Hbf | 80–93 min (bus, then train) | 64 min (6 min to a P+R, RE 22) |
 | Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
 | Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
+
+## Airports
+
+Search knows one point of each airport: the middle of its area, mostly on the airfield. From there no
+stop is in reach, or only one at a staff gate, so a trip to "Flughafen Stuttgart" found nothing. Whoever
+picks an airport wants its terminal: the transit service plans from and to one of its terminals
+instead (`apps/transit/src/airports.ts`), for every app that asks.
+
+- **Which point is an airport's:** the apps send coordinates only. The service computes the point
+  search has from the airport's outline (PostGIS' `ST_PointOnSurface`, as Nominatim does): the same to
+  the centimetre for all 156 airports compared on 2026-12-26. Only a place within 30 m of it counts. A pin elsewhere in the airport
+  stays where it is.
+- **Outlines** of airports and terminals come from OSM, with those of "At this place"
+  (`data/geocoder/venues.geojsonl`, `scripts/data/build-venues.sh`). They are read at start and when
+  the file changes. 879 airports have a terminal, in the outline or up to 500 m beside it. Without the
+  file, or without a terminal, the plan goes to the airport's point as before.
+- **Which terminal:** the largest first (at most four, none smaller than a quarter of it). Those tried last: piers
+  and the like by name, those without a stop within 300 m (a terminal no longer in use), and those whose own stops
+  are only reached by a long detour (behind security). If no trip is found (or only one slower than walking to the main terminal), the next one is
+  tried for up to 5 s, between two airports every pair, at last the airport's own point.
+- **Which side of it:** the one from which its stops are the shortest walk. From the middle of the
+  building the walk often begins behind security: 22 min to Helsinki's station instead of 4. The
+  side is looked up once per airport (~0.2 s, up to 16 walking trees) and kept until the service restarts, as an import makes it.
+- The walk is a real one, to the terminal's wall. The walk's end has the terminal's name instead of
+  MOTIS' `END`: the apps show it, so people see which terminal a trip goes to.
+
+Of the 78 airports with the largest terminals 18 had a stop within 15 min of their point, now 61 have one
+(2026-12-26); 14 of the others have no stop near a terminal in our timetables. Other large areas were
+checked too: trade fairs, zoos, theme parks, universities and a race track get trips from their middle. In a large park or
+harbour (Tempelhofer Feld, Bois de Vincennes) the middle is a place of its own, and the apps' second question, with walks of
+up to 45 min, is the honest answer.
 
 ## Designed Tours
 

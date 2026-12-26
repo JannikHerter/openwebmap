@@ -54,6 +54,7 @@ describe("the timetable files our server passes on", () => {
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("last-modified")).toBe("Mon, 21 Dec 2026 00:00:00 GMT");
     expect(res.headers.get("x-confirmed")).toMatch(/^20\d\d-/);
+    expect(res.headers.get("x-source")).toMatch(/^https:/);
     expect(res.headers.get("link")).toBe(
       '<https://data.gov.hr/otvorena-dozvola>; rel="license", <a.json>; rel="describedby"',
     );
