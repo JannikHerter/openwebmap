@@ -1,0 +1,18 @@
+[package]
+name = "owm-heights"
+description = "The heights of the planet in a few bits per sample, and the terrain tiles made from them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# encoding and training (the builders; not in the apps)
+write = []
+
+[dependencies]
+owm-store = { path = "../owm-store" }
+
+[dev-dependencies]
+owm-heights = { path = ".", features = ["write"] }
+owm-store = { path = "../owm-store", features = ["write"] }
