@@ -35,16 +35,17 @@ index 683b687..499138b 100644
          uint32_t ntrans = nodeinfo.local_edge_count();
 diff --git a/src/mjolnir/learned_speeds.h b/src/mjolnir/learned_speeds.h
 new file mode 100644
-index 0000000..91ff3be
+index 0000000..423ca50
 --- /dev/null
 +++ b/src/mjolnir/learned_speeds.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,90 @@
 +#pragma once
 +
 +#include <algorithm>
 +#include <cstdint>
 +#include <cstring>
 +#include <fstream>
++#include <functional>
 +#include <stdexcept>
 +#include <string>
 +#include <vector>
@@ -68,11 +69,14 @@ index 0000000..91ff3be
 +    return speeds;
 +  }
 +
-+  /** The tagged limit in the edge's direction. To be asked before the speed assigner overwrites it. */
++  /**
++   * The tagged limit in the edge's direction. To be asked before the speed assigner overwrites it.
++   * 0 where the road has none ("maxspeed=none"): that hides a limit of one direction.
++   */
 +  static uint32_t Limit(const baldr::DirectedEdge& edge, const uint32_t speed_limit) {
-+    return edge.speed_type() == baldr::SpeedType::kTagged && speed_limit != baldr::kUnlimitedSpeedLimit
-+               ? edge.speed()
-+               : baldr::kMaxAssumedSpeed;
++    if (speed_limit == baldr::kUnlimitedSpeedLimit)
++      return 0;
++    return edge.speed_type() == baldr::SpeedType::kTagged ? edge.speed() : baldr::kMaxAssumedSpeed;
 +  }
 +
 +  /**
@@ -110,8 +114,11 @@ index 0000000..91ff3be
 +    file.read(reinterpret_cast<char*>(ways_.data()), count * sizeof(uint32_t));
 +    file.read(reinterpret_cast<char*>(forward_.data()), count);
 +    file.read(reinterpret_cast<char*>(backward_.data()), count);
-+    if (!file || file.peek() != std::ifstream::traits_type::eof() ||
-+        !std::is_sorted(ways_.begin(), ways_.end()))
++    const auto odd = [](const uint8_t speed) { return speed > 130 || (speed && speed < 8); };
++    if (!count || !file || file.peek() != std::ifstream::traits_type::eof() ||
++        std::adjacent_find(ways_.begin(), ways_.end(), std::greater_equal<>()) != ways_.end() ||
++        std::any_of(forward_.begin(), forward_.end(), odd) ||
++        std::any_of(backward_.begin(), backward_.end(), odd))
 +      throw std::runtime_error("The learned speeds in " + path + " are damaged");
 +    LOG_INFO("Learned speeds of " + std::to_string(count) + " ways");
 +  }

@@ -6,6 +6,7 @@
 #
 #   scripts/data/learned-speeds/run.sh <from> <to>    e.g. 2026-12-24T08:47Z 2026-12-24T11:41Z: quiet hours without jams
 #
+# Reads the archive with apps/archive (#791).
 # Env: ARCHIVE (default data/archive), NETHERLANDS (the OpenStreetMap extract), WORK (default data/learned-speeds).
 set -euo pipefail
 FROM="${1:?from when?}" TO="${2:?until when?}"
@@ -14,7 +15,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 ARCHIVE="${ARCHIVE:-$ROOT/data/archive}"
 NETHERLANDS="$(realpath "${NETHERLANDS:-$ROOT/data/osm/netherlands-latest.osm.pbf}")"
 WORK="${WORK:-$ROOT/data/learned-speeds}"
-IMAGE="openwebmap/datatools:local" # osmium: scripts/data/datatools
+IMAGE="openwebmap/datatools:local" # osmium
+docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 mkdir -p "$WORK"
 
 pick() { # <out> <osmium filter> …

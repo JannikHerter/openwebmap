@@ -103,7 +103,9 @@ def every_road(roads, area):
             blocks.append(pd.DataFrame(rows))
             rows = []
     d = ready(pd.concat([*blocks, pd.DataFrame(rows)], ignore_index=True))
-    return d[d.own_limit.fillna(np.exp(d.loglimit)) > TOWN_LIMIT + 0.5].reset_index(drop=True)
+    # in a town a road without a limit has 50, whatever the roads around it have
+    own = d.own_limit.where(d.own_limit.notna() | (d.town == 0), TOWN_LIMIT)
+    return d[own.fillna(np.exp(d.loglimit)) > TOWN_LIMIT + 0.5].reset_index(drop=True)
 
 
 def ready(d):
@@ -146,7 +148,7 @@ def speeds(d, ways):
 
 
 def check(d, every):
-    """Every province hidden in turn, stretches with all their ways in the file. Their time is the sum of the ways' times, as in the router."""
+    """Every province hidden in turn, stretches with all their ways in the file. Their time is the sum of the ways' times, each with the mean of its two directions (the router takes the one driven)."""
     out, random = [], np.random.default_rng(1)
     for province in sorted(d.province.unique()):
         hidden, rest = d[(d.province == province) & (d.point == 0)], d[d.province != province]

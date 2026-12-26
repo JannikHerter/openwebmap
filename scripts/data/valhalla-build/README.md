@@ -158,18 +158,19 @@ The table's speeds are those of a quiet day. The rush hour is live traffic's job
 An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
 (NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
 lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h
-(or none tagged, outside towns), from motorway to tertiary: 126,826 ways, `learned-speeds.bin`. The patch reads that file and gives
+(or none tagged, outside towns), from motorway to tertiary: 126,687 ways, `learned-speeds.bin`. The patch reads that file and gives
 the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
 
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
 - Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
   Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
+- A road without a limit in a town (50 there) or with `maxspeed=none` keeps its speed too.
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
-- A missing or damaged file stops the build.
+- A missing file stops the build, and so does one that is cut off, unsorted or has impossible speeds.
 
 **Not for limits up to 50.** The times come from cars' positions, which miss most of the wait at traffic lights: cameras in Rotterdam see
 about 18 s more per light, and the router adds next to nothing for one. With learned speeds these streets were 27 % too fast against the cameras
-(47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
+(56 stretches, 24 December 2026), with the averages 9 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
 `apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds. Only stretches wholly inside
 provinces nothing was learned from, limits above 50, all recorded minutes of the day. The graphs were from before the ramps' rule above got its two exceptions. "Miss" is the median distance from the measured time, "change" the range (95 %) in
@@ -189,32 +190,33 @@ which the difference lies, below 0 is better:
 (The stretches are the first day's.) So single-carriageway roads and motorway ramps get clearly better, motorways hardly: cars drive faster than the
 limit there and we don't plan that. **Not shown:** a gain against loops in the road, and on trunk roads. Ramps of primary roads look worse, with too few
 stretches to be sure. It is the same roads twice, and both days are holidays: nothing here says how good it is on a working day. Roads
-above 50 with traffic lights have no cameras to compare with: we are nearer to the cars' positions there too, but those miss a part of the wait.
+above 50 with traffic lights have hardly any cameras to compare with (8 stretches): we are nearer to the cars' positions there too, but those miss a part of the wait.
 
 **Ramps with traffic lights stay too fast**, with and without learned speeds: the router doesn't count the wait. On the 9 primary and 9 trunk ramps with many
-lights in those provinces the learned speeds were further off on both days (primary 9 → 24 % and 9 → 18 %, trunk 26 → 35 % and 18 → 22 %). But on the 305 ramps with a light
+lights in those provinces the learned speeds were further off on both days (primary 9 → 24 % and 9 → 18 %, trunk 26 → 35 % and 18 → 22 %). But on the 307 ramps with a light
 in the provinces we learn from, each hidden in turn, they are as near or nearer (motorway 19 → 16 %, 250 stretches; trunk 26 → 25 %, 42), and keeping the
-old speed on the piece up to the light didn't help (18 and 25 %). So there is no rule for them.
+old speed on the piece up to the light has no clear advantage (18 and 25 %). So there is no rule for them.
 
-Edge by edge, 276,390 of 11.4 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
+Edge by edge, 276,390 of 11.2 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
 135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main roads without a bike lane as before) and 6 of 263 truck trips.
 **Whether the changed ways are really faster isn't known**: hardly any of them was measured from end to end in provinces nothing was learned from.
 
-To learn again, from the archive of the live feeds (docs/data-sources/archive.md): `scripts/data/learned-speeds/run.sh <from> <to>`, with quiet
+To learn again, from the archive of the live feeds (docs/data-sources/archive.md): `scripts/data/learned-speeds/run.sh <from> <to>`
+(it reads the archive with `apps/archive`), with quiet
 hours of a day without much traffic. The file here is from 24 December 2026, 08:47 to 11:41 UTC, in the Christmas holidays. The script also
-hides one of nine provinces after the other and says how far the times are off on the roads there, with the speeds as they go into the file:
+hides one of nine provinces after the other and says how far the times are off on the roads there, with the speeds as they go into the file (the mean of a way's two directions):
 
 | 24 December 2026, all ways of the stretch in the file | Stretches | Class × limit average | Learned |
 |---|---:|---:|---:|
-| Motorways, trunk roads | 6,553 | 8.6 % | 7.8 % |
-| Others | 3,948 | 12.5 % | 7.8 % |
+| Motorways, trunk roads | 6,508 | 8.5 % | 7.9 % |
+| Others | 3,937 | 12.6 % | 7.9 % |
 
 (Sum of the errors in time by the sum of the times. The learned speeds stop at the limit, the average doesn't.)
 
 Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there. A stretch that touches these
 provinces is skipped here, and only one wholly inside is judged (each run writes the border it used, `held-back.geojson` in the work folder).
 
-**Only for countries with measurements of their own.** The same model, learned from five other countries, was worse than the plain average
+**Only for countries with measurements of their own.** An earlier version of the model, learned from other countries, was worse than the plain average
 in Rennes (18.0 against 15.6 %) and no better in Padua (29.2 against 29.1 %).
 
 ## Limits
