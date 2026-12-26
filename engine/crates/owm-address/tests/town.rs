@@ -68,6 +68,31 @@ fn a_shop_is_on_the_street_of_the_houses_beside_it() {
 }
 
 #[test]
+fn a_street_has_each_number_once() {
+    // nobody names the lane that this house is at; the high street's houses are as near, and it has a number 5 already
+    let street = |five: &str| {
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (100.0, 15.0), "addr:housenumber=9, addr:street=High Street"),
+            point(2, (160.0, 15.0), &format!("addr:housenumber={five}, addr:street=High Street")),
+        ];
+        let house = point(9, (100.0, 27.0), "addr:housenumber=5A");
+        street(&ask("de", &things, &[], &house)).map(str::to_string)
+    };
+    assert_eq!(street("7").as_deref(), Some("High Street"));
+    assert_eq!(street("5a").as_deref(), Some("Back Lane"));
+    // a shop in the same house has its address: that is no other house
+    let things = [
+        road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+        road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+        point(1, (110.0, 27.0), "shop=bakery, addr:housenumber=5, addr:street=High Street"),
+    ];
+    let house = point(9, (100.0, 27.0), "addr:housenumber=5");
+    assert_eq!(self::street(&ask("de", &things, &[], &house)), Some("High Street"));
+}
+
+#[test]
 fn a_back_road_whose_houses_name_another_street_loses() {
     let mut town = vec![
         road(1, (-200.0, 200.0), 0.0, "highway=residential, name=Hauptstraße"),
