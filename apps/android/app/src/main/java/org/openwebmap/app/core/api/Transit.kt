@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.inClosedArea
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.model.Place
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -915,8 +917,11 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
-    suspend fun planOnce(q: TransitQuery): TransitPlan =
-        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    suspend fun planOnce(q: TransitQuery): TransitPlan {
+        // (the service would still answer with the walk between two stops in the same area)
+        if (listOf(q.from, q.to).any { inClosedArea(it, servedRegion.value.countries) }) throw TransitException("a stop is in a closed area", noRoute = true)
+        return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    }
 
     /**
      * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while

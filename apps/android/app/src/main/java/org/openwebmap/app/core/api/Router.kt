@@ -174,6 +174,10 @@ internal data class VResponse(
     val error_code: Int? = null,
 )
 
+private fun refuseClosed(stops: List<LngLat>) {
+    if (stops.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
+}
+
 /** Why no route came back. */
 class RoutingException(
     message: String,
@@ -1018,8 +1022,7 @@ class Router(
         underway: Boolean = false,
     ): VResponse {
         currentCoroutineContext().ensureActive()
-        val stopsOnly = if (underway) waypoints.drop(1) else waypoints
-        if (stopsOnly.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
+        refuseClosed(if (underway) waypoints.drop(1) else waypoints)
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions
@@ -2141,6 +2144,8 @@ class Router(
      * tracks are thinned for the request.
      */
     suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
+        // (in between it may lead through one)
+        refuseClosed(listOfNotNull(track.firstOrNull(), track.lastOrNull()))
         val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
         val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
         val costing = costingFor(mode, options)

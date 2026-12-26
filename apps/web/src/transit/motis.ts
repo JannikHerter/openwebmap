@@ -3,6 +3,7 @@ import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
+import { inClosedArea } from "../lib/region.ts";
 import type { Place } from "../search/photon.ts";
 import { keepTransitCredits } from "./sources.ts";
 
@@ -932,6 +933,9 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
 
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  // (the service would still answer with the walk between two stops in the same area)
+  const closed = inClosedArea([q.from, q.to]);
+  if (closed && (await closed)) throw new TransitError("a stop is in a closed area", true);
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   return parsePlan(
     await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),

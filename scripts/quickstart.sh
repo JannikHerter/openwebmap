@@ -334,7 +334,7 @@ setting PLACES_UPSTREAM places:8091
 
 run packages pnpm install --frozen-lockfile
 step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
-step roads "$country" "$osm_file" scripts/data/download.sh osm
+step roads "$country${CLOSED_STAMP:+ $CLOSED_STAMP}" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
 ((ready)) && [[ -s $DATA/tiles/lez.geojson ]] || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||

@@ -362,6 +362,15 @@ export class RoutingError extends Error {
   }
 }
 
+/** Throws when a stop is in a closed area; false (no wait) where there is nothing to look up. */
+function refuseClosed(stops: LngLat[]): false | Promise<void> {
+  const closed = inClosedArea(stops);
+  if (!closed) return false;
+  return closed.then((is) => {
+    if (is) throw new RoutingError("a stop is in a closed area", true);
+  });
+}
+
 function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   if (!sign) return undefined;
   // the same road can be listed twice ("B 75", "B 75"): once is enough
@@ -794,9 +803,8 @@ async function request(
     underway?: boolean | undefined;
   } = {},
 ): Promise<ValhallaResponse> {
-  // (no wait where there is nothing to look up)
-  const closed = inClosedArea(extra.underway ? waypoints.slice(1) : waypoints);
-  if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
+  const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
+  if (refused) await refused;
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)
@@ -1149,6 +1157,9 @@ export async function fetchTrackRoute(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<Route> {
+  // (in between it may lead through one)
+  const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
+  if (refused) await refused;
   const step = Math.max(1, Math.ceil(track.length / MAX_TRACK_POINTS));
   const shape = track.filter((_, i) => i % step === 0 || i === track.length - 1);
   const res = await fetch("/api/route/trace_route", {

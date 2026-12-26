@@ -192,11 +192,34 @@ class Outline {
       }
     return [...found];
   }
+
+  /**
+   * The same for a stretch with both ends on one side that crosses no edge: its ends can be nodes of
+   * the line itself, with the land on the other side between them. Not for one along the line.
+   */
+  through(p: Position, q: Position): number[] {
+    const middle: Position = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    if (this.has(middle) === this.has(p)) return [];
+    const near = this.bands.get(Math.floor(middle[1] * BANDS_PER_DEGREE)) ?? [];
+    if (near.some(({ a, b }) => offLine(a, b, middle) < ON_LINE)) return [];
+    return this.over(p, q, true);
+  }
 }
 
 /** On which side of the line from a to b a point is: 1, -1, or 0 on it. */
 const side = (a: Position, b: Position, p: Position) =>
   Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+
+/** Degrees, about a centimetre: OSM's coordinates are no finer. */
+const ON_LINE = 1e-7;
+
+/** How far a point is from the stretch from a to b, in degrees. */
+function offLine(a: Position, b: Position, p: Position): number {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
+  const on = Math.min(1, Math.max(0, t));
+  return Math.hypot(p[0] - a[0] - on * dx, p[1] - a[1] - on * dy);
+}
 
 const contains = (outer: Ring, inner: Ring, osm: Osm, name: string) =>
   outer !== inner &&
@@ -249,8 +272,12 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       const sides = at.map((p) => outline.has(p));
       const crosses = at.some((q, i) => {
         const p = at[i - 1];
+        if (!p) return false;
         // (from one side to the other over a node on the line: it touches the line there)
-        return p && outline.over(p, q, sides[i] !== sides[i - 1]).some((w) => closed?.(w) ?? true);
+        const changes = sides[i] !== sides[i - 1];
+        let over = outline.over(p, q, changes);
+        if (!over.length && !changes) over = outline.through(p, q);
+        return over.some((w) => closed?.(w) ?? true);
       });
       if (!crosses) continue;
       if (open.includes(osm.roads.get(id)?.replace(/_link$/, "") ?? "")) {
@@ -283,8 +310,19 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       if (iso && r.ways.some((w) => home.ways.includes(w))) countries.add(iso);
     }
     if (other) {
-      const shared = new Set(country(other).ways.filter((w) => home.ways.includes(w)));
+      const theirs = country(other).ways;
+      const shared = new Set(theirs.filter((w) => home.ways.includes(w)));
       if (!shared.size) throw new Error(`${entry}: the two countries have no border in OSM`);
+      // The neighbour's outline goes on where the shared border ends. (The rest of it isn't in the
+      // extract.) A border way that only its relation lost would open the road there
+      const ends = theirs.flatMap((w) => {
+        const nodes = osm.ways.get(w) ?? [];
+        return [nodes[0], nodes.at(-1)];
+      });
+      for (const w of shared)
+        for (const end of [osm.ways.get(w)?.[0], osm.ways.get(w)?.at(-1)])
+          if (ends.filter((n) => n === end).length < 2)
+            throw new Error(`the outline of ${other} has a gap at node ${end}`);
       // enclaves: the neighbour's land inside the country, rings within another one that are
       // only the neighbour's border
       const enclaves = around.filter(
