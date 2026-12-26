@@ -770,8 +770,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   import (`data/geocoder/index.v2`, docs/research/2026-12-search-index-size.md#rollout), or
   a new search import with the old image, with search down until it is swapped in. Before
   going back past the offline regions' recipes (ADR 0018), build the regions as files
-  (`OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404 for a
-  recipe. Before going back past the packed data files (ADR 0022), unpack them
+  (`OFFLINE_SEARCH= OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404
+  for a recipe. Before going back past the packed data files (ADR 0022), unpack them
   ([Packed data files](#packed-data-files)). And if a traffic service from before 2026-12 is killed in the middle of a write,
   swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
   would skip the tiles the old writer hadn't stamped yet
@@ -1055,7 +1055,7 @@ cuts the offline regions. Use this method only with a checkout whose `SERVED` li
 `OWM_COUNTRIES` setting alone won't reach the remote build steps.
 
 ```bash
-scripts/data/monthly-update.sh owm@maps.example.org
+OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org   # (empty: the server cuts the search files itself)
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
@@ -1082,7 +1082,8 @@ scripts/data/monthly-update.sh owm@maps.example.org
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
-   build is listed. Repeat just this step with `scripts/data/monthly-update.sh owm@maps.example.org offline`.
+   build is listed. Repeat just this step with
+   `OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org offline`.
 
 #### Region data from GitHub Actions
 
@@ -1119,6 +1120,43 @@ box: fetch, check, swap  ◄──https──┘
 - **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
   [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
   basemap (a container without network, with the script from the release).
+
+##### Offline search files
+
+The Android app's offline regions each have a search file, cut from the search index. Cut on the box,
+that took 3 hours for 48 countries and read most of the 16.6 GB index: the pages that the live search
+needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-25). So the workflow
+`offline-search.yml` makes them on a runner, from the release of a generation:
+
+```bash
+gh workflow run offline-search.yml -f generation=data-…
+```
+
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files as
+the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's size and
+SHA-256. The step `offline` takes the files of the generation whose search index is live from there
+(`OFFLINE_SEARCH` in `build-offline.sh`), one region at a time, and lists each region when its files are
+complete. Start the workflow for the release `data-…` that brings the search index, as soon as it is there
+(it only needs the part `search`: a release of that part alone will do, and the map and the graph can be of
+another one); all other steps can go ahead meanwhile. The step stops before it changes anything when the
+files aren't there, or belong to another search index than the live one.
+
+- **After going back to an older generation** with its search index: `GENERATION=data-<the older one> scripts/data/region-update.sh wait offline`.
+- **Without the workflow**: `OFFLINE_SEARCH= scripts/data/region-update.sh offline` cuts them on the box, as before,
+  each cut with at most 2 GB of memory (`CUT_MEMORY`). It takes hours. How much it slows the live search
+  down with that limit isn't measured.
+- **`build-offline.sh` by itself**, or through `monthly-update.sh`, wants `OFFLINE_SEARCH` set on a box with
+  CI's images: to the address of a release, or empty.
+
+- **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
+  One job after the other asks, one request at a time, and stops before its six hours are over; what
+  is missing after three jobs (~16 h) is asked for by the next run. Texts older than 90 days are asked for
+  anew in the time that is left, without holding up the regions. Nothing is published before all texts are
+  there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
+  it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
+  different, and the eleven languages are 105 GB.
+- **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
+  a `data-…`.
 
 **Setup** (once, as `owm` on the box):
 
@@ -1325,7 +1363,7 @@ read-only checks on the box. Remove `DRY_RUN=1` to run it.
 ```bash
 UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
   STEPS='download tiles terrain overture worship search routing overlays venues' \
-  DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
+  OFFLINE_SEARCH= DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 - `UPDATE_SERIAL=1` runs one step at a time. Here the builder finishes first. The box
@@ -1346,7 +1384,7 @@ UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
   The update stops before building offline regions on any failure.
 - To resume this example after a successful build, repeat the same settings with
   `scripts/data/remote-build.sh local owm@maps.example.org places search tiles fetch swap`.
-  After a successful swap run `scripts/data/monthly-update.sh owm@maps.example.org offline`.
+  After a successful swap run `OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org offline`.
   Only a matching detached job can be followed. Wait for a different job to finish
   before retrying.
 
@@ -1364,7 +1402,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=cached` takes only the cached ones, `OFFLINE_WIKI=0` leaves them out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus the regions' search files from a release (`OFFLINE_SEARCH`, [above](#offline-search-files)). Or, with `OFFLINE_SEARCH=`, Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=cached` takes only the cached ones, `OFFLINE_WIKI=0` leaves them out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
 **The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
 `install-transit-timer.sh` reads it and writes it into the service, so the service and what

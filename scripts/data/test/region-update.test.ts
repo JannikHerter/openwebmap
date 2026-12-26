@@ -195,7 +195,7 @@ cd "${root}/data"
 if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
 else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   );
-  script("scripts/data/build-offline.sh", LOG);
+  script("scripts/data/build-offline.sh", `${LOG}\necho "$OFFLINE_SEARCH" >"${root}/search-files"`);
   // every service runs; what is restarted goes to the log
   script(
     "bin/docker",
@@ -361,10 +361,18 @@ it("stops with the new graph live and the previous one kept, until the basemap's
   }
   const r = await run(["basemap", "offline"], wait);
   expect(r.code, r.out).toBe(0);
+  // the regions' search files of the same generation, not cut here
+  expect(readFileSync(join(root, "search-files"), "utf8")).toMatch(
+    new RegExp(`^https://github.com/[^/]+/[^/]+/releases/download/offline-${GENERATION}\n$`),
+  );
   expect(r.out).toContain("Deleting the previous one, data/valhalla-previous");
   expect(log()).toMatch(/check 20261223.pmtiles with [1-9]\d* freed, previous: old graph/);
   expectInService();
   expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // (empty: cut here, only when asked for)
+  const cut = await run(["wait", "offline"], { ...wait, OFFLINE_SEARCH: "" });
+  expect(cut.code, cut.out).toBe(0);
+  expect(readFileSync(join(root, "search-files"), "utf8")).toBe("\n");
 });
 
 it("counts no room for a previous graph that has a copy of links", async () => {
@@ -647,13 +655,32 @@ it("takes a release of the search index alone, and goes back, without touching t
   const taken = await run(["wait", "search"], { GENERATION: newer });
   expect(taken.code, taken.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("newer index");
-  // the regions are cut from it, for the same countries
-  const offline = await run(["offline"]);
-  expect(offline.code, offline.out).toBe(0);
-  expect(log()).toContain("build-offline.sh");
+  // the regions' search files are those cut from the live index, whichever generation is under way
+  const filesOf = () => readFileSync(join(root, "search-files"), "utf8").trim().split("/").at(-1);
+  const offline = async (args: string[], env = {}) => {
+    const r = await run(args, env);
+    expect(r.code, r.out).toBe(0);
+    return filesOf();
+  };
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  expect(await offline(["wait", "offline"], { GENERATION })).toBe(`offline-${newer}`);
+  // back, at first with a health check that fails: the index that stays live is still the newer one
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  // the same after a cut at the health check, whose repetition fails: no files before that is sorted out
+  await run(["wait", "search"], { GENERATION, CUT: "search" });
+  expect(read("geocoder/index/data")).toBe("new index");
+  const early = await run(["offline"]);
+  expect(early.code).not.toBe(0);
+  expect(early.out).toContain("run the step search again first");
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
   const back = await run(["wait", "search"], { GENERATION });
   expect(back.code, back.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("new index");
+  expect(await offline(["offline"])).toBe(`offline-${GENERATION}`);
   expect(inodes()).toEqual(live);
   expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
 });

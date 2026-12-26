@@ -15,8 +15,8 @@
 #      with the box's new map, graph and search index, after their swap (1–3 h; log in
 #      data/logs/build-offline.log there)
 #
-#   scripts/data/monthly-update.sh owm@maps.example.org
-#   scripts/data/monthly-update.sh owm@maps.example.org offline   # only step 2
+#   OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org
+#   OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org offline   # only step 2
 #
 # Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
 # rsync resumes. After a finished build, this continues at the upload, then `... offline` here:
@@ -26,7 +26,8 @@
 # from here over the box's daily timetables.) For a serial expansion, resume after the build
 # with `places search tiles fetch swap` and the same STEPS.
 #
-# Env: MIN_FREE_GB (the build's peak: 12, 18 with parallel SEARCH_ON=build; stop the local stack if
+# Env: OFFLINE_SEARCH (step 2: empty, the box cuts the regions' search files out of the index it built.
+#      A box with CI's images refuses step 2 without it, build-offline.sh), MIN_FREE_GB (the build's peak: 12, 18 with parallel SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
 #      terrain overture worship search routing overlays), TILES_ON and SEARCH_ON (serve, the
 #      default, or build), UPDATE_SERIAL=1 (one job at a time, with this build's places and
@@ -66,9 +67,11 @@ fi
 log "step 2: the offline regions, on $SERVE"
 ua=""
 [[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
+# (where the regions' search files come from: build-offline.sh asks for it on a box with CI's images)
+[[ -z ${OFFLINE_SEARCH+set} ]] || ua+=" OFFLINE_SEARCH=$(printf '%q' "$OFFLINE_SEARCH")"
 # As with the tiles and search jobs, the serve host's checkout can predate
 # the expansion. Send only these files and leave its checkout untouched.
-files=(build-offline.sh offline-regions.tsv offline-virtual.py offline-wiki-texts.py pack-routing.py regions.sh)
+files=(build-offline.sh offline-regions.tsv offline-search-files.py offline-virtual.py offline-wiki-texts.py pack-routing.py regions.sh)
 sums="$(cd "$ROOT/scripts/data" && sha256sum "${files[@]}")"
 script="$(cat <<EOF
 set -e

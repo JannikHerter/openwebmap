@@ -1,0 +1,254 @@
+name: Offline search files
+
+# The search files of the Android app's offline regions, with Wikipedia's texts, made on runners
+# from a published generation's search index (docs/hosting.md#offline-search-files). On the serving
+# box the cuts read most of the live index, for hours, and pushed it out of memory.
+#
+#   cut          every region's file (cut-offline-search.sh)
+#   texts-1 … 3  ask Wikipedia for what the cache lacks (offline-wiki-texts.py --fill): one job after
+#                the other and one request at a time. A job ends before its six hours are over, the
+#                next goes on. What even the third leaves, the next run of the workflow asks for
+#   finish       adds the texts, once the cache has all of them
+#   publish      the cache (release offline-wiki-texts) and the files (release offline-data-…)
+
+run-name: Offline search files ${{ inputs.generation }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      generation:
+        description: "The release with the search index (data-…)"
+        type: string
+        required: true
+      regions:
+        description: "Only these regions of offline-regions.tsv, to try it: never published; empty: all of the release's countries"
+        type: string
+        default: ""
+      geocoder_image:
+        description: "The geocoder image that cuts; empty: built from this commit"
+        type: string
+        default: ""
+      publish:
+        description: "Publish the files (off: only build them and keep the texts)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read # (experiment-slots.yml)
+
+defaults:
+  run:
+    shell: bash
+
+# one at a time: two would ask Wikipedia twice as fast, and lose one another's texts
+concurrency:
+  group: offline-search
+  cancel-in-progress: false
+
+env:
+  GENERATION: ${{ inputs.generation }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  slots:
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { jobs: 1, minutes: 350 }
+
+  cut:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make room on the runner's disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Fetch the search index
+        env:
+          PUBLISH: ${{ inputs.publish && !inputs.regions }}
+        run: |
+          [[ $GENERATION =~ ^data-[a-z0-9-]{1,80}$ ]] || { echo "::error::not a release of map data: $GENERATION"; exit 1; }
+          # (before hours of work: a published file never changes, a server may be downloading it)
+          if [[ $PUBLISH == true ]] && gh release list --limit 200 --json tagName,isDraft |
+            jq -e --arg tag "offline-$GENERATION" 'any(.[]; .tagName == $tag and (.isDraft | not))' >/dev/null; then
+            echo "::error::offline-$GENERATION is published already"
+            exit 1
+          fi
+          mkdir -p data
+          scripts/data/region-release.py wait "$GITHUB_REPOSITORY" "$GENERATION" data/state.json data/generation.json
+          scripts/ci/measure.sh "fetch the index" scripts/data/region-release.py fetch data/generation.json search data/search
+      - name: Cut
+        env:
+          REGIONS: ${{ inputs.regions }}
+          GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
+        run: |
+          read -ra regions <<<"$REGIONS"
+          REGION_COUNTRIES="$(jq -r .countries data/generation.json)"
+          export REGION_COUNTRIES
+          scripts/ci/measure.sh "cut the regions" scripts/data/cut-offline-search.sh data/search/geocoder/index data/cut "${regions[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-cut
+          path: data/cut
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  texts-1:
+    needs: [slots, cut]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs: { left: "${{ steps.ask.outputs.left }}" }
+    steps: &texts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-cut
+          path: data/cut
+      # (of the jobs before this one, and of this one's earlier attempt; none is no error)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wiki-texts-*
+          path: data/parts
+      - run: scripts/data/offline-wiki-release.sh get data/cache.sqlite
+      - id: ask
+        env:
+          # (a fork needs a name of its own: without one it asks ten times a minute)
+          AGENT: ${{ github.repository == 'JannikHerter/openwebmap' && 'OpenWebMap offline-region-builder (https://openwebmap.org)' || vars.WIKI_USER_AGENT }}
+        run: |
+          [[ -z $AGENT ]] || export WIKI_USER_AGENT="$AGENT"
+          code=0
+          scripts/data/offline-wiki-texts.py --fill --minutes 320 --cache data/cache.sqlite data/cut/*.search.sqlite \
+            2> >(stdbuf -oL tr '\r' '\n' | awk '!/^ +[a-z.]+ [0-9]+\// || ++n % 100 == 0 { print; fflush() }') || code=$?
+          # (75: time is up)
+          [[ $code == 0 ]] || echo "left=1" >>"$GITHUB_OUTPUT"
+          [[ $code == 0 || $code == 75 ]] || echo "::warning::stopped with $code; the texts so far are kept"
+          python3 -I -c 'import sqlite3, sys; assert sqlite3.connect(sys.argv[1]).execute("PRAGMA integrity_check").fetchone() == ("ok",)' data/cache.sqlite
+          zstd -q -T0 -10 data/cache.sqlite -o data/cache.sqlite.zst
+          [[ $code == 0 || $code == 75 ]] || echo "refused=1" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wiki-${{ github.job }} # (wiki-texts-1)
+          path: data/cache.sqlite.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      # (after the upload; the next job doesn't ask on when Wikipedia refused)
+      - if: steps.ask.outputs.refused == '1'
+        run: exit 1
+
+  texts-2:
+    needs: [slots, texts-1]
+    if: needs.texts-1.outputs.left == '1'
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs: { left: "${{ steps.ask.outputs.left }}" }
+    steps: *texts
+
+  texts-3:
+    needs: [slots, texts-2]
+    if: needs.texts-2.outputs.left == '1'
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs: { left: "${{ steps.ask.outputs.left }}" }
+    steps: *texts
+
+  finish:
+    needs: [texts-1, texts-2, texts-3]
+    if: >-
+      ${{ !cancelled() && ((needs.texts-1.result == 'success' && needs.texts-1.outputs.left != '1')
+      || (needs.texts-2.result == 'success' && needs.texts-2.outputs.left != '1')
+      || (needs.texts-3.result == 'success' && needs.texts-3.outputs.left != '1')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-cut
+          path: data/cut
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wiki-texts-*
+          path: data/parts
+      - run: |
+          scripts/data/offline-wiki-release.sh get data/cache.sqlite
+          scripts/ci/measure.sh "add the texts" scripts/data/offline-search-files.py texts data/cut data/cache.sqlite
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-search
+          path: data/cut
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  # the only job that may write to the repository: gh, on files the jobs above made
+  publish:
+    needs: [texts-1, texts-2, texts-3, finish]
+    # (also when a job was refused or ran out of time: the texts so far)
+    if: ${{ !cancelled() && needs.texts-1.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      PUBLISH: ${{ inputs.publish && !inputs.regions && needs.finish.result == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wiki-texts-*
+          path: data/parts
+      # (merged with what the release has: a run started again can't bring older texts back)
+      - name: Keep the texts for the next run
+        run: |
+          scripts/data/offline-wiki-release.sh get data/cache.sqlite
+          scripts/data/offline-wiki-release.sh put data/cache.sqlite
+      - if: needs.finish.result == 'skipped' && !failure()
+        run: echo "::warning::Wikipedia wasn't asked for all texts yet, so no files. The next run goes on from here"
+      - if: env.PUBLISH == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-search
+          path: files
+      - name: Publish the files
+        if: env.PUBLISH == 'true'
+        run: |
+          release="offline-$GENERATION"
+          jq -r '.regions[] | "\(.sha256)  \(.id).search.sqlite"' files/offline-search.json >files.sha256
+          (cd files && sha256sum -c --quiet ../files.sha256)
+          state="$(gh release list --limit 200 --json tagName,isDraft |
+            jq -r --arg tag "$release" '[.[] | select(.tagName == $tag) | .isDraft] | first')"
+          [[ $state != false ]] || { echo "::error::$release is published already"; exit 1; }
+          # (a draft of an attempt that failed can have files that this one doesn't list)
+          [[ $state != true ]] || gh release delete "$release" --yes
+          gh release create "$release" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Offline search files $GENERATION" --notes-file scripts/data/offline-search-release-notes.md
+          mapfile -t files < <(jq -r '.regions[] | "files/\(.id).search.sqlite"' files/offline-search.json)
+          gh release upload "$release" "${files[@]}" files/offline-search.json
+          gh release edit "$release" --draft=false --prerelease --latest=false
+      # one more than region-data.yml keeps generations: only this workflow's own releases
+      - name: Delete old files
+        if: env.PUBLISH == 'true'
+        run: |
+          gh release list --limit 200 --json tagName,isDraft,publishedAt |
+            jq -r '[.[] | select((.tagName | startswith("offline-data-")) and (.isDraft | not))]
+              | sort_by(.publishedAt) | reverse | .[3:][].tagName' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

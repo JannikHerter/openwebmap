@@ -44,6 +44,9 @@
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
+#      OFFLINE_SEARCH (where the offline regions' search files are; default: the release
+#      offline-<the live search index's generation> of offline-search.yml; empty: cut here, slow and at
+#      the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
 #      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
@@ -217,8 +220,15 @@ wait_for_it() {
   return "$code"
 }
 
+# Which generation the live index is from, still known when the next one is staged and refused
+# (not one whose health check a cut left open: that one may go back out)
+note_live_search() {
+  if [[ ! -e $DATA/geocoder/index.swapping ]] && ours geocoder/index.next geocoder/index; then cp "$(note geocoder/index.next)" "$(note geocoder/index)"; fi
+}
+
 search() {
   has_part search || { log "search: not part of $generation"; return 0; }
+  note_live_search
   if ! live_already geocoder/index.next geocoder/index; then
     # (cut before its health check passed: swap-staged.sh takes the index back out and swaps
     # it again, there is nothing to download)
@@ -466,10 +476,18 @@ basemap() {
   drop_previous_graph # (still there if the basemap was staged before)
 }
 
+# The regions' search files are made on GitHub (offline-search.yml): cutting them here pushes the live
+# search out of memory. They belong to the search index that is live. It can be of another generation
+# than the map and the graph, and than the one under way: a release of the part "search" alone.
 offline() {
-  local site
+  local site from=$generation
   site="$(setting OWM_SITE)"
-  WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+  [[ ! -e $DATA/geocoder/index.swapping ]] ||
+    fail "the search index's swap was cut before its health check: run the step search again first"
+  note_live_search
+  if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
+  OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
+    WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
     OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }

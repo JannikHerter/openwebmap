@@ -20,7 +20,8 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
-The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
+The step `offline` takes the regions' search files, texts included, from GitHub ([hosting.md](hosting.md#offline-search-files)); the rest of this
+paragraph is about cutting them on the server (`OFFLINE_SEARCH=`). There the first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
 (~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
 [10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists each new region when it is built. The previous basemap stays on the disk until the last one. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
 whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
@@ -433,7 +434,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
    Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
    `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
-5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
+5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job stays off: `offline-search.yml` collects the texts on GitHub.
 6. Once all is well, delete `data/keep`.
 7. A newer search index, if there is a release of it alone (built with `parts: search`, for the same countries). It touches neither the graph nor the map:
 
@@ -443,11 +444,31 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
    The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and
    stop at `basemap`.
-8. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~27 GB free right before it e, the 10 GB reserve included, and took
-   3 h 40 min for 48 countries. The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete:
-   their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end.
-   Cut, or stopped by "not enough disk for …" (before less than 10 GB stay free), it leaves some regions new and the others as they were. Both can be downloaded, and the
-   same command builds all of them again.
+8. Later: the offline regions. Their search files, texts included, are cut on GitHub from the index that is live, so start this for the release step 7 took (or
+   for the big one, if there was no step 7):
+
+   ```bash
+   gh workflow run offline-search.yml -f generation=<that release>   # publishes offline-<that release>, hours later
+   systemctl --user stop owm-update
+   quiet wait offline # on the server, once that is published (a new shell doesn't know `quiet`: step 4 has it)
+   ```
+
+   This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
+   under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files). It needs ~27 GB free
+   right before it e, the 10 GB reserve included. The service's 2 GB of memory should do: the first tenth of packing an 8 GB graph with 4 processes took up to
+   0.5 GB besides the page cache m, the map and routing of a region of Germany's size 0.13 GB m. A whole run in the service isn't measured yet.
+
+   To cut the files on the server instead, without `quiet` (its containers aren't in the service anyway): 3 h 40 min for 48 countries, and searches are slow
+   meanwhile.
+
+   ```bash
+   OFFLINE_SEARCH= OFFLINE_WIKI=cached scripts/data/region-update.sh offline
+   ```
+
+   The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete: their recipes read the
+   previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end. Cut, or stopped
+   by "not enough disk for …" (before less than 10 GB stay free), it leaves some regions new and the others as they were. Both can be downloaded, and the same
+   command builds all of them again.
 9. `rm data/jobs/region-update/current`: the next update starts anew.
 
 **The way back** once a step's own health check has passed:
@@ -480,7 +501,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
   ```bash
   rm data/tiles/offline/turkey.*
-  DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
+  OFFLINE_SEARCH= DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
   ```
 
 - **Forward again:** `GENERATION=data-europe49-…` with `wait` and the steps, as in step 4. What isn't in service any more is downloaded again.

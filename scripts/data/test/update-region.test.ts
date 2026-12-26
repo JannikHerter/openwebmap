@@ -119,6 +119,7 @@ it("sends this month's offline region definitions even with an older checkout on
   writeFileSync(older, "old");
   for (const name of [
     "offline-regions.tsv",
+    "offline-search-files.py",
     "offline-virtual.py",
     "offline-wiki-texts.py",
     "pack-routing.py",
@@ -134,7 +135,7 @@ cd "$(dirname "$0")/../.."
 [[ -d data/tiles && -f infra/.env ]]
 # The worker must keep the launcher lock while it owns the log.
 if flock -n data/logs/build-offline.lock true; then exit 1; fi
-echo "$WIKI_USER_AGENT"
+echo "$WIKI_USER_AGENT from <$OFFLINE_SEARCH>"
 cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
 `,
   );
@@ -143,7 +144,12 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
   const launch = () =>
     spawnSync("bash", ["scripts/data/monthly-update.sh", "test-box", "offline"], {
       cwd: root,
-      env: { PATH: process.env.PATH, SSH: join(root, "test-ssh"), SERVE_DIR: host },
+      env: {
+        PATH: process.env.PATH,
+        SSH: join(root, "test-ssh"),
+        SERVE_DIR: host,
+        OFFLINE_SEARCH: "",
+      },
       encoding: "utf8",
       timeout: 30_000,
     });
@@ -165,9 +171,9 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
   const result = whileLocked("data/tiles/offline/.build.lock");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(readFileSync(join(host, "data/logs/build-offline.log"), "utf8")).toContain(
-    "https://maps.example.org",
+    "https://maps.example.org) from <>",
   );
-  expect(readFileSync(join(host, "data/built"), "utf8")).toBe("current".repeat(4));
+  expect(readFileSync(join(host, "data/built"), "utf8")).toBe("current".repeat(5));
   expect(readFileSync(older, "utf8")).toBe("old");
   expect(readdirSync(join(host, "data/jobs"))).toEqual([]);
 });
