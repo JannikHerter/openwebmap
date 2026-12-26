@@ -326,6 +326,18 @@ function list(...feeds: Partial<Feed>[]) {
   writeFileSync(join(root, "scripts/data/transit-feeds.jsonl"), `${lines.join("\n")}\n`);
 }
 
+/** The config.yml of an import with these feeds, as import-transit.sh writes it. */
+function imports(...paths: string[]) {
+  mkdirSync(join(root, "data/transit/build"), { recursive: true });
+  const feeds = paths.map(
+    (p) => `    ${/([\w-]+)(\.gtfs\.zip)?$/.exec(p)?.[1]}:\n      path: ${p}\n`,
+  );
+  writeFileSync(
+    join(root, "data/transit/build/config.yml"),
+    `timetable:\n  datasets:\n${feeds.join("")}`,
+  );
+}
+
 function run(args: string[], env: Record<string, string> = {}, script = "transit-feeds.py") {
   return new Promise<{ code: number; out: string }>((done) =>
     execFile(
@@ -716,6 +728,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
 
   it("fails a pull request's import when a feed that is new in it didn't load", async () => {
     const before = join(root, "before.txt");
+    imports("/transit/build/feeds/a");
     list({ id: "a" }, { id: "b" });
     writeFileSync(before, (await run(["shell"])).out);
     files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
@@ -744,6 +757,46 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     // nothing to compare with
     writeFileSync(before, "");
     expect((await run(["new", before])).code).not.toBe(0);
+  });
+
+  it("fails a pull request's import when a feed's file loaded but couldn't be taken", async () => {
+    const before = join(root, "before.txt");
+    list({ id: "a" }, { id: "b" }, { id: "c" });
+    writeFileSync(before, (await run(["shell"])).out);
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), date: "2026-12-20" };
+    await run(["download"]); // c: 404, main's import has its older file
+    // no import, or one without feeds: not a pass
+    expect((await run(["new", before])).code).not.toBe(0);
+    imports();
+    expect((await run(["new", before])).code).not.toBe(0);
+    imports("/transit/build/feeds/a", "/transit/build/feeds/b");
+    expect((await run(["new", before])).code).toBe(0);
+    // imported from the zip as it is
+    imports("/transit/build/feeds/a", "/transit/feeds/b.gtfs.zip");
+    const zip = await run(["new", before]);
+    expect(zip.code).toBe(1);
+    expect(zip.out).toMatch(
+      /^b loaded, but the import had trouble with it: could not be unpacked, imported from/m,
+    );
+    expect(zip.out).not.toMatch(/^[ac] /m);
+    // left out
+    await run(["broken", "b", "could not be unpacked"]);
+    imports("/transit/build/feeds/a");
+    const out = await run(["new", before]);
+    expect(out.code).toBe(1);
+    expect(out.out).toMatch(
+      /^b loaded, but the import had trouble with it: could not be unpacked$/m,
+    );
+    expect(out.out).not.toMatch(/^[ac] /m);
+    // our own check stumbled over it: left out as well, or the file before
+    const calendar = "service_id,monday,start_date,end_date\nd\n";
+    files["/b.zip"] = { body: gtfs(30, "", "", { "calendar.txt": calendar }), date: "2026-12-21" };
+    await run(["download"]);
+    const check = await run(["new", before]);
+    expect(check.code).toBe(1);
+    expect(check.out).toMatch(
+      /^b loaded, but the import had trouble with it: unreadable: KeyError/m,
+    );
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
