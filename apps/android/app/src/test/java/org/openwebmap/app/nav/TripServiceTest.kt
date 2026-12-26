@@ -51,6 +51,9 @@ class TripServiceTest : ViewModelTestBase() {
     private var platform: String? = null
     private var isLive = true
 
+    /** Since when there is no live data. */
+    private var since: String? = null
+
     /** The second train ends early, and they can walk from there. */
     private var walks = false
     private var chancesId: String? = null
@@ -75,7 +78,7 @@ class TripServiceTest : ViewModelTestBase() {
             plan.put("direct", JSONArray().put(JSONObject(whole.toString()).put("legs", JSONArray().put(legs.getJSONObject(0)))))
             plan.put("itineraries", JSONArray())
         }
-        return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", isLive) })).put("plan", plan).toString()
+        return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", isLive) })).put("plan", plan).put("since", since).toString()
     }
 
     private fun follow(): ServiceController<TripService> {
@@ -136,6 +139,17 @@ class TripServiceTest : ViewModelTestBase() {
         assertTrue(step!!, "Fri" in step!!)
         val text = text(shadowOf(manager).getNotification(40))!!
         assertTrue(text, "There at Fri" in text && "Probably there by" in text && "95" !in text)
+    }
+
+    @Test
+    fun `says that there are no live times, and from when its own are`() {
+        follow()
+        fun text() = text(shadowOf(manager).getNotification(40))!!
+        assertFalse(text(), "No live times now" in text())
+        since = "2026-11-20T17:45:00Z"
+        wakeAt("17:46")
+        assertTrue(text(), "No live times now" in text())
+        assertNull(alert)
     }
 
     @Test

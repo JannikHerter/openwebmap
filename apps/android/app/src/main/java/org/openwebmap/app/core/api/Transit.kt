@@ -294,7 +294,10 @@ data class Chances(
 /** What counts as sure. */
 const val SURE = 0.95
 
-data class TripChances(val chances: Chances?, val recommended: Boolean)
+data class TripChances(val chances: Chances?, val recommended: Boolean, val rated: Rated? = null)
+
+/** When a way and their own trip (null: there is none) were to end when its chances were worked out (Following.kt). */
+data class Rated(val end: Long, val own: Long?)
 
 /** What to ask for the chances of a plan's trips with, and their ids in the service's order. */
 data class ChancesToAsk(val id: String, val trips: List<String>)

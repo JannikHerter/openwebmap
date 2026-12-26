@@ -145,8 +145,8 @@ data class FollowAnswer(
 
     /**
      * With what was known of the ways of the answer `before`, unless it was about something else. How sure an arrival is
-     * goes with its times. A suggestion stays until its way loses against their trip: it must not come and go with
-     * each minute.
+     * goes with its times. A suggestion stays until its way loses against their trip, since it was made: it must not
+     * come and go with each minute.
      */
     internal fun keeping(before: FollowAnswer?): FollowAnswer {
         if (before == null || before.said != said || (!before.aboard && aboard)) return this
@@ -157,17 +157,20 @@ data class FollowAnswer(
         val old = before.plan?.itineraries.orEmpty().filter { it.id in before.known }.associateBy { vehiclesOf(it).drop(from) }
         // (their trip works again: whether another way is better than it has to be worked out)
         val again = before.broken && !broken
-        val both = own && before.own
-        // how much later than with their trip one is there
-        fun behind(way: TransitItinerary, of: FollowAnswer) = way.end - if (both) of.plan!!.itineraries.first().end else 0
+        fun ownEnd(of: FollowAnswer) = if (of.own) of.plan?.itineraries?.firstOrNull()?.end else null
+        val trip = ownEnd(this)
         val now = plan?.itineraries.orEmpty().mapNotNull { way ->
             val was = old[vehiclesOf(way)] ?: return@mapNotNull null
             val its = before.known[was.id] ?: return@mapNotNull null
-            val holds = behind(way, this) - behind(was, before) <= STEADY_MS
-            val same = timesOf(was).drop(from) == timesOf(way)
-            way.id to TripChances(its.chances?.takeIf { same }, its.recommended && holds && !again)
+            val rated = its.rated ?: Rated(was.end, ownEnd(before))
+            // (how much their trip lost meanwhile, if it is still one)
+            val lost = if (trip == null || rated.own == null) 0 else trip - rated.own
+            val holds = way.end - rated.end - lost <= STEADY_MS
+            // (how sure an arrival is when nobody says how late the trains are, nobody knows)
+            val same = since == null && was.end == way.end && timesOf(was).drop(from) == timesOf(way)
+            way.id to TripChances(its.chances?.takeIf { same }, its.recommended && holds && !again, rated)
         }.toMap()
-        return copy(known = now, knownAt = before.knownAt)
+        return copy(known = now, knownAt = before.knownAt.takeIf { since == null })
     }
 
     /**
