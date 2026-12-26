@@ -50,9 +50,9 @@ answers 429.
    speaks for the road after it and the map's limit may start a little later.
 4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
    below 20 km/h (yards); beyond the road's end or right before it, and at junctions where the next
-   road has another name; at a fork or beside a parallel road, when the other road has the sign's
-   limit; nearer to a service road, a drive or a track than to the road; signs the cameras saw
-   while they drove on another road; limits right below a roadworks sign.
+   road has another name; at a fork or beside a parallel road, a service road or a track, when the
+   other one has the sign's limit; signs the cameras saw while they drove on another road; limits
+   right below a roadworks sign.
 5. **The road in OSM today** (`osm.ts`). Left out when it has the sign's limit by now. `edited`
    says when somebody edited the road after the last photo. That is no proof that it is right: of
    75 errors confirmed by eye in Amsterdam, 56 had survived a later edit.

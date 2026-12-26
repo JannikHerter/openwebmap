@@ -111,11 +111,12 @@ describe("judge", () => {
     expect(judge(sign(), limit, along(), [[], []]).outcome).toBe("finding");
   });
 
-  it("leaves a sign to the small road it stands at", () => {
+  it("leaves a sign to the small road that has its limit", () => {
     const main = road({ limitKph: 70, distanceM: 9 });
     const small = road({ wayId: 9, names: [], limitKph: undefined, distanceM: 6, minor: true });
     const beside = along(main).map((r) => [small, ...r]);
-    expect(judge(sign(), limit, beside, []).outcome).toBe("nearer to a small road");
+    // a path beside a main road says nothing
+    expect(judge(sign(), limit, beside, []).finding?.wayId).toBe(1);
     const with30 = along(main).map((r) => [...r, { ...small, distanceM: 11, limitKph: 30 }]);
     expect(judge(sign(), limit, with30, []).outcome).toBe("a road beside it agrees");
     // photographed from the small road

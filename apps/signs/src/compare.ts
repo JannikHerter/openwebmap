@@ -29,7 +29,6 @@ export interface Finding<S extends StandingSign = PlacedSign> {
 export type Outcome =
   | "agrees"
   | "a road beside it agrees"
-  | "nearer to a small road"
   | "its road ends there"
   | "unclear at a junction"
   | "finding"
@@ -137,12 +136,12 @@ export function judge<S extends StandingSign>(
   if (((roads[1] ?? roads[0]) as Road).pastEndM > MAX_PAST_END_M) {
     return { outcome: "not beside the road" };
   }
-  // at a fork, or with a road that runs along: it may be the other one's sign
+  // at a fork, or with a road that runs along: it may be the other one's sign. (A small road without
+  // a limit says nothing: of 199 findings judged by eye, leaving those out cost 6 right ones for 3
+  // wrong ones. Many main roads have a path beside them.)
   if (roadsAhead.slice(0, NEAR).some((r) => r.some((other) => other.limitKph === limit.kph))) {
     return { outcome: "a road beside it agrees" };
   }
-  if (roadsAhead.slice(0, NEAR).some((r) => r[0]?.minor))
-    return { outcome: "nearer to a small road" };
   // cameras that drove the way the sign speaks to were on its road, unless two run side by side
   const driven = roadsOfCameras.flatMap((r) => r.slice(0, 1));
   if (driven.length && !driven.some((d) => roads.some((r) => sameRoad(d, r)))) {
