@@ -228,7 +228,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }.takeIf { prefs.layers.warnings }
     var tappedSharing by remember { mutableStateOf<Int?>(null) }
     val sharing = if (prefs.layers.sharing && !ui.offline && !navigating && ui.liveView == null) {
-        SharingLayer(vm, controller, prefs.serverUrl, view, zoom, tappedSharing) { tappedSharing = null }
+        sharingLayer(vm, controller, prefs.serverUrl, view, zoom, tappedSharing) { tappedSharing = null }
     } else null
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }

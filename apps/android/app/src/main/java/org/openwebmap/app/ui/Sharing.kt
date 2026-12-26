@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -113,7 +114,7 @@ internal fun SharingStation(vm: AppViewModel, server: String, place: Place) {
 
 /** Web: sharing/SharingLayer.tsx. A tap only keeps an index into the current answer. */
 @Composable
-internal fun SharingLayer(
+internal fun sharingLayer(
     vm: AppViewModel,
     controller: MapController?,
     server: String,
@@ -160,7 +161,7 @@ private fun SharingKey(data: SharingMap, provider: String, choose: (String) -> U
     var expanded by remember { mutableStateOf(false) }
     val selected = data.providers.find { it.id == provider }
     val all = stringResource(R.string.sharingAll)
-    val colors = SHARING_COLORS.map { Color(android.graphics.Color.parseColor(it)) }
+    val colors = SHARING_COLORS.map { Color(it.toColorInt()) }
     Column {
         LegendSteps(stringResource(R.string.layerSharing), colors.take(2), listOf(stringResource(R.string.sharingStation), stringResource(R.string.sharingFree)))
         Box {
