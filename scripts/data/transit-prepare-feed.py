@@ -97,7 +97,7 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
    unless its messages name no trips (rt_trips).
    any-number (`same_trips` in transit-feeds.jsonl): a regional train that runs twice on a day, the same
-   in all but its number, runs once on it. SNCB has 70 such trains a day. The apps don't show the number, but
+   in all but its number, runs once on it. SNCB has 55 such trains on a weekday. The apps don't show the number, but
    the boards know a neighbour's copy of a train by it: on a day with only one of the two, that one stays.
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
