@@ -1725,6 +1725,62 @@ fn address_with_a_typo_or_not() {
     assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
 }
 
+/// `layer=house`: the houses of a street hang on its document, which the layer leaves out.
+#[test]
+fn only_houses_asked_for() {
+    // a street of the town, and one of the same name with the same number in each of the villages of
+    // its district, all better known: more than the first questions let in
+    let place = |id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "country_code": "de",
+            "importance": if id == 5000 { 0.01 } else { 0.1 }, "centroid": [at.0, at.1],
+            "address": { "city": city, "county": "Landkreis Tübingen" },
+        });
+        match number {
+            Some(n) => {
+                c["osm_key"] = "building".into();
+                c["address_type"] = "house".into();
+                c["housenumber"] = n.into();
+                c["address"]["street"] = "Lindenweg".into();
+            }
+            None => c["name"] = serde_json::json!({ "name": "Lindenweg" }),
+        }
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let town = (9.05, 48.52);
+    let mut places = vec![
+        dumped("de", 4999, "place=town", 0.5, "Tübingen", town),
+        place(5000, "Tübingen", town, None),
+        place(5001, "Tübingen", town, Some("5")),
+    ];
+    for i in 0..80 {
+        let at = (8.0 + i as f64 * 0.01, 48.1);
+        places.push(place(6000 + i, &format!("Dorf{i}"), at, None));
+        places.push(place(7000 + i, &format!("Dorf{i}"), at, Some("5")));
+    }
+    let (_dir, e) = index_of("only-houses", places);
+    for (q, id) in [
+        ("Hauptstra%C3%9Fe+3+K%C3%B6ln", 1002),
+        // a named place at the address
+        ("Hauptstra%C3%9Fe+5+K%C3%B6ln", 42),
+        // written apart, and in other words
+        ("Rastatterstra%C3%9Fe+7", 3001),
+        ("Rastatterstr.+7", 3001),
+        // with a typo
+        ("Hautpstra%C3%9Fe+3+Berlin", 2001),
+        ("Lindenweg+5+T%C3%BCbingen", 5001),
+    ] {
+        for layers in ["", "&layer=house", "&layer=house&layer=street"] {
+            assert_eq!(ids(&e, &format!("q={q}{layers}")).first(), Some(&id), "{q}{layers}");
+        }
+        let houses = features(&e, &format!("q={q}&layer=house"), false);
+        assert!(houses.iter().all(|f| f["properties"]["housenumber"].is_string()), "{q}: {houses:?}");
+        let streets = features(&e, &format!("q={q}&layer=street"), false);
+        assert!(streets.iter().all(|f| f["properties"]["housenumber"].is_null()), "{q}: {streets:?}");
+    }
+}
+
 /// The typo search compares a short last word with the names the other words found, and goes back
 /// to the word list when there are too many of them.
 #[test]

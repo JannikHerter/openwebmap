@@ -314,6 +314,26 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds an address when only houses are asked for`() {
+        // e2e_tests.rs `only_houses_asked_for`: the houses hang on their street, which the layer leaves out
+        for ((q, number) in listOf(
+            "Münzgasse 32 Tübingen" to "32",
+            "Marktgasse 6 Tübingen" to "4-6",
+            // with a typo
+            "Münzgsase 32 Tübingen" to "32",
+        )) {
+            for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+                val hit = ask("/api", "q" to q, *layers.map { "layer" to it }.toTypedArray()).first()
+                assertEquals("$q $layers", number, hit.s("housenumber"))
+            }
+            val houses = ask("/api", "q" to q, "layer" to "house")
+            assertTrue("$q: $houses", houses.all { it.s("housenumber") != null })
+            val streets = ask("/api", "q" to q, "layer" to "street")
+            assertTrue("$q: $streets", streets.all { it.s("housenumber") == null })
+        }
+    }
+
+    @Test
     fun `what the search for the houses of misspelled streets leaves alone`() {
         // e2e_tests.rs `address_with_a_typo_or_not`
         // no typo: the street lacks the number, and a similar one that has it is another address
