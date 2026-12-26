@@ -1,0 +1,60 @@
+name: Address rules, sealed countries
+# On a throwaway branch only, never merged: is the score of a region the same, however it is cut?
+on:
+  push:
+    branches: [t3/address-rules-trial]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: address-rules-trial
+  cancel-in-progress: false
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 40 }
+  region:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { slot: 0, id: lu, cc: lu, pbf: luxembourg, dump: luxemburg, sizes: "9000000 60000 20000" }
+          - { slot: 1, id: de-bb, cc: de, pbf: germany/brandenburg, dump: germany, sizes: "9000000 150000 50000" }
+    env:
+      DAY: "261221"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/cache@v5
+        with:
+          path: engine/target
+          key: address-lab-${{ github.sha }}
+          restore-keys: address-lab-
+      - name: Compile and download, side by side
+        run: |
+          curl -fsSI -o /dev/null --retry 3 --retry-all-errors --connect-timeout 20 https://download.geofabrik.de/europe/${{ matrix.pbf }}-$DAY.osm.pbf   # fail now, not in ten minutes
+          mkdir -p data out; source scripts/data/duckdb.sh; install_duckdb "$PWD/data/bin"
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          get https://download.geofabrik.de/europe/${{ matrix.pbf }}-$DAY.osm.pbf data/osm.pbf & a=$!
+          get https://download1.graphhopper.com/public/europe/${{ matrix.dump }}/photon-dump-${{ matrix.dump }}-release-261220.jsonl.zst data/dump.zst & b=$!
+          DUCKDB=$PWD/data/bin/duckdb engine/tools/address-lab/truth.sh "${{ matrix.id }}" data/truth.tsv data/raw & c=$!
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool zstd) > /dev/null 2>&1 & e=$!
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living -p address-lab 2>&1 | tail -3) & d=$!
+          for p in $a $b $c $d $e; do wait $p; done; rm -rf data/raw
+          osmium tags-filter data/osm.pbf -o data/some.osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' 'nwr/addr:*' nwr/postal_code nwr/boundary=postal_code r/type=associatedStreet,street
+          mv data/some.osm.pbf data/osm.pbf; head -3 data/truth.tsv
+      - name: Cut in three ways
+        run: |
+          B=engine/target/release; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          zstd -dc data/dump.zst | $B/address-lab slim - > data/dump.slim; rm data/dump.zst
+          for m in ${{ matrix.sizes }}; do
+            MOST=$m t node engine/tools/address-lab/country.ts data ${{ matrix.cc }} 2> out/log-$m.txt || { tail -20 out/log-$m.txt; exit 1; }
+            mv data/score.txt out/score-$m.txt; sort data/misses.txt > out/misses-$m.txt; tail -2 out/log-$m.txt; grep pieces out/log-$m.txt
+          done
+          cat out/score-9000000.txt; cd out; for m in ${{ matrix.sizes }}; do cmp score-9000000.txt score-$m.txt && cmp misses-9000000.txt misses-$m.txt && echo "$m: equal"; done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "out-${{ matrix.id }}", path: out, retention-days: 30 }
