@@ -1078,6 +1078,69 @@ fn a_street_without_the_number_in_the_town_typed() {
     assert_eq!(ids(&e, "q=Gartenstraße+17+Tübingen")[..2], [10, 21]);
 }
 
+/// "Reinach AG": the canton's letters behind a town, where only the town of the houses has them.
+/// Without the house, the street in that town comes, not nothing or a street elsewhere.
+#[test]
+fn letters_of_the_canton_behind_a_town() {
+    let place = |cc: &str, id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}"}}]}}"#)
+    };
+    // country, address, postcode, position
+    let aargau = ("ch", r#""city":"Reinach","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
+    let aargau_post = ("ch", r#""city":"Reinach AG","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
+    let basel = ("ch", r#""city":"Reinach","county":"Bezirk Arlesheim","state":"Basel-Landschaft""#, "4153", (7.59, 47.49));
+    let brugg = ("ch", r#""city":"Brugg","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
+    let brugg_post = ("ch", r#""city":"Brugg AG","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
+    let windisch = ("ch", r#""city":"Windisch","county":"Bezirk Brugg","state":"Aargau""#, "5210", (8.22, 47.48));
+    let mauren = ("li", r#""city":"Mauren","county":"Unterland""#, "9493", (9.54, 47.22));
+    let germany = ("de", r#""city":"Reinach","state":"Bayern""#, "80331", (11.5, 48.1));
+    type At<'a> = (&'a str, &'a str, &'a str, (f64, f64));
+    let street = |id: u64, name: &str, importance: f64, (cc, address, pc, (lon, lat)): At| {
+        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":{importance},"name":{{"name":"{name}"}},"address":{{{address}}},"postcode":"{pc}","centroid":[{lon},{lat}]"#))
+    };
+    let house = |id: u64, name: &str, hn: &str, (cc, address, pc, (lon, lat)): At| {
+        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}",{address}}},"postcode":"{pc}","centroid":[{lon},{lat}]"#))
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"ch","name":{"name":"Schweiz/Suisse/Svizzera/Svizra"}},{"country_code":"li","name":{"name":"Liechtenstein"}},{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        street(1, "Hauptstrasse", 0.05, aargau),
+        house(10, "Hauptstrasse", "11", aargau_post),
+        street(2, "Hauptstrasse", 0.06, basel),
+        house(20, "Hauptstrasse", "12", basel),
+        street(3, "Hauptstrasse", 0.07, germany),
+        house(30, "Hauptstrasse", "13", germany),
+        street(4, "Bahnhofstrasse", 0.05, brugg),
+        house(40, "Bahnhofstrasse", "1", brugg_post),
+        street(5, "Bahnhofstrasse", 0.06, windisch),
+        house(50, "Bahnhofstrasse", "1", windisch),
+        street(6, "Oxnerweg", 0.05, mauren),
+        house(60, "Oxnerweg", "15", mauren),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("letters");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("Hauptstrasse 11 Reinach AG", 10),
+        ("Hauptstrasse Reinach AG", 1),
+        ("Hauptstrasse 10 Reinach AG", 1),
+        // the houses are in "Reinach AG", the street in Reinach has none: also with the canton's name
+        ("Hauptstrasse 10 Reinach Aargau", 1),
+        ("Hauptstrasse 10, 5734 Reinach AG", 1),
+        ("Hauptstrasse 9999 Reinach (AG)", 1),
+        ("Hauptstrasse 10 Reinach BL", 2),
+        ("Hauptstrasse 12 Reinach BL", 20),
+        ("Bahnhofstrasse 999 Brugg AG", 4),
+        ("Oxnerweg 15 Mauren FL", 60),
+        ("Oxnerweg 99 Mauren FL", 6),
+    ] {
+        assert_eq!(ids(&e, &format!("q={}", q.replace(' ', "+"))).first(), Some(&id), "{q}");
+    }
+}
+
 /// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
 /// Elsewhere "14/1" is another house than 14.
 #[test]
