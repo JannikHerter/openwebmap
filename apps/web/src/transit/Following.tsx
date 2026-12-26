@@ -3,7 +3,7 @@ import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { type AppState, useDispatch } from "../state.tsx";
-import { useFollowedTrip } from "./FollowTrip.tsx";
+import { OVER_MS, useFollowedTrip } from "./FollowTrip.tsx";
 import {
   brokenAt,
   followedRides,
@@ -58,15 +58,20 @@ function useNow(): number {
   return now;
 }
 
-/** How the trip does, asked for every minute. */
-function useAnswer(question: string) {
+/** How the trip does, asked for every minute until `over`. */
+function useAnswer(question: string, over: number) {
   const [answer, setAnswer] = useState<Answer>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     let first = true;
+    let last = 0;
     const ask = async () => {
+      const now = Date.now();
+      // (somebody may look at it every few seconds)
+      if (now > over || now - last < 20_000) return;
+      last = now;
       try {
         const found: Answer = { ...(await fetchFollowed(question, signal)), at: Date.now() };
         if (signal.aborted) return;
@@ -87,7 +92,7 @@ function useAnswer(question: string) {
       stop();
       controller.abort();
     };
-  }, [question]);
+  }, [question, over]);
   return { answer, failed };
 }
 
@@ -166,6 +171,7 @@ export function Following({ trip, query }: Followed) {
   const zoneAt = useZoneAt();
   const { answer, failed } = useAnswer(
     JSON.stringify({ query, rides: followedRides(trip) ?? [], said }),
+    trip.end + OVER_MS,
   );
   const shown = answer?.rides ? withLive(trip, answer.rides) : trip;
   const rides = ridesOf(shown);
@@ -226,8 +232,8 @@ export function Following({ trip, query }: Followed) {
         </div>
       )}
       {lost || way ? (
-        <div className="follow-way" role="alert">
-          <h2>{problem}</h2>
+        <div className="follow-way">
+          <h2 role="alert">{problem}</h2>
           {way ? (
             <>
               <div className="leg-stops">

@@ -10,7 +10,7 @@ import { optionsQuery, planUrl, type TransitItinerary } from "./motis.ts";
 type Followed = NonNullable<AppState["following"]>;
 
 /** So long after it should have ended a trip is not offered any more. */
-const OVER_MS = 3 * 3_600_000;
+export const OVER_MS = 3 * 3_600_000;
 
 /** The trip somebody is on: a phone forgets a page that isn't looked at. */
 export function useFollowedTrip() {

@@ -104,7 +104,9 @@ test("a train that will be missed: how to go on, and that way from then on", asy
   expect(app.$(".follow-way")).toBeNull();
   late = 6;
   await tick(8 * MIN);
-  await waitFor(() => expect(app.text(".follow-way")).toContain("miss ICE 118 in Köln Messe/Deutz"));
+  await waitFor(() =>
+    expect(app.text(".follow-way")).toContain("miss ICE 118 in Köln Messe/Deutz"),
+  );
   expect(app.text(".follow-way")).toMatch(/ICE 104.*Köln Hbf.*Düsseldorf Hbf/);
   await waitFor(() => expect(app.text(".follow-way")).toMatch(/There at .*95% sure by /));
   // (that change is not promised any more)
