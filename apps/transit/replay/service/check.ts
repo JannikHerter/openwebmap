@@ -4,6 +4,7 @@
 //
 // Asks the service's own code for connections and their chances and sends a traveller along each of them through what really
 // happened. A day's file needs those of the days around it next to it. `ONLY=3` (a question) with `TRACE=1` tells the trips.
+// `KNOWS=stop` or `KNOWS=app`: what a traveller hears on the way, see `KNOWS`.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -26,6 +27,14 @@ const OVERDUE = 20 * MIN;
 /** Then nobody is there any more. */
 const GIVE_UP = 36 * 60 * MIN;
 
+/**
+ * What somebody knows who has to change the plan. `all`: how late every vehicle is, everywhere, and what is cancelled, ten minutes
+ * before. `stop`: that of the vehicles at the stop where they stand, as on a departure board. `app`: the timetable, which is all that
+ * the app has where there is no live data, and that a vehicle they wait for hasn't come.
+ */
+const KNOWS = process.env.KNOWS ?? "all";
+if (!["all", "stop", "app"].includes(KNOWS)) throw new Error(`KNOWS=${KNOWS}?`);
+
 interface Call {
   stop: string;
   arr: number;
@@ -33,6 +42,9 @@ interface Call {
   /** What happened; NEVER: didn't stop here. */
   realArr: number;
   realDep: number;
+  /** Nobody reported how late: it counts as late as at the stop before it, or as at the first one that was reported. */
+  noArr: boolean;
+  noDep: boolean;
 }
 type Trip = Call[];
 
@@ -97,6 +109,8 @@ async function load(file: string): Promise<Map<string, Trip>> {
           dep,
           realArr: off || f[7]?.includes("A") ? NEVER : realArr,
           realDep: off || f[7]?.includes("D") ? NEVER : realDep,
+          noArr: num(f[2]) === undefined || f[3] === "N",
+          noDep: num(f[5]) === undefined || f[6] === "N",
         };
       }),
     );
@@ -167,8 +181,13 @@ const between = (a: string, b: string) =>
   a === b ? (change.get(`${a} ${a}`) ?? 2 * MIN) : (onFoot(a).get(b) ?? NEVER) * 1000;
 const goes = (r: Ride) => call(r, "on").realDep < NEVER && call(r, "off").realArr < NEVER;
 
-/** When everybody hears that this ride isn't possible: before the first stretch on which the vehicle doesn't run, as in ../src/world.rs. */
+/**
+ * When one hears that this ride isn't possible: before the first stretch on which the vehicle doesn't run, as in ../src/world.rs. Who
+ * has only the app hears it never: they wait, or sit in it where it ends.
+ */
 function told({ trip, on, off }: Ride): number {
+  if (KNOWS === "app")
+    return (trip[on] as Call).realDep === NEVER ? (trip[on] as Call).dep + OVERDUE : NEVER;
   const runs = (i: number) =>
     (trip[i] as Call).realDep < NEVER && (trip[i + 1] as Call).realArr < NEVER;
   let first = (trip[on] as Call).realDep === NEVER ? on : off - 1;
@@ -178,9 +197,13 @@ function told({ trip, on, off }: Ride): number {
   return (trip[first] as Call).dep - NOTICE;
 }
 
-/** How late a vehicle is as far as one can know at `now`, NEVER if this ride of it is known not to be. */
-function lateAt(r: Ride, now: number): number {
+/** How late a vehicle is as far as one can know at `now` who stands at `stop`, NEVER if this ride of it is known not to be. */
+function lateAt(r: Ride, now: number, stop: string): number {
+  const isHere = call(r, "on").stop === stop;
+  if (KNOWS !== "all" && !isHere) return 0;
   if (!goes(r) && now >= told(r)) return NEVER;
+  if (KNOWS === "app")
+    return call(r, "on").realDep > now ? Math.max(0, now - call(r, "on").dep) : 0;
   let late = 0;
   for (const c of r.trip) {
     if (c.realArr <= now) late = c.realArr - c.arr;
@@ -262,10 +285,13 @@ async function lookAgain(
   /** Who came here with a vehicle has to change: not aboard the next one from here before that. */
   changed = ready,
   deeper = LEVELS,
+  /** Where one stands now. */
+  standing = stop,
 ): Promise<{ rides: Ride[]; at: number } | undefined> {
   if (stop === to) return { rides: [], at: ready };
   const { itineraries } = await motis.plan(
-    query(ready - OVERDUE, false, stop, to, 8),
+    // (what should have left may still come, which the app doesn't say)
+    query(KNOWS === "app" ? ready : ready - OVERDUE, false, stop, to, 8),
     here(stop),
     here(to),
   );
@@ -276,7 +302,7 @@ async function lookAgain(
     const rides = ridesOf(it);
     let [at, where] = [ready, stop];
     for (const [i, r] of rides.entries()) {
-      const late = lateAt(r, now);
+      const late = lateAt(r, now, standing);
       const there =
         i === 0 && where === call(r, "on").stop
           ? Math.max(at, changed)
@@ -310,7 +336,7 @@ async function lookAgain(
       if (s.at < (seen.get(s.where)?.at ?? best?.at ?? NEVER)) seen.set(s.where, s);
     for (const s of [...seen.values()].sort((x, y) => x.at - y.at).slice(0, 4)) {
       const change = s.at + between(s.where, s.where);
-      const on = await lookAgain(s.where, now, s.at, to, change, deeper - 1);
+      const on = await lookAgain(s.where, now, s.at, to, change, deeper - 1, standing);
       if (on && on.at < (best?.at ?? NEVER)) best = { rides: [...s.rides, ...on.rides], at: on.at };
     }
   }
@@ -321,7 +347,7 @@ async function lookAgain(
 async function follow(it: MotisItinerary, from: string, to: string, start: number) {
   let rides = ridesOf(it);
   // where one is, since when, and from when on one can be aboard of something that leaves there
-  let [stop, ready, changed, again] = [from, start, start, 0];
+  let [stop, ready, changed, again, unseen] = [from, start, start, 0, 0];
   const giveUp = start + GIVE_UP;
   const arrive = (at: Call) => {
     [stop, ready] = [at.stop, at.realArr];
@@ -330,6 +356,8 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
   for (let i = 0; i < rides.length; ) {
     const r = rides[i] as Ride;
     const on = call(r, "on");
+    // (what is said of them hangs on times that nobody reported)
+    if ((on.noDep && on.realDep < NEVER) || (call(r, "off").noArr && goes(r))) unseen++;
     const there = stop === on.stop ? changed : ready + between(stop, on.stop);
     const known = goes(r) ? NEVER : told(r);
     let now: number | undefined;
@@ -337,7 +365,7 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
     const missed = !cancelled && on.realDep < there;
     if (cancelled) now = Math.max(ready, known);
     else if (missed) now = there;
-    else if (again && on.realDep > Math.max(ready, on.dep + OVERDUE))
+    else if ((again || KNOWS === "app") && on.realDep > Math.max(ready, on.dep + OVERDUE))
       now = Math.max(ready, on.dep + OVERDUE);
     if (now === undefined) {
       // (it ends before one is there, which nobody knew: out at the last stop it serves)
@@ -355,10 +383,11 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
       if (off === r.off) {
         i++;
         if (i === rides.length)
-          return { at: stop === to ? ready : ready + between(stop, to), again };
+          return { at: stop === to ? ready : ready + between(stop, to), again, unseen };
         continue;
       }
-      now = Math.max(ready, known);
+      // (who hears it nowhere is where it ended)
+      now = known === NEVER ? ready : Math.max(ready, known);
     } else {
       // (who has walked over and missed it is there; the time to change is over)
       if (missed) [stop, ready, changed] = [on.stop, there, there];
@@ -366,24 +395,29 @@ async function follow(it: MotisItinerary, from: string, to: string, start: numbe
         `    ${clock(now)} at ${stop}: ${cancelled ? "cancelled" : missed ? "missed" : "overdue"} the ${clock(on.dep)}`,
       );
     }
-    if (stop === to) return { at: ready, again };
+    if (stop === to) return { at: ready, again, unseen };
     now = Math.max(now, ready);
     let found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
-    for (; !found && now < giveUp; now += 60 * MIN)
+    while (!found && now < giveUp) {
+      now += 60 * MIN;
       found = (await lookAgain(stop, now, now, to, Math.max(now, changed)))?.rides;
-    if (!found || ++again > 30) return { at: NEVER, again };
+    }
+    if (!found || ++again > 30) return { at: NEVER, again, unseen };
     [ready, changed] = [now, Math.max(now, changed)];
-    // the late one is still the best: wait for it
-    if (found[0]?.trip === r.trip && goes(r) && on.realDep >= changed) {
+    // the late one is still the best: wait for it. Or it comes before what one waits for instead
+    const next = found[0] && call(found[0], "on");
+    const comes =
+      KNOWS === "app" && next?.stop === stop && on.stop === stop && on.realDep <= next.dep;
+    if ((found[0]?.trip === r.trip || comes) && goes(r) && on.realDep >= changed) {
       trace(`    ${clock(on.realDep)} (${clock(on.dep)}) ${on.stop} waited for`);
       arrive(call(r, "off"));
       if (++i === rides.length)
-        return { at: stop === to ? ready : ready + between(stop, to), again };
+        return { at: stop === to ? ready : ready + between(stop, to), again, unseen };
       continue;
     }
     [rides, i] = [found, 0];
   }
-  return { at: ready, again };
+  return { at: ready, again, unseen };
 }
 
 /** The same dice as ../src/main.rs has (SplitMix64). */
@@ -406,7 +440,7 @@ function kilometres(a: string, b: string): number {
 }
 
 console.log(
-  "day\tquestion\tby\tasked\ttrip\trecommended\trides\tleaves\tplanned\tlikely\tsure\tin_time\tguessed\tthere\tagain\tbefore\tsaid",
+  "day\tquestion\tby\tasked\ttrip\trecommended\trides\tleaves\tplanned\tlikely\tsure\tin_time\tguessed\tthere\tagain\tunseen\tbefore\tsaid",
 );
 const loaded = new Map<string, Map<string, Trip>>();
 for (const file of files) {
@@ -483,7 +517,7 @@ for (const file of files) {
       trace(
         `${day} ${id}.${i} ${from} to ${to}, ${arriveBy ? "by" : "from"} ${clock(time)}: ${clock(leaves)} - ${clock(Date.parse(it.endTime))}, half ${clock(Date.parse(c?.chances?.likely ?? "") || NEVER)}, sure ${clock(Date.parse(c?.chances?.sure ?? "") || NEVER)} ${c?.chances?.inTime ?? ""}${c?.recommended ? " recommended" : ""}`,
       );
-      const { at, again } = await follow(it, from, to, leaves);
+      const { at, again, unseen } = await follow(it, from, to, leaves);
       trace(`  there at ${clock(at)}`);
       const m = (t: number | string | undefined) => {
         const ms = typeof t === "string" ? Date.parse(t) : (t ?? Number.NaN);
@@ -506,6 +540,7 @@ for (const file of files) {
           c?.chances?.guessed ? 1 : 0,
           m(at),
           again,
+          unseen,
           chanceBefore(arrivals.get(i), at),
           (arrivals.get(i)?.arrivals ?? [])
             .map((a) => `${m(a.time)}:${a.chance.toPrecision(3)}`)
