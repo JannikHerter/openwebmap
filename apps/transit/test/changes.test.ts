@@ -349,8 +349,10 @@ describe("how often a change fails", () => {
     expect(await warned(frankfurt, basel)).toBe(true);
     expect(await warned(zurich, basel)).toBe(false);
     // in Switzerland for longer than that, or not yet
-    expect(await warned(frankfurt, zurich, [[25, basel]])).toBe(false);
-    expect(await warned(frankfurt, zurich, [[35, basel]])).toBe(true);
+    // (before it leaves its last stop on the way)
+    const near: [number, [number, number]] = [86, zurich];
+    expect(await warned(frankfurt, zurich, [[25, basel], near])).toBe(false);
+    expect(await warned(frankfurt, zurich, [[27, basel], near])).toBe(true);
     // where nothing was measured the place of the change counts
     expect(await warned([48.2, 16.4], frankfurt)).toBe(true);
   });

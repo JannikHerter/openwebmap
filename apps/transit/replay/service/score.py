@@ -10,6 +10,11 @@ from collections import defaultdict
 
 HALF = [a for a in sys.argv[1:] if a in ("odd", "even", "seen")]
 rows = [r for a in sys.argv[1:] if a not in HALF for r in csv.DictReader(open(a), delimiter="\t")]
+answered = {(r["day"], r["question"]) for r in rows if r["recommended"] == "1"}
+for r in rows:
+    # (the apps show no percentage then)
+    if r["guessed"] == "1":
+        r["sure"] = r["likely"] = r["in_time"] = ""
 for half in HALF:
     rows = [r for r in rows if (r["unseen"] == "0" if half == "seen" else int(r["day"][-2:]) % 2 == (half == "odd"))]
 there = lambda r: float("inf") if r["there"] == "never" else float(r["there"])  # noqa: E731
@@ -35,9 +40,9 @@ def share(rows, what):
 leave, arrive = ([r for r in rows if r["by"] == w] for w in ("leave", "arrive"))
 print(len(days), "days,", len({(r["day"], r["question"]) for r in rows}), "questions,", len(rows), "connections")
 silent = [r for r in arrive if not r["in_time"]]
-answered = {(r["day"], r["question"]) for r in rows if r["recommended"] == "1"}
 silent_questions = list({(r["day"], r["question"]): r for r in rows if (r["day"], r["question"]) not in answered}.values())
 print(len(silent_questions), "questions have no answer: they count as recommended without a 95 % time")
+print(f"{sum(r['recommended'] == '1' and r['guessed'] == '1' for r in rows)} recommended and {sum(r['guessed'] == '1' for r in rows)} of all connections are only guessed at: no percentage")
 print(f"{sum(r['recommended'] == '1' for r in silent)} recommended and {len(silent)} of all connections with \"arrive by\" have no chances: left out below")
 for name, some in (("recommended", lambda r: r["recommended"] == "1"), ("all", lambda r: True)):
     of = [r for r in leave if some(r)]

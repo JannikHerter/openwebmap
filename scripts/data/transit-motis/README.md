@@ -407,7 +407,7 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
   and `guessed` (no delays measured where one gets on or off, on the trip or for 1 in 100 or more behind it). No `arrivals`: the trip isn't there any more, or arrives after `until`, or MOTIS gave up.
-- **Limits:** it gives up after `timeout` seconds (the service asks for 8), which it looks at in each step, and when there are more than 3 million rides from stop to stop to look at, or ways to go on worth keeping: some 350 MB. Paris to Berlin
+- **Limits:** it gives up after `timeout` seconds (the service asks for 8), which it looks at in each step (but not within its first two searches over all stops, which can't be stopped, as in a plan), and when there are more than 3 million rides from stop to stop to look at, or ways to go on worth keeping: some 350 MB. Paris to Berlin
   has 6.6 million (1 GB and 7 to 9 s on a busy laptop), and 2 of the 81 plans measured below have too many. The service asks for one plan's chances at a time.
 - **On the way:** `aboard` with a trip says that one already sits in the vehicle of its first ride. Its chances then start in that vehicle, and `fromOffsets` are the stops it still gets to, for what
   else one can do ([following a trip](../../../docs/data-sources/transit.md#following-a-trip)).

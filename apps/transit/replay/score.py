@@ -6,6 +6,7 @@ from collections import defaultdict
 
 TRAVELLERS = "foresight today today_wary naive live buffer2 buffer5 roomy1 roomy2 roomy5 wary wary1 borrowed guess strategy".split()
 NEVER = 500_000_000
+GIVE_UP = 30 * 3600  # as in src/ride.rs: not there by then
 RIVAL = os.environ.get("RIVAL", "guess")  # the best simple rule of the try-out days
 
 rows = []
@@ -63,7 +64,8 @@ def report(title, rows):
               f"{ok - m[RIVAL][3]:+.1f} ({pts[50]:+.1f} to {pts[1949]:+.1f}) |")
     # (a time that can't be named isn't shown: said how often that is, and what the share is if it counts as broken)
     said = {p: [r for r in rows if r["p" + str(p)] < NEVER] for p in (50, 80, 90, 95)}
-    sure = [f"{p} %: {100 * sum(r['strategy'] <= r['p' + str(p)] for r in rs) / max(1, len(rs)):.1f} % (named for {100 * len(rs) / len(rows):.0f} %, of all trips {100 * sum(r['strategy'] <= r['p' + str(p)] < NEVER for r in rs) / len(rows):.1f} %)"
+    there = lambda r, p: r["strategy"] <= r["p" + str(p)] and r["strategy"] != GIVE_UP  # noqa: E731
+    sure = [f"{p} %: {100 * sum(there(r, p) for r in rs) / max(1, len(rs)):.1f} % (named for {100 * len(rs) / len(rows):.0f} %, of all trips {100 * sum(there(r, p) for r in rs) / len(rows):.1f} %)"
             for p, rs in said.items()]
     wait = sorted((r["p95"] - r["timetable"]) / 60 for r in rows)
     print(f"\nSaid and true: {', '.join(sure)}. The 95 % time is {wait[len(wait) // 2]:.0f} minutes after the timetable's (median). "
