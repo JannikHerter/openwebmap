@@ -328,13 +328,16 @@ const tokensOf = (text: string): Token[] =>
 const GLUED = new RegExp(
   `^(${W.DAYS.flatMap(([, p]) => foldWords(p))
     .filter((w) => /(tag|day|dag|abend)$/.test(w))
-    .join("|")})(morgen|fruh|vormittag|mittag|nachmittag|abend|nacht|ochtend|middag|avond)$`,
+    .join(
+      "|",
+    )})(morgen|fruh|vormittag|mittag|nachmittag|abend|nacht|ochtend|middag|avond|s?brunch|sfruhstuck)$`,
 );
-/** "Sonntagmorgen" is two words, and its morning isn't "tomorrow". */
+/** "Sonntagmorgen", "Sonntagsbrunch" is two words, and its morning isn't "tomorrow". */
 function unglue(t: Token): Token[] {
   const m = GLUED.exec(t.text);
   if (!m) return [t];
-  const part = m[2] === "morgen" ? "morgens" : m[2];
+  // ("Sonntagsbrunch")
+  const part = m[2] === "morgen" ? "morgens" : m[2]?.replace(/^s(?=[bf])/, "");
   return [m[1], part].map((w, i) => ({
     raw: w as string,
     text: w as string,
@@ -1664,7 +1667,12 @@ function readStop(
       kind &&
       !isMeal(kind.find) &&
       (!stop.find.length || VAGUE.has(stop.find.join())) &&
-      (stop.cuisine || stop.dish)
+      (stop.cuisine ||
+        stop.dish ||
+        // ("breakfast with gluten-free bread")
+        (kind.find.join() === "shop=bakery" &&
+          !isShop(p) &&
+          stop.traits.some((t) => MORNING.has(t.id))))
     ) {
       let j = i - 1;
       while (
@@ -2431,100 +2439,143 @@ function inTheOpen(question: string, previous: AskQuery): RulesResult | undefine
   return { query: { ...previous, notUnderstood }, left };
 }
 
-/** Where and when somebody misses it: "gibt es hier kein …", "is there really no …". */
-// (what it took it keeps: looking for other ways to split "in der hier hier …" would take forever)
-const MISSED_AT =
-  "(?=(?<at>(?:\\s+(?:(?:hier|da|dort|denn|wirklich|eigentlich|echt|noch|sonst|gar|heute|morgen|jetzt|here|really|actually|today|vandaag|ici|vraiment|donc)(?!\\p{L})|(?:in|im|am|bei|an|near|at|à|bij) (?:(?:der|dem|den|the|la|le|de) )?(?:(?:Bad|St|Sankt|Neu|New|Saint)[. -])?[\\p{L}-]+))*))\\k<at>";
 /** What nobody misses: "gibt es keine Musik?", "is there no entry fee?" */
 const NOT_MISSED =
-  "(?!\\s*(?:musik|eintritt|geb[üu]hr|kosten|wartezeit|raucher|hunde|kinder|kette|music|entry|entrance|fee|cover|charge|smoking|queue|wait|dogs|kids|children|chain|muziek|entree|roken|ketens?|honden|musique|frais|attente|chiens|enfants|cha[îi]ne)(?:$|\\P{L}|en|s))";
-const ASKED_FIRST =
-  "^(?<front>\\s*(?:(?:und|aber|also|warum|wieso|and|but|so|why|en|maar|waarom|et|mais|pourquoi|est-ce)(?!\\p{L})[\\s,]*(?:qu['’])?)*(?:(?:hier|in [\\p{L}-]+|here|ici|à [\\p{L}-]+)\\s+)?";
-/** "Gibt es hier kein veganes Restaurant?" asks for one. */
-const MISSED: Array<[RegExp, (front: string, no: string) => string]> = [
+  "(?!\\s*(?:(?:live[- ]?)?(?:musik|music|muziek|musique)|eintritt|geb[üu]hr|kosten|wartezeit|raucher|hunde|kinder|kette|entry|entrance|fee|cover|charge|smoking|queue|wait|dogs|kids|children|chain|entree|roken|ketens?|honden|frais|attente|chiens|enfants|cha[îi]ne)(?:$|\\P{L}|en|s))";
+/** Up to there no comma, and not much. */
+const [FRONT, GAP] = ["^(?<front>[^,;.:?!]{0,40}?", "(?<gap>[^,;.:?!]{0,60}?)"];
+/** "Gibt es hier kein veganes Restaurant?" asks for one: how it asks, what says no, and what to read. */
+const MISSED: Array<[RegExp, (no: string) => string]> = [
   [
     new RegExp(
-      `${ASKED_FIRST}(?:gibt['’]?s|gibt es|gibt’s|haben (?:die|sie|wir)|habt ihr|hat (?:er|sie|es|der|das))${MISSED_AT}\\s+)(?<no>kein(?:e[nrs]?|s)?)(?!\\p{L})${NOT_MISSED}`,
+      `${FRONT}(?<!\\p{L})(?:gibt['’]?s|(?:es )?gibt(?: es)?|haben (?:die|sie|wir)|habt ihr|hat (?:er|sie|es|der|das))(?!\\p{L})${GAP}\\s)(?<no>kein(?:e[nrs]?|s)?|nichts)(?!\\p{L})${NOT_MISSED}`,
       "iu",
     ),
-    (front, no) => front + no.replace(/^k/i, ""),
+    (no) => (/^n/i.test(no) ? "etwas" : no.slice(1)),
   ],
   [
     new RegExp(
-      `${ASKED_FIRST}(?:(?:is|are) there|there(?: is| are|['’]s))${MISSED_AT}\\s+)(?<no>no|not an?|not any)(?!\\p{L})${NOT_MISSED}`,
+      `${FRONT}(?<!\\p{L})(?:(?:is|are) there|there(?: is| are|['’]s))(?!\\p{L})${GAP}\\s)(?<no>no|not an?|not any|nothing)(?!\\p{L})${NOT_MISSED}`,
       "iu",
     ),
-    (front) => `${front}any`,
-  ],
-  [
-    new RegExp(`${ASKED_FIRST})(?<no>isn['’]?t there|aren['’]?t there)(?!\\p{L})`, "iu"),
-    (front) => `${front}is there`,
+    (no) => (/^noth/i.test(no) ? "something" : "any"),
   ],
   [
     new RegExp(
-      `${ASKED_FIRST}(?:is|zijn) er${MISSED_AT}\\s+)(?<no>geen|niet een)(?!\\p{L})${NOT_MISSED}`,
+      `${FRONT}(?<!\\p{L}))(?<gap>)(?<no>(?:is|are)n['’]?t there|there (?:(?:is|are)n['’]?t|(?:is|are) not))(?!\\p{L})(?!\\s+(?:any|an?)\\s*${NOT_MISSED.replace("?!", "?=")})`,
       "iu",
     ),
-    (front) => `${front}een`,
+    () => "is there",
   ],
   [
     new RegExp(
-      `${ASKED_FIRST})(?<no>(?:il\\s+)?(?:n['’]\\s?)?y\\s+a(?:-t-il)?${MISSED_AT}\\s+(?:pas|aucune?)\\s*(?:de(?=\\s)|d['’]|une?(?=\\s)|des(?=\\s))?)${NOT_MISSED}`,
+      `${FRONT}(?<!\\p{L})(?:(?:is|zijn) er|er (?:is|zijn))(?!\\p{L})${GAP}\\s)(?<no>geen|niet een|niets|niks)(?!\\p{L})${NOT_MISSED}`,
       "iu",
     ),
-    (front, no) =>
-      `${front}${no.replace(/n['’]\s?/iu, "").replace(/(?:pas|aucune?)\s*(?:de|d['’]|une?|des)?$/iu, "un ")}`,
+    (no) => (/s$/i.test(no) ? "iets" : "een"),
+  ],
+  [
+    new RegExp(
+      `${FRONT}(?<!\\p{L})(?:il\\s+)?(?:n['’]\\s?)?y(?:\\s+|['’])a(?:-t-il)?(?!\\p{L})${GAP}\\s)(?<no>(?:pas|aucune?|rien)(?!\\p{L})\\s*(?:de(?=\\s)|d['’]|une?(?=\\s)|des(?=\\s))?)${NOT_MISSED}`,
+      "iu",
+    ),
+    () => "un ",
   ],
 ];
+/** "Kein veganes Restaurant in der Nähe?" as a first question: nothing is there to take it from. */
+const NOTHING_YET = new RegExp(
+  `^\\s*(?<no>kein(?:e[nrs]?|s)?|no|geen|pas (?:de(?=\\s)|d['’]))(?!\\p{L})${NOT_MISSED}(?=[^,;:]*\\p{L}[^,;:]*$)`,
+  "iu",
+);
 /** The next one that is missed, in the same breath. */
 const NOR = new RegExp(
   `(?<=^[^,;.]*)((?<!\\p{L})(?:und|oder|and|or|en|of)\\s+)(kein(?:e[nrs]?)?|no|geen)(?!\\p{L})${NOT_MISSED}`,
   "giu",
 );
+const PLACED =
+  /^(in|im|ins|am|an|auf|bei|beim|nahe|um|near|at|by|on|around|a|au|aux|pres|de|du|dans|bij|op|rond|aan|to|zum)$/;
+/** Only when and where: "heute Abend", "in ganz Ulm", "rund um den Bahnhof". Not "Restaurants, die". */
+function onlyWhenAndWhere(text: string): boolean {
+  const all = pieces(tokensOf(text));
+  return all.every((p, i) => {
+    const word = p.words.at(-1)?.text ?? "";
+    // ("in der Altstadt")
+    if (/^(der|das|une?)$/.test(word) && PLACED.test(all[i - 1]?.words[0]?.text ?? "")) return true;
+    // ("Lokale, die keine Kette sind", "a place with no music", "wo gibt es kein …")
+    if (
+      /^(ein(e[mnrs]?)?|was|etwas|some|something|any|anything|anywhere|place|places|iets|une?|quelque|chose|die|der|das|welche[rs]?|that|which|who|qui|wo|where|waar|ou|quels?|quelles?|mit|with|met|avec|ohne|aber|but|maar|mais)$/.test(
+        word,
+      )
+    )
+      return p.words.length > 1;
+    const what = ["kind", "cuisine", "dish", "trait"].some((is) => has(p, is as Meaning["is"]));
+    return (
+      !what || all.slice(Math.max(0, i - 2), i).some((q) => PLACED.test(q.words[0]?.text ?? ""))
+    );
+  });
+}
+/** "diner rond half acht", "souper vers 8 heures": the evening meal, and no American place or soup. */
+const DINER =
+  /(?<!\p{L})(diner|souper)(?!\p{L})(?=.*(?<!\p{L})(?:om|rond|na|vanaf|tegen|tot|uur|vanavond|vers|à|après|dès|avant|ce soir|heures?|\d{1,2} ?h(?:\d\d)?)(?!\p{L}))/iu;
 /** The question as it is read, and how to say what is left of it in the person's words. */
-function reworded(asked: string): { text: string; own: (text: string) => string } {
+function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
+  const left: string[] = [];
   let text = asked;
+  const put = (from: string, to: string, at = text.indexOf(from)) => {
+    text = text.slice(0, at) + to + text.slice(at + from.length);
+    if (to.trim()) back.push([to.trim(), from.trim()]);
+  };
   const phrase = /(?<!\S)as\s+well\s+as(?=\s+\S)/iu.exec(asked)?.[0];
-  if (phrase) {
-    text = text.replaceAll(phrase, "and");
-    back.push(["and", phrase]);
-  }
-  for (const [wording, put] of MISSED) {
-    const m = wording.exec(text);
-    if (!m) continue;
-    const [all] = m;
-    const { front = "", no = "" } = m.groups ?? {};
-    const now = put(front, no);
-    back.push([now.slice(front.length).trim(), no.trim()]);
+  while (phrase && text.includes(phrase)) put(phrase, "and");
+  const meal = DINER.exec(text);
+  if (meal?.[1]) put(meal[1], "dîner", meal.index);
+  for (const [wording, positive] of MISSED) {
+    const { front = "", gap = "", no } = wording.exec(text)?.groups ?? {};
+    if (!no) continue;
+    const start = front.slice(0, front.length - gap.length);
+    if (!onlyWhenAndWhere(start.replace(ASKS, " ")) || !onlyWhenAndWhere(gap)) break;
+    put(no, positive(no), front.length);
+    // ("il n'y a un" is no French)
+    const ne = /(?<!\p{L})n['’]\s?(?=y)/iu.exec(front);
     // ("keine veganen und keine vegetarischen Restaurants")
-    const rest = text.slice(all.length).replace(NOR, (_: string, and: string, again: string) => {
-      const one = /^k/i.test(again) ? again.slice(1) : /^g/i.test(again) ? "een" : "any";
-      back.push([one, again]);
-      return and + one;
-    });
-    text = now + rest;
+    const end = front.length + positive(no).length;
+    text =
+      text.slice(0, end) +
+      text.slice(end).replace(NOR, (_, and: string, again: string) => {
+        const one = /^k/i.test(again) ? again.slice(1) : /^g/i.test(again) ? "een" : "any";
+        back.push([one, again]);
+        return and + one;
+      });
+    if (ne) put(ne[0], "", ne.index);
     break;
   }
-  return {
-    text,
-    own: (said) =>
-      back.reduce(
-        (t, [now, was]) =>
-          asked.includes(t) ? t : t.replace(new RegExp(`(?<!\\p{L})${now}(?!\\p{L})`, "iu"), was),
-        said,
-      ),
-  };
+  const none = first ? NOTHING_YET.exec(text)?.groups?.no : undefined;
+  if (none) {
+    left.push(none);
+    put(none, "");
+  }
+  const own = (said: string) =>
+    back.reduce(
+      (t, [now, was]) =>
+        asked.includes(t) ? t : t.replace(new RegExp(`(?<!\\p{L})${now}(?!\\p{L})`, "iu"), was),
+      said,
+    );
+  return { text, left, own };
 }
+/** How a question for what there is begins. */
+const ASKS =
+  /(?<!\p{L})(gibt['’]?s|(es )?gibt( es)?|haben (die|sie|wir)|habt ihr|hat (er|sie|es|der|das)|(is|are) there|there(['’]s| is| are)|(is|zijn) er|er (is|zijn)|(il\s+)?(n['’]\s?)?y(\s+|['’])a(-t-il)?|est-ce|qu['’])(?!\p{L})/giu;
 
 /** What is shown stays the person's words. */
 export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
-  const { text, own } = reworded(asked);
+  const { text, left: no, own } = reworded(asked, !previous);
   const { left, query } = withCompany(asked, parseOne(text, previous, lexicon));
   if (text === asked) return { left, query };
+  const words = (said: string[]) => [...no, ...said.map(own)];
   return {
-    left: left.map(own),
-    ...(query ? { query: { ...query, notUnderstood: query.notUnderstood.map(own) } } : {}),
+    left: words(left),
+    ...(query ? { query: { ...query, notUnderstood: words(query.notUnderstood) } } : {}),
   };
 }
 /** "dinner for two" says little, until a price follows. */

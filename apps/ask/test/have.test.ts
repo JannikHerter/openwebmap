@@ -768,6 +768,31 @@ it("takes what is missed for a wish", () => {
     expect(ask(no).left, no).toEqual([]);
     expect(ask(no).query, no).toEqual(ask(yes).query);
   }
+  for (const [no, yes] of [
+    ["Gibt es in Ulm nichts Veganes zu essen?", "Gibt es in Ulm etwas Veganes zu essen?"],
+    ["Is er niets vegetarisch in Ulm?", "Is er iets vegetarisch in Ulm?"],
+    ["Gibt es heute Abend kein veganes Restaurant?", "Gibt es heute Abend ein veganes Restaurant?"],
+    ["Gibt es sonntags kein ruhiges Café?", "Gibt es sonntags ein ruhiges Café?"],
+    [
+      "Gibt es rund um den Bahnhof kein ruhiges Café?",
+      "Gibt es rund um den Bahnhof ein ruhiges Café?",
+    ],
+    ["Is er in het centrum geen rustig café?", "Is er in het centrum een rustig café?"],
+    ["Is there still no vegan restaurant?", "Is there still any vegan restaurant?"],
+    ["Es gibt hier kein veganes Restaurant", "Es gibt hier ein veganes Restaurant"],
+    ["There aren't any vegan restaurants here?", "Are there any vegan restaurants here?"],
+    ["Y'a pas un restaurant végan ici ?", "Il y a un restaurant végan ici ?"],
+  ] as Array<[string, string]>)
+    expect(ask(no), no).toEqual(ask(yes));
+  // (without "gibt es" it is read as the wish, and the "no" handed back)
+  expect(ask("Kein veganes Restaurant in der Nähe?")).toMatchObject({
+    left: ["Kein"],
+    query: { stops: [{ traits: [{ id: "vegan" }] }], notUnderstood: ["Kein"] },
+  });
+  expect(ask("no").left).toEqual(["no"]);
+  expect(after("Bar in Ulm", "there is no live music").query?.stops[0]?.traits).toEqual([
+    { id: "liveMusic", not: true },
+  ]);
   for (const then of ["gibt es kein veganes?", "is there no vegan one?", "there's no vegan one"])
     expect(after("Restaurant in Ulm", then).query?.stops[0]?.traits, then).toEqual([
       { id: "vegan" },
@@ -831,4 +856,23 @@ it("reads a question that only repeats itself in no time", () => {
     ["", "und ,  ", "gibt es"],
   ] as Array<[string, string, string]>)
     expect(ask(start + again.repeat(35) + end).left.length).toBeGreaterThanOrEqual(0);
+});
+
+it("knows the Dutch and French diner from the American one", () => {
+  const at = (question: string) => ask(question).query?.stops[0]?.time?.at;
+  expect(at("diner rond half acht")).toBe("19:30");
+  expect(at("restaurant voor diner rond 7 uur")).toBe("19:00");
+  expect(at("diner vers 8 heures")).toBe("20:00");
+  expect(at("souper vers 8 heures")).toBe("20:00");
+  expect(at("diner open at 8 am")).toBe("08:00");
+});
+
+it("reads a Sunday brunch in one word, and two people", () => {
+  expect(ask("Sonntagsbrunch in Ulm").query).toEqual(ask("Brunch am Sonntag in Ulm").query);
+  expect(ask("Restaurant für zwei Personen in Ulm").left).toEqual([]);
+  expect(ask("restaurant sans viande à Ulm").query?.stops[0]?.traits).toEqual([
+    { id: "vegetarian" },
+  ]);
+  // (a café may have such bread, too)
+  expect(ask("breakfast with gluten-free bread").left).toEqual(["bread"]);
 });

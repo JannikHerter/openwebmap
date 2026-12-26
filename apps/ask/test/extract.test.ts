@@ -1247,6 +1247,13 @@ describe("traits", () => {
     ])
       expect(traits(once), once).toEqual({});
     expect(traits("Unser Sonntagsbrunch")).toEqual({ brunch: true });
+    for (const once of ["Whitsun brunch", "Brunch on Whit Monday", "Tweede pinksterdag brunch"])
+      expect(traits(once), once).toEqual({});
+    for (const daily of [
+      ...["Breakfast daily 8-11, Christmas: closed", "Ontbijt elke dag, Kerst: gesloten"],
+      ...["Petit-déjeuner tous les jours, Noël : fermé"],
+    ])
+      expect(traits(daily), daily).toEqual({ breakfast: true });
     expect(traits("Breakfast every weekday, Christmas breakfast on 25 December")).toEqual({
       breakfast: true,
     });
