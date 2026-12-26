@@ -198,7 +198,7 @@ class TripService : LifecycleService() {
 
     /** (Without the permission for notifications nothing appears; the trip goes on in the app.) */
     private fun post(id: Int, notification: Notification) {
-        runCatching { manager.notify(id, notification) }
+        runCatching { manager.notify(id, notification) }.onFailure { Log.w("OpenWebMap", "no notification of the trip", it) }
     }
 
     private fun finish() {
