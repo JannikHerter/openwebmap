@@ -211,7 +211,7 @@ impl Plan {
 }
 
 /// Whether a published tile has land in square degrees that GLO-30 doesn't have. The published heights are drawn from
-/// samples too, so at the edge of a square they reach a little over it: that is no land if a sample near by is as high.
+/// samples too, so at the edge of a square they reach a little over it: that is no land if a sample near by is as high (or as far below 0).
 /// (So a strip of land along the edge, narrower than [`NEAR`] and lower than what is beside it, isn't noticed.)
 fn land_in_gap(places: &Places, quarter: Shape, heights: &[i32], glo: &Glo) -> Result<bool> {
     let lines = heights.as_chunks::<SIZE>().0;
@@ -222,7 +222,7 @@ fn land_in_gap(places: &Places, quarter: Shape, heights: &[i32], glo: &Glo) -> R
             for (i, h) in lines[k - quarter.y].iter().enumerate().filter(|x| *x.1 != 0) {
                 let column = (places.column(quarter.x + i, p.per_degree) >> place::FRACTION) as i32;
                 if !glo.has(glo::square(row, column, p.per_degree)) {
-                    found.push((row, column, h.abs()));
+                    found.push((row, column, *h));
                 }
             }
         }
@@ -234,11 +234,12 @@ fn land_in_gap(places: &Places, quarter: Shape, heights: &[i32], glo: &Glo) -> R
             &glo.window(p.per_degree, around(p.first_column, p.width), around(p.first_row, p.height))?;
         let explained = |&(row, column, h): &(i32, i32, i32)| {
             let around = (row - NEAR..=row + NEAR)
-                .flat_map(|r| (column - NEAR..=column + NEAR).map(move |c| samples.at(r, c).abs()));
+                .flat_map(|r| (column - NEAR..=column + NEAR).map(move |c| h.signum() * samples.at(r, c)));
             let near = around.max().unwrap_or(0);
             // (published in half metres)
             near > 0
-                && i64::from(h) * i64::from(METRE) <= i64::from(near + METRE / 2) * i64::from(terrain::METRE)
+                && i64::from(h.abs()) * i64::from(METRE)
+                    <= i64::from(near + METRE / 2) * i64::from(terrain::METRE)
         };
         if !found.iter().all(explained) {
             return Ok(true);
