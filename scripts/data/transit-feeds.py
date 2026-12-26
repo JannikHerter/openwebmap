@@ -110,6 +110,7 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-3.0-IT": ("CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"),
     "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
     "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
@@ -337,7 +338,7 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan|udata|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved):", "", url)).netloc
 
 
 def resolve(url):
@@ -348,6 +349,8 @@ def resolve(url):
     udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
+                                        alphabet, at its {}: for files with a date in the address
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -361,10 +364,18 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+            # (not the zip of all files that CKAN's extension "downloadall" adds, always the newest)
+            files = [r for r in files if r.get("url") and not r.get("downloadall_metadata_modified")]
         elif url.startswith("saved:"):
             dataset, rid = url[6:].split("#", 1)
             copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
             return max(copies, key=lambda p: p["download_datetime"])["permanent_url"]
+        elif url.startswith("page:"):
+            page, version, address = url[5:].split("#", 2)
+            versions = re.findall(version, get(page).decode(errors="replace"))
+            if not versions:
+                raise Bad(f"address: nothing like {version} in {page}")
+            return address.replace("{}", max(versions))
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
