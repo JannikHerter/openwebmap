@@ -88,6 +88,51 @@ export function followedRides({ legs }: TransitItinerary): FollowedRide[] | unde
   return rides.length ? rides : undefined;
 }
 
+/** (That the arrival is live says nothing about the platform.) */
+const isDepartureLive = (leg: TransitLeg) => leg.departureLive ?? leg.realTime;
+
+/** Which departure of the timetable it is, whatever has changed since. */
+const departureOf = ({ ride }: TransitLeg) => (ride ? `${ride.tripId} ${ride.departure}` : "");
+
+/**
+ * Live data can be missing for a while, and then the timetable's platform is only what was planned:
+ * who was sent to another one (by the trip as `shown`, or another way) stays there, on each way
+ * with that train, until something else is said.
+ */
+export function holdPlatforms<
+  T extends {
+    rides?: TransitLeg[] | undefined;
+    plan?: { itineraries: TransitItinerary[] } | undefined;
+  },
+>(answer: T, shown: TransitItinerary, ways: TransitItinerary[] = []): T {
+  const now = shown.legs.filter((leg) => leg.kind === "transit");
+  const moved = new Map<string, string>();
+  for (const leg of [...ways.flatMap((way) => way.legs), ...now]) {
+    if (leg.from.trackChanged && leg.from.track) moved.set(departureOf(leg), leg.from.track);
+    // (what is known of their own train, the last here, goes before what an older plan said)
+    else if (isDepartureLive(leg)) moved.delete(departureOf(leg));
+  }
+  const held = (leg: TransitLeg, departure = departureOf(leg)): TransitLeg => {
+    const track = departure && moved.get(departure);
+    if (!track || isDepartureLive(leg) || leg.from.trackChanged) return leg;
+    return { ...leg, from: { ...leg.from, track, trackChanged: true } };
+  };
+  const { rides, plan } = answer;
+  return {
+    ...answer,
+    ...(rides && { rides: rides.map((leg, i) => held(leg, now[i] && departureOf(now[i]))) }),
+    ...(plan && {
+      plan: {
+        ...plan,
+        itineraries: plan.itineraries.map((it) => ({
+          ...it,
+          legs: it.legs.map((leg) => held(leg)),
+        })),
+      },
+    }),
+  };
+}
+
 /** What a plan of `at` knew of its rides. */
 export function liveOf({ legs }: TransitItinerary, at: number): LiveRides {
   const iso = (ms: number) => new Date(ms).toISOString();

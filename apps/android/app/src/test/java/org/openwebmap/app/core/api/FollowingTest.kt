@@ -105,6 +105,18 @@ class FollowingTest {
         val said = Said(1, aboard = false)
         val later = FollowedTrip(trip, "", "", said, stranded.copy(said = said)).at(walk.end + 3_600_000)
         assertEquals(walk.end + 3_600_000 + (walk.durationS * 1000).toLong(), later.walk?.end)
+        // it is shown first when the next train leaves in the morning, and doesn't wait for the trains' chances
+        fun waits(min: Int, pending: Boolean = false): TripMoment {
+            val ms = min * 60_000L
+            val next = trip.copy(start = trip.start + ms, end = trip.end + ms, legs = trip.legs.map { it.copy(start = it.start + ms, end = it.end + ms) })
+            return FollowedTrip(trip, "", "", said, stranded.copy(said = said, plan = TransitPlan(listOf(next), walk), pending = pending)).at(at("18:00"))
+        }
+        assertEquals(listOf(false to trip.id, true to trip.id), listOf(30, 600).map { waits(it).run { walkFirst to way?.id } })
+        // (one that leaves soon is on its way to the page: they would set off on foot)
+        assertEquals(listOf(null, "walk"), listOf(30, 600).map { waits(it, pending = true).walk?.id })
+        // (it is the train that leaves then, however long the walk to it is)
+        val far = waits(70).way!!.let { it.copy(start = at("18:01")) }
+        assertTrue(FollowedTrip(trip, "", "", said, stranded.copy(said = said, plan = TransitPlan(listOf(far), walk))).at(at("18:00")).walkFirst)
         // got off for the next one, which hasn't left yet
         val inIt = stranded.copy(plan = TransitPlan(listOf(trip.copy(legs = trip.legs.drop(1)))), aboard = true)
         assertEquals(listOf(trip.id, null), listOf("17:58", "18:00").map { inIt.otherWay(needed = true, at(it))?.id })
@@ -173,6 +185,9 @@ class FollowingTest {
         // but not when it is moved once more, or back
         assertEquals(listOf("5" to true), moved.then(at("5", changed = true)).tracks())
         assertEquals(listOf("7" to false), moved.then(at("7")).then(at("7", realTime = true)).then(at("7")).tracks())
+        // (their own train goes before what a plan of a moment before said of it)
+        val back = moved.copy(answer = moved.answer!!.copy(rides = live(0, 0).map(at("7", realTime = true))))
+        assertEquals(listOf("7" to false), back.then(at("7")).tracks())
     }
 
     @Test
@@ -332,6 +347,8 @@ class FollowingTest {
         assertEquals("GET_OFF", news("17:52", 0, 0))
         // (it may be late: an answer from before it left doesn't know)
         assertEquals("", news("17:52", 0, 0, asked = 1_000))
+        // (what they say of the first train says nothing of the second)
+        assertEquals(listOf("", "GET_OFF"), listOf(0, 1).map { news("18:21", 0, 0, said = Said(it, aboard = true), asked = 30 * 60_000) })
         assertEquals("", news("18:20", 0, 0))
         assertEquals("GET_OFF", news("18:21", 0, 0))
         // they know that they missed it

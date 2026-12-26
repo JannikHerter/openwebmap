@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { apart, knownStill, overAt } from "./following.ts";
+import { apart, holdPlatforms, knownStill, overAt } from "./following.ts";
 import type { TransitItinerary, TransitLeg, TripChances } from "./motis.ts";
 
 const ride = (tripId: string, toStopId: string) =>
@@ -76,4 +76,33 @@ test("how sure an arrival is goes when only the walk at the end takes longer", (
 test("a trip is over when the last of its trains is there, also one before", () => {
   const legs = [{ end: 100 }, { end: 60 }] as TransitLeg[];
   expect(overAt({ ...way("a", ...legs), end: 60 })).toBe(100);
+});
+
+test("who was sent to another platform stays there while the live data is gone", () => {
+  type At = { track: string; trackChanged?: boolean; realTime?: boolean };
+  const leg = ({ track, trackChanged = false, realTime = false }: At) =>
+    ({ ...ride("1", "C"), realTime, from: { track, trackChanged } }) as unknown as TransitLeg;
+  const answer = (at: At) => ({ rides: [leg(at)], plan: { itineraries: [way("a", leg(at))] } });
+  /** The platforms after these answers, of the trip itself and of a way with the same train. */
+  const after = (first: At, ...then: At[]) => {
+    let shown = way("own", leg(first));
+    let last = answer(first);
+    for (const at of then) {
+      last = holdPlatforms(answer(at), shown, last.plan.itineraries);
+      shown = way("own", ...last.rides);
+    }
+    return [last.rides[0], last.plan.itineraries[0]?.legs[0]].map((l) => l?.from.track);
+  };
+  const moved = { track: "99", trackChanged: true };
+  const gap = { track: "7" };
+  expect(after({ ...moved, realTime: true }, gap, gap)).toEqual(["99", "99"]);
+  // also when that was known before they followed it
+  expect(after(moved, gap)).toEqual(["99", "99"]);
+  expect(after(gap, gap)).toEqual(["7", "7"]);
+  // but not when it is moved once more, or back
+  expect(after(moved, { track: "5", trackChanged: true })).toEqual(["5", "5"]);
+  expect(after(moved, gap, { ...gap, realTime: true }, gap)).toEqual(["7", "7"]);
+  // (their own train goes before what a plan of a moment before said of it)
+  const own = way("own", leg({ ...gap, realTime: true }));
+  expect(holdPlatforms(answer(gap), own, [way("a", leg(moved))]).rides[0]?.from.track).toBe("7");
 });

@@ -96,10 +96,11 @@ private fun there(context: Context, trip: TransitItinerary, chances: Chances?, n
 }
 
 /** What to do instead: the way to take, and the walk there. (Without the time, which moves with each minute that one waits.) */
-private fun instead(context: Context, moment: TripMoment, now: Long) = lines(
-    moment.way?.let { wayText(context, it, moment.aboard, now) },
-    moment.walk?.let { context.getString(R.string.walkFor, formatDuration(it.durationS, (context.applicationContext as OwmApp).container.strings)) },
-)
+private fun instead(context: Context, moment: TripMoment, now: Long): String {
+    val way = moment.way?.let { wayText(context, it, moment.aboard, now) }
+    val walk = moment.walk?.let { context.getString(R.string.walkFor, formatDuration(it.durationS, (context.applicationContext as OwmApp).container.strings)) }
+    return if (moment.walkFirst) lines(walk, way) else lines(way, walk)
+}
 
 /** What to do on another way: where to get off (`off`), for who sits in its first vehicle, or what to take. */
 private fun wayText(context: Context, way: TransitItinerary, aboard: Boolean, now: Long, off: Boolean = true): String {

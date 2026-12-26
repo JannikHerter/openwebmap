@@ -242,6 +242,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (moment.walkFirst) WalkThere(vm, moment, now)
             if (way != null) {
                 // (where to get off, for who sits in its first vehicle, and what to take then)
                 val aboard = ridesOf(way).firstOrNull()?.takeIf { moment.aboard }
@@ -261,18 +262,23 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
             } else if (moment.none) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
             }
-            moment.walk?.let {
-                Text(
-                    listOf(
-                        stringResource(R.string.walkFor, formatDuration(it.durationS, vm.strings)),
-                        stringResource(R.string.followThere, dayTime(LocalContext.current, it.end, zoneAt(it.legs.last().to.lngLat), now)),
-                    ).joinToString(" · "),
-                    Modifier.padding(top = 6.dp).testTag("followWalk"),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
+            if (!moment.walkFirst) WalkThere(vm, moment, now)
         }
     }
+}
+
+/** "Walk 20 min · There at 9:19" */
+@Composable
+private fun WalkThere(vm: AppViewModel, moment: TripMoment, now: Long) {
+    val walk = moment.walk ?: return
+    Text(
+        listOf(
+            stringResource(R.string.walkFor, formatDuration(walk.durationS, vm.strings)),
+            stringResource(R.string.followThere, dayTime(LocalContext.current, walk.end, zoneAt(walk.legs.last().to.lngLat), now)),
+        ).joinToString(" · "),
+        Modifier.padding(vertical = 6.dp).testTag("followWalk"),
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 /** "There at 13:20 · 95% sure by 13:50" */

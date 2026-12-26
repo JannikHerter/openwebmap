@@ -133,7 +133,13 @@ data class FollowAnswer(
      * To walk to the destination, when they are stranded near it. Next to the vehicles, however soon they are: it is
      * later with each minute that one waits, so the best of the two would change on the way there.
      */
-    internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own && !pending }
+    internal val walk: TransitItinerary? get() = plan?.walk?.takeIf { !own }
+
+    /**
+     * Which vehicle is best may still be being worked out: when one leaves soon the walk waits for that, or they
+     * would set off on foot and then see it.
+     */
+    internal fun walkAt(now: Long): TransitItinerary? = walk?.takeIf { !pending || ways.none { isOpen(it, stranded = true, now) && leavesAt(it) - now <= HOUR_MS } }
     internal val suggests: Boolean get() = ways.any { known[it.id]?.recommended == true }
 
     /** Tells whether an answer says something else than another one. */
@@ -181,6 +187,8 @@ data class FollowAnswer(
         val shown = asked.shown.legs.filter { it.kind == LegKind.TRANSIT }
         val moved = (asked.answer?.plan?.itineraries.orEmpty().flatMap { it.legs } + shown)
             .filter { it.from.trackChanged }.associate { departureOf(it) to it.from.track }
+            // (what is known of their own train goes before what an older plan said)
+            .minus(shown.filter { it.isDepartureLive && !it.from.trackChanged }.map(::departureOf).toSet())
         fun held(leg: TransitLeg, departure: Pair<String, String>? = departureOf(leg)): TransitLeg {
             val track = if (departure == null || leg.isDepartureLive || leg.from.trackChanged) null else moved[departure]
             return if (track == null) leg else leg.copy(from = leg.from.copy(track = track, trackChanged = true))
@@ -378,6 +386,8 @@ data class TripMoment(
     val aboard: Boolean = false,
     /** To walk there instead: only when they are stranded near it. */
     val walk: TransitItinerary? = null,
+    /** The walk is what to do now: tomorrow's first train isn't. */
+    val walkFirst: Boolean = false,
     /** They were asked for, and there is no other one. */
     val none: Boolean = false,
     /** The ride that they may be in all the same: it waited, they ran, or what is reported isn't true. */
@@ -421,6 +431,12 @@ private fun getOff(ride: Ride) = TripNews(News.GET_OFF, "${ride.on.ride?.tripId}
 
 /** Said once: `about` tells two of a kind apart. */
 data class TripNews(val what: News, val about: String)
+
+/** When its first vehicle leaves: the walk there before that is no waiting. */
+private fun leavesAt(way: TransitItinerary) = ridesOf(way).firstOrNull()?.on?.start ?: way.start
+
+/** What leaves later than that isn't soon. */
+private const val HOUR_MS = 60 * 60_000L
 
 /** Long before they leave nothing is urgent, and a phone awake all night would be flat in the morning. */
 private const val AHEAD_MS = 90 * 60_000L
@@ -479,10 +495,11 @@ data class FollowedTrip(
         }
         val way = if (step == TripStep.Walk) null else current?.otherWay(needed = lost != null, now)
         // (without a connection the answer is from a while ago, and they may still be where they were)
-        val walk = current?.walk?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
+        val walk = current?.walkAt(now)?.takeIf { lost != null && step != TripStep.Walk }?.let { it.copy(end = maxOf(it.end, now + (it.durationS * 1000).toLong())) }
+        val walkFirst = walk != null && way != null && leavesAt(way) - now > HOUR_MS
         val on = (step as? TripStep.Alight)?.ride?.on
-        val inIt = on == null || failed || said?.aboard == true || (answer != null && answer.at >= on.start)
-        return TripMoment(step, lost, why, way, current?.aboard == true, walk, none = current?.none == true, maybeOn, inIt)
+        val inIt = on == null || failed || known.boarded(step.ride) || (answer != null && answer.at >= on.start)
+        return TripMoment(step, lost, why, way, current?.aboard == true, walk, walkFirst, none = current?.none == true, maybeOn, inIt)
     }
 
     /** They said that they aren't in a train that is only late: the clock knows again when it leaves. */
@@ -520,6 +537,8 @@ data class FollowedTrip(
     /** How long until the next question: often near a change, else it would only cost battery. */
     fun nextAskMs(now: Long): Long {
         if (isFar(now)) return minOf(SELDOM_MS, shown.start - AHEAD_MS - now).coerceAtLeast(60_000)
+        // (their train was to leave while the last question was under way: whether it did)
+        if (answer != null && !at(now).inIt) return 1_000
         val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
         val wait = if (soon || said?.aboard == false) 60_000L else 180_000L
         // (and when a train is to leave: whether it did)

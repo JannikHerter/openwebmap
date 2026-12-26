@@ -2274,7 +2274,8 @@ delay. The answer:
 - `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
 - `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops,
   and from its last one once it has ended there.
-  Whoever is stranded a walk away from their destination also sees the walk (`plan.direct`, up to 30 minutes), below the vehicle to take.
+  Whoever is stranded a walk away from their destination also sees the walk (`plan.direct`, up to 30 minutes), below the vehicle to take,
+  or above it when that leaves more than an hour from now.
   Who says that they sit in a train that is reported as cancelled is believed: it runs.
 - In a wheelchair, `plan` has no way with a walk that has steps. One that couldn't be checked is marked, and the apps say so.
 - `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. At a stop they start there. `own`: the first

@@ -9,6 +9,7 @@ import {
   brokenAt,
   type FollowedTrip,
   followedRides,
+  holdPlatforms,
   isOpen,
   type KnownWay,
   knownStill,
@@ -63,6 +64,7 @@ interface Answer extends Omit<Awaited<ReturnType<typeof fetchFollowed>>, "rides"
 }
 
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 
 /** Long before they leave and when they should be there nothing is urgent. */
 const AHEAD_MS = 90 * MIN;
@@ -159,7 +161,11 @@ function useAnswer(
               waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
           },
         });
-        const { rides, ...found } = await fetchFollowed(question, signal);
+        const { rides, ...found } = holdPlatforms(
+          await fetchFollowed(question, signal),
+          latest.current ? withLive(trip, latest.current.rides) : trip,
+          before?.plan?.itineraries,
+        );
         if (signal.aborted) return;
         setFailed(false);
         const { heard, since } = found;
@@ -207,15 +213,29 @@ function useAnswer(
   return { answer, failed };
 }
 
+/** (What has left meanwhile is no way any more, however old the answer is.) */
+const openWays = (answer: Answer, stranded: boolean, now: number) =>
+  waysOf(answer).filter((it) => isOpen(it, { ...{ aboard: answer.aboard, stranded }, now }));
+
 /** The way to show next to the trip: a clearly better one, or how to go on when it breaks. */
 function wayOf(answer: Answer, needed: boolean, now: number): TransitItinerary | undefined {
-  // (what has left meanwhile is no way any more, however old the answer is)
-  const others = waysOf(answer).filter((it) =>
-    isOpen(it, { ...{ aboard: answer.aboard, stranded: needed }, now }),
-  );
+  const others = openWays(answer, needed, now);
   const best = others.find((it) => answer.known?.get(it.id)?.recommended);
   if (best || !needed || answer.pending) return best;
   return others.toSorted((a, b) => a.end - b.end)[0];
+}
+
+/** When its first vehicle leaves: the walk there before that is no waiting. */
+const leavesAt = (way: TransitItinerary) => ridesOf(way)[0]?.on.start ?? way.start;
+
+/**
+ * To walk there, for who is stranded near it. Which vehicle is best may still be being worked out: when
+ * one leaves soon the walk waits for that, or they would set off on foot and then see it.
+ */
+function walkOf(answer: Answer, now: number): TransitItinerary | undefined {
+  const soon = (it: TransitItinerary) => leavesAt(it) - now <= HOUR;
+  if (answer.own || (answer.pending && openWays(answer, true, now).some(soon))) return undefined;
+  return answer.plan?.walk;
 }
 
 /** "There 13:20 · 95% sure by 13:50" */
@@ -407,7 +427,9 @@ export function Following(followed: FollowedTrip) {
   const way = step.kind === "walk" || !current ? undefined : wayOf(current, !!lost, now);
   // (next to the vehicles, however soon they are: it is later with each minute that one waits, so
   // the best of the two would change on the way there)
-  const walk = lost && !current?.own && !current?.pending ? current?.plan?.walk : undefined;
+  const walk = lost && current ? walkOf(current, now) : undefined;
+  // Tomorrow's first train isn't what to do now.
+  const walkFirst = !!walk && !!way && leavesAt(way) - now > HOUR;
   /** (Without a connection the answer is from a while ago, and they may still be where they were.) */
   const walkEnd = Math.max(walk?.end ?? 0, now + (walk?.durationS ?? 0) * 1000);
   const own = current?.own ? current.plan?.itineraries[0] : undefined;
@@ -436,10 +458,17 @@ export function Following(followed: FollowedTrip) {
         : t(failed ? "followStale" : "followHeld", { time })
       : null;
   // above what they were told before when that doesn't work any more
+  const walkLine = walk ? (
+    <p className="follow-walk">
+      {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
+      {t("followThere", { time: today(walkEnd, endsOf(walk, zoneAt)[1][1], now) })}
+    </p>
+  ) : null;
   const otherWay =
     lost || way ? (
       <div className="follow-way">
         <h2 role="alert">{problem}</h2>
+        {walkFirst ? walkLine : null}
         {way ? (
           <>
             <WayOn trip={way} aboard={current?.aboard === true} now={now} />
@@ -466,12 +495,7 @@ export function Following(followed: FollowedTrip) {
         ) : current && !current.pending && !walk && !waysOf(current).length ? (
           <p>{t("followNone")}</p>
         ) : null}
-        {walk ? (
-          <p className="follow-walk">
-            {t("walkFor", { duration: formatDuration(walk.durationS) })} ·{" "}
-            {t("followThere", { time: today(walkEnd, endsOf(walk, zoneAt)[1][1], now) })}
-          </p>
-        ) : null}
+        {walkFirst ? null : walkLine}
       </div>
     ) : null;
   return (
