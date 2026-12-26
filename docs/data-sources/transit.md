@@ -560,24 +560,6 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
   new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
-#### Paris and its region
-
-`fr-idfm` is Île-de-France Mobilités' file of all networks: metro, RER, Transilien, trams, buses, Orly's and Montmartre's
-cable railways.
-
-- **No delays, no notices.** The live times are only at IDFM's own platform PRIM, with an account and a key. So the times shown are the planned ones.
-- **TER** are in SNCF's file too, with delays: IDFM's copies are left out (`drop_agencies`). Of 330 on 29 December 2026 SNCF's file has 328 at the
-  same times and the other two up to 4 minutes apart.
-- **Doubles:** none between the two files at 15 stations checked.
-- **Directions:** RER and Transilien have a mission code there ("UZAR"). MOTIS shows the last stop
-  ([what we change](transit-timetable.md#what-we-change)).
-- **Times to change** come from the file (193,577 pairs of stops), and none is made shorter
-  ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
-- **Size** (GitHub's runner, 2026-12-26, all 474 files): the timetable's file grows from 2.95 to 3.11 GB (5 %), the import's peak heap from 3,820 to 3,990 MiB.
-- **Speed** (720 questions, live data, MOTIS with 2,560 MB, three runs): searches with the same answer take 8 to 13 % longer. It depends
-  on the distance, because the search really goes through Paris' network: 1.6 times the processor time within 200 km of Paris, 1.08 times up to 400 km,
-  1.01 times beyond 1,300 km.
-
 **What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
 from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; the file
 cache emptied before the start, all realtime feeds applied every minute). Compare within a row only, each ran on another
@@ -620,6 +602,24 @@ No errors, never out of memory.
   MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
+
+#### Paris and its region
+
+`fr-idfm` is Île-de-France Mobilités' file of all networks: metro, RER, Transilien, trams, buses, the
+funicular of Montmartre and the cable car C1.
+
+- **No delays, no notices.** The live times are only at IDFM's own platform PRIM, with an account and a key. So the times shown are the planned ones.
+- **TER** are in SNCF's file too, with delays: IDFM's copies are left out (`drop_agencies`). Of 330 on 29 December 2026 SNCF's file has 328 at the
+  same times and the other two up to 4 minutes apart.
+- **Doubles:** none between the two files at 15 stations checked.
+- **Directions:** RER and Transilien have a mission code there ("UZAR"). MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
+- **Times to change** come from the file (193,577 pairs of stops), and none is made shorter
+  ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
+- **Size** (GitHub's runner, 2026-12-26, all 474 files): the timetable's file grows from 2.95 to 3.11 GB (5 %), the import's peak heap from 3,820 to 3,990 MiB.
+- **Speed** (720 questions, live data, MOTIS with 2,560 MB, three runs): searches with the same answer take 8 to 13 % longer. It depends
+  on the distance, because the search really goes through Paris' network: 1.6 times the processor time within 200 km of Paris, 1.08 times up to 400 km,
+  1.01 times beyond 1,300 km.
 
 ### Seven small countries
 
