@@ -127,21 +127,26 @@ def get_json(url: str) -> dict:
     host = urllib.parse.urlsplit(url).hostname
     if refused:
         raise RuntimeError(f"{host} refused before")
-    for attempt in range(8):
+    attempt = lags = 0
+    while attempt < 8:
         if time.time() >= stop_at:
             raise OutOfTime
-        backoff = min(2 ** attempt * 5, 300)
+        backoff = min(2 ** min(attempt + lags, 8) * 5, 300)
         wait = last_request + delay - time.time()
         if wait > 0:
             time.sleep(wait)
         last_request = time.time()
         requests += 1
+        lagging = False
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
                 body = json.load(res)
-                # a lagging replica answers 200 and asks to come back later: a refusal like the others
+                # Their replicas lag behind: an answer (200) that asks to come back later. Slower from
+                # now on, like after a refusal, but --fill waits until it is over (a request every
+                # five minutes) instead of giving up: https://www.mediawiki.org/wiki/Manual:Maxlag_parameter
                 if isinstance(body, dict) and (body.get("error") or {}).get("code") == "maxlag":
+                    lagging = True
                     raise urllib.error.HTTPError(url, 503, "maxlag", res.headers, None)
         # (OSError: URLError, timeouts and dropped connections)
         except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
@@ -151,13 +156,18 @@ def get_json(url: str) -> dict:
             # refused as too many: from now on slower, not only once
             if code in (429, 503):
                 slower()
-            if code == 429 or code >= 500:
+            if (code == 429 or code >= 500) and not lagging:
                 refusals += 1
                 if refusals > max_refusals:
                     raise RuntimeError(f"{host} keeps refusing (HTTP {code}): stopped") from e
             print(f"    {host}: {e}, again in {pause:.0f} s, "
                   f"then every {delay:.1f} s", file=sys.stderr)
             wait_for(host, pause)
+            # (without --fill there is no end of the time that would end the waiting)
+            if lagging and stop_at != float("inf"):
+                lags += 1
+            else:
+                attempt += 1
             continue
         error = body.get("error") if isinstance(body, dict) else {"info": "no JSON object"}
         # any other error: nothing to cache (an empty answer would read as "no article" for 90 days)
