@@ -780,6 +780,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   and copy it to the box
   (`docker save localhost/openwebmap-motis:2.11.4-mmap | zstd | ssh owm@<box> 'zstd -d |
   docker load'`, 200 MB), then select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
+  An image with another timetable format goes there under a name of its own and live together
+  with its timetable ([Switching a server](../scripts/data/transit-motis/README.md#switching-a-server)).
   Compose never pulls it (`pull_policy: missing`).
 - **Cost**: storage and transfer of container images on ghcr.io are currently free, also for
   private ones; for a private repository the CI minutes come out of the plan's allowance

@@ -1,0 +1,951 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b893762..da3d151 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -109,6 +109,11 @@ target_link_libraries(
+ )
+ target_compile_features(nigiri PUBLIC cxx_std_23)
+ target_compile_options(nigiri PRIVATE ${nigiri-compile-options})
++if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
++  # Counts bits for every look-up of stop times (route_stop_columns). x86
++  # processors have an instruction for it since about 2008.
++  target_compile_options(nigiri PUBLIC -mpopcnt)
++endif()
+ target_compile_definitions(nigiri PUBLIC PUGIXML_COMPACT=1)
+ 
+ # --- IMPORTER ---
+diff --git a/include/nigiri/route_stop_times.h b/include/nigiri/route_stop_times.h
+new file mode 100644
+index 0000000..b8970e2
+--- /dev/null
++++ b/include/nigiri/route_stop_times.h
+@@ -0,0 +1,65 @@
++#pragma once
++
++#include <cinttypes>
++#include <bit>
++
++#include "cista/cuda_check.h"
++
++#include "nigiri/types.h"
++
++namespace nigiri {
++
++// Which column of a route's stop times has the arrivals or departures of a
++// stop.
++//
++// A route's stop times are columns, each with the times of all its transports:
++// departure at stop 0, arrival at stop 1, departure at stop 1, ..., arrival at
++// the last stop. Most vehicles leave in the minute they arrive. So where the
++// arrivals of all transports equal their departures, the stop has one column
++// for both.
++struct route_stop_columns {
++  static constexpr auto const kBits = 64U;
++
++  // The stops (as bits, from the lowest) of a route's further 64 stops, and how
++  // many stops with one column come before them.
++  struct block {
++    std::uint64_t same_{0U};
++    std::uint32_t before_{0U};
++    std::uint32_t pad_{0U};
++  };
++
++  // `same`: the stops with one column, among the 64 that have this one.
++  CISTA_CUDA_COMPAT static constexpr unsigned column(
++      std::uint64_t const same,
++      unsigned const before,
++      stop_idx_t const stop_idx,
++      event_type const ev_type) {
++    auto const arr = ev_type == event_type::kArr ? 1U : 0U;
++    // The stops up to this one, moved to the top. For an arrival without it: if
++    // the stop has one column, that is where its arrival column would be.
++    auto const upto = same << (~stop_idx % kBits) << arr;
++#if defined(__CUDA_ARCH__)
++    auto const n = static_cast<unsigned>(__popcll(upto));
++#else
++    auto const n = static_cast<unsigned>(std::popcount(upto));
++#endif
++    return stop_idx * 2U - arr - before - n;
++  }
++
++  template <typename Blocks>
++  CISTA_CUDA_COMPAT unsigned column(Blocks const& more,
++                                    stop_idx_t const stop_idx,
++                                    event_type const ev_type) const {
++    if (stop_idx < kBits) [[likely]] {
++      return column(same_, 0U, stop_idx, ev_type);
++    }
++    auto const& b = more[more_ + stop_idx / kBits - 1U];
++    return column(b.same_, b.before_, stop_idx, ev_type);
++  }
++
++  std::uint64_t same_{0U};  // the first 64 stops
++  std::uint32_t from_{0U};  // the first column, in route_stop_times_
++  std::uint32_t more_{0U};  // the first block, for routes with over 64 stops
++};
++
++}  // namespace nigiri
+diff --git a/include/nigiri/routing/gpu/device_timetable.cuh b/include/nigiri/routing/gpu/device_timetable.cuh
+index a75e611..9011f04 100644
+--- a/include/nigiri/routing/gpu/device_timetable.cuh
++++ b/include/nigiri/routing/gpu/device_timetable.cuh
+@@ -118,9 +118,10 @@ struct device_timetable {
+       event_type const ev_type) const {
+     auto const n_transports =
+         static_cast<unsigned>(route_transport_ranges_[r].size());
+-    auto const idx = static_cast<unsigned>(
+-        route_stop_time_ranges_[r].from_ +
+-        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
++    auto const& c = route_stop_columns_[r];
++    auto const idx =
++        c.from_ +
++        n_transports * c.column(more_stop_columns_, stop_idx, ev_type);
+     return {&route_stop_times_[idx], n_transports};
+   }
+ 
+@@ -130,9 +131,10 @@ struct device_timetable {
+                              event_type const ev_type) const {
+     auto const range = route_transport_ranges_[r];
+     auto const n_transports = static_cast<unsigned>(range.size());
+-    auto const route_stop_begin = static_cast<unsigned>(
+-        route_stop_time_ranges_[r].from_ +
+-        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
++    auto const& c = route_stop_columns_[r];
++    auto const route_stop_begin =
++        c.from_ +
++        n_transports * c.column(more_stop_columns_, stop_idx, ev_type);
+     auto const t_idx_in_route = to_idx(t) - to_idx(range.from_);
+     return route_stop_times_[route_stop_begin + t_idx_in_route];
+   }
+@@ -153,7 +155,8 @@ struct device_timetable {
+       footpaths_in_;
+ 
+   cuda::std::span<delta const> route_stop_times_;
+-  d_vecmap_view<route_idx_t, interval<std::uint32_t>> route_stop_time_ranges_;
++  d_vecmap_view<route_idx_t, route_stop_columns> route_stop_columns_;
++  cuda::std::span<route_stop_columns::block const> more_stop_columns_;
+   d_vecmap_view<route_idx_t, interval<transport_idx_t>> route_transport_ranges_;
+   d_vecmap_view<route_idx_t, clasz> route_clasz_;
+ 
+diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
+index dae3d52..da7d797 100644
+--- a/include/nigiri/routing/raptor/raptor.h
++++ b/include/nigiri/routing/raptor/raptor.h
+@@ -572,19 +572,21 @@ private:
+         : first_transport_{tt.route_transport_ranges_[r].from_},
+           n_transports_{
+               static_cast<unsigned>(tt.route_transport_ranges_[r].size())},
+-          times_{&tt.route_stop_times_[static_cast<unsigned>(
+-              tt.route_stop_time_ranges_[r].from_)]} {}
++          columns_{tt.route_stop_columns_[r]},
++          more_{tt.more_stop_columns_.data()},
++          times_{&tt.route_stop_times_[columns_.from_]} {}
+ 
+     std::span<delta const> at_stop(stop_idx_t const stop_idx,
+                                    event_type const ev_type) const {
+-      return {times_ +
+-                  std::size_t{n_transports_} *
+-                      (stop_idx * 2U - (ev_type == event_type::kArr ? 1U : 0U)),
++      return {times_ + std::size_t{n_transports_} *
++                           columns_.column(more_, stop_idx, ev_type),
+               n_transports_};
+     }
+ 
+     transport_idx_t first_transport_;
+     unsigned n_transports_;
++    route_stop_columns columns_;
++    route_stop_columns::block const* more_;
+     delta const* times_;
+   };
+ 
+@@ -1724,33 +1726,31 @@ private:
+         break;
+       }
+ 
++      auto const boarding =
++          times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+       for (auto v = 0U; v != Vias + 1; ++v) {
+         // fresh boardings from a slot-v label always enter rider (v, 0);
+         // carried riders (e < v with crossings) continue unaffected
+         auto& fresh = et[v][0];
+         auto const et_time_at_stop =
+-            fresh.is_valid()
+-                ? time_at_stop(times, fresh, stop_idx,
+-                               kFwd ? event_type::kDep : event_type::kArr)
+-                : kInvalid;
++            fresh.is_valid() ? time_of(times, fresh, boarding) : kInvalid;
+         auto const prev_round_time = round_times_[k - 1][l_idx][v];
+         if (prev_round_time != kInvalid &&
+             is_better_or_eq(prev_round_time, et_time_at_stop)) {
+           auto const [day, mam] = split(prev_round_time);
+           auto const new_et =
+-              is_same_search(last, times, stop_idx, day, prev_round_time)
++              is_same_search(last, times, boarding, day, prev_round_time)
+                   ? last.found_
+                   : (last.found_ =
+-                         get_earliest_transport(k, r, times, stop_idx, day, mam,
+-                                                stp.location_idx(), last));
++                         get_earliest_transport(k, r, times, boarding, stop_idx,
++                                                day, mam, stp.location_idx(),
++                                                last));
+           current_best[v] =
+               get_best(current_best[v], best_[l_idx][v], tmp_[l_idx][v]);
+           if (new_et.is_valid() &&
+               (current_best[v] == kInvalid ||
+-               is_better_or_eq(
+-                   time_at_stop(times, new_et, stop_idx,
+-                                kFwd ? event_type::kDep : event_type::kArr),
+-                   et_time_at_stop))) {
++               is_better_or_eq(time_of(times, new_et, boarding),
++                               et_time_at_stop))) {
+             fresh = new_et;
+             trace("┊ │k={} v={}    update et: time_at_stop={}\n", k, v,
+                   to_unix(et_time_at_stop));
+@@ -1784,14 +1784,12 @@ private:
+ 
+   bool is_same_search(last_search const& last,
+                       route_times const& times,
+-                      stop_idx_t const stop_idx,
++                      std::span<delta const> const event_times,
+                       day_idx_t const day_at_stop,
+                       delta_t const t) const {
+     if (last.day_ == day_idx_t::invalid()) {
+       return false;
+     }
+-    auto const event_times =
+-        times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+     auto const time_of = [&](transport_idx_t const x, int const day) {
+       return (day - as_int(base_)) * 1440 +
+              event_times[to_idx(x - times.first_transport_)].count();
+@@ -1812,7 +1810,8 @@ private:
+   transport get_earliest_transport(unsigned const k,
+                                    route_idx_t const r,
+                                    route_times const& times,
+-                                   stop_idx_t const stop_idx,
++                                   std::span<delta const> const event_times,
++                                   [[maybe_unused]] stop_idx_t const stop_idx,
+                                    day_idx_t const day_at_stop,
+                                    minutes_after_midnight_t const mam_at_stop,
+                                    location_idx_t const l,
+@@ -1821,8 +1820,6 @@ private:
+ 
+     // Loaded once, compilers don't see that they stay the same.
+     auto const& active_days = tt_.bitfields_[tt_.route_traffic_days_[r]];
+-    auto const event_times =
+-        times.at_stop(stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+ 
+     auto const seek_first_day = [&]() {
+       return linear_lb(get_begin_it(event_times), get_end_it(event_times),
+@@ -1941,11 +1938,16 @@ private:
+                        transport const t,
+                        stop_idx_t const stop_idx,
+                        event_type const ev_type) {
+-    return to_delta(
+-        t.day_, times
+-                    .at_stop(stop_idx,
+-                             ev_type)[to_idx(t.t_idx_ - times.first_transport_)]
+-                    .count());
++    return time_of(times, t, times.at_stop(stop_idx, ev_type));
++  }
++
++  // `event_times`: of the route's vehicles at one stop.
++  delta_t time_of(route_times const& times,
++                  transport const t,
++                  std::span<delta const> const event_times) {
++    return to_delta(t.day_,
++                    event_times[to_idx(t.t_idx_ - times.first_transport_)]
++                        .count());
+   }
+ 
+   delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
+diff --git a/include/nigiri/timetable.h b/include/nigiri/timetable.h
+index 0419497..ded847e 100644
+--- a/include/nigiri/timetable.h
++++ b/include/nigiri/timetable.h
+@@ -15,6 +15,7 @@
+ #include "nigiri/common/interval.h"
+ #include "nigiri/fares.h"
+ #include "nigiri/footpath.h"
++#include "nigiri/route_stop_times.h"
+ #include "nigiri/stop.h"
+ #include "nigiri/string_store.h"
+ #include "nigiri/td_footpath.h"
+@@ -142,6 +143,54 @@ struct timetable {
+ 
+   void add_transport(transport&& t);
+ 
++  // Writes the stop times of the route registered last. `times(transport, i)`:
++  // event i of one of its transports (departure at the first stop, arrival and
++  // departure at the second one, ...).
++  template <typename Fn>
++  void add_route_stop_times(std::size_t const n_stops,
++                            std::size_t const n_transports,
++                            Fn&& times) {
++    // The vector's memory grows in powers of two, counted in 32 bits: with more
++    // entries than this one, it would get none.
++    constexpr auto const kMax = std::size_t{1U} << 31U;
++    utl::verify(route_stop_times_.size() + n_stops * 2U * n_transports <= kMax,
++                "too many stop times: {}", route_stop_times_.size());
++    auto c = route_stop_columns{
++        .from_ = static_cast<std::uint32_t>(route_stop_times_.size()),
++        .more_ = static_cast<std::uint32_t>(more_stop_columns_.size())};
++    auto const add = [&](std::size_t const event) {
++      for (auto t = std::size_t{0U}; t != n_transports; ++t) {
++        route_stop_times_.emplace_back(times(t, event));
++      }
++    };
++
++    auto n_same = std::uint32_t{0U};
++    for (auto i = std::size_t{0U}; i != n_stops; ++i) {
++      if (i != 0U && i % route_stop_columns::kBits == 0U) {
++        more_stop_columns_.push_back({.before_ = n_same});
++      }
++      auto const has_arr = i != 0U;
++      auto const has_dep = i + 1U != n_stops;
++      auto is_same = has_arr && has_dep;
++      for (auto t = std::size_t{0U}; is_same && t != n_transports; ++t) {
++        is_same = times(t, i * 2U - 1U) == times(t, i * 2U);
++      }
++      if (is_same) {
++        ++n_same;
++        auto& same = i < route_stop_columns::kBits
++                         ? c.same_
++                         : more_stop_columns_.back().same_;
++        same |= std::uint64_t{1U} << (i % route_stop_columns::kBits);
++      } else if (has_arr) {
++        add(i * 2U - 1U);
++      }
++      if (has_dep) {
++        add(i * 2U);
++      }
++    }
++    route_stop_columns_.push_back(c);
++  }
++
+   transport_idx_t next_transport_idx() const;
+ 
+   bool is_transport_active(transport_idx_t const t, day_idx_t const day) const {
+@@ -157,9 +206,10 @@ struct timetable {
+                                              event_type const ev_type) const {
+     auto const n_transports =
+         static_cast<unsigned>(route_transport_ranges_[r].size());
+-    auto const idx = static_cast<unsigned>(
+-        route_stop_time_ranges_[r].from_ +
+-        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
++    auto const& c = route_stop_columns_[r];
++    auto const idx =
++        c.from_ +
++        n_transports * c.column(more_stop_columns_, stop_idx, ev_type);
+     return std::span<delta const>{&route_stop_times_[idx], n_transports};
+   }
+ 
+@@ -169,9 +219,10 @@ struct timetable {
+                   event_type const ev_type) const {
+     auto const range = route_transport_ranges_[r];
+     auto const n_transports = static_cast<unsigned>(range.size());
+-    auto const route_stop_begin = static_cast<unsigned>(
+-        route_stop_time_ranges_[r].from_ +
+-        n_transports * (stop_idx * 2 - (ev_type == event_type::kArr ? 1 : 0)));
++    auto const& c = route_stop_columns_[r];
++    auto const route_stop_begin =
++        c.from_ +
++        n_transports * c.column(more_stop_columns_, stop_idx, ev_type);
+     auto const t_idx_in_route = to_idx(t) - to_idx(range.from_);
+     return route_stop_times_[route_stop_begin + t_idx_in_route];
+   }
+@@ -371,7 +422,10 @@ struct timetable {
+   //  stop-1-dep: [...]
+   // ...
+   // RouteN: ...
+-  vector_map<route_idx_t, interval<std::uint32_t>> route_stop_time_ranges_;
++  // At a stop where all transports leave when they arrive, there is only one
++  // column (see route_stop_columns). Read them with event_times_at_stop().
++  vector_map<route_idx_t, route_stop_columns> route_stop_columns_;
++  vector<route_stop_columns::block> more_stop_columns_;
+   vector<delta> route_stop_times_;
+ 
+   // Offset between the stored time and the time given in the GTFS timetable
+diff --git a/src/loader/gtfs/load_timetable.cc b/src/loader/gtfs/load_timetable.cc
+index 8511281..b0e78da 100644
+--- a/src/loader/gtfs/load_timetable.cc
++++ b/src/loader/gtfs/load_timetable.cc
+@@ -472,22 +472,11 @@ void load_timetable(loader_config const& config,
+ 
+         tt.finish_route();
+ 
+-        auto const stop_times_begin = tt.route_stop_times_.size();
+-        for (auto const [from, to] :
+-             utl::pairwise(interval{std::size_t{0U}, key.stop_seq_.size()})) {
+-          // Write departure times of all route services at stop i.
+-          for (auto const& s : services) {
+-            tt.route_stop_times_.emplace_back(s.utc_times_[from * 2]);
+-          }
+-
+-          // Write arrival times of all route services at stop i+1.
+-          for (auto const& s : services) {
+-            tt.route_stop_times_.emplace_back(s.utc_times_[to * 2 - 1]);
+-          }
+-        }
+-        auto const stop_times_end = tt.route_stop_times_.size();
+-        tt.route_stop_time_ranges_.emplace_back(
+-            interval{stop_times_begin, stop_times_end});
++        tt.add_route_stop_times(
++            key.stop_seq_.size(), services.size(),
++            [&](std::size_t const t, std::size_t const event) {
++              return delta{services[t].utc_times_[event]};
++            });
+       }
+ 
+       progress_tracker->increment();
+diff --git a/src/loader/hrd/service/service_builder.cc b/src/loader/hrd/service/service_builder.cc
+index bb05b6e..71ca93b 100644
+--- a/src/loader/hrd/service/service_builder.cc
++++ b/src/loader/hrd/service/service_builder.cc
+@@ -261,22 +261,11 @@ void service_builder::write_services(source_idx_t const src) {
+       // Where D(x, y) is departure of transport x at stop index y in the route
+       // location sequence and A(x, y) is the arrival.
+ 
+-      auto const stop_times_begin = tt_.route_stop_times_.size();
+-      for (auto const [from, to] :
+-           utl::pairwise(interval{std::size_t{0U}, stop_seq.size()})) {
+-        // Write departure times of all route services at stop i.
+-        for (auto const& s : services) {
+-          tt_.route_stop_times_.emplace_back(s.utc_times_[from * 2]);
+-        }
+-
+-        // Write arrival times of all route services at stop i+1.
+-        for (auto const& s : services) {
+-          tt_.route_stop_times_.emplace_back(s.utc_times_[to * 2 - 1]);
+-        }
+-      }
+-      auto const stop_times_end = tt_.route_stop_times_.size();
+-      tt_.route_stop_time_ranges_.emplace_back(
+-          interval{stop_times_begin, stop_times_end});
++      tt_.add_route_stop_times(
++          stop_seq.size(), services.size(),
++          [&](std::size_t const t, std::size_t const event) {
++            return delta{services[t].utc_times_[event]};
++          });
+     }
+   }
+   route_services_.clear();
+diff --git a/src/loader/netex/load_timetable.cc b/src/loader/netex/load_timetable.cc
+index 8982bf6..491e370 100644
+--- a/src/loader/netex/load_timetable.cc
++++ b/src/loader/netex/load_timetable.cc
+@@ -1850,22 +1850,11 @@ void load_timetable(loader_config const& config,
+ 
+         tt.finish_route();
+ 
+-        auto const stop_times_begin = tt.route_stop_times_.size();
+-        for (auto const [from, to] :
+-             utl::pairwise(interval{std::size_t{0U}, key.stop_seq_.size()})) {
+-          // Write departure times of all route services at stop i.
+-          for (auto const& s : services) {
+-            tt.route_stop_times_.emplace_back(s.utc_times_[from * 2]);
+-          }
+-
+-          // Write arrival times of all route services at stop i+1.
+-          for (auto const& s : services) {
+-            tt.route_stop_times_.emplace_back(s.utc_times_[to * 2 - 1]);
+-          }
+-        }
+-        auto const stop_times_end = tt.route_stop_times_.size();
+-        tt.route_stop_time_ranges_.emplace_back(
+-            interval{stop_times_begin, stop_times_end});
++        tt.add_route_stop_times(
++            key.stop_seq_.size(), services.size(),
++            [&](std::size_t const t, std::size_t const event) {
++              return delta{services[t].utc_times_[event]};
++            });
+       }
+ 
+       pt->increment();
+diff --git a/src/routing/gpu/raptor.cu b/src/routing/gpu/raptor.cu
+index 88a3f74..7a9cf0a 100644
+--- a/src/routing/gpu/raptor.cu
++++ b/src/routing/gpu/raptor.cu
+@@ -76,7 +76,8 @@ struct gpu_timetable::impl {
+         n_routes_{tt.n_routes()},
+         transfer_time_{to_device(tt.locations_.transfer_time_)},
+         route_stop_times_{to_device(tt.route_stop_times_)},
+-        route_stop_time_ranges_{to_device(tt.route_stop_time_ranges_)},
++        route_stop_columns_{to_device(tt.route_stop_columns_)},
++        more_stop_columns_{to_device(tt.more_stop_columns_)},
+         route_transport_ranges_{to_device(tt.route_transport_ranges_)},
+         route_clasz_{to_device(tt.route_clasz_)},
+         route_location_seq_{tt.route_location_seq_},
+@@ -127,7 +128,8 @@ struct gpu_timetable::impl {
+         .n_routes_ = n_routes_,
+         .transfer_time_ = transfer_time_,
+         .route_stop_times_ = to_view(route_stop_times_),
+-        .route_stop_time_ranges_ = to_view(route_stop_time_ranges_),
++        .route_stop_columns_ = to_view(route_stop_columns_),
++        .more_stop_columns_ = to_view(more_stop_columns_),
+         .route_transport_ranges_ = to_view(route_transport_ranges_),
+         .route_clasz_ = to_view(route_clasz_),
+         .route_location_seq_ = to_view(route_location_seq_),
+@@ -155,7 +157,8 @@ struct gpu_timetable::impl {
+   std::array<device_vecvec<fp_t>, kNProfiles> footpaths_in_;
+ 
+   thrust::device_vector<delta> route_stop_times_;
+-  thrust::device_vector<interval<std::uint32_t>> route_stop_time_ranges_;
++  thrust::device_vector<route_stop_columns> route_stop_columns_;
++  thrust::device_vector<route_stop_columns::block> more_stop_columns_;
+   thrust::device_vector<interval<transport_idx_t>> route_transport_ranges_;
+   thrust::device_vector<clasz> route_clasz_;
+ 
+diff --git a/test/route_stop_times_test.cc b/test/route_stop_times_test.cc
+new file mode 100644
+index 0000000..f9b0699
+--- /dev/null
++++ b/test/route_stop_times_test.cc
+@@ -0,0 +1,448 @@
++#include "gtest/gtest.h"
++
++#include <random>
++
++#include "nigiri/loader/gtfs/load_timetable.h"
++#include "nigiri/loader/init_finish.h"
++#include "nigiri/routing/raptor/pong.h"
++#include "nigiri/routing/raptor_search.h"
++#include "nigiri/rt/create_rt_timetable.h"
++#include "nigiri/rt/gtfsrt_resolve_run.h"
++#include "nigiri/rt/gtfsrt_update.h"
++#include "nigiri/rt/rt_timetable.h"
++
++#include "./raptor_search.h"
++#include "./rt/util.h"
++
++// Where all vehicles of a line leave a stop when they arrive, the timetable
++// stores one column for both (route_stop_columns). These tests compare it with
++// the times in the feed and with a timetable that has all columns.
++
++using namespace nigiri;
++using namespace nigiri::loader;
++using namespace nigiri::loader::gtfs;
++using namespace date;
++using namespace std::chrono_literals;
++
++namespace {
++
++struct call {
++  int stop_, arr_, dep_;  // minutes
++};
++using trip_calls = std::vector<call>;
++
++struct feed {
++  void add_line(std::vector<trip_calls> const& trips) {
++    auto const line = n_lines_++;
++    routes_ += fmt::format("R{},A,{},,3\n", line, line);
++    for (auto const& t : trips) {
++      auto const id = fmt::format("T{}", trips_.size());
++      trips_txt_ += fmt::format("R{},C,{}\n", line, id);
++      for (auto i = 0U; i != t.size(); ++i) {
++        times_ += fmt::format("{},{},{},S{},{}\n", id, hms(t[i].arr_),
++                              hms(t[i].dep_), t[i].stop_, i);
++      }
++      trips_.push_back(t);
++    }
++  }
++
++  static std::string hms(int const m) {
++    return fmt::format("{:02}:{:02}:00", m / 60, m % 60);
++  }
++
++  void load(timetable& tt,
++            interval<sys_days> const days,
++            std::string_view const tz = "Etc/UTC") const {
++    auto stops = std::string{};
++    for (auto i = 0; i != kStops; ++i) {
++      stops += fmt::format("S{},S{},{},{}\n", i, i, 48.0 + i * 0.1, 8.0);
++    }
++    auto dates = std::string{};
++    for (auto d = days.from_; d != days.to_; d += date::days{1}) {
++      dates += fmt::format("C,{:%Y%m%d},1\n", d);
++    }
++    tt.date_range_ = {days.from_ - date::days{1}, days.to_ + date::days{1}};
++    register_special_stations(tt);
++    load_timetable(
++        {}, source_idx_t{0},
++        mem_dir::read(fmt::format(
++            "# agency.txt\nagency_id,agency_name,agency_url,agency_timezone\n"
++            "A,A,https://example.com,{}\n\n"
++            "# stops.txt\nstop_id,stop_name,stop_lat,stop_lon\n{}\n"
++            "# calendar_dates.txt\nservice_id,date,exception_type\n{}\n"
++            "# routes.txt\nroute_id,agency_id,route_short_name,"
++            "route_long_name,route_type\n{}\n"
++            "# trips.txt\nroute_id,service_id,trip_id\n{}\n"
++            "# stop_times.txt\ntrip_id,arrival_time,departure_time,stop_id,"
++            "stop_sequence\n{}\n",
++            tz, stops, dates, routes_, trips_txt_, times_)),
++        tt);
++    finalize(tt);
++  }
++
++  static constexpr auto const kStops = 12;
++  int n_lines_{0};
++  std::vector<trip_calls> trips_;
++  std::string routes_, trips_txt_, times_;
++};
++
++// The same timetable with a column for every arrival.
++void separate_columns(timetable& tt) {
++  auto columns = vector_map<route_idx_t, route_stop_columns>{};
++  auto more = vector<route_stop_columns::block>{};
++  auto times = vector<delta>{};
++  for (auto r = route_idx_t{0U}; r != tt.n_routes(); ++r) {
++    columns.push_back({.from_ = static_cast<std::uint32_t>(times.size()),
++                       .more_ = static_cast<std::uint32_t>(more.size())});
++    auto const n = tt.route_location_seq_[r].size();
++    for (auto i = 0U; i != n; ++i) {
++      if (i != 0U && i % route_stop_columns::kBits == 0U) {
++        more.push_back({});
++      }
++      for (auto const ev : {event_type::kArr, event_type::kDep}) {
++        if (ev == event_type::kArr ? i != 0U : i + 1U != n) {
++          for (auto const t :
++               tt.event_times_at_stop(r, static_cast<stop_idx_t>(i), ev)) {
++            times.push_back(t);
++          }
++        }
++      }
++    }
++  }
++  tt.route_stop_columns_ = std::move(columns);
++  tt.more_stop_columns_ = std::move(more);
++  tt.route_stop_times_ = std::move(times);
++}
++
++rt::frun get_run(timetable const& tt,
++                 rt_timetable const* rtt,
++                 sys_days const day,
++                 std::size_t const trip) {
++  auto td = transit_realtime::TripDescriptor{};
++  td.set_trip_id(fmt::format("T{}", trip));
++  td.set_start_date(fmt::format("{:%Y%m%d}", day));
++  return {tt, rtt,
++          rt::gtfsrt_resolve_run(day, tt, rtt, source_idx_t{0}, td).first};
++}
++
++// Arrival and departure at every stop, those that exist.
++std::vector<unixtime_t> get_times(rt::frun const& fr,
++                                  bool const scheduled = false) {
++  auto ret = std::vector<unixtime_t>{};
++  for (auto i = stop_idx_t{0U}; i != fr.size(); ++i) {
++    for (auto const ev : {event_type::kArr, event_type::kDep}) {
++      if (ev == event_type::kArr ? i != 0U : i + 1U != fr.size()) {
++        ret.push_back(scheduled ? fr[i].scheduled_time(ev) : fr[i].time(ev));
++      }
++    }
++  }
++  return ret;
++}
++
++std::vector<unixtime_t> expected_times(trip_calls const& t,
++                                       unixtime_t const midnight) {
++  auto ret = std::vector<unixtime_t>{};
++  for (auto i = 0U; i != t.size(); ++i) {
++    if (i != 0U) {
++      ret.push_back(midnight + duration_t{t[i].arr_});
++    }
++    if (i + 1U != t.size()) {
++      ret.push_back(midnight + duration_t{t[i].dep_});
++    }
++  }
++  return ret;
++}
++
++// A line through `n` stops. `stays(trip, stop)`: minutes at that stop.
++template <typename Fn>
++std::vector<trip_calls> line(int const n,
++                             int const n_trips,
++                             int const start,
++                             Fn&& stays,
++                             int const first_stop = 0,
++                             int const headway = 60) {
++  auto trips = std::vector<trip_calls>{};
++  for (auto t = 0; t != n_trips; ++t) {
++    auto calls = trip_calls{};
++    auto time = start + t * headway;
++    for (auto i = 0; i != n; ++i) {
++      auto const arr = time;
++      if (i != 0 && i + 1 != n) {
++        time += stays(t, i);
++      }
++      calls.push_back({(first_stop + i) % feed::kStops, arr, time});
++      time += 1 + i % 3;
++    }
++    trips.push_back(calls);
++  }
++  return trips;
++}
++
++constexpr auto const kDay = sys_days{2024_y / September / 2};
++
++struct both {
++  explicit both(feed const& f) {
++    f.load(one_, {kDay, kDay + date::days{2}});
++    f.load(all_, {kDay, kDay + date::days{2}});
++    separate_columns(all_);
++    one_rt_ = rt::create_rt_timetable(one_, kDay);
++    all_rt_ = rt::create_rt_timetable(all_, kDay);
++  }
++
++  void update(transit_realtime::FeedMessage const& msg) {
++    rt::gtfsrt_update_msg(one_, one_rt_, source_idx_t{0}, "", msg);
++    rt::gtfsrt_update_msg(all_, all_rt_, source_idx_t{0}, "", msg);
++  }
++
++  void expect_same_times(feed const& f) const {
++    for (auto t = 0U; t != f.trips_.size(); ++t) {
++      auto const a = get_run(one_, &one_rt_, kDay, t);
++      auto const b = get_run(all_, &all_rt_, kDay, t);
++      ASSERT_TRUE(a.valid());
++      ASSERT_EQ(a.is_rt(), b.is_rt());
++      EXPECT_EQ(get_times(b), get_times(a)) << "trip " << t;
++      EXPECT_EQ(expected_times(f.trips_[t], kDay), get_times(a, true))
++          << "trip " << t;
++    }
++  }
++
++  // Returns how many journeys there were.
++  std::size_t expect_same_journeys(int const from,
++                                   int const to,
++                                   interval<unixtime_t> const time) const {
++    auto n = std::size_t{0U};
++    for (auto const live : {false, true}) {
++      for (auto const dir : {direction::kForward, direction::kBackward}) {
++        for (auto const pong : {false, true}) {
++          auto const fwd = dir == direction::kForward;
++          auto const a = find(one_, live ? &one_rt_ : nullptr, fwd ? from : to,
++                              fwd ? to : from, time, dir, pong);
++          auto const b = find(all_, live ? &all_rt_ : nullptr, fwd ? from : to,
++                              fwd ? to : from, time, dir, pong);
++          EXPECT_EQ(b.second, a.second)
++              << from << "-" << to << " live=" << live << " pong=" << pong;
++          n += a.first;
++        }
++      }
++    }
++    return n;
++  }
++
++  // The number of journeys, and all of them as text, or why there are none: on
++  // some timetables PONG gives up, and MOTIS asks the range search then.
++  static std::pair<std::size_t, std::string> find(
++      timetable const& tt,
++      rt_timetable const* rtt,
++      int const from,
++      int const to,
++      interval<unixtime_t> const time,
++      direction const dir,
++      bool const pong) {
++    auto const at = [&](int const s) {
++      return tt.locations_.location_id_to_idx_.at(
++          {fmt::format("S{}", s), source_idx_t{0}});
++    };
++    auto q = routing::query{.start_time_ = time,
++                            .start_ = {{at(from), 0_minutes, 0U}},
++                            .destination_ = {{at(to), 0_minutes, 0U}}};
++    auto search_state = routing::search_state{};
++    auto algo_state = routing::raptor_state{};
++    try {
++      auto const& journeys =
++          *(pong ? routing::pong_search(tt, rtt, search_state, algo_state,
++                                        std::move(q), dir)
++                 : routing::raptor_search(tt, rtt, search_state, algo_state,
++                                          std::move(q), dir))
++               .journeys_;
++      return {journeys.size(), test::print_results(tt, rtt, journeys)};
++    } catch (std::exception const& e) {
++      return {0U, e.what()};
++    }
++  }
++
++  timetable one_, all_;
++  rt_timetable one_rt_, all_rt_;
++};
++
++constexpr auto const kNever = [](int, int) { return 0; };
++
++}  // namespace
++
++TEST(route_stop_times, one_column_where_all_leave_at_once) {
++  auto const n_times = [](std::vector<trip_calls> const& trips) {
++    auto f = feed{};
++    f.add_line(trips);
++    auto tt = timetable{};
++    f.load(tt, {kDay, kDay + date::days{1}});
++    EXPECT_EQ(1U, tt.n_routes());
++    for (auto t = 0U; t != trips.size(); ++t) {
++      EXPECT_EQ(expected_times(trips[t], kDay),
++                get_times(get_run(tt, nullptr, kDay, t)));
++    }
++    return tt.route_stop_times_.size() / trips.size();
++  };
++
++  // One column per stop, and one more where a vehicle waits.
++  EXPECT_EQ(2U, n_times(line(2, 3, 600, kNever)));
++  EXPECT_EQ(5U, n_times(line(5, 3, 600, kNever)));
++  EXPECT_EQ(8U, n_times(line(5, 3, 600, [](int, int) { return 2; })));
++  EXPECT_EQ(6U, n_times(line(5, 3, 600, [](int const t, int const i) {
++    return t == 1 && i == 2 ? 1 : 0;
++  })));
++  for (auto const n : {63, 64, 65, 66, 127, 128, 129, 130, 200}) {
++    EXPECT_EQ(n, n_times(line(n, 2, 100, kNever))) << n;
++    EXPECT_EQ(2 * n - 2, n_times(line(n, 2, 100, [](int, int) { return 1; })))
++        << n;
++    // both sides of the 64th and 128th stop
++    auto n_waits = 0;
++    for (auto i = 1; i + 1 < n; ++i) {
++      n_waits += i % 64 == 0 || i % 5 == 3 ? 1 : 0;
++    }
++    EXPECT_EQ(n + n_waits, n_times(line(n, 2, 100, [](int, int const i) {
++                return i % 64 == 0 || i % 5 == 3 ? 1 : 0;
++              })))
++        << n;
++  }
++}
++
++TEST(route_stop_times, midnight_and_clock_change) {
++  auto f = feed{};
++  for (auto const start : {0, 60, 110, 170, 23 * 60 + 30, 25 * 60 + 40}) {
++    f.add_line(line(6, 2, start, kNever, 0, 7));
++    f.add_line(line(6, 2, start, [](int, int const i) { return i % 2 * 45; },
++                    0, 7));
++  }
++  for (auto const change :
++       {sys_days{2024_y / March / 31}, sys_days{2024_y / October / 27}}) {
++    auto tt = timetable{};
++    auto const days = interval{change - date::days{2}, change + date::days{3}};
++    f.load(tt, days, "Europe/Berlin");
++    for (auto d = days.from_; d != days.to_; d += date::days{1}) {
++      // GTFS counts from twelve hours before noon.
++      auto const midnight =
++          std::chrono::time_point_cast<unixtime_t::duration>(
++              make_zoned("Europe/Berlin", local_days{year_month_day{d}} + 12h)
++                  .get_sys_time()) -
++          12h;
++      for (auto t = 0U; t != f.trips_.size(); ++t) {
++        auto const fr = get_run(tt, nullptr, d, t);
++        ASSERT_TRUE(fr.valid());
++        EXPECT_EQ(expected_times(f.trips_[t], midnight), get_times(fr))
++            << "trip " << t << " on " << fmt::format("{:%F}", d);
++      }
++    }
++  }
++}
++
++// A delay of only the arrival or only the departure, at every stop of a line
++// with one column per stop.
++TEST(route_stop_times, delay_of_one_event) {
++  auto f = feed{};
++  f.add_line({{{0, 600, 600}, {1, 610, 610}, {2, 620, 620}, {3, 630, 630}},
++              {{0, 660, 660}, {1, 670, 670}, {2, 680, 680}, {3, 690, 690}},
++              {{0, 720, 720}, {1, 730, 730}, {2, 740, 740}, {3, 750, 750}}});
++  auto const at = [](std::vector<int> const& minutes) {
++    auto ret = std::vector<unixtime_t>{};
++    for (auto const m : minutes) {
++      ret.push_back(kDay + duration_t{m});
++    }
++    return ret;
++  };
++  auto const msg = [](unsigned const stop, event_type const ev, int const min) {
++    return test::to_feed_msg(
++        {{.trip_id_ = "T1",
++          .delays_ = {{.seq_ = stop, .ev_type_ = ev, .delay_minutes_ = min}}}},
++        kDay + 6h);
++  };
++
++  {  // leaves later than it arrives
++    auto b = both{f};
++    b.update(msg(1U, event_type::kDep, 5));
++    EXPECT_EQ(at({660, 670, 675, 685, 685, 695}),
++              get_times(get_run(b.one_, &b.one_rt_, kDay, 1U)));
++  }
++  {  // arrives later than it should leave
++    auto b = both{f};
++    b.update(msg(1U, event_type::kArr, 5));
++    EXPECT_EQ(at({660, 675, 675, 685, 685, 695}),
++              get_times(get_run(b.one_, &b.one_rt_, kDay, 1U)));
++  }
++
++  for (auto stop = 0U; stop != 4U; ++stop) {
++    for (auto const ev : {event_type::kArr, event_type::kDep}) {
++      for (auto const min : {-3, 5, 70}) {  // 70: behind the next vehicle
++        auto b = both{f};
++        b.update(msg(stop, ev, min));
++        EXPECT_EQ(1U, b.one_rt_.n_rt_transports());
++        b.expect_same_times(f);
++        auto n = std::size_t{0U};
++        for (auto from = 0; from != 4; ++from) {
++          for (auto to = from + 1; to != 4; ++to) {
++            n += b.expect_same_journeys(from, to, {kDay + 9h, kDay + 14h});
++          }
++        }
++        EXPECT_NE(0U, n);
++      }
++    }
++  }
++}
++
++TEST(route_stop_times, random_lines_and_delays) {
++  auto g = std::mt19937{20261225U};
++  auto const rnd = [&](int const a, int const b) {
++    return std::uniform_int_distribution<int>{a, b}(g);
++  };
++  auto n_journeys = std::size_t{0U};
++  for (auto run = 0; run != 40; ++run) {
++    auto f = feed{};
++    for (auto l = 0; l != 8; ++l) {
++      auto const n = l == 0 ? rnd(60, 140) : rnd(2, 10);
++      auto const percent = std::array{0, 10, 50, 100}[
++          static_cast<std::size_t>(rnd(0, 3))];
++      auto const all_wait = rnd(0, 1) == 0;  // at the same stops
++      auto wait = std::vector<int>{};
++      for (auto i = 0; i != n; ++i) {
++        wait.push_back(rnd(1, 100) <= percent ? rnd(1, 9) : 0);
++      }
++      f.add_line(line(
++          n, rnd(1, 6), rnd(0, 26 * 60),
++          [&](int, int const i) {
++            return all_wait ? wait[static_cast<std::size_t>(i)]
++                   : rnd(1, 100) <= percent ? rnd(1, 9)
++                                            : 0;
++          },
++          rnd(0, feed::kStops - 1), rnd(1, 90)));
++    }
++
++    auto b = both{f};
++    b.expect_same_times(f);
++    auto delays = std::vector<test::trip>{};
++    for (auto t = 0U; t != f.trips_.size(); ++t) {
++      if (rnd(0, 1) == 0) {
++        continue;
++      }
++      auto trip = test::trip{.trip_id_ = fmt::format("T{}", t), .delays_ = {}};
++      for (auto i = 0U; i != f.trips_[t].size(); ++i) {
++        if (rnd(0, 3) == 0) {
++          trip.delays_.push_back(
++              {.seq_ = i,
++               .ev_type_ = rnd(0, 1) == 0 ? event_type::kArr : event_type::kDep,
++               .delay_minutes_ = rnd(-4, 40)});
++        }
++      }
++      if (!trip.delays_.empty()) {
++        delays.push_back(trip);
++      }
++    }
++    b.update(test::to_feed_msg(delays, kDay + 1h));
++    b.expect_same_times(f);
++
++    for (auto i = 0; i != 12; ++i) {
++      auto const from = rnd(0, feed::kStops - 1);
++      auto const to = (from + rnd(1, feed::kStops - 1)) % feed::kStops;
++      auto const time = kDay + duration_t{rnd(0, 30 * 60)};
++      n_journeys += b.expect_same_journeys(from, to, {time, time + 3h});
++    }
++  }
++  EXPECT_LT(500U, n_journeys);
++}

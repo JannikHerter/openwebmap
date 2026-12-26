@@ -347,6 +347,102 @@ same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the sl
   afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
   longest travel time).
 
+## Equal arrival and departure times once
+
+`nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
+one with the arrivals of all the line's vehicles and one with their departures, two bytes per vehicle. Most vehicles leave in the minute they
+arrive, so for 91 % of the arrivals the two columns were the same. Now such a stop has one column. Searches read these
+times all the time, so this is memory the server really needs, not just a smaller file.
+
+A bit per stop says whether it has one column (`route_stop_columns` in `include/nigiri/route_stop_times.h`; 64 stops with the line, more
+of them in blocks). The place of a column follows from counting the bits before it. Everything reads the times through
+`event_times_at_stop()` and `event_mam()`, and the search's inner loop does the same count (`route_times` in `raptor.h`). Delays
+aren't affected: a changed trip has its own arrivals and departures in the real-time timetable.
+
+Measured on 2026-12-25 with 424 feeds (6.8 M trips, 33.8 M arrival columns), the same timetable in both formats:
+
+| | before | now |
+|---|---|---|
+| stop times and their index | 558.7 MB | 315.0 MB |
+| `tt.bin` | 3,094 MB | 2,850 MB |
+| `tt.bin` with Great Britain | 4,510 MB | 4,118 MB |
+| stop times in memory after 180 searches | 488.5 MB | 272.7 MB |
+| page cache of the server, 2.5 GB limit, after 475 plans, some asked twice, and 1,110 boards | 1,885 MiB | 1,578 MiB |
+| import: heap / time of the MOTIS step | 4,462 MiB / 2 min | 4,229 MiB / 2 min |
+
+**Same answers:** 475 plans, 1,110 boards and 17,096 trips from two servers side by side, 24,057 random searches on small random
+timetables (two thirds of them with live delays), and the real timetable after 240 recorded live messages (19,556 changed trips).
+
+**Speed:** a search needs 1 to 4 % more instructions, because it counts bits to find a column, and reads less memory for it. On GitHub's
+runner that came out at 0.96 to 1.01 times the processor time per group of plans, so no slower. A round of live updates needs 1.7 % more
+instructions.
+
+**This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
+so and stop, they never read it wrongly: MOTIS compares `nigiri_bin_ver` (`motis.times.patch` gives ours a number of its own, which also
+makes an import start again instead of keeping the old file), and cista a hash of all the timetable's types (`invalid static version`).
+So a server changes the image and the timetable [together](#switching-a-server).
+
+**It needs a processor with `popcnt`** (x86-64 since about 2008). A virtual machine can hide it: `grep -m1 -ow popcnt /proc/cpuinfo` has
+to print it.
+
+### Switching a server
+
+The image and the timetable go live together when a patch changes the file format. `swap-staged.sh` compares the first bytes of the two
+`tt.bin` (the hash of the format) and refuses a timetable in another format before it touches the service. So until the switch, an upload
+of the new image's import stays in `data/transit/live.upload`, the server goes on with its last timetable, and the monitor says so every day.
+
+1. **Update the server's checkout first**, before the first upload in the new format: its daily run uses the `swap-staged.sh` there. An
+   older one doesn't know formats. It would swap the upload in and be without plans until the health check gives up, 10 minutes later.
+2. Load the new image under a **name of its own**, not the one in `infra/.env`: any `up -d` would start it on the old timetable. The
+   file that `docker load` reads must not have the usual name in it either. Give the running one a second name, too.
+
+   ```bash
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:times   # where it was built
+   docker save localhost/openwebmap-motis:times | ssh SERVER docker load
+   # on the server:
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-times
+   ```
+
+3. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
+4. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+   file MOTIS would lose its memory limit). With `nohup` a lost connection doesn't cut it off:
+
+   ```bash
+   export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
+   nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
+     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap && echo switched' >data/transit/switch.log 2>&1 &
+   tail -f data/transit/switch.log   # until "switched", or "rolling back"
+   ```
+
+   It gives MOTIS a new container and asks for a plan. If that fails, it puts the old image and the old timetable back. **Whenever the
+   log doesn't end with "switched"** (failed or cut off, also during the way back), clean up first, then look which image MOTIS runs:
+   `scripts/data/swap-staged.sh "$PWD" transit-repair && $COMPOSE ps motis`.
+   - The image of this switch: the switch is done, only the last line is missing. **Run just that `docker tag`**, not the switch again.
+     Until then any `up -d` starts the other image on this timetable, which it can't read.
+   - The other one (`…:before-switch` is what ran before): nothing is switched. After a cut run the switch again. After a failed check the new timetable is in
+     `data/transit/live.failed`: find out why first, then `mv -T` it back to `live.upload`.
+
+   The previous timetable stays in
+   `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
+   before it would start the old image on the new timetable. The first `up -d` after it makes MOTIS' container once more, for the name.
+
+There are no plans for as long as at a daily swap. With `live.before` there is one timetable more on the disk: at the next upload
+four at a time (live, before, the upload and its checked copy).
+
+**The way back** is the old image together with the old timetable, the same way round (with `COMPOSE` as above):
+
+```bash
+nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
+  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap && echo back' >data/transit/switch.log 2>&1 &
+```
+
+Without "back" at its end, the same as above (a failed check leaves the old timetable in `live.before`). After a way back that worked,
+a second run would even switch forth again, with the wrong image, and only the check would bring it back.
+
+The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
+again. Once the new version has proved itself: `scripts/data/packed-files.sh drop data/transit/live.before`. A computer that imports for
+itself needs no switch of the data: `import-transit.sh` with the new image as `TRANSIT_IMAGE` and `MOTIS_IMAGE`, and `COMPOSE` as above.
+
 ## Several departures in one request
 
 `nigiri.departures.patch` and `motis.departures.patch` are ours: one request to `POST /api/v6/plan`
