@@ -5,9 +5,10 @@ name: Offline search files
 # box the cuts read most of the live index, for hours, and pushed it out of memory.
 #
 #   cut          every region's file (cut-offline-search.sh)
-#   texts-1 … 3  ask Wikipedia for what the cache lacks (offline-wiki-texts.py --fill): one job after
-#                the other and one request at a time. A job ends before its six hours are over, the
-#                next goes on. What even the third leaves, the next run of the workflow asks for
+#   texts-1 … 3  take the articles' titles from Wikidata's dump, then ask Wikipedia for what the cache
+#                lacks (offline-wiki-texts.py --fill): one job after the other and one request at a
+#                time. A job ends before its six hours are over, the next goes on. What even the third
+#                leaves, the next run of the workflow asks for
 #   finish       adds the texts, once the cache has all of them
 #   publish      the cache (release offline-wiki-texts) and the files (release offline-data-…)
 
@@ -121,14 +122,24 @@ jobs:
           pattern: wiki-texts-*
           path: data/parts
       - run: scripts/data/offline-wiki-release.sh get data/cache.sqlite
+      # Which article belongs to which item, all at once: Wikidata lags for hours a day and wants us to
+      # wait then. (The jobs after the first find it in the cache. Without it they ask the API.)
+      - if: github.job == 'texts-1'
+        env:
+          AGENT: &agent ${{ github.repository == 'JannikHerter/openwebmap' && 'OpenWebMap offline-region-builder (https://openwebmap.org)' || vars.WIKI_USER_AGENT }}
+        run: |
+          curl -fsSR --retry 3 --retry-delay 60 -A "${AGENT:-offline-region-builder/1.0}" -o data/links.sql.gz \
+            https://dumps.wikimedia.org/wikidatawiki/latest/wikidatawiki-latest-wb_items_per_site.sql.gz ||
+            { echo "::warning::no dump of Wikidata's article titles: asks the API"; rm -f data/links.sql.gz; }
       - id: ask
         env:
           # (a fork needs a name of its own: without one it asks ten times a minute)
-          AGENT: ${{ github.repository == 'JannikHerter/openwebmap' && 'OpenWebMap offline-region-builder (https://openwebmap.org)' || vars.WIKI_USER_AGENT }}
+          AGENT: *agent
         run: |
           [[ -z $AGENT ]] || export WIKI_USER_AGENT="$AGENT"
-          code=0
-          scripts/data/offline-wiki-texts.py --fill --minutes 320 --cache data/cache.sqlite data/cut/*.search.sqlite \
+          code=0 links=()
+          [[ ! -s data/links.sql.gz ]] || links=(--sitelinks data/links.sql.gz)
+          scripts/data/offline-wiki-texts.py --fill --minutes 320 "${links[@]}" --cache data/cache.sqlite data/cut/*.search.sqlite \
             2> >(stdbuf -oL tr '\r' '\n' | awk '!/^ +[a-z.]+ [0-9]+\// || ++n % 100 == 0 { print; fflush() }') || code=$?
           # (75: time is up)
           [[ $code == 0 ]] || echo "left=1" >>"$GITHUB_OUTPUT"

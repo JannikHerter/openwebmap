@@ -1155,6 +1155,12 @@ files aren't there, or belong to another search index than the live one.
   there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
   it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
   different, and the eleven languages are 105 GB.
+- **Which article belongs to an item** comes from Wikidata's public dump of that table (1.9 GB, new each
+  month), not from its API: Wikidata lags for hours on some days, asks such jobs to wait then, and in the
+  first run ten of 120 regions took five hours. The API is asked for the few others: items newer than the
+  dump, and newer answers that lack a language wanted now.
+  Against 765,583 of the API's own answers (dump of 4 December, compared on the 26th): 99.8 % the same, 0.24 % of
+  the links missing. Those come with a later dump.
 - **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
   a `data-…`.
 
