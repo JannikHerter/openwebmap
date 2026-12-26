@@ -30,8 +30,7 @@ struct OpenCell {
 
 impl OpenCell {
     fn new(objects: Objects) -> OpenCell {
-        let nodes_of = |way: &Way| way.nodes.iter().map(|(node, _)| *node).collect::<Vec<_>>();
-        let ways_of = objects.ways.values().flat_map(|w| nodes_of(w).into_iter().map(|node| (node, w.id)));
+        let ways_of = objects.ways.values().flat_map(|w| w.nodes.iter().map(|(node, _)| (*node, w.id)));
         OpenCell { ways_of: ways_of.collect(), objects, dirty: false }
     }
 

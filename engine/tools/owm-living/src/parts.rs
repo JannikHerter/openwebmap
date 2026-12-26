@@ -24,7 +24,10 @@ pub fn parts(store: &Store, changes: Vec<Change>, size: usize) -> io::Result<Vec
         Change::Set(object) => object.id(),
         Change::Delete(id) => *id,
     };
-    let last: BTreeMap<ObjId, Change> = changes.into_iter().map(|c| (id_of(&c), c)).collect();
+    let mut last: BTreeMap<ObjId, Change> = BTreeMap::new();
+    for change in changes {
+        last.insert(id_of(&change), change);
+    }
     let mut indexes: Cache<(Section, u64), Index> = Cache::new(MOST_INDEXES);
     let mut stored = |section: Section, id: i64| -> io::Result<Option<Cell>> {
         let block = (id / INDEX_IDS) as u64;
@@ -43,7 +46,16 @@ pub fn parts(store: &Store, changes: Vec<Change>, size: usize) -> io::Result<Vec
             }
             Change::Set(Object::Way(way)) => match way.nodes.iter().find_map(|(node, _)| nodes.get(node)) {
                 Some(cell) => Some(*cell),
-                None => stored(Section::WayCells, id.id)?,
+                None => {
+                    let mut place = stored(Section::WayCells, id.id)?;
+                    // a new one of old nodes, as when a road is split
+                    for (node, _) in &way.nodes {
+                        if place.is_none() {
+                            place = stored(Section::NodeCells, *node)?;
+                        }
+                    }
+                    place
+                }
             },
             Change::Delete(ObjId { kind: Kind::Node, id }) => stored(Section::NodeCells, *id)?,
             Change::Delete(ObjId { kind: Kind::Way, id }) => stored(Section::WayCells, *id)?,
