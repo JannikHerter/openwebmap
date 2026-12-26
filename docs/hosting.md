@@ -1428,6 +1428,10 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
+Before that the box can load the few timetables whose publishers don't answer GitHub's runners, and pass them on to the import
+([data-sources/transit.md](data-sources/transit.md#feeds)). That is optional and off: `scripts/data/install-transit-timer.sh fetch` switches it on
+(daily at 04:40 UTC, `journalctl --user -u owm-transit-fetch`), `systemctl --user start owm-transit-fetch` runs it at once.
+
 1. It restores the last good file of every feed from the **draft release** `transit-feeds`
    (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
    asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,

@@ -189,7 +189,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/data/transit-store.py restore || echo "::warning::the store of the feeds could not be read"
+      # (a few publishers' servers don't answer the runners: our own server passes those files on,
+      # docs/data-sources/transit.md#feeds)
       - name: Download the feeds
+        env:
+          TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
         run: scripts/data/download-transit.sh
       - name: Swap for the import
         run: scripts/ci/runner-swap.sh
