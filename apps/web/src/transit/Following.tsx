@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { type AppState, useDispatch } from "../state.tsx";
-import { OVER_MS, useFollowedTrip } from "./FollowTrip.tsx";
+import { OVER_MS, rememberOpen, useFollowedTrip } from "./followed.ts";
 import {
   brokenAt,
   followedRides,
   type Ride,
   ridesOf,
   type Said,
+  type Step,
   stepAt,
   withLive,
 } from "./following.ts";
@@ -97,7 +98,7 @@ function useAnswer(question: string, over: number) {
 }
 
 /** The way to show next to the trip: a clearly better one, or how to go on when it breaks. */
-function otherWay({ plan, own, known }: Answer, needed: boolean): TransitItinerary | undefined {
+function wayOf({ plan, own, known }: Answer, needed: boolean): TransitItinerary | undefined {
   const ways = plan?.itineraries ?? [];
   const others = own ? ways.slice(1) : ways;
   const best = others.find((it) => known?.get(it.id)?.recommended);
@@ -155,6 +156,68 @@ function Then({ ride, now }: { ride: Ride; now: number }) {
   );
 }
 
+/** What to do now on `trip`: where to get off or what to take, and what comes then. */
+function NextStep({
+  trip,
+  step,
+  lost,
+  now,
+}: {
+  trip: TransitItinerary;
+  step: Step;
+  lost?: Ride | undefined;
+  now: number;
+}) {
+  const zoneAt = useZoneAt();
+  if (step.kind === "walk") return <p className="follow-where">{t("followWalk")}</p>;
+  const first = trip.legs[0];
+  const off = step.kind === "alight";
+  const leg = off ? step.ride.off : step.ride.on;
+  return (
+    <>
+      {/* (read out when the step changes, not every minute) */}
+      <div role="status">
+        <p className="follow-what">
+          {off ? (
+            t("followGetOff")
+          ) : (
+            <>
+              {t("followTake")} <LineChip leg={leg} />
+              {leg.headsign ? <bdi>{leg.headsign}</bdi> : null}
+            </>
+          )}
+        </p>
+        <p className="follow-where">
+          <bdi>{off ? leg.to.name : leg.from.name}</bdi>
+        </p>
+      </div>
+      <When leg={leg} off={off} now={now} />
+      {off && step.next && step.next !== lost ? <Then ride={step.next} now={now} /> : null}
+      {first && first.kind !== "transit" && now < first.start ? (
+        <p className="follow-then">
+          {t("followLeave", { time: formatTime(first.start, zoneAt(first.from.lngLat)) })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Another way: where to get off, for who sits in its first vehicle, and what to take then. */
+function WayOn({ trip, now }: { trip: TransitItinerary; now: number }) {
+  const zoneAt = useZoneAt();
+  const step = stepAt(ridesOf(trip), now);
+  const aboard = step.kind === "alight" ? step.ride : undefined;
+  const legs = aboard ? trip.legs.slice(trip.legs.indexOf(aboard.off) + 1) : trip.legs;
+  return (
+    <>
+      {aboard ? <NextStep trip={trip} step={{ kind: "alight", ride: aboard }} now={now} /> : null}
+      <div className="leg-stops">
+        <TripRides trip={{ ...trip, legs }} day={endsOf(trip, zoneAt)[1]} />
+      </div>
+    </>
+  );
+}
+
 const nameOf = ({ on }: Ride) => on.line ?? on.headsign ?? on.to.name;
 
 /**
@@ -166,9 +229,15 @@ export function Following({ trip, query }: Followed) {
   const [, keep] = useFollowedTrip();
   // biome-ignore lint/correctness/useExhaustiveDependencies: only for another trip
   useEffect(() => keep({ trip, query }), [trip, query]);
+  // the next step first, however far down the button to get here was
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    section.current?.closest(".panel-body")?.scrollTo(0, 0);
+    rememberOpen(true);
+    return () => rememberOpen(false);
+  }, []);
   const [said, setSaid] = useState<Said>();
   const now = useNow();
-  const zoneAt = useZoneAt();
   const { answer, failed } = useAnswer(
     JSON.stringify({ query, rides: followedRides(trip) ?? [], said }),
     trip.end + OVER_MS,
@@ -181,10 +250,9 @@ export function Following({ trip, query }: Followed) {
   const lost = missed ?? broken?.ride;
   /** The next vehicle is the one they can't take. */
   const stuck = step.kind === "board" && lost === step.ride;
-  const way = step.kind === "walk" || !answer ? undefined : otherWay(answer, !!lost);
+  const way = step.kind === "walk" || !answer ? undefined : wayOf(answer, !!lost);
   const own = answer?.own ? answer.plan?.itineraries[0] : undefined;
   const chancesOf = (it: TransitItinerary | undefined) => it && answer?.known?.get(it.id)?.chances;
-  const first = shown.legs[0];
   const problem = missed
     ? t("followMissed", { line: nameOf(missed) })
     : broken?.why === "cancelled"
@@ -192,73 +260,43 @@ export function Following({ trip, query }: Followed) {
       : broken
         ? t("followMissing", { line: nameOf(broken.ride), stop: broken.ride.on.from.name })
         : t("followBetter");
+  // above what they were told before when that doesn't work any more
+  const otherWay =
+    lost || way ? (
+      <div className="follow-way">
+        <h2 role="alert">{problem}</h2>
+        {way ? (
+          <>
+            <WayOn trip={way} now={now} />
+            <There trip={way} chances={chancesOf(way)} />
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => {
+                const params = new URLSearchParams(query);
+                // (from where this way starts)
+                const [lng, lat] = way.legs[0]?.from.lngLat ?? [];
+                if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
+                dispatch({ type: "followTrip", trip: way, query: params.toString() });
+              }}
+            >
+              {t("followTakeWay")}
+            </button>
+          </>
+        ) : answer ? (
+          <p>{t("followNone")}</p>
+        ) : null}
+      </div>
+    ) : null;
   return (
-    <section className="following" aria-label={t("followTitle")}>
-      {stuck ? null : step.kind === "walk" ? (
+    <section ref={section} className="following" aria-label={t("followTitle")}>
+      {lost ? otherWay : null}
+      {stuck ? null : (
         <div className="follow-step">
-          <p className="follow-where">{t("followWalk")}</p>
-        </div>
-      ) : (
-        <div className="follow-step">
-          {/* (read out when the step changes, not every minute) */}
-          <div role="status">
-            <p className="follow-what">
-              {step.kind === "alight" ? (
-                t("followGetOff")
-              ) : (
-                <>
-                  {t("followTake")} <LineChip leg={step.ride.on} />
-                  {step.ride.on.headsign ? <bdi>{step.ride.on.headsign}</bdi> : null}
-                </>
-              )}
-            </p>
-            <p className="follow-where">
-              <bdi>{step.kind === "alight" ? step.ride.off.to.name : step.ride.on.from.name}</bdi>
-            </p>
-          </div>
-          {step.kind === "alight" ? (
-            <When leg={step.ride.off} off now={now} />
-          ) : (
-            <When leg={step.ride.on} now={now} />
-          )}
-          {step.kind === "alight" && step.next && step.next !== lost ? (
-            <Then ride={step.next} now={now} />
-          ) : null}
-          {first && first.kind !== "transit" && now < first.start ? (
-            <p className="follow-then">
-              {t("followLeave", { time: formatTime(first.start, zoneAt(first.from.lngLat)) })}
-            </p>
-          ) : null}
+          <NextStep trip={shown} step={step} lost={lost} now={now} />
         </div>
       )}
-      {lost || way ? (
-        <div className="follow-way">
-          <h2 role="alert">{problem}</h2>
-          {way ? (
-            <>
-              <div className="leg-stops">
-                <TripRides trip={way} day={endsOf(shown, zoneAt)[1]} />
-              </div>
-              <There trip={way} chances={chancesOf(way)} />
-              <button
-                type="button"
-                className="action primary"
-                onClick={() => {
-                  const params = new URLSearchParams(query);
-                  // (from where this way starts)
-                  const [lng, lat] = way.legs[0]?.from.lngLat ?? [];
-                  if (lat !== undefined) params.set("fromPlace", `${lat},${lng}`);
-                  dispatch({ type: "followTrip", trip: way, query: params.toString() });
-                }}
-              >
-                {t("followTakeWay")}
-              </button>
-            </>
-          ) : answer ? (
-            <p>{t("followNone")}</p>
-          ) : null}
-        </div>
-      ) : null}
+      {lost ? null : otherWay}
       {stuck ? null : <There trip={shown} chances={chancesOf(own)} />}
       <div className="follow-actions">
         {said ? (

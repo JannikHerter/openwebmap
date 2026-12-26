@@ -57,6 +57,8 @@ export interface ChancesOf {
   suggesting: boolean;
   /** Somebody is on their way with the first one: another one has to be clearly better. */
   following?: true;
+  /** One can't take one of that trip's rides any more, as foreseen. */
+  broken?: true;
   /** The ways to and from the stops, the trips' own among them. */
   fromOffsets: PlanOffset[];
   toOffsets: PlanOffset[];
@@ -179,9 +181,12 @@ interface Rated {
  * The one to suggest. To be there by a time: the last one to leave that is there in time in 95 of 100
  * cases, or the surest. Else as `weigh` in changes.ts, with the arrival one can expect.
  */
-function best(rated: Rated[], of: ChancesOf): Rated["trip"] | undefined {
+function best(all: Rated[], of: ChancesOf): Rated["trip"] | undefined {
   const { until, worth, deadline } = of;
   const own = of.following && of.trips[0];
+  // (to go for a change that won't work, and see then, may be as good: but it is no advice)
+  const others = of.broken ? all.filter((r) => r.trip !== own) : [];
+  const rated = others.length ? others : all;
   if (deadline !== undefined) {
     const chance = ({ arrival }: Rated) => inTime(arrival, deadline);
     if (own) {
@@ -217,9 +222,9 @@ export function chancesOf(
     deadline?: number | undefined;
     /**
      * Somebody is on their way, with the first trip if it is their `own`. `aboard`: all of them
-     * start in the vehicle they sit in.
+     * start in the vehicle they sit in. `broken`: a ride of theirs is cancelled or will be missed.
      */
-    following?: { now: number; aboard: boolean; own: boolean };
+    following?: { now: number; aboard: boolean; own: boolean; broken?: boolean };
   },
 ): ChancesOf | undefined {
   const { following } = plan;
@@ -253,6 +258,7 @@ export function chancesOf(
     ...(plan.deadline === undefined ? {} : { deadline: plan.deadline }),
     suggesting: !!following || trips.some((it) => it.recommended === true),
     ...(following?.own ? { following: true as const } : {}),
+    ...(following?.broken ? { broken: true as const } : {}),
     fromOffsets: withOwn(
       plan.fromOffsets,
       (following?.aboard ? [] : trips).flatMap(({ legs }, i): PlanOffset[] => {

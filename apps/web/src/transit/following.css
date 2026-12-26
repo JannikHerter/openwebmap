@@ -4,7 +4,8 @@
   border-radius: 14px;
   background: var(--bg-muted);
 }
-.follow-step p {
+/* (weaker than the classes below) */
+:where(.follow-step, .follow-way) p {
   margin: 0;
 }
 .follow-what {
@@ -48,7 +49,7 @@
   border-radius: 14px;
 }
 .follow-way h2 {
-  margin: 0;
+  margin: 0 0 8px;
   font-size: 1.1em;
 }
 .follow-way .leg-stops {

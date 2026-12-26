@@ -75,8 +75,8 @@ export interface PlanDeps {
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
-  /** For somebody on their way: what is left of their trip (if it still works from here), the vehicle they sit in, and when they want to be there. */
-  following?: { rest?: MotisItinerary; aboard?: Aboard; deadline?: number };
+  /** For somebody on their way: what is left of their trip (if they can take its next ride) and whether a later one breaks, the vehicle they sit in, and when they want to be there. */
+  following?: { rest?: MotisItinerary; broken?: boolean; aboard?: Aboard; deadline?: number };
 }
 
 export class PlanError extends Error {
@@ -789,6 +789,7 @@ export async function plan(
               now: time.getTime(),
               aboard: !!following.aboard,
               own: !!following.rest,
+              broken: !!following.broken,
             },
           }
         : {}),

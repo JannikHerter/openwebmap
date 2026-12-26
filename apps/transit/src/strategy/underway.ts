@@ -73,6 +73,10 @@ function part(vehicle: MotisLeg, stops: MotisPlace[], on: number, off: number): 
     scheduledStartTime: from.scheduledDeparture ?? startTime,
     scheduledEndTime: to.scheduledArrival ?? endTime,
     duration: (ms(endTime) - ms(startTime)) / 1000,
+    // (the vehicle's own is about its first and last stop, which may be in another country)
+    realTime: [from.departureTimestampReason, to.arrivalTimestampReason].some((why) =>
+      why === undefined ? vehicle.realTime : why !== "NO_RT_DATA",
+    ),
     cancelled: vehicle.cancelled === true || from.cancelled === true || to.cancelled === true,
     legGeometry: { points: "", precision: 6, length: 0 },
   };

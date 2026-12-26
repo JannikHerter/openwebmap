@@ -1831,6 +1831,7 @@ when a train is cancelled or will be missed, or when another way has become clea
 - `broken`: the first ride they can't take any more, cancelled or missed.
 - `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stops it still gets to, with two minutes to change, or it is best to stay in it. At a stop they start there. `own`: the first
   one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
+  When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
 
 The web app asks once a minute while somebody looks, and goes on by the clock with the last times when there is no connection, as in a tunnel. The trip is kept in `localStorage` until it is ended, because phones forget
 pages that aren't looked at.

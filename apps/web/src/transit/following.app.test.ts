@@ -69,7 +69,11 @@ async function follow(answer: () => Answer | undefined) {
   });
   await waitFor(() => expect(app.$$(".itinerary-option")).toHaveLength(3));
   await click(app.$$(".itinerary-option")[0]);
+  const panel = app.$(".panel-body") as HTMLElement;
+  // (the button is far down on a phone, and the next step is what they came for)
+  panel.scrollTop = 500;
   await click(button("Follow this trip"));
+  expect(panel.scrollTop).toBe(0);
   const text = (selector: string) => app.$(selector)?.textContent ?? "";
   const asked = async () => bodyOf(app.requests.findLast((r) => r.url.endsWith(FOLLOW)) as Request);
   return { ...app, text, asked };
@@ -107,7 +111,9 @@ test("a train that will be missed: how to go on, and that way from then on", asy
   await waitFor(() =>
     expect(app.text(".follow-way")).toContain("miss ICE 118 in Köln Messe/Deutz"),
   );
+  // what to do first, above what they were told before
   expect(app.text(".follow-way")).toMatch(/ICE 104.*Köln Hbf.*Düsseldorf Hbf/);
+  expect(app.$(".following > :first-child")?.className).toBe("follow-way");
   await waitFor(() => expect(app.text(".follow-way")).toMatch(/There at .*95% sure by /));
   // (that change is not promised any more)
   expect(app.text(".follow-step")).not.toContain("Then");
@@ -164,6 +170,20 @@ test("a page that was closed goes back to the trip, until it is ended", async ()
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: /Back to your trip/ })).toBeNull(),
   );
+});
+
+test("a tab that was reloaded opens the trip again, and only then", async () => {
+  await follow(() => ({ rides: [ride(1), ride(3)] }));
+  const reload = () => {
+    // (as the page leaves them: `openApp` closes the one before first)
+    const tab = Object.fromEntries(Object.entries(sessionStorage));
+    return openApp(KOELN_DUESSELDORF, { keepStorage: true, tab, now: "2026-11-20T18:00:00Z" });
+  };
+  const again = await reload();
+  await waitFor(() => expect(again.$(".follow-step")?.textContent).toContain("Get off at"));
+  await click(button("End trip"));
+  await waitFor(() => expect(again.$(".following")).toBeNull());
+  expect((await reload()).$(".following")).toBeNull();
 });
 
 test("following is part of the trial: only with the chances switched on", async () => {

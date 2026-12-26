@@ -339,7 +339,7 @@ export default defineConfig({
       ...(transitPlan || transit
         ? {
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
-            "^/api/transit/(v6/plan|v6/chances|v1/credits|v1/carparks|v1/tour-starts|v1/hikes)": {
+            "^/api/transit/(v6/plan|v6/chances|v6/follow|v1/credits|v1/carparks|v1/tour-starts|v1/hikes)": {
               target: transitPlan ?? gateway,
               changeOrigin: true,
               ...(transitPlan
