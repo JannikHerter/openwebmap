@@ -4,9 +4,8 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 12 } # (only the tests; with the packs 45)
+    with: { jobs: 1, minutes: 20 } # (only the tests; with the packs 45)
   format5:
-    if: false # (now)
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
