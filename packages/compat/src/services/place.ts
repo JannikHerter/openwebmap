@@ -129,7 +129,7 @@ export class Place {
       });
     };
     const found = await find().catch(failed("PLACES_SEARCH_TEXT"));
-    return { places: found.map((f) => placeOf(f, request.fields)) };
+    return { places: found.map((f) => placeOf(f, request)) };
   }
 
   static async searchNearby(request: {
@@ -145,28 +145,34 @@ export class Place {
     const area = request.locationRestriction;
     const centre = centreOf(area);
     if (!centre) throw new MapsRequestError("PLACES_NEARBY_SEARCH", "INVALID_REQUEST");
-    const types = [...(request.includedTypes ?? []), ...(request.includedPrimaryTypes ?? [])];
+    const types = request.includedTypes ?? [];
+    const mainly = request.includedPrimaryTypes ?? [];
     const not = request.excludedTypes ?? [];
-    const notFirst = request.excludedPrimaryTypes ?? [];
+    const notMainly = request.excludedPrimaryTypes ?? [];
     const find = async () => {
       known(request);
-      tagsOf([...not, ...notFirst]);
+      tagsOf([...not, ...notMainly, ...mainly]);
       const near = await around({
         centre,
         radius: Number(area.radius ?? area.getRadius?.() ?? 0),
-        tags: tagsOf(types),
+        tags: tagsOf(types.length ? types : mainly),
         limit: 50,
         language: request.language,
       });
       return near
         .filter((f) => {
-          const { types } = placeResult(f);
-          return !types.some((t) => not.includes(t)) && !notFirst.includes(types[0] ?? "");
+          const own = placeResult(f).types;
+          const [main = ""] = own;
+          return (
+            (!mainly.length || mainly.includes(main)) &&
+            !own.some((t) => not.includes(t)) &&
+            !notMainly.includes(main)
+          );
         })
         .slice(0, Math.min(20, request.maxResultCount ?? 20));
     };
     const found = await find().catch(failed("PLACES_NEARBY_SEARCH"));
-    return { places: found.map((f) => placeOf(f, request.fields)) };
+    return { places: found.map((f) => placeOf(f, request)) };
   }
 }
 
@@ -193,9 +199,20 @@ for (const name of Object.keys(FIELDS))
       return values.get(this)?.[name];
     },
   });
-function placeOf(f: Found, fields?: Iterable<string>): Place {
-  const place = new Place({ id: idOf(f) });
-  if (fields) fill(place, f, fields);
+/** What a site asked in, so that more about a place comes in the same language. */
+interface Asked {
+  language?: string | null | undefined;
+  region?: string | null | undefined;
+}
+const newPlace = (id: string, { language, region }: Asked) =>
+  new Place({
+    id,
+    ...(language ? { requestedLanguage: language } : {}),
+    ...(region ? { requestedRegion: region } : {}),
+  });
+function placeOf(f: Found, request: Asked & { fields?: Iterable<string> }): Place {
+  const place = newPlace(idOf(f), request);
+  if (request.fields) fill(place, f, request.fields);
   return place;
 }
 
@@ -228,7 +245,9 @@ class PlacePrediction {
   readonly secondaryText: FormattableText | null;
   readonly types: string[];
   readonly distanceMeters: number | null;
-  constructor(f: Found, query: string, origin?: LatLng) {
+  private readonly asked: Asked;
+  constructor(f: Found, query: string, origin: LatLng | undefined, asked: Asked) {
+    this.asked = asked;
     const p = prediction(f, query);
     const { main_text, main_text_matched_substrings, secondary_text } = p.structured_formatting;
     this.placeId = p.place_id;
@@ -242,7 +261,7 @@ class PlacePrediction {
       : null;
   }
   toPlace(): Place {
-    return new Place({ id: this.placeId });
+    return newPlace(this.placeId, this.asked);
   }
 }
 
@@ -261,6 +280,7 @@ const suggest = (r: AutocompleteRequest) =>
     inside: insideOf(r),
     countries: (r.includedRegionCodes ?? []).map((c) => c.toUpperCase()),
     types: r.includedPrimaryTypes ?? undefined,
+    primary: true,
     language: r.language,
     region: r.region,
   });
@@ -280,7 +300,7 @@ export class AutocompleteSuggestion {
     const origin = toLatLng(request.origin);
     return {
       suggestions: found.map(
-        (f) => new AutocompleteSuggestion(new PlacePrediction(f, input, origin)),
+        (f) => new AutocompleteSuggestion(new PlacePrediction(f, input, origin, request)),
       ),
     };
   }
@@ -357,7 +377,10 @@ export class PlaceAutocompleteElement extends Base {
         const f = found?.[0];
         if (!f) return;
         this.internals?.setFormValue?.(text);
-        const p = new PlacePrediction(f, text, toLatLng(this.origin));
+        const p = new PlacePrediction(f, text, toLatLng(this.origin), {
+          language: this.requestedLanguage,
+          region: this.requestedRegion,
+        });
         this.dispatchEvent(new PlacePredictionSelectEvent(p));
         this.dispatchEvent(new PlaceSelectEvent(p.toPlace()));
       },

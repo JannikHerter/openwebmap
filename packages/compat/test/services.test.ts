@@ -205,6 +205,21 @@ describe("a place's types", () => {
     ])
       expect((await places({ excludedTypes })).places).toHaveLength(left as number);
     expect((await places({ excludedPrimaryTypes: ["food"] })).places).toHaveLength(1);
+    // what it is in the first place is one only
+    const suggest = async (type: string) =>
+      (
+        await g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+          input: "Café",
+          includedPrimaryTypes: [type],
+        })
+      ).suggestions.length;
+    for (const [type, found] of [
+      ["cafe", 1],
+      ["food", 0],
+    ] as const) {
+      expect((await places({ includedPrimaryTypes: [type] })).places).toHaveLength(found);
+      expect(await suggest(type)).toBe(found);
+    }
     const { predictions } = await new g.places.AutocompleteService().getPlacePredictions({
       input: "Café",
       types: ["cafe"],
@@ -224,6 +239,18 @@ describe("the language a site asks for", () => {
     );
     expect(asked.map((url) => url.searchParams.get("lang"))).toEqual(["fr", "fr"]);
     expect(found?.formatted_address).toMatch(/Allemagne$/);
+  });
+  it("is still the one when a page asks for more about what it found", async () => {
+    const request = { input: "x", textQuery: "x", language: "fr", region: "fr" };
+    const { suggestions } =
+      await g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+    const chosen = suggestions[0].placePrediction.toPlace();
+    const [found] = (await g.places.Place.searchByText({ ...request, fields: [] })).places;
+    for (const place of [chosen, found]) {
+      expect([place.requestedLanguage, place.requestedRegion]).toEqual(["fr", "fr"]);
+      await place.fetchFields({ fields: ["formattedAddress"] });
+      expect(place.formattedAddress).toMatch(/Allemagne$/);
+    }
   });
 });
 

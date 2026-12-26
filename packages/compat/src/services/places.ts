@@ -197,6 +197,8 @@ interface Search {
   inside?: LatLngBounds | undefined;
   countries?: string[];
   types?: string[] | undefined;
+  /** `types` are about what a place is in the first place (a pharmacy isn't first a drugstore). */
+  primary?: boolean;
   tags?: string[];
   limit?: number;
   language?: string | null | undefined;
@@ -210,7 +212,7 @@ const LEVEL_TYPES = new Set(
 );
 
 /** `types` of an autocomplete, as what of our results fits. */
-function fits(f: Found, types: string[] | undefined): boolean {
+function fits(f: Found, types: string[] | undefined, primary = false): boolean {
   if (!types?.length) return true;
   const level = levelOf(f);
   const poi = level === "address" && !f.properties.housenumber ? true : !!f.properties.osm_key;
@@ -221,7 +223,7 @@ function fits(f: Found, types: string[] | undefined): boolean {
     if (t === "address") return level === "address" || level === "street";
     if (t === "geocode") return true;
     if (ANY.has(t)) return level === "address" && poi && !!f.properties.name;
-    return typesOf(f).includes(t);
+    return primary ? typesOf(f)[0] === t : typesOf(f).includes(t);
   });
 }
 
@@ -247,7 +249,7 @@ export async function search(s: Search): Promise<Found[]> {
     (f) =>
       (!s.countries?.length ||
         s.countries.includes((f.properties.countrycode ?? "").toUpperCase())) &&
-      fits(f, s.types) &&
+      fits(f, s.types, s.primary) &&
       // (a circle: the search only knows its box)
       (!s.inside ||
         s.inside.contains({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] })),
