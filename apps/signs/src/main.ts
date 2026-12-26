@@ -9,7 +9,7 @@ import { type DumpRow, photoFromDump } from "./panoramax.ts";
 import { type PlacedSign, placeSigns } from "./place.ts";
 import { valhallaRoads } from "./roads.ts";
 import { type Sighting, sightings } from "./sightings.ts";
-import { listFile, OSM, PANORAMAX } from "./sources.ts";
+import { listFile, OSM, panoramax } from "./sources.ts";
 
 /**
  * Lists the roads whose speed limit is probably wrong or missing on the map:
@@ -99,10 +99,13 @@ async function main() {
     options: {
       valhalla: { type: "string", default: "http://localhost:8002" },
       osm: { type: "string", default: "https://api.openstreetmap.org" },
+      dump: { type: "string", default: "" },
     },
   });
   const [input, output] = positionals;
-  if (!input || !output) throw new Error("usage: main.ts photos.jsonl findings.geojson");
+  if (!input || !output || !/^\d{4}-\d\d-\d\d$/.test(values.dump)) {
+    throw new Error("usage: main.ts photos.jsonl findings.geojson --dump <day of the dump>");
+  }
 
   const cells = new Map<string, Sighting[]>();
   let photos = 0;
@@ -165,7 +168,7 @@ async function main() {
     `${JSON.stringify(
       listFile(
         list.map((f) => feature(f, editedSince(f, ways.get(f.wayId)))),
-        [PANORAMAX, OSM],
+        [panoramax(values.dump), OSM],
         [...new Set(list.flatMap((f) => f.sign.seen.map((s) => s.sighting.credit)))].sort(),
       ),
     )}\n`,

@@ -20,7 +20,7 @@ ask for a discussion with the community first, and [some findings are wrong](#ho
 | Data | the weekly dump `https://api.panoramax.xyz/data/geoparquet/panoramax.parquet` (27 GB, 126.7 million photos in December 2026, sorted by place) |
 | What we take | position, direction, time, field of view, and the boxes with sign codes Panoramax' own detector wrote into `semantics`. No photo is downloaded |
 | Licence | per photo, see [Licences](#licences). Photos with another licence than the four we know are left out (one server has CC BY-NC-SA) |
-| Also asked | our Valhalla (which road, which limit), the OSM API (is the road still as it was; read only, 200 ways per request). A German list is 6 requests. That API is [for editing](https://operations.osmfoundation.org/policies/api/): before this runs regularly, read the ways from an extract instead |
+| Also asked | our Valhalla (which road, which limit), the OSM API (is the road still as it was; read only, 200 ways per request). A German list is about 15 requests. That API is [for editing](https://operations.osmfoundation.org/policies/api/): before this runs regularly, read the ways from an extract instead |
 
 ### Using it
 
@@ -49,7 +49,7 @@ answers 429.
    readers drive, and that goes on after it. The limit is looked up at five points 3 to 45 m after the sign, because a sign
    speaks for the road after it and the map's limit may start a little later.
 4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
-   below 20 km/h (yards); beyond the road's end or right before it, and at junctions where the next
+   below 20 km/h (yards); beyond the road's end or up to 25 m before it, and at junctions where the next
    road has another name; at a fork or beside a parallel road, a service road or a track, when the
    other one has the sign's limit; signs the cameras saw while they drove on another road; limits
    right below a roadworks sign.
