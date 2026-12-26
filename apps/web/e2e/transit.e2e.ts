@@ -115,8 +115,12 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
   // (so narrow that the line's result takes two lines)
   await page.setViewportSize({ width: 360, height: 640 });
   const shared = structuredClone(connections);
+  // (the first trips take an hour, a shorter text than the minutes of the shared ones)
+  const alone = structuredClone(connections);
+  for (const it of alone.itineraries) it.duration = 3600;
   for (const it of shared.itineraries) {
-    it.endTime = it.endTime.replace("T18:", "T17:");
+    it.duration = 3300;
+    it.endTime = new Date(Date.parse(it.endTime) - 12 * 60_000).toISOString();
     Object.assign(it.legs.at(-1) ?? {}, {
       mode: "RENTAL",
       rental: { systemName: "nextbike", formFactor: "BICYCLE" },
@@ -131,7 +135,7 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
       .get("directModes")
       ?.includes("RENTAL");
     if (sharing) await asked;
-    await route.fulfill({ json: sharing ? shared : connections });
+    await route.fulfill({ json: sharing ? shared : alone });
   });
   await page.goto(
     "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit&rent=1&at=2026-11-20T17:45:00Z",
@@ -162,6 +166,9 @@ test("the trips with shared bikes move nothing, and the line leads to them and b
   // the sheet's content scrolled, not the page with the sheet
   expect(await page.locator(".panel").evaluate(top)).toBe(before[0]);
 
+  // back also from a folded sheet, where nothing scrolls
+  await page.locator(".sheet-toggle").click();
+  await expect(page.locator(".panel-body")).toBeHidden();
   await page.goBack();
   await expect(line.getByRole("button")).toBeFocused();
   await expect.poll(places).toEqual(before);

@@ -5,10 +5,12 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -34,7 +36,7 @@ import {
 } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { reveal } from "../ui/layout.ts";
+import { reveal, SheetExpanded } from "../ui/layout.ts";
 import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
@@ -1316,18 +1318,34 @@ function SharingLine({
         ? [t("sharingSooner", { duration: formatDuration(soonerMin * 60) })]
         : []),
     ].join(" · ");
-  // On a narrow phone the result can take two lines. The room for it is there from the start,
-  // for one about as long as it gets (sharing is rarely slower than the shortest without) and for
-  // the longest of the other texts.
-  const usual = shortest(others);
-  const room = result(20, usual, transitTime.arriveBy ? 0 : Math.ceil(usual / 60));
+  // On a narrow phone the text can take two lines. The room for the longest one is there from the
+  // start: nobody is there before the time asked for, and the shortest trip with sharing is hardly
+  // longer than the one without. (As many digits as minutes can have, and the hours with them.)
+  const [longest] = useState(() => {
+    const roomy = (min: number) => min - (min % 60) + 58;
+    const wait = soonest(others) - minute(transitTime.time ?? transitRequestedAt);
+    return result(
+      20,
+      roomy(Math.floor(shortest(others) / 60) + 10) * 60,
+      transitTime.arriveBy ? 0 : roomy(wait),
+    );
+  });
+  const texts = {
+    gone: t("sharingGone"),
+    loading: t("sharingSearching"),
+    error: t("sharingUnknown"),
+    ready: t("sharingNone"),
+  };
   const body = (text: string) => (
     <>
       <Icon name="bike" />
       <span>
         <strong>{t("useSharing")}</strong>
-        <span className="sharing-text" data-room={room} data-other={t("sharingUnknown")}>
+        <span className="sharing-text">
           <span>{text}</span>
+          {[longest, ...Object.values(texts)].map((room) => (
+            <span key={room} data-room={room} />
+          ))}
         </span>
       </span>
     </>
@@ -1336,21 +1354,11 @@ function SharingLine({
     <div className="sharing-line" role="status">
       {trips.length ? (
         <button type="button" ref={button} onClick={onOpen}>
-          {body(works.length ? result(works.length, shortest(works), sooner) : t("sharingGone"))}
+          {body(works.length ? result(works.length, shortest(works), sooner) : texts.gone)}
           <Icon name="arrow-down" />
         </button>
       ) : (
-        <p>
-          {body(
-            t(
-              sharing?.status === "loading"
-                ? "sharingSearching"
-                : sharing?.status === "error"
-                  ? "sharingUnknown"
-                  : "sharingNone",
-            ),
-          )}
-        </p>
+        <p>{body(texts[sharing?.status ?? "ready"])}</p>
       )}
     </div>
   );
@@ -1362,12 +1370,19 @@ const panelOf = (el: Element) => el.closest(".panel-body");
 const belowTop = (el: Element) =>
   el.getBoundingClientRect().top - (panelOf(el)?.getBoundingClientRect().top ?? 0);
 
-/** Focuses it and scrolls the panel until it is so far under the top (scrollIntoView moves the page behind it too). */
+/**
+ * Focuses it and scrolls the panel until it is so far under the top, or in the middle if the panel
+ * got too low for that (scrollIntoView moves the page behind it too).
+ */
 function bringTo(el: HTMLElement | null, px: number) {
   const panel = el && panelOf(el);
   if (!panel) return;
   el.focus({ preventScroll: true });
-  panel.scrollTop += belowTop(el) - px;
+  const room = Math.max(
+    0,
+    panel.getBoundingClientRect().height - el.getBoundingClientRect().height,
+  );
+  panel.scrollTop += belowTop(el) - (px > room ? room / 2 : px);
 }
 
 /** From the line above the connections to the list below them, and with Back to where one was. */
@@ -1376,13 +1391,25 @@ function useSharingJump() {
   const dispatch = useDispatch();
   const button = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const jump = useCallback(() => bringTo(heading.current, 8), []);
+  const expand = useContext(SheetExpanded);
+  const bring = useCallback(
+    (to: RefObject<HTMLElement | null>, px: number) => {
+      if (!to.current?.closest(".collapsed")) return bringTo(to.current, px);
+      // (nothing scrolls in a phone's folded sheet: open it first)
+      requestAnimationFrame(() => {
+        flushSync(() => expand(true));
+        bringTo(to.current, px);
+      });
+    },
+    [expand],
+  );
+  const jump = useCallback(() => bring(heading, 8), [bring]);
   useEffect(() => {
     if (atSharing === undefined) return;
     jump();
     // (no button: gone with the trip, or under another page)
-    return () => bringTo(button.current, atSharing);
-  }, [atSharing, jump]);
+    return () => bring(button, atSharing);
+  }, [atSharing, bring, jump]);
   return {
     button,
     heading,
@@ -1441,6 +1468,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
         <>
           {sharing ? (
             <SharingLine
+              key={transitRequestedAt}
               trips={shared.map(([, it]) => it)}
               others={others.map(([, it]) => it)}
               onOpen={jump.open}

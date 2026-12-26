@@ -37,18 +37,12 @@
 .sharing-line .sharing-text {
   display: grid;
 }
-.sharing-text > *,
-.sharing-text::before,
-.sharing-text::after {
+.sharing-text > * {
   grid-area: 1 / 1;
 }
-.sharing-text::before,
-.sharing-text::after {
+.sharing-text > [data-room]::before {
   content: attr(data-room);
   visibility: hidden;
-}
-.sharing-text::before {
-  content: attr(data-other);
 }
 .sharing-line .icon {
   flex: none;

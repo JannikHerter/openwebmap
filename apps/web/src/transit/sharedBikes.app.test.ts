@@ -125,13 +125,14 @@ test("the trips without shared bikes come first, and those with them in a list o
   expect($$(".transit-attribution")).toHaveLength(1);
 });
 
-/** (No layout here.) The line is `above()` px down in the panel, and the second list 608 px under it. */
-function layOut(above: () => number) {
+/** (No layout here.) The panel is `high()` px high, the line is `above()` px down in the panel, and the second list 608 px under it. */
+function layOut(above: () => number, high = () => 600) {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const under = this.className === "sharing-title" ? 608 : 0;
     const placed = under || this.matches(".sharing-line button");
     const scrolled = this.closest(".panel-body")?.scrollTop ?? 0;
-    return new DOMRect(0, placed ? above() + under - scrolled : 0, 300, 40);
+    const height = this.matches(".panel-body") ? high() : 40;
+    return new DOMRect(0, placed ? above() + under - scrolled : 0, 300, height);
   });
 }
 
@@ -338,6 +339,27 @@ test("on a phone the arrow leads from a place over the second list to the trip, 
   // where the line was before the way to the second list
   expect(panel().scrollTop).toBe(110);
   expect(pushed).toHaveBeenCalledTimes(1);
+});
+
+test("Back shows the line above the connections in a panel that got lower meanwhile", async () => {
+  const { $, atList, jump, tap } = await openBoth({ mobile: true });
+  const panel = () => $(".panel-body") as HTMLElement;
+  let high = 500;
+  layOut(
+    () => 700,
+    () => high,
+  );
+  // 440 px under the panel's top
+  panel().scrollTop = 260;
+  await jump();
+  await tap();
+  await waitFor(() => expect($(".place-card")).not.toBeNull());
+  high = 300;
+  await goBack();
+  await waitFor(() => expect($(".sharing-line")).not.toBeNull());
+  await goBack();
+  await waitFor(() => expect(atList()).toBe(false));
+  expect(700 - panel().scrollTop).toBe(130);
 });
 
 test("beside a small card the way to the second list is a page too", async () => {
