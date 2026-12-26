@@ -53,7 +53,8 @@ Options looked at:
   It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If it finds no way,
   the other one stops too, and both are asked again one after the other with Valhalla's second pass.
   Only two such threads run at once in the whole router (`thor.second_searches` in `valhalla.json`, 2 if it isn't set; 0 switches them off).
-  Further requests search one after the other. Without that limit short routes and trips had to wait for the cores on a busy server.
+  Further requests search one after the other. Without that limit, on a machine with 4 cores and 4 times the usual load, car routes under 30 km
+  took 685 ms instead of 476 (slowest 5 %).
   Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
@@ -83,9 +84,8 @@ Options looked at:
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
 - With alternatives, long drives are hardly faster than before: looking for them is most of the work. From
-  500 to 1,000 km they take as long as before the bounds, because both searches run at once: 0.21 s (median of 240 trips, GitHub runner; 0.25 s
-  one after the other). They cost about 20 % more computing time, so with four such requests at once on four cores they are
-  about a quarter slower than before the bounds.
+  500 to 1,000 km they take as long as before the bounds, if both searches can run at once: 0.21 s (median of 240 trips, GitHub runner; 0.25 s
+  one after the other). They cost about 20 % more computing time than before the bounds.
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.

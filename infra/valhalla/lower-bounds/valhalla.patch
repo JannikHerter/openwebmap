@@ -307,7 +307,7 @@ index fc211bf..47b18ad 100644
      }
    }
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..06b153d 100644
+index b52bc51..307e26b 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
 @@ -1,10 +1,15 @@
@@ -369,7 +369,7 @@ index b52bc51..06b153d 100644
  
 +// By car, the search for alternatives doesn't use the lower bounds up to a distance, and may miss
 +// the best route. That one then comes from a search of its own: the same as without alternatives.
-+// It runs next to the other one, which takes longer, so nobody waits for it.
++// While a place is free it runs next to the other one, which takes longer, so nobody waits for it.
  std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm* path_algorithm,
                                                                   valhalla::Location& origin,
                                                                   valhalla::Location& destination,
