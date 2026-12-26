@@ -237,7 +237,8 @@ class TripService : LifecycleService() {
             .setShowWhen(counting)
             .setUsesChronometer(counting)
             .setChronometerCountDown(counting)
-            .apply { if (counting) setWhen(notice.at) }
+            // (by the phone's clock, which a test's isn't: Android 17 shows none that is weeks old)
+            .apply { if (counting) setWhen(System.currentTimeMillis() + notice.at - container.clock()) }
     }
 
     private fun ongoing(notice: TripNotice): Notification {
