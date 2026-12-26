@@ -412,9 +412,15 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
 /**
  * A trip without a date is one of MOTIS' "today", the UTC date of the feed's timestamp. A bus at 1:30 belongs to
  * yesterday's timetable ("25:30"), so from midnight UTC on tonight's delay moves the next night's bus, by a day if
- * the feed has times. Until this hour (UTC) such buses may be on the road: 5:00 in Central, 6:00 in Eastern Europe.
+ * the feed has times. By 5:00 in Central Europe nearly all trips on the road are today's.
  */
-const NIGHT_ENDS_UTC_H = 4;
+function isNight(at: number): boolean {
+  return new Date(at).getUTCHours() < 5 && Number(BERLIN_HOUR.format(at)) < 5;
+}
+const BERLIN_HOUR = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin",
+  hour: "2-digit",
+});
 /** No bus leaves that early: the vehicle has a later trip already, or the feed is wrong (transit.md#delays-on-the-wrong-day). */
 const TOO_EARLY_S = -3600;
 /** Later than this it's another day's trip. Trains can be hours late. */
@@ -422,10 +428,12 @@ const TOO_LATE_S = 12 * 3600;
 /** GTFS-RT's ScheduleRelationship.CANCELED */
 const CANCELED = 3;
 
-/** The negative int32 whose varint ends at `end`: always 10 bytes long, too large for readVarint to be exact. */
+/** The int32 whose varint ends at `end`. (A negative one has 10 bytes: too large for readVarint to be exact.) */
 function int32(buf: Uint8Array, end: number): number {
+  let from = end - 1;
+  while ((buf[from - 1] ?? 0) >= 0x80) from--;
   let value = 0;
-  for (let i = 0; i < 5; i++) value |= ((buf[end - 10 + i] ?? 0) & 0x7f) << (7 * i);
+  for (let i = 0; i < 5 && from + i < end; i++) value |= ((buf[from + i] ?? 0) & 0x7f) << (7 * i);
   return value;
 }
 
@@ -445,15 +453,16 @@ function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean
     if (num === 2)
       fields(buf, start, end, (n, w, a, b) => {
         if ((n !== 2 && n !== 3) || w !== 2) return; // arrival, departure
-        fields(buf, a, b, (k, kind, value, until) => {
+        fields(buf, a, b, (k, kind, _value, until) => {
           if (k !== 1 || kind !== 0) return;
-          const delay = value < 2 ** 31 ? value : int32(buf, until);
+          const delay = int32(buf, until);
           if (delay < TOO_EARLY_S || delay > TOO_LATE_S) good = false;
         });
       });
   });
-  // (nearly all cancellations are of trips by day, and those have the right date)
-  return good && (dated || canceled || !night);
+  // Undated cancellations are Renfe's long-distance trains so far: by day, so today is right. (MOTIS needs no
+  // date for an added trip either, but nobody sends those without one.)
+  return canceled || (good && (dated || !night));
 }
 
 /**
@@ -461,7 +470,7 @@ function plausibleTrip(buf: Uint8Array, from: number, to: number, night: boolean
  * no delay than a bus that is missing in the search. `at`: the feed's timestamp, ms.
  */
 export function plausible(buf: Uint8Array, at: number): Uint8Array {
-  const night = new Date(at).getUTCHours() < NIGHT_ENDS_UTC_H;
+  const night = isNight(at);
   const kept: Uint8Array[] = [];
   let from = 0; // of what is kept
   let pos = 0; // of the field

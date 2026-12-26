@@ -1040,21 +1040,22 @@ a slow DELFI download doesn't hold up OpenOV.
 
 ### Delays on the wrong day
 
-Some publishers name a trip without its date (`start_date`): on 2026-12-26 Łódź, Sofia, Kraków
-and Gdańsk. MOTIS then takes the UTC date of the feed's timestamp. A bus at 1:30 belongs to the
-timetable of the day before ("25:30"), so from midnight UTC on its delay goes to the *next* night's
-bus. With only a delay, that bus is a few minutes off. With times (Sofia), it moves by a day, and
-then the search doesn't have it at all.
+Many publishers name a trip without its date (`start_date`): on 2026-12-24 about 80 French networks,
+11,196 of 37,002 trip updates in all, and since 2026-12-26 Sofia. MOTIS then takes the UTC date of the
+feed's timestamp. A bus at 1:30 belongs to the timetable of the day before ("25:30"), so from midnight
+UTC on its delay goes to the *next* night's bus. With only a delay, that bus is a few minutes off. With
+times it moves by a day, and then the search doesn't have it at all.
 
 So the transit service leaves out of its copy (`plausible` in `realtime.ts`):
-- trip updates and vehicles without a date while the feed's timestamp is between 0:00 and 4:00 UTC.
-  Cancellations and notices stay;
-- trips that are more than an hour early or more than 12 h late. In 301 feeds of 2026-12-24, 28 of
-  27,192 trips with delays were that early, and all were errors (Łódź at night: 4 of 38, one 7 h
-  early). The largest real delays were 3.3 and 3.7 h (SNCF, Netherlands).
+- trip updates and vehicles without a date from midnight UTC to 5:00 in Central Europe, by the feed's
+  timestamp. Those networks have no live delays at that time then, also for the first buses of the day:
+  at 2:17 on 2026-12-26 that was 58 of 11,556 trip updates. Cancellations and notices stay;
+- trips that are more than an hour early or more than 12 h late. In the copies of 2026-12-24, 28 of
+  27,192 trips with delays were that early, and all were errors (one in Łódź at night: 7 h early). The
+  largest real delays were 3.7 h (SNCF) and 3.3 h (Netherlands).
 
-It sees only the `delay` fields. A feed that gives times only and the wrong date (Zagreb gives the
-calendar day, not the timetable's) needs a fix in MOTIS, which knows the timetable.
+It sees only the `delay` fields. Times that belong to another day than the date given (a bus after
+midnight with the calendar's date) need a fix in MOTIS, which knows the timetable.
 
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
 the copy, ok/failed counts, last error).

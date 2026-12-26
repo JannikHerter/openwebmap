@@ -133,18 +133,46 @@ describe("plausible", () => {
       cancelled,
       notice,
       delayed("e", 0),
+      delayed("empty", 0, [pb(3, "")]),
+      delayed("scheduled", 0, [pb(4, 0)]),
     ];
     // 1:30 in Kraków is 0:30 UTC of the day after the bus's own
-    expect(left("2026-12-26T00:30:00Z", ...all)).toEqual([false, true, false, true, true, false]);
-    for (const day of ["2026-12-25T23:59:59Z", "2026-12-26T04:00:00Z"])
+    const kept = [false, true, false, true, true, false, false, false];
+    for (const night of ["2026-12-26T00:00:00Z", "2026-12-26T03:59:59Z", "2026-07-04T02:59:59Z"])
+      expect(left(night, ...all)).toEqual(kept);
+    // 5:00 in Central Europe
+    for (const day of ["2026-12-25T23:59:59Z", "2026-12-26T04:00:00Z", "2026-07-04T03:00:00Z"])
       expect(left(day, ...all)).toEqual(all.map(() => true));
   });
 
   it("leaves out trips hours before their time, or a day late", () => {
-    const delays = [-14_879, -3600, 0, 13_200, 86_218, -86_300];
+    const delays = [-14_879, -3600, 0, 43_200, 43_201, 86_218, -86_300];
     expect(
       left("2026-12-26T12:00:00Z", ...delays.map((s, i) => delayed(`t${i}`, s, DATE))),
-    ).toEqual([false, true, true, true, false, false]);
+    ).toEqual([false, true, true, true, false, false, false]);
+    const arrival = (delay: number, more: Uint8Array[] = []) =>
+      pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x"), ...more]), pb(2, [pb(2, [pb(1, delay)])])])]);
+    // (MOTIS doesn't look at a cancelled trip's times)
+    expect(
+      left("2026-12-26T12:00:00Z", arrival(60), arrival(-7200), arrival(-7200, [pb(4, 3)])),
+    ).toEqual([true, false, true]);
+  });
+
+  it("reads a delay in any encoding a decoder takes", () => {
+    const trip = (varint: number[]) => {
+      const event = [Uint8Array.of(0x08, ...varint)];
+      return pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x")]), pb(2, [pb(3, event)])])]);
+    };
+    const minute = trip([0xbc, 0x80, 0x00]); // 60, padded
+    const early = trip([0xc4, 0xff, 0xff, 0xff, 0x0f]); // -60 in 5 bytes
+    const more = trip([0xbc, 0x80, 0x80, 0x80, 0x10]); // 60 + 2^32: the low 32 bits count
+    const tooEarly = trip([0xe0, 0xab, 0xff, 0xff, 0x0f]); // -10,784 in 5 bytes
+    expect(left("2026-12-26T12:00:00Z", minute, early, more, tooEarly)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
   });
 });
 
@@ -321,6 +349,16 @@ describe("RtRelay", FILES, () => {
     const s = t.relay.status().find((f) => f.id === "nl-3");
     expect(s).toMatchObject({ served: true, bytes: ALERTS.length, ok: 1, failed: 1 });
     expect(s?.error).toBe("not a protobuf message");
+  });
+
+  it("serves a feed without the trips that may be another day's, by the feed's own time", async () => {
+    const t = setup(); // at 8:00 UTC
+    const [bus, cancelled] = [delayed("bus", 60), delayed("train", 0, [pb(4, 3)])];
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, cancelled))]);
+    await run(t, 1);
+    expect(await bytesOf(t.relay.get("nl-1"))).toEqual(
+      new Uint8Array(feedAt("2026-12-04T00:30:00Z", cancelled)),
+    );
   });
 
   it("asks with the copy's ETag and takes a 304 as a confirmation", async () => {
