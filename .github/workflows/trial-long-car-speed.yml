@@ -1,0 +1,51 @@
+name: Trial, long car trips before, now and new
+# Throwaway (branch t3/trial-long-car-speed): three routers on the 48 countries' graph on one machine.
+on: { push: { branches: [t3/trial-long-car-speed] } }
+permissions: { contents: read, actions: read, packages: read }
+concurrency: { group: trial-long-car-speed, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: ./.github/workflows/experiment-slots.yml
+    with: { minutes: 45 }
+  trial:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      I: ghcr.io/jannikherter/openwebmap/valhalla
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/share/miniconda /opt/microsoft /opt/google
+          docker image prune -af >/dev/null; df -h /
+      - name: The new router, and the release's graph
+        run: |
+          docker pull -q $I:863524e40a8919ffb89360f6a81bd938acbce76f
+          docker build -q -t new infra/valhalla >build.log 2>&1 & build=$!
+          gh release download data-europe49-20261225 -p generation.json -D "$RUNNER_TEMP"
+          python3 -c 'import json,sys; p=sys.argv[1]; g=json.load(open(p)); g["url"]="https://github.com/JannikHerter/openwebmap/releases/download/"+g["generation"]; json.dump(g,open(p,"w"))' "$RUNNER_TEMP/generation.json"
+          python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" routing "$RUNNER_TEMP/part"
+          scripts/bench/stack/run.sh data "$RUNNER_TEMP/part"
+          wait $build || { tail -50 build.log; exit 1; }
+          rm -f data/valhalla/lower-bounds/bicycle*; df -h /; ls -l data/valhalla data/valhalla/lower-bounds
+      - name: Compare
+        run: |
+          python3 - <<'P'
+          import json
+          p='data/valhalla/valhalla.json'; c=json.load(open(p)); c['service_limits']['allow_hard_exclusions']=True; json.dump(c,open(p,'w'))
+          for n,v in (('off',0),('on',6)): c['thor']['second_searches']=v; json.dump(c,open(f'data/valhalla/{n}.json','w'))
+          P
+          up() { docker run -d --name $1 -p 127.0.0.1:$2:8002 -v "$PWD/data/valhalla:/custom_files" --user "$(id -u):$(id -g)" --entrypoint valhalla_service $3 /custom_files/${4:-valhalla.json} 6; scripts/dev/wait-http.sh http://127.0.0.1:$2/status --timeout 300; }
+          up main 9002 $I:863524e40a8919ffb89360f6a81bd938acbce76f; up off 9003 new off.json; up on 9004 new on.json; up new 9005 new
+          node scripts/trial/both.mjs main=9002 off=9003 on=9004 new=9005 | tee report.md; cat report.md >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: long-car-speed, path: "report.md\nruns.json\nbuild.log", retention-days: 14 }
