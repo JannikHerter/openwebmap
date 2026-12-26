@@ -672,15 +672,25 @@ class OfflineSearch(val index: RegionIndex) {
         return acc
     }
 
-    /** Ids passing the request's filters (hidden streets only when `hiddenToo`). */
-    private fun filtered(ids: IntArray, p: SearchParams, includes: List<TagFilter>, hiddenToo: Boolean): IntArray {
-        if (hiddenToo && includes.isEmpty() && p.layers.isEmpty()) return ids
+    /**
+     * Ids passing the request's filters. `hiddenToo`: streets asked for their houses, hidden ones too.
+     * Whoever wants houses only (`layer=house`) needs their streets as candidates; `finish` leaves
+     * these out. (search.rs `street_filter`)
+     */
+    private fun filtered(
+        ids: IntArray,
+        p: SearchParams,
+        includes: List<TagFilter>,
+        hiddenToo: Boolean,
+        layers: List<String> = if (hiddenToo && "house" in p.layers) emptyList() else p.layers,
+    ): IntArray {
+        if (hiddenToo && includes.isEmpty() && layers.isEmpty()) return ids
         val kvs = if (includes.isEmpty()) null else includedKvs(includes)
         val out = IntList(ids.size)
         for (id in ids) {
             if (!hiddenToo && index.flags(id) and F_HIDDEN != 0) continue
             if (kvs != null && !kvs[index.kv(id)]) continue
-            if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+            if (layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in layers) continue
             out.add(id)
         }
         return out.toArray()
@@ -1583,14 +1593,15 @@ class OfflineSearch(val index: RegionIndex) {
     ): Scored {
         val scored = score(p, ctx, q, found, readings, bias, short, false)
         val look = scored.look ?: return scored
-        if (p.tags.isNotEmpty() || (p.layers.isNotEmpty() && "street" !in p.layers)) return scored
+        if (p.tags.isNotEmpty() || (p.layers.isNotEmpty() && "street" !in p.layers && "house" !in p.layers)) return scored
         val sets = ctx.sets
         val country = index.ctxWord(look.country)
         fun kind(ids: IntArray, kind: String) =
             intersect(ids, country).filter { KINDS.getOrNull(index.kind(it)) == kind }.toIntArray()
-        val towns = filtered(kind(intersectAll(look.town.map(sets::nameWordOrSame)), "city"), p, includes, false).take(2)
+        // (the town and its streets, whichever layers are asked for)
+        val towns = filtered(kind(intersectAll(look.town.map(sets::nameWordOrSame)), "city"), p, includes, false, emptyList()).take(2)
         val words = intersectAll(look.street.map(sets::namePrefixOrSame) + look.town.map(sets::nameOrCtxOrSame))
-        val streets = filtered(kind(words, "street"), p, includes, false)
+        val streets = filtered(kind(words, "street"), p, includes, false, emptyList())
         val more = towns.flatMap { firstIn(streets, cellsAroundN(index.lon(it), index.lat(it), 12, 2), W.K_LOCAL).asList() }
             .filter { found[it]?.hn != true }.toIntArray()
         if (more.isEmpty()) return scored
@@ -1869,6 +1880,8 @@ class OfflineSearch(val index: RegionIndex) {
             }
             val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
+            // (a street here only for its houses isn't shown: it ends no search)
+            val forHouses = fl.hn && p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
@@ -1882,7 +1895,7 @@ class OfflineSearch(val index: RegionIndex) {
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
                     W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
-                all = all, other = other,
+                all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
                 city = cityNamed(info, q, nameN),
                 key = nameN,

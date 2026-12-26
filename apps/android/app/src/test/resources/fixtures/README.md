@@ -77,3 +77,7 @@ district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7)
 `offline/number-addition.search.sqlite` is made the same way from `offline/number-addition.jsonl` (the
 dump of the geocoder's test `a_dash_after_the_house_number`: streets of the same names in two towns,
 numbers made up; box 2,48,8,53).
+
+`offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
+and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
+name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).
