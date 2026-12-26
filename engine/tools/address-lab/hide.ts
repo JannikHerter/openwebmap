@@ -3,8 +3,9 @@
 //   osmium cat in.osm.pbf -f opl | node hide.ts <changed.tsv> | osmium cat -F opl -o out.osm.pbf -
 //
 // Every tenth object with an address loses everything but its number ("one"), and every twentieth street loses the
-// addresses of all its houses ("street"): then no neighbour can tell. Which ones depends only on the seed, so the
-// same extract always gives the same file. Nothing else changes; the list has what was taken from each object.
+// addresses of all its houses ("street"): then no neighbour can tell. A street is its name in small letters without
+// spaces and signs, wherever it is: neighbours that write another town or spell it a little differently lose theirs too.
+// Which ones depends only on the seed, so the same extract always gives the same file. Nothing else changes; the list has what was taken from each object.
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { createInterface } from "node:readline";
@@ -16,6 +17,17 @@ const NUMBERS = new Set(["addr:housenumber", "addr:conscriptionnumber", "addr:st
 const chosen = (text: string, n: number) =>
   createHash("sha256").update(`${SEED}|${text}`).digest().readUInt32BE(0) % n === 0;
 
+/** The name of a street as OPL writes it (" " is %20%, "é" itself), reduced to letters and digits. */
+const plain = (tag: string) =>
+  tag
+    .slice(tag.indexOf("=") + 1)
+    .replaceAll(/%([0-9a-f]+)%/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .normalize("NFKD")
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}]/gu, "")
+    .replaceAll("ß", "ss")
+    .replaceAll("strasse", "str");
+
 /** What a line of OPL (https://osmcode.org/opl-file-format/) becomes, and why. */
 export function hide(line: string): { line: string; why: string; taken: string[] } | undefined {
   const fields = line.split(" ");
@@ -25,9 +37,8 @@ export function hide(line: string): { line: string; why: string; taken: string[]
   const address = tags.filter((t) => t.startsWith("addr:"));
   if (address.length === 0) return;
   const street = address.find((t) => t.startsWith("addr:street=") || t.startsWith("addr:place="));
-  const town = address.find((t) => t.startsWith("addr:city="));
   const why =
-    street && chosen(`${street}|${town ?? ""}`, 20)
+    street && chosen(plain(street), 20)
       ? "street"
       : chosen(fields[0] ?? "", 10)
         ? "one"
