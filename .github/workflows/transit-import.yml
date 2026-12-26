@@ -221,8 +221,9 @@ jobs:
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
           echo "look=$rc" >>"$GITHUB_OUTPUT"
-      # the daily import has an older file of a feed that doesn't load, but none of a new one
-      - name: Did the feeds load that are new in this pull request?
+      # the daily import has an older file of a feed that doesn't load, but none of a new one. And a
+      # feed that this pull request's scripts can't unpack is only a warning in the import's log
+      - name: Did the new feeds load, and could every feed be unpacked?
         if: github.event_name == 'pull_request'
         run: |
           mkdir "$RUNNER_TEMP/base"

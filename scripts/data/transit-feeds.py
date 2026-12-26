@@ -10,9 +10,10 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
-    transit-feeds.py new FILE           exit 1 when a feed that isn't in FILE (the "shell" output of
-                                        the branch before), or has another address there, has no
-                                        file: a pull request's import
+    transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
+                                        (the "shell" output of the branch before), or has another
+                                        address there, has no file, or when any feed's file loaded
+                                        but broke the import or couldn't be unpacked
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -769,7 +770,23 @@ def new(before):
     print(f"{len(added) - len(missing)} of {len(added)} new feeds loaded")
     if missing:
         print("Was a publisher only away for a moment? Then run the job again.")
-    return 1 if missing else 0
+    # A file that loaded, but that our scripts or MOTIS couldn't take: the import goes on without the
+    # feed, or from its zip as it is, with only a warning in the log. On 2026-12-26 a change of
+    # transit-prepare-feed.py did that to Belgrade's two feeds, and every check was green.
+    with open(os.path.join(ROOT, "data/transit/build/config.yml"), encoding="utf-8") as f:
+        paths = re.findall(r"^ +path: /transit/(?:(feeds)|build/feeds)/(\S+?)(?:\.gtfs\.zip)?$", f.read(), re.M)
+    if not paths:
+        raise SystemExit("the import's config.yml names no feeds")
+    bad = {fid: "could not be unpacked, imported from its zip" for as_zip, fid in paths if as_zip}
+    for f in active():
+        st = state.get(f["id"], {})
+        if st.get("error", "").startswith("import: "):
+            bad[f["id"]] = st["error"].removeprefix("import: ")
+    for fid, why in sorted(bad.items()):
+        print(f"{fid} loaded, but the import had trouble with it: {why}", file=sys.stderr)
+    if bad:
+        print("Does main's last import have the same warning? Then it is the publisher's file, not this pull request.")
+    return 1 if missing or bad else 0
 
 
 def report(out):
