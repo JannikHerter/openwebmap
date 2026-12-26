@@ -1,0 +1,135 @@
+name: Trial - Belgium with PR 1040 and 1100 against today
+on:
+  push:
+    branches: [t3/transit-belgium-trial]
+    paths: [trial/final.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  # main of 26 December, before E and F
+  MAIN: 2258fe1e5
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 60 }
+  set:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # drafts (the kept feeds, the trial's timetables) can't be read or written with less
+    permissions: { contents: write, actions: read }
+    strategy: { fail-fast: false, matrix: { include: [{ set: m26, tag: 2.11.4-mmap }, { set: g40, tag: pr1040 }, { set: gbe40, tag: pr1040 }] } }
+    env: { MOTIS_IMAGE: "localhost/openwebmap-motis:${{ matrix.tag }}", TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # PR 1040's image (0841dc0c0; built and rehearsed by Europe 38)
+      - run: |
+          if [[ $SET == m26 ]]; then gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D img; else gh run download 51812970058 -R "$GITHUB_REPOSITORY" -n motis-pr1040 -D img; fi
+          zstd -dq img/*.tar.zst -o motis.tar; rm -r img
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      - name: Feeds and room
+        run: |
+          mkdir -p out kept; docker load -qi motis.tar; rm motis.tar
+          # today: main's scripts and feed list
+          if [[ $SET == m26 ]]; then mkdir f; gh api "repos/$GITHUB_REPOSITORY/tarball/$MAIN" | tar -xz --strip-components 1 -C f; rm -rf scripts/data; mv f/scripts/data scripts/data; rm -rf f; fi
+          python3 -I -c "import json; print(sum(not json.loads(l).get('off') for l in open('scripts/data/transit-feeds.jsonl') if l.strip()), 'feeds on')"
+          # this morning's files of today's countries (read only, never "save"), and the new ones
+          python3 -I scripts/data/transit-store.py restore; cp data/transit/feeds/state.json store.json
+          gh release download trial-transit-countries -p new-feeds.tar -O - | tar -x; mv new-state.json n1.json
+          gh release download trial-transit-countries -p 'g23-feeds.tar.*' -D k; cat k/g23-feeds.tar.* | tar -x; rm -r k; mv new-state.json n2.json
+          python3 -I - <<'P'
+          import json
+          s = json.load(open("store.json")); n = {**json.load(open("n1.json")), **json.load(open("n2.json"))}; print(len(s), "kept,", len(n), "new"); s.update(n); json.dump(s, open("data/transit/feeds/state.json", "w"))
+          P
+          # PR D's four, fetched by its own trial
+          gh release download trial-transit-countries -p four-feeds.tar -O - | tar -x
+          for f in cities be; do gh release download trial-transit-countries -p $f-feeds.tar -O - | tar -x; done
+          python3 -I - <<'P'
+          import json
+          s = json.load(open("data/transit/feeds/state.json"))
+          for f in ("four-state.json", "cities-state.json", "be-state.json"): s.update(json.load(open(f)))
+          json.dump(s, open("data/transit/feeds/state.json", "w"))
+          P
+          # only the files this set needs: they decide how much room is made
+          c="$(bash -c 'source scripts/data/regions.sh; echo $TRANSIT_COUNTRIES')"
+          # the set without Belgium: the same scripts and files, its three left out
+          [[ $SET != g40 ]] || c="$(tr ' ' '\n' <<<"$c" | grep -vx be | xargs)"
+          echo "TRANSIT_COUNTRIES=$c" >>"$GITHUB_ENV"
+          export TRANSIT_COUNTRIES="$c"; python3 -I - <<'P' | while read -r f; do rm -f "$f"; done
+          import glob, json, os
+          c = os.environ["TRANSIT_COUNTRIES"].split(); on = {f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in c and not f.get("off")}
+          for p in glob.glob("data/transit/feeds/*.gtfs.zip"):
+              if os.path.basename(p)[:-9] not in on: print(p)
+          P
+          ls data/transit/feeds | wc -l; scripts/ci/runner-swap.sh; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
+      - name: Import
+        run: |
+          c="$TRANSIT_COUNTRIES"; s=$SECONDS
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $SET ($c): $((SECONDS - s)) s, $(du -sm $D | cut -f1) MB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E '==> motis import|broken|peak|heap' out/import.log || true; } | tee out/summary.txt
+          python3 -I scripts/data/transit-feeds.py report >out/report.md || true; head -40 out/report.md
+          cp $D/config.yml out/config.yml; cp $D/merge_stats.json out/ 2>/dev/null || true
+          grep -cE '^    [a-z0-9-]+:$' $D/config.yml | tee -a out/summary.txt; ls -l $D | awk '$5 > 50000000 {print $9, int($5 / 1e6), "MB"}' | tee -a out/summary.txt
+          grep -hE '^ +[a-z0-9-]+:$|another one is the same|stay as they' out/import.log | paste -sd' ' | sed 's/     [a-z0-9-]*: \( *[a-z0-9-]*:\)/\1/g' >out/merged.txt || true
+          sudo mv $D "kept/$SET"; sudo chown -R "$(id -u)" "kept/$SET"; sudo umount data/transit/build/feeds 2>/dev/null || true; sudo rm -rf /owm-feeds.img data/transit/build/feeds; df -h . | tail -1
+      - name: Keep the timetable for the measurements (a draft release, never published)
+        run: |
+          python3 -I - "kept/$SET/config.yml" <<'P'
+          import re, sys
+          f = sys.argv[1]; t = open(f).read(); open(f.replace("config.yml", "config-rt.yml"), "w").write(t)
+          open(f, "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))
+          P
+          tar -C kept -I 'zstd -T0 -6' -cf - "$SET" | split -b 1900M -d -a 1 - "set-$SET.tar.zst."; ls -la ./*.zst.* | tee -a out/summary.txt; gh release upload trial-transit-countries set-"$SET".tar.zst.* --clobber
+      - if: ${{ !cancelled() }}
+        run: cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
+      # logs and a few answers, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "set-${{ matrix.set }}", path: out, retention-days: 1 }
+  slots2:
+    needs: set
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 70 }
+  measure:
+    needs: slots2
+    concurrency: { group: "${{ fromJSON(needs.slots2.outputs.slots)[strategy.job-index] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: write, actions: read }
+    strategy: { fail-fast: false, matrix: { run: [1, 2, 3] } }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Data and images
+        run: |
+          mkdir -p w out; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          (gh run download 51778831022 -R "$GITHUB_REPOSITORY" -n motis-image -D i1; zstd -dcq i1/motis-image.tar.zst | docker load -q; rm -r i1
+           gh run download 51812970058 -R "$GITHUB_REPOSITORY" -n motis-pr1040 -D i2; zstd -dcq i2/motis-pr1040.tar.zst | docker load -q; rm -r i2) &
+          for s in m26 g40 gbe40; do (mkdir "p-$s"; gh release download trial-transit-countries -p "set-$s.tar.zst.*" -D "p-$s"; cat "p-$s"/*.zst.* | tar -C w --zstd -x; rm -r "p-$s") & done; wait
+          gh release download trial-transit-countries -p rt-fr.tar -O - | tar -C w -x
+          docker images; ls -la w/*/tt.bin | tee out/summary.txt; for s in m26 g40 gbe40; do python3 -I trial/withrt.py w/$s; done; sudo swapoff -a; lscpu | grep Model | tee -a out/summary.txt; df -h / | tail -1
+          cat trial/q60.txt trial/q-sets.txt trial/q-in-fr.txt trial/q-g23.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' | shuf --random-source=<(yes) >w/q.txt; wc -l w/q.txt
+      - name: Ask the three in turns, then each with four clients
+        run: |
+          docker network create n >/dev/null
+          docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/rt 8096 >/dev/null
+          echo +io | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/system.slice/cgroup.subtree_control >/dev/null
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | tee -a out/summary.txt
+          I=localhost/openwebmap-motis args=()
+          for x in m26:2.11.4-mmap:18201 g40:pr1040:18202 gbe40:pr1040:18203; do IFS=: read -r s tag p <<<"$x"
+            docker run -d --name $s --network n --cpus 3 --memory 2560m --memory-swap 2560m -v "$PWD/w/$s:/data" -p "127.0.0.1:$p:8080" $I:$tag /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 300 >/dev/null || { docker logs --tail 30 $s; exit 1; }
+            args+=("x-$s=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $s).scope"); done
+          # (realtime comes once a minute: two rounds of it before the first question)
+          sleep 130; for s in m26 g40 gbe40; do docker logs --tail 4 $s 2>&1 | cut -c1-200; done
+          LOAD=3 python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt | grep -E 'identical|memory|^4 clients|the same, CPU'
+          for x in m26 g40 gbe40; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
+          for y in g40 gbe40; do python3 -I trial/cmp.py out/answers.json x-m26 x-$y >out/compare-$y.txt; head -30 out/compare-$y.txt; done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "final-${{ matrix.run }}", path: out, retention-days: 1 }
