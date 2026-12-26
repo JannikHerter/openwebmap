@@ -116,34 +116,48 @@ jobs:
           P
           cat > strict.py <<'P'
           """Addresses of the registers, judged by distance: strict.py <samples.jsonl> <out.jsonl> <engine url> [<source>]
-          right: a house with the number within 150 m. other house: a house first, but not that one."""
-          import collections, json, math, sys, urllib.parse, urllib.request
+          right: a house with the number within 150 m. other house: a house first, but not that one, and the right one isn't in the five. a wrong house first: also when it is."""
+          import collections, json, math, re, sys, urllib.parse, urllib.request
           from concurrent.futures import ThreadPoolExecutor
           path, out, url = sys.argv[1:4]
           rows = [json.loads(l) for l in open(path)]
           if len(sys.argv) > 4: rows = [r for r in rows if r["src"] == sys.argv[4]]
           def dist(a, b, c, d):
               return math.hypot((a - c) * 111320 * math.cos(math.radians(b)), (b - d) * 110540)
+          def has(label, want):
+              """The house's number is the one wanted, or a list or range that has it ("5;7", "5A-5C", "1-7": 1, 3, 5, 7)."""
+              if label == want: return True
+              w = re.fullmatch(r"(\d+)([a-z]?)", want)
+              for part in re.split(r"[;,/]", label):
+                  if part == want: return True
+                  m = re.fullmatch(r"(\d+)([a-z]?)-(\d*)([a-z]?)", part)
+                  if not (m and w): continue
+                  a, la, b, lb = int(m[1]), m[2], int(m[3] or m[1]), m[4]
+                  n, l = int(w[1]), w[2]
+                  if (n, l) in ((a, la), (b, lb)): return True
+                  if a == b: ok = n == a and la <= l <= lb
+                  else: ok = not l and a < n < b and ((b - a) % 2 == 1 or (n - a) % 2 == 0)
+                  if ok: return True
+              return False
           def ask(r):
               q = f'{r["s"]["default"]} {r["n"]} {r["city"]["default"]}'
               with urllib.request.urlopen(url + "/api?limit=5&q=" + urllib.parse.quote(q), timeout=60) as f:
                   fs = json.load(f)["features"]
               top = [(p.get("type"), p.get("street") or p.get("name"), p.get("housenumber"), p.get("city"), round(dist(*g, r["lon"], r["lat"])))
                      for p, g in ((x["properties"], x["geometry"]["coordinates"]) for x in fs)]
-              def num(t):
-                  a, b = ((x or "").lower().replace(" ", "") for x in (t[2], r["n"]))
-                  # (a building's range has the number: "5A-5C", "1-7")
-                  return a == b or t[4] <= 50 and any(c in a for c in "-;,/") and a[:1] != ""
+              def num(t): return has((t[2] or "").lower().replace(" ", ""), r["n"].lower().replace(" ", ""))
               if not top: k = "nothing"
               elif num(top[0]) and top[0][4] <= 150: k = "right"
               elif any(num(t) and t[4] <= 150 for t in top): k = "in five"
               elif top[0][0] == "house": k = "other house"
               else: k = "street or place"
-              return {"src": r["src"], "q": q, "k": k, "top": top[:2]}
+              return {"src": r["src"], "q": q, "k": k, "wrong": k != "right" and bool(top) and top[0][0] == "house", "top": top[:2]}
           with ThreadPoolExecutor(3) as pool: done = list(pool.map(ask, rows))
           json.dump(done, open(out, "w"), ensure_ascii=False)
           n = collections.defaultdict(collections.Counter)
-          for d in done: n[d["src"]][d["k"]] += 1
+          for d in done:
+              n[d["src"]][d["k"]] += 1
+              n[d["src"]]["a wrong house first"] += d["wrong"]
           for s, c in sorted(n.items()): print(s, dict(c.most_common()))
           P
           cat > diff.py <<'P'
