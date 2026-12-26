@@ -65,6 +65,7 @@ describe("outsideTransitCoverage", () => {
       [25.2797, 54.6872], // Vilnius
       [24.7454, 59.4372], // Tallinn
       [33.3823, 35.1656], // Nicosia (Cyprus has no trains)
+      [7.4197, 43.7389], // Monaco (its buses, and the French trains that call there)
     ];
     expect(outsideTransitCoverage(wholeCountry)).toBeUndefined();
     expect(partialTransitCoverage(wholeCountry)).toBeUndefined();
@@ -88,6 +89,7 @@ describe("outsideTransitCoverage", () => {
       country: "it",
       gap: "noTrainsOrMetros",
     });
+    // (Fertagus only, not CP)
     expect(partialTransitCoverage([madrid, lisbon])).toEqual({
       country: "pt",
       gap: "noTrainsOrMetros",
