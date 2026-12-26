@@ -965,6 +965,17 @@ describe("how sure the arrivals are", () => {
     ]);
   });
 
+  it("somebody who picked the one that was suggested stays with it", () => {
+    expect(search.selectedRoute).toBe(0);
+    const chances = answer(chancesId, [0.5, 0.97, 0.4]);
+    expect(reducer(search, chances).selectedRoute).toBe(1);
+    const chosen = reducer(search, { type: "selectRoute", index: 0 });
+    expect(reducer(chosen, chances).selectedRoute).toBe(0);
+    // (a new search is a new choice)
+    const again = reducer(chosen, { type: "itinerariesLoaded", itineraries });
+    expect(reducer(again, chances).selectedRoute).toBe(1);
+  });
+
   it("another page keeps what is known", () => {
     const known = reducer(search, answer(chancesId, [0.97]));
     const paged = reducer(known, { type: "itinerariesLoaded", page: "later", itineraries });

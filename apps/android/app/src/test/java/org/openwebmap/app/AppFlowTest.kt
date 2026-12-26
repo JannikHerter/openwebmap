@@ -3363,6 +3363,7 @@ open class AppFlowTest : AppTest() {
     fun switchingDeparturesReplacesTheWalkAndRideTogether() {
         fakeHttp().transitPlan = "transit-berlin.json"
         launch()
+        app.container.settings.update { it.copy(chances = true) }
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")
@@ -3377,6 +3378,10 @@ open class AppFlowTest : AppTest() {
         tap("journeyDepartures")
         waitForTag("journeyDeparture-1")
         compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        // how sure each of them is, the suggested one, and no percentage for a guess
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.recommendedConnection))
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.chancesSure, "").trim(), substring = true)
+        compose.onNodeWithTag("journeyDeparture-1").assertTextContains(app.getString(R.string.chancesGuess, "|").substringAfter("|").trim(), substring = true)
         saveScreen("transit-departures")
         tap("journeyDeparture-1")
         compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }

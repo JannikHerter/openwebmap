@@ -7,7 +7,9 @@ import {
   brokenAt,
   type FollowedRide,
   type Known,
+  type LastKnown,
   type Riding,
+  remember,
   restOf,
   rideIn,
   rideOf,
@@ -15,6 +17,7 @@ import {
   seatsOf,
   type Whereabouts,
   whereabouts,
+  withKnown,
 } from "./underway.ts";
 
 /**
@@ -39,6 +42,8 @@ export interface Followed {
    * they will miss a ride, and that there is a better way.
    */
   told?: { missed?: number; better?: boolean };
+  /** Of each ride, from the answer before ({@link Following.known}). */
+  known?: LastKnown[];
 }
 
 const MAX_RIDES = 12;
@@ -47,7 +52,9 @@ const MAX_RIDES = 12;
 const WALK_S = 1800;
 
 export function parseFollowed(text: string): Followed | undefined {
-  let body: { query?: unknown; rides?: unknown; start?: unknown; said?: unknown; told?: unknown };
+  let body: Partial<
+    Record<"query" | "rides" | "start" | "said" | "told" | "known", unknown>
+  > | null;
   try {
     body = JSON.parse(text);
   } catch {
@@ -80,6 +87,17 @@ export function parseFollowed(text: string): Followed | undefined {
   const known =
     said && Number.isInteger(said.ride) && !!rides[said.ride] && typeof said.aboard === "boolean";
   const told = body.told as Followed["told"] | undefined;
+  const heard = Array.isArray(body.known) && body.known.length === rides.length ? body.known : [];
+  const last = heard.map((it: Partial<LastKnown> | null): LastKnown => {
+    const ends = (["departure", "arrival"] as const).flatMap((end) => {
+      const { time, at } = it?.[end] ?? {};
+      return isTime(time) && isTime(at) ? [[end, { time, at }]] : [];
+    });
+    const off = (["cancelled", "skipped"] as const).flatMap((what) =>
+      isTime(it?.[what]) ? [[what, it?.[what]]] : [],
+    );
+    return Object.fromEntries([...ends, ...off]);
+  });
   return {
     ...{ rides, query, from, to, start: start as string },
     ...(known ? { said } : {}),
@@ -87,6 +105,7 @@ export function parseFollowed(text: string): Followed | undefined {
       ...(Number.isInteger(told?.missed) ? { missed: told?.missed as number } : {}),
       better: told?.better === true,
     },
+    ...(last.length ? { known: last } : {}),
   };
 }
 
@@ -104,18 +123,29 @@ export interface Following {
   plan?: MotisPlan;
   /** The first of them is what is left of the trip: they can still take its next ride. */
   own?: boolean;
+  /** What is known of each ride, for the app to send with the next question. */
+  known?: LastKnown[];
+  /** There is no live data for all that is still to come: some of it is what was known then. */
+  since?: string;
 }
 
 /** How the trip does, and what else there is from where somebody on it is. */
 export async function follow(
   deps: PlanDeps,
-  { rides: asked, query, from, to, start, said, told }: Followed,
+  { rides: asked, query, from, to, start, said, told, known: last }: Followed,
   signal?: AbortSignal,
 ): Promise<Following> {
   const now = (deps.now ?? (() => new Date()))().getTime();
-  const vehicles = await Promise.all(asked.map((r) => deps.motis.vehicle(r.tripId, signal)));
-  const live = vehicles.flatMap((v, i) => (v && rideOf(v, asked[i] as FollowedRide)?.leg) || []);
   const seats = seatsOf(asked);
+  const found = await Promise.all(asked.map((r) => deps.motis.vehicle(r.tripId, signal)));
+  const vehicles = found.map((vehicle, i) => {
+    const seat = seats.findLast((s) => s.first <= i) as Seat;
+    return seat.parts.reduce(
+      (v, ride, j) => v && withKnown(v, ride, last?.[seat.first + j] ?? {}),
+      vehicle,
+    );
+  });
+  const live = vehicles.flatMap((v, i) => (v && rideOf(v, asked[i] as FollowedRide)?.leg) || []);
   // (what they say and were told is about a ride of the plan)
   const seatOf = (ride: number) => seats.findLastIndex((s) => s.first <= ride);
   const riding = seats.flatMap((seat) => {
@@ -137,7 +167,17 @@ export async function follow(
     ride: (seats[it.ride] as Seat).first,
   });
   const clock = whereabouts(rides, walks, now, known);
-  if (!clock) return { rides: live };
+  const heard = asked.map((ride, i) => {
+    const as = found[i] && rideOf(found[i], ride);
+    return as ? remember(as.leg, last?.[i] ?? {}, now) : { known: {}, since: [] };
+  });
+  const stale = heard.flatMap((h) => h.since).sort()[0];
+  const answer = {
+    rides: live,
+    known: heard.map((h) => h.known),
+    ...(stale ? { since: stale } : {}),
+  };
+  if (!clock) return answer;
   const sits = clock.aboard ? aboard(riding[clock.ride] as Riding, now) : undefined;
   // (a train that has ended before their stop: they are where it left them)
   const ended =
@@ -171,6 +211,8 @@ export async function follow(
   // (stranded, it may be near enough to walk)
   params.set("directModes", own || at.aboard ? "" : "WALK");
   params.set("maxDirectTime", String(WALK_S));
+  // (MOTIS takes these trains to be in time)
+  if (stale) params.delete("chances");
   if (at.aboard) params.set("preTransitModes", "");
   // (a bike or a car is where it was left)
   else if (place) params.set("preTransitModes", "WALK");
@@ -181,14 +223,14 @@ export async function follow(
     ...(here ? { aboard: here } : {}),
     ...(Number.isNaN(deadline) ? {} : { deadline }),
   };
-  const found = await plan({ ...deps, following }, params, signal);
+  const ways = await plan({ ...deps, following }, params, signal);
   // (in a wheelchair only a walk that is known to have no steps)
-  const direct = found.direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked));
+  const direct = ways.direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked));
   return {
-    rides: live,
+    ...answer,
     at: outside(at),
     ...(broken ? { broken: outside(broken) } : {}),
-    plan: { ...found, direct },
+    plan: { ...ways, direct },
     own,
   };
 }

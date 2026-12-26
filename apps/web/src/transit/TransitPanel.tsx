@@ -342,7 +342,7 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
 }
 
 /** The service checks the first and last walks, even ones too short for LegChips. */
-function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
+export function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
   const onFoot = itinerary.legs.length === 1;
   return itinerary.legs.map((leg, i) => {
@@ -392,9 +392,11 @@ function Arrival({ itinerary }: { itinerary: TransitItinerary }) {
   if (!chances) return null;
   if ("asked" in chances) return <span className="itinerary-meta muted">{t("chancesAsked")}</span>;
   const { sure, inTime, guessed } = chances;
-  const guess = guessed ? ` · ${t("chancesGuess")}` : "";
   if (inTime !== undefined) {
-    const text = `${t("chancesInTime", { percent: percentOf(inTime) })}${guess}`;
+    // (a percentage only from delays that were measured)
+    const text = guessed
+      ? t(inTime >= SURE ? "chancesGuessInTime" : "chancesGuessLate")
+      : t("chancesInTime", { percent: percentOf(inTime) });
     return inTime >= SURE ? (
       <span className="itinerary-meta">{text}</span>
     ) : (
@@ -409,9 +411,10 @@ function Arrival({ itinerary }: { itinerary: TransitItinerary }) {
   return (
     <span className="itinerary-meta">
       {sure
-        ? t("chancesSure", { time: time(sure) })
-        : t("chancesUnsure", { time: time(chances.likely) })}
-      {guess}
+        ? t(guessed ? "chancesGuess" : "chancesSure", { time: time(sure) })
+        : guessed
+          ? t("chancesGuessOpen")
+          : t("chancesUnsure", { time: time(chances.likely) })}
     </span>
   );
 }
@@ -429,10 +432,11 @@ function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
   const { likely, sure, guessed } = chances;
   return (
     <p className="fare-note muted small">
-      {sure
-        ? t("chancesNote", { likely: time(likely), sure: time(sure) })
-        : t("chancesUnsure", { time: time(likely) })}
-      {guessed ? ` ${t("chancesGuessNote")}` : ""}
+      {guessed
+        ? t("chancesGuessNote")
+        : sure
+          ? t("chancesNote", { likely: time(likely), sure: time(sure) })
+          : t("chancesUnsure", { time: time(likely) })}
     </p>
   );
 }
@@ -729,7 +733,14 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
                       .map((time) => journeyTime(time, endsOf(trip, zoneAt)[0]))
                       .join(" – "),
                   })}
+                  {choice.recommended ? (
+                    <>
+                      {" "}
+                      <span className="recommended">{t("recommendedConnection")}</span>
+                    </>
+                  ) : null}
                 </span>
+                <Arrival itinerary={choice} />
               </button>
             ))}
           </div>
