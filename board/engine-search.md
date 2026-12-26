@@ -490,3 +490,17 @@ All tests, fmt and clippy of the three packages pass (run 51716489628, 66e7c036c
 5. To do: the list of areas in two steps and the countries' nodes outside of the root (if Europe's root needs it).
 6. The app (`t3/engine-search-browser`, on Moonshot 10's #793, off for everyone): ask with `details=0` in `recentPlaces` while typing, and once more without it for the list that stays or the place somebody opens.
    Careful: `placeFromPhoton` makes the id of an Overture place from `overture:id`, which stands apart too: a row without it must not be saved or shared before the second answer is there.
+
+## After GPT-6.3 Astra's two reviews (26 December): format 7, a strict comparison, a careful app
+
+Stack: #884 <- #901 <- #905 <- #906 <- #915 <- #934 <- #1070 <- #1092 <- #1139 (15 kB less module, 217,099 bytes with `brotli -q 11`; the limit is 220). Every level passes its tests, fmt and clippy with `--locked` (run 51935421495).
+Fixed: `Built::id` covers sheets and linked blocks; a block's own CRC is mixed with its place **in the file** (format 7); every kind of `place-kinds.json` is listed, a tag without a list is a 400; `pack_id` with `details=0`;
+a temporary file of its own per build; the tool's lock file (it was out of date: `ci.yml` builds nothing of `engine/tools/search-pack`, and a test run that starts without `--locked` hides it).
+
+- **Europe in format 7** (run 51935418041, artifacts `europe-0/1/2` until 2 January, `europe/format7-build.txt`): 13,541,869,844 bytes, root 121,234, 85 min and 12.9 GB of memory.
+- **Against today's server** (run 51952319538, `europe/fair.mjs`, `europe/fair-51952319538.md`; 29,435 new questions, 38 countries, own language and another one, by OSM id or the same thing drawn twice): typed right 92.3 % server, 92.2 % pack in the
+  first five (won 29, lost 45), first place 82.6 / 82.6 (76 / 62). With a typo 71.5 / 75.6 (448 / 79). Kinds nearby: 14,613 of 14,614. The run before it (51929853024) used a script that was still too kind; hardly any number changed.
+- **Lost:** mostly a tiny town whose name is a common word, without a map ("Rua de Santo António 3, Pereira"). Most in ES, PT, PL.
+- **What typing loads** (`europe/format7-loads.txt`): as format 6. With `details=0` and only every third letter: first letter 5 -> 3 round trips, a whole search 256 -> 161 requests and 2.67 -> 1.70 MB in the middle (95 %: 771 -> 508, 7.5 -> 4.6 MB).
+  Still over the budgets for further letters at 95 % and for a pasted question (672 kB, 64 requests).
+- **Next:** a real phone. Then fewer requests for pasted questions and the slowest letters; CI for the tool.

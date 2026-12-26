@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-25, last change 04:32 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
+Updated 2026-12-26 on the laptop. The search: see the last section of [engine-search.md](engine-search.md) (stack #884 … #1139, format 7, reviewed twice by GPT-6.3 Astra). Branch `t3/moonshot-engine`, first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.18.
 
 ## What works
 

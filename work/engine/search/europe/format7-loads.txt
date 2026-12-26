@@ -1,0 +1,308 @@
+## EVERY=1
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     4.9
+  requests     p50    64.0  p95   198.0  max   283.0  mean    80.4
+  kB           p50   672.3  p95  1984.7  max  3226.8  mean   867.7
+  CPU ms       p50    97.4  p95   419.9  max   772.2  mean   146.1
+  work         p50 13294.0  p95 98171.0  max 226446.0  mean 25272.0
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     6.0  mean     5.2
+  requests     p50    24.0  p95    30.0  max    37.0  mean    23.9
+  kB           p50   285.4  p95   344.1  max   375.3  mean   290.2
+  CPU ms       p50    26.5  p95    37.6  max    53.3  mean    26.3
+  work         p50  2119.0  p95  2919.0  max  3154.0  mean  2186.2
+each further letter (1944 rounds)
+  round trips  p50     1.0  p95     5.0  max    11.0  mean     1.8
+  requests     p50     5.0  p95    42.0  max   284.0  mean    11.2
+  kB           p50    44.6  p95   409.0  max  2545.3  mean   107.4
+  CPU ms       p50    27.5  p95   205.3  max   879.5  mean    55.7
+  work         p50  8952.0  p95 82316.0  max 305087.0  mean 21211.0
+a whole search, all letters (74 rounds)
+  round trips  p50    47.0  p95    98.0  max   116.0  mean    52.1
+  requests     p50   256.0  p95   771.0  max  1002.0  mean   316.9
+  kB           p50  2673.0  p95  7549.0  max  8815.4  mean  3112.6
+  CPU ms       p50   951.9  p95  4463.8  max  7794.3  mean  1489.5
+  work         p50 28716.0  p95 248193.0  max 305087.0  mean 57106.5
+unpacked MB at the end: p50     4.8  p95    13.9  max    17.4  mean     5.9
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    44.6  p95   409.0  max  2545.3  mean   107.4   >1 round trip 45.3 %  >50 kB 48.3 %
+what the round trips of a further letter load (letters, kB each)
+    668     0.0  
+    132    21.4  tree
+    121    83.3  pages+tree
+    111   134.0  areas+tree > areas
+     86   145.4  areas+pages+tree
+     66   163.9  areas+pages+tree > areas > areas > areas
+     55    63.3  tree > areas > areas > areas
+     44   274.1  areas+pages+tree > areas
+     39   192.1  pages+tree > areas > areas
+     38    38.6  areas+tree
+     34   122.6  pages+tree > areas > areas > areas
+     32    85.7  areas > areas
+     29   205.7  areas+pages+tree > areas > areas
+     22    93.8  pages+tree > areas+tree > areas > areas
+     22   102.4  pages+tree > tree
+     20   111.1  areas+tree > areas > areas > areas
+     20   189.3  pages+tree > pages+tree
+     17    44.8  areas
+     14    51.6  areas > areas > areas
+     14   195.3  areas+tree > areas > houses
+a whole search, by section (blocks, kB)
+  areas         252.0   1626.7
+  houses         40.3    165.2
+  pages          34.8    149.1
+  root            1.0    121.2
+  slips           2.5     10.1
+  tree          107.8   1039.2
+  11 round trips, 2545 kB: 256 "Avenue du Port 24, Chev"
+  11 round trips, 1873 kB: 72 "15 Impasse Tug"
+  10 round trips, 2311 kB: 208 "23 Route du Toûn"
+  10 round trips, 2021 kB: 192 "5a Via Quatt"
+  10 round trips, 892 kB: 24 "Strada C"
+  10 round trips, 578 kB: 8 "Rua da L"
+  10 round trips, 567 kB: 96 "221 Lap"
+  10 round trips, 113 kB: 144 "Шароњ"
+  9 round trips, 1062 kB: 88 "87 Tuf"
+  9 round trips, 1037 kB: 128 "1 Dęb"
+  9 round trips, 1009 kB: 16 "64 Kön"
+  9 round trips, 914 kB: 116 "Strada provinciale Le"
+  9 round trips, 812 kB: 224 "35 Lipn"
+  9 round trips, 713 kB: 256 "Avenue du Port 24, Che"
+  9 round trips, 669 kB: 40 "20A Ks"
+  9 round trips, 492 kB: 256 "Avenue du Po"
+  9 round trips, 477 kB: 240 "46C Via della Rep"
+  9 round trips, 474 kB: 240 "46C Via"
+  9 round trips, 403 kB: 72 "15 I"
+  9 round trips, 361 kB: 156 "18 G"
+## DETAILS0=1 EVERY=1
+pasted, nothing loaded (74 rounds)
+  round trips  p50     4.0  p95     7.0  max    11.0  mean     4.6
+  requests     p50    64.0  p95   198.0  max   283.0  mean    80.1
+  kB           p50   672.3  p95  1984.7  max  3226.8  mean   867.5
+  CPU ms       p50    98.0  p95   445.5  max   625.6  mean   145.7
+  work         p50 13294.0  p95 98171.0  max 226446.0  mean 25267.5
+first letter, nothing loaded (74 rounds)
+  round trips  p50     3.0  p95     4.0  max     4.0  mean     3.1
+  requests     p50    18.0  p95    20.0  max    21.0  mean    17.6
+  kB           p50   279.7  p95   338.8  max   356.2  mean   283.4
+  CPU ms       p50    22.4  p95    25.8  max    35.0  mean    21.1
+  work         p50  2019.0  p95  2872.0  max  3083.0  mean  2096.2
+each further letter (1944 rounds)
+  round trips  p50     1.0  p95     4.0  max    11.0  mean     1.3
+  requests     p50     4.0  p95    41.0  max   284.0  mean     9.7
+  kB           p50    39.6  p95   393.4  max  2545.3  mean   101.9
+  CPU ms       p50    24.7  p95   206.1  max   880.3  mean    54.3
+  work         p50  8952.0  p95 82316.0  max 305087.0  mean 21197.3
+a whole search, all letters (74 rounds)
+  round trips  p50    32.0  p95    74.0  max    90.0  mean    37.0
+  requests     p50   200.0  p95   716.0  max   989.0  mean   273.4
+  kB           p50  2542.6  p95  7302.8  max  8782.7  mean  2961.0
+  CPU ms       p50   898.2  p95  4671.5  max  7594.2  mean  1448.5
+  work         p50 28716.0  p95 248193.0  max 305087.0  mean 57095.8
+unpacked MB at the end: p50     4.6  p95    13.6  max    17.0  mean     5.5
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50    39.6  p95   393.4  max  2545.3  mean   101.9   >1 round trip 35.2 %  >50 kB 44.8 %
+what the round trips of a further letter load (letters, kB each)
+    682     0.0  
+    190    22.7  tree
+    161   119.6  areas+pages+tree
+    153    76.9  pages+tree
+    118   136.6  areas+tree > areas
+     56    44.3  areas+tree
+     53    88.2  pages+tree > tree
+     44   360.5  areas+pages+tree > areas
+     41   196.3  pages+tree > areas > areas
+     32    86.2  areas > areas
+     29   233.7  areas+pages+tree > areas > areas
+     21   189.5  pages+tree > pages+tree
+     16    48.2  areas
+     15   191.6  areas+tree > areas > houses
+     13   116.3  pages+tree > houses
+     13   144.5  tree > areas > areas
+     13    83.0  tree > houses
+     11   187.0  areas+pages+tree > houses+tree
+     10   302.2  pages+tree > areas > areas > areas
+     10    55.5  tree > areas
+a whole search, by section (blocks, kB)
+  areas         207.4   1475.8
+  houses         40.3    165.2
+  pages          34.8    149.1
+  root            1.0    121.2
+  slips           2.5     10.1
+  tree          107.8   1039.2
+  11 round trips, 2545 kB: 256 "Avenue du Port 24, Chev"
+  11 round trips, 1873 kB: 72 "15 Impasse Tug"
+  10 round trips, 2311 kB: 208 "23 Route du Toûn"
+  10 round trips, 2021 kB: 192 "5a Via Quatt"
+  10 round trips, 113 kB: 144 "Шароњ"
+  9 round trips, 1062 kB: 88 "87 Tuf"
+  9 round trips, 1009 kB: 16 "64 Kön"
+  9 round trips, 713 kB: 256 "Avenue du Port 24, Che"
+  9 round trips, 109 kB: 36 "Чоноп"
+  8 round trips, 1330 kB: 288 "16 Smi"
+  8 round trips, 449 kB: 96 "221 Lapp"
+  7 round trips, 1299 kB: 220 "Località Monte p"
+  7 round trips, 1064 kB: 256 "Avenue du Port 24, Chevr"
+  7 round trips, 852 kB: 24 "Strada C"
+  7 round trips, 632 kB: 268 "122 Α"
+  7 round trips, 509 kB: 96 "221 Lap"
+  7 round trips, 479 kB: 8 "Rua da L"
+  7 round trips, 424 kB: 200 "76 Woj"
+  7 round trips, 335 kB: 96 "221 Lappa"
+  7 round trips, 69 kB: 36 "Чонопљ"
+## DETAILS0=1 EVERY=3
+pasted, nothing loaded (74 rounds)
+  round trips  p50     4.0  p95     7.0  max    11.0  mean     4.6
+  requests     p50    64.0  p95   198.0  max   283.0  mean    80.1
+  kB           p50   672.3  p95  1984.7  max  3226.8  mean   867.5
+  CPU ms       p50   113.0  p95   614.8  max   670.9  mean   173.5
+  work         p50 13294.0  p95 98171.0  max 226446.0  mean 25267.5
+first letter, nothing loaded (74 rounds)
+  round trips  p50     3.0  p95     4.0  max     4.0  mean     3.1
+  requests     p50    18.0  p95    20.0  max    21.0  mean    17.6
+  kB           p50   279.7  p95   338.8  max   356.2  mean   283.4
+  CPU ms       p50    23.5  p95    44.2  max    47.8  mean    25.9
+  work         p50  2019.0  p95  2872.0  max  3083.0  mean  2096.2
+each further letter (697 rounds)
+  round trips  p50     2.0  p95     6.0  max    13.0  mean     2.1
+  requests     p50    10.0  p95    67.0  max   268.0  mean    18.4
+  kB           p50   102.3  p95   699.7  max  2317.2  mean   181.8
+  CPU ms       p50    42.6  p95   324.1  max  1122.7  mean    87.5
+  work         p50  9078.0  p95 83059.0  max 251018.0  mean 21433.8
+a whole search, all letters (74 rounds)
+  round trips  p50    22.0  p95    43.0  max    58.0  mean    23.2
+  requests     p50   161.0  p95   508.0  max   766.0  mean   190.8
+  kB           p50  1702.0  p95  4600.6  max  6734.9  mean  1995.9
+  CPU ms       p50   524.8  p95  2903.2  max  3912.0  mean   850.1
+  work         p50 21949.0  p95 226446.0  max 251018.0  mean 46663.9
+unpacked MB at the end: p50     3.1  p95     8.5  max    12.2  mean     3.6
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50   102.3  p95   699.7  max  2317.2  mean   181.8   >1 round trip 67.0 %  >50 kB 68.1 %
+what the round trips of a further letter load (letters, kB each)
+    114     0.0  
+     63    90.9  pages+tree > tree
+     58   101.5  pages+tree > areas+tree
+     47    21.3  tree
+     34    84.0  pages+tree
+     32   241.1  pages+tree > areas+tree > areas
+     31   135.2  areas+tree > areas
+     20   177.0  areas+pages+tree > tree
+     19    99.1  pages > areas+tree
+     17   395.3  areas+pages+tree > areas+tree
+     17    45.8  areas+tree
+     14   101.8  areas+pages+tree
+     11   239.0  pages > areas+tree > areas
+     10   522.2  areas+pages+tree > areas+tree > houses
+     10   319.8  pages+tree > areas+tree > areas > areas
+      9    81.3  tree > houses
+      8   108.9  areas > areas
+      7   550.3  areas+pages+tree > areas
+      6   100.7  pages+tree > houses
+      6   179.1  pages+tree > pages+tree
+a whole search, by section (blocks, kB)
+  areas         133.2    955.3
+  houses         25.5    104.6
+  pages          27.6    113.3
+  root            1.0    121.2
+  slips           1.4      5.8
+  tree           74.7    695.1
+  13 round trips, 2317 kB: 256 "Avenue du Port 24, Chevr"
+  11 round trips, 706 kB: 96 "221 Lappa"
+  10 round trips, 2097 kB: 192 "5a Via Quatt"
+  10 round trips, 1173 kB: 88 "87 Tuf"
+  10 round trips, 114 kB: 36 "Чонопљ"
+  9 round trips, 1114 kB: 16 "64 Kön"
+  9 round trips, 493 kB: 284 "Бели Мајд"
+  8 round trips, 1398 kB: 288 "16 Smi"
+  8 round trips, 1104 kB: 268 "122 Ακ"
+  8 round trips, 803 kB: 252 "Turri 'a Mac"
+  8 round trips, 553 kB: 200 "76 Woj"
+  7 round trips, 1340 kB: 220 "Località Monte pu'"
+  7 round trips, 1081 kB: 240 "46C Via della R"
+  7 round trips, 919 kB: 116 "Strada provinciale Le"
+  7 round trips, 877 kB: 8 "Rua da La"
+  7 round trips, 786 kB: 8 "Rua da Lama Ver"
+  7 round trips, 770 kB: 84 "Snibas, Degoles pa"
+  7 round trips, 663 kB: 256 "Avenue du Po"
+  7 round trips, 527 kB: 128 "1 Dębo"
+  7 round trips, 290 kB: 104 "Svartbyvägen 11"
+## EVERY=3
+pasted, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     7.0  max    11.0  mean     4.9
+  requests     p50    64.0  p95   198.0  max   283.0  mean    80.4
+  kB           p50   672.3  p95  1984.7  max  3226.8  mean   867.7
+  CPU ms       p50   111.8  p95   614.3  max   778.8  mean   171.7
+  work         p50 13294.0  p95 98171.0  max 226446.0  mean 25272.0
+first letter, nothing loaded (74 rounds)
+  round trips  p50     5.0  p95     6.0  max     6.0  mean     5.2
+  requests     p50    24.0  p95    30.0  max    37.0  mean    23.9
+  kB           p50   285.4  p95   344.1  max   375.3  mean   290.2
+  CPU ms       p50    28.5  p95    40.5  max    43.5  mean    29.5
+  work         p50  2119.0  p95  2919.0  max  3154.0  mean  2186.2
+each further letter (697 rounds)
+  round trips  p50     2.0  p95     7.0  max    13.0  mean     2.8
+  requests     p50    12.0  p95    72.0  max   268.0  mean    20.5
+  kB           p50   120.3  p95   699.7  max  2317.2  mean   190.1
+  CPU ms       p50    46.0  p95   325.7  max  1097.0  mean    88.8
+  work         p50  9078.0  p95 83059.0  max 251018.0  mean 21445.1
+a whole search, all letters (74 rounds)
+  round trips  p50    28.0  p95    56.0  max    63.0  mean    31.3
+  requests     p50   187.0  p95   555.0  max   774.0  mean   217.2
+  kB           p50  1775.1  p95  4722.1  max  6754.7  mean  2080.6
+  CPU ms       p50   590.6  p95  2997.0  max  3847.3  mean   865.8
+  work         p50 21976.0  p95 226446.0  max 251018.0  mean 46669.7
+unpacked MB at the end: p50     3.2  p95     8.6  max    12.2  mean     3.8
+answers that depend on what was loaded: 0 of 74 []
+each further letter, by category
+  address        kB p50   120.3  p95   699.7  max  2317.2  mean   190.1   >1 round trip 69.7 %  >50 kB 69.3 %
+what the round trips of a further letter load (letters, kB each)
+    111     0.0  
+     45   190.3  pages+tree > areas+tree > areas > areas > areas
+     42    21.7  tree
+     35    97.6  pages+tree > tree
+     30   133.6  areas+tree > areas
+     30    84.6  pages+tree
+     28   176.9  pages+tree > areas+tree > areas > areas
+     27   234.4  pages+tree > areas+tree > areas
+     17   179.3  areas+pages+tree > tree
+     17   103.4  pages+tree > areas+tree
+     14    41.7  areas+tree
+     14   170.7  pages > areas+tree > areas > areas > areas
+     13   305.4  areas+pages+tree > areas+tree
+     10   121.8  areas+pages+tree
+     10   149.7  pages+tree > tree > areas > areas > areas
+      9    96.9  areas > areas
+      9   498.2  areas+pages+tree > areas+tree > houses
+      9    81.3  tree > houses
+      8   191.8  pages > areas+tree > areas
+      7   549.3  areas+pages+tree > areas
+a whole search, by section (blocks, kB)
+  areas         160.5   1039.4
+  houses         25.5    104.6
+  pages          27.6    113.3
+  root            1.0    121.2
+  slips           1.4      5.8
+  tree           74.7    695.1
+  13 round trips, 2317 kB: 256 "Avenue du Port 24, Chevr"
+  11 round trips, 706 kB: 96 "221 Lappa"
+  11 round trips, 576 kB: 200 "76 Woj"
+  10 round trips, 2097 kB: 192 "5a Via Quatt"
+  10 round trips, 1349 kB: 220 "Località Monte pu'"
+  10 round trips, 1173 kB: 88 "87 Tuf"
+  10 round trips, 1106 kB: 240 "46C Via della R"
+  10 round trips, 949 kB: 8 "Rua da La"
+  10 round trips, 939 kB: 116 "Strada provinciale Le"
+  10 round trips, 678 kB: 256 "Avenue du Po"
+  10 round trips, 597 kB: 128 "1 Dębo"
+  10 round trips, 114 kB: 36 "Чонопљ"
+  9 round trips, 1114 kB: 16 "64 Kön"
+  9 round trips, 771 kB: 40 "20A Ks"
+  9 round trips, 754 kB: 240 "46C Via dell"
+  9 round trips, 574 kB: 240 "46C Via d"
+  9 round trips, 475 kB: 240 "46C Vi"
+  9 round trips, 470 kB: 32 "25 Tvæ"
+  9 round trips, 463 kB: 284 "Бели Мајд"
+  8 round trips, 1398 kB: 288 "16 Smi"
