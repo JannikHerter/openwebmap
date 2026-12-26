@@ -19,7 +19,7 @@ One has to remember things on the way: a turn restriction that has begun, or, by
 
 The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. For cars its costs are those of
 one that drives 140 km/h at most. The apps' "eco" (100 km/h at most) is a vehicle of its own, `car-eco`: the best way for it is often elsewhere.
-Roads that a usual car (1.9 m high, 1.6 m wide) doesn't fit through are closed to cars.
+Roads that a usual car (1.6 m high, 1.9 m wide, 2.7 m long, 0.8 t) doesn't fit through are closed to cars (`Block::limits`), also where a route begins or ends: Valhalla allows them there.
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla. The answer says for each end how far away it is, and if a nearer road doesn't count, how far that one is and why:
