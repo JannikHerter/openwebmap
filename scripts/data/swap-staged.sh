@@ -437,6 +437,13 @@ prepare_routing() {
       return 1
     fi
     [[ -s $DATA/valhalla-next/traffic.tar ]] || { echo "staged routing graph has no traffic.tar" >&2; return 1; }
+    # build-routing.sh looks at this too, but then the other parts are live already
+    # (this checkout may be from before CLOSED_STAMP: then it can't say)
+    local closed; closed="$(cat "$DATA/valhalla-next/region.closed-ferries" 2>/dev/null || true)"
+    if ! (source scripts/data/regions.sh && [[ $closed == "${CLOSED_STAMP-$closed}" ]]); then
+      echo "staged routing graph was built with \"$closed\" closed, regions.sh here has something else (CLOSED_FERRIES, CLOSED_AREAS, CLOSED_BORDERS): build it again" >&2
+      return 1
+    fi
   fi
 }
 
