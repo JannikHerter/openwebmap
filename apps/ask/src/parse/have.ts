@@ -107,6 +107,9 @@ export function kindWith(question: string): string | undefined {
   return undefined;
 }
 
+/** What a house has of its own. */
+const ITS_OWN =
+  "(?:fr[üu]hst[üu]ck(?:sbuffet)?|brunch|mittagstisch|mittagsmen[üu]|kindermen[üu]|parkpl[äa]tze?|parkhaus|tiefgarage|toiletten?|wcs?|pool|sauna|wlan|wi-?fi|terrasse|terrace|terras|breakfast|lunch menu|kids menu|parking(?: lot| spaces?)?|car park|toilets?|restrooms?|bathrooms?|ontbijt|parkeerplaats(?:en)?|zwembad|petit[- ]d[ée]jeuner|toilettes|piscine)";
 /** "kann man da …?", "does it serve …?", "on peut y …?": what one can do at the places shown. */
 const CAN = new RegExp(
   `${AND}(?:${[
@@ -139,6 +142,11 @@ const CAN = new RegExp(
     "(?:dans|chez)\\s+(?:lesquel(?:le)?s|lequel|laquelle)\\s+(?:peut-on|puis-je|on\\s+peut)\\s+(?<fr5>.+?)",
     "(?<fr6>(?:(?:le|la|un)\\s+)?[\\p{L}-]+)\\s+(?<paid6>(?:inclus|compris)(?:es?)?)",
     "(?:is|are)\\s+there\\s+(?<en8>.+?)\\s+there(?:\\s*(?<do5>(?:,\\s*)?(?:and|or)\\s.+?))",
+    // "ist das Frühstück vegan?", "is the parking free?": the house's own
+    `(?:ist|sind)\\s+(?:das|der|die)\\s+(?<deb>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:is|are)\\s+(?:the|its|their)\\s+(?<en9>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:is|zijn)\\s+(?:de|het)\\s+(?<nl7>${ITS_OWN}(?:\\s+.+?)?)`,
+    `(?:est-ce\\s+que\\s+)?(?:le|la|les)\\s+(?<fr7>${ITS_OWN})\\s+(?:est|sont)(?:-(?:ils?|elles?))?\\s+(?<do6>.+?)`,
     "(?:is|are)\\s+there\\s+(?<en3>(?:some|any)thing\\s+.+?)\\s+there",
     "(?:est-ce\\s+qu['’]\\s*)?(?:on\\s+peut|peut-on|je\\s+peux|puis-je|nous\\s+pouvons|pouvons-nous)\\s+(?:y\\s+|s['’]\\s?y\\s+|m['’]\\s?y\\s+)(?<fr>.+?)",
     "(?:est-ce\\s+qu['’]\\s*)?ils?\\s+(?:servent|sert|vendent|vend|proposent|propose)\\s+(?<fr2>.+?)",
@@ -175,7 +183,8 @@ export function asCan(
   const [name, does] =
     Object.entries(groups).find(([key, v]) => v && !/^(and|do\d|paid\d?)$/.test(key)) ?? [];
   if (!name || !does) return undefined;
-  const all = `${does} ${groups.do2 ?? groups.do3 ?? groups.do4 ?? groups.do5 ?? ""}`.trim();
+  const all =
+    `${does} ${groups.do2 ?? groups.do3 ?? groups.do4 ?? groups.do5 ?? groups.do6 ?? ""}`.trim();
   const left = Object.keys(groups).flatMap((key) =>
     key.startsWith("paid") && groups[key] ? [groups[key]] : [],
   );

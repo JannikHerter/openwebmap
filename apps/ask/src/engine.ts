@@ -456,23 +456,30 @@ const FREE_BESIDES = new RegExp(
 const ONLY_DIET =
   /^\s*((auch|also|ook|aussi) )?(vegan|vegetar|veggie)\p{L}*([\s,/&]+(auch|auf|on|op|sur|möglich|erhältlich|verfügbar|bestellbar|lieferbar|wunsch|anfrage|request|demande|aanvraag|verkrijgbaar|disponible|und|oder|and|or|en|of|et|ou|available|possible|mogelijk|scharf|spicy|(variant|version|versie|option|optie|vegan|vegetar|veggie|glutenfre|laktosefre|lactosevrij|klassisch|classic)\p{L}*))*[\s.!*]*$/iu;
 const DIET = {
-  vegan: /^vegan/i,
+  vegan: /^(v[ée]gan|v[ée]g[ée]talien)/i,
   vegetarian: /^(vegan|vegetar|veggie)/i,
   glutenFree: /^gluten(fre|vrij)/i,
 };
 const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|gluten[- ]?vrij)/giu;
 /** "Veganes Frühstück", "vegetarian lunch menu": its lines on the menu, and what it is called. */
-const MEALS: Array<[TraitId[], (d: Dish) => boolean, RegExp]> = [
+const MEALS: Array<[TraitId[], (d: Dish) => boolean, RegExp, string]> = [
   [
     ["breakfast", "brunch"],
     (d) => d.course === "breakfast" || /fr[üu]hst[üu]ck|breakfast|brunch|ontbijt/i.test(d.name),
     /fr[üu]hst[üu]ck|breakfast|brunch|ontbijt|petit[- ]d[ée]jeuner/i,
+    "(?:\\p{L}*(?:fr[üu]hst[üu]ck|brunch)\\p{L}*|breakfast|ontbijt\\p{L}*|petit[- ]d[ée]jeuner)",
   ],
-  [["lunchMenu"], (d) => isLunch(d), /mittag|lunch|midi/i],
+  [
+    ["lunchMenu"],
+    (d) => isLunch(d),
+    /mittag|lunch|midi/i,
+    "(?:\\p{L}*mittag(?:stisch|smen[üu]|skarte|sangebot|sbuffet|essen)\\p{L}*|lunch\\p{L}*)",
+  ],
   [
     ["kidsMenu"],
     (d) => d.course === "kids",
     /^(kinder(gericht|men[üu]|karte|teller|essen)|kids|children|enfants?)/i,
+    "(?:kinder(?:men[üu]|karte|gerichte?)\\p{L}*|kids['’]? menu)",
   ],
 ];
 /**
@@ -490,9 +497,14 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     dish?.length || cake || !traits.some((t) => t.id === wish.id && t.ofMeal)
       ? []
       : MEALS.filter(([ids]) => traits.some((t) => ids.includes(t.id) && !t.not && !t.optional));
-  // (a vegan porridge makes no vegan restaurant, but a vegan breakfast)
+  // (a vegan porridge makes no vegan restaurant, but a vegan breakfast. Of gluten-free food a
+  // website's word is no proof, and nothing is where the sources disagree.)
+  const open =
+    !!meals.length &&
+    !ONLY_ASK.has(wish.id) &&
+    tagSays(place, traitFromTags(wish.id, place.tags))?.verdict !== "no";
   if (
-    (check.verdict !== "yes" && !meals.length) ||
+    (check.verdict !== "yes" && !open) ||
     !(dish?.length || cake || meals.length) ||
     place.tags[`diet:${wish.id === "glutenFree" ? "gluten_free" : wish.id}`] === "only"
   )
@@ -512,7 +524,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       !other(d) &&
       (diet === "glutenFree" ? isGlutenFree(d.quote) : d[diet]) &&
       (meals.length
-        ? meals.some(([, served]) => served(d))
+        ? meals.some(([, served]) => served(d)) && !ON_THE_SIDE.test(d.name)
         : isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) && isIt(d.quote)),
   );
   const line = dish?.length ? withDish(called, dish)[0] : called[0];
@@ -525,9 +537,36 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
     for (const f of place.facts)
       if (f.type === "trait" && ids.includes(f.trait) && f.value && fresh(f.seen, clock.now))
         quotes.push(fromSite(f));
-  const found = quotes.find((e) => !!e?.quote && saysBoth(e.quote, diet, isIt));
-  return found ? { ...check, evidence: found } : { wish, verdict: "unknown" };
+  const found = quotes.find(
+    (e) =>
+      !!e?.quote &&
+      (saysBoth(e.quote, diet, isIt) ||
+        meals.some(([, , , said]) => ofMeal(e.quote as string, diet, said))),
+  );
+  return found ? { ...check, verdict: "yes", evidence: found } : { wish, verdict: "unknown" };
 }
+/** "Beilagensalat vegan", "Portion veganer Aufstrich": no meal of its own. */
+const ON_THE_SIDE =
+  /beilage|(?<!\p{L})(portion|extra|dazu|side|zusatz|supplement|topping|dip|so(ß|ss)e|sauce|dressing)(?!\p{L})|aufstrich|spread/iu;
+const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
+/** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */
+const UP_TO = `(?:(?!(?:und|and|en|et|sowie|oder|or|nicht|kein\\p{L}*|not|no|pas|geen|niet|ohne|without)(?!\\p{L}))(?:[\\p{L}'’-]+|\\p{L}+e[rs]?,) |${DIETS_SAID},? (?:(?:und|and|en|et|oder|or) )?){0,10}?`;
+/**
+ * "Unser Mittagstisch bietet vegane Gerichte", "Frühstücksbuffet mit einer Auswahl an veganen
+ * Produkten", "vegan options for breakfast", but not "neben Frühstück auch vegane Burger".
+ */
+const ofMeal = (quote: string, diet: keyof typeof DIET, meal: string) => {
+  const said = quote.replace(GLUTEN_FREE, "glutenfree");
+  const its = DIET[diet].source.replace("^", "");
+  const m = new RegExp(
+    `(?<!(?:neben|außer|besides|beside|naast|outre|statt|und|and|en|et) (?:\\p{L}+ )?)(?<!\\p{L})${meal} (?:(?:mit|with|met|avec|bietet|bieten|gibt|haben|hat|servieren|serviert|wir|offers?|includes?|has|we|there|biedt|bevat|propose|comprend|ist|is|est|sind|are) )${UP_TO}(?<!\\p{L})${its}|(?<!\\p{L})${its}\\p{L}* ${UP_TO}(?:for|at|zum|beim|bij|voor|au|pour le) ${meal}`,
+    "iu",
+  ).exec(said);
+  // ("Frühstück mit Käse, vegane Burger")
+  return !!m && !/\p{Lu}[\p{L}-]*,/u.test(m[0]);
+};
+const BESIDES =
+  /(?<!\p{L})(?:[Nn]eben|[Aa]ußer|[Bb]esides|[Nn]aast|[Oo]utre) (?!(?:\p{L}+ )?(?:[Vv][eé]g|[Gg]luten))(?:\p{Ll}\p{L}* )*\p{L}+/gu;
 function saysBoth(quote: string, diet: keyof typeof DIET, isIt: (text: string) => boolean) {
   const plain = quote
     .replace(GLUTEN_FREE, "glutenfree")
@@ -537,6 +576,8 @@ function saysBoth(quote: string, diet: keyof typeof DIET, isIt: (text: string) =
     .replace(/^([^–|,;-]+|\S+)\s[–-]\s([^–]+)$/u, (all, dish, rest) =>
       ONLY_DIET.test(rest) ? `${dish} ${rest}` : all,
     )
+    // ("Neben Burger gibt es auch vegane Gerichte", but "neben veganem Döner")
+    .replace(BESIDES, " ")
     // ("Pizza-Pasta-Vegan-Burger")
     .replace(/\p{L}+(-\p{L}+){3,}/gu, (list) => list.replaceAll("-", ", "));
   return plain.split(/[^\p{L}\s–-]+|\s[–-]+\s/u).some((part) => {

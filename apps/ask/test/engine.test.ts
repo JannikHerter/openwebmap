@@ -40,7 +40,7 @@ const dish = (name: string, price: number, more: Partial<Dish> = {}): Dish => ({
   ...more,
 });
 const trait = (
-  id: "vegan" | "quiet" | "glutenFree" | "wifi" | "breakfast",
+  id: "vegan" | "quiet" | "glutenFree" | "wifi" | "breakfast" | "lunchMenu",
   value = true,
   quote = `«${id}»`,
 ): Fact => ({
@@ -510,7 +510,7 @@ describe("answers come from stored facts only", () => {
   it("proves a vegan breakfast by a breakfast that is vegan, and no burger beside it", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[9.9,48.3,10.1,48.5]");
-    const says = (id: "vegan" | "breakfast", quote: string) => trait(id, true, quote);
+    const says = (id: "vegan" | "breakfast" | "lunchMenu", quote: string) => trait(id, true, quote);
     const breakfast = says("breakfast", "Frühstück ab 9 Uhr");
     const add = (id: string, facts: Fact[], dishes: Dish[], tags = {}) =>
       db.add(
@@ -536,6 +536,31 @@ describe("answers come from stored facts only", () => {
     expect(fits("vegan breakfast")).toEqual(["n2", "n3", "n4"]);
     // (two wishes)
     expect(fits("Café mit Frühstück und veganen Gerichten")).toEqual(["n1", "n3", "n4"]);
+    // (where the sources disagree, and what is only a side)
+    add("n5", [breakfast], [dish("Porridge", 7, { ...vegan, course: "breakfast" })], {
+      "diet:vegan": "no",
+    });
+    add("n6", [breakfast], [dish("Portion Aufstrich", 3, { ...vegan, course: "breakfast" })]);
+    expect(fits("veganes Frühstück")).toEqual(["n2", "n3", "n4"]);
+    // (of gluten-free food a website's word is no proof)
+    add("n7", [breakfast], [dish("Porridge glutenfrei", 7, { course: "breakfast" })]);
+    expect(fits("glutenfreies Frühstück")).toEqual([]);
+    // one sentence says both, of the same meal
+    for (const [i, [said, is]] of [
+      ["Unser Mittagstisch bietet frisch zubereitete, vegane und vegetarische Gerichte", true],
+      ["Zum Mittagstisch gibt es bei uns auch vegane Optionen", true],
+      ["Vegane Gerichte zum Mittagstisch", true],
+      ["Neben Mittagstisch gibt es auch vegane Burger", false],
+      ["Mittagstisch, Kaffee, vegane Burger", false],
+      ["Mittagstisch mit Käse, vegane Burger", false],
+      ["Mittagstisch und vegane Gerichte", false],
+      ["Unser Mittagstisch ist nicht vegan", false],
+      ["Unser Frühstück bietet vegane Gerichte", false],
+    ].entries() as IterableIterator<[number, [string, boolean]]>) {
+      const id = `n${10 + i}`;
+      add(id, [says("lunchMenu", "Mittagstisch"), says("vegan", said)], []);
+      expect(fits("veganer Mittagstisch")?.includes(id), said).toBe(is);
+    }
     db.close();
   });
 

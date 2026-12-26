@@ -1133,6 +1133,8 @@ it("reads what one can do there as a wish about the places shown", () => {
       ["servieren die Frühstück?", "breakfast"],
       ["kann man da vegan essen?", "vegan"],
       ["ist das Frühstück dabei?", "breakfast"],
+      ["ist das Frühstück gut?", "breakfast"],
+      ["kann man da draußen essen?", "outdoorSeating"],
       ["Frühstück dabei?", "breakfast"],
       ["bekommt man dort Frühstück?", "breakfast"],
       ["welche bieten Parkplätze an?", "parking"],
@@ -1171,7 +1173,8 @@ it("hands back what it can't say of the places shown, and searches for nothing e
     ...["kann man da um 20 Uhr essen?", "kann man da schwimmen?", "servieren die Essen?"],
     ...["does it serve food?", "can we eat there at 8pm?", "do they do lunch?"],
     ...["can we eat there and then go to the cinema?", "kann man da mit Hund essen?"],
-    ...["kann man da parken und in der Nähe essen?"],
+    ...["kann man da parken und in der Nähe essen?", "ist der Parkplatz kostenlos?"],
+    ...["is the parking free?", "ist der Pool beheizt?"],
     // (whose Sunday it is)
     ...["wo kann man am Sonntag hin und danach ein Eis essen?"],
     // (all of it, or nothing)
@@ -1240,6 +1243,17 @@ it("takes several wishes out of one question, and doesn't promise what is includ
       then,
     ).toEqual([ids]);
   }
+  for (const then of [
+    "ist das Frühstück vegan?",
+    "is the breakfast vegan?",
+    "le petit-déjeuner est végan ?",
+  ])
+    expect(after("Hotels in Ulm", then).query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "breakfast" }, { id: "vegan", ofMeal: true }] },
+    ]);
+  const own = after("Parkplatz in Ulm", "ist der Parkplatz kostenlos?").query;
+  expect(own?.stops).toMatchObject([{ find: ["amenity=parking"], traits: [{ id: "free" }] }]);
+  expect(own?.where).toMatchObject({ text: "Ulm" });
   const paid = after("Hotels in Ulm", "is breakfast included?");
   expect(paid.left).toEqual(["included"]);
   expect(paid.query?.notUnderstood).toEqual(["included"]);

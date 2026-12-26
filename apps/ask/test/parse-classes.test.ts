@@ -2130,7 +2130,10 @@ it("takes no set phrase for a place", () => {
 });
 
 it("ends a landmark's name in front of an hour", () => {
-  for (const question of ["cafe near the station before 7", "cafe near the station until 10"]) {
+  for (const question of [
+    ...["cafe near the station before 7", "cafe near the station until 10"],
+    ...["bar near the station after midnight", "bar near the station after work"],
+  ]) {
     const { query, left } = parseRules(question, undefined, lexicon);
     expect(query?.where, question).toMatchObject({ text: "station" });
     expect(left.length, question).toBeGreaterThan(0);
@@ -2145,6 +2148,7 @@ it("knows a vegan breakfast from a breakfast and vegan dishes", () => {
   for (const question of [
     ...["veganes Frühstück", "vegan brunch", "veganistisch ontbijt", "petit-déjeuner végétalien"],
     ...["vegan options for breakfast", "veganer Mittagstisch"],
+    ...["breakfast with vegan options", "petit-déjeuner végan"],
   ])
     expect(ofMeal(question), question).toEqual(["vegan"]);
   expect(ofMeal("vegan und glutenfrei frühstücken")).toEqual(["vegan", "glutenFree"]);
@@ -2153,4 +2157,17 @@ it("knows a vegan breakfast from a breakfast and vegan dishes", () => {
     ...["vegane Restaurants mit Frühstück", "Frühstück ohne vegan"],
   ])
     expect(ofMeal(question), question).toEqual([]);
+});
+
+it('takes "in denen" for no place', () => {
+  for (const [question, trait] of [
+    ["Cafés, in denen man arbeiten kann", "laptop"],
+    ["Restaurants, in denen man draußen sitzen kann", "outdoorSeating"],
+    ["cafes in which you can sit outside", "outdoorSeating"],
+  ] as const) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left, question).toEqual([]);
+    expect(query?.where.kind, question).not.toBe("place");
+    expect(query?.stops[0]?.traits, question).toMatchObject([{ id: trait }]);
+  }
 });
