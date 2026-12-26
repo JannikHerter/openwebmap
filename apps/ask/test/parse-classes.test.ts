@@ -2108,3 +2108,23 @@ it("stays at the ice cream parlour, the bakery or the supermarket for one more w
     "tourism=museum",
   );
 });
+
+it("takes no set phrase for a place", () => {
+  for (const [question, phrase] of [
+    ["Café im Notfall mit Terrasse", "im Notfall"],
+    ["Café zur Not mit Terrasse", "zur Not"],
+    ["Café auf jeden Fall mit Terrasse", "auf jeden Fall"],
+    ["is there any cafe with a terrace at all?", "at all"],
+    ["café, in ieder geval met terras", "in ieder geval"],
+    ["un café avec au moins une terrasse", "au moins"],
+  ] as const) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(query?.where.kind, question).not.toBe("place");
+    expect(query?.stops[0]?.traits, question).toMatchObject([{ id: "outdoorSeating" }]);
+    expect(query?.stops[0]?.traits[0]?.not, question).toBeFalsy();
+    expect(query?.stops[0]?.time, question).toBeUndefined();
+    expect(left, question).toEqual([phrase]);
+  }
+  const alone = parseRules("Hotels in Ulm", undefined, lexicon).query;
+  expect(parseRules("zur Not", alone, lexicon).query?.stops).toEqual(alone?.stops);
+});

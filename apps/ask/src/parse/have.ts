@@ -10,7 +10,7 @@ const FILLER =
   /(?<=\s)(?:auch|also|as\s+well|aussi|[ée]galement|ook|noch|still|encore|nog|eigentlich|denn|[üu]berhaupt|actually|bitte|please|too(?=\s*(?:[?!.]|$)))(?!\p{L})\s*/giu;
 /** "geöffnet", "auf": "welche haben sonntags offen?" is about the hours. */
 const OPEN =
-  /(?<!\p{L})(ge[öo]ffnet|offen|auf|zu|geschlossen|erlaubt|allowed|permitted|open(ed)?|closed|geopend|dicht|gesloten|ouverte?s?|ferm[ée]e?s?)(?!\p{L})/iu;
+  /(?<!\p{L})(ge[öo]ffnet|offen|auf|zu(?!\s+(?:essen|trinken))|geschlossen|erlaubt|allowed|permitted|open(ed)?|closed|geopend|dicht|gesloten|ouverte?s?|ferm[ée]e?s?)(?!\p{L})/iu;
 /** (nobody types more, and the patterns below look at it from many sides) */
 const LONGEST = 200;
 const END = /\s*[?!.]*\s*$/u.source;
@@ -40,7 +40,7 @@ const FORMS: Array<[RegExp, string]> = [
   ],
   [/(?:is|zijn)\s+er\s+(?:(?:daar)\s+)?(?:een|eentje)(?:\s+daar)?\s+met\s+/u, "met"],
   [/(?:il\s+)?y\s+en\s+a(?:-t-il)?\s+(?:une?\s+)?avec\s+/u, "avec"],
-  [/(?:has|have)\s+(?:it|they|any(?:\s+of\s+them)?)\s+got\s+/u, "with"],
+  [/(?:has|have)\s+(?:it|they|any(?:\s+of\s+them)?)\s+(?:got\s+|(?=an?\s|any\s))/u, "with"],
   [/(?:welke|wie)(?:\s+(?:daarvan|van\s+(?:deze|die|hen)))?\s+(?:hebben|heeft)\s+/u, "met"],
   [
     /(?:heeft|hebben)\s+(?:het|ze|zij|die|deze|dit|dat|er(?:\s+een)?)(?:\s+(?:daarvan|van\s+(?:deze|die|hen)))?\s+/u,
@@ -93,6 +93,62 @@ export function kindWith(question: string): string | undefined {
       return `${kind} ${by} ${rest}`;
   }
   return undefined;
+}
+
+/** "kann man da …?", "does it serve …?", "on peut y …?": what one can do at the places shown. */
+const CAN = new RegExp(
+  `${AND}(?:${[
+    "(?:kann|k[öo]nnen?|k[öo]nnten?|darf|d[üu]rfen)\\s+(?:man|ich|wir|(?:mein|unser)e?\\s+\\p{L}+)\\s+(?:da|dort)\\s+(?<de>.+?)",
+    "(?:kann|k[öo]nnen?|k[öo]nnten?|darf|d[üu]rfen)\\s+(?:man|ich|wir|(?:mein|unser)e?\\s+\\p{L}+)\\s+(?<de2>.+?)\\s+(?:da|dort)(?:\\s+(?<do2>\\p{L}+))?",
+    "(?:can|could|may)\\s+(?:i|you|we|one|(?:my|our)\\s+\\p{L}+)\\s+(?<en>.+?)(?<!\\s(?:from|to|near))\\s+there(?:\\s+(?<do3>(?:on|at|for|in|from|with|without|after|before|this|today|tomorrow|tonight|now)\\s*.*?))?",
+    "(?:do|does)\\s+(?:it|they|any(?:\\s+of\\s+them)?)\\s+(?<en2>(?:serve|sell|do|make|offer)\\s+.+?)",
+    "(?:kun|kan|mag)\\s+(?:je|ik|men|u|jij|we)\\s+(?:er|daar)\\s+(?<nl>.+?)",
+    "(?:serveren|serveert|verkopen|verkoopt)\\s+(?:ze|zij|die|het)\\s+(?<nl2>.+?)",
+    "(?:servieren|serviert|verkaufen|verkauft|machen|macht|bieten|bietet)\\s+(?:die|sie|es|das|der)\\s+(?<de3>.+?)(?:\\s+an)?",
+    "gibt(?:\\s+es|['’]?s)\\s+(?:da|dort)\\s+(?<de4>(?:et)?was\\s+.+?)",
+    "gibt(?:\\s+es|['’]?s)\\s+(?<de5>(?:et)?was\\s+.+?)\\s+(?:da|dort)",
+    "ist\\s+(?:da|dort)\\s+(?<de6>.+?)\\s+(?:dabei|drin)",
+    "(?:is|are)\\s+there\\s+(?<en3>(?:some|any)thing\\s+.+?)\\s+there",
+    "(?:est-ce\\s+qu['’]\\s*)?(?:on\\s+peut|peut-on|je\\s+peux|puis-je|nous\\s+pouvons|pouvons-nous)\\s+(?:y\\s+|s['’]\\s?y\\s+|m['’]\\s?y\\s+)(?<fr>.+?)",
+    "(?:est-ce\\s+qu['’]\\s*)?ils?\\s+(?:servent|sert|vendent|vend|proposent|propose)\\s+(?<fr2>.+?)",
+  ].join("|")})${END}`,
+  "iu",
+);
+/** The verbs that say no more than "with": "Pizza essen", "get a coffee", "manger une pizza". */
+const TAKES = [
+  /^(?:serve|sell|do|make|offer|get|have|eat|drink|order|buy|manger|boire|prendre|commander|acheter)\s+(?<it>.+)$/iu,
+  /^(?<it>.+?)\s+(?:essen|trinken|bekommen|kriegen|bestellen|kaufen|haben|eten|drinken|krijgen|bestellen|kopen)$/iu,
+  /^(?<it>.+)$/iu,
+];
+const PARKS =
+  /^(?:(?:mein|das|ein)\p{L}*\s+auto\s+|(?:mijn|de)\s+auto\s+)?(?:parken|parkeren|park(?:\s+(?:my|the|a|our)\s+car)?|(?:me\s+|se\s+)?garer(?:\s+(?:ma|la|sa)\s+voiture)?|stationner)$/iu;
+const BREAKFASTS =
+  /^(?:(?:have|get|serve|do|offer|eat|make)\s+(?:a\s+)?breakfast|(?:etwas\s+|was\s+)?fr[üu]hst[üu]ck(?:en)?|ontbijt(?:en)?|(?:prendre\s+)?(?:(?:le|un|du)\s+)?petit[- ]d[ée]jeuner)$/iu;
+
+/**
+ * "Kann man da parken?" as "mit Parkplatz": `text` is `undefined` when we have no words for it.
+ * All of it is `undefined` when the question isn't about what one can do there.
+ */
+export function asCan(asked: string): { text?: string; by: string } | undefined {
+  if (asked.length > LONGEST) return undefined;
+  const groups = CAN.exec(asked.replace(FILLER, ""))?.groups;
+  if (!groups) return undefined;
+  const [name, does] =
+    Object.entries(groups).find(([key, v]) => v && !/^(and|do\d)$/.test(key)) ?? [];
+  if (!name || !does) return undefined;
+  const what = `${does} ${groups.do2 ?? groups.do3 ?? ""}`.trim();
+  const lang = name.slice(0, 2);
+  const by = { de: "mit", en: "with", nl: "met", fr: "avec" }[lang] ?? "with";
+  const say = (it: string) => ({ text: `${groups.and ?? ""}${by} ${it}?`, by });
+  if (PARKS.test(what))
+    return say({ de: "Parkplatz", nl: "parkeerplaats", fr: "parking" }[lang] ?? "parking");
+  if (BREAKFASTS.test(what))
+    return say({ de: "Frühstück", nl: "ontbijt", fr: "petit-déjeuner" }[lang] ?? "breakfast");
+  for (const re of TAKES) {
+    const it = re.exec(what)?.groups?.it;
+    if (it) return say(it);
+  }
+  return { by };
 }
 
 export interface Having {

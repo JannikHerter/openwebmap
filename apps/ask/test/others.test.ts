@@ -32,6 +32,13 @@ describe("whose offer it is", () => {
       "Viele Cafés in der Nähe bieten Frühstück an.",
       "In der Nähe gibt es viele Restaurants mit veganen Gerichten.",
       "Breakfast is available at a cafe nearby.",
+      "There is a cafe nearby where dogs are welcome",
+      "Hotel in der Nähe von Cafés mit kostenlosem WLAN",
+      // beside us
+      "Im benachbarten Restaurant gibt es veganes Essen",
+      "Direkt nebenan befindet sich ein Café, das Frühstück anbietet",
+      "Het ontbijt is bij de bakker om de hoek",
+      "Le petit déjeuner est servi au restaurant partenaire",
     ])
       expect(traits(said), said).toEqual([]);
   });
@@ -46,6 +53,11 @@ describe("whose offer it is", () => {
       ["Das Hotel liegt gegenüber der Kirche und bietet kostenloses WLAN", "wifi"],
       ["Viele Gäste unseres Restaurants lieben die vegane Küche", "vegan"],
       ["Partnerhotel des ADFC: Hunde willkommen", "dogs"],
+      ["Ruhige Lage in der Nähe von Restaurants und Geschäften", "quiet"],
+      ["Free wifi near shops and restaurants", "wifi"],
+      ["Dein Café nebenan – Frühstück ab 8 Uhr", "breakfast"],
+      ["Wir sind die Bar um die Ecke mit kostenlosem WLAN", "wifi"],
+      ["Unser angrenzendes Restaurant bietet vegane Gerichte", "vegan"],
     ] as const)
       expect(traits(said), said).toEqual([own]);
   });

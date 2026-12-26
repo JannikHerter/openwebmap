@@ -1291,6 +1291,7 @@ describe("traits", () => {
       ...["Coffee to go", "To go", "Alle Speisen auch to go", "Eat in or to go", "To-Go-Becher"],
       ...["Viele nehmen ihr Essen to go mit", "All dishes are available to go."],
       ...["Burgers to go", "Schnitzel to go", "Dine in, to go, delivery", "To go orders welcome"],
+      ...["Eat in or take it to go"],
     ])
       expect(traits(go), go).toEqual({ takeaway: true });
     // (a time or a price is no date)

@@ -56,6 +56,7 @@ const TO_GO = [
   "(?<!\\p{L})(\\S*(kaffee|coffee|café|koffie|tee|tea|cappuccino|espresso|latte|frühstück|breakfast|lunch|dinner|brunch|mittagstisch|mittagessen|food|essen|speisen?|gerichte?|dish(es)?|meals?|snacks?|drinks?|getränke?|cocktails?|pizz[ae]n?|pasta|burger|sandwich(es)?|salate?|salads?|sushi|döner|bowls?|suppen?|soups?|kuchen|cakes?|waffeln?|crêpes?|menüs?|menus?|wraps?|curry|nudeln|noodles|smoothies?|eis|ice cream|maaltijden|eten|fries|pommes|bestellung(en)?|takeaway|schnitzel|brötchen|semmeln?|croissants?|tacos?|burritos?|steaks?|kebabs?|falafel|fingerfood|snack)(s|es|n)?) to ?go(?! (to|out|with|alongside|together|along|for a walk)(?!\\p{L}))(?!\\p{L})",
   "^\\P{L}*to go\\P{L}*$",
   "(?<!\\p{L})(dine|eat)[- ]in ?([,/|&+]|or|and|oder|und)+ ?(or |and )?to go(?!\\p{L})",
+  "(?<!\\p{L})(take|get|grab|order) (it|them|yours?|your (food|meal|order)) to[- ]go(?!\\p{L})|(?<!\\p{L})(eat|dine)[- ]in or take (it )?(home|out|away|with you)(?!\\p{L})",
   "(?<!\\p{L})to go (orders?|menus?|menü|service|cups?|box(es)?|containers?|window)(?!\\p{L})",
   "(or|oder|und|and|&|/|auch|also|available|orders?|ou|of) to go(?!\\p{L})(?!\\s+\\p{L})",
   `(?<=^(.*[^\\p{L}])?${GERMAN}(?!\\p{L}).*)(?<!(ready|good|places?|want|way|time|where|how|have|need|love|like|spots?|reasons?|nice|fun|easy|things?|made|born|free) )(?<!\\p{L})to go(?!\\p{L})(?! (to|for|with|out|and|on|in|there|the|a|by|after)(?!\\p{L}))`,
@@ -186,7 +187,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
       "iu",
     ),
     no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
-    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien|fundsache/i,
+    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien|fundsache|(abschluss|bachelor|master|doktor|seminar|haus)arbeit|zeugnis|urkunde|bescheinigung|formular/i,
   },
   delivery: {
     yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern (\S+ ){0,8}(nach hause|zu (dir|euch|ihnen))|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,

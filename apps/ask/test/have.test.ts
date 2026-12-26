@@ -1123,3 +1123,62 @@ it("looks for no place called 'least'", () => {
     expect(ask(said), said).toMatchObject({ query: { where: { kind: "map" } } });
   expect(ask("restaurant for at least 10 €").left).toEqual(["at least 10 €"]);
 });
+
+it("reads what one can do there as a wish about the places shown", () => {
+  for (const [then, trait] of [
+    ...[
+      ["kann man da parken?", "parking"],
+      ["und kann ich dort auch parken?", "parking"],
+      ["kann man da frühstücken?", "breakfast"],
+      ["servieren die Frühstück?", "breakfast"],
+      ["kann man da vegan essen?", "vegan"],
+    ],
+    ...[
+      ["can I park there?", "parking"],
+      ["do they serve breakfast?", "breakfast"],
+      ["can we have breakfast there?", "breakfast"],
+    ],
+    ...[
+      ["kun je er parkeren?", "parking"],
+      ["peut-on y prendre le petit-déjeuner ?", "breakfast"],
+    ],
+  ] as const) {
+    const { query, left } = after("Hotels in Ulm", then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toEqual(ask("Hotels in Ulm").query?.where);
+    expect(query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: trait }], nearby: [] },
+    ]);
+  }
+});
+
+it("hands back what it can't say of the places shown, and searches for nothing else", () => {
+  const before = ask("Hotels in Ulm").query;
+  for (const then of [
+    ...["kann man da auch essen?", "gibt es da was zu essen?", "haben die was zu essen?"],
+    ...["kann man da um 20 Uhr essen?", "kann man da schwimmen?", "servieren die Essen?"],
+    ...["does it serve food?", "can we eat there at 8pm?", "do they do lunch?"],
+    ...["kun je er ook eten?", "on peut y manger ?", "est-ce qu'on peut y déjeuner ?"],
+  ]) {
+    const { query, left } = ask(then, before);
+    expect(left.length, then).toBeGreaterThan(0);
+    expect(query?.stops, then).toEqual(before?.stops);
+    expect(query?.where, then).toEqual(before?.where);
+  }
+  // (nearby is another search, and so is the first question)
+  expect(after("Hotels in Ulm", "kann man in der Nähe parken?").query?.stops[0]?.find).toEqual([
+    "amenity=parking",
+  ]);
+  expect(ask("kann man da parken?").query?.stops[0]?.find).toEqual(["amenity=parking"]);
+});
+
+it("keeps both places of a follow-up that names two", () => {
+  for (const [then, first, second] of [
+    ["wo gibt es ein Café und danach ein Kino?", "amenity=cafe", "amenity=cinema"],
+    ["where can I find a cafe, and after that a cinema?", "amenity=cafe", "amenity=cinema"],
+    ["waar is een café en daarna een bioscoop?", "amenity=cafe", "amenity=cinema"],
+  ] as const) {
+    const finds = after("Hotels in Ulm", then).query?.stops.map((s) => s.find.join());
+    expect(finds, then).toEqual(expect.arrayContaining([first, second]));
+  }
+});

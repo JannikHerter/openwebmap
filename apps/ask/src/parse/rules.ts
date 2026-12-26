@@ -13,7 +13,7 @@ import type {
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
 import { ideally, TAKEN, type TakenClock, takeClock, withoutIts, wrongEnd } from "./clock.ts";
-import { asWith, kindWith } from "./have.ts";
+import { asCan, asWith, kindWith } from "./have.ts";
 import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import { type Spoken, spokenOut } from "./spoken.ts";
@@ -2664,7 +2664,21 @@ const STATED_LAST =
   /(?:[,;.!?]\s*|\s+(?=(?:da\s+(?:wir|ich|es|hier|unser\p{L}*|mein\p{L}*)|denn|weil|because|since|car|want|omdat|parce que?)(?!\p{L})))(?<clause>(?:(?:denn|weil|da|because|since|car|want|omdat)\s+|parce qu(?:e\s+|['’]\s?))?(?:(?:wir|ich|we|i|on|nous|je|ik|they|die|(?:dies|this|dit|cet?|unser|mein|our|my|notre|mon|ons|mijn|the|das|het|l['’])\p{L}*\s*\p{L}+)\s+(?:haben|habe|hat|have|has|hebben|heb|heeft|a|n['’](?:a|ai|avons))|(?:we|i)['’]ve got|(?:hier|im\s+\p{L}+|bei uns|in unsere\p{L}+\s+\p{L}+)\s+gibt es|(?:hier|here) (?:ist|is)|(?:es gibt|there (?:is|are)|there['’]s|il n['’]y a|er (?:is|zijn))(?=[^,;.!?]*(?<!\p{L})(?:hier|here|ici|hotel|hôtel)(?!\p{L})))\s+(?:(?:hier|leider|unfortunately|got|here)\s+)*(?:kein(?:e[nrms]?)?|no|geen|pas)(?!\p{L})[^,;.!?]*|(?:da|weil|omdat)\s+[^,;.!?]*?(?<!\p{L})(?:kein(?:e[nrms]?)?|geen)\s[^,;.!?]*(?<!\p{L})(?:haben|habe|hat|gibt|ist|hebben|heb|heeft|is))(?:[,.!?\s]*(?:vielen dank|danke\p{L}*|thanks|thank you|cheers|merci|bedankt|dank je|bitte|please|s['’]il vous pla[iî]t|alsjeblieft|graag)[^,;.!?]*)?[.!?\s]*$/iu;
 /** "Und wo kann man danach was trinken?": "danach" in the middle. */
 const LATER_ON =
-  /^\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L})(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:wo|where|waar|où|was|what|wat|gibt es|is there|kann man|kann ich)(?!\p{L}).*(?<!\p{L})(?<!(?:und|and|en|et|dann|then|,|;)\s*)(?<then>danach|hinterher|anschlie(?:ß|ss)end|afterwards?|after that|daarna|ensuite)(?!\p{L})/iu;
+const LEAST_SAID =
+  /(?<!\p{L})(?:at least|au moins)(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons|personnes)))/iu;
+/** "At all", "im Notfall", "in principe": they begin like a place ("in Ulm") and are none. */
+const IN_A_PINCH = new RegExp(
+  `(?<!\\p{L})(?:${[
+    "auf (?:jeden|alle) f[aä]lle?|in jedem fall|im (?:ideal|not|zweifels|normal)fall|im (?:besten|schlimmsten) fall|im (?:zweifel|prinzip|grunde|allgemeinen|endeffekt|besonderen)|zur not|bei bedarf|in k[üu]rze|in der regel",
+    "at all|at (?:short|the last) notice|at last|at best|at worst|in (?:general|particular|principle|theory|any case|short|fact)|in case(?: of)?|in a pinch|by any chance|on occasion",
+    "in (?:ieder|elk) geval|in het algemeen|in principe|in noodgeval(?:len)?|in geval van(?: nood)?|op zijn minst|in theorie|in feite",
+    "au pire|au mieux|au cas où|en (?:principe|g[ée]n[ée]ral|particulier|tout cas|th[ée]orie|cas (?:de|d['’])(?: ?besoin)?|fait)|[àa] la rigueur|du moins",
+  ].join("|")})(?!\\p{L})`,
+  "iu",
+);
+/** (behind a price it belongs to the price) */
+const IN_TOTAL = /(?<!\p{L})(?:in total|in totaal|au total)(?!\p{L})(?<!\d.*)(?!.*\d)/iu;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2687,14 +2701,14 @@ function reworded(asked: string, first: boolean) {
     turned = text;
   }
   // ("vegan or at least vegetarian": no place called "least")
-  const least =
-    /(?<!\p{L})at least(?!\p{L})(?!\s*(?:[€£$]|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|dollars?|people|persons)))/iu.exec(
-      text,
-    )?.[0];
-  if (least) {
-    left.push(least);
-    text = text.replace(least, "").replace(/\s{2,}/g, " ");
-  }
+  for (const re of [LEAST_SAID, IN_A_PINCH, IN_TOTAL])
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      left.push(m[0]);
+      text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(
+        /\s{2,}/g,
+        " ",
+      );
+    }
   const brought = BROUGHT.exec(text);
   if (brought?.groups?.take) {
     const { chair, take } = brought.groups;
@@ -2778,9 +2792,11 @@ const ASKS =
 /** What is shown stays the person's words. */
 export function parseRules(asked: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const { text, left: no, own } = reworded(asked, !previous);
+  // ("zur Not", and no more)
+  if (previous && !/\p{L}|\d/u.test(text)) return handedBack(asked, previous);
   const { left, query } = withCompany(asked, parseOne(text, previous, lexicon));
   if (text === asked) return { left, query };
-  const words = (said: string[]) => [...no, ...said.map(own)];
+  const words = (said: string[]) => [...no, ...said.map(own)].filter((said) => said.trim());
   return {
     left: words(left),
     ...(query ? { query: { ...query, notUnderstood: words(query.notUnderstood) } } : {}),
@@ -2821,11 +2837,43 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
     }
   }
   const read = readRules(question, previous, lexicon);
+  const can = previous?.stops.length ? asCan(question) : undefined;
+  if (can && previous && !NEARBY_SAID.test(question)) {
+    const same = (q: AskQuery | undefined) =>
+      !!q &&
+      q.stops.length === previous.stops.length &&
+      q.stops.at(-1)?.find.join() === previous.stops.at(-1)?.find.join() &&
+      JSON.stringify(q.where) === JSON.stringify(previous.where);
+    // ("kann man da draußen sitzen?" is read as it stands)
+    if (!same(read.query) || read.left.length) {
+      const said = can.text ? readRules(can.text, previous, lexicon) : undefined;
+      const [now, before] = [said?.query?.stops.at(-1), previous.stops.at(-1)];
+      // ("verkaufen die Eis?" asks for no ice cream parlour nearby, a charging station is fine)
+      const next = now?.nearby.slice(before?.nearby.length ?? 0) ?? [];
+      const kept =
+        said &&
+        !said.left.length &&
+        same(said.query) &&
+        // (that a hotel is open at eight says nothing of its food)
+        timeless(now) !== timeless(before) &&
+        next.every((near) => near.find.join() === "amenity=charging_station") &&
+        !MEAL_TIME.test(can.text ?? "");
+      if (kept) return said;
+      if (!same(read.query)) return handedBack(question, previous);
+    }
+  }
   // "Welche Hotels haben einen Parkplatz?", if "Hotels mit einem Parkplatz" says it all
   const kind = read.left.length ? kindWith(question) : undefined;
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
 }
+const timeless = (stop?: AskQuery["stops"][number]) => JSON.stringify({ ...stop, time: undefined });
+/** ("do they do lunch?" isn't answered by who is open at noon) */
+const MEAL_TIME =
+  /(?<!\p{L})(lunch|dinner|supper|mittag\p{L}*|abendessen|abendbrot|middageten|avondeten|diner|d[îi]ner|(?<!petit[- ])d[ée]jeuner)(?!\p{L})/iu;
+/** "kann man da in der Nähe parken?" */
+const NEARBY_SAID =
+  /(?<!\p{L})(in der (?:n[äa]he|umgebung|gegend)|nearby|near|around|close by|in de buurt|[àa] proximit[ée]|pr[èe]s|autour)(?!\p{L})/iu;
 /** The search before stays, and all that was asked now is not understood. */
 const handedBack = (question: string, previous: AskQuery): RulesResult => ({
   left: [question],
