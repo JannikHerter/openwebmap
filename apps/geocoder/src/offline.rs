@@ -25,7 +25,7 @@
 //! `encode_postings`), split into rows of `POSTING_CHUNK` ids (Android reads a row through a
 //! window of 2 MB).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -73,6 +73,9 @@ struct Doc {
     s: Option<Names>,
     /// part ids (this file's) of locality, district, city, county, state; 0 = none
     a: [u32; 5],
+    /// the towns its address names besides these parts, folded: a village's municipality (`around`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    m: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pc: Option<String>,
     cc: String,
@@ -339,6 +342,20 @@ fn part_names<'a>(e: &Engine, id: u32, cache: &'a mut HashMap<u32, Option<Names>
     cache.entry(id).or_insert_with(|| e.part(id)).as_ref()
 }
 
+/// The towns that an address names besides its parts: what its terms (`build.rs` address_terms) have more than the
+/// app makes itself from the parts, the postcode and the country. A municipality called like its county is there twice,
+/// so it stays.
+fn around(e: &Engine, info: &Info, cache: &mut HashMap<u32, Option<Names>>) -> Vec<String> {
+    let mut own: HashSet<String> = HashSet::from([info.cc.to_lowercase()]);
+    for id in info.a {
+        own.extend(part_names(e, id, cache).into_iter().flat_map(|n| n.values()).map(|v| text::norm_phrase(v)));
+    }
+    let country = e.meta.countries.get(&info.cc.to_lowercase()).into_iter().flat_map(|n| n.values());
+    own.extend(country.map(|v| text::norm_phrase(v)));
+    own.extend(info.pc.iter().flat_map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]));
+    info.r.iter().filter(|t| !own.remove(*t)).cloned().collect()
+}
+
 /// All documents that might be in a region, in server id order. A street can be in several
 /// cells. Its other house cells have their own terms so a cut also finds streets across the
 /// border. The exact point and house checks below still decide membership.
@@ -437,6 +454,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     let mut ctx = Postings::default();
     let mut ctx_prefixes = Postings::default();
     let mut part_cache: HashMap<u32, Option<Names>> = HashMap::new();
+    let mut around_cache: HashMap<u32, Vec<String>> = HashMap::new();
     let mut ccs: BTreeSet<String> = BTreeSet::new();
     let mut rev_docs: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let mut rev_streets: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -528,8 +546,9 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 }
             }
             // address words as in the server's `c` field (build.rs index_doc): the street (not
-            // a street's own), the address parts, the postcode, the country's names and code
-            // (not the "context" tags, which the built index doesn't keep)
+            // a street's own), the address parts, the municipality around them, the postcode, the
+            // country's names and code (not the other "context" names, which the built index
+            // doesn't keep)
             let mut cw: BTreeSet<String> = BTreeSet::new();
             for names in info.s.iter() {
                 for v in names.values() {
@@ -543,6 +562,12 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                     }
                 }
             }
+            // (the same for all documents of an address)
+            let m = match info.t {
+                0 => &Vec::new(),
+                t => around_cache.entry(t).or_insert_with(|| around(e, &info, &mut part_cache)),
+            };
+            cw.extend(m.iter().flat_map(|n| text::words(n)));
             if let Some(pc) = &info.pc {
                 cw.extend(text::words(pc));
                 cw.insert(text::norm_postcode(pc));
@@ -647,6 +672,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 hn: info.hn,
                 s: info.s.as_ref().map(compact_names),
                 a,
+                m: m.clone(),
                 pc: info.pc,
                 cc: info.cc,
                 x: info.x,

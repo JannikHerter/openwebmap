@@ -715,8 +715,7 @@ district, or the municipality of its village (not just its county or state), giv
 (for the municipality a smaller one: the house in the town itself comes first), and results of the
 same name in the named city share their importance, so the nearest wins (likewise, from zoom 13 on,
 the streets named exactly what was typed that are near the map); a place whose name is the typed
-address comes before the bare house. (The Android app's offline files don't have the municipality:
-there it finds nothing and counts for nothing.) Address results carry the house's own locality and
+address comes before the bare house. Address results carry the house's own locality and
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 

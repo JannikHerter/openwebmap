@@ -199,6 +199,47 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the municipality of a village is typed`() {
+        // search.rs `the_municipality_of_a_village_is_typed`: Ougrée is a village of Seraing, Jambes one of Namur, which
+        // is a province too
+        val file = File("src/test/resources/fixtures/offline/municipality.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for ((q, id) in listOf(
+            "Rue de Boncelles 84 Seraing" to "1",
+            "Rue de Fraigneux 84 Seraing" to "2",
+            "Rue Abel 11 Morlanwelz" to "3",
+            "Rue Abel 11 Morlanwelz-Mariemont" to "3",
+            "Rue Abel Hélin 11 Morlanwelz" to "4",
+            // the province isn't the town
+            "Rue du Pont 3 Namur" to "5",
+            "Rue Basse 7 Dinant" to "8",
+            "Rue Neuve 2 Espierres-Helchin" to "10",
+            "Rue Haute 1 Seraing" to "12",
+            "Rue Haute 1 Ougrée" to "11",
+            "Rue Longue 9 Seraing" to "13",
+            "Rue Longue 9 Ougrée Seraing" to "13",
+            "Rue de Dave 4 Namur" to "15",
+            "Rue Basse 5 Namur" to "54",
+            "Rue Basse 5 Namur Namur" to "54",
+            "Rue Basse 5, Namur, Namur, Belgique" to "54",
+            "Rue Courte Namur" to "43",
+            // a town's name alone is the town
+            "Wavre-Sainte-Catherine" to "30",
+            "Sint-Katelijne-Waver" to "30",
+        )) {
+            assertEquals(q, id, ids(q).first())
+        }
+        // the village's house, the town's street, another town's house
+        assertEquals(listOf("47", "46", "49"), ids("Rue Grande 9 Namur").take(3))
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))
