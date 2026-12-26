@@ -1,0 +1,69 @@
+{
+  "last_updated": 1798186965,
+  "ttl": 15,
+  "version": "2.3",
+  "data": {
+    "stations": [
+      {
+        "station_id": "2330",
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186979,
+        "num_vehicles_available": 2,
+        "num_bikes_available": 2,
+        "num_docks_available": 12,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "bike",
+            "count": 2
+          },
+          {
+            "vehicle_type_id": "ebike",
+            "count": 0
+          }
+        ]
+      },
+      {
+        "station_id": "2328",
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186979,
+        "num_vehicles_available": 7,
+        "num_bikes_available": 7,
+        "num_docks_available": 14,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "bike",
+            "count": 7
+          },
+          {
+            "vehicle_type_id": "ebike",
+            "count": 0
+          }
+        ]
+      },
+      {
+        "station_id": "478",
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186979,
+        "num_vehicles_available": 4,
+        "num_bikes_available": 4,
+        "num_docks_available": 9,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "bike",
+            "count": 4
+          },
+          {
+            "vehicle_type_id": "ebike",
+            "count": 0
+          }
+        ]
+      }
+    ]
+  }
+}
