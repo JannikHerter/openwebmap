@@ -319,6 +319,37 @@ paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car p
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
 
+## Tilted map
+
+On the web, tilt the full map with the cube or open a link such as
+[`#map=17.1/48.2345/9.4015/25/61`](https://openwebmap.org/#map=17.1/48.2345/9.4015/25/61).
+The style switches once the camera settles. The same building fill that shows the footprint
+on a flat map becomes a short ground shadow. A tap looks up the building itself. The full
+map draws opaque buildings in one pass. Driving and aerial views keep their translucent
+buildings, and the light map skips them.
+
+The outlines, parts and available heights come from the basemap. Where the height is
+missing, we still use 8 m. **Roof shapes, materials, windows and lighting are illustrative.**
+The tiles don't carry those details. From zoom 15, MapLibre's tile worker fits a roof to
+small, intact outlines, keeping the ridge at the building's height. It leaves large buildings,
+courtyards and parts alone. When the worker cuts a tile again at higher zoom, it keeps the
+whole ring for the roof so both halves agree. This works without building ids.
+
+The window pattern is calculated in the building shader from the position on the wall.
+It fades before individual windows become too small to draw. There are no window meshes,
+texture downloads or animations. With Terrain selected, elevation colours below the water
+and hillshade use the same height tiles. The sky and distant haze follow the map's day
+and night colours. Hills and buildings are lit from the west-northwest.
+This is a fixed light, independent of the Sun and shade layer.
+
+**When updating MapLibre**, check `apps/web/maplibre-buildings.ts`. Like the label rule
+below, it changes the installed code as Vite loads it. If a hook moves, compare the
+`fill_extrusion` shaders, `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
+MapLibre's `src/`. Keep its vertex format in sync with `apps/web/maplibre-roofs.ts`.
+`maplibre-buildings.test.ts` runs the installed worker's clipping and extrusion functions,
+and `e2e/drawing.e2e.ts` checks the pixels in a browser. Check both the dev server and a
+production build since Vite bundles the worker separately.
+
 ## Names keep their direction
 
 MapLibre turns a name along a road over when its last letter is left of its first, and decides

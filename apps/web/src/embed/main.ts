@@ -226,7 +226,7 @@ async function start() {
   syncPixelRatio(map, lite);
   if (lite) sharpenAtRest(map);
   const style = () =>
-    buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
+    buildStyle({ dark: isDark(), base: "map", terrain: false, tilted: false, lite });
   map.setStyle(style());
   // on the inline end, opposite the card (the top left in Arabic)
   map.addControl(

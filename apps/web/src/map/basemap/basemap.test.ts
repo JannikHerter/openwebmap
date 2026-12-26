@@ -69,23 +69,24 @@ const ICONS = new URL("../../../map-icons/", import.meta.url);
 
 describe("the map style", () => {
   const variants: StyleOptions[] = [
-    { dark: false, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
-    { dark: true, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
+    { dark: false, base: "map", terrain: false, tilted: false, origin: "https://owm.test" },
+    { dark: true, base: "map", terrain: false, tilted: false, origin: "https://owm.test" },
     {
       dark: true,
       base: "map",
       terrain: true,
-      terrain3d: true,
+      tilted: true,
       driving3d: true,
       origin: "https://owm.test",
     },
-    { dark: false, base: "satellite", terrain: true, terrain3d: true, origin: "https://owm.test" },
+    { dark: false, base: "satellite", terrain: true, tilted: true, origin: "https://owm.test" },
+    { dark: false, base: "map", terrain: true, tilted: true, origin: "https://owm.test" },
     // every map layer the user can switch on
     {
       dark: true,
       base: "map",
       terrain: false,
-      terrain3d: false,
+      tilted: false,
       hiking: true,
       cycling: true,
       indoor: true,
