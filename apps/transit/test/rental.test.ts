@@ -307,6 +307,41 @@ describe("RentalPlanner", () => {
     expect(v.calls.filter((c) => c === "route bicycle")).toHaveLength(4);
   });
 
+  it("direct: takes vehicles as near as each other in the order of its own search", async () => {
+    // The order of vehicles that are equally far depends on how far one looks. The way to a stop
+    // looks farther here, and the direct trip has two candidates per operator.
+    const X = offset(O, 0, -1000);
+    const [first, west, east] = [offset(O, 20, 0), offset(O, 0, -300), offset(O, 0, 300)];
+    const v = new FakeValhalla([first, west, east, X, O]);
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+    const empty = { maxRangeMeters: 1 };
+    const store = fakeStore([]);
+    (await store.near()).pickupsNear = (_lat, _lon, r) => {
+      const sides = [pickup(west), pickup(east, empty)];
+      return [pickup(first, empty), ...(r > 700 ? sides.reverse() : sides)];
+    };
+    const walkFrom = await walkAccess(motis, v, O, 900, false);
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const plan = async (pre: boolean) => {
+      const { direct } = await new RentalPlanner(store, motis, v).plan({
+        from: O,
+        to: X,
+        ...(walkFrom ? { walkFrom } : {}),
+        ...(walkTo ? { walkTo } : {}),
+        pre,
+        post: false,
+        direct: true,
+        preMaxS: 900,
+        postMaxS: 900,
+        directMaxS: 580,
+        time: new Date("2026-12-02T07:30:00Z"),
+        arriveBy: false,
+      });
+      return direct.length;
+    };
+    expect([await plan(false), await plan(true)]).toEqual([1, 1]);
+  });
+
   it("ignores the range of bikes without a motor (feeds report 0)", async () => {
     const bike = offset(O, 0, 60);
     const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500), modes: ["TRAM"] };
@@ -584,6 +619,7 @@ describe("the work for a city full of vehicles", () => {
     const [one, five] = [await planned(1), await planned(5)];
     expect(five.dest?.offsets).toEqual(one.dest?.offsets);
     expect(five.walks.length).toBe(one.walks.length);
+    expect(five.rides).toBe(one.rides);
     expect(five.v.calls.length).toBe(one.v.calls.length);
   });
 
@@ -631,6 +667,24 @@ describe("the work for a city full of vehicles", () => {
     const vehicles = [pickup(far, { feedId: "far" }), pickup(near, { feedId: "near" })];
     const { dest } = await toX(vehicles, [stop], [], { v, x: end, noRideFor: "near" });
     expect(dest?.offsets).toEqual([{ stopId: "s", duration: 600, mode: "BIKE" }]);
+  });
+
+  it("asks for no stops where no ride from one is possible", async () => {
+    // (a minute is too short for the way from a stop, but there is a direct trip)
+    const from = offset(X, 0, 2000);
+    const scooter = offset(from, 0, -60);
+    const v = new FakeValhalla([X, from, scooter]);
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+    const walkFrom = await walkAccess(motis, v, from, 900, false);
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const stopsNear = vi.spyOn(motis, "stopsNear").mockRejectedValue(new Error("no stops"));
+    const { direct } = await new RentalPlanner(fakeStore([pickup(scooter)]), motis, v).plan({
+      ...{ ...input, from, direct: true, postMaxS: 60 },
+      ...(walkFrom ? { walkFrom } : {}),
+      ...(walkTo ? { walkTo } : {}),
+    });
+    expect(direct).toHaveLength(1);
+    expect(stopsNear).not.toHaveBeenCalled();
   });
 
   it("checks the corners around X once for all types with the same rules", async () => {
@@ -717,15 +771,17 @@ describe("the work for a city full of vehicles", () => {
 
   it.each([
     { fenceM: 40, streetM: 0, locateM: 0 },
+    // the long tree can't be had: the estimate stays, as for a stop without any tree
+    { scooterM: 150, fenceM: 170, streetM: 0, locateM: 0, fails: true },
     // The nearest street is just so much nearer that the other one doesn't count, but not by the
     // distance that Valhalla's place on it gives.
     { fenceM: 35.052, streetM: 20.014, locateM: 20.126 },
   ])(
     "looks farther where a small tree ends before the street of a stop ($streetM m)",
     async (d) => {
-      // The scooter is 60 m from the stop, but beyond a railway: the way there is 700 m long.
+      // The scooter is near the stop, but beyond a railway: the way there is 700 m long.
       const stop = { stopId: "s", name: "S", ...offset(X, 0, 2000) };
-      const scooter = offset(stop, 0, -60);
+      const scooter = offset(stop, 0, -(d.scooterM ?? 60));
       const fence = offset(stop, 0, -d.fenceM);
       const v = new FakeValhalla([X, scooter]);
       const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
@@ -736,6 +792,7 @@ describe("the work for a city full of vehicles", () => {
       vi.spyOn(v, "expansion").mockImplementation(async (at, costing, maxS, reverse) => {
         if (costing !== "pedestrian") return real(at, costing, maxS, reverse);
         budgets.push(maxS);
+        if (d.fails && maxS > 800) throw new Error("too big");
         const [toFence] = starGeoJson(at, [fence], 1.2).features;
         const [round] = starGeoJson(
           offset(stop, 0, 70),
@@ -754,9 +811,9 @@ describe("the work for a city full of vehicles", () => {
         ...(walkTo ? { walkTo } : {}),
       });
       expect(budgets).toHaveLength(2);
-      expect(budgets[0]).toBeLessThan(400);
+      expect(budgets[0]).toBeLessThan(500);
       expect(budgets[1]).toBeGreaterThan(800);
-      expect(dest).toBeUndefined();
+      expect(dest?.offsets.map((s) => s.stopId)).toEqual(d.fails ? ["s"] : undefined);
     },
   );
 });

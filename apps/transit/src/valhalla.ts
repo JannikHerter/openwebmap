@@ -302,7 +302,8 @@ export class Valhalla {
     points: LatLon[],
     signal?: AbortSignal,
   ): Promise<Array<number | undefined>> {
-    const locations = points.map(({ lat, lon }) => ({ lat, lon }));
+    // (0: the nearest place on the street, not a junction up to 5 m from it)
+    const locations = points.map(({ lat, lon }) => ({ lat, lon, node_snap_tolerance: 0 }));
     const res = (await this.post(
       "/locate",
       { locations, costing: "pedestrian", verbose: false },
