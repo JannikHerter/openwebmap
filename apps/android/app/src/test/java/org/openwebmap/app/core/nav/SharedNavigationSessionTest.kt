@@ -30,20 +30,28 @@ class SharedNavigationSessionTest : NavigationSessionTest() {
         assertEquals(emptyList<DriveEvent>(), after.events.filterIsInstance<DriveEvent.Stop>())
     }
 
-    @Test
-    fun `failing on the way back along the same road, the drive does not begin again on the way out`() {
+    /** Out and back along the same road: the core fails after these positions; where the car is after the next. */
+    private fun failing(before: (Double) -> Sequence<Double>, after: (Double) -> List<Double>): Double {
         val whole = routeFixture("route/koeln-car.json")
         val out = whole.shape.take(whole.shape.size / 4)
         val shape = out + out.dropLast(1).reversed()
         val route = whole.copy(shape = shape, maneuvers = listOf(whole.maneuvers.first(), whole.maneuvers.last().copy(beginShapeIndex = shape.lastIndex)))
         val metres = cumulative(shape)
+        val total = metres.last()
         fun at(alongM: Double) = pointAlong(shape, metres, alongM).point
-        val trip = listOf(0.0, metres.last() / 2, metres.last()).map { Place(id = "$it", name = "$it", lngLat = at(it)) }
+        val trip = listOf(0.0, total / 2, total).map { Place(id = "$it", name = "$it", lngLat = at(it)) }
         val drive = CoreDrive(route, trip)
         fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false))
-        val near = metres.last() - 300
-        generateSequence(0.0) { it + 20 }.takeWhile { it < near }.forEach { move(it) }
+        before(total).forEach { move(it) }
         drive.close()
-        assertEquals(near, move(near).progress!!.snap.alongM, 5.0)
+        return total - after(total).map { move(it) }.last().progress!!.snap.alongM
     }
+
+    @Test
+    fun `failing on the way back along the same road, the drive does not begin again on the way out`() =
+        assertEquals(300.0, failing({ total -> generateSequence(0.0) { it + 20 }.takeWhile { it < total - 300 } }, { listOf(it - 300) }), 5.0)
+
+    @Test
+    fun `failing while out and back look the same, the way the car moves tells them apart`() =
+        assertEquals(240.0, failing({ sequenceOf(it - 300) }, { total -> listOf(300.0, 270.0, 240.0).map { total - it } }), 5.0)
 }

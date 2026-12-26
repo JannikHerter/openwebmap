@@ -35,8 +35,6 @@ export const FASTER_CHECK_SIMULATED_MS = 20_000;
 export const FASTER_NOTICE_MS = 15_000;
 /** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
 export const NOTICE_SPEECH_MS = 8_000;
-/** Further from the route than this, the car isn't on it. */
-const OFF_ROUTE_M = 50;
 /** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
 export const CLOSURE_RECHECK_MS = 30_000;
 
@@ -66,7 +64,7 @@ export interface Handover {
   reached: number;
   /** The route is one asked from where the car was. */
   fromHere: boolean;
-  /** Where along it the car was last. */
+  /** Where along it the car was last, if that is sure. */
   alongM: number | undefined;
   arrived: boolean;
 }
@@ -229,8 +227,8 @@ export function useGuide(input: GuideInput): Guide {
   const queueTurnsUntil = useRef(0);
   /** The route is one asked from where the car was, not the planned trip's. */
   const fromHere = useRef(false);
-  /** Where the car was on the route last, by a position good enough to say so. */
-  const along = useRef<{ shape: LngLat[]; m: number } | undefined>(undefined);
+  /** Where along the route the car was last, as the rules know it. */
+  const lastM = useRef<number>(undefined);
   /** A new route is asked for: the trip before, which holds again if the car comes back to it. */
   const asked = useRef<
     | { waypoints: Array<Place | null>; routes: Route[]; selected: number; reached: number }
@@ -285,7 +283,7 @@ export function useGuide(input: GuideInput): Guide {
           shape,
           reached: reached.current,
           fromHere: fromHere.current,
-          alongM: along.current?.shape === shape ? along.current?.m : undefined,
+          alongM: lastM.current,
           arrived: !!shape && arrived.current === shape,
         });
         return undefined;
@@ -375,9 +373,7 @@ export function useGuide(input: GuideInput): Guide {
       reached.current = answer.reached;
       const { progress, events } = answer;
       last.current = progress;
-      const accuracyM = now.current.fix?.accuracyM ?? 0;
-      if (progress && progress.snap.distanceM <= OFF_ROUTE_M && accuracyM < OFF_ROUTE_M)
-        along.current = { shape: current.shape, m: progress.snap.alongM };
+      lastM.current = answer.lastM;
       const event = progress?.ahead && reports.current[progress.ahead.report];
       setSeen({
         shape: current.shape,
@@ -408,6 +404,7 @@ export function useGuide(input: GuideInput): Guide {
     const points = waypoints.map((w) => w?.lngLat);
     const before = drive.current;
     reached.current = 0;
+    lastM.current = undefined;
     reports.current = [];
     if (before) {
       before.shape = shape;

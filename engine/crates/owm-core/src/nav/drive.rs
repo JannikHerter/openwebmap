@@ -488,6 +488,7 @@ impl Drive {
     fn answer(&self, events: &[Event], w: &mut Writer) {
         let on = &self.on;
         w.count(on.reached);
+        w.f64(on.last_m.unwrap_or(f64::NAN));
         w.u8(on.progress.is_some() as u8);
         if let Some(p) = &on.progress {
             w.count(p.snap.index);

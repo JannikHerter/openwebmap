@@ -2,7 +2,7 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { button, click, later, openApp, waitFor } from "../test/app.tsx";
-import { bodyOf, driveRoutes } from "../test/drive.ts";
+import { bodyOf, breakRules, driveRoutes } from "../test/drive.ts";
 
 /** Metres east along 50.943° N, and north of it. */
 const at = (east: number, north = 0): [number, number] => [
@@ -183,17 +183,6 @@ test("the arrival counts the stay at the stop ahead, until that is behind", asyn
   await go([300, 400, 500, 600, 700], 0, 90);
   await waitFor(() => expect(arrival()).toMatch(/:01/));
 });
-
-/** From now on the shared rules fail. */
-async function breakRules() {
-  const { Drive } = await import("./drive.ts");
-  const failed = vi.spyOn(Drive.prototype, "moved").mockImplementation(() => {
-    throw new Error("unreachable");
-  });
-  const told = vi.spyOn(console, "error").mockImplementation(() => {});
-  onTestFinished(() => void [failed, told].map((spy) => spy.mockRestore()));
-  return failed;
-}
 
 /** `WebAssembly` as in a browser that can't run the shared rules. */
 const without = () => {

@@ -112,7 +112,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
     /** The route is one asked from where the car was, not the planned trip's. */
     private var fromHere = false
 
-    /** Where along the route the car was last, by a position good enough to say so. */
+    /** Where along the route the car was last for sure: not where out and back look the same. */
     private var alongM: Double? = null
     private var kept: KeptCore? = KeptCore.open("drive", Writer().apply {
         u8(if (waypoints.firstOrNull()?.isMyLocation == true) 1 else 0)
@@ -164,10 +164,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
             point(fix.lngLat)
             for (value in listOf(fix.accuracyM, fix.speedMps, fix.bearingDeg)) f64(value ?: Double.NaN)
         }
-        if (answer == null) return old().moved(fix, asking, speech)
-        return answer(answer).also {
-            if (it.progress?.onRoute == true && (fix.accuracyM ?: 0.0) < OFF_ROUTE_M) alongM = it.progress.snap.alongM
-        }
+        return answer?.let(::answer) ?: old().moved(fix, asking, speech)
     }
 
     override fun reports(reports: List<TrafficEvent>) {
@@ -211,6 +208,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     private fun answer(r: Reader): DriveAnswer {
         reached = r.i32()
+        alongM = r.f64().takeUnless(Double::isNaN)
         var ahead: EventAhead? = null
         val progress = if (r.u8() == 0) null else {
             val index = r.i32()

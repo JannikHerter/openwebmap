@@ -50,6 +50,8 @@ export type DriveEvent =
 export interface DriveAnswer {
   /** How many of the stops are behind. */
   reached: number;
+  /** Where along the route the car was last for sure: not where out and back look the same. */
+  lastM?: number;
   progress?: {
     snap: Snap;
     /** The maneuver coming up; -1 behind the last one. */
@@ -205,8 +207,14 @@ function writeRoute(w: Writer, route: DriveRoute, waypoints: Array<LngLat | unde
 
 function answer(r: Reader): DriveAnswer {
   const reached = r.i32();
+  const lastM = r.f64();
   const progress = r.u8() ? progressOf(r) : undefined;
-  return { reached, ...(progress ? { progress } : {}), events: r.list(() => event(r)) };
+  return {
+    reached,
+    ...(Number.isNaN(lastM) ? {} : { lastM }),
+    ...(progress ? { progress } : {}),
+    events: r.list(() => event(r)),
+  };
 }
 
 function progressOf(r: Reader): NonNullable<DriveAnswer["progress"]> {
