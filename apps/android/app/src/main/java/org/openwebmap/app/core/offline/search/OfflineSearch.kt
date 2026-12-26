@@ -480,8 +480,8 @@ internal object W {
     const val FAR_KM = 600.0
     /** … or this far for what is in every town: a doctor, an office, a street (search.rs) */
     const val FAR_SPOT_KM = 30.0
-    /** … also for a village whose name only begins with what something this near is called (search.rs) */
-    const val CALLED_KM = 100.0
+    /** … also for a village whose name only begins with what a shop or a doctor this near is called (search.rs) */
+    const val CALLED_KM = 75.0
     /** none of the three for places this important, in part from KNOWN to KNOWN_BY above it */
     const val KNOWN = 0.45
     const val KNOWN_BY = 0.15
@@ -1627,9 +1627,12 @@ class OfflineSearch(val index: RegionIndex) {
         val postcodesAt = index.rules.postcodes(ctx.query)
         val postcodes = postcodesAt.map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
         val pcQuery = postcodes.isNotEmpty()
-        // something around the map is called what was typed ("hno": the doctors in the next towns)
+        // a shop, a doctor or an office around the map is called what was typed ("hno" in the next
+        // towns); a street or a hamlet isn't enough to put off "Hnojnice"
         val calledNear = !fuzzy && found.any { (id, fl) ->
-            fl.rank == 3 && index.flags(id) and F_HIDDEN == 0 && km(index.lon(id), index.lat(id)) <= W.CALLED_KM
+            fl.rank == 3 && index.flags(id) and F_HIDDEN == 0 &&
+                kvOf(id).first.let { it != "highway" && !geographic(it) } &&
+                km(index.lon(id), index.lat(id)) <= W.CALLED_KM
         }
         class Pre(var s: Double, val id: Int, val f: Found)
         val pre = found.map { (id, fl) ->
@@ -1816,10 +1819,10 @@ class OfflineSearch(val index: RegionIndex) {
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
-            // also when it has the city in its own name ("IHK Ulm")
-            // then a village whose name only begins so is as far away as a shop would be
+            // then a village or a sight whose name only begins so is as far away as a shop would be
             val begins = m.lastOrNull().let { it != Match.NAME_WORD && it != Match.CTX_WORD }
             val geo = geographic(k) && !(calledNear && begins)
+            // (the city also when it is in its own name: "IHK Ulm")
             val far = farTyped(away, geo, cityNamed(info, q, ""), rr, imp)
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
