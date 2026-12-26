@@ -15,6 +15,7 @@ pub mod format;
 pub mod index;
 mod json;
 pub mod model;
+pub mod pack;
 pub mod rerank;
 pub mod search;
 mod sort;

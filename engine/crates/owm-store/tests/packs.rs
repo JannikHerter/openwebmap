@@ -1,5 +1,6 @@
 use owm_store::{
-    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, Trailer, crc32, drive, merge, retry,
+    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, TRAILER, Trailer,
+    crc32, drive, merge, put_varint, retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -59,7 +60,7 @@ fn reads_blocks_through_the_stack() {
         let mut job = retry(|s: &Store| s.block(&data, section, key));
         drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0.map(|b| b.to_vec())
     };
-    for i in [0, 511, 512, 1023, 2999] {
+    for i in [0, 127, 128, 255, 1023, 2999] {
         assert_eq!(get("dense", i), Some(block(i)));
         assert_eq!(get("cells", i * 2), if i == 3 { None } else { Some(block(i)) });
     }
@@ -87,7 +88,7 @@ fn round_trips() {
     // the roots, the directory pages, the blocks
     let (out, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert!(out.iter().all(Option::is_some));
-    assert_eq!((t.round_trips, t.requests), (3, 7));
+    assert_eq!((t.round_trips, t.requests), (3, 8));
     let (_, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert_eq!(t.round_trips, 0);
 }
@@ -99,6 +100,16 @@ fn same_blocks_same_bytes() {
     assert_eq!(built.len, file.len() as u64);
     assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
     assert_ne!(built.id, delta().1.id);
+    // also of sheets, whose CRC isn't in the root
+    let sheet = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("sheets", 1, Kind::Sheets, Codec::Raw);
+        w.sheet(data).unwrap();
+        w.finish().unwrap()
+    };
+    let (a, b) = (sheet(b"abc"), sheet(b"abd"));
+    assert_eq!((a.len, a.root), (b.len, b.root));
+    assert_ne!(a.id, b.id);
 }
 
 #[test]
@@ -145,18 +156,34 @@ fn a_damaged_pack_never_panics() {
 #[test]
 fn a_block_outside_the_file_is_damage() {
     for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
-        let (mut file, built) = delta();
-        let root = built.root as usize;
-        // the directory's first entry: where its blocks start
-        file[root..root + 8].copy_from_slice(&offset.to_le_bytes());
-        let end = file.len() - 4;
-        let crc = crc32(&file[root..end]);
-        file[end..].copy_from_slice(&crc.to_le_bytes());
+        let (file, built) = delta();
+        let (blocks, rest) = file.split_at(built.root as usize);
+        // the trailer says where the section table starts; before it is the only directory page,
+        // and that starts with the place of its first block, 0
+        let trailer = rest.len() - TRAILER;
+        let table = u64::from_le_bytes(rest[trailer + 16..trailer + 24].try_into().unwrap());
+        let (page, rest) = rest.split_at(table as usize - blocks.len());
+        let mut bad = Vec::new();
+        put_varint(&mut bad, offset);
+        bad.extend_from_slice(&page[1..]);
+        let mut rest = rest.to_vec();
+        let at = rest.windows(4).position(|w| w == crc32(page).to_le_bytes()).unwrap();
+        rest[at - 1] = bad.len() as u8;
+        rest[at..at + 4].copy_from_slice(&crc32(&bad).to_le_bytes());
+        let trailer = rest.len() - TRAILER;
+        rest[trailer + 16..trailer + 24].copy_from_slice(&((blocks.len() + bad.len()) as u64).to_le_bytes());
+        let mut root = [bad, rest].concat();
+        let end = root.len() - 4;
+        let crc = crc32(&root[..end]);
+        root[end..].copy_from_slice(&crc.to_le_bytes());
+        let file = [blocks, &root].concat();
+        let built = Built { len: file.len() as u64, ..built };
         let store = Store::new(1 << 20);
         let data = Dataset(vec![store.open(built.len, built.root)]);
         let files = Files(vec![file]);
         let mut job = retry(|s: &Store| s.block(&data, "cells", 5));
         assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert!(store.root(data.0[0]).is_ok());
         assert_eq!(store.block(&data, "cells", 5), Err(Stop::Damaged));
     }
 }
@@ -186,4 +213,63 @@ fn merges_near_ranges() {
     let ranges = [r(0, 0, 10), r(0, 15, 10), r(0, 100, 10), r(1, 111, 10)];
     assert_eq!(merge(&ranges, 5, 1000), [r(0, 0, 25), r(0, 100, 10), r(1, 111, 10)]);
     assert_eq!(merge(&ranges, 5, 20).len(), 4);
+}
+
+#[test]
+fn links_and_sheets_need_no_directory() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("before", 1, Kind::Dense, Codec::Raw);
+    w.block(0, &block(0)).unwrap();
+    w.section("nodes", 1, Kind::Linked, Codec::Deflate);
+    let links: Vec<Link> = (0..20).map(|i| w.linked(&block(i)).unwrap()).collect();
+    w.section("sheets", 1, Kind::Sheets, Codec::Deflate);
+    for i in 0..20 {
+        assert_eq!(w.sheet(&block(i)).unwrap(), Some(i as u32));
+    }
+    // (random bytes don't get smaller)
+    let mut seed = 1u32;
+    let noise: Vec<u8> = (0..SHEET)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        })
+        .collect();
+    assert_eq!(w.sheet(&noise).unwrap(), None);
+    // (zeros do, but a reader unpacks only so much of a block)
+    assert_eq!(w.sheet(&vec![0; 1 << 16]).unwrap(), Some(20));
+    assert_eq!(w.sheet(&vec![0; (1 << 16) + 1]).unwrap(), None);
+    let built = w.finish().unwrap();
+
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let read = |file: &[u8], r: Range| Some(file[r.offset as usize..r.offset as usize + r.len].to_vec());
+    let mut job = retry(|s: &Store| {
+        let a = s.linked(id, "nodes", links[7]);
+        let b = s.sheet(id, "sheets", 11);
+        assert_eq!(s.sheet(id, "sheets", 21).unwrap_or(None), None);
+        Ok((a?, b?.unwrap()))
+    });
+    let ((a, b), t) = drive(&store, &mut job, 0, |r| read(&file, r)).unwrap();
+    assert_eq!((&a[..], &b[..block(11).len()]), (&block(7)[..], &block(11)[..]));
+    // the root, then both
+    assert_eq!(t.round_trips, 2);
+
+    // a link that points elsewhere, a sheet with a wrong byte
+    let wrong = Link { at: links[7].at + 1, ..links[7] };
+    assert!(
+        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
+    );
+    let far = Link { at: u64::MAX, ..links[7] };
+    assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let mut hurt = |r: Range| {
+        let mut b = read(&file, r)?;
+        if r.offset != built.root {
+            b[100] ^= 1;
+        }
+        Some(b)
+    };
+    assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
 }
