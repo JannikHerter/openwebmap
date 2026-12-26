@@ -4,6 +4,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { apart } from "./following.ts";
 import { keepTransitCredits } from "./sources.ts";
 
 /**
@@ -1126,13 +1127,19 @@ export async function fetchFollowed(question: string, signal: AbortSignal) {
     undefined,
     question,
   );
+  const found = plan && parsePlan(plan);
+  const itineraries = apart(found?.itineraries ?? []);
+  const trips = itineraries.map((it) => it.id);
   return {
     /** None: the timetable is another one by now. */
     rides: rides?.map(parseLeg),
     /** The first of `plan` is what is left of their trip. */
     own: own === true,
     aboard: at?.aboard === true,
-    plan: plan && parsePlan(plan),
+    plan: found && {
+      ...{ ...found, itineraries },
+      ...(found.chances ? { chances: { ...found.chances, trips } } : {}),
+    },
   };
 }
 

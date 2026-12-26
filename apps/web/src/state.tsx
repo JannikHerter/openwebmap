@@ -339,6 +339,7 @@ export type Action =
   | { type: "openRentals" }
   /** Sets out on a trip, or goes on another way. */
   | ({ type: "followTrip" } & FollowedTrip)
+  | { type: "endTrip" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
   | {
@@ -1086,6 +1087,10 @@ export function reducer(state: AppState, action: Action): AppState {
       const { type: _type, ...following } = action;
       return { ...state, view: "directions", following };
     }
+    case "endTrip": {
+      const { following: _following, ...rest } = state;
+      return rest;
+    }
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {
@@ -1345,7 +1350,6 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      if (action.following) next.following = action.following;
       if (tour) {
         const before = { ...tour.options, speeds, carFuel, chances };
         next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
@@ -1355,7 +1359,8 @@ export function reducer(state: AppState, action: Action): AppState {
       else if (next.view === "addPlace") next.view = "home";
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
-      return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      const page = routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      return action.following ? { ...page, following: action.following } : page;
     }
   }
 }

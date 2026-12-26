@@ -220,6 +220,15 @@ describe("following a trip", () => {
     expect(await on(40, [one()])).toEqual({ asked: undefined, of: undefined });
   });
 
+  it("a train that had another number before they got on is one of their trains", async () => {
+    // (MOTIS marks each part of a vehicle's way that goes on from another one)
+    const before = vehicle("0", [["Z", 10], ["C", 65]]); // biome-ignore format: a row
+    const flagged = [before, { ...two(), interlineWithPreviousLeg: true }];
+    const { of, own, plan } = await on(40, [one(), flagged]);
+    expect([own, plan?.itineraries[0]?.transfers]).toEqual([true, 1]);
+    expect(of?.trips[0]?.ask?.rides.map((r) => r.tripId)).toEqual(["1", "2"]);
+  });
+
   describe("a train that goes on under another number", () => {
     const first = () => vehicle("1", [["A", 0], ["C", 60]]); // biome-ignore format: a row
     const second = (late = 0, from = 0) => vehicle("2", [["C", 63], ["D", 100], ["Z", 130]], late, from); // biome-ignore format: a row
@@ -269,7 +278,16 @@ describe("following a trip", () => {
       // (asked for the first number, MOTIS answers with one of the two)
       const { rides: live, plan } = await on(40, [[first(), other], [first(), second()]], o); // biome-ignore format: a row
       expect(live?.map((r) => r.tripId)).toEqual(["1", "2"]);
-      expect(names(plan?.itineraries[0])).toBe("1 A-D, walk D-END");
+      // (and only once)
+      expect(plan?.itineraries.map(names)).toEqual(["1 A-D, walk D-END"]);
+      // the part with their stop doesn't run: they sit in the other one, and get off there
+      const half = [first(), { ...second(), cancelled: true }];
+      const { at: where, broken, asked } = await on(40, [[first(), other], half], o);
+      expect({ where, broken }).toEqual({
+        where: { ride: 0, aboard: true },
+        broken: { ride: 0, why: "skipped" },
+      });
+      expect(minutes(asked?.from)).toEqual({ C: 22 });
     });
   });
 

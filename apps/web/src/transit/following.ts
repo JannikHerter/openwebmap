@@ -171,6 +171,40 @@ export function stepAt(rides: Ride[], now: number, known: Known = {}): Step {
   return next ? { kind: "board", ride: next } : { kind: "walk" };
 }
 
+/** A way without the times it is at now: its vehicles, and where one gets off them. */
+const vehiclesOf = ({ legs }: TransitItinerary) =>
+  legs.flatMap(({ ride }) => (ride ? [`${ride.tripId} ${ride.toParentId ?? ride.toStopId}`] : []));
+
+/**
+ * What was known of the ways before, for the same ones as they are now. `gotOff`: those of before began
+ * in a vehicle that they have left since.
+ */
+export function knownStill<T>(
+  before: TransitItinerary[],
+  known: Map<string, T>,
+  ways: TransitItinerary[],
+  gotOff: boolean,
+): Map<string, T> {
+  const key = (vehicles: string[]) => vehicles.join("|");
+  const old = new Map(
+    before.flatMap((way) => {
+      const its = known.get(way.id);
+      return its ? [[key(vehiclesOf(way).slice(gotOff ? 1 : 0)), its]] : [];
+    }),
+  );
+  return new Map(
+    ways.flatMap((way) => {
+      const its = old.get(key(vehiclesOf(way)));
+      return its ? [[way.id, its]] : [];
+    }),
+  );
+}
+
+/** With ids that tell apart to get off a train and to stay in it for longer. */
+export function apart(ways: TransitItinerary[]): TransitItinerary[] {
+  return ways.map((way) => ({ ...way, id: [way.id, ...vehiclesOf(way)].join("|") }));
+}
+
 /** Whether one can still go this way; `aboard`: it starts in the vehicle they sit in. */
 export function isOpen(way: TransitItinerary, aboard: boolean, now: number): boolean {
   const first = ridesOf(way)[0];
