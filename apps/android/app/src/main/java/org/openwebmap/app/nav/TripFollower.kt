@@ -1,5 +1,6 @@
 package org.openwebmap.app.nav
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -124,8 +125,9 @@ class TripFollower(private val scope: CoroutineScope, private val questions: Tri
             val problem = "${broken?.why} ${broken?.ride?.index} ${found.own} ${found.aboard}"
             showRated(asked, found.copy(warned = warned, problem = problem, broken = broken != null || asked.said?.aboard == false), before)
         } catch (e: Exception) {
-            if (e !is TransitException && e !is CancellationException) throw e
             currentCoroutineContext().ensureActive()
+            // (whatever it is, the trip goes on: nobody else tells them that it stopped)
+            if (e !is TransitException && e !is CancellationException) Log.e("OpenWebMap", "unexpected error of a followed trip", e)
             // (cancelled, but not by us: another server was chosen, which doesn't know the trip)
             _state.update { it?.copy(failed = true) }
         }

@@ -432,6 +432,7 @@
     <string name="followInMinutes">in %1$s min</string>
     <string name="followNow">now</string>
     <string name="followOver">This trip is over.</string>
+    <string name="followSilent">Notifications are off. You won’t be told when to get off.</string>
     <string name="chancesAsked">Working out how sure the arrival is …</string>
     <string name="chancesSure">95%% sure by %1$s</string>
     <string name="chancesUnsure">50%% sure by %1$s, but it can get much later</string>

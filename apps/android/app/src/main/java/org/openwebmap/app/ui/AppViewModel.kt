@@ -4460,7 +4460,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun endFollowing() {
         c.following.stop()
-        if (_ui.value.panel == Panel.FOLLOWING) back()
+        val s = _ui.value
+        if (s.panel == Panel.FOLLOWING) back()
+        // (the card of a place beside it stays)
+        else if (s.besideCard.panel == Panel.FOLLOWING) _ui.update { it.copy(stack = it.stack - Panel.FOLLOWING) }
     }
 
     private fun fitLegs(trip: TransitItinerary) {

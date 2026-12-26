@@ -105,6 +105,37 @@ class FollowingTest {
     }
 
     @Test
+    fun `nobody is sent to the platform of a train that they can't take`() {
+        fun moved(leg: TransitLeg) = leg.copy(from = leg.from.copy(track = "7", trackChanged = true))
+        fun news(time: String, legs: List<TransitLeg>) = FollowedTrip(withLive(trip, legs), "", "").at(at(time)).news(at(time)).map { it.what }
+        assertEquals(listOf(News.PLATFORM), news("17:45", live(0, 0).let { listOf(moved(it[0]), it[1]) }))
+        assertEquals(listOf(News.LOST), news("17:45", live(0, 0).let { listOf(moved(it[0]).copy(cancelled = true), it[1]) }))
+        assertEquals(listOf(News.LOST), news("17:59", live(4, 0).let { listOf(it[0], moved(it[1])) }))
+    }
+
+    @Test
+    fun `on another way they get off where that says`() {
+        // (the ICE doesn't stop in Düsseldorf; the way on leaves it one stop earlier)
+        val skips = withLive(trip, live(0, 0).let { listOf(it[0], it[1].copy(to = it[1].to.copy(cancelled = true))) })
+        val sooner = trip.legs.last { it.kind == LegKind.TRANSIT }.let { it.copy(end = at("18:10"), to = it.to.copy(name = "Leverkusen")) }
+        val way = trip.copy(id = "way", legs = listOf(sooner, trip.legs.last()))
+        val followed = FollowedTrip(skips, "", "", null, FollowAnswer(null, TransitPlan(listOf(way)), own = false, at = 0, aboard = true))
+        fun news(time: String) = followed.at(at(time)).news(at(time)).map { "${it.what} ${it.about}" }
+        assertEquals(listOf("LOST 1 SKIPS"), news("18:06"))
+        assertEquals(listOf("GET_OFF Leverkusen", "LOST 1 SKIPS"), news("18:07"))
+        assertEquals(at("18:07"), followed.nextChange(at("18:06")))
+    }
+
+    @Test
+    fun `long before they leave it asks seldom`() {
+        val followed = FollowedTrip(trip, "", "")
+        assertEquals(listOf(30L, 20L), listOf("08:00", "16:00").map { followed.nextAskMs(at(it)) / 60_000 })
+        assertTrue(followed.isFar(at("16:19")))
+        assertFalse(followed.isFar(at("16:20")))
+        assertEquals(3L, followed.nextAskMs(at("16:20")) / 60_000)
+    }
+
+    @Test
     fun `what is known of a way stays when they get off the first train of it`() {
         val inIt = trip.copy(id = "in", legs = trip.legs.drop(1))
         val short = inIt.copy(legs = inIt.legs.dropLast(2))

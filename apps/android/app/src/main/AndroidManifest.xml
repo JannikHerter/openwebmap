@@ -18,6 +18,8 @@
     <!-- a trip by public transport: its next step in a notification, also while the phone sleeps -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- (Android 12 and 13 want it for an alarm on the minute; later ones not for those of a running app) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="33" />
     <!-- the timeline (off by default): after a restart of the phone or an update it resumes (with
          location "all the time", which the user may give in Settings → Timeline) or says it is paused -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

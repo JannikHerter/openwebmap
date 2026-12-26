@@ -418,6 +418,7 @@
     <string name="followInMinutes">in %1$s Min.</string>
     <string name="followNow">jetzt</string>
     <string name="followOver">Diese Fahrt ist zu Ende.</string>
+    <string name="followSilent">Benachrichtigungen sind aus. Sie erfahren nicht, wann Sie aussteigen müssen.</string>
     <string name="chancesAsked">Wie sicher ist die Ankunft? Wird berechnet …</string>
     <string name="chancesSure">Zu 95 %% bis %1$s da</string>
     <string name="chancesUnsure">Zu 50 %% bis %1$s da, es kann aber viel später werden</string>

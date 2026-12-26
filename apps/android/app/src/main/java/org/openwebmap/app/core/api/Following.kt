@@ -305,16 +305,24 @@ data class TripMoment(
     /** The vehicle they wait for or sit in is the one that doesn't work: there is no next step but the other way. */
     val stuck: Boolean get() = lost != null && step.ride == lost
 
+    /** The ride they get off next: of the other way, when their own trip doesn't work and that starts in it. */
+    val offNext: Ride? get() {
+        val own = (step as? TripStep.Alight)?.ride ?: return null
+        val other = way?.takeIf { aboard && lost != null }?.let { ridesOf(it).firstOrNull() }
+        return other ?: own.takeIf { !stuck }
+    }
+
     /** What is worth a sound at `now`, the most pressing first. */
     fun news(now: Long): List<TripNews> = buildList {
-        if (step is TripStep.Alight && !stuck && step.ride.off.end - now <= GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, "${step.ride.index}"))
+        offNext?.off?.let { if (it.end - now in 1..GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, it.to.name)) }
         // (who says themselves that they missed it needs no alarm)
         if (lost != null) {
             if (why != Lost.MISSED) add(TripNews(News.LOST, "${lost.index} $why"))
         } else if (way != null) {
             add(TripNews(News.BETTER_WAY, way.legs.firstNotNullOfOrNull { it.ride }?.tripId.orEmpty()))
         }
-        val from = (step as? TripStep.Board)?.ride?.on?.from
+        // (nobody should go to the platform of a train that doesn't take them)
+        val from = (step as? TripStep.Board)?.takeIf { !stuck }?.ride?.on?.from
         if (from?.trackChanged == true) add(TripNews(News.PLATFORM, "${from.name} ${from.track}"))
     }
 }
@@ -323,6 +331,13 @@ enum class News { GET_OFF, LOST, BETTER_WAY, PLATFORM }
 
 /** Said once: `about` tells two of a kind apart. */
 data class TripNews(val what: News, val about: String)
+
+/** Long before they leave nothing is urgent, and a phone awake all night would be flat in the morning. */
+private const val AHEAD_MS = 90 * 60_000L
+private const val SELDOM_MS = 30 * 60_000L
+
+/** A clock counts down the last hour. */
+const val COUNTDOWN_MS = 60 * 60_000L
 
 /** Time to pack one's things. */
 private const val GET_OFF_SOON_MS = 3 * 60_000L
@@ -376,12 +391,19 @@ data class FollowedTrip(
     /** Until when it is worth asking about, epoch ms: people arrive late. */
     val over: Long get() = shown.end + 30 * 60_000
 
+    /** Long before they leave: no sounds yet, and the phone may sleep. */
+    fun isFar(now: Long) = shown.start - now > AHEAD_MS
+
     /** When something else is to be shown or said next by the clock, epoch ms. */
-    fun nextChange(now: Long): Long =
-        (rides.flatMap { listOf(it.on.start, it.off.end - GET_OFF_SOON_MS, it.off.end) } + shown.start).filter { it > now }.minOrNull() ?: over
+    fun nextChange(now: Long): Long {
+        val steps = rides.flatMap { listOf(it.on.start, it.off.end) } + shown.end
+        val off = (rides + listOfNotNull(at(now).offNext)).flatMap { listOf(it.off.end - GET_OFF_SOON_MS, it.off.end) }
+        return (steps + steps.map { it - COUNTDOWN_MS } + off + shown.start).filter { it > now }.minOrNull() ?: over
+    }
 
     /** How long until the next question: often near a change, else it would only cost battery. */
     fun nextAskMs(now: Long): Long {
+        if (isFar(now)) return minOf(SELDOM_MS, shown.start - AHEAD_MS - now).coerceAtLeast(60_000)
         val soon = rides.any { ride -> listOf(ride.on.start, ride.off.end).any { it - now in -2 * 60_000L..20 * 60_000L } }
         return if (soon || said?.aboard == false) 60_000 else 180_000
     }

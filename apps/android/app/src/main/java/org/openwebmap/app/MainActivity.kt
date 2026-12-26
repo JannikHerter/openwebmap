@@ -50,6 +50,7 @@ import org.openwebmap.app.core.text.sharedListIn
 import org.openwebmap.app.core.text.transferIn
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.resolvesToLan
+import org.openwebmap.app.nav.TripService
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
@@ -245,6 +246,7 @@ class MainActivity : ComponentActivity() {
         closeStrayKeyboard()
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
+        if (vm.following.value == null) TripService.clear(this)
         hadLocalNetwork = hasLocalNetwork()
         val folds = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
             .map { info -> info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull() }

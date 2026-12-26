@@ -1,5 +1,8 @@
 package org.openwebmap.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
@@ -87,6 +92,17 @@ internal fun FollowingPanel(vm: AppViewModel) {
             }
             OutlinedButton(onClick = vm::endFollowing, Modifier.testTag("followEnd")) { Text(stringResource(R.string.followEnd)) }
         }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            Text(stringResource(R.string.followSilent), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("followSilent"))
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                    }
+                },
+                Modifier.padding(horizontal = 4.dp),
+            ) { Text(stringResource(R.string.openAppSettings)) }
+        }
         val old = answer != null && trip.failed
         if (old || trip.failed || (answer != null && answer.rides == null)) {
             Text(
@@ -112,8 +128,10 @@ private fun StepCard(moment: TripMoment, trip: TransitItinerary, now: Long) {
             when (val step = moment.step) {
                 TripStep.Walk -> Text(stringResource(R.string.followWalk), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 is TripStep.Board -> {
-                    LineTo(stringResource(R.string.followTake), step.ride)
-                    Where(step.ride.on.from.name)
+                    Told {
+                        LineTo(stringResource(R.string.followTake), step.ride)
+                        Where(step.ride.on.from.name)
+                    }
                     When(step.ride.on, off = false, now, large = true)
                 }
                 is TripStep.Alight -> {
@@ -135,17 +153,24 @@ private fun StepCard(moment: TripMoment, trip: TransitItinerary, now: Long) {
 
 @Composable
 private fun GetOff(ride: Ride, now: Long) {
-    Text(stringResource(R.string.followGetOff), style = MaterialTheme.typography.titleMedium)
-    Where(ride.off.to.name)
+    Told {
+        Text(stringResource(R.string.followGetOff), style = MaterialTheme.typography.titleMedium)
+        Where(ride.off.to.name)
+    }
     When(ride.off, off = true, now, large = true)
 }
 
-/** The stop to go to or to get off at; read out when it changes. */
+/** What to do and where, read out in one when it changes (not with the minutes, which do all the time). */
+@Composable
+private fun Told(what: @Composable () -> Unit) {
+    Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) { what() }
+}
+
+/** The stop to go to or to get off at. */
 @Composable
 private fun Where(name: String) {
     Text(
         name.forDisplay(80),
-        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
     )

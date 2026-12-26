@@ -418,6 +418,7 @@
     <string name="followInMinutes">over %1$s min</string>
     <string name="followNow">nu</string>
     <string name="followOver">Deze reis is afgelopen.</string>
+    <string name="followSilent">Meldingen staan uit. Je krijgt geen seintje wanneer je moet uitstappen.</string>
     <string name="chancesAsked">Berekenen hoe zeker de aankomst is …</string>
     <string name="chancesSure">95%% zeker om %1$s aangekomen</string>
     <string name="chancesUnsure">50%% zeker om %1$s aangekomen, maar het kan veel later worden</string>

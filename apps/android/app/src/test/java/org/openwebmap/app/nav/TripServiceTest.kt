@@ -4,7 +4,11 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Build
+import android.os.Looper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +27,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.util.ReflectionHelpers
+import java.time.Duration
 import java.time.Instant
 
 /** A followed trip's notifications: Köln to Düsseldorf with RB 48 (17:52 to 17:54) and ICE 118 (17:58 to 18:24). */
@@ -34,6 +42,9 @@ class TripServiceTest : ViewModelTestBase() {
 
     /** Minutes the first train is late, and whether the second one runs. */
     private var late = 0L
+
+    /** Minutes that the other ways are late. */
+    private var moved = 0L
     private var cancelled = false
 
     /** The second train ends early, and they can walk from there. */
@@ -48,6 +59,8 @@ class TripServiceTest : ViewModelTestBase() {
         val rides = (0 until legs.length()).map { JSONObject(legs.getJSONObject(it).toString()) }.filter { it.has("tripId") }
         for (time in listOf("startTime", "endTime")) rides[0].put(time, Instant.parse(rides[0].getString(time)).plusSeconds(late * 60).toString())
         if (cancelled) rides[1].put("cancelled", true)
+        val ways = plan.getJSONArray("itineraries")
+        for (i in 1 until ways.length()) for (time in listOf("startTime", "endTime")) ways.getJSONObject(i).apply { put(time, Instant.parse(getString(time)).plusSeconds(moved * 60).toString()) }
         if (walks) {
             rides[1].put("to", JSONObject(rides[1].getJSONObject("to").toString()).put("cancelled", true))
             val whole = plan.getJSONArray("itineraries").getJSONObject(0)
@@ -74,6 +87,7 @@ class TripServiceTest : ViewModelTestBase() {
     }
 
     private fun title(notification: Notification?) = notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+    private fun text(notification: Notification?) = notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
     private val step get() = title(shadowOf(manager).getNotification(40))
     private val alert get() = shadowOf(manager).getNotification(41)
 
@@ -135,6 +149,94 @@ class TripServiceTest : ViewModelTestBase() {
         assertTrue(title(alert)!!, title(alert)!!.startsWith("ICE 118 does not stop in Düsseldorf Hbf"))
         val text = alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         assertTrue(text, text.startsWith("${app.getString(R.string.followWalk)} · There at "))
+    }
+
+    @Test
+    fun `an alert that they put away doesn't come back for a new time`() {
+        follow()
+        cancelled = true
+        wakeAt("17:46")
+        val first = text(alert)
+        // (the text changes with the next train's times: while it is there, it goes along)
+        moved = 1
+        wakeAt("17:47")
+        assertNotEquals(first, text(alert))
+        manager.cancel(41)
+        moved = 2
+        wakeAt("17:48")
+        assertNull(alert)
+        // but something new does
+        late = 20
+        cancelled = false
+        wakeAt("17:49")
+        assertNotNull(alert)
+    }
+
+    @Test
+    fun `the evening before, the phone sleeps and nothing sounds`() {
+        now = at("05:00")
+        cancelled = true
+        follow()
+        val seldom = alarms.scheduledAlarms.single()
+        assertNull(seldom.onAlarmListener)
+        assertTrue(seldom.isAllowWhileIdle)
+        assertNull(alert)
+        assertEquals("ICE 118 is cancelled.", step)
+        now = at("16:30")
+        seldom.operation!!.send()
+        idle()
+        assertNotNull(alert)
+        assertNotNull(alarms.scheduledAlarms.single().onAlarmListener)
+    }
+
+    @Test
+    fun `counts down only the last hour, and not below zero`() {
+        now = at("16:50")
+        follow()
+        fun counts() = shadowOf(manager).getNotification(40).extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+        assertFalse(counts())
+        wakeAt("16:52")
+        assertTrue(counts())
+        wakeAt("18:25")
+        assertEquals(app.getString(R.string.followWalk), step)
+        assertTrue(counts())
+        wakeAt("18:27")
+        assertFalse(counts())
+    }
+
+    @Test
+    fun `is over half an hour after the arrival, also when nothing answers`() {
+        val service = follow()
+        http.on("/api/transit/v6/follow") { throw IllegalStateException("nobody foresaw this") }
+        wakeAt("18:00")
+        assertTrue(container.following.state.value!!.failed)
+        wakeAt("18:57")
+        assertNull(container.following.state.value)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    fun `without an alarm on the minute the phone stays awake for the next step`() {
+        val android = Build.VERSION.SDK_INT
+        try {
+            // (Android 12 and 13 ask for a permission, which can be taken away)
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 33)
+            ShadowAlarmManager.setCanScheduleExactAlarms(false)
+            val service = follow()
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+            assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld)
+            now = at("17:52")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(8))
+            assertTrue(step!!, step!!.startsWith("Get off at Köln"))
+            service.get().onStartCommand(Intent(ACTION_END_TRIP), 0, 2)
+            idle()
+            service.destroy()
+            assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
+        } finally {
+            ShadowAlarmManager.setCanScheduleExactAlarms(true)
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", android)
+        }
     }
 
     @Test
