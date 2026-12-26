@@ -925,6 +925,36 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toContain("t1");
   });
 
+  it("merges a regional train that its file has under two numbers, if it is one all the way", () => {
+    const trip = (id: string, number: string, route = "s10") => `${route},now,${id},${number},B`;
+    const calls = (id: string, ...stops: string[]) =>
+      stops.map((s, i) => `${id},08:0${i}:00,08:0${i}:00,${s},${i + 1}\n`).join("");
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\ns35,A,S35,2\nec,A,EC,102\n",
+      "trips.txt": [
+        "route_id,service_id,trip_id,trip_short_name,trip_headsign",
+        ...[trip("one", "2056"), trip("two", "3855"), trip("fast", "3857")],
+        // another line's name, and numbers that are on the ticket
+        ...[trip("s35", "6756", "s35"), trip("ec1", "9201", "ec"), trip("ec2", "9203", "ec")],
+        "",
+      ].join("\n"),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["one", "two", "s35", "ec1", "ec2"].map((id) => calls(id, "s1", "s2", "s3")).join("") +
+        // the same first and last stop and times, but it doesn't stop in between (Vienna's S1)
+        "fast,08:00:00,08:00:00,s1,1\nfast,08:02:00,08:02:00,s3,3\n",
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips"];
+    const left = () => out("trips.txt").match(/(?<=,now,)\w+/g);
+    run(zip, ...days, "merge");
+    expect(left()).toEqual(["one", "two", "fast", "s35", "ec1", "ec2"]);
+    expect(run(zip, ...days, "any-number")).toContain("1 trips left out");
+    expect(left()).toEqual(["one", "fast", "s35", "ec1", "ec2"]);
+    expect(out("stop_times.txt")).not.toContain("two,");
+  });
+
   it("keeps each shape once, and only those of the imported trips", () => {
     const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
     const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;
