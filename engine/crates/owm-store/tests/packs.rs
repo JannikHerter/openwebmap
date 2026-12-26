@@ -104,6 +104,16 @@ fn same_blocks_same_bytes() {
     let (a, b) = (two_linked([b"abc", b"abd"]), two_linked([b"abc", b"abe"]));
     assert_eq!((a.1.len, a.1.root), (b.1.len, b.1.root));
     assert_ne!(a.1.id, b.1.id);
+    // also of sheets, whose CRC isn't in the root
+    let sheet = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("sheets", 1, Kind::Sheets, Codec::Raw);
+        w.sheet(data).unwrap();
+        w.finish().unwrap()
+    };
+    let (a, b) = (sheet(b"abc"), sheet(b"abd"));
+    assert_eq!((a.len, a.root), (b.len, b.root));
+    assert_ne!(a.id, b.id);
 }
 
 fn two_linked(blocks: [&[u8]; 2]) -> (Vec<u8>, Built, [Link; 2]) {

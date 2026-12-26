@@ -486,6 +486,9 @@ describe("the service worker on a connection that is up but stuck", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(await (await header)?.text()).toBe(`saved ${HEADER}`);
     expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+    // the same as a slice (map/pmtiles.ts), which has its range only in the URL
+    const slice = sw.fetch(`${TILES}?s=${TILE.replace("bytes=", "")}&b=a`, waits);
+    expect(await (await slice)?.text()).toBe(`saved ${TILE}`);
     expect([...held.keys()]).toEqual(["/", HEADER]);
     expect(messages).toEqual([{ archive: ORIGIN + TILES, saved: '"a"' }]);
 

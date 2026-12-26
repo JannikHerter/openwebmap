@@ -21,6 +21,28 @@ pub fn tag_word(kv: &str) -> String {
     format!("\u{1}{kv}")
 }
 
+/// The keys whose places an area lists, for "what is around here": those of the kinds that the apps
+/// ask for (packages/shared/src/place-kinds.json; a test of the search-pack tool compares them).
+pub const LISTED: [&str; 17] = [
+    "aeroway",
+    "amenity",
+    "craft",
+    "emergency",
+    "healthcare",
+    "highway",
+    "historic",
+    "landuse",
+    "leisure",
+    "man_made",
+    "natural",
+    "office",
+    "public_transport",
+    "railway",
+    "shop",
+    "tourism",
+    "waterway",
+];
+
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
 /// What the list of areas has of each: its places, country and `border`, the bytes of its header, of

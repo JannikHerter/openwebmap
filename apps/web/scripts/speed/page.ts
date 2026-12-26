@@ -6,6 +6,15 @@
 /** No timer is due. */
 export const NEVER = 1e12;
 
+/** The app's search box, or a trip's start and destination: the app has started. */
+export const APP_SEARCH_BOX = '#root [role="combobox"]';
+/**
+ * Any search box that can be seen. The page itself brings one along (`#first` in index.html), hidden
+ * unless the start map is shown. By class and not by a look at its style: that would make the
+ * browser work out the styles in the middle of what is measured.
+ */
+export const SEARCH_BOX = `#first.on [role="combobox"], ${APP_SEARCH_BOX}`;
+
 export interface PageClock {
   /**
    * Moves the clock and runs what is due: these messages of workers, timers in order, then a
@@ -132,6 +141,12 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
   };
   const RealWorker = window.Worker;
   window.Worker = class extends RealWorker {
+    /**
+     * The worker that loads the first tiles says every 500 ms that it is alive, and the page gives
+     * it up after 3 s without (src/map/startup.ts). It says so in real time, in which a simulated
+     * download takes a moment, so here the page's clock says it for the worker until it is done.
+     */
+    private pulse = 0;
     constructor(url: string | URL, options?: WorkerOptions) {
       post();
       super(url, options);
@@ -139,6 +154,16 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
       this.addEventListener("message", (event) => {
         if (letIn.has(event)) return;
         event.stopImmediatePropagation();
+        if (event.data === "alive") {
+          const again = () => {
+            const alive = new MessageEvent("message", { data: "alive" });
+            letIn.add(alive);
+            this.dispatchEvent(alive);
+          };
+          this.pulse ||= add(again, 500, 500);
+          return;
+        }
+        if (event.data === "done") timers.delete(this.pulse);
         const id = ids++;
         sent.push([id, worker]);
         held.set(id, () => {
@@ -153,6 +178,10 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
       post();
       super.postMessage(...(args as [unknown]));
     }
+    override terminate() {
+      timers.delete(this.pulse);
+      super.terminate();
+    }
   };
 
   // when the things to watch for are there for the first time
@@ -165,7 +194,9 @@ export function installClock({ epoch, watch }: { epoch: number; watch: Record<st
     }
     if (!waiting.size) observer.disconnect();
   });
-  if (waiting.size) observer.observe(document, { childList: true, subtree: true });
+  // `class`: the page's own search box is there from the start, and shown by one
+  if (waiting.size)
+    observer.observe(document, { subtree: true, childList: true, attributeFilter: ["class"] });
 
   // Math.random decides sampling and ids: the same in every run
   let seed = 1;
