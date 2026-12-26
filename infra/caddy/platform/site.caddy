@@ -1,0 +1,139 @@
+# The address for other websites (ADR 0027): the compatibility layer, the public interfaces and
+# the map's files, for any site to use. Only loaded with infra/compose.platform.yml, which mounts
+# this folder: without that file nothing here exists, and no answer of the gateway has CORS.
+#
+# A host name of its own, so that it can move to another server or behind a CDN by itself, and
+# so that nothing of the app (saved places, live sharing) shares an origin with other sites.
+
+# Other sites' questions to the router: for the platform service, inside Docker's network only. They
+# take the same few places as our apps' searches that nobody waits for (:8003), so the rest of the
+# router's threads stay free for whoever does wait, however many come.
+http://:8005 {
+	reverse_proxy 127.0.0.1:8003 {
+		import waitingBackground
+	}
+}
+
+# The map's files, as an address of their own, because Caddy can count what it hands on: so many
+# downloads at once for all other sites together, and the next ones are told to come back. The layer's files too.
+http://:8006 {
+	bind 127.0.0.1
+	handle /compat/v0/* {
+		reverse_proxy {$PLATFORM_UPSTREAM:platform:8098}
+	}
+	handle_path /tiles/* {
+		root * /srv/tiles
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+	handle_path /map-assets/* {
+		root * /srv/map-assets
+		header Cache-Control "public, max-age=604800"
+		# (as in the Caddyfile: a type the encoder compresses)
+		@glyphs path *.pbf
+		header @glyphs Content-Type application/x-protobuf
+		file_server
+	}
+	handle {
+		root * /srv/web
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+}
+
+(platform) {
+	# who the client is, for the limits: set here, whatever the client sent
+	header_up X-Client-IP {client_ip}
+	header_down -Access-Control-Allow-Origin
+	header_down -Access-Control-Expose-Headers
+	header_down -Cross-Origin-Resource-Policy
+}
+
+{$OWM_PLATFORM_SITE} {
+	header {
+		# any site may read all of it: no answer depends on who asks, there are no cookies
+		Access-Control-Allow-Origin *
+		Access-Control-Expose-Headers "ETag, Content-Range, Content-Length, Retry-After, RateLimit-Limit, RateLimit-Remaining"
+		Cross-Origin-Resource-Policy cross-origin
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# Browsers that ask first: an older Safari before a range request, and all of them for a map that
+	# was open while its archive changed (X-Owm-Newer, apps/web/src/map/pmtiles.ts)
+	@preflight method OPTIONS
+	handle @preflight {
+		header Access-Control-Allow-Methods "GET, HEAD"
+		header Access-Control-Allow-Headers "Range, X-Owm-Newer"
+		header Access-Control-Max-Age 86400
+		respond 204
+	}
+	@write not method GET HEAD OPTIONS
+	handle @write {
+		respond 405
+	}
+
+	encode zstd gzip
+
+	# search and routes, with their limits (apps/platform); and the layer's files
+	handle /v0/* {
+		reverse_proxy {$PLATFORM_UPSTREAM:platform:8098} {
+			import platform
+		}
+	}
+	handle /compat/v0/* {
+		reverse_proxy 127.0.0.1:8006 {
+			import platform
+			unhealthy_request_count {$OWM_PLATFORM_DOWNLOADS:128}
+		}
+	}
+
+	# The map's archives, by name: what else is in the folder (offline regions, car parks, zones …)
+	# stays ours until its publishers' terms are checked for this
+	# (docs/research/2026-12-open-platform-law.md, section 4)
+	@archive path /tiles/basemap.pmtiles /tiles/overlays.pmtiles /tiles/world-low.pmtiles /tiles/terrain.pmtiles /tiles/shields.pmtiles
+	@file path /tiles/region.json /map-assets/* /map-sprites/*
+	@map path /tiles/basemap.pmtiles /tiles/overlays.pmtiles /tiles/world-low.pmtiles /tiles/terrain.pmtiles /tiles/shields.pmtiles /tiles/region.json /map-assets/* /map-sprites/*
+	# never all of an archive, only pieces with a beginning and an end
+	@whole {
+		path *.pmtiles
+		not header_regexp Range ^bytes=[0-9]{1,12}-[0-9]{1,12}$
+	}
+	handle @map {
+		respond @whole "Ask for a part of it (Range)" 400
+		# (one that doesn't fit makes the answer all of the file)
+		request_header -If-Range
+		# the limits per client that our own apps have too (ADR 0030) …
+		invoke @archive limit-archive
+		invoke @file limit-file
+		# … and whether the site is blocked, and what all sites have had today
+		reverse_proxy {$PLATFORM_UPSTREAM:platform:8098} {
+			import platform
+			method GET
+			rewrite /gate
+			header_up X-Range {header.Range}
+			@yes status 204
+			handle_response @yes {
+				reverse_proxy 127.0.0.1:8006 {
+					unhealthy_request_count {$OWM_PLATFORM_DOWNLOADS:128}
+				}
+			}
+		}
+	}
+
+	# who has to be credited: the page and the notice that the answers' `attribution` names
+	@credits path /legal-notice.html /legal.css /foursquare-places-notice.txt
+	handle @credits {
+		root * /srv/web
+		file_server
+	}
+	handle {
+		respond "Not found" 404
+	}
+
+	# too many downloads at once: a map waits and asks again (fetchPatiently), as after a 429
+	handle_errors 503 {
+		header Retry-After 2
+		respond "Too many downloads at once" 429
+	}
+}

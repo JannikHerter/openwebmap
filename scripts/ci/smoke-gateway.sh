@@ -251,8 +251,18 @@ done
 # the daily import loads some timetables from here (apps/transit/src/timetables.ts)
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/transit/v1/timetables/x.zip")"
 [[ "$code" == 50[23] ]] && echo "ok   /api/transit/v1/timetables is passed on" || { echo "FAIL /api/transit/v1/timetables -> $code"; fail=1; }
+# what the gateway wrote about them: the services' trouble, and nobody's question or address
+curl -s -o /dev/null -A visitors-browser "http://$HTTP/api/traffic/v1/sources?q=visitors-question"
+log="$(docker logs "$NAME" 2>&1)"
+if grep -q "127.0.0.1:1: connect" <<<"$log" && ! grep -qE "visitors-|client_ip|remote_ip" <<<"$log"; then
+  echo "ok   the error log names no visitor"
+else
+  echo "FAIL the error log: $(grep -E 'visitors-|client_ip|remote_ip' <<<"$log" | tail -1)"; fail=1
+fi
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
 # and the limits per client
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-limits.ts" "$IMAGE" || fail=1
+# the address for other websites, with its service
+[[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-platform.ts" "$IMAGE" || fail=1
 exit $fail

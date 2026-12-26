@@ -4,6 +4,7 @@
 - [architecture.md](architecture.md) — components and data flow
 - [development.md](development.md) — local setup, data, troubleshooting
 - [hosting.md](hosting.md) — cheap and scalable public deployment, costs
+- [platform.md](platform.md) — our map, search and routing for other websites, also with code for the Google Maps JavaScript API; limits, privacy (not open yet)
 - [rollout-europe.md](rollout-europe.md) — European coverage, adding a country and server capacity
 - [android.md](android.md) — the Android app and Android Auto: structure, building, tests
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need

@@ -484,7 +484,8 @@ So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`,
 `VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
 The others wait in the gateway, in the order they came. Everything else goes straight to
 Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
-transit service. Two of the six threads are always left for it.
+transit service. Two of the six threads are always left for it. The routes of
+[other sites](#other-websites) take two of the four places at most, in the same queue.
 
 The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
 `VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
@@ -692,8 +693,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `tiles` (`owm-tiles`, the archive converter of the [tiles phase](#the-tiles-phase): no
   service, the data scripts run it), `valhalla` (compiled with our patch for [long routes](#long-routes), with jemalloc, [Valhalla
-  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
+  memory](#valhalla-memory)), `platform` ([other websites](#other-websites)) and `gateway` (Caddy with the Caddyfile and the built web app
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all eight are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
@@ -968,6 +969,14 @@ well over a million cold embed views a day; the route in an embed costs nothing 
 the snippet, no Valhalla request). The snippet asks for `loading="lazy"`, so a map below the
 fold isn't loaded until it is scrolled to. The [limits per client](#limits-per-client) count its
 visitors one by one: if one embed draws a lot of traffic, a CDN in front of the static files is the answer.
+
+## Other websites
+
+`infra/compose.platform.yml` opens a second host for other sites: the map's files, search and routing with limits,
+and the layer for code written for the Google Maps JavaScript API. Off unless named, and opening it on
+openwebmap.org is the owner's decision. The privacy page says senders are forgotten after a few minutes: for heavy
+users of the platform it is up to a day (their amount for the day), and that has to be in it first ([ADR 0027](decisions/0027-open-platform.md)). How to: [platform.md](platform.md#your-own-server), what it
+costs: [2026-12-open-platform.md](research/2026-12-open-platform.md#who-carries-the-load).
 
 ## Protecting the free service
 
