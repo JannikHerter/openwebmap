@@ -1,7 +1,10 @@
-import { isChargingSource } from "../charging/charging.ts";
+import { isChargingSource } from "../charging/sources.ts";
 import { DEFAULT_HIKE_DIFFICULTY, SAC_LEVELS } from "../directions/hiking.ts";
 import {
   type BikeType,
+  DEFAULT_ROUTE_OPTIONS,
+  EV_RESERVE_PCT,
+  EV_START_PCT,
   type RouteOptions,
   type StreetMode,
   TRUCK_HEIGHT,
@@ -21,6 +24,7 @@ import { incomingFromSearch } from "./incoming.ts";
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
+ *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
@@ -126,6 +130,9 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       // the category decides the icon and e.g. whether a station shows departures
       const cat = params.get("cat");
       if (cat && /^[a-z_:]+=[a-z0-9_;:-]+$/i.test(cat)) p.category = cat;
+      // chosen in the start page's search (first/search.ts): the map shows all of a town
+      const [nw, se] = (params.get("extent") ?? "").match(/[^,]+,[^,]+/g)?.map(parseLngLat) ?? [];
+      if (nw && se) p.bbox = [nw[0], se[1], se[0], nw[1]];
       return { ...initialState, view: "place", place: p };
     }
   }
@@ -193,6 +200,8 @@ const OPTION_KEYS = [
   "rent",
   "reg",
   "ev",
+  "evs",
+  "evr",
   "eco",
 ];
 
@@ -228,8 +237,13 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
   if (mode === "transit" && options.bikeOnBoard) p.set("bikes", "1");
   if (mode === "transit" && options.parkRide) p.set("pr", "1");
-  if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
+  if (mode === "auto" && options.vehicle === "car" && options.evRangeKm) {
     p.set("ev", String(options.evRangeKm));
+    // the stops in the link were planned with these
+    const { evStartPct, evReservePct } = DEFAULT_ROUTE_OPTIONS;
+    if (options.evStartPct !== evStartPct) p.set("evs", String(options.evStartPct));
+    if (options.evReservePct !== evReservePct) p.set("evr", String(options.evReservePct));
+  }
   if (mode === "auto" && options.vehicle !== "scooter" && options.eco) p.set("eco", "1");
   if (avoid.length) p.set("avoid", avoid.join(","));
   return p;
@@ -256,6 +270,12 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     }
     const ev = Number(params.get("ev"));
     out.evRangeKm = Number.isFinite(ev) && ev >= 50 && ev <= 1000 ? ev : 0;
+    if (out.evRangeKm) {
+      const pct = (key: string, steps: number[], usual: number) =>
+        steps.find((n) => n === Number(params.get(key))) ?? usual;
+      out.evStartPct = pct("evs", EV_START_PCT, DEFAULT_ROUTE_OPTIONS.evStartPct);
+      out.evReservePct = pct("evr", EV_RESERVE_PCT, DEFAULT_ROUTE_OPTIONS.evReservePct);
+    }
     out.eco = out.vehicle !== "scooter" && params.get("eco") === "1";
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
@@ -296,6 +316,7 @@ export function urlFromState(state: AppState): string {
     "osm",
     "ov",
     "ovid",
+    "extent",
     "dir",
     "mode",
     "names",
@@ -380,7 +401,8 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
 export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
-  fromAlongRoute?: true;
+  overTrip?: true;
+  details?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
   fromDirectory?: true;
@@ -413,7 +435,10 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
   if (state.place) snap.place = state.place;
-  if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if (["place", "category", "reach"].includes(state.view) && state.overTrip) {
+    snap.overTrip = true;
+    if (state.details) snap.details = true;
+  }
   if (state.view === "place" && state.directory) snap.directory = state.directory;
   if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
   if (state.searched) snap.searched = true;

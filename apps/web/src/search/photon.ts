@@ -1,7 +1,7 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
@@ -15,6 +15,10 @@ export interface Place {
   address?: string;
   /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
+  /** An address's street in the other languages: the name on the sign, when the app's is another. */
+  streetNames?: string[];
+  /** Its abbreviations and official names ("KaDeWe"): searched by, not shown. */
+  otherNames?: string[];
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -51,6 +55,8 @@ interface PhotonProperties {
   local_name?: string;
   housenumber?: string;
   street?: string;
+  street_names?: string[];
+  other_names?: string[];
   postcode?: string;
   city?: string;
   district?: string;
@@ -139,6 +145,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
     ...((p.city ?? p.locality) ? { city: p.city ?? p.locality } : {}),
   };
   if (Object.keys(addr).length) place.addr = addr;
+  if (p.street_names?.length) place.streetNames = p.street_names;
+  if (p.other_names?.length) place.otherNames = p.other_names;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
@@ -476,11 +484,15 @@ export function mergeResults(
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
+  // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
+  // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
+  const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    [normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
       words.every((w) => wholeWord(name, w)),
-    );
+    ) ||
+      (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
@@ -603,7 +615,9 @@ export function queryAsAirportCode(query: string): string | undefined {
 /**
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name that Photon ranks first. Results at
- * exactly that address come first (the address itself before shops in it), near before far.
+ * exactly that address come first (the address itself before shops in it), near before far. The
+ * street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5" in German. A
+ * town typed after a comma goes before all of that ("Viru 5, Rakvere" with the map on Tallinn).
  * French ones are "1 Place Bellecour", however they are typed; a name that only starts with a
  * number ("3 Fonteinen") is no address.
  */
@@ -614,8 +628,18 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
   if (!m && !/^\d+\s?(?:[a-z]|bis|ter|quater)?\s+\D/i.test(typed)) return places;
   const targets = [key(typed), ...(m ? [key(`${m[2]}${m[1]}`)] : [])];
   const named = (p: Place) => !!m && targets.includes(key(p.name));
-  const at = (p: Place) => named(p) || targets.includes(key(p.address?.split(",")[0]));
-  const rank = (p: Place) => (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2);
+  const byStreetName = (p: Place) => {
+    const n = p.addr?.housenumber;
+    return (
+      !!n && !!p.streetNames?.some((s) => [s + n, n + s].some((a) => targets.includes(key(a))))
+    );
+  };
+  const at = (p: Place) =>
+    named(p) || targets.includes(key(p.address?.split(",")[0])) || byStreetName(p);
+  const town = key(query.split(",").slice(1).join(","));
+  const inTown = (p: Place) => !!p.addr?.city && town.includes(key(p.addr.city));
+  const rank = (p: Place) =>
+    (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2) + (inTown(p) ? 0 : 4);
   const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
@@ -651,6 +675,7 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
   const hit = cachedAnswer(url);
   if (hit) return hit.places;
   const res = await fetch(url, { signal: withTimeout(signal) });
+  checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
   const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
@@ -1007,6 +1032,7 @@ export async function nearbyStep(
         params.delete("min_results");
         res = await request();
       }
+      checkShare(res);
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
       const data = (await res.json()) as PhotonResponse & { radius_km?: number };
       return keepAnswer(url, data.features.map(placeFromPhoton), data.radius_km);

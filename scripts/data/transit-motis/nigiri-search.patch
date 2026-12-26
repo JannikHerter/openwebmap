@@ -1,3 +1,20 @@
+diff --git a/include/nigiri/common/dial.h b/include/nigiri/common/dial.h
+index e8e8a6e9..a566feec 100644
+--- a/include/nigiri/common/dial.h
++++ b/include/nigiri/common/dial.h
+@@ -47,6 +47,12 @@ struct dial {
+ 
+   std::size_t size() const { return size_; }
+ 
++  // The one that comes n after top(), unless closer ones are added before it.
++  T const* after_top(std::size_t const n) const {
++    auto const& b = buckets_[current_bucket_];
++    return b.size() > n ? &b[b.size() - 1U - n] : nullptr;
++  }
++
+   bool empty() const { return size_ == 0; }
+ 
+   void clear() {
 diff --git a/include/nigiri/common/linear_lower_bound.h b/include/nigiri/common/linear_lower_bound.h
 index 3f92fcfa..e520a83c 100644
 --- a/include/nigiri/common/linear_lower_bound.h
@@ -475,10 +492,10 @@ index 58e5f079..60b91826 100644
 \ No newline at end of file
 diff --git a/include/nigiri/routing/raptor/quick_search.h b/include/nigiri/routing/raptor/quick_search.h
 new file mode 100644
-index 00000000..5e565d5b
+index 00000000..d606a2b8
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/quick_search.h
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,309 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -500,6 +517,19 @@ index 00000000..5e565d5b
 +#include "nigiri/types.h"
 +
 +namespace nigiri::routing {
++
++// When pong_search() changes the way it searches: only for its speed, the
++// answers are the same with any of them (the tests use tiny ones).
++struct quick_search_limits {
++  // Routes to visit that aren't worth thinking about.
++  std::uint64_t few_routes_{5000U};
++  // More work than a new search by time, in percent of the last one's.
++  std::uint64_t go_on_percent_{25U};
++  // So many lines are much work for a search by rounds.
++  unsigned many_lines_{6U};
++  // No service for that long.
++  duration_t long_wait_{24 * 60};
++};
 +
 +// The quick search is for the walks that lines_to_dest knows: none that change
 +// with time (elevators), and it wasn't tried with wheelchairs.
@@ -649,9 +679,134 @@ index 00000000..5e565d5b
 +                                    : std::optional{first};
 +}
 +
++// All of next_event() in turn, looked up a day at a time.
++template <direction SearchDir, bool Leave>
++struct events {
++  struct event {
++    unixtime_t time_;
++    location_idx_t l_;
++  };
++
++  // The first one at t or later, nothing after `latest`.
++  std::optional<unixtime_t> next(timetable const& tt,
++                                 rt_timetable const* rtt,
++                                 std::vector<offset> const& offsets,
++                                 unixtime_t t,
++                                 unixtime_t const latest) {
++    while (!is_better(latest, t)) {
++      if (!from_.has_value() || is_better(t, *from_) || !is_better(t, to_)) {
++        fill(tt, rtt, offsets, t);
++      }
++      auto const it = first_at(t);
++      if (it != end(events_)) {
++        return is_better(latest, it->time_) ? std::nullopt
++                                            : std::optional{it->time_};
++      }
++      t = to_;
++    }
++    return std::nullopt;
++  }
++
++  // For those who arrive (leave) at t instead of a bit earlier (kBwd: later):
++  // is there another vehicle at l for them? Always, if t isn't one of these.
++  bool is_new(location_idx_t const l, unixtime_t const t) const {
++    if (!from_.has_value() || is_better(t, *from_) || !is_better(t, to_)) {
++      return true;
++    }
++    auto it = first_at(t);
++    if (it == end(events_) || it->time_ != t) {
++      return true;
++    }
++    for (; it != end(events_) && it->time_ == t; ++it) {
++      if (it->l_ == l) {
++        return true;
++      }
++    }
++    return false;
++  }
++
++private:
++  static constexpr auto const kFwd = SearchDir == direction::kForward;
++  static constexpr auto const kDep = kFwd == Leave;
++  static constexpr auto const kEvent =
++      kDep ? event_type::kDep : event_type::kArr;
++  static bool is_better(auto a, auto b) { return kFwd ? a < b : a > b; }
++
++  auto first_at(unixtime_t const t) const {
++    return std::lower_bound(begin(events_), end(events_), t,
++                            [](event const& a, unixtime_t const b) {
++                              return is_better(a.time_, b);
++                            });
++  }
++
++  void fill(timetable const& tt,
++            rt_timetable const* rtt,
++            std::vector<offset> const& offsets,
++            unixtime_t const t) {
++    constexpr auto const kDays = 3;
++    from_ = t;
++    to_ = t + duration_t{kFwd ? 1440 : -1440};
++    events_.clear();
++    auto const add_stop = [&](offset const& o, location_idx_t const l) {
++      auto const walk = kDep ? -o.duration() : o.duration();
++      auto const [first_day, _] = tt.day_idx_mam(t - walk);
++      auto const add = [&](unixtime_t const time) {
++        if (!is_better(time + walk, t) && is_better(time + walk, to_)) {
++          events_.push_back({time + walk, l});
++        }
++      };
++      auto const for_each_stop_of = [&](auto const& seq, auto&& fn) {
++        for (auto x = stop_idx_t{0U}; x != seq.size(); ++x) {
++          if (stop{seq[x]}.location_idx() == l &&
++              x != (kDep ? seq.size() - 1U : 0U)) {
++            fn(x);
++          }
++        }
++      };
++      for (auto const r : tt.location_routes_[l]) {
++        for_each_stop_of(tt.route_location_seq_[r], [&](stop_idx_t const x) {
++          for (auto const tr : tt.route_transport_ranges_[r]) {
++            auto const& days = tt.bitfields_[tt.transport_traffic_days_[tr]];
++            auto const offset = tt.event_mam(r, tr, x, kEvent).days();
++            for (auto n = 0; n != kDays; ++n) {
++              auto const day = static_cast<int>(to_idx(first_day)) +
++                               (kFwd ? n : -n) - offset;
++              if (day >= 0 && day < static_cast<int>(kMaxDays) &&
++                  days.test(static_cast<std::size_t>(day))) {
++                add(tt.event_time(
++                    {tr, day_idx_t{static_cast<day_idx_t::value_t>(day)}}, x,
++                    kEvent));
++              }
++            }
++          }
++        });
++      }
++      if (rtt != nullptr) {
++        for (auto const r : rtt->location_rt_transports_[l]) {
++          for_each_stop_of(rtt->rt_transport_location_seq_[r],
++                           [&](stop_idx_t const x) {
++                             add(rtt->unix_event_time(r, x, kEvent));
++                           });
++        }
++      }
++    };
++    for (auto const& o : offsets) {
++      for_each_meta(tt, location_match_mode::kIntermodal, o.target(),
++                    [&](location_idx_t const l) { add_stop(o, l); });
++    }
++    std::sort(begin(events_), end(events_), [](event const& a, event const& b) {
++      return is_better(a.time_, b.time_);
++    });
++  }
++
++  std::vector<event> events_;
++  std::optional<unixtime_t> from_;
++  unixtime_t to_{};
++};
++
 +}  // namespace nigiri::routing
 diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
-index e9ace0c7..3e3407de 100644
+index e9ace0c7..d8b1cf83 100644
 --- a/include/nigiri/routing/raptor/raptor.h
 +++ b/include/nigiri/routing/raptor/raptor.h
 @@ -1,14 +1,19 @@
@@ -693,7 +848,16 @@ index e9ace0c7..3e3407de 100644
        std::vector<via_stop> const& via_stops,
        day_idx_t const base,
        clasz_mask_t const allowed_claszes,
-@@ -77,10 +85,12 @@ struct raptor {
+@@ -70,17 +78,20 @@ struct raptor {
+       bool const is_wheelchair,
+       bool const no_compulsory_reservation,
+       transfer_time_settings const& tts,
+-      profile_idx_t const prf_idx)
++      profile_idx_t const prf_idx,
++      raptor const* const same_query = nullptr)
+       : tt_{tt},
+         rtt_{rtt},
+         n_days_{tt_.internal_interval_days().size().count()},
          n_locations_{tt_.n_locations()},
          n_routes_{tt.n_routes()},
          n_rt_transports_{Rt ? rtt->n_rt_transports() : 0U},
@@ -710,7 +874,7 @@ index e9ace0c7..3e3407de 100644
          is_dest_{is_dest},
          is_via_{is_via},
          dist_to_end_{dist_to_dest},
-@@ -88,7 +98,6 @@ struct raptor {
+@@ -88,7 +99,6 @@ struct raptor {
          lb_{lb},
          via_stops_{via_stops},
          base_{base},
@@ -718,7 +882,18 @@ index e9ace0c7..3e3407de 100644
          prf_idx_{prf_idx},
          allowed_claszes_{allowed_claszes},
          require_bike_transport_{require_bike_transport},
-@@ -114,44 +123,184 @@ struct raptor {
+@@ -98,7 +108,9 @@ struct raptor {
+         transfer_time_settings_{tts} {
+     assert(Vias == via_stops_.size());
+     reset_arrivals();
+-    if (!dist_to_end_.empty()) {
++    if (same_query != nullptr) {
++      end_reachable_ = same_query->end_reachable_;
++    } else if (!dist_to_end_.empty()) {
+       // only used for intermodal queries (dist_to_dest != empty)
+       end_reachable_.resize(n_locations_);
+       for (auto i = 0U; i != dist_to_end_.size(); ++i) {
+@@ -114,44 +126,195 @@ struct raptor {
  
    algo_stats_t get_stats() const { return stats_; }
  
@@ -732,32 +907,46 @@ index e9ace0c7..3e3407de 100644
 +  // the rest of the way) instead of by the number of lines: so it visits most
 +  // routes once, not once per round, and ends as soon as nobody can be earlier.
 +  //
++  // It can go on after that, up to `horizon`: a raptor is either for this or
++  // for execute().
++  //
 +  // After reset_arrivals(), next_start_time() and add_start().
-+  void begin_by_time(unixtime_t const start_time,
-+                     unixtime_t const worst_time_at_dest) {
-+    utl::fill(time_at_dest_, unix_to_delta(base(), worst_time_at_dest));
++  void begin_by_time(unixtime_t const start_time, unixtime_t const horizon) {
++    by_time_ = true;
++    first_ = kInvalid;
++    utl::fill(time_at_dest_, unix_to_delta(base(), horizon));
 +    waiting_ = state_.station_mark_;
 +    start_ = unix_to_delta(base(), start_time);
 +    now_ = start_;
++    settled_ = clamp(start_);
 +    first_day_ = day_of(start_);
 +  }
 +
 +  // Whoever can be there before that has been found.
-+  unixtime_t searched_until() const {
-+    return delta_to_unix(base(), clamp(now_));
-+  }
++  unixtime_t searched_until() const { return delta_to_unix(base(), settled_); }
 +
-+  // Returns true at the end, false after visiting at least `min_routes` and
-+  // getting to `until`.
++  // Returns true at `limit` or, if `to_first`, at the first arrival (that's its
++  // horizon then), false after visiting at least `min_routes` and getting to
++  // `until`.
 +  bool continue_by_time(std::uint64_t const min_routes,
-+                        unixtime_t const until) {
++                        unixtime_t const until,
++                        unixtime_t const limit,
++                        bool const to_first) {
 +    static_assert(Vias == 0U);
 +    constexpr auto const kStep = 40;  // minutes
 +
 +    auto const until_d = unix_to_delta(base(), until);
++    auto const limit_d = unix_to_delta(base(), limit);
 +    auto const visited_before = stats_.n_routes_visited_;
 +    auto labels = round_times_[0U];
 +    while (true) {
++      if (to_first) {
++        time_at_dest_[1U] = get_best(time_at_dest_[1U], first_);
++      }
++      auto const end = get_best(limit_d, time_at_dest_[1U]);
++      if (is_better(end, clamp(now_))) {
++        now_ = is_better(settled_, end) ? end : settled_;
++      }
 +      lb_far_ = dir(now_ - start_);
 +      utl::fill(state_.prev_station_mark_.blocks_, 0U);
 +      utl::fill(state_.station_mark_.blocks_, 0U);
@@ -794,7 +983,8 @@ index e9ace0c7..3e3407de 100644
 +      });
 +
 +      if (!any_marked) {
-+        if (!any_waiting || is_better_or_eq(time_at_dest_[1U], clamp(now_))) {
++        settled_ = any_waiting ? clamp(now_) : time_at_dest_[1U];
++        if (!any_waiting || is_better_or_eq(end, clamp(now_))) {
 +          return true;
 +        }
 +        if (stats_.n_routes_visited_ - visited_before >= min_routes &&
@@ -821,21 +1011,17 @@ index e9ace0c7..3e3407de 100644
 +    }
 +  }
 +
-+  // The earliest arrival, if there is one. Then its times are ready for
-+  // set_bounds_by_time() of the other direction.
-+  std::optional<unixtime_t> finish_by_time() {
-+    // Also where someone got, but too late to go on.
-+    for_each_touched([&](std::size_t const from, std::size_t const to) {
-+      for (auto i = from; i != to; ++i) {
-+        round_times_[0U][i][0U] =
-+            get_best(round_times_[0U][i][0U], round_times_[1U][i][0U]);
-+      }
-+    });
-+    auto first = kInvalid;
++  unixtime_t horizon() const {
++    return delta_to_unix(base(), time_at_dest_[1U]);
++  }
++
++  // The earliest arrival, if the search got that far.
++  std::optional<unixtime_t> first_by_time() const {
++    auto first = first_;
 +    is_dest_.for_each_set_bit([&](std::uint64_t const i) {
 +      first = get_best(first, best_[i][Vias]);
 +    });
-+    return first == kInvalid || is_better(time_at_dest_[1U], first)
++    return first == kInvalid || is_better(settled_, first)
 +               ? std::nullopt
 +               : std::optional{delta_to_unix(base(), first)};
 +  }
@@ -846,7 +1032,7 @@ index e9ace0c7..3e3407de 100644
 +
 +  // How far to look for lower bounds [minutes].
 +  void set_lb_far(int const minutes) { lb_far_ = minutes; }
- 
++
 +  // Whoever waits at a stop looks for a departure on that many days.
 +  void set_max_wait(duration_t const d) {
 +    max_wait_days_ = std::max(kMaxWaitDays, 2 + d.count() / 1440);
@@ -862,7 +1048,7 @@ index e9ace0c7..3e3407de 100644
 +  void add_known_arrival(unsigned const n, unixtime_t const t) {
 +    update_time_at_dest(n, unix_to_delta(base(), t));
 +  }
-+
+ 
 +  // Connections with fewer than n lines may arrive at any time.
 +  void forget_arrivals(unsigned const n) {
 +    std::fill(begin(time_at_dest_), begin(time_at_dest_) + n, kInvalid);
@@ -926,7 +1112,7 @@ index e9ace0c7..3e3407de 100644
      }
  
      if (td_stops != nullptr) {
-@@ -160,6 +309,7 @@ struct raptor {
+@@ -160,6 +323,7 @@ struct raptor {
                                            ? std::numeric_limits<delta_t>::min()
                                            : std::numeric_limits<delta_t>::max();
        td_stops->for_each_set_bit([&](location_idx_t const x) {
@@ -934,7 +1120,7 @@ index e9ace0c7..3e3407de 100644
          for (auto k = std::size_t{0U}; k != n_rows; ++k) {
            for (auto v = std::size_t{0U}; v != Vias + 1U; ++v) {
              dst[k][to_idx(x)][v] = kPassAll;
-@@ -169,16 +319,61 @@ struct raptor {
+@@ -169,16 +333,69 @@ struct raptor {
      }
    }
  
@@ -948,9 +1134,16 @@ index e9ace0c7..3e3407de 100644
 +  }
 +
 +  // Those of a search by time in the other direction: the same for all rounds.
-+  void set_bounds_by_time() {
-+    set_bounds(1U);
++  // It doesn't have to be at its end: only where the clock, less the lower
++  // bound for the rest of the way, hasn't been yet, everything is possible.
++  void set_bounds_by_time(
++      raptor<flip(SearchDir), Rt, Vias, SearchMode> const& o) {
++    bounds_ =
++        std::as_const(o.state_).template get_round_times<Vias>(flip(SearchDir));
++    bounds_last_k_ = 1U;
 +    same_bounds_ = true;
++    bounds_until_ = o.settled_;
++    bounds_lb_ = &o.lb_;
 +  }
 +
 +  static constexpr auto const kNoLimit =
@@ -976,8 +1169,9 @@ index e9ace0c7..3e3407de 100644
    void reset_arrivals() {
      utl::fill(time_at_dest_, kInvalid);
 -    round_times_.reset(kInvalidArray);
++    auto const n_rows = by_time_ ? 2U : kMaxTransfers + 2U;
 +    for_each_touched([&](std::size_t const from, std::size_t const to) {
-+      for (auto k = 0U; k != kMaxTransfers + 2U; ++k) {
++      for (auto k = 0U; k != n_rows; ++k) {
 +        auto const row = &round_times_[k][0U];
 +        std::fill(row + from, row + to, kInvalidArray);
 +      }
@@ -1000,7 +1194,7 @@ index e9ace0c7..3e3407de 100644
      utl::fill(state_.prev_station_mark_.blocks_, 0U);
      utl::fill(state_.station_mark_.blocks_, 0U);
      utl::fill(state_.route_mark_.blocks_, 0U);
-@@ -195,6 +390,7 @@ struct raptor {
+@@ -195,6 +412,7 @@ struct raptor {
          kFwd, loc{tt_, l}, t, v, to_unix(best_[to_idx(l)][v]),
          to_unix(round_times_[0U][to_idx(l)][v]),
          get_best(t, to_unix(best_[to_idx(l)][v])));
@@ -1008,99 +1202,156 @@ index e9ace0c7..3e3407de 100644
      best_[to_idx(l)][v] =
          get_best(unix_to_delta(base(), t), best_[to_idx(l)][v]);
      round_times_[0U][to_idx(l)][v] =
-@@ -206,7 +402,7 @@ struct raptor {
+@@ -206,7 +424,24 @@ struct raptor {
                 std::uint8_t const max_transfers,
                 unixtime_t const worst_time_at_dest,
                 pareto_set<journey>& results) {
 -    auto const end_k = std::min(max_transfers, kMaxTransfers) + 2U;
++    execute(start_time, max_transfers, worst_time_at_dest, results, false);
++  }
++
++  // Goes on where execute() gave up. The worst time and the bounds may be
++  // stricter than then.
++  void resume(unixtime_t const start_time,
++              std::uint8_t const max_transfers,
++              unixtime_t const worst_time_at_dest,
++              pareto_set<journey>& results) {
++    execute(start_time, max_transfers, worst_time_at_dest, results, true);
++  }
++
++  void execute(unixtime_t const start_time,
++               std::uint8_t const max_transfers,
++               unixtime_t const worst_time_at_dest,
++               pareto_set<journey>& results,
++               bool const go_on) {
 +    auto end_k = std::min(max_transfers, kMaxTransfers) + 2U;
  
      auto const d_worst_at_dest = unix_to_delta(base(), worst_time_at_dest);
      for (auto& time_at_dest : time_at_dest_) {
-@@ -215,19 +411,75 @@ struct raptor {
+@@ -215,159 +450,113 @@ struct raptor {
  
      trace_print_init_state();
  
+-    for (auto k = 1U; k != end_k; ++k) {
+-      for (auto i = 0U; i != n_locations_; ++i) {
+-        for (auto v = 0U; v != Vias + 1; ++v) {
+-          best_[i][v] = get_best(round_times_[k][i][v], best_[i][v]);
 +    first_day_ = day_of(unix_to_delta(base(), start_time));
 +    gave_up_ = false;
 +    auto const visited_before = stats_.n_routes_visited_;
 +    routes_limit_ = max_routes_ == kNoLimit ? kNoLimit
 +                                            : visited_before + max_routes_;
-+    auto found = kInvalid;
++    auto found = go_on ? found_ : kInvalid;
 +
 +    // What the marks of the round before were checked with.
 +    auto latest_marked = kInvalid;
-     for (auto k = 1U; k != end_k; ++k) {
--      for (auto i = 0U; i != n_locations_; ++i) {
--        for (auto v = 0U; v != Vias + 1; ++v) {
--          best_[i][v] = get_best(round_times_[k][i][v], best_[i][v]);
-+      for_each_touched([&](std::size_t const from, std::size_t const to) {
-+        auto const row = &round_times_[k][0U];
-+        for (auto i = from; i != to; ++i) {
-+          for (auto v = 0U; v != Vias + 1; ++v) {
-+            best_[i][v] = get_best(row[i][v], best_[i][v]);
++    auto const first_k = go_on ? round_ : 1U;
++    for (auto k = first_k; k != end_k; ++k) {
++      auto const is_begun = go_on && k == first_k;
++      if (!is_begun) {
++        for_each_touched([&](std::size_t const from, std::size_t const to) {
++          auto const row = &round_times_[k][0U];
++          for (auto i = from; i != to; ++i) {
++            for (auto v = 0U; v != Vias + 1; ++v) {
++              best_[i][v] = get_best(row[i][v], best_[i][v]);
++            }
++          }
++        });
++        auto at_dest = kInvalid;
++        is_dest_.for_each_set_bit([&](std::uint64_t const i) {
++          update_time_at_dest(k, best_[i][Vias]);
++          at_dest = get_best(at_dest, best_[i][Vias]);
++        });
++
++        if (at_dest != found && is_better_or_eq(at_dest, d_worst_at_dest)) {
++          found = at_dest;
++          if (next_arrival_) {
++            auto const next = next_arrival_(to_unix(found));
++            if (!next.has_value()) {
++              break;
++            }
++            update_time_at_dest(k, unix_to_delta(base(), *next));
++          }
++          if (more_routes_ != kNoLimit) {
++            auto const n = stats_.n_routes_visited_;
++            routes_limit_ = std::min(
++                routes_limit_, n + 2U * (n - visited_before) + more_routes_);
 +          }
          }
 -      }
-+      });
-+      auto at_dest = kInvalid;
-       is_dest_.for_each_set_bit([&](std::uint64_t const i) {
-         update_time_at_dest(k, best_[i][Vias]);
-+        at_dest = get_best(at_dest, best_[i][Vias]);
-       });
+-      is_dest_.for_each_set_bit([&](std::uint64_t const i) {
+-        update_time_at_dest(k, best_[i][Vias]);
+-      });
  
-+      if (at_dest != found) {
-+        found = at_dest;
-+        if (next_arrival_) {
-+          auto const next = next_arrival_(to_unix(found));
-+          if (!next.has_value()) {
-+            break;
+-      auto any_marked = false;
+-      state_.station_mark_.for_each_set_bit([&](std::uint64_t const i) {
+-        for (auto const& r : tt_.location_routes_[location_idx_t{i}]) {
+-          any_marked = true;
+-          state_.route_mark_.set(to_idx(r), true);
+-        }
+-        if constexpr (Rt) {
+-          for (auto const& rt_t :
+-               rtt_->location_rt_transports_[location_idx_t{i}]) {
++        auto any_marked = false;
++        auto const check_marks =
++            lines_ != nullptr || time_at_dest_[k] != latest_marked;
++        latest_marked = time_at_dest_[k];
++        state_.station_mark_.for_each_set_bit([&](std::uint64_t const i) {
++          // Marked before the arrival was known, now too late to board: the
++          // lookup of a departure would find nothing.
++          if (check_marks &&
++              is_too_late(k, i,
++                          lines_ == nullptr
++                              ? time_at_dest_[k]
++                              : latest_arrival_via(
++                                    k - 1U, static_cast<std::uint32_t>(i)))) {
++            auto has_rt = false;
++            if constexpr (Rt) {
++              has_rt =
++                  !rtt_->location_rt_transports_[location_idx_t{i}].empty();
++            }
++            if (!has_rt) {
++              state_.station_mark_.set(i, false);
++              return;
++            }
 +          }
-+          update_time_at_dest(k, unix_to_delta(base(), *next));
-+        }
-+        if (more_routes_ != kNoLimit) {
-+          auto const n = stats_.n_routes_visited_;
-+          routes_limit_ = std::min(
-+              routes_limit_, n + 2U * (n - visited_before) + more_routes_);
-+        }
-+      }
-+
-       auto any_marked = false;
-+      auto const check_marks =
-+          lines_ != nullptr || time_at_dest_[k] != latest_marked;
-+      latest_marked = time_at_dest_[k];
-       state_.station_mark_.for_each_set_bit([&](std::uint64_t const i) {
-+        // Marked before the arrival was known, now too late to board: the
-+        // lookup of a departure would find nothing.
-+        if (check_marks &&
-+            is_too_late(k, i,
-+                        lines_ == nullptr
-+                            ? time_at_dest_[k]
-+                            : latest_arrival_via(
-+                                  k - 1U, static_cast<std::uint32_t>(i)))) {
-+          auto has_rt = false;
++          auto const all_lines = lines_ == nullptr ||
++                                 time_at_dest_[k] == time_at_dest_.back() ||
++                                 !is_too_late(k, i, time_at_dest_.back());
++          for (auto const& r : tt_.location_routes_[location_idx_t{i}]) {
++            if (!all_lines && is_too_late(k, i, latest_arrival_with(k, r))) {
++              continue;
++            }
+             any_marked = true;
+-            state_.rt_transport_mark_.set(to_idx(rt_t), true);
++            state_.route_mark_.set(to_idx(r), true);
++          }
 +          if constexpr (Rt) {
-+            has_rt = !rtt_->location_rt_transports_[location_idx_t{i}].empty();
-+          }
-+          if (!has_rt) {
-+            state_.station_mark_.set(i, false);
-+            return;
-+          }
-+        }
-+        auto const all_lines = lines_ == nullptr ||
-+                               time_at_dest_[k] == time_at_dest_.back() ||
-+                               !is_too_late(k, i, time_at_dest_.back());
-         for (auto const& r : tt_.location_routes_[location_idx_t{i}]) {
-+          if (!all_lines && is_too_late(k, i, latest_arrival_with(k, r))) {
-+            continue;
-+          }
-           any_marked = true;
-           state_.route_mark_.set(to_idx(r), true);
++            for (auto const& rt_t :
++                 rtt_->location_rt_transports_[location_idx_t{i}]) {
++              any_marked = true;
++              state_.rt_transport_mark_.set(to_idx(rt_t), true);
++            }
+           }
++        });
++
++        if (!any_marked) {
++          trace_print_state_after_round();
++          break;
          }
-@@ -248,123 +500,13 @@ struct raptor {
-       std::swap(state_.prev_station_mark_, state_.station_mark_);
-       utl::fill(state_.station_mark_.blocks_, 0U);
+-      });
  
+-      if (!any_marked) {
+-        trace_print_state_after_round();
+-        break;
++        std::swap(state_.prev_station_mark_, state_.station_mark_);
++        utl::fill(state_.station_mark_.blocks_, 0U);
++        next_route_ = 0U;
+       }
+ 
+-      std::swap(state_.prev_station_mark_, state_.station_mark_);
+-      utl::fill(state_.station_mark_.blocks_, 0U);
+-
 -      bool const clasz_filter = allowed_claszes_ != all_clasz_allowed();
 -      uint8_t const filters =
 -          static_cast<uint8_t>(clasz_filter << 4) |
@@ -1108,7 +1359,7 @@ index e9ace0c7..3e3407de 100644
 -          static_cast<uint8_t>(require_car_transport_ << 2) |
 -          static_cast<uint8_t>(is_wheelchair_ << 1) |
 -          static_cast<uint8_t>(no_compulsory_reservation_ << 0);
-+      any_marked |= loop_marked(k);
++      loop_marked(k);
  
 -      any_marked |= [&]() {
 -        switch (filters) {
@@ -1221,12 +1472,18 @@ index e9ace0c7..3e3407de 100644
 -          }
 -        }();
 +      if (gave_up_) {
++        round_ = k;
++        found_ = found;
 +        end_k = k;
 +        break;
        }
  
-       if (!any_marked) {
-@@ -382,6 +524,7 @@ struct raptor {
+-      if (!any_marked) {
++      if (!state_.station_mark_.any()) {
+         trace_print_state_after_round();
+         break;
+       }
+@@ -382,6 +571,7 @@ struct raptor {
        update_intermodal_footpaths(k);
        update_footpaths(k);
        update_td_offsets(k);
@@ -1234,10 +1491,13 @@ index e9ace0c7..3e3407de 100644
  
        trace_print_state_after_round();
      }
-@@ -423,28 +566,148 @@ struct raptor {
+@@ -423,28 +613,152 @@ struct raptor {
    }
  
  private:
++  template <direction, bool, via_offset_t, search_mode>
++  friend struct raptor;
++
 +  // The event times of one route, looked up once for all its stops.
 +  struct route_times {
 +    route_times(timetable const& tt, route_idx_t const r)
@@ -1262,7 +1522,8 @@ index e9ace0c7..3e3407de 100644
 +
 +  // What the last search for the next vehicle of a route found, and the vehicle
 +  // just missed there. Vehicles of a route don't overtake each other: where the
-+  // missed one can't be caught either, the next one is the same.
++  // missed one can't be caught either, the next one is the same. (It may be too
++  // late there, then its arrival is.)
 +  struct last_search {
 +    transport found_{};
 +    transport_idx_t missed_{transport_idx_t::invalid()};
@@ -1287,10 +1548,9 @@ index e9ace0c7..3e3407de 100644
      } else {
 -      return 0U;
 +      return is_better_loose(t, time_at_dest);
-     }
-   }
- 
--  bool lb_reachable(std::uint32_t const i) const {
++    }
++  }
++
 +  // The latest arrival that's still of use after `lines` lines in total.
 +  delta_t latest_arrival(unsigned const lines) const {
 +    return time_at_dest_[std::min(
@@ -1319,15 +1579,16 @@ index e9ace0c7..3e3407de 100644
 +          within_lb(static_cast<std::uint32_t>(i), t, latest)) {
 +        return false;
 +      }
-+    }
+     }
 +    return true;
 +  }
 +
 +  // Only for debug output.
 +  std::uint16_t get_lb(std::uint32_t const i) {
 +    return kUseLowerBounds ? lb_.all()[i] : 0U;
-+  }
-+
+   }
+ 
+-  bool lb_reachable(std::uint32_t const i) const {
 +  [[gnu::always_inline]] bool lb_reachable(std::uint32_t const i) {
      if constexpr (kUseLowerBounds) {
 -      assert(i < lb_.size());
@@ -1390,7 +1651,7 @@ index e9ace0c7..3e3407de 100644
    // For ping: comparison has to be <= instead of < so cells with equal arrival
    // times are still populated. Otherwise, the ping bounds are too strict for
    // pong to still find all optimal journeys.
-@@ -463,10 +726,10 @@ private:
+@@ -463,9 +777,24 @@ private:
        return true;
      }
  
@@ -1398,12 +1659,25 @@ index e9ace0c7..3e3407de 100644
 +    assert(same_bounds_ || k <= bounds_last_k_);
      assert(v <= Vias);
  
--    auto const row = bounds_[bounds_last_k_ - k];
-+    auto const row = bounds_[same_bounds_ ? 0U : bounds_last_k_ - k];
++    if constexpr (Vias == 0U) {
++      if (same_bounds_) {
++        auto const change = adjusted_transfer_time(
++            transfer_time_settings_,
++            static_cast<int>(
++                tt_.locations_.transfer_time_[location_idx_t{l}].count()));
++        // Row 1 also has who got there too late to go on.
++        auto const a = bounds_[0U][l][0U];
++        auto const b = bounds_[1U][l][0U];
++        return is_better_or_eq(t, (is_better(a, b) ? b : a) + dir(change)) ||
++               !bounds_lb_->within(static_cast<std::uint32_t>(l),
++                                   dir(t - bounds_until_) - change);
++      }
++    }
++
+     auto const row = bounds_[bounds_last_k_ - k];
      auto const slot = Vias - v;
      auto const via_stays = [&](std::size_t const stop) {
-       auto stays = 0;
-@@ -488,6 +751,132 @@ private:
+@@ -488,6 +817,135 @@ private:
      return is_better_or_eq(t, row[l][slot] + transfer + dir(stays_l));
    }
  
@@ -1459,6 +1733,9 @@ index e9ace0c7..3e3407de 100644
 +    }();
 +
 +    if constexpr (Rt) {
++      if (gave_up_) {
++        return any_marked;
++      }
 +      any_marked |= [&]() {
 +        switch (filters) {
 +          case 0b00000:
@@ -1536,7 +1813,7 @@ index e9ace0c7..3e3407de 100644
    template <bool WithClaszFilter,
              bool WithBikeFilter,
              bool WithCarFilter,
-@@ -495,6 +884,7 @@ private:
+@@ -495,6 +953,7 @@ private:
              bool WithReservationNotRequiredFilter>
    bool loop_routes(unsigned const k) {
      auto any_marked = false;
@@ -1544,12 +1821,16 @@ index e9ace0c7..3e3407de 100644
      state_.route_mark_.for_each_set_bit([&](auto const r_idx) {
        auto const r = route_idx_t{r_idx};
  
-@@ -546,7 +936,15 @@ private:
+@@ -546,7 +1005,19 @@ private:
          }
        }
  
++      if (r_idx < next_route_ || gave_up_) {
++        return;
++      }
 +      if (stats_.n_routes_visited_ >= routes_limit_) {
 +        gave_up_ = true;
++        next_route_ = r_idx;
 +        return;
 +      }
 +
@@ -1560,7 +1841,7 @@ index e9ace0c7..3e3407de 100644
        trace("┊ ├k={} updating route {}\n", k, r);
  
        any_marked |= [&]() {
-@@ -720,9 +1118,9 @@ private:
+@@ -720,9 +1191,9 @@ private:
  
          if (is_better(fp_target_time, best_[i][target_v]) &&
              is_better_loose(fp_target_time, time_at_dest_[k])) {
@@ -1573,7 +1854,7 @@ index e9ace0c7..3e3407de 100644
              ++stats_.fp_update_prevented_by_lower_bound_;
              continue;
            }
-@@ -779,12 +1177,11 @@ private:
+@@ -779,12 +1250,11 @@ private:
              continue;
            }
  
@@ -1589,7 +1870,7 @@ index e9ace0c7..3e3407de 100644
            auto const target_v = target_is_via ? start_v + 1 : start_v;
            auto stay = 0_minutes;
            if (start_is_via) {
-@@ -801,15 +1198,15 @@ private:
+@@ -801,15 +1271,15 @@ private:
  
            if (bounds_last_k_ == 0U &&
                is_better(fp_target_time, best_[target][target_v])) {
@@ -1608,7 +1889,7 @@ index e9ace0c7..3e3407de 100644
                ++stats_.fp_update_prevented_by_lower_bound_;
                trace_upd(
                    "┊ ├k={} *** LB NO UPD: (from={}, tmp={}) --{}--> (to={}, "
-@@ -889,12 +1286,11 @@ private:
+@@ -889,12 +1359,11 @@ private:
  
                auto const target = to_idx(fp_target);
  
@@ -1624,7 +1905,7 @@ index e9ace0c7..3e3407de 100644
                auto const target_v = target_is_via ? start_v + 1 : start_v;
                auto stay = 0_minutes;
                if (start_is_via) {
-@@ -909,15 +1305,14 @@ private:
+@@ -909,15 +1378,14 @@ private:
  
                if (bounds_last_k_ == 0U &&
                    is_better(fp_target_time, best_[target][target_v])) {
@@ -1642,7 +1923,7 @@ index e9ace0c7..3e3407de 100644
                    ++stats_.fp_update_prevented_by_lower_bound_;
                    trace_upd(
                        "┊ ├k={} *** LB NO TD FP UPD: (from={}, tmp={}) --{}--> "
-@@ -1006,6 +1401,7 @@ private:
+@@ -1006,6 +1474,7 @@ private:
                  to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
              if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -1650,7 +1931,7 @@ index e9ace0c7..3e3407de 100644
                round_times_[k][kIntermodalTarget][Vias] = end_time;
                best_[kIntermodalTarget][Vias] = end_time;
                update_time_at_dest(k, end_time);
-@@ -1033,6 +1429,7 @@ private:
+@@ -1033,6 +1502,7 @@ private:
              to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
          if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -1658,7 +1939,7 @@ index e9ace0c7..3e3407de 100644
            round_times_[k][kIntermodalTarget][Vias] = end_time;
            best_[kIntermodalTarget][Vias] = end_time;
            update_time_at_dest(k, end_time);
-@@ -1057,6 +1454,7 @@ private:
+@@ -1057,6 +1527,7 @@ private:
  
            if (is_better_loose(end_time, time_at_dest_[k]) &&
                is_better(end_time, best_[kIntermodalTarget][Vias])) {
@@ -1666,7 +1947,7 @@ index e9ace0c7..3e3407de 100644
              round_times_[k][kIntermodalTarget][Vias] = end_time;
              best_[kIntermodalTarget][Vias] = end_time;
              update_time_at_dest(k, end_time);
-@@ -1142,10 +1540,8 @@ private:
+@@ -1142,10 +1613,8 @@ private:
              auto current_best = get_best(round_times_[k - 1][l_idx][v],
                                           tmp_[l_idx][v], best_[l_idx][v]);
  
@@ -1679,7 +1960,7 @@ index e9ace0c7..3e3407de 100644
                  within_bounds(k, l_idx, by_transport, v)) {
                trace_upd(
                    "┊ │k={}    RT | name={}, dbg={}, "
-@@ -1170,10 +1566,6 @@ private:
+@@ -1170,10 +1639,6 @@ private:
          }
        }
  
@@ -1690,7 +1971,7 @@ index e9ace0c7..3e3407de 100644
        if (is_last || !(stp.can_start<SearchDir>(is_wheelchair_)) ||
            !state_.prev_station_mark_[l_idx]) {
          continue;
-@@ -1196,10 +1588,13 @@ private:
+@@ -1196,10 +1661,13 @@ private:
              bool WithSectionWheelchairFilter,
              bool WithSectionReservationNotRequiredFilter>
    bool update_route(unsigned const k, route_idx_t const r) {
@@ -1705,7 +1986,7 @@ index e9ace0c7..3e3407de 100644
      auto const n_stops = stop_seq.size();
  
      for (auto i = 0U; i != n_stops; ++i) {
-@@ -1243,10 +1638,10 @@ private:
+@@ -1243,10 +1711,10 @@ private:
                auto& to = et[e][o];
                if (!to.is_valid() ||
                    is_better(
@@ -1718,7 +1999,7 @@ index e9ace0c7..3e3407de 100644
                            kFwd ? event_type::kArr : event_type::kDep))) {
                  to = from;
                }
-@@ -1274,8 +1669,9 @@ private:
+@@ -1274,8 +1742,9 @@ private:
                  (kFwd ? stp.out_allowed() : stp.in_allowed()));
              continue;
            }
@@ -1730,7 +2011,7 @@ index e9ace0c7..3e3407de 100644
  
            if (current_best[cs] == kInvalid) {
              current_best[cs] = get_best(round_times_[k - 1][l_idx][cs],
-@@ -1284,10 +1680,10 @@ private:
+@@ -1284,10 +1753,10 @@ private:
  
            assert(by_transport != std::numeric_limits<delta_t>::min() &&
                   by_transport != std::numeric_limits<delta_t>::max());
@@ -1745,7 +2026,7 @@ index e9ace0c7..3e3407de 100644
                within_bounds(k, l_idx, by_transport, cs)) {
              trace_upd(
                  "┊ │k={} cs={}    name={}, dbg={}, "
-@@ -1333,21 +1729,25 @@ private:
+@@ -1333,21 +1802,25 @@ private:
          auto& fresh = et[v][0];
          auto const et_time_at_stop =
              fresh.is_valid()
@@ -1775,7 +2056,7 @@ index e9ace0c7..3e3407de 100644
                                  kFwd ? event_type::kDep : event_type::kArr),
                     et_time_at_stop))) {
              fresh = new_et;
-@@ -1365,16 +1765,63 @@ private:
+@@ -1365,16 +1838,63 @@ private:
      return any_marked;
    }
  
@@ -1842,7 +2123,7 @@ index e9ace0c7..3e3407de 100644
  
      auto const seek_first_day = [&]() {
        return linear_lb(get_begin_it(event_times), get_end_it(event_times),
-@@ -1388,41 +1835,47 @@ private:
+@@ -1388,41 +1908,47 @@ private:
            k, tt_.to_unixtime(day_at_stop, mam_at_stop), stop_idx,
            loc{tt_, stop{tt_.route_location_seq_[r][stop_idx]}.location_idx()});
  
@@ -1903,7 +2184,7 @@ index e9ace0c7..3e3407de 100644
          if (i == 0U && !is_better_or_eq(mam_at_stop.count(), ev_mam)) {
            trace(
                "┊ │k={}      => transport={}, name={}, dbg={}, day={}/{}, "
-@@ -1458,6 +1911,23 @@ private:
+@@ -1458,6 +1984,23 @@ private:
      return {};
    }
  
@@ -1927,7 +2208,7 @@ index e9ace0c7..3e3407de 100644
    bool is_transport_active(transport_idx_t const t, day_idx_t const day) const {
      if constexpr (Rt) {
        return rtt_->is_transport_active(t, day);
-@@ -1466,12 +1936,15 @@ private:
+@@ -1466,12 +2009,15 @@ private:
      }
    }
  
@@ -1946,7 +2227,18 @@ index e9ace0c7..3e3407de 100644
    }
  
    delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
-@@ -1528,6 +2001,7 @@ private:
+@@ -1497,6 +2043,10 @@ private:
+     if constexpr (SearchMode == search_mode::kOneToAll) {
+       return;
+     }
++    if (by_time_) {
++      first_ = get_best(first_, t);
++      return;
++    }
+     for (auto i = k; i != time_at_dest_.size(); ++i) {
+       time_at_dest_[i] = get_best(time_at_dest_[i], t);
+     }
+@@ -1528,6 +2078,7 @@ private:
    std::uint32_t n_locations_, n_routes_, n_rt_transports_;
    raptor_state& state_;
    bitvec end_reachable_;
@@ -1954,7 +2246,7 @@ index e9ace0c7..3e3407de 100644
    std::span<std::array<delta_t, Vias + 1>> tmp_;
    std::span<std::array<delta_t, Vias + 1>> best_;
    flat_matrix_view<std::array<delta_t, Vias + 1>> round_times_;
-@@ -1535,13 +2009,31 @@ private:
+@@ -1535,13 +2086,40 @@ private:
    std::array<bitvec, kMaxVias> const& is_via_;
    std::vector<std::uint16_t> const& dist_to_end_;
    hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_end_;
@@ -1972,16 +2264,25 @@ index e9ace0c7..3e3407de 100644
    flat_matrix_view<std::array<delta_t, Vias + 1U> const> bounds_;
    unsigned bounds_last_k_{0U};
 +  bool same_bounds_{false};
++  int bounds_until_{0};
++  lower_bounds* bounds_lb_{nullptr};
 +
 +  // See set_budget() and set_next_arrival().
 +  std::uint64_t max_routes_{kNoLimit}, more_routes_{kNoLimit};
 +  std::uint64_t routes_limit_{kNoLimit};
 +  std::function<std::optional<unixtime_t>(unixtime_t)> next_arrival_;
 +  bool gave_up_{false};
++  // Where it gave up, for resume().
++  unsigned round_{0U};
++  std::uint64_t next_route_{0U};
++  delta_t found_{kInvalid};
 +
-+  // Search by time: reached stops that wait for their turn, and the clock.
++  // Search by time: reached stops that wait for their turn, the clock, the time
++  // up to which it is done and the first arrival.
++  bool by_time_{false};
 +  bitvec waiting_;
 +  int start_{0}, now_{0};
++  delta_t settled_{0}, first_{kInvalid};
 +  int first_day_{0};
 +
    profile_idx_t prf_idx_{0U};
@@ -2150,7 +2451,7 @@ index 608bb6e3..48e6dbf6 100644
    bitvec prev_station_mark_;
    bitvec route_mark_;
 diff --git a/include/nigiri/routing/search.h b/include/nigiri/routing/search.h
-index ae0cf9c7..615b970d 100644
+index ae0cf9c7..58d51aa9 100644
 --- a/include/nigiri/routing/search.h
 +++ b/include/nigiri/routing/search.h
 @@ -10,15 +10,17 @@
@@ -2172,7 +2473,7 @@ index ae0cf9c7..615b970d 100644
  #include "nigiri/routing/start_times.h"
  #include "nigiri/rt/rt_timetable.h"
  #include "nigiri/timetable.h"
-@@ -34,7 +36,7 @@ struct search_state {
+@@ -34,12 +36,13 @@ struct search_state {
    search_state& operator=(search_state&&) = default;
    ~search_state() = default;
  
@@ -2181,7 +2482,13 @@ index ae0cf9c7..615b970d 100644
    bitvec is_destination_;
    std::array<bitvec, kMaxVias> is_via_;
    std::vector<std::uint16_t> dist_to_dest_;
-@@ -115,7 +117,7 @@ struct search {
+   std::vector<start> starts_;
+   pareto_set<journey> results_;
++  quick_search_limits limits_;
+ };
+ 
+ struct search_stats {
+@@ -115,7 +118,7 @@ struct search {
        auto lb_span = get_otel_tracer()->StartSpan("lower bounds");
        auto lb_scope = opentelemetry::trace::Scope{lb_span};
        UTL_START_TIMING(lb);
@@ -2190,7 +2497,7 @@ index ae0cf9c7..615b970d 100644
            tt_, q_,
            (kFwd ? tt_.fwd_search_lb_graph_[q_.prf_idx_]
                  : tt_.bwd_search_lb_graph_[q_.prf_idx_]),
-@@ -124,8 +126,7 @@ struct search {
+@@ -124,8 +127,7 @@ struct search {
                                      : rtt_->bwd_search_lb_graph_has_edges_)),
            (rtt_ == nullptr ? nullptr
                             : &(kFwd ? rtt_->fwd_search_lb_graph_
@@ -2200,7 +2507,7 @@ index ae0cf9c7..615b970d 100644
        UTL_STOP_TIMING(lb);
        stats_.lb_time_ = static_cast<std::uint64_t>(UTL_TIMING_MS(lb));
  
-@@ -137,7 +138,7 @@ struct search {
+@@ -137,7 +139,7 @@ struct search {
          trace_upd("dest {}: {}\n", loc{tt_, o.target()}, o.duration());
        }
        for (auto const [l, lb] :
@@ -2209,7 +2516,7 @@ index ae0cf9c7..615b970d 100644
          if (lb != std::numeric_limits<std::decay_t<decltype(lb)>>::max()) {
            trace_upd("lb {}: {}\n", loc{tt_, location_idx_t{l}}, lb);
          }
-@@ -224,6 +225,14 @@ struct search {
+@@ -224,6 +226,14 @@ struct search {
        add_start_labels(q_.start_time_, true);
      }
  
@@ -2224,7 +2531,7 @@ index ae0cf9c7..615b970d 100644
      auto const processing_start_time = std::chrono::steady_clock::now();
      auto const is_timeout_reached = [&]() {
        if (timeout_) {
-@@ -239,6 +248,16 @@ struct search {
+@@ -239,6 +249,16 @@ struct search {
  
        search_interval();
  
@@ -2241,7 +2548,7 @@ index ae0cf9c7..615b970d 100644
        if (state_.results_.empty() || is_ontrip() ||
            n_results_in_interval() >= q_.min_connection_count_ ||
            is_timeout_reached()) {
-@@ -296,7 +315,7 @@ struct search {
+@@ -296,7 +316,7 @@ struct search {
                           kBwd);
          if constexpr (kBwd) {
            trace("dir=BWD, interval extension earlier -> reset state\n");
@@ -2250,7 +2557,7 @@ index ae0cf9c7..615b970d 100644
            remove_ontrip_results();
          }
        }
-@@ -306,7 +325,7 @@ struct search {
+@@ -306,7 +326,7 @@ struct search {
                           kFwd);
          if constexpr (kFwd) {
            trace("dir=BWD, interval extension later -> reset state\n");
@@ -2259,7 +2566,7 @@ index ae0cf9c7..615b970d 100644
            remove_ontrip_results();
          }
        }
-@@ -344,6 +363,14 @@ struct search {
+@@ -344,6 +364,14 @@ struct search {
              .algo_stats_ = algo_.get_stats().to_map()};
    }
  
@@ -2274,7 +2581,7 @@ index ae0cf9c7..615b970d 100644
  private:
    bool is_ontrip() const {
      return holds_alternative<unixtime_t>(q_.start_time_);
-@@ -416,6 +443,137 @@ private:
+@@ -416,6 +444,137 @@ private:
      });
    }
  
@@ -2412,7 +2719,7 @@ index ae0cf9c7..615b970d 100644
    void search_interval() {
      auto span = get_otel_tracer()->StartSpan("search::search_interval");
      auto scope = opentelemetry::trace::Scope{span};
-@@ -427,32 +585,58 @@ private:
+@@ -427,32 +586,58 @@ private:
            return a.time_at_start_ == b.time_at_start_;
          },
          [&](auto&& from_it, auto&& to_it) {
@@ -2485,7 +2792,7 @@ index ae0cf9c7..615b970d 100644
  
            for (auto& j : state_.results_) {
              if (!j.is_reconstructed_ && !j.error_ &&
-@@ -502,6 +686,12 @@ private:
+@@ -502,6 +687,12 @@ private:
    duration_t fastest_direct_;
    Algo algo_;
    std::optional<std::chrono::seconds> timeout_;
@@ -2689,10 +2996,10 @@ index e5ba8958..a71be0fb 100644
      clasz_mask_t const allowed_claszes,
 diff --git a/src/routing/lower_bounds.cc b/src/routing/lower_bounds.cc
 new file mode 100644
-index 00000000..53e6c634
+index 00000000..0057b27f
 --- /dev/null
 +++ b/src/routing/lower_bounds.cc
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,95 @@
 +#include "nigiri/routing/lower_bounds.h"
 +
 +#include "utl/helpers/algorithm.h"
@@ -2743,9 +3050,21 @@ index 00000000..53e6c634
 +    return;
 +  }
 +
++  // Most of the time goes into waiting for memory: load what the next ones
++  // need while this one is processed. (Not in a function of its own: GCC would
++  // drop it.)
 +  auto const d = pq_.top().d_;
 +  while (!pq_.empty() && pq_.top().d_ == d) {
 +    auto const l = pq_.top().l_;
++    if (auto const* const x = pq_.after_top(8U); x != nullptr) {
++      __builtin_prefetch(&dists_[to_idx(x->l_)]);
++      __builtin_prefetch(&lb_[to_idx(x->l_)]);
++      __builtin_prefetch(&graph_->bucket_starts_[to_idx(x->l_)]);
++      __builtin_prefetch(&tt_->locations_.children_.index_[to_idx(x->l_)]);
++    }
++    if (auto const* const x = pq_.after_top(4U); x != nullptr) {
++      __builtin_prefetch(&graph_->data_[graph_->bucket_starts_[to_idx(x->l_)]]);
++    }
 +    if (dijkstra_step(*graph_, has_rt_, rt_graph_, pq_, dists_,
 +                      std::numeric_limits<dist_t>::max())) {
 +      if (lb_[to_idx(l)] == kUnreachable) {
@@ -2791,7 +3110,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..60a5a91b 100644
+index 914c6a2d..97529a7b 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2934,7 +3253,7 @@ index 914c6a2d..60a5a91b 100644
      }
    }
    lb_time += std::chrono::steady_clock::now() - pong_lb_start;
-@@ -211,10 +247,26 @@ routing_result pong(timetable const& tt,
+@@ -211,10 +247,60 @@ routing_result pong(timetable const& tt,
  
    q.flip_dir();
  
@@ -2943,15 +3262,49 @@ index 914c6a2d..60a5a91b 100644
 +  // search back finds who leaves last. Those with fewer lines that take longer
 +  // come at the end.
 +  //
-+  // Whoever starts later isn't there earlier, so the next start time goes on
-+  // from what is known: these three. That's why walks that change with time
-+  // can't have it: a later one may be quicker.
++  // Whoever starts later isn't anywhere earlier. So the next start time goes on
++  // from what is known. That's why walks that change with time can't have it: a
++  // later one may be quicker.
++  //
++  // Both searches are there once for all start times, with labels of their own.
++  // When each stop can be reached at the earliest keeps the search back from
++  // spreading. That one goes from one arrival to the next, and only looks at
++  // what is better than before.
++  using by_time_t = raptor<SearchDir, Rt, Vias, search_mode::kOneToOne>;
++  using back_t = raptor<flip(SearchDir), Rt, Vias, search_mode::kOneToOne>;
++  auto by_time_state = raptor_state{};
++  auto back_state = raptor_state{};
++  auto by_time = std::optional<by_time_t>{};
++  auto back = std::optional<back_t>{};
++  if constexpr (kQuickSearch) {
++    if (quick_search) {
++      by_time.emplace(tt, rtt, by_time_state, ping_is_dest, ping_is_via,
++                      ping_dist_to_dest, q.td_dest_, ping_lb, q.via_stops_,
++                      base_day, q.allowed_claszes_, q.require_bike_transport_,
++                      q.require_car_transport_, q.prf_idx_ == 2U,
++                      q.no_compulsory_reservation_, q.transfer_time_settings_,
++                      q.prf_idx_, &ping);
++      back.emplace(tt, rtt, back_state, pong_is_dest, pong_is_via,
++                   pong_dist_to_dest, q.td_dest_, pong_lb, q.via_stops_,
++                   base_day, q.allowed_claszes_, q.require_bike_transport_,
++                   q.require_car_transport_, q.prf_idx_ == 2U,
++                   q.no_compulsory_reservation_, q.transfer_time_settings_,
++                   q.prf_idx_, &pong);
++    }
++  }
++  auto by_time_started = false;
++  auto by_time_before = std::uint64_t{0U};  // routes visited before its start
++  // The arrival `back` gave up at: it can go on there.
++  auto back_gave_up = std::optional<unixtime_t>{};
++  auto arrivals = events<SearchDir, false>{};
++  auto departures = events<SearchDir, true>{};
++
 +  auto lines = lines_to_dest{};
 +  auto last_start = std::optional<unixtime_t>{};
 +  auto last_lines = 0U;  // Up to that many, last_start knew all of them.
 +  auto first_arrival = std::optional<unixtime_t>{};  // for last_start
-+  // Nobody is there by then, whenever they start.
-+  auto nobody_until = std::optional<unixtime_t>{};
++  // Of those who arrive by then, all are known.
++  auto known_until = std::optional<unixtime_t>{};
 +  constexpr auto const kManyLines = std::numeric_limits<unsigned>::max();
    // ========
    // >> PLAY!
@@ -2961,7 +3314,7 @@ index 914c6a2d..60a5a91b 100644
    auto result = routing_result{
        .journeys_ = &s_state.results_,
        .interval_ = search_interval,
-@@ -225,12 +277,51 @@ routing_result pong(timetable const& tt,
+@@ -225,12 +311,58 @@ routing_result pong(timetable const& tt,
        .algo_stats_ = {}};
    auto start_time =
        kFwd ? search_interval.from_ : search_interval.to_ - duration_t{1};
@@ -3010,10 +3363,17 @@ index 914c6a2d..60a5a91b 100644
 +    kFwd ? ++result.search_stats_.n_execute_bwd_
 +         : ++result.search_stats_.n_execute_fwd_;
 +  };
++  auto const get_stats = [&]() {
++    auto stats = ping.get_stats() + pong.get_stats();
++    if (by_time.has_value()) {
++      stats = stats + by_time->get_stats() + back->get_stats();
++    }
++    return stats;
++  };
    auto const get_result_count = [&](bool const include_too_slow) {
      return utl::count_if(*result.journeys_, [&](journey const& j) {
        return is_validated(j) &&
-@@ -245,10 +336,70 @@ routing_result pong(timetable const& tt,
+@@ -245,10 +377,70 @@ routing_result pong(timetable const& tt,
      }
      return false;
    };
@@ -3088,7 +3448,7 @@ index 914c6a2d..60a5a91b 100644
      // ----
      // PING
      // ----
-@@ -259,120 +410,471 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +451,576 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -3139,13 +3499,17 @@ index 914c6a2d..60a5a91b 100644
 +      if (is_page) {
 +        ping.set_max_wait(max_travel_time);
 +        pong.set_max_wait(max_travel_time);
++        if (by_time.has_value()) {
++          by_time->set_max_wait(max_travel_time);
++          back->set_max_wait(max_travel_time);
++        }
        }
 -      return dominated;
 -    });
 -    if (ping_results.empty()) {
 -      trace_pong("ALL PING RESULTS FILTERED -> QUIT");
 -      break;
-     }
+-    }
 -    utl::sort(ping_results, [](journey const& a, journey const& b) {
 -      return a.transfers_ > b.transfers_;
 -    });
@@ -3157,7 +3521,7 @@ index 914c6a2d..60a5a91b 100644
 -      // Has to happen before pong.reset_arrivals() wipes the shared
 -      // round_times the ping search just filled.
 -      ping.fill_bounds(ping_results.begin()->transfers_ + std::size_t{1U});
--    }
+     }
 -    q.flip_dir();
 -    pong.reset_arrivals();
 -    auto const run_pong = [&](auto& po, journey& ping_j) {
@@ -3165,9 +3529,6 @@ index 914c6a2d..60a5a91b 100644
 -      get_starts(flip(SearchDir), tt, rtt, ping_j.dest_time_, q.start_,
 -                 q.td_start_, q.via_stops_, q.max_start_offset_,
 -                 q.start_match_mode_,
--                 q.start_match_mode_ != location_match_mode::kIntermodal,
--                 starts, false, q.prf_idx_, q.transfer_time_settings_);
--      po.next_start_time();
 +    [[maybe_unused]] auto const at_most_max = [&](int const minutes) {
 +      return duration_t{std::min(minutes, int{max_travel_time.count()})};
 +    };
@@ -3175,7 +3536,7 @@ index 914c6a2d..60a5a91b 100644
 +    auto const start_ping = [&]() {
 +      ping.reset_arrivals();
 +      ping.next_start_time();
-       for (auto const& s : starts) {
++      for (auto const& s : starts) {
 +        trace_pong("--- PING START: {} at time_at_start={} time_at_stop={}",
 +                   loc{tt, s.stop_}, s.time_at_start_, s.time_at_stop_);
 +        ping.add_start(s.stop_, s.time_at_stop_);
@@ -3193,18 +3554,22 @@ index 914c6a2d..60a5a91b 100644
 +      count_ping();
 +    };
 +    // q is flipped.
-+    auto const start_pong = [&](unixtime_t const t) {
++    auto const start_pong = [&](auto& po, unixtime_t const t, auto&& use_stop) {
 +      pong_starts.clear();
 +      get_starts(flip(SearchDir), tt, rtt, t, q.start_, q.td_start_,
 +                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
-+                 q.start_match_mode_ != location_match_mode::kIntermodal,
+                  q.start_match_mode_ != location_match_mode::kIntermodal,
+-                 starts, false, q.prf_idx_, q.transfer_time_settings_);
 +                 pong_starts, false, q.prf_idx_, q.transfer_time_settings_);
-+      pong.next_start_time();
+       po.next_start_time();
+-      for (auto const& s : starts) {
 +      for (auto const& s : pong_starts) {
          trace_pong("---- PONG START: {} at time_at_start={} time_at_stop={}",
                     loc{tt, s.stop_}, s.time_at_start_, s.time_at_stop_);
 -        po.add_start(s.stop_, s.time_at_stop_);
-+        pong.add_start(s.stop_, s.time_at_stop_);
++        if (use_stop(s.stop_)) {
++          po.add_start(s.stop_, s.time_at_stop_);
++        }
        }
 -      po.execute(ping_j.dest_time_, ping_j.transfers_, ping_j.start_time_,
 -                 s_state.results_);
@@ -3238,23 +3603,19 @@ index 914c6a2d..60a5a91b 100644
 +      utl::sort(ping_results, [](journey const& a, journey const& b) {
 +        return a.transfers_ > b.transfers_;
 +      });
- 
--      if (match == end(s_state.results_)) {
--        throw utl::fail(
--            "no pong for transfers={}, start_time={} found, journeys={}",
--            ping_j.transfers_, ping_j.dest_time_,
--            s_state.results_.els_ | std::views::transform(to_tuple));
++
 +      // ----
 +      // PONG
 +      // ----
 +      if constexpr (kPruneWithPingBounds) {
 +        // Turns the round times of the ping search into bounds.
 +        ping.fill_bounds(ping_results.begin()->transfers_ + std::size_t{1U});
-       }
++      }
 +      q.flip_dir();
++      pong.set_lb_far(0);  // The bounds say more.
 +      pong.reset_arrivals();
 +      auto const run_pong = [&](auto& po, journey& ping_j) {
-+        start_pong(ping_j.dest_time_);
++        start_pong(po, ping_j.dest_time_, [](location_idx_t) { return true; });
 +        po.execute(ping_j.dest_time_, ping_j.transfers_, ping_j.start_time_,
 +                   s_state.results_);
 +        count_pong();
@@ -3271,11 +3632,7 @@ index 914c6a2d..60a5a91b 100644
 +              ping_j.transfers_, ping_j.dest_time_,
 +              s_state.results_.els_ | std::views::transform(to_tuple));
 +        }
- 
--      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
--                 ping_j.start_time_, match->dest_time_);
--      if (!match->is_reconstructed_ && !match->error_) {
--        po.reconstruct(q, *match);
++
 +        trace_pong("---- HIT [updating ping start time {} -> {}]\n",
 +                   ping_j.start_time_, match->dest_time_);
 +        if (!match->is_reconstructed_ && !match->error_) {
@@ -3285,14 +3642,23 @@ index 914c6a2d..60a5a91b 100644
 +      };
 +      for (auto& ping_j : ping_results) {
 +        trace_pong("-- PING RESULT: {}", to_tuple(ping_j));
-+
+ 
+-      if (match == end(s_state.results_)) {
+-        throw utl::fail(
+-            "no pong for transfers={}, start_time={} found, journeys={}",
+-            ping_j.transfers_, ping_j.dest_time_,
+-            s_state.results_.els_ | std::views::transform(to_tuple));
 +        if constexpr (kPruneWithPingBounds) {
 +          pong.set_bounds(ping_j.transfers_ + 1U);
 +        }
 +        run_pong(pong, ping_j);
-+      }
+       }
 +      q.flip_dir();
-+
+ 
+-      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
+-                 ping_j.start_time_, match->dest_time_);
+-      if (!match->is_reconstructed_ && !match->error_) {
+-        po.reconstruct(q, *match);
 +      for (auto const& j : ping_results) {
 +        set_next(j.start_time_);
        }
@@ -3330,30 +3696,46 @@ index 914c6a2d..60a5a91b 100644
 +          return n;
 +        };
 +
++        auto const known_all_until = [&](unixtime_t const t) {
++          if (!known_until.has_value() || is_better(*known_until, t)) {
++            known_until = t;
++          }
++        };
++
 +        // From an arrival back to the start: for each number of lines who
-+        // leaves last. It may give up before all of them are found: the missing
-+        // ones leave later than those found, a later start time finds them.
++        // leaves last. It may give up before all of them are found.
 +        auto const search_back = [&](unixtime_t const arrival,
 +                                     std::uint64_t const max_routes,
 +                                     std::uint64_t const more_routes) {
 +          q.flip_dir();
-+          pong.set_lb_far(travel_time(arrival).count());
-+          pong.set_budget(max_routes, more_routes);
++          // The bounds say more than the lower bounds, except close to the
++          // start: whoever starts later isn't there yet. Further away, they are
++          // more work than they save.
++          back->set_lb_far(travel_time(arrival).count() * 3 / 10);
++          back->set_budget(max_routes, more_routes);
++          back->set_bounds_by_time(*by_time);
 +          if (q.dest_match_mode_ == location_match_mode::kIntermodal) {
 +            // Whoever leaves later than that takes the next vehicle.
-+            pong.set_next_arrival([&](unixtime_t const t) {
-+              constexpr auto const kSoon = duration_t{20};
-+              return next_event<SearchDir, true>(tt, rtt, q.destination_,
-+                                                 after(t), add(t, kSoon),
-+                                                 arrival);
++            back->set_next_arrival([&](unixtime_t const t) {
++              return departures.next(tt, rtt, q.destination_, after(t),
++                                     arrival);
 +            });
 +          }
-+          pong.reset_arrivals();
-+          start_pong(arrival);
-+          pong.execute(arrival, q.max_transfers_, start_time,
-+                       s_state.results_);
++          if (back_gave_up == arrival) {
++            back->resume(arrival, q.max_transfers_, start_time,
++                         s_state.results_);
++          } else {
++            if (back_gave_up.has_value()) {
++              back->reset_arrivals();
++            }
++            start_pong(*back, arrival, [&](location_idx_t const l) {
++              return arrivals.is_new(l, arrival);
++            });
++            back->execute(arrival, q.max_transfers_, start_time,
++                          s_state.results_);
++          }
 +          count_pong();
-+          // Without bounds, also those who would have to leave too early.
++          // Also those from before who would have to leave too early.
 +          utl::erase_if(s_state.results_, [&](journey const& j) {
 +            return j.start_time_ == arrival && !j.is_reconstructed_ &&
 +                   !j.error_ && is_better(j.dest_time_, start_time);
@@ -3361,38 +3743,69 @@ index 914c6a2d..60a5a91b 100644
 +          for (auto& j : s_state.results_) {
 +            if (j.start_time_ == arrival && !j.is_reconstructed_ &&
 +                !j.error_) {
-+              pong.reconstruct(q, j);
++              back->reconstruct(q, j);
 +            }
 +          }
-+          if (!pong.gave_up()) {
++          if (back->gave_up()) {
++            back_gave_up = arrival;
++          } else {
++            back_gave_up = std::nullopt;
 +            all_known = arrival;
++            known_all_until(arrival);
 +          }
-+          pong.set_budget(pong_algo_t::kNoLimit, pong_algo_t::kNoLimit);
-+          pong.set_next_arrival({});
 +          q.flip_dir();
-+          return get_fewest_lines(arrival) != kManyLines;
++        };
++        auto const next_arrival = [&](unixtime_t const until) {
++          return arrivals.next(
++              tt, rtt, q.destination_,
++              known_until.has_value() ? after(*known_until) : start_time,
++              until);
++        };
++        // All arrivals until then, if that's not too much work.
++        auto const search_back_until = [&](unixtime_t const until,
++                                           std::uint64_t const max_routes) {
++          auto const end = n_visited(*back) + max_routes;
++          while (n_visited(*back) < end) {
++            auto const arrival = next_arrival(until);
++            if (!arrival.has_value()) {
++              return true;
++            }
++            search_back(*arrival, end - n_visited(*back), back_t::kNoLimit);
++            if (back_gave_up.has_value()) {
++              break;
++            }
++          }
++          return false;
 +        };
 +
 +        auto const latest = add(start_time, max_travel_time);
 +        auto const quick_time = at_most_max(first_limit(
 +            tt, rtt, ping_lb, starts, start_time, max_travel_time.count()));
++        auto const n_by_time = [&]() {
++          return n_visited(*by_time) - by_time_before;
++        };
++        auto const few_routes = s_state.limits_.few_routes_;
++        auto const much_work = [&]() {
++          return n_by_time() * s_state.limits_.go_on_percent_ / 100U;
++        };
 +
 +        // The earliest arrival, if there is one.
 +        auto const search_by_time = [&]() -> std::optional<unixtime_t> {
-+          constexpr auto const kMoreRoutes = std::uint64_t{5000U};
 +          constexpr auto const kMaxTries = 50U;
 +
 +          auto const known = get_known(kManyLines);
-+          auto const ping_before = n_visited(ping);
-+          auto const pong_before = n_visited(pong);
-+          ping.set_lines_to_dest(nullptr);
-+          auto const begin = [&]() {
-+            start_ping();
-+            ping.begin_by_time(start_time, known.value_or(latest));
-+            count_ping();
++          auto const limit = known.value_or(latest);
++          auto const none_before = [&](unixtime_t const t) {
++            known_all_until(t - duration_t{kFwd ? 1 : -1});
 +          };
++          if (known.has_value() && known_until.has_value() &&
++              !is_better(after(*known_until), *known)) {
++            return known;
++          }
++
 +          // The search by rounds, for those who are there by then.
 +          auto const search_until = [&](unixtime_t const arrival) {
++            ping.set_lines_to_dest(nullptr);
 +            ping.set_lb_far(travel_time(arrival).count());
 +            ping.set_next_arrival([&](unixtime_t const t) {
 +              return is_better(arrival, t) ? std::optional{t} : std::nullopt;
@@ -3406,66 +3819,104 @@ index 914c6a2d..60a5a91b 100644
 +            return get_fewest_lines(arrival) != kManyLines;
 +          };
 +
++          auto is_new = false;  // the search by time, from this start time
 +          auto searched_by_rounds = false;
-+          begin();
++          auto const begin = [&]() {
++            by_time->reset_arrivals();
++            by_time->next_start_time();
++            for (auto const& s : starts) {
++              by_time->add_start(s.stop_, s.time_at_stop_);
++            }
++            by_time_before = n_visited(*by_time);
++            by_time_started = true;
++            // Further than needed now: later start times can go on.
++            by_time->begin_by_time(start_time,
++                                   add(latest, duration_t{12 * 60}));
++            count_ping();
++            is_new = true;
++            searched_by_rounds = false;
++          };
++          // The one from an earlier start time is as good as a new one to look
++          // back from the next arrivals, unless that turns out to be more work.
++          if (!by_time_started || ping_dist_to_dest.empty() ||
++              n_by_time() < few_routes ||
++              is_better(by_time->searched_until(), start_time)) {
++            begin();
++          }
++          auto const n_before = n_visited(*by_time) + n_visited(*back);
++          auto const n_back_before = n_visited(*back);
 +          while (true) {
-+            // Twice as far each time.
-+            auto const n_ping = n_visited(ping) - ping_before;
-+            if (ping.continue_by_time(n_ping + 1U,
-+                                      add(start_time, quick_time))) {
-+              auto const first = ping.finish_by_time();
-+              if (!first.has_value() || first == known) {
-+                return known;
++            if (!is_new && n_visited(*by_time) + n_visited(*back) - n_before >
++                               much_work()) {
++              begin();
++            }
++            if (is_new) {
++              // Twice as far each time.
++              if (by_time->continue_by_time(n_by_time() + 1U,
++                                            add(start_time, quick_time), limit,
++                                            true)) {
++                auto const first = by_time->first_by_time();
++                if (!first.has_value() || first == known) {
++                  none_before(limit);
++                  return known;
++                }
++                none_before(*first);
++                // Otherwise, that one is known to take too many lines. And the
++                // search back can only go on to later arrivals.
++                if (is_better(*known_until, *first)) {
++                  search_back(*first, back_t::kNoLimit, 10U * few_routes);
++                }
++                return first;
 +              }
-+              pong.set_bounds_by_time();
-+              search_back(*first, pong_algo_t::kNoLimit, 10U * kMoreRoutes);
-+              return first;
++              known_all_until(by_time->searched_until());
++              if (ping_dist_to_dest.empty()) {
++                continue;
++              }
 +            }
 +
 +            // A long wait on the way, until the morning for example: then the
 +            // search spreads over the whole network, and it's much less work to
 +            // look back from the next vehicles that get to the destination.
-+            auto const until = ping.searched_until();
-+            if (!nobody_until.has_value() || is_better(*nobody_until, until)) {
-+              nobody_until = until;
-+            }
-+            if (ping_dist_to_dest.empty()) {
-+              continue;
-+            }
-+            auto const budget =
-+                (n_visited(ping) - ping_before) / 3U + kMoreRoutes;
-+            for (auto i = 0U; i != kMaxTries; ++i) {
-+              auto const n_pong = n_visited(pong) - pong_before;
-+              if (n_pong >= budget) {
-+                break;
-+              }
-+              auto const t = after(*nobody_until);
-+              auto const next_arrival = next_event<SearchDir, false>(
-+                  tt, rtt, q.destination_, t, t, known.value_or(latest));
-+              if (!next_arrival.has_value() || next_arrival == known) {
++            auto const budget = n_by_time() / 3U + few_routes;
++            auto const max_n_back =
++                (is_new ? n_back_before : n_visited(*back)) + budget;
++            for (auto i = 0U;
++                 (!is_new || i != kMaxTries) && n_visited(*back) < max_n_back;
++                 ++i) {
++              auto const arrival = next_arrival(limit);
++              if (!arrival.has_value() || arrival == known) {
++                none_before(limit);
 +                return known;
 +              }
-+              pong.set_bounds(0U);
-+              if (search_back(*next_arrival, budget - n_pong, kMoreRoutes)) {
-+                return next_arrival;
++              search_back(*arrival, max_n_back - n_visited(*back), few_routes);
++              if (get_fewest_lines(*arrival) != kManyLines) {
++                return arrival;
 +              }
-+              if (pong.gave_up()) {
-+                // No service for a day or longer: then one probably arrives
-+                // with the first vehicle after it. If not, that was much work
-+                // for nothing, so not before the easy ways have failed.
-+                constexpr auto const kLong = duration_t{24 * 60};
-+                constexpr auto const kManyRoutes = 6U * kMoreRoutes;
-+                if (searched_by_rounds || budget < kManyRoutes ||
-+                    travel_time(*next_arrival) < kLong) {
-+                  break;
-+                }
-+                searched_by_rounds = true;
-+                if (search_until(*next_arrival)) {
-+                  return next_arrival;
-+                }
++              if (!back_gave_up.has_value()) {
++                continue;
++              }
++
++              // No service for a day or longer: then one probably arrives with
++              // the first vehicle after it. If not, that was much work for
++              // nothing, so not before the easy ways have failed.
++              if (searched_by_rounds || budget < 6U * few_routes ||
++                  travel_time(*arrival) < s_state.limits_.long_wait_) {
++                break;
++              }
++              searched_by_rounds = true;
++              if (search_until(*arrival)) {
++                return arrival;
++              }
++              known_all_until(*arrival);
++            }
++            if (!is_new && back_gave_up.has_value() &&
++                is_better(by_time->searched_until(), *back_gave_up)) {
++              if (is_better(by_time->horizon(), *back_gave_up)) {
 +                begin();
++              } else {
++                by_time->continue_by_time(n_by_time() / 2U, start_time,
++                                          *back_gave_up, false);
 +              }
-+              nobody_until = next_arrival;
 +            }
 +          }
 +        };
@@ -3515,16 +3966,29 @@ index 914c6a2d..60a5a91b 100644
 +              int{quick_time.count()},
 +              max_lines == kManyLines ? travel_time(*first_arrival).count() + 60
 +                                      : 0));
++          auto const is_complete = [&]() {
++            return needed >= n_lines ||
++                   (n_complete >= n_lines - 1U && fewest_known <= needed);
++          };
++          // With that many lines, a search by rounds is much work, often for
++          // nothing. The next arrivals are looked at anyway, for the next start
++          // times. Those with fewer lines are among them, if they get there
++          // before one that has as few as last_start knew all of.
++          if (n_lines >= s_state.limits_.many_lines_ && !is_page &&
++              !is_complete() && !ping_dist_to_dest.empty()) {
++            if (search_back_until(get_known(n_complete + 1U).value_or(latest),
++                                  much_work())) {
++              needed = n_lines;
++            }
++          }
 +          for (auto const limit : {short_time, max_travel_time}) {
-+            if (needed >= n_lines ||
-+                (n_complete >= n_lines - 1U && fewest_known <= needed)) {
++            if (is_complete()) {
 +              break;
 +            }
 +            // Many lines less to look for, if some of them are found in much
 +            // less time.
-+            constexpr auto const kManyRounds = 5U;
 +            if (limit != max_travel_time &&
-+                (n_lines <= kManyRounds ||
++                (n_lines < s_state.limits_.many_lines_ ||
 +                 travel_time(get_known(n_lines).value_or(latest)) <=
 +                     2 * limit)) {
 +              continue;
@@ -3645,12 +4109,21 @@ index 914c6a2d..60a5a91b 100644
 +      // Out of time before those with fewer lines were known.
 +      page->last_ = page->searched_until_;
 +    }
-+    result.algo_stats_ = (ping.get_stats() + pong.get_stats()).to_map();
++    result.algo_stats_ = get_stats().to_map();
 +    return result;
    }
  
    utl::erase_if(s_state.results_, [&](journey const& j) {
-@@ -479,6 +981,118 @@ routing_result pong(timetable const& tt,
+@@ -401,7 +1049,7 @@ routing_result pong(timetable const& tt,
+ 
+   result.interval_ = {kFwd ? search_interval.from_ : start_time + duration_t{1},
+                       kFwd ? start_time : search_interval.to_};
+-  result.algo_stats_ = (ping.get_stats() + pong.get_stats()).to_map();
++  result.algo_stats_ = get_stats().to_map();
+   result.search_stats_.execute_time_ =
+       std::chrono::duration_cast<std::chrono::milliseconds>(
+           (std::chrono::steady_clock::now() - processing_start_time));
+@@ -479,6 +1127,118 @@ routing_result pong(timetable const& tt,
    return result;
  }
  
@@ -4112,10 +4585,10 @@ index 00000000..d916ddba
 +}
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
 new file mode 100644
-index 00000000..e6962c74
+index 00000000..6c3b758f
 --- /dev/null
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -0,0 +1,860 @@
+@@ -0,0 +1,873 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -4346,6 +4819,17 @@ index 00000000..e6962c74
 +}  // namespace
 +
 +// The quick search first, then what it can't find: as without it.
++// In these small worlds, no search is much work. With tiny limits they go
++// through all that long searches do.
++routing::quick_search_limits get_limits(int const run) {
++  switch (run / 3 % 4) {
++    case 0: return {};
++    case 1: return {3U, 10000U, 2U, 3_hours};
++    case 2: return {20U, 200U, 2U, 3_hours};
++    default: return {3U, 25U, 4U, 3_hours};
++  }
++}
++
 +TEST(routing, quick_search_finds_the_same) {
 +  auto gen = std::mt19937{42U};
 +  auto const rnd = [&](int const from, int const to) {
@@ -4398,6 +4882,7 @@ index 00000000..e6962c74
 +      auto const search = [&](auto&& algo, bool const one_start = false,
 +                              std::optional<profile_idx_t> const prf = {}) {
 +        auto search_state = routing::search_state{};
++        search_state.limits_ = get_limits(run);
 +        auto algo_state = routing::raptor_state{};
 +        auto x = q;
 +        if (one_start) {
@@ -4542,6 +5027,7 @@ index 00000000..e6962c74
 +
 +      auto const search = [&](auto&& algo) -> std::optional<found_t> {
 +        auto search_state = routing::search_state{};
++        search_state.limits_ = get_limits(run);
 +        auto algo_state = routing::raptor_state{};
 +        std::optional<routing::routing_result> const result =
 +            algo(search_state, algo_state);

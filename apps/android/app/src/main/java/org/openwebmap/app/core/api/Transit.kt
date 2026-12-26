@@ -99,7 +99,12 @@ internal data class MotisLeg(
     val steps: Boolean? = null,
     val stepsUnchecked: Boolean? = null,
     val nearbyExit: String? = null,
+    val ifMissed: MotisIfMissed? = null,
 )
+
+/** Set by our transit service (`missedChanges`, apps/transit/src/changes.ts). */
+@Serializable
+internal data class MotisIfMissed(val risky: Boolean = false, val stranded: String? = null, val itinerary: MotisItinerary? = null)
 
 @Serializable
 internal data class MotisItinerary(
@@ -108,6 +113,8 @@ internal data class MotisItinerary(
     val endTime: String = "",
     val transfers: Int = 0,
     val legs: List<MotisLeg> = emptyList(),
+    /** Set by our transit service: the one to suggest, all things weighed. */
+    val recommended: Boolean = false,
 )
 
 @Serializable
@@ -167,6 +174,19 @@ data class TransitStop(
 
 enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
 
+/** What happens when the change to a ride fails. */
+data class IfMissed(
+    /** Alone or with the trip's others it is likely to cost much time: said in the list too. */
+    val risky: Boolean,
+    /** The way on to the destination, by any line. None: there is no other within a day. */
+    val trip: TransitItinerary?,
+    /** Nobody gets there in time any more (apps/transit/src/changes.ts has the rule). */
+    val stranded: Stranded? = null,
+)
+
+/** Not before midnight any more; planned for the night (0:00 to 5:00) and an hour later or more. */
+enum class Stranded { MIDNIGHT, NIGHT }
+
 data class TransitLeg(
     val kind: LegKind,
     val from: TransitStop,
@@ -210,6 +230,7 @@ data class TransitLeg(
     /** A station exit near the final walk, in the timetable's language. */
     val nearbyExit: String? = null,
     val secondClassDepartureForecast: SeatForecast? = null,
+    val ifMissed: IfMissed? = null,
 )
 
 data class TransitItinerary(
@@ -222,6 +243,8 @@ data class TransitItinerary(
     /** Any leg has realtime data. */
     val realTime: Boolean,
     val cancelled: Boolean,
+    /** The service suggests this one: soon there, few changes, little lost if one fails. */
+    val recommended: Boolean = false,
 )
 
 data class TransitPlan(
@@ -464,6 +487,14 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                 "standingRoomOnly" -> SeatForecast.STANDING_ONLY
                 else -> null
             },
+            ifMissed = leg.ifMissed?.let {
+                val stranded = when (it.stranded) {
+                    "midnight" -> Stranded.MIDNIGHT
+                    "night" -> Stranded.NIGHT
+                    else -> null
+                }
+                IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded)
+            },
         )
     }
     return out
@@ -501,6 +532,7 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
         legs = legs,
         realTime = legs.any { l -> l.realTime },
         cancelled = legs.any { l -> l.cancelled },
+        recommended = it.recommended,
     )
 }
 
@@ -652,8 +684,12 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 
 // ---- Requests ----------------------------------------------------------------------------
 
-/** No connection could be planned (`noRoute`: none exists, as far as the data goes). */
-class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * No connection could be planned (`noRoute`: none exists, as far as the data goes; `busy`: too many
+ * trips are being planned, it works again in a moment).
+ */
+class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
+    Exception(message, cause)
 
 data class TransitQuery(
     val from: LngLat,
@@ -677,6 +713,8 @@ data class TransitQuery(
     val bike: Boolean = false,
     /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
     val parkRide: Boolean = false,
+    /** What each missed change costs, and which connection to suggest (more work for the server). */
+    val missedChanges: Boolean = false,
 )
 
 /**
@@ -727,6 +765,14 @@ data class TransitSearch(
         itineraries = ordered.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others },
     )
 
+    /**
+     * The one the service suggests, unless the user prefers something else: fewer transfers, or
+     * means of transport it doesn't use (web: state.tsx `selectTransitDefault`).
+     */
+    val suggested = plan.itineraries.firstOrNull { it.recommended && !it.cancelled }?.takeIf { trip ->
+        !fewerTransfers && (usesPreferredMode(trip) || plan.itineraries.none(::usesPreferredMode))
+    }
+
     /** Only alternatives were found. */
     val preferredModesMissing = preferredModes.isNotEmpty() && plan.itineraries.isNotEmpty() && plan.itineraries.none(::usesPreferredMode)
 }
@@ -774,6 +820,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
+        if (q.missedChanges) add("missedChanges" to "true")
     }
 }
 
@@ -793,13 +840,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
 
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T {
         val res = try {
-            http.get(path, query)
+            // (429: the service's "too many plans, try later")
+            http.get(path, query).also { it.checkShare() }
         } catch (e: ApiException) {
             throw TransitException(e.message ?: "transit failed", cause = e)
         }
         // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
-        // 429 is the service's "too many plans, try later": an error to retry, no "none found"
-        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499 && res.status != 429)
+        // 503 is the service's "busy": too many plans, of everyone's
+        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499, busy = res.status == 503)
         return runCatching { lenientJson.decodeFromString<T>(res.body) }.getOrElse { throw TransitException("transit: unreadable answer", cause = it) }
     }
 

@@ -36,12 +36,36 @@ data class Place(
     val addr: PlaceAddr? = null,
     /** The map's default name when the displayed name is a translation. */
     val localName: String? = null,
+    /** An address's street in the other languages, only of a search result (web: `Place.streetNames`). */
+    @Transient val streetNames: List<String> = emptyList(),
+    /** Its abbreviations and official names, only of a search result (web: `Place.otherNames`). */
+    @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
+    @Transient val visit: Visit? = null,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
+
+    /** What charging there adds to the trip: nothing where the driver set how long they stay. */
+    val chargingMinutes: Int get() = if (visit?.stayMin == null) plannedChargingMinutes else 0
 }
+
+/** How long a trip stays at a stop, and its times there (web: directions/visits.ts `Visit`). */
+data class Visit(
+    val stayMin: Int? = null,
+    /** Not leaving before (epoch ms). */
+    val leaveAfter: Long? = null,
+    /** To be there by (epoch ms). */
+    val arriveBy: Long? = null,
+) {
+    /** It has a time on the clock: the order of the stops matters then. */
+    val isFixed: Boolean get() = leaveAfter != null || arriveBy != null
+}
+
+/** The longest stay to choose: a day. */
+const val MAX_STAY_MIN = 24 * 60
 
 /** The geocoder's address of a place in parts (web: `Place.addr`). */
 @Serializable
@@ -117,6 +141,10 @@ data class RouteOptions(
     val speeds: Map<TravelMode, Double> = emptyMap(),
     /** Car: an electric car's range on a full battery in km (0 = not electric). */
     val evRangeKm: Int = 0,
+    /** Percent in its battery at the start: today's, so not remembered once the app is closed. */
+    @kotlinx.serialization.Transient val evStartPct: Int = 100,
+    /** Percent that must be left at every charger and at the destination. */
+    val evReservePct: Int = 20,
     /** On a car trip planned ahead: route around closures scheduled for that time. */
     val avoidPlanned: Boolean = false,
     /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
@@ -148,9 +176,16 @@ data class RouteOptions(
         return speeds[mode]?.takeIf { it >= range.first && it <= range.last }
     }
 
+    fun withBatteryOf(o: RouteOptions) =
+        copy(evRangeKm = o.evRangeKm, evStartPct = o.evStartPct, evReservePct = o.evReservePct, wheelchair = o.wheelchair)
+
     /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
     val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
 }
+
+/** Steps of five: nobody knows their battery better. The links take the same ones (web: valhalla.ts). */
+val EV_START_PCT = 10..100 step 5
+val EV_RESERVE_PCT = 5..50 step 5
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
 data class ManeuverSign(
@@ -175,6 +210,8 @@ data class Maneuver(
     val beginShapeIndex: Int,
     val endShapeIndex: Int,
     val roundaboutExit: Int? = null,
+    /** Where people drive on the left: roundabouts go clockwise. */
+    val driveOnLeft: Boolean = false,
     val sign: ManeuverSign? = null,
     /** On a motorway (Valhalla's `highway`). */
     val highway: Boolean = false,
@@ -199,6 +236,8 @@ data class Route(
     val crossesBorder: Boolean = false,
     /** The countries it goes through ("de"); empty when the router doesn't say. */
     val countries: Set<String> = emptySet(),
+    /** Where the signs say miles per hour: stretches of the shape's segments. */
+    val mph: List<IntRange> = emptyList(),
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */
@@ -310,6 +349,8 @@ data class TrafficEvent(
     val maxSpeedKph: Int? = null,
     /** A recommendation, not mandatory. */
     val advisory: Boolean = false,
+    /** The road it closes, each directed stretch as a polyline6 (`packages/shared` `TrafficEvent.closedRoads`). */
+    val closedRoads: List<String> = emptyList(),
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */
@@ -323,8 +364,14 @@ data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
  * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
+ * `driveOnLeft`: where people drive on the left, a U-turn goes to the right.
  */
-data class Lane(val indications: List<String>, val valid: Boolean, val validIndication: String? = null) {
+data class Lane(
+    val indications: List<String>,
+    val valid: Boolean,
+    val validIndication: String? = null,
+    val driveOnLeft: Boolean = false,
+) {
     /** The arrow to draw: the indication that applies to a lane to take, else its first (web: `laneIcon`). */
     val arrow: String
         get() = (validIndication?.takeIf { valid } ?: indications.firstOrNull() ?: "straight").let {

@@ -29,9 +29,12 @@ Before the import, per file
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
-   that has only such trains, and in SNCF's file the class of the product that the stop ids name.
-   There a line with trains of two classes, or trains and coaches, becomes two lines. Eurostar's and
+   the class of a long-distance train. Three more ways (`rail_class`): all plain rail in the file of an operator
+   that has only such trains, in SNCF's file the class of the product that the stop ids name, and in ÖBB's
+   the class before the train's number ("RJX 662", which becomes the line's name).
+   There a line with trains of two classes, or trains and coaches, becomes two lines. Where a file says it by
+   line, the list names the lines and their class, with a name if theirs says nothing (`rail_lines`: Norway's
+   F4 to F7, Ireland's "rail"). Eurostar's and
    Trenitalia's trains get those names for a line name too (`rail_name`): the files have "NLAMA -> FRPNO"
    and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
@@ -39,7 +42,8 @@ Before the import, per file
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
-   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also
+   where a stop has one of its own: Rome's metro then shows the direction of the train.
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
@@ -48,8 +52,13 @@ Before the import, per file
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
+5. In files without realtime data, trips that are the same in everything but their days become one trip that
+   runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
+   no trip uses, or that are another one's copy, are left out
+   ([details](transit.md#import-memory)).
 
-Everything else is copied byte for byte: stops, their names and coordinates, times.
+Everything else is copied byte for byte (stops, their names and coordinates, times), only empty lines
+are left out: MOTIS can stop reading the file there.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is
@@ -125,6 +134,13 @@ Its table says what has to be published again there, and what doesn't:
 
 So other countries' timetables next to the French ones don't come under the ODbL.
 
+**Live data under the ODbL.** SNCF's delays and alerts are part of the [dataset of its
+timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the same licence (read 2026-12-24; the page
+names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
+prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
+the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
+dataset under live data too.
+
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the
 method. If we ever correct a French file ourselves (a stop's name, a time), the corrected file has to
@@ -153,8 +169,8 @@ pairs of stops, without a time. The list is fixed: a file that gets a `transfers
 
 ## What CC BY-SA asks
 
-Two timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
-(`si-nap`) and Tirana's (`al-tirana`). Section 4 b makes a database with a substantial part of theirs
+Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
+(`si-nap`), Tirana's (`al-tirana`) and Rome's (`it-roma`). Section 4 b makes a database with a substantial part of theirs
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
@@ -162,9 +178,8 @@ DELFI's service alerts are under it too, but come in while the server runs and a
 
 ## Coaches across borders
 
-FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded when `eu` is in
-`TIMETABLES` (`regions.sh`), whichever countries are in it. `eu` isn't there yet: adding it is
-a decision of its own, because the next daily import then has them.
+FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded because `eu` is in
+`TIMETABLES` (`regions.sh`), whichever countries are in it.
 
 - **Licence:** the ODbL, as the pages of [FlixBus'](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1)
   and [BlaBlaCar's](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen)
@@ -182,10 +197,13 @@ a decision of its own, because the next daily import then has them.
   trips on those 21 days FlixBus' own file has all but 35. MOTIS joins most of the two (1,140 of
   1,280 in a small import), but every eighth trip is listed with other stops and would be there twice,
   some under the bare number ("820"). So DELFI's are left out while FlixBus' file is used (`replaces`).
+  Without it, or when it ends within two weeks, the next import has DELFI's again. In those last two weeks some trips are there twice.
+  The daily report names FlixBus' file when it wasn't confirmed for a week (`max_age_days`) or is about to end.
 - **Not said by the files:** which rides can't be booked. Both allow boarding and alighting at every stop.
 - **BlaBlaCar's file ends early:** the one of 2026-12-23 is complete until 3 January and has nothing after the
-  5th. Later dates find its coaches only once a newer file has them, and its averages in the table count the
-  empty days. FlixBus' goes to June 2027.
+  5th. It puts up a new one every day, at the same address, with the rides on sale: the daily import takes it.
+  Later dates find its coaches only once a newer file has them. Until then they are missing without a notice, and
+  the import goes on. Its averages in the table count the empty days. FlixBus' goes to June 2027.
 - FlixBus also publishes delays there. They aren't used yet.
 
 ## The same trips in two files

@@ -814,7 +814,6 @@
   "evStopsN": "Ladestop: {n}",
   "evAfter": "efter {distance}",
   "evAddStops": "Føj dem til ruten",
-  "evNote": "Skøn over opladning forudsætter fuldt batteri ved afgang og nok strøm til næste etape ved hvert stop. Tjek, om ladestationerne er ledige, før du kører.",
   "evRange": "Elbil: rækkevidde ({unit})",
   "motorwaySpeed": "Hastighed på motorveje uden hastighedsgrænse (km/t)",
   "cyclingSpeed": "Cykelhastighed (km/t)",

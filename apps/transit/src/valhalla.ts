@@ -1,12 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { LatLon } from "./geo.ts";
-import {
-  type CompactExpansion,
-  compactFromGeoJson,
-  type ExpansionGeoJson,
-  ExpansionTree,
-  parseExpansion,
-} from "./tree.ts";
+import { ExpansionTree, parseExpansion } from "./tree.ts";
 
 /**
  * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
@@ -212,17 +206,11 @@ export class Valhalla {
             // bike tree in Berlin has ~60k edges; one-ways stay one-way).
             skip_opposites: !isWalk(costing),
             expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+            format: "pbf",
           },
           signal,
         );
-        let x: CompactExpansion;
-        try {
-          x = parseExpansion(bytes);
-        } catch {
-          // a layout the fast reader doesn't know: the slow way
-          x = compactFromGeoJson(JSON.parse(bytes.toString("utf8")) as ExpansionGeoJson);
-        }
-        return new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
+        return new ExpansionTree(parseExpansion(bytes), origin, reverse, this.opts.walkSpeed);
       } catch (e) {
         // 171 "No suitable edges near location", 442 "No path could be found"
         if (!(e instanceof ValhallaError && e.status === 400)) throw e;
@@ -237,7 +225,7 @@ export class Valhalla {
     to: LatLon,
     costing: Costing,
     signal?: AbortSignal,
-  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
+  ): Promise<{ timeS: number; distM: number; shape: string; ferry?: boolean } | undefined> {
     const [a, b] = await Promise.all([this.placements(from, signal), this.placements(to, signal)]);
     const tries =
       a[0] || b[0]
@@ -258,11 +246,15 @@ export class Valhalla {
           },
           signal,
         )) as {
-          trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+          trip: {
+            summary: { time: number; length: number; has_ferry?: boolean };
+            legs: Array<{ shape: string }>;
+          };
         };
         const leg = json.trip.legs[0];
         if (!leg) return undefined;
         return {
+          ...(json.trip.summary.has_ferry ? { ferry: true } : {}),
           timeS: json.trip.summary.time,
           distM: json.trip.summary.length * 1000,
           shape: leg.shape,

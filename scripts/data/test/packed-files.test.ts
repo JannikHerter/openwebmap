@@ -262,20 +262,28 @@ describe("swap-staged.sh transit", () => {
     });
     return { code: r.status, out: r.stdout + r.stderr };
   };
-  const stage = (text: string) => {
+  /** A timetable begins with the hash of its format. */
+  const timetable = (text: string, format = "format 1") =>
+    Buffer.concat([Buffer.from(format), Buffer.alloc(2 << 20, text)]);
+  const stage = (text: string, format?: string) => {
     mkdirSync(`${live()}.upload`, { recursive: true });
-    writeFileSync(join(`${live()}.upload`, "tt.bin"), Buffer.alloc(2 << 20, text));
+    writeFileSync(join(`${live()}.upload`, "tt.bin"), timetable(text, format));
     writeFileSync(join(`${live()}.upload`, "config.yml"), text);
   };
   /** The daily upload (TRANSIT_REFRESH=upload), its manifest as upload-transit.sh writes it. */
-  const upload = (name: string, day: number, extra: Record<string, string> = {}) => {
+  const upload = (
+    name: string,
+    day: number,
+    extra: Record<string, string> = {},
+    format?: string,
+  ) => {
     const data = join(root, "data/transit/upload/data");
     mkdirSync(data, { recursive: true });
     const done = new Date(Date.UTC(2026, 11, day)).toISOString();
     const files = { "config.yml": "", "gbfs-feeds.json": "[]", "gtfsrt-feeds.json": "[]" };
     for (const [f, v] of Object.entries({ ...files, ".import-done": done, ...extra }))
       writeFileSync(join(data, f), v);
-    writeFileSync(join(data, "tt.bin"), Buffer.alloc(2 << 20, name));
+    writeFileSync(join(data, "tt.bin"), timetable(name, format));
     const manifest = spawnSync(
       "bash",
       ["-c", "find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum"],
@@ -288,7 +296,7 @@ describe("swap-staged.sh transit", () => {
     });
     return { code: r.status, out: r.stdout + r.stderr, left: existsSync(data) };
   };
-  const text = (folder = live()) => readFileSync(join(folder, "tt.bin")).subarray(0, 3).toString();
+  const text = (folder = live()) => readFileSync(join(folder, "tt.bin")).subarray(8, 11).toString();
 
   beforeEach(() => {
     mkdirSync(join(root, "scripts/data"), { recursive: true });
@@ -367,6 +375,174 @@ describe("swap-staged.sh transit", () => {
     expect(image.out).toContain("has a packed image: rejected");
     expect(text()).toBe("one");
     expect(existsSync(`${live()}.upload`)).toBe(false);
+  });
+
+  // docker says which image MOTIS' container got; plans only work if it is the one for the data
+  const switching = (image: string, more: Record<string, string> = {}) =>
+    swap({ TRANSIT_IMAGE: image, MOTIS_IMAGE: "from the shell", ...more });
+  const imagesThatRead = (formats: Record<string, string>) => {
+    writeFileSync(
+      join(root, "bin/docker"),
+      `#!/bin/bash
+case "$*" in
+  "up "*)
+    rm -f "${root}/stopped"
+    if [[ $MOTIS_IMAGE == broken || $STUB_CUT == up ]]; then touch "${root}/stopped"; fi
+    [[ $STUB_CUT != up ]] || kill -9 "$(cat "${root}/swap.pid")"
+    [[ $MOTIS_IMAGE != broken ]] || exit 1 
+    if [[ $MOTIS_IMAGE == *:before-switch ]]; then cp "${root}/tagged" "${root}/image"
+    else echo "\${MOTIS_IMAGE:-of infra/.env}" >"${root}/image"; fi ;;
+  "image inspect gone") exit 1 ;;
+  "ps -q motis") [[ ! -e "${root}/stopped" ]] || exit 0 ;;&
+  "inspect -f {{.Image}} id") cat "${root}/image"; exit ;;
+  "tag "*) cp "${root}/image" "${root}/tagged"; exit ;;
+  "restart "*) ;;
+  *) echo id; exit ;;
+esac
+echo "docker $*" >>"${root}/calls"
+`,
+    );
+    const cases = Object.entries(formats).map(([i, f]) => `${i}) want="${f}" ;;`);
+    writeFileSync(
+      join(root, "bin/curl"),
+      `#!/bin/bash
+case $(cat "${root}/image") in ${cases.join(" ")} esac
+[[ ! -e "${root}/stopped" ]] || exit 7
+[[ $STUB_CUT != check ]] || kill -9 "$(cat "${root}/swap.pid")"
+[[ $(head -c 8 "${live()}/tt.bin") == "$want" ]] && echo '"itineraries":[{'
+`,
+    );
+    writeFileSync(join(root, "image"), "old\n");
+  };
+  const image = () => readFileSync(join(root, "image"), "utf8").trim();
+
+  it("refuses a timetable in another format before it touches the service", () => {
+    imagesThatRead({ old: "format 1" });
+    expect(upload("one", 1).code).toBe(0);
+    const before = log().length;
+    const r = upload("two", 2, {}, "format 2");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("another file format");
+    expect(text()).toBe("one");
+    expect(log().slice(before)).toEqual([]);
+    // it waits for the switch; the next upload in the live format replaces it
+    expect(text(`${live()}.upload`)).toBe("two");
+    expect(upload("new", 3).code).toBe(0);
+    expect(text()).toBe("new");
+    expect(existsSync(`${live()}.upload`)).toBe(false);
+  });
+
+  it("switches to the image for another format, and back", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const there = switching("new");
+    expect(there.code, there.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+    expect(log()).toContain("docker up -d --no-deps --no-build --force-recreate motis");
+    expect(log()).toContain("docker restart transit");
+    const back = switching("old", { STAGED: ".before" });
+    expect(back.code, back.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["old", "one", "two"]);
+  });
+
+  it("puts the previous image back with its data when the switch fails", () => {
+    imagesThatRead({ old: "format 1", new: "format 3" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const r = switching("new");
+    expect(r.code).toBe(1);
+    expect([image(), text(), text(`${live()}.failed`)]).toEqual(["old", "one", "two"]);
+    expect(log().filter((l) => l.startsWith("docker up")).length).toBe(2);
+    expect(readdirSync(join(root, "data/transit")).sort()).toEqual([
+      ".lock",
+      "live",
+      "live.failed",
+    ]);
+  });
+
+  it("starts the previous image when the new one can't start", () => {
+    imagesThatRead({ old: "format 1" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    const r = switching("broken");
+    expect(r.code).toBe(1);
+    expect(existsSync(join(root, "stopped")), r.out).toBe(false);
+    expect([image(), text(), text(`${live()}.failed`)]).toEqual(["old", "one", "two"]);
+    expect(existsSync(`${live()}.image`)).toBe(false);
+  });
+
+  it.each(["check", "up"])(
+    "puts the image back in the next day's run after a cut in the switch's %s",
+    (at) => {
+      imagesThatRead({ old: "format 1", new: "format 2" });
+      stage("one");
+      expect(swap().code).toBe(0);
+      stage("two", "format 2");
+      const script = resolve(SCRIPT, "../swap-staged.sh");
+      const cut = spawnSync(
+        "bash",
+        ["-c", `echo $$ >"${root}/swap.pid"; exec bash "${script}" "${root}" transit`],
+        { env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: at } },
+      );
+      expect(cut.signal).toBe("SIGKILL");
+      expect(text()).toBe("two");
+      expect(existsSync(join(root, "stopped"))).toBe(at === "up");
+      const repair = spawnSync("bash", [script, root, "transit-repair"], { env, encoding: "utf8" });
+      expect(repair.status, repair.stdout + repair.stderr).toBe(0);
+      expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
+      expect(existsSync(join(root, "stopped"))).toBe(false);
+      expect(existsSync(`${live()}.image`)).toBe(false);
+      // and the switch can be done again
+      expect(switching("new").code).toBe(0);
+      expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+    },
+  );
+
+  it("finishes a switch that was cut off after its check, and keeps the way back", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("new").code).toBe(0);
+    spawnSync("mv", ["-T", `${live()}.before`, `${live()}.old`]);
+    writeFileSync(
+      `${live()}.image`,
+      "666f726d61742031|localhost/openwebmap-motis:before-switch|docker\n",
+    );
+    stage("six", "format 2");
+    const r = swap();
+    expect(r.code, r.out).toBe(0);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "six", "one"]);
+    // a way back that fails doesn't lose it either
+    expect(switching("wrong", { STAGED: ".before" }).code).toBe(1);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "six", "one"]);
+  });
+
+  it("notes the image anew when the note is from an earlier switch", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("new").code).toBe(0);
+    writeFileSync(`${live()}.image`, "666f726d61742031|gone|docker\n");
+    expect(switching("wrong", { STAGED: ".before" }).code).toBe(1);
+    expect([image(), text(), text(`${live()}.before`)]).toEqual(["new", "two", "one"]);
+  });
+
+  it("doesn't start a switch it couldn't finish", () => {
+    imagesThatRead({ old: "format 1", new: "format 2" });
+    stage("one");
+    expect(swap().code).toBe(0);
+    stage("two", "format 2");
+    expect(switching("gone").code).toBe(1);
+    expect(switching("new", { COMPOSE: "" }).out).toContain("needs COMPOSE");
+    mkdirSync(`${live()}.before`);
+    expect(switching("new").out).toContain("from an earlier switch");
+    expect([image(), text(), text(`${live()}.upload`)]).toEqual(["old", "one", "two"]);
   });
 
   it("swaps the plain files in when they can't be packed, or the host isn't set up", () => {

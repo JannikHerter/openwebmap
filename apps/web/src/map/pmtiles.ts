@@ -1,3 +1,4 @@
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import type { AddProtocolAction } from "maplibre-gl";
 import {
   type Cache,
@@ -11,7 +12,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
-import { savesData } from "../lib/http.ts";
+import { fetchPatiently, savesData } from "../lib/http.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -21,9 +22,8 @@ import { savesData } from "../lib/http.ts";
  * 1. Every byte range gets a URL of its own (`basemap.pmtiles?r=<first>-<last>`, the server
  *    ignores the query). Chrome lets only one request per URL through its HTTP cache at a
  *    time: with one URL for the whole archive, the tiles of a view came one after another,
- *    ~17 ms apart on the production server (a view of 13 tiles waited up to 400 ms). Each
- *    range is still cached by the browser (Cache-Control of /tiles/), and the service
- *    worker reads the range header as before (public/sw.js).
+ *    ~17 ms apart on the production server (a view of 13 tiles waited up to 400 ms). Where
+ *    the gateway can, it answers with a file of its own instead of a part of one (`sliceUrl`).
  * 2. A tile that is still on its way is shared: MapLibre asks for the parent of a tile it
  *    doesn't have yet, and beyond the archive's maximum zoom (15) parent and child are the
  *    same data, so street-level views downloaded each tile two to four times.
@@ -33,8 +33,9 @@ import { savesData } from "../lib/http.ts";
 export const pmtilesProtocol = new Protocol();
 
 /**
- * Chrome on Windows: the library's own workaround (its FetchSource), whose cache returned
- * wrong data for byte ranges there. Not cached, but not queued either.
+ * Chrome on Windows: its cache fails with byte ranges (ERR_CACHE_OPERATION_NOT_SUPPORTED,
+ * crbug.com/40542704, also with a URL per range), so the library doesn't use it there either
+ * (its FetchSource). Not cached, but not queued either. Slices aren't ranges for it.
  */
 const noStore =
   typeof navigator !== "undefined" &&
@@ -45,6 +46,32 @@ const noStore =
 export function rangeUrl(url: string, offset: number, length: number): string {
   const separator = url.includes("?") ? "&" : "?";
   return `${url}${separator}r=${offset}-${offset + length - 1}`;
+}
+
+/**
+ * The same bytes as a file of its own: the gateway answers with 200 instead of 206
+ * (infra/caddy/Caddyfile). Browsers cache that like any file, for a month and also Firefox, which
+ * keeps no 206, and Chrome on Windows. The URL names the archive's build (its ETag), so two
+ * builds never share a cache entry.
+ */
+export function sliceUrl(url: string, offset: number, length: number, etag: string): string {
+  const separator = url.includes("?") ? "&" : "?";
+  const build = encodeURIComponent(etag.replaceAll('"', ""));
+  return `${url}${separator}s=${offset}-${offset + length - 1}&b=${build}`;
+}
+
+/** The answer for an archive's header: whether its server has slices. */
+export interface HeaderResponse extends RangeResponse {
+  slices?: boolean;
+}
+
+/** Whether an answer has fewer bytes than its headers name. */
+function isCutShort(response: Response, data: ArrayBuffer): boolean {
+  if (response.status === 200)
+    return data.byteLength < Number(response.headers.get("content-length"));
+  const [, first, last] =
+    /^bytes (\d+)-(\d+)\//.exec(response.headers.get("content-range") ?? "") ?? [];
+  return last !== undefined && data.byteLength < Number(last) - Number(first) + 1;
 }
 
 /** One archive's first view. Either side can arrive first, including a tile request
@@ -90,6 +117,12 @@ export function canPrepare() {
   return navigator.onLine !== false && !savesData();
 }
 
+/** A weak ETag says nothing about the bytes. */
+function strongTag(response: Response): string | null {
+  const tag = response.headers.get("etag");
+  return tag?.startsWith("W/") ? null : tag;
+}
+
 /** Reads byte ranges of an archive over HTTP, one URL per range. */
 export class RangeSource implements Source {
   private readonly url: string;
@@ -98,6 +131,8 @@ export class RangeSource implements Source {
   private prefix?: RangeResponse;
   /** The archive changed under us (another ETag): past the browser cache from now on. */
   private mustReload = false;
+  /** The server that sent the header has slices (one with an older gateway hasn't). */
+  private slices = false;
 
   constructor(url: string, onChange: () => void = () => {}) {
     this.url = url;
@@ -125,19 +160,57 @@ export class RangeSource implements Source {
       const result = await early.take(key);
       signal?.throwIfAborted();
       if (result && !this.mustReload && (offset === 0 || (etag && result.etag === etag))) {
-        if (offset === 0) this.prefix = result;
+        if (offset === 0) this.opened(result);
         return result;
       }
     }
+    let [response, data] = await this.read(offset, length, this.mustReload, signal, etag);
+    // Chromium's cache keeps the start of a download that was cancelled, and gets only the rest. If
+    // the archive has changed since, it ends the answer after the old start, without an error.
+    if (isCutShort(response, data)) {
+      [response, data] = await this.read(offset, length, true, signal, etag);
+      if (isCutShort(response, data)) throw new Error("tile range: the answer was cut short");
+    }
+    const tag = strongTag(response);
+    const result: HeaderResponse = {
+      data,
+      ...(tag ? { etag: tag } : {}),
+      ...(response.headers.get("cache-control")
+        ? { cacheControl: response.headers.get("cache-control") as string }
+        : {}),
+      ...(response.headers.get("expires")
+        ? { expires: response.headers.get("expires") as string }
+        : {}),
+      ...(response.headers.has("x-owm-slices") ? { slices: true } : {}),
+    };
+    if (offset === 0) this.opened(result);
+    return result;
+  }
+
+  private opened(header: HeaderResponse) {
+    this.prefix = header;
+    this.slices = header.slices ?? false;
+  }
+
+  private async read(
+    offset: number,
+    length: number,
+    reload: boolean,
+    signal?: AbortSignal,
+    etag?: string,
+  ): Promise<[Response, ArrayBuffer]> {
+    const slice = this.slices && etag ? sliceUrl(this.url, offset, length, etag) : undefined;
     const range = `bytes=${offset}-${offset + length - 1}`;
-    const response = await fetch(key, {
-      // the service worker: no saved copy of the old version, however slow the server is
-      headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
-      cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
+    const response = await fetchPatiently(slice ?? rangeUrl(this.url, offset, length), {
+      headers: {
+        ...(slice ? {} : { range }),
+        // the service worker: no saved copy of the old version, however slow the server is
+        ...(this.mustReload ? { "x-owm-newer": "1" } : {}),
+      },
+      cache: reload ? "reload" : noStore && !slice ? "no-store" : "default",
       ...(signal ? { signal } : {}),
     });
-    let tag = response.headers.get("etag");
-    if (tag?.startsWith("W/")) tag = null;
+    const tag = strongTag(response);
     if (response.status === 416 || (etag && tag && tag !== etag)) {
       this.mustReload = true;
       this.prefix = undefined;
@@ -147,21 +220,20 @@ export class RangeSource implements Source {
     if (response.status >= 300) throw new Error(`tile range: HTTP ${response.status}`);
     // a server that ignores the range sends the whole file: never read that
     const size = Number(response.headers.get("content-length"));
-    if (response.status === 200 && !(size <= length)) {
+    // (the service worker answers a slice from a saved area, with 206)
+    if (slice && response.status === 200) {
+      const named = response.headers.get("x-owm-slice");
+      if (named !== `${offset}-${offset + length - 1}` || size !== length) {
+        // the gateway went back to a version without slices since it sent the header
+        void response.body?.cancel();
+        this.slices = false;
+        return this.read(offset, length, reload, signal, etag);
+      }
+    } else if (response.status === 200 && !(size <= length)) {
+      void response.body?.cancel();
       throw new Error("the tile server doesn't answer range requests");
     }
-    const result = {
-      data: await response.arrayBuffer(),
-      ...(tag ? { etag: tag } : {}),
-      ...(response.headers.get("cache-control")
-        ? { cacheControl: response.headers.get("cache-control") as string }
-        : {}),
-      ...(response.headers.get("expires")
-        ? { expires: response.headers.get("expires") as string }
-        : {}),
-    };
-    if (offset === 0) this.prefix = result;
-    return result;
+    return [response, await response.arrayBuffer()];
   }
 }
 
@@ -434,7 +506,8 @@ const tiles = new SharedTiles(
         return saved;
       });
     // the version the worker picked may be from before the map covered this place
-    if (navigator.onLine === false && !(tile.data as Uint8Array | null)?.byteLength) {
+    const bytes = tile.data as Uint8Array | null;
+    if (navigator.onLine === false && (!bytes?.byteLength || isCoarserTile(bytes))) {
       const saved = await savedTile(url, signal);
       if (saved) return saved;
     }
@@ -448,6 +521,14 @@ const tiles = new SharedTiles(
   24 * 1024 * 1024,
 );
 
+/**
+ * For MapLibre "this tile doesn't exist", which makes it take the coarser one (a vector source only
+ * with `sparse`). No other error of ours has this status, so what fails to load stays an error.
+ */
+export function coarserInstead(): Error {
+  return Object.assign(new Error("no tile at this zoom"), { status: 404 });
+}
+
 /** MapLibre's handler for `pmtiles://` URLs (`gl.addProtocol("pmtiles", pmtilesTile)`). */
 export const pmtilesTile: AddProtocolAction = async (params, abort) => {
   // the source's TileJSON (from the archive's header, which the library keeps)
@@ -456,10 +537,11 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
     // offline, another saved version may reach further than this one
     if (navigator.onLine === false)
-      return { data: { ...(json.data as object), bounds: undefined } };
-    return { data: json.data as object };
+      return { data: { ...(json.data as object), sparse: true, bounds: undefined } };
+    return { data: { ...(json.data as object), sparse: true } };
   }
   const tile = await tiles.get(params.url, abort.signal);
+  if (tile.data && isCoarserTile(tile.data)) throw coarserInstead();
   return {
     // null as from the library: a raster tile the archive doesn't have (an empty vector
     // tile is an empty array)

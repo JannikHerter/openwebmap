@@ -66,9 +66,9 @@ jobs:
     env:
       OWM_GATEWAY: https://openwebmap.org
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -100,7 +100,7 @@ jobs:
           pnpm --filter @openwebmap/web test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }} --fully-parallel \
             --retries=1 --trace=on-first-retry --reporter=blob,line
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-blob-${{ matrix.shard }}
           path: apps/web/blob-report
@@ -112,20 +112,20 @@ jobs:
     if: ${{ !cancelled() && needs.web-e2e-shard.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: web-e2e-blob-*
           path: apps/web/all-blob-reports
           merge-multiple: true
       - run: pnpm --filter @openwebmap/web exec playwright merge-reports --reporter=html,github all-blob-reports
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-report
           path: apps/web/playwright-report
@@ -134,3 +134,16 @@ jobs:
         run: |
           echo "::error::web e2e shards: ${{ needs.web-e2e-shard.result }} (report: the web-e2e-report artifact)"
           exit 1
+
+  # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
+  # job by its name). GitHub sends no event for a run that a workflow's token has started.
+  train:
+    if: ${{ always() && startsWith(github.ref, 'refs/heads/train/') }}
+    needs: [web-e2e-shard, web-e2e]
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run merge-train.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

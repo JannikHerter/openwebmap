@@ -12,17 +12,28 @@
         <item>Map style by OpenWebMap</item>
         <item>Routing by Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief and contour lines</string>
+    <string name="aboutTerrainMerged">Elevation models of many publishers, merged by Mapterhorn and changed by OpenWebMap (coarser heights)</string>
+    <!-- the notice the licence asks for, word for word -->
+    <string name="aboutTerrainCopernicus" translatable="false" tools:ignore="TypographyDashes">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</string>
+    <string name="aboutTerrainLiability">The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">All publishers and licences of the heights</string>
     <string name="aboutImageryTitle">Aerial and satellite imagery</string>
     <string name="attrAerial">Aerial imagery from national and state mapping agencies</string>
     <string name="attrImagery">Satellite imagery – European Union, contains modified Copernicus Sentinel data (%1$d)</string>
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg and the City of Hamburg</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
         <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole and Eurométropole de Strasbourg</item>
+        <item>Finland – Fintraffic</item>
+        <item>Lithuania – Via Lietuva</item>
+        <item>Iceland – Vegagerðin</item>
+        <item>Italy – Autostrada del Brennero</item>
+        <item>Spain – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
@@ -143,6 +154,7 @@
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
     <string name="droppedPin">Dropped pin</string>
+    <string name="placeDetails">Details</string>
     <string name="elevationProfile">Elevation</string>
     <string name="elevationRange">Lowest %1$s m, highest %2$s m</string>
     <string name="exitNumber">Exit %1$s</string>
@@ -153,6 +165,9 @@
     <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
+    <string name="forecastHours">Next hours</string>
+    <string name="forecastRain">Precipitation</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
     <string name="forecastSourceMetno">Forecast: based on data from MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Starting point</string>
@@ -298,6 +313,8 @@
     <string name="photoCredit">Photo: %1$s</string>
     <string name="photoOf">Photo of %1$s</string>
     <string name="placeRemoved">%1$s removed</string>
+    <string name="savedFull">Not saved: you already have %1$s saved places, the most there is room for. Remove one you no longer need first.</string>
+    <string name="savedNotStored">Your saved places couldn\'t be stored: this phone\'s storage is full. The last changes are lost when the app closes. Free some space, then save again.</string>
     <string name="platform">Platform %1$s</string>
     <string name="platformChanged">Platform %1$s (changed)</string>
     <string name="pointMoved">%1$s moved to position %2$s of %3$s</string>
@@ -335,6 +352,7 @@
     <string name="saved">Saved</string>
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
+    <string name="tooManyRequests">There were too many requests from your connection. Wait a minute, then try again.</string>
     <string name="searchOfflineHint">Offline results from saved maps</string>
     <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
@@ -360,6 +378,7 @@
     <string name="skySnow">snow</string>
     <string name="skyThunder">thunderstorms</string>
     <string name="speedLimit">Speed limit %1$s km/h</string>
+    <string name="speedLimitMph">Speed limit %1$s mph</string>
     <string name="spokenMetres">%1$s metres</string>
     <string name="distanceUnits">Distance units</string>
     <string name="kilometres">Kilometres</string>
@@ -372,6 +391,14 @@
     <string name="start">Start</string>
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
+    <string name="recommendedConnection">Recommended</string>
+    <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
+    <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
+    <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
+    <string name="ifMissedOnTime">If you miss %1$s: another connection still gets you there at %2$s</string>
+    <string name="ifMissedNone">If you miss %1$s: no other connection within a day</string>
+    <string name="ifMissedMidnight">No later connection arrives before midnight.</string>
+    <string name="ifMissedLongDistance">If a delay or cancellation is the reason, you may then go on by IC or ICE even with a ticket for local transport only, such as the Deutschlandticket: buy a ticket and claim up to €120 back.</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
@@ -388,6 +415,20 @@
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="legDurationFrom">%1$s from %2$s</string>
+    <string name="stopTimesAt">Times at %1$s</string>
+    <string name="addStay">Add a stay</string>
+    <string name="stay">Stay</string>
+    <string name="noStay">None</string>
+    <string name="stayFor">%1$s stay</string>
+    <string name="beThereBy">Be there by</string>
+    <string name="thereByTime">there by %1$s</string>
+    <string name="leaveNotBefore">Don’t leave before</string>
+    <string name="leaveFromTime">leave after %1$s</string>
+    <string name="removeStopTimes">Remove times</string>
+    <string name="atStops">incl. %1$s at stops</string>
+    <string name="stopTooLate">You reach %1$s %2$s too late.</string>
+    <string name="closedOnArrival">%1$s is closed when you arrive at %2$s</string>
+    <string name="closesDuringStay">%1$s closes during your stay, at %2$s.</string>
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
@@ -441,6 +482,7 @@
     <string name="transit">Public transport</string>
     <string name="transitEarlier">Earlier</string>
     <string name="transitError">Public transport is not available right now.</string>
+    <string name="transitBusy">Many trips are being planned right now. Try again in a moment.</string>
     <string name="transitLater">Later</string>
     <string name="transitNone">No connection found.</string>
     <string name="transitSearching">Finding connections…</string>
@@ -538,7 +580,7 @@
     <string name="bikeRoad">Road bike</string>
     <string name="bikeMountain">Mountain bike</string>
     <string name="bikeEbike">E-bike (pedelec)</string>
-    <string name="wheelchairRoute">Wheelchair-accessible route</string>
+    <string name="wheelchairAvoidSteps">Wheelchair: avoid steps</string>
     <string name="walkTypeWalk">Walk</string>
     <string name="walkTypeHike">Hike</string>
     <string name="hikeDifficulty">Hardest paths</string>
@@ -560,7 +602,9 @@
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairUnchecked">Kerbs, width and slope aren\'t checked: parts of this way may not be passable in a wheelchair.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
+    <string name="wheelchairUncheckedShort">Kerbs, width and slope not checked</string>
     <string name="motorwaySpeed">Speed on unrestricted motorways (km/h)</string>
     <string name="cyclingSpeed">Cycling speed (km/h)</string>
     <string name="walkingSpeed">Walking speed (km/h)</string>
@@ -596,7 +640,13 @@
     <string name="evChargeMin">≈ %1$s min charging</string>
     <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
     <string name="evAddStops">Add them to the route</string>
-    <string name="evNote">Fast chargers (50 kW and more) along the route, leaving each one fully charged. Check availability before you go.</string>
+    <string name="evAssumes">Assumes %1$s charge at departure, at least %2$s left at every charger and at the destination, and the range you entered. Speed, cold and hills change it. Check availability before you go.</string>
+    <string name="evStart">Charge at departure</string>
+    <string name="evReserve">Keep at least</string>
+    <string name="evFromTo">%1$s → %2$s charge</string>
+    <string name="evArrive">Arrive with ≈ %1$s charge.</string>
+    <string name="evBelowReserve">The charge drops below what you want to keep.</string>
+    <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
     <string name="evUnavailable">Chargers can\'t be looked up right now. Try again later.</string>
@@ -747,9 +797,20 @@
     <string name="rememberRecent">Remember recent places</string>
     <string name="rememberRecentHint">Keep a list on this device of places you choose in search or navigate to. Turning this off keeps earlier entries.</string>
     <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
+    <string name="yourReviews">Your reviews</string>
+    <string name="reviewKeyHint">Your reviews are signed with a key that only this phone has, and only with it can you edit or delete them. Back it up, or it is lost when you remove the app.</string>
+    <string name="reviewKeyBackUp">Back up review key</string>
+    <string name="reviewKeyWarning">Anyone who has this file can edit and delete your reviews and write new ones as you. Keep it where only you have access, and don\'t send it to anyone.</string>
+    <string name="reviewKeySave">Save file</string>
+    <string name="reviewKeyRestore">Restore review key</string>
+    <string name="reviewKeyRestored">Key restored: you can edit and delete the reviews signed with it.</string>
+    <string name="reviewKeyInvalid">There is no review key in this file.</string>
+    <string name="reviewKeyNotKept">The key couldn\'t be saved on this phone.</string>
+    <string name="reviewKeyBound">Reviews you wrote with an older version of the app can only be edited and deleted on this phone: Android doesn\'t let their key out.</string>
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>
     <string name="transferSend">Send to another device</string>
+    <string name="transferTooLong">Too many places for a link. Use the file export instead.</string>
     <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s places imported.</string>
     <string name="importNone">No new places found in this file.</string>
@@ -765,6 +826,7 @@
     <string name="shareListNoHome">Home and work are left out.</string>
     <string name="shareListNotes">Include my notes</string>
     <string name="shareListLong">This link is long: some apps cut long messages (Telegram, SMS). Leave out the notes, or send the list as a file instead.</string>
+    <string name="shareListTooMany">This list has %1$s places, a link holds %2$s at most. Split the list, or export your places as a file in the settings.</string>
     <string name="sharedList">Shared list</string>
     <string name="sharedListPlaces">%1$s places</string>
     <string name="sharedListOnePlace">1 place</string>
@@ -821,6 +883,14 @@
     <string name="searchReviews">Search reviews (%1$d)</string>
     <string name="noMatchingReviews">No matching reviews.</string>
     <string name="writeReview">Write a review</string>
+    <string name="reviewEdit">Edit your review</string>
+    <string name="reviewDelete">Delete your review</string>
+    <string name="reviewDeleteAsk">It disappears here and on Mangrove, with its photos. Copies others have already made may remain.</string>
+    <string name="reviewSave">Save changes</string>
+    <string name="reviewChanged">Your changes are published.</string>
+    <string name="reviewDeleted">Your review is deleted.</string>
+    <string name="reviewChangeFailed">The review couldn\'t be changed. Please try again later.</string>
+    <string name="reviewPhoto">Photo from this review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewModified">Edited for display</string>
     <string name="reviewAverage">%1$s of 5 stars</string>
@@ -1025,14 +1095,17 @@
     <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotIn">%1$s: public transport is not available yet, its timetables are not in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border are shown here.</string>
-    <string name="transitIncomplete">%1$s: only the timetables of some regions and cities are included so far, some only for the next two weeks. Connections may be missing.</string>
+    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
+    <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
+    <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>
     <string name="networkLocal">Local route</string>
     <string name="routesHere">Routes here</string>
     <string name="imageryCredit">Imagery</string>
+    <string name="imageryCreditUnknown">Aerial and satellite images: see credits</string>
     <string name="imageryZoomIn">Zoom in to see satellite images</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
     <string name="activeNow">Now</string>
@@ -1052,6 +1125,7 @@
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
     <string name="localTime">%1$s local time</string>
+    <string name="localTimeLabel">local time</string>
     <string name="localTimes">Times are local to each stop.</string>
     <string name="chooseCategory">Choose one or more categories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

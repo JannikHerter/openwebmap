@@ -82,7 +82,7 @@ class ChargingTest {
         assertEquals(listOf("in"), inner.locations.map { it.id })
         assertEquals("4.80000,52.30000,5.00000,52.40000", http.to("/api/places/v1/charging").single().param("bbox"))
         // only the publishers this build credits (the service leaves the others out)
-        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement", http.to("/api/places/v1/charging").single().param("sources"))
+        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement,irve,fintraffic,vialietuva,tii,yme", http.to("/api/places/v1/charging").single().param("sources"))
         // a minute later the counts are old
         now = 61_000
         api.inBox(org.openwebmap.app.core.geo.BBox(4.89, 52.36, 4.91, 52.38))

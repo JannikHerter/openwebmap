@@ -43,6 +43,27 @@ class TransitTest {
     }
 
     @Test
+    fun `the way on after a missed change, and the suggested trip unless the user prefers another`() {
+        val raw = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val (change, direct, later) = raw.itineraries
+        val ice = change.legs.last { it.tripId != null }
+        val missed = parseLeg(ice.copy(ifMissed = MotisIfMissed(risky = true, itinerary = later)))
+        assertEquals(IfMissed(risky = true, trip = parseItinerary(later)), missed.ifMissed)
+        assertEquals(IfMissed(risky = false, trip = null), parseLeg(ice.copy(ifMissed = MotisIfMissed())).ifMissed)
+        assertNull(parseLeg(ice).ifMissed)
+        val stranded = listOf("midnight", "night", "something new").map { parseLeg(ice.copy(ifMissed = MotisIfMissed(stranded = it))).ifMissed?.stranded }
+        assertEquals(listOf(Stranded.MIDNIGHT, Stranded.NIGHT, null), stranded)
+
+        val plan = parsePlan(raw.copy(itineraries = listOf(change, direct, later.copy(recommended = true))))
+        val search = TransitSearch(plan, plan.itineraries.first().start, arriveBy = false, fewerTransfers = false)
+        assertEquals(plan.itineraries[2], search.suggested)
+        assertNull(search.copy(fewerTransfers = true).suggested)
+        assertNull(TransitSearch(parsePlan(raw), 0, arriveBy = false, fewerTransfers = false).suggested)
+        // the departures of one connection share a card: it shows the suggested one
+        assertEquals(plan.itineraries[2], plan.itineraries.drop(1).preferredTrip(null))
+    }
+
+    @Test
     fun `only known second class forecasts on running rides`() {
         val ride = lenientJson.decodeFromString<MotisLeg>(
             """{"mode":"LONG_DISTANCE","secondClassDepartureForecast":"manySeatsAvailable"}""",
@@ -572,13 +593,22 @@ class TransitTest {
         } catch (e: TransitException) {
             assertTrue(e.noRoute)
         }
-        // the transit service's own "too many plans, try later"
+        // the transit service's own "too many plans, try later": of this phone, and of everyone
         http.on("/api/transit/v6/plan") { HttpResponse(429, "{}") }
         try {
             api.plan(q)
             fail("expected a TransitException")
         } catch (e: TransitException) {
             assertFalse(e.noRoute)
+            assertTrue(e.tooManyRequests)
+        }
+        http.on("/api/transit/v6/plan") { HttpResponse(503, "{}") }
+        try {
+            api.plan(q)
+            fail("expected a TransitException")
+        } catch (e: TransitException) {
+            assertFalse(e.noRoute)
+            assertTrue(e.busy)
         }
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
         try {
@@ -586,6 +616,7 @@ class TransitTest {
             fail("expected a TransitException")
         } catch (e: TransitException) {
             assertFalse(e.noRoute)
+            assertFalse(e.busy)
         }
         http.on("/api/transit/v6/plan") { throw ApiException("no connection") }
         try {
