@@ -31,7 +31,7 @@ impl Evidence {
                 corners.iter().enumerate().filter_map(|(n, p)| Some((n, self.end(*p, row)?))).collect();
             for pair in ends.windows(2) {
                 let ((from, a), (to, b)) = (&pair[0], &pair[1]);
-                self.between(a, b, step(row), &corners[*from..=*to], line.id, &mut houses);
+                self.between(a, b, step(row), line, &corners[*from..=*to], &mut houses);
             }
         }
         // (around a yard from 1 to 9 and back: on which side is 3?)
@@ -59,52 +59,68 @@ impl Evidence {
         a: &End,
         b: &End,
         step: u32,
-        line: &[Spot],
-        id: Id,
+        line: &Thing,
+        way: &[Spot],
         houses: &mut Vec<(Address, Thing)>,
     ) {
         let (many, rest) = (a.rank.abs_diff(b.rank) / step, a.rank.abs_diff(b.rank) % step);
-        let length: f64 = line.windows(2).map(|w| distance2(w[0], w[1]).sqrt()).sum();
+        let length: f64 = way.windows(2).map(|w| distance2(w[0], w[1]).sqrt()).sum();
         let apart = length / f64::from(many.max(1));
-        if a.number != b.number || rest != 0 || apart * metres_per_unit(line[0]) < APART {
+        if a.number != b.number || rest != 0 || apart * metres_per_unit(way[0]) < APART {
             return;
         }
+        // what the line says itself is about its houses
+        let own = |(k, v): &(&str, &str)| {
+            k.starts_with("addr:")
+                && !k.starts_with("addr:i")
+                && *k != "addr:housenumber"
+                && !v.trim().is_empty()
+        };
+        let mut tags: Vec<(&str, &str)> = line.tags.iter().filter(own).collect();
+        let is_given = |key: &str| line.tags.first(&[key]).is_some();
         let differ = |x: Option<Word>, y: Option<Word>| x.zip(y).is_some_and(|(x, y)| x != y);
         let (a_street, b_street) = (a.house.street_key, b.house.street_key);
         let (a_place, b_place) = (a.house.place_key, b.house.place_key);
         // two streets, two hamlets, or a street and a hamlet: nobody knows where one ends
-        if differ(a_street, b_street)
+        let unsure = differ(a_street, b_street)
             || (a_street.is_none() || b_street.is_none()) && differ(a_place, b_place)
             || a_street.is_none() && b_street.is_some() && a_place.is_some()
-            || b_street.is_none() && a_street.is_some() && b_place.is_some()
-        {
+            || b_street.is_none() && a_street.is_some() && b_place.is_some();
+        if unsure && !is_given("addr:street") && !is_given("addr:place") {
             return;
         }
         // what both say, or one of them if the other says nothing; a name spelled in two ways as the first has it
+        let village = [a.house, b.house].iter().all(|w| w.town.is_none() || w.village_only);
         let said = [
             ("addr:street", a.house.street, b.house.street),
             ("addr:place", a.house.place, b.house.place),
-            ("addr:city", a.house.town, b.house.town),
+            (if village { "addr:village" } else { "addr:city" }, a.house.town, b.house.town),
             ("addr:postcode", a.house.postcode, b.house.postcode),
         ];
         let same_name = |key: &str| match key {
-            "addr:street" => true,
+            "addr:street" => a_street == b_street,
             "addr:place" => a_place == b_place,
             _ => false,
         };
-        let mut tags: Vec<(&str, &str)> = Vec::new();
         for (key, one, other) in said {
+            let one_side = one.is_none() || other.is_none();
+            // (a line on one street says nothing about the hamlet of one end)
+            if is_given(key) || unsure && one_side {
+                continue;
+            }
             match (one, other) {
                 (Some(x), Some(y)) if x != y && !same_name(key) => {}
                 (Some(x), _) | (None, Some(x)) => tags.push((key, self.words.text(x))),
                 (None, None) => {}
             }
         }
-        let (street, place) = (a_street.or(b_street), a_place.or(b_place));
-        if street.is_none() && place.is_none() {
-            return;
-        }
-        let same = |w: &Witness| if street.is_some() { w.street_key == street } else { w.place_key == place };
+        // (`Some(None)`: a name that nobody else has)
+        let named =
+            |key: &str| tags.iter().find(|t| t.0 == key).map(|t| self.words.find(&crate::names::key(t.1)));
+        let (street, place) = (named("addr:street"), named("addr:place"));
+        let Some(name) = street.or(place) else { return };
+        let same =
+            |w: &Witness| name.is_some() && if street.is_some() { w.street_key } else { w.place_key } == name;
         for n in 1..many {
             let rank = if a.rank < b.rank { a.rank + n * step } else { a.rank - n * step };
             let number = if a.number.is_empty() {
@@ -117,9 +133,8 @@ impl Evidence {
                     if a.small || b.small { letter.to_ascii_lowercase() } else { letter }
                 )
             };
-            let at = along(line, apart * f64::from(n));
-            let mapped =
-                |w: &Witness| w.number.is_some_and(|m| split_numbers(self.words.text(m)).contains(&number));
+            let at = along(way, apart * f64::from(n));
+            let mapped = |w: &Witness| w.number.is_some_and(|m| is_one_of(&number, self.words.text(m)));
             // (a house that names no street is on this one if it stands where the number would be)
             let here = |far: f64, w: &Witness| w.street.is_none() && w.place.is_none() && far <= apart;
             if self
@@ -130,13 +145,18 @@ impl Evidence {
                 continue;
             }
             let tags = Tags::new(tags.iter().copied().chain([("addr:housenumber", &*number)]));
-            let address = (street.is_some(), street.or(place), number);
-            houses.push((address, Thing { id, tags, shape: Shape::Point(at) }));
+            let address = (street.is_some(), name, number.to_ascii_lowercase());
+            houses.push((address, Thing { id: line.id, tags, shape: Shape::Point(at) }));
         }
     }
 }
 
-/// Is it on a street, the key of that or of the place, and the number.
+/// (7b and 7B are one house)
+fn is_one_of(number: &str, written: &str) -> bool {
+    split_numbers(written).iter().any(|n| n.eq_ignore_ascii_case(number))
+}
+
+/// Is it on a street, the key of that or of the place, and the number in small letters.
 type Address = (bool, Option<Word>, String);
 
 struct End<'a> {

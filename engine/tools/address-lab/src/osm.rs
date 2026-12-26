@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
-use owm_address::geo::Spot;
+use owm_address::geo::{Spot, inside};
 use owm_address::thing::{Group, Id, Shape, Tags, Thing};
 use owm_living::cell::{Cell, World};
 use owm_living::geometry;
 use owm_living::kv::Section;
-use owm_living::model::{Kind, ObjId, Way};
+use owm_living::model::{Kind, Member, ObjId, Way};
 use owm_living::store::Store;
 
 fn spot(w: World) -> Spot {
@@ -73,20 +73,29 @@ pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<T
         }
     }
     for (r, t) in areas {
-        let mut ways: Vec<&Way> = r
-            .members
-            .iter()
-            .filter(|m| m.object.kind == Kind::Way && m.role != "label" && m.role != "subarea")
-            .filter_map(|m| parts.get(&m.object.id))
-            .collect();
+        let is_line = |m: &&Member| m.object.kind == Kind::Way && m.role != "label" && m.role != "subarea";
+        let members = || r.members.iter().filter(is_line);
+        let mut ways: Vec<&Way> = members().filter_map(|m| parts.get(&m.object.id)).collect();
+        // at the edge of an extract lines are missing, and of a border around everything only an exclave may be left
+        let missing = members().any(|m| !parts.contains_key(&m.object.id));
+        let holes: BTreeSet<i64> = members().filter(|m| m.role == "inner").map(|m| m.object.id).collect();
         // the result must not depend on the order in the relation, nor on a way listed twice
         ways.sort_by_key(|w| w.id);
         ways.dedup_by_key(|w| w.id);
-        let rings: Vec<Vec<Spot>> = geometry::rings(&ways)
-            .into_iter()
-            .filter(|ring| ring.len() > 3 && ring.first() == ring.last())
-            .map(|ring| ring.into_iter().map(spot).collect())
-            .collect();
+        let closed = |ways: &[&Way]| -> Vec<Vec<Spot>> {
+            geometry::rings(ways)
+                .into_iter()
+                .filter(|ring| ring.len() > 3 && ring.first() == ring.last())
+                .map(|ring| ring.into_iter().map(spot).collect())
+                .collect()
+        };
+        let rings = if missing && !holes.is_empty() {
+            let (inner, outer): (Vec<&Way>, Vec<&Way>) =
+                ways.iter().copied().partition(|w| holes.contains(&w.id));
+            around(closed(&outer), closed(&inner))
+        } else {
+            closed(&ways)
+        };
         if !rings.is_empty() {
             things.push(Thing { id: Id::Relation(r.id), tags: t, shape: Shape::Area(rings) });
         }
@@ -94,4 +103,27 @@ pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<T
     things.sort_by_key(|t| t.id);
     groups.sort_by_key(|g| g.id);
     Ok((things, groups))
+}
+
+/// An area of whole outer rings, with only those holes that are in one: a hole whose outside is missing isn't the area.
+fn around(outer: Vec<Vec<Spot>>, holes: Vec<Vec<Spot>>) -> Vec<Vec<Spot>> {
+    let within: Vec<_> = holes.into_iter().filter(|h| inside(&outer, h[0])).collect();
+    outer.into_iter().chain(within).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hole_without_its_outside_is_no_area() {
+        let square = |from: u32, to: u32| {
+            [(from, from), (to, from), (to, to), (from, to), (from, from)]
+                .map(|(x, y)| Spot { x, y })
+                .to_vec()
+        };
+        assert_eq!(around(vec![], vec![square(10, 20)]), Vec::<Vec<Spot>>::new());
+        let all = vec![square(0, 30), square(10, 20)];
+        assert_eq!(around(vec![square(0, 30)], vec![square(10, 20), square(50, 60)]), all);
+    }
 }
