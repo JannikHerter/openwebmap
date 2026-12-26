@@ -76,6 +76,17 @@ export function followedRides({ legs }: TransitItinerary): FollowedRide[] | unde
   return rides.length ? rides : undefined;
 }
 
+/**
+ * Live data can be missing for a while, and then the timetable's platform is only what was planned:
+ * who was sent to another one (by the answer `before`) stays there until live data says otherwise.
+ */
+export const holdPlatforms = (live: TransitLeg[], before: TransitLeg[] | undefined) =>
+  live.map((leg, i): TransitLeg => {
+    const old = before?.[i]?.from;
+    if (leg.realTime || !old?.trackChanged || !old.track) return leg;
+    return { ...leg, from: { ...leg.from, track: old.track, trackChanged: true } };
+  });
+
 /** The trip with the times of now: `live` has its rides, without their way on the map. */
 export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitItinerary {
   let ride = 0;

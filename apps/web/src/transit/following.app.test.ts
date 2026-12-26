@@ -139,6 +139,28 @@ test("on the way: the next step by the clock, and when one is there", async () =
   expect(step()).toContain("On to your destination");
 });
 
+test("another platform stays while the live data is gone", async () => {
+  const at = (track: string, realTime: boolean) => {
+    const leg = ride(1) as Leg;
+    return { ...leg, realTime, from: { ...leg.from, track, scheduledTrack: "7" } };
+  };
+  let first = at("99", true);
+  const app = await follow(() => ({ rides: [first, ride(3)] }));
+  const step = () => app.text(".follow-step");
+  await waitFor(() => expect(step()).toMatch(/Pl\.\s99/));
+  first = at("7", false);
+  for (const _ of [1, 2]) {
+    const { length } = app.requests;
+    await tick(MIN);
+    await waitFor(() => expect(app.requests.length).toBeGreaterThan(length));
+    expect(step()).toMatch(/Pl\.\s99/);
+  }
+  // back for sure
+  first = at("7", true);
+  await tick(MIN);
+  await waitFor(() => expect(step()).toMatch(/Pl\.\s7/));
+});
+
 test("a train that will be missed: how to go on, and that way from then on", async () => {
   let late = 0;
   const app = await follow(() => ({ rides: [ride(1, late), ride(3)], better: late > 0 }));

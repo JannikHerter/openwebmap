@@ -9,6 +9,7 @@ import {
   brokenAt,
   type FollowedTrip,
   followedRides,
+  holdPlatforms,
   isOpen,
   knownStill,
   type Ride,
@@ -135,7 +136,9 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
               waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
           },
         });
-        const found = await fetchFollowed(question, signal);
+        const got = await fetchFollowed(question, signal);
+        const rides = got.rides && holdPlatforms(got.rides, before?.rides);
+        const found = { ...got, ...(rides ? { rides } : {}) };
         if (signal.aborted) return;
         setFailed(false);
         const live = ridesOf(found.rides ? withLive(trip, found.rides) : trip);
