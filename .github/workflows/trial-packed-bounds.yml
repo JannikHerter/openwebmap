@@ -1,25 +1,26 @@
-name: Trial, packed lower bounds with 48 countries
+name: Trial, packed lower bounds with Luxembourg only
 # Throwaway (branch t3/trial-packed-bounds): plain and packed bounds of the real release on one machine.
-on: { push: { branches: [t3/trial-packed-bounds] } }
+on: { push: { branches: [t3/trial-packed-bounds-small] } }
 permissions: { contents: read, actions: read }
-concurrency: { group: trial-packed-bounds, cancel-in-progress: true }
+concurrency: { group: trial-packed-bounds-small, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: ./.github/workflows/experiment-slots.yml
-    with: { minutes: 120 }
+    with: { minutes: 30 }
   trial:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       OWM_IMAGES: ghcr.io/jannikherter/openwebmap
       MOTIS_IMAGE: localhost/none
-      COUNTRIES: all
-      MAP_GB: "4"
+      COUNTRIES: lu
+      SECONDS_PER_RATE: "20"
+      MAP_GB: "1"
       VALHALLA_MEMORY: 9g
       B: data/valhalla/lower-bounds
     steps:
@@ -41,8 +42,7 @@ jobs:
           docker build -q -t "$OWM_IMAGES/valhalla:$V" infra/valhalla; docker builder prune -af | tail -1
       - name: The release's graph
         run: |
-          gh release download data-europe48-20261224 -p generation.json -D "$RUNNER_TEMP"
-          python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" routing "$RUNNER_TEMP/part"
+          gh run download 51797685640 -n part-routing -D "$RUNNER_TEMP/part"; ls -l "$RUNNER_TEMP/part"
           scripts/bench/stack/run.sh data "$RUNNER_TEMP/part"; df -h /; ls -l $B
       - name: Pack
         run: |
@@ -62,8 +62,8 @@ jobs:
             use $v; cc down >/dev/null 2>&1 || true; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
             cc up -d --no-build --no-deps valhalla 2>/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300
             id=$(docker inspect -f '{{.Id}}' openwebmap-valhalla-1); io() { awk '{for(i=2;i<=NF;i++) if ($i ~ /^rbytes=/) {sub("rbytes=","",$i); n+=$i}} END {printf "%.0f MB read from the disk\n", n/1e6}' /sys/fs/cgroup/system.slice/docker-$id.scope/io.stat; }
-            echo "== $v, round $round: right after the start"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 eu $v-$round-cold.json; io
-            echo "== $v, round $round: again"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 eu $v-$round-warm.json; io
+            echo "== $v, round $round: right after the start"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 lux $v-$round-cold.json; io
+            echo "== $v, round $round: again"; node scripts/trial/routes.mjs ask http://127.0.0.1:8002 lux $v-$round-warm.json; io
             docker logs openwebmap-valhalla-1 2>&1 | grep -i "lower bounds\|warm-up"
           done; done; cc down >/dev/null 2>&1
           node scripts/trial/routes.mjs same plain-1-warm.json packed-1-warm.json
