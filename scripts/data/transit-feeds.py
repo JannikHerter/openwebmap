@@ -27,7 +27,8 @@ The list is transit-feeds.jsonl, one feed per line:
     required      a country's main file. The import doesn't run without it, and is reported as failed
                   once its last confirmed copy is older than max_age_days. Of a trip that is in two
                   files its copy stays, unless the other one allows more
-    max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
+    max_age_days  (7). Without `required`: the import runs without the feed, but the report asks for a
+                  look (see watched, which finds the big feeds by itself)
     drop_agencies operators left out of the import: another feed has them
     replaces      {feed id: operators}: left out of that feed while this one is used, because
                   this file has their trips too. Once this one is missing, hasn't begun,
@@ -154,9 +155,11 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
-# and asks for a look at a watched one this many days before nothing departs any more: time to find
-# out why there is no new file. Many publishers renew theirs late, so not earlier.
+# and asks for a look at a watched one this many days before (nearly) nothing departs any more: time to
+# find out why there is no new file. Many publishers renew theirs late, so not earlier.
 ENDS_NOW_DAYS = 3
+# A feed with this many trips on its busiest day is a whole city's or region's, and watched
+WATCHED_TRIPS = 3000
 
 
 class Bad(Exception):
@@ -480,17 +483,29 @@ def trips_on(stats, day):
 
 
 def runs_out(stats, day):
-    """Whether most trips end within days although the file goes on: Prague's has metro, trams and
-    buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
-    week = [day + dt.timedelta(days=i) for i in range(3, 10)]
-    if "trips" not in stats or stats["last_day"] <= week[-1].isoformat():
-        return False  # (the whole file ends: a timetable year, whose next file comes on its first day)
+    """Whether most trips end within ENDS_NOW_DAYS, with the file or before it: Prague's has metro, trams
+    and buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
+    week = [day + dt.timedelta(days=ENDS_NOW_DAYS + i) for i in range(7)]
+    if "trips" not in stats:
+        return False
     until = (week[-1] - dt.date.fromisoformat(stats["from"])).days
     if until >= len(stats["trips"]):
         return False  # (counted too long ago to say)
     # (not the days after: a file of the holidays has more once they are over)
     busiest = max(stats["trips"][:until + 1])
     return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
+
+
+def next_is_there(feed, st, day):
+    """Whether the file that follows is known already, so the end of this one is no reason to look: the
+    publisher has it, but it starts only on the day after (refuse), or its address changes then."""
+    end = dt.date.fromisoformat(st["last_day"])
+    if end < day or end - day >= dt.timedelta(days=ENDS_NOW_DAYS + 7):
+        return False  # (ended, or most of its trips end long before it: runs_out)
+    if "{timetable_year}" in feed["url"]:
+        return timetable_year(end + dt.timedelta(days=1)) != timetable_year(day)
+    starts = re.match(r"file: starts on (\d{4}-\d\d-\d\d)", st.get("error", ""))
+    return bool(starts) and dt.date.fromisoformat(starts[1]) <= end + dt.timedelta(days=1)
 
 
 def refuse(new, old, day):
@@ -774,9 +789,21 @@ def new(before):
     return 1 if missing else 0
 
 
+def watched(feed, feeds, st):
+    """Whether somebody should look when this feed is missing or runs out: a country's main file, one
+    whose max_age_days says so, a big one, or the only one of its country. Otherwise the apps would go
+    on saying that they have a city's departures, and nobody would notice that there are none."""
+    # (a pull request's import starts without the older files: a publisher that is away or late is not
+    # its fault. What it breaks itself: see new)
+    if feed.get("required") or os.environ.get("TRANSIT_TRIAL") == "1":
+        return bool(feed.get("required"))
+    return ("max_age_days" in feed or max(st.get("trips") or [0]) >= WATCHED_TRIPS
+            or sum(f["country"] == feed["country"] for f in feeds) == 1)
+
+
 def report(out):
-    """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
-    max_age_days is missing, has ended or is about to, or its last confirmed copy is too old, or more
+    """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
+    is missing, has ended or is about to, or its last confirmed copy is too old, or more
     than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
@@ -791,10 +818,11 @@ def report(out):
             dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
         last = st.get("last_day", "9999") if there else "9999"
         ended = last < day.isoformat()
-        ending = not ended and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
-        fading = there and not ended and runs_out(st, day)
-        watched = f.get("required") or "max_age_days" in f
-        if watched and (not there or ended or ending or fading
+        renewed = "last_day" in st and next_is_there(f, st, day)
+        ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
+        fading = there and not ended and not renewed and runs_out(st, day)
+        look_at = watched(f, feeds, st)
+        if look_at and (not there or ended or ending or fading
                         or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if names_trips(f, state):
@@ -803,10 +831,11 @@ def report(out):
             blind.append(fid)
         if st.get("error"):
             failed.append(fid)
-        if st.get("error") or not there or ended or (ending or fading) and watched:
+        if st.get("error") or not there or ended or (ending or fading) and look_at:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            table.append(f"| {fid} | {uses}{', ended ' + st['last_day'] if ended else ''} | "
-                         f"{(st.get('error') or (f'ends on {last}' if ending else 'most trips end within days' if fading else 'not downloaded')).replace('|', '/')} |")
+            why = [st.get("error"), f"ends on {last}" if ending else "most trips end within days" if fading else None]
+            why = "; ".join(w for w in why if w) or ("not downloaded" if not there else f"ended on {last}")
+            table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),

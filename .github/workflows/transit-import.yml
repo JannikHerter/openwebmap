@@ -217,6 +217,8 @@ jobs:
       # run with .stale-feeds as failed once it has swapped it in (its monitor alerts), and this
       # run fails at its end
       - id: report
+        env:
+          TRANSIT_TRIAL: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           rc=0
           python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?

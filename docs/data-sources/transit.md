@@ -135,11 +135,15 @@ feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
-monitor alerts) only when a watched feed is missing, has ended or does within three days, loses most of its trips within days
-or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
-or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed. A file that is the only one of
-a country or of a city with over 300,000 people gets it. Otherwise nobody notices when such a city has no departures any more, and the apps go on saying that they are there.
+monitor alerts) only when a watched feed is missing, has ended or loses most of its trips within three days (with the end
+of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's,
+Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
+5 % of the feeds and more than three failed at once. Watched are the `required` ones, those with `max_age_days` (small ones that
+matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
+notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
+next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
+that starts on the day after. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
+In a pull request's import only the `required` feeds are watched.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
@@ -655,7 +659,7 @@ Only what is open, read on 2026-12-24:
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
 - **How long a file lasts.** Gdańsk's covers two weeks and is made anew every day, Milan's about a month. Both come in anew by themselves. Milan's of
-  1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
+  1 December has only a third of its trips from 28 December on, and none from 1 January, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
   Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. They are `off` until
   there is one. The import's report names files that end within seven days.
 - **Licences:** CC BY 4.0, Szczecin CC0, Rome CC BY-SA. Italy's others are the ones entered at [dati.gov.it](https://www.dati.gov.it/). That is

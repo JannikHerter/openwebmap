@@ -716,9 +716,49 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(last.code).toBe(1);
     expect(last.out).toMatch(/\*\*Look at:\*\* a .*\| a \| .* \| ends on 2027-01-05 \|/s);
     expect((await report("2027-01-06")).code).toBe(1);
-    // nobody has to look at one that isn't watched
-    list({ id: "a" });
-    expect((await report("2027-01-03")).code).toBe(0);
+    // the next file starts on the day after: nothing to look at. With a day between them there is
+    st.a.error = "file: starts on 2027-01-06, the older file has 60 trips on 2027-01-04";
+    const next = await report("2027-01-04");
+    expect(next.code, next.out).toBe(0);
+    expect(next.out).toContain("starts on 2027-01-06");
+    st.a.error = "file: starts on 2027-01-07, the older file has 60 trips on 2027-01-04";
+    expect((await report("2027-01-04")).out).toMatch(
+      /starts on 2027-01-07, .*; ends on 2027-01-05 \|/,
+    );
+    delete st.a.error;
+    // nor when the address changes with the timetable year (from 12 December 2027)
+    list({ id: "a", max_age_days: 7, url: `${host}/{timetable_year}.zip` });
+    st.a.last_day = "2027-12-11";
+    st.a.trips = [];
+    expect((await report("2027-12-10")).code).toBe(0);
+    expect((await report("2027-12-12")).code).toBe(1);
+    list({ id: "a", max_age_days: 7 });
+    expect((await report("2027-12-10")).code).toBe(1);
+  });
+
+  it("watches the big feeds, the only one of a country and the marked ones", async () => {
+    list(
+      { id: "big" },
+      { id: "small" },
+      { id: "marked", max_age_days: 7 },
+      { id: "only", country: "nl" },
+    );
+    for (const id of ["big", "small", "marked", "only"]) {
+      const trips = id === "big" ? 3000 : 2999;
+      files[`/${id}.zip`] = { body: gtfs(trips, "20261201", "20270105"), date: "2026-12-20" };
+    }
+    const both = { TRANSIT_COUNTRIES: "de nl" };
+    await run(["download"], both);
+    const looks = async (env = {}) => {
+      const r = await run(["report"], { OWM_TODAY: "2027-01-04", ...both, ...env });
+      return { code: r.code, at: /\*\*Look at:\*\* (.*) \(/.exec(r.out)?.[1] };
+    };
+    const st = state();
+    for (const id in st) st[id].checked = "2027-01-04T05:00:00+00:00";
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    expect(await looks()).toEqual({ code: 1, at: "big marked only" });
+    // a pull request's import: a late publisher isn't its fault
+    expect(await looks({ TRANSIT_TRIAL: "1" })).toEqual({ code: 0, at: undefined });
   });
 
   it("fails a pull request's import when a feed that is new in it didn't load", async () => {
