@@ -127,8 +127,10 @@ impl<W: Write> PackWriter<W> {
         }
         let whole = self.tagged(&[patch::WHOLE], data);
         let [a, b, c, d] = crc.to_le_bytes();
-        let patched = self.tagged(&[patch::PATCHED, a, b, c, d], &patch::make(old, data));
-        self.stored(key, if patched.len() < whole.len() { &patched } else { &whole })
+        // with little in common a patch is longer than the block: readers take no more than `MAX_BLOCK`
+        let patch = Some(patch::make(old, data)).filter(|p| p.len() <= MAX_BLOCK);
+        let patched = patch.map(|p| self.tagged(&[patch::PATCHED, a, b, c, d], &p));
+        self.stored(key, patched.as_ref().filter(|p| p.len() < whole.len()).unwrap_or(&whole))
     }
 
     fn tagged(&self, tag: &[u8], data: &[u8]) -> Vec<u8> {

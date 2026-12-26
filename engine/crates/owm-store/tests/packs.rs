@@ -266,14 +266,16 @@ fn a_patched_block_comes_with_its_old_one() {
     assert_eq!(get(8), Some(Some(b"nothing of the old one".to_vec())));
     assert_eq!(get(10), Some(Some(block(5))));
 
-    // without the pack it belongs to, or on another one
+    // without the pack it belongs to, or on another one: also when the new block is in memory already
     for wrong in [vec![top], vec![top, middle]] {
-        let (store, _) = open();
         let data = Dataset(wrong);
-        let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
-        assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
-        assert_eq!(store.block(&data, "cells", 4), Err(Stop::Damaged));
+        for store in [&store, &open().0] {
+            let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+            assert!(drive(store, &mut job, 0, |r| files.read(r)).is_none());
+            assert_eq!(store.block(&data, "cells", 4), Err(Stop::Damaged));
+        }
     }
+    assert_eq!(get(4), Some(Some(changed(2))));
 }
 
 #[test]

@@ -57,8 +57,10 @@ enum What {
 
 struct Kept {
     data: Block,
-    /// `data` is a patch yet: the CRC of the stored block that it belongs to
+    /// came as a patch: the CRC of the stored block that it belongs to
     against: Option<u32>,
+    /// `data` is the new block, not the patch any more
+    applied: bool,
     /// `Store.clock` when it was used last
     used: u64,
 }
@@ -187,7 +189,9 @@ impl Store {
             },
         };
         self.bytes.set(self.bytes.get() + data.len());
-        self.kept.borrow_mut().insert((r.pack, r.offset), Kept { data, against, used: self.clock.get() });
+        self.kept
+            .borrow_mut()
+            .insert((r.pack, r.offset), Kept { data, against, applied: false, used: self.clock.get() });
         self.shrink();
         Some(())
     }
@@ -289,7 +293,8 @@ impl Store {
     }
 
     /// A block of a `Codec::Patch` section. It isn't known before it is there whether it is a patch, so the old
-    /// block is asked for with it: one round trip.
+    /// block is asked for with it: one round trip. Without the old block in `data` a patch is damage, also when the
+    /// new block is in memory because of another version of the data.
     fn patched(
         &self,
         data: &Dataset,
@@ -299,23 +304,28 @@ impl Store {
     ) -> Result<Block, Stop> {
         let base = *data.0.last().filter(|b| **b != id).ok_or(Stop::Damaged)?;
         let mine = self.stored(id, Codec::Patch, e);
-        let against = self.kept.borrow().get(&(id, e.offset)).map(|k| k.against);
-        if against == Some(None) {
+        let state = self.kept.borrow().get(&(id, e.offset)).map(|k| (k.against, k.applied));
+        if let Some((None, _)) = state {
             return mine;
         }
+        let applied = matches!(state, Some((_, true)));
         let old = self.root(base).and_then(|root| {
             let s = root.section(section).filter(|s| s.codec != Codec::Patch).ok_or(Stop::Damaged)?;
             let old = self.entry(base, s, key)?.filter(|old| old.len > 0).ok_or(Stop::Damaged)?;
-            Ok((self.stored(base, s.codec, old)?, old.crc))
+            let block = if applied { None } else { Some(self.stored(base, s.codec, old)?) };
+            Ok((block, old.crc))
         });
         // a new block that is whole has no old one, and that is no damage
         let patch = mine?;
         let (old, crc) = old?;
-        let fits = against == Some(Some(crc));
-        let new: Block = fits.then(|| patch::apply(&old, &patch)).flatten().ok_or(Stop::Damaged)?.into();
+        if state.and_then(|s| s.0) != Some(crc) {
+            return Err(Stop::Damaged);
+        }
+        let Some(old) = old else { return Ok(patch) };
+        let new: Block = patch::apply(&old, &patch).ok_or(Stop::Damaged)?.into();
         if let Some(k) = self.kept.borrow_mut().get_mut(&(id, e.offset)) {
             self.bytes.set(self.bytes.get() - k.data.len() + new.len());
-            (k.data, k.against) = (new.clone(), None);
+            (k.data, k.applied) = (new.clone(), true);
         }
         self.shrink();
         Ok(new)

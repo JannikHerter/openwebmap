@@ -31,17 +31,21 @@ pub(crate) fn apply(old: &[u8], patch: &[u8]) -> Option<Vec<u8>> {
     let mut at = 0usize;
     while !steps.0.is_empty() {
         let (new, copied, on) = (steps.count()?, steps.count()?, steps.signed()?);
-        out.extend_from_slice(r.take(new)?);
-        at = i64::try_from(at.checked_add(new)?).ok()?.checked_add(on)?.try_into().ok()?;
-        let piece = old.get(at..at.checked_add(copied)?)?;
-        if out.len() + piece.len() > len {
+        // before either is added: together at most what is said
+        let room = len - out.len();
+        if new > room || copied > room - new {
             return None;
         }
-        out.extend_from_slice(piece);
+        out.extend_from_slice(r.take(new)?);
+        at = i64::try_from(at.checked_add(new)?).ok()?.checked_add(on)?.try_into().ok()?;
+        out.extend_from_slice(old.get(at..at.checked_add(copied)?)?);
         at += copied;
     }
+    if r.0.len() != len - out.len() {
+        return None;
+    }
     out.extend_from_slice(r.0);
-    (out.len() == len).then_some(out)
+    Some(out)
 }
 
 /// Shortest piece that is looked for in all of the old block.
