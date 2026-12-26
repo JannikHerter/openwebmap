@@ -36,6 +36,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=lib/stack.sh
 source "$here/lib/stack.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/switch.sh
+source "$here/lib/switch.sh"
 
 say() { echo "update-stack: $*"; }
 fail() {
@@ -64,39 +66,6 @@ command -v docker >/dev/null || fail "docker isn't on PATH"
 # wait-stack.sh's notice that the stack is behind: this script is what changes that
 export OWM_STACK_NOTICE=0
 
-# this process and its ancestors' pids, " 1 2 3 "
-ancestors() {
-  local pid=$$ list=" "
-  while [[ -n $pid ]] && ((pid > 1)); do
-    list+="$pid "
-    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || break
-  done
-  echo "$list"
-}
-
-# env_get <key>: its value in infra/.env (empty if not there)
-env_get() {
-  [[ -f $ENV_FILE ]] || return 0
-  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
-}
-# env_set <key> <value> [comment]: replaces its line in infra/.env, or adds it
-env_set() {
-  local tmp="$ENV_FILE.update-stack"
-  if [[ -f $ENV_FILE ]] && grep -q "^$1=" "$ENV_FILE"; then
-    awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' "$ENV_FILE" >"$tmp"
-  else
-    {
-      if [[ -s $ENV_FILE ]]; then
-        cat "$ENV_FILE"
-        [[ $(tail -c 1 "$ENV_FILE") == "" ]] || echo # no newline at its end
-      fi
-      [[ -n ${3:-} ]] && echo "# $3"
-      echo "$1=$2"
-    } >"$tmp"
-  fi
-  mv "$tmp" "$ENV_FILE"
-}
-
 if ((switch)); then
   : # the state comes from the environment (below)
 else
@@ -122,19 +91,9 @@ else
       fail "$main isn't on main ($(git -C "$main" branch --show-current)): the stack's compose files and data scripts come from it"
     [[ -z $(git -C "$main" status --porcelain --untracked-files=no) ]] ||
       fail "$main has uncommitted changes: commit or drop them first"
-    # a data script of the main checkout (download, import, build …) reads its files as it runs;
-    # not the shell that started this script (`import-geocoder.sh && update-stack.sh`)
-    mine=$(ancestors)
-    for p in /proc/[0-9]*; do
-      [[ $mine == *" ${p#/proc/} "* ]] && continue
-      # Use shell builtins: forking tr and readlink for every process on a busy host
-      # can take longer than the update itself. Only check cwd for a relative path.
-      mapfile -d '' -t argv 2>/dev/null <"$p/cmdline" || continue
-      cmd="${argv[*]}"
-      if [[ $cmd == *"$main/scripts/data/"* || ($cmd == *" scripts/data/"* && $p/cwd -ef $main) ]]; then
-        fail "a data script of the main checkout runs (pid ${p#/proc/}: ${cmd:0:100}); try again when it's done"
-      fi
-    done
+    # (the data scripts read the checkout's files as they run)
+    running=$(data_script "$main")
+    [[ -z $running ]] || fail "a data script of the main checkout runs ($running); try again when it's done"
     timeout 120 git -C "$main" fetch -q origin main || fail "git fetch in $main failed"
     head=$(git -C "$main" rev-parse HEAD)
     target=$(git -C "$main" rev-parse origin/main)
@@ -298,19 +257,12 @@ if [[ -z $OWM_IMAGES ]]; then
 fi
 # find_images: pull = the images to pull, missing = the services CI hasn't pushed an image of
 find_images() {
-  local svc img out
+  local svc img there
   missing=() pull=()
   for svc in "${STACK_SERVICES[@]}"; do
-    img="$OWM_IMAGES/$svc:$target"
-    docker image inspect "$img" >/dev/null 2>&1 && continue
-    if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null); then
-      pull+=("$img")
-    # (denied: a service's first image, its package doesn't exist yet)
-    elif [[ $out == *"manifest unknown"* || $out == *"not found"* || $out == *denied* ]]; then
-      missing+=("$svc")
-    else
-      fail "can't reach the registry for $img: ${out##*$'\n'} (nothing changed)"
-    fi
+    img="$OWM_IMAGES/$svc:$target" there=0
+    image_there "$img" || there=$?
+    case $there in 1) pull+=("$img") ;; 2) missing+=("$svc") ;; esac
   done
 }
 # ci_running: CI's run for the commit hasn't finished (it pushes the images at its end)
@@ -343,13 +295,7 @@ if ((${#missing[@]})) && ! ci_running && timeout 120 git -C "$main" fetch -q ori
   export OWM_UPDATE_STACK_AGAIN=1
   exec "$here/update-stack.sh" "$@"
 fi
-if ((${#missing[@]} == 0 && ${#pull[@]})); then
-  started=$SECONDS
-  for img in "${pull[@]}"; do
-    out=$(timeout 1800 docker pull -q "$img" 2>&1) || fail "pulling $img failed: ${out##*$'\n'} (nothing changed)"
-  done
-  say "pulled ${#pull[@]} images in $((SECONDS - started)) s"
-fi
+if ((${#missing[@]} == 0 && ${#pull[@]})); then pull_images "${pull[@]}"; fi
 if ((${#missing[@]})); then
   say "CI hasn't pushed images for $short yet (${missing[*]}; its publish-images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
   started=$SECONDS
@@ -359,74 +305,10 @@ if ((${#missing[@]})); then
 fi
 
 # --- data the new version needs --------------------------------------------------------------
-# Add a check here when a service starts to need new data (or data in a new format):
-#   required:    the service fails without it; the old version keeps running (exit 3)
-#   recommended: a feature is missing without it; the update goes ahead, "data:" says what to run
-required=() recommended=()
-need() {
-  if [[ $1 == required ]]; then required+=("$2 → $3"); else recommended+=("$2 → $3"); fi
-}
-[[ -s $DATA/valhalla/valhalla_tiles.tar && -s $DATA/valhalla/traffic.tar ]] ||
-  need required "the routing graph (data/valhalla/valhalla_tiles.tar, traffic.tar)" "scripts/data/update-region.sh"
-[[ -s $DATA/tiles/basemap.pmtiles ]] || need required "the basemap (data/tiles/basemap.pmtiles)" "scripts/data/download.sh tiles"
-[[ -d $DATA/transit/live ]] || need required "the timetables (data/transit/live)" "scripts/data/refresh-transit.sh"
-if [[ ! -f $DATA/geocoder/index/meta.json ]]; then
-  need required "the search index (data/geocoder/index)" "scripts/data/import-geocoder.sh"
-# the new geocoder opens the index and searches it: a format it can't read shows here
-elif ! out=$(timeout 120 docker run --rm --network none --user "$(id -u):$(id -g)" --memory 3g \
-  -v "$DATA/geocoder:/data:ro" "$OWM_IMAGES/geocoder:$target" query --index /data/index 'q=Berlin&limit=1' 2>&1) ||
-  [[ $out != *'"features":[{'* ]]; then
-  need required "a search index the new geocoder can read (it says: $(tail -n 1 <<<"$out"))" "scripts/data/import-geocoder.sh"
-fi
-# images only this host builds (MOTIS_IMAGE=localhost/…): no registry has them
-while read -r img; do
-  [[ $img == localhost/* ]] || continue
-  docker image inspect "$img" >/dev/null 2>&1 || need required "the image $img" "scripts/data/build-transit-motis.sh"
-done < <(OWM_IMAGES=$OWM_IMAGES OWM_VERSION=$target docker compose -p "$STACK_PROJECT" "${files[@]}" \
+# (what is checked: data_needs in lib/switch.sh)
+mapfile -t images < <(OWM_IMAGES=$OWM_IMAGES OWM_VERSION=$target docker compose -p "$STACK_PROJECT" "${files[@]}" \
   --profile traffic --profile apps config --images 2>/dev/null)
-[[ -s $DATA/tiles/shields.pmtiles ]] ||
-  need recommended "the road shields (data/tiles/shields.pmtiles; the map has none without)" "scripts/data/build-shields.sh"
-[[ -s $DATA/tiles/terrain.pmtiles ]] ||
-  need recommended "the terrain (data/tiles/terrain.pmtiles: hillshade, heights)" "scripts/data/download.sh terrain"
-# The basemap and the terrain are cut to the region's box (regions.sh): files from before a
-# country was added still exist, but the map lacks its streets or hills.
-# tiles_lack <file>: prints the file's box when it doesn't cover the region's. Both are
-# west,south,east,north; a PMTiles v3 header has its own as four int32 (degrees × 10^7) at byte
-# 102. Anything else (no such file, another format) prints nothing: the checks above are for that.
-# With TILES_REGION the files follow an outline, not the box: not checked.
-region_box=$(
-  # shellcheck source=/dev/null
-  source "$main/scripts/data/regions.sh" 2>/dev/null && [[ -z ${TILES_REGION:-} ]] && echo "${TILES_BBOX:-}"
-) || region_box=""
-tiles_lack() {
-  [[ -n $region_box && -s $1 && $(head -c 8 "$1" | od -An -t x1 | tr -d ' \n') == 504d54696c657303 ]] || return 0
-  od -An -v -t d4 -j 102 -N 16 "$1" | LC_ALL=C awk -v box="$region_box" '
-    { split(box, r, ","); e = 0.001 # (rounding)
-      for (i = 1; i <= 4; i++) b[i] = $i / 1e7
-      if (b[1] > r[1] + e || b[2] > r[2] + e || b[3] < r[3] - e || b[4] < r[4] - e)
-        printf "%g,%g,%g,%g", b[1], b[2], b[3], b[4] }'
-}
-box=$(tiles_lack "$DATA/tiles/basemap.pmtiles")
-[[ -z $box ]] ||
-  need recommended "the basemap of the whole region (data/tiles/basemap.pmtiles covers $box, the region is $region_box)" "scripts/data/download.sh tiles"
-box=$(tiles_lack "$DATA/tiles/terrain.pmtiles")
-# (FORCE=1: the script keeps a file younger than 90 days, whatever it covers)
-[[ -z $box ]] ||
-  need recommended "the terrain of the whole region (data/tiles/terrain.pmtiles covers $box, the region is $region_box)" "FORCE=1 scripts/data/download.sh terrain"
-[[ -s $DATA/tiles/carparks.json && -s $DATA/tiles/hiking-routes.json ]] ||
-  need recommended "park-and-ride car parks and hiking routes (data/tiles/carparks.json, hiking-routes.json)" "scripts/data/build-overlays.sh"
-overture="$DATA/overture/search/places.jsonl"
-if [[ ! -s $overture ]]; then
-  need recommended "the Overture places for search (data/overture/search/places.jsonl)" "scripts/data/build-overture.sh, then scripts/data/import-geocoder.sh"
-elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
-  need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
-fi
-names="$DATA/worship/names/names.jsonl"
-if [[ ! -s $names ]]; then
-  need recommended "the names for churches without one, for the map and search (data/worship/names/names.jsonl)" "scripts/data/build-worship-names.sh, then scripts/data/build-overlays.sh and scripts/data/import-geocoder.sh"
-elif [[ $names -nt $DATA/geocoder/index/meta.json ]]; then
-  need recommended "the church names in the search index (names.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
-fi
+data_needs "$DATA" "$main/scripts/data" "$OWM_IMAGES/geocoder:$target" "${images[@]}"
 if ((${#required[@]})); then
   say "the new version needs data this machine doesn't have; the stack keeps running what it ran."
   say "Run in $main (data scripts only there, AGENTS.md), then this script again:"
@@ -458,10 +340,7 @@ set -e
 ((code == 0)) || exit "$code"
 
 # --- old images: the version before stays for going back by hand, older ones go -------------
-keep=" $target ${STACK_VERSION:-} "
-while read -r ref; do
-  [[ $keep == *" ${ref##*:} "* ]] || docker rmi "$ref" >/dev/null 2>&1 || true
-done < <(docker images --filter "reference=$OWM_IMAGES/*" --format '{{.Repository}}:{{.Tag}}')
+drop_images "$OWM_IMAGES" "$target" ${STACK_VERSION:+"$STACK_VERSION"}
 
 say "done in $((SECONDS - started)) s: the stack runs origin/main $short ($(git -C "$main" log -1 --format='%cd' --date=format:'%Y-%m-%d %H:%M' "$target")), memory limits compose.$size.yml"
 for svc in "${new_services[@]}"; do

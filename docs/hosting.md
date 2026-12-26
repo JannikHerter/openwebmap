@@ -707,32 +707,29 @@ on the box (which would compile Rust and bundle the app next to the running serv
   PLACES_USER_AGENT="OpenWebMap/0.1 (+https://openwebmap.org; hello@openwebmap.org)"   # publishers ask for a contact
   ```
 
-  Then, for every deploy:
+  Then, for every deploy, on the box in `~/openwebmap` ([what it does](#what-a-deploy-does)):
 
   ```bash
-  git pull        # the compose files and data scripts still come from the checkout
-  sed -i "s/^OWM_VERSION=.*/OWM_VERSION=$(git rev-parse HEAD)/" infra/.env
+  scripts/deploy.sh check     # what would happen. Changes nothing that runs
+  scripts/deploy.sh           # the newest commit of main that has images
+  scripts/deploy.sh back      # the version from before
+  ```
+
+  Only the very first start is by hand (without `compose.tls.yml` where a CDN or proxy in front
+  does TLS), and the change from images built on the box to CI's:
+
+  ```bash
   files="-f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
   docker compose $files --profile traffic --profile apps pull
   docker compose $files --profile traffic --profile apps up -d --no-build
   ```
 
-  (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
-  hasn't pushed that commit yet, or never will because a newer merge took its run's place: `git
-  pull` again and wait for the newest commit's run; `--no-build` keeps a missing image from being built here
-  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
-  service whose image changed is recreated; since PR #155 that includes Valhalla (our
+  `--no-build` keeps a missing image from being built here instead. The box needs Docker and
+  the checkout, but no Node, pnpm or Rust. Every service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
-- **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
-  four long searches run at once, for Valhalla's new default of six threads ([Router
-  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
-  four threads): otherwise one person's searches can still hold every thread, as before.
-- **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
-  Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
-  order the old image would take rides of 450 km without bounds and be busy with one for a minute or so _(estimate)_.
-  Until the graph is there the router refuses the same trips as before. The apps then name the router's
-  limit of 300 km for a ride of 400, and the new one of 450 for a ride beyond that.
+- **What an update asks you to do** (a setting, a data update after it):
+  [server-updates.md](server-updates.md), also for other people's servers. The script shows what is new.
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -757,8 +754,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   machine's first (Linux x86_64): `ssh owm@<box> mkdir -p openwebmap/data/bin && scp
   data/bin/pmtiles owm@<box>:openwebmap/data/bin/`. The monitoring's tile check fails while
   shields.pmtiles is missing.
-- **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
-  To a commit from before PR #155, check that commit out too: its compose files run the
+- **Going back**: `scripts/deploy.sh back`, or [by hand](#going-back). What an older version
+  needs, and no script takes back: to a commit from before PR #155, check that commit out too: its compose files run the
   upstream Valhalla, for which CI pushed no `valhalla` image. And a geocoder from before
   search index format 3 (2026-12) can't read a format 3 index and won't start. Going back
   past that change needs a format 2 index with it: the copy kept before the first format 3
@@ -794,6 +791,59 @@ on the box (which would compile Rust and bundle the app next to the running serv
   (`mjolnir.tile_extract`) and never looks at `tile_dir`, which the image writes back into
   `valhalla.json` on every start; the traffic service and `build-offline.sh` read the tar
   too. `remote-build.sh` leaves the loose tiles on the build host.
+
+### What a deploy does
+
+Until 2026-12-25 a deploy was four commands by hand, and a version that didn't start stayed in service
+until somebody noticed. `scripts/deploy.sh` changes nothing on the box until the last check has passed:
+
+1. **Which version.** The newest commit of main whose images are all there: of several quick
+   merges CI builds only the last. Or the one you name.
+2. **Checks.** The checkout is clean, no data script and no other deploy runs, the steps of
+   [server-updates.md](server-updates.md) are done, the images are loaded, all settings are there, every
+   service answers now, and the data is what the new version needs (its geocoder opens the index and
+   searches it). And it must be able to go back: Compose keeps a fingerprint of each container's
+   settings, and the script looks for the settings and compose files that give the same one.
+3. **The switch.** Checkout, `OWM_VERSION`, `docker compose up` of the services that ran, and of new
+   ones. Meanwhile it holds the locks of the data swaps (`data/.region-stage.lock`,
+   `data/transit/.lock`): a swap waits, and nothing that asks for them restarts a service.
+4. **Does it answer?** A route, a search, a public transport plan and so on (`wait-stack.sh`), and the
+   public address, for at most 10 minutes. A minute later the same again: did a service stop in between?
+5. **If not, back**: images, `infra/.env` and the checkout as before, checked the same way. If that
+   fails too, it says so in a box that can't be missed, with the commands, and exits with 4.
+
+The switch goes on when the ssh connection breaks. Ctrl+C takes it back. After a reboot in the middle,
+the next call of the script first goes back. The log is `data/logs/deploy.log`. Each service restarts
+once, so requests fail for some seconds, as before: a second copy of every service to switch to would
+have no gap, but the box has memory for one ([A 16 GB box](#a-16-gb-box)), and two traffic services can't
+write one `traffic.tar`.
+
+After a change of the script: `scripts/test/deploy-trial.sh` tries all of this with the real Docker and
+small stand-ins for the services, in about a minute.
+
+### Going back
+
+`scripts/deploy.sh back` is a deploy of the version before, with the same checks and today's
+`infra/.env`. By hand, with the commit in `data/.deploy/before/version` and `$files` as [above](#deploying):
+
+```bash
+git reset --keep <commit>        # the compose files of that version
+sed -i "s/^OWM_VERSION=.*/OWM_VERSION=$(git rev-parse HEAD)/" infra/.env
+docker compose $files --profile traffic --profile apps pull
+docker compose $files --profile traffic --profile apps up -d --no-build
+```
+
+**Data never goes back**, neither by itself nor with `back`:
+
+- the map, routing graph, search index and timetables that were swapped in since. An index that the older
+  geocoder can't read stops `back` before it changes anything. Other formats it doesn't check
+  (the list under [Deploying](#deploying));
+- what the newer services wrote themselves: `data/traffic` (matched places: an older version may have to
+  match all again), `data/places-cache`, live speeds in `traffic.tar`, and Docker's volumes (certificates,
+  the last realtime data);
+- what you did for a step of [server-updates.md](server-updates.md).
+
+### Without a registry
 
 Without a registry the old way still works: leave `compose.images.yml` out and compose
 builds the images on the box (`up -d --build`). Then also set
