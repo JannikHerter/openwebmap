@@ -313,7 +313,7 @@ the same day.
   Sachsen, Baden-Württemberg, Alsace and Auvergne. Only their sums are looked at. The first time was
   [blind](#countries-nobody-had-looked-at). The rules changed after it, so later numbers aren't.
 
-A whole country is judged in pieces (`country.ts`). Each has the names of all places in the register, the register's addresses 700 m around it, houses
+A whole country is judged in pieces (`country.ts`). Each has the names of all places in the register, the register's addresses 1.7 km around it, houses
 and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces shouldn't matter. No margin can
 guarantee that: osmium takes what has a point in a box, so a road without a point for 14 km, or a village 80 km wide, could be missing in a piece, and
 so could a road's neighbours if the dump had the road 0.7 km from where the map has it. `score.txt` says how close the largest ones come: in five
