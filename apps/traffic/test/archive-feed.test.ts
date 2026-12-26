@@ -52,24 +52,15 @@ function setup() {
 }
 
 describe("archiveRoutes", () => {
-  it("gives every measurement once, also one drawn in pieces", async () => {
-    const { head, items } = await setup().get("/flow/ndw-traveltime");
-    expect(head).toEqual({ at: AT });
-    expect(items).toHaveLength(1001);
-    expect(items.slice(0, 2)).toEqual([
-      ["x", 40, 50, 90],
-      ["y", 30, 50, 90],
-    ]);
-  });
-
-  it("gives every road with all its pieces, and the events in full", async () => {
+  it("gives every measurement once, with all pieces of its road, and the events in full", async () => {
     const { get } = setup();
-    const { items } = await get("/shapes/ndw-traveltime");
+    const { head, items } = await get("/flow/ndw-traveltime");
+    expect(head).toEqual({ at: AT });
     expect(items).toHaveLength(1001);
     const piece = ["primary", encodePolyline(line, 6)];
     expect(items.slice(0, 2)).toEqual([
-      ["x", [piece, piece]],
-      ["y", [piece]],
+      ["x", 40, 50, 90, [piece, piece]],
+      ["y", 30, 50, 90, [piece]],
     ]);
     expect((await get("/events/ndw-traveltime")).items).toEqual([event]);
   });

@@ -19,7 +19,10 @@ export interface TripLine {
   rel?: number;
   /** The `PatternLine` with its stops. */
   pattern: number;
-  /** Unix time (s) of its last change: a stop time after that is a forecast, one before it a fact. */
+  /**
+   * Unix time (s) of its last change: a stop time after that is a forecast, one before it a fact,
+   * unless it is in `ahead`.
+   */
   seen: number;
   /**
    * Arrival, departure, arrival, … of the stops in Unix seconds, each as the difference to the
@@ -30,6 +33,11 @@ export interface TripLine {
   d?: Array<number | null>;
   /** Stops it didn't serve (index into the pattern's). */
   skip?: number[];
+  /**
+   * Times that were still ahead when their stop was last in the feed, so nobody confirmed them:
+   * the index into `t`, and how many seconds ahead they were.
+   */
+  ahead?: Array<[index: number, seconds: number]>;
   /** The service stopped while the trip was running: a later line may have the rest. */
   open?: 1;
 }
@@ -77,11 +85,15 @@ function same(a: TripUpdate, b: TripUpdate): boolean {
 
 /**
  * What is known of a trip after its feed's next version of it. Some feeds leave out the stops a
- * vehicle has passed: those keep what was last said about them.
+ * vehicle has passed: those keep what was last said about them. `seenAt` (Unix s): when the feed
+ * had `old`.
  */
-export function mergeTrip(old: TripUpdate, next: TripUpdate): TripUpdate {
+export function mergeTrip(old: TripUpdate, next: TripUpdate, seenAt: number): TripUpdate {
   const first = next.stops[0];
-  if (first === undefined) return next.rel === old.rel ? old : { ...old, rel: next.rel };
+  if (first === undefined) {
+    if (next.rel === old.rel) return old;
+    return { ...old, rel: next.rel, ahead: aheadOf(old, old.stops.length, seenAt) };
+  }
   // where the new version starts in the old one; a loop has a stop twice: take the place that
   // leaves about as many stops as there are now
   let at = -1;
@@ -105,7 +117,19 @@ export function mergeTrip(old: TripUpdate, next: TripUpdate): TripUpdate {
     stops: [...old.stops.slice(0, at), ...next.stops],
     times,
     skipped: [...old.skipped.filter((i) => i < at), ...next.skipped.map((i) => i + at)],
+    ahead: aheadOf(old, at, seenAt),
   };
+}
+
+/** `TripLine.ahead` of the first `stops` stops, which the feed had for the last time at `seenAt`. */
+function aheadOf(old: TripUpdate, stops: number, seenAt: number): TripUpdate["ahead"] {
+  const ahead = (old.ahead ?? []).filter(([i]) => i < stops * 2);
+  const known = new Set(ahead.map(([i]) => i));
+  for (let i = 0; i < stops * 2; i++) {
+    const seconds = (old.times[i * 2] as number) - seenAt;
+    if (seconds > 0 && !known.has(i)) ahead.push([i, seconds]);
+  }
+  return ahead;
 }
 
 /** Every second number from `from`, each as the difference to the known one before it. */
@@ -163,10 +187,12 @@ export class TripsRecorder {
         this.open.set(key, { update: next, seenAt: now, changedAt: now, written: false });
         continue;
       }
+      const update = mergeTrip(known.update, next, Math.round(known.seenAt / 1000));
       known.seenAt = now;
-      const update = mergeTrip(known.update, next);
-      if (same(known.update, update)) continue;
+      const changed = !same(known.update, update);
+      // (also when only `ahead` is new: a stop left the feed)
       known.update = update;
+      if (!changed) continue;
       known.changedAt = now;
       known.written = false;
     }
@@ -218,6 +244,7 @@ export class TripsRecorder {
         ...(t && { t }),
         ...(d && { d }),
         ...(u.skipped.length && { skip: u.skipped }),
+        ...(u.ahead?.length && { ahead: u.ahead }),
         ...(running && { open: 1 }),
       });
     }

@@ -43,10 +43,12 @@ function* lines<T>(items: Iterable<T>, each: (item: T) => unknown): Generator<st
   if (out.length) yield `${JSON.stringify(out)}\n`;
 }
 
-function speedLines(flow: readonly SnapshotFlow[], at: number): Generator<string> {
-  return lines(measurements(flow), ([id, [s]]) => {
+function flowLines(flow: readonly SnapshotFlow[], at: number): Generator<string> {
+  return lines(measurements(flow), ([id, pieces]) => {
+    const [s] = pieces;
     const ageS = Math.round((at - Date.parse(s.measuredAt)) / 1000);
-    return [id, s.speedKph, s.freeFlowKph ?? 0, Number.isFinite(ageS) ? ageS : null];
+    const road = pieces.map((p) => [p.roadClass ?? null, encodePolyline(toPositions(p.coords), 6)]);
+    return [id, s.speedKph, s.freeFlowKph ?? 0, Number.isFinite(ageS) ? ageS : null, road];
   });
 }
 
@@ -54,8 +56,8 @@ function speedLines(flow: readonly SnapshotFlow[], at: number): Generator<string
  * Everything the service holds, for the archive (`apps/archive`) alone. The first line has the
  * time of the snapshot, `{"at": <ms>}`; with `?since=` that time, the answer is 204 until the
  * next poll. The last is `{"end": true}`: without it the answer was cut off. Between them are arrays of
- * - `flow`: `[id, km/h, free-flow km/h or 0, age in s]`, one per measurement,
- * - `shapes`: `[id, [[road class or null, polyline (precision 6)], …]]`, the pieces of its road,
+ * - `flow`: `[id, km/h, free-flow km/h or 0, age in s, road]`, one per measurement; `road` has its
+ *   pieces, `[[road class or null, polyline (precision 6)], …]`,
  * - `events`: `TrafficEvent`.
  *
  * Written in turns (`breathe`): the 68,000 travel times of the Netherlands would otherwise hold
@@ -69,21 +71,13 @@ export function archiveRoutes(state: TrafficState): Hono {
     if (c.req.header("x-client-ip") !== undefined) return c.json({ error: "not found" }, 404);
     await next();
   });
-  app.get("/:what{flow|shapes|events}/:source", (c) => {
+  app.get("/:what{flow|events}/:source", (c) => {
     const snapshot = state.snapshot(c.req.param("source"));
     if (!snapshot) return c.json({ error: "no such source, or no data yet" }, 404);
     const { at, flow } = snapshot;
     if (at <= Number(c.req.query("since") ?? 0)) return c.body(null, 204);
-    const what = c.req.param("what");
     const body =
-      what === "flow"
-        ? speedLines(flow, at)
-        : what === "shapes"
-          ? lines(measurements(flow), ([id, pieces]) => [
-              id,
-              pieces.map((s) => [s.roadClass ?? null, encodePolyline(toPositions(s.coords), 6)]),
-            ])
-          : lines(snapshot.events, fullEvent);
+      c.req.param("what") === "flow" ? flowLines(flow, at) : lines(snapshot.events, fullEvent);
     c.header("content-type", "application/x-ndjson");
     return stream(c, async (out) => {
       await out.write(`${JSON.stringify({ at })}\n`);

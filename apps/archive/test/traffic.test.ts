@@ -5,13 +5,19 @@ import { type FlowLine, FlowRecorder, NONE, type ShapesLine, speedsOf } from "..
 import { archive, fakeService, MIN, ndjson, T0 } from "./fakes.ts";
 
 const FLOW = "/internal/archive/flow/s";
-const SHAPES = "/internal/archive/shapes/s";
+/** An item of the traffic service, on a road of its own if the test doesn't care. */
+const item = ([id, kph, free, age, road = [["primary", `line of ${id}`]]]: unknown[]) => [
+  id,
+  kph,
+  free,
+  age,
+  road,
+];
 
 async function flowSetup(a: Awaited<ReturnType<typeof archive>>) {
-  const now = { at: T0, flow: [] as unknown[], shapes: [] as unknown[] };
+  const now = { at: T0, flow: [] as unknown[][] };
   const { service, asked } = fakeService({
-    [FLOW]: () => ndjson({ at: now.at }, now.flow),
-    [SHAPES]: () => ndjson({ at: now.at }, now.shapes),
+    [FLOW]: () => ndjson({ at: now.at }, now.flow.map(item)),
   });
   const start = async () => {
     const r = new FlowRecorder(service, "s", a.writer("flow/s"), a.writer("shapes/s", "month"));
@@ -72,11 +78,11 @@ describe("FlowRecorder", () => {
 
   it("doesn't mix up the roads after an answer that broke off", async () => {
     const a = await archive();
-    const good = (at: number, ...items: unknown[]) => ndjson({ at }, items);
+    const good = (at: number, ...items: unknown[][]) => ndjson({ at }, items.map(item));
     const answers = [
       good(T0, ["a", 50, 50, 0]),
       // a road that is new, and then nothing
-      new Response(`{"at":${T0 + MIN}}\n[["new",60,50,0]]\n`),
+      new Response(`{"at":${T0 + MIN}}\n[["new",60,50,0,[]]]\n`),
       good(T0 + 2 * MIN, ["b", 20, 50, 0], ["a", 40, 50, 0]),
     ];
     const { service, asked } = fakeService({ [FLOW]: () => answers.shift() });
@@ -84,7 +90,7 @@ describe("FlowRecorder", () => {
     await recorder.record(T0);
     await expect(recorder.record(T0 + MIN)).rejects.toThrow("cut off");
     await recorder.record(T0 + 2 * MIN);
-    expect(asked.filter((p) => p.startsWith(FLOW)).at(-1)).toBe(`${FLOW}?since=${T0}`);
+    expect(asked.at(-1)).toBe(`${FLOW}?since=${T0}`);
     const rounds: unknown[] = [];
     for (const lines of await a.read<FlowLine>("flow/s"))
       for (const s of speedsOf(lines))
@@ -100,35 +106,43 @@ describe("FlowRecorder", () => {
     await recorder.record(T0);
     now.at = T0 + 20 * 60 * MIN;
     await recorder.record(now.at);
-    expect(asked.filter((p) => p.startsWith(FLOW))).toEqual([
-      `${FLOW}?since=0`,
-      `${FLOW}?since=${T0}`,
-    ]);
+    expect(asked).toEqual([`${FLOW}?since=0`, `${FLOW}?since=${T0}`]);
     const files = await a.read<FlowLine>("flow/s");
     expect(files.map((f) => f[0]?.ids)).toEqual([["a"], ["a"]]);
   });
 
-  it("writes a road once, and again when it changed, also after a restart", async () => {
+  it("writes a road with its first speed, and again when it changed, also after a restart", async () => {
     const a = await archive();
     const { now, start } = await flowSetup(a);
-    now.flow = [["a", 50, 50, 0]];
     const split = [
-      "a",
-      [
-        ["primary", "line1"],
-        [null, "line2"],
-      ],
+      ["primary", "line1"],
+      [null, "line2"],
     ];
-    const b = ["b", [["primary", "line9"]]];
-    const whole = ["a", [["primary", "line12"]]];
+    const whole = [["primary", "line12"]];
+    const b = ["b", 30, 50, 0, [["primary", "line9"]]];
     // the routing graph draws the road in two pieces, in one, and in two again
-    for (const [i, a] of [split, split, whole, split].entries()) {
-      now.shapes = [a, b];
-      now.at = T0 + i * MIN;
-      await (await start()).record(now.at);
+    let recorder = await start();
+    for (const [i, road] of [split, split, whole, split].entries()) {
+      if (i === 1) recorder = await start();
+      now.flow = [["a", 50, 50, 0, road], ...(i ? [b] : [])];
+      now.at = T0 + i * 5 * MIN;
+      await recorder.record(now.at);
     }
-    const shapes = (await a.read<ShapesLine>("shapes/s")).flat().map((l) => l.shapes);
-    expect(shapes).toEqual([[split, b], [whole], [split]]);
+    const lines = (await a.read<ShapesLine>("shapes/s")).flat();
+    expect(lines.map((l) => [(l.t * 1000 - T0) / MIN, l.shapes])).toEqual([
+      [0, [["a", split]]],
+      [5, [["b", b[4]]]],
+      [10, [["a", whole]]],
+      [15, [["a", split]]],
+    ]);
+  });
+
+  it("writes no speeds without their roads", async () => {
+    const a = await archive({ maxBytes: 0 });
+    const { now, start } = await flowSetup(a);
+    now.flow = [["a", 50, 50, 0]];
+    await expect((await start()).record(T0)).rejects.toThrow("no room");
+    expect(await a.files("flow/s")).toEqual([]);
   });
 });
 

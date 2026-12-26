@@ -26,14 +26,17 @@ switches it off without any effect on the other services.
 | Stream | One line is | Type |
 |---|---|---|
 | `flow/<source>` | one round: the change of every measurement's speed since the line before (`speedsOf` adds them up) | `FlowLine` |
-| `shapes/<source>` | roads (the measurement's id, and per piece its road class and polyline with precision 6) that are new or changed. Once in the whole archive: read all files | `ShapesLine` |
+| `shapes/<source>` | roads (the measurement's id, and per piece its road class and polyline with precision 6) that are new or changed in the round with the same `t`. Once in the whole archive: read all files | `ShapesLine` |
 | `events/<source>` | the reports that are new or changed, and the ids of those that are gone. The first line of a file has all of them | `EventsLine` |
 | `trips/<feed>` | a pattern (route and stops), or a trip that ended | `PatternLine`, `TripLine` |
 
-- A measurement can have several pieces of road: they share its speed. A later entry in `shapes` replaces the one before.
+- A measurement can have several pieces of road: they share its speed. An entry in `shapes` counts for the speeds from its `t` on,
+  until the id's next one. (Speeds recorded before 26 December 2026, 10:00 can lack theirs: the roads came every six hours then.)
 - `-1` is "not measured in this round", 0 is a standing queue. `free` is the publisher's speed without traffic, else the limit.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
-- A trip's time later than `seen` was still a forecast when the feed last had it. A trip that was running when the service
+- A trip's time later than `seen` was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
+  leave out a stop shortly before or after the vehicle was there, and `ahead` says how many seconds before. (Trips recorded before
+  26 December 2026, 10:00 don't have it: there a time of a stop that isn't the last one can be a forecast.) A trip that was running when the service
   stopped is there twice, and so is one that changed or stayed in its feed after it was written (cancelled ones stay for days):
   the key is `date`, `trip` and `start`. The line with the latest `seen` counts for the stops it has; those it no longer has are in
   the older one (`mergeTrip` in `trips.ts` puts the two together).

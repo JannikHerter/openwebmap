@@ -29,6 +29,8 @@ export interface TripUpdate {
   times: Int32Array;
   /** Stops the trip doesn't serve (index into `stops`). */
   skipped: number[];
+  /** Set by `mergeTrip`, see `TripLine.ahead`. */
+  ahead?: Array<[index: number, seconds: number]>;
 }
 
 /** Reads the fields of a protobuf message that is known to be well-formed (the relay checked). */

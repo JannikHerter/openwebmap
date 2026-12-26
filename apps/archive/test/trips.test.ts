@@ -51,18 +51,18 @@ describe("mergeTrip", () => {
       { seq: 2, id: "B", arr: [20, 0] },
       { seq: 3, id: "C", arr: [30, 0] },
     ]);
-    const merged = mergeTrip(old, trip([{ seq: 3, id: "C", arr: [35, 5] }]));
+    const merged = mergeTrip(old, trip([{ seq: 3, id: "C", arr: [35, 5] }]), 0);
     expect(merged.stops).toEqual(["1 A", "2 B", "3 C"]);
     expect(arrivals(merged)).toEqual([10, 20, 35]);
     // a stop it didn't mention before, in its place
-    const other = mergeTrip(old, trip([{ seq: 4, id: "D", arr: [40, 0] }]));
+    const other = mergeTrip(old, trip([{ seq: 4, id: "D", arr: [40, 0] }]), 0);
     expect(other.stops).toEqual(["1 A", "2 B", "3 C", "4 D"]);
   });
 
   it("doesn't take a stop's id for its place when the feed has no sequence numbers", () => {
     const stops = (...ids: number[]) => trip(ids.map((id) => ({ id: String(id), arr: [id, 0] })));
     // another platform for the first stop
-    const merged = mergeTrip(stops(100, 200, 300, 400), stops(350, 200, 300, 400));
+    const merged = mergeTrip(stops(100, 200, 300, 400), stops(350, 200, 300, 400), 0);
     expect(merged.stops).toEqual([" 350", " 200", " 300", " 400"]);
   });
 
@@ -72,18 +72,18 @@ describe("mergeTrip", () => {
       { id: "B", arr: [20, 0] },
       { id: "A", arr: [30, 0] },
     ]);
-    expect(arrivals(mergeTrip(old, trip([{ id: "A", arr: [31, 1] }])))).toEqual([10, 20, 31]);
+    expect(arrivals(mergeTrip(old, trip([{ id: "A", arr: [31, 1] }]), 0))).toEqual([10, 20, 31]);
     const all = trip([
       { id: "A", arr: [11, 1] },
       { id: "B", arr: [21, 1] },
       { id: "A", arr: [31, 1] },
     ]);
-    expect(arrivals(mergeTrip(old, all))).toEqual([11, 21, 31]);
+    expect(arrivals(mergeTrip(old, all, 0))).toEqual([11, 21, 31]);
   });
 
   it("keeps the times when a trip is cancelled on the way", () => {
     const old = trip([{ seq: 1, id: "A", arr: [10, 0] }]);
-    const merged = mergeTrip(old, { ...trip([]), rel: 3 });
+    const merged = mergeTrip(old, { ...trip([]), rel: 3 }, 0);
     expect([merged.rel, merged.stops]).toEqual([3, ["1 A"]]);
   });
 });
@@ -143,6 +143,29 @@ describe("TripsRecorder", () => {
     ]);
     // the vehicle would tell which driver was where
     expect(JSON.stringify(await lines())).not.toMatch(/4711|XY|e-1/);
+  });
+
+  it("tells a forecast its feed dropped from a time that was confirmed", async () => {
+    const { recorder, round, lines } = await setup();
+    const [A, B, C] = [
+      { id: "A", dep: at(1, 0) },
+      { id: "B", arr: at(5, 0), dep: at(6, 0) },
+      { id: "C", arr: at(20, 0) },
+    ];
+    await round(0, { trip: "1", stops: [A, B, C] });
+    // B was in the feed until minute 4: whether it got there at 5 and left at 6, nobody said
+    await round(4, { trip: "1", stops: [B, C] });
+    await round(15, { trip: "1", stops: [{ ...C, arr: at(21, 1) }] });
+    await round(16, { trip: "1", stops: [{ ...C, arr: at(22, 2) }] });
+    await recorder.stop(T0 + 17 * MIN);
+    expect((await lines()).at(-1)).toMatchObject({
+      seen: S0 + 16 * 60,
+      ahead: [
+        [1, 60],
+        [2, 60],
+        [3, 120],
+      ],
+    });
   });
 
   it("writes a cancelled trip that stays in the feed for days once", async () => {

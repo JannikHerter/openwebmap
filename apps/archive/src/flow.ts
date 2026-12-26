@@ -4,8 +4,9 @@ import { readItems, type Service } from "./service.ts";
 import type { StreamWriter } from "./writer.ts";
 
 /** What the traffic service sends per measurement (apps/traffic/src/archive-feed.ts). */
-type Item = [id: string, kph: number, freeKph: number, ageS: number | null];
-type Shape = [id: string, pieces: Array<[roadClass: string | null, line: string]>];
+type Item = [id: string, kph: number, freeKph: number, ageS: number | null, road: Pieces];
+type Pieces = Array<[roadClass: string | null, line: string]>;
+type Shape = [id: string, road: Pieces];
 
 /** No measurement in this round. (0 is a speed: a standing queue.) */
 export const NONE = -1;
@@ -26,20 +27,19 @@ export interface FlowLine {
 }
 
 /**
- * The roads behind the ids, in a stream of their own: written when they are new or changed, once
- * in the whole archive. An entry has all of the measurement's pieces and replaces the one before. They are what makes a speed mean something after the routing graph it
- * was matched to is gone: a line on the map, not an edge id.
+ * The roads behind the ids, in a stream of their own: written before the first speed on them, and
+ * again when they changed, once in the whole archive. An entry has all of the measurement's pieces
+ * and counts for its speeds from `t` on (the same `t` as the speeds') until the next one. They are
+ * what makes a speed mean something after the routing graph it was matched to is gone: a line on
+ * the map, not an edge id.
  */
 export interface ShapesLine {
   t: number;
   shapes: Shape[];
 }
 
-/** They are fetched this often: the roads of a source change with a new routing graph. */
-const SHAPES_EVERY_MS = 6 * 3600_000;
-
-const digest = ([, pieces]: Shape) =>
-  createHash("sha1").update(JSON.stringify(pieces)).digest("base64").slice(0, 12);
+const digest = (road: Pieces) =>
+  createHash("sha1").update(JSON.stringify(road)).digest("base64").slice(0, 12);
 
 export class FlowRecorder {
   private readonly traffic: Service;
@@ -51,7 +51,6 @@ export class FlowRecorder {
   private free: number[] = [];
   private since = 0;
   private readonly known = new Map<string, string>();
-  private shapesAt = Number.NEGATIVE_INFINITY;
 
   constructor(traffic: Service, source: string, speeds: StreamWriter, roads: StreamWriter) {
     this.traffic = traffic;
@@ -65,7 +64,7 @@ export class FlowRecorder {
     for (const file of await filesOf(dir))
       try {
         for await (const line of linesOf(file))
-          for (const shape of (line as ShapesLine).shapes) this.known.set(shape[0], digest(shape));
+          for (const [id, road] of (line as ShapesLine).shapes) this.known.set(id, digest(road));
       } catch (e) {
         // (what it had is written again)
         console.warn(`${file} is damaged: ${(e as Error).message}`);
@@ -84,7 +83,7 @@ export class FlowRecorder {
     }
     let line: FlowLine;
     try {
-      line = await this.line(at, batches);
+      line = await this.line(at, batches, now);
     } catch (e) {
       // broken off: the new rows and speeds so far are counted as written, and never will be
       this.speeds.end();
@@ -92,16 +91,17 @@ export class FlowRecorder {
     }
     if (!(await this.speeds.append([line], now))) return false;
     this.since = at;
-    if (now - this.shapesAt >= SHAPES_EVERY_MS) await this.recordShapes(now);
     return true;
   }
 
-  private async line(at: number, batches: AsyncIterable<Item[]>): Promise<FlowLine> {
+  private async line(at: number, batches: AsyncIterable<Item[]>, now: number): Promise<FlowLine> {
+    const t = Math.round(at / 1000);
     const ids: string[] = [];
     const free: Array<[number, number]> = [];
     const next: number[] = new Array(this.last.length).fill(NONE);
     const ages: number[] = [];
-    for await (const items of batches)
+    for await (const items of batches) {
+      await this.recordRoads(t, items, now);
       for (const [id, kph, freeKph, ageS] of items) {
         let row = this.rows.get(id);
         if (row === undefined) {
@@ -118,11 +118,12 @@ export class FlowRecorder {
         }
         if (ageS !== null) ages.push(ageS);
       }
+    }
     const v = next.map((kph, row) => kph - (this.last[row] as number));
     this.last = next;
     const age = ages.sort((a, b) => a - b)[ages.length >> 1];
     return {
-      t: Math.round(at / 1000),
+      t,
       ...(age !== undefined && { age }),
       ...(ids.length && { ids }),
       v,
@@ -130,18 +131,22 @@ export class FlowRecorder {
     };
   }
 
-  private async recordShapes(now: number): Promise<void> {
-    const res = await this.traffic.get(`/internal/archive/shapes/${this.source}`);
-    if (!res) return;
-    const { at, batches } = await readItems<Shape>(res);
-    for await (const items of batches) {
-      const shapes = items.filter((s) => this.known.get(s[0]) !== digest(s));
-      if (!shapes.length) continue;
-      const line: ShapesLine = { t: Math.round(at / 1000), shapes };
-      if (!(await this.roads.append([line], now))) return;
-      for (const s of shapes) this.known.set(s[0], digest(s));
+  private async recordRoads(t: number, items: Item[], now: number): Promise<void> {
+    const shapes: Shape[] = [];
+    const digests: string[] = [];
+    for (const [id, , , , road] of items) {
+      const is = digest(road);
+      if (this.known.get(id) === is) continue;
+      shapes.push([id, road]);
+      digests.push(is);
     }
-    this.shapesAt = now;
+    if (!shapes.length) return;
+    const line: ShapesLine = { t, shapes };
+    // (no speeds without their roads)
+    if (!(await this.roads.append([line], now))) throw new Error("no room for the roads");
+    shapes.forEach(([id], i) => {
+      this.known.set(id, digests[i] as string);
+    });
   }
 }
 
