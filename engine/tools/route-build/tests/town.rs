@@ -397,7 +397,7 @@ fn routes_are_the_best_and_break_no_rule() {
 fn closed_roads_and_jams_count() {
     let mut before = None;
     // (seeds of their own: the tests run at the same time)
-    for (seed, jams) in [(31, false), (32, true)] {
+    for (seed, jams, only_out) in [(31, false, false), (32, true, false), (33, false, true)] {
         let (vehicle, at) = (Vehicle::default(), 1_800_000_000_000);
         let (t, folder) = build(seed, WHOLE, vehicle);
         let mut rng = Rng(seed + 400);
@@ -408,11 +408,11 @@ fn closed_roads_and_jams_count() {
             let slow = (jams && rng.below(2) == 0).then(|| 5 + rng.below(20) as u32);
             for (e, i) in block.edges.iter().zip(0..) {
                 let road = roads.edges[b] + i;
-                // nobody gets out of one block or into it, and in there all is as usual
+                // nobody gets out of one block (nor into it), and in there all is as usual
                 let around = b == 9 && e.to & BORDER != 0;
                 if around || b != 9 && rng.below(25) == 0 {
                     // every other road in both directions
-                    let both = around || rng.below(2) == 0;
+                    let both = if around { !only_out } else { rng.below(2) == 0 };
                     for r in [road, roads.opposite(road)].into_iter().take(1 + usize::from(both)) {
                         let (b, k) = roads.place(r);
                         known.insert((t.blocks[b as usize].key, k), Live::Closed);

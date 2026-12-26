@@ -51,9 +51,7 @@ impl Mode {
         let timed = |r: &Rule| r[0] >> 46 & 1 == 1 && self.restricted(r[2] >> 4 & 0xfff);
         self == Mode::Car
             && (b.limits_of(k).iter().any(|x| limited(x.kind))
-                || b.longer
-                    .iter()
-                    .any(|x| x.edge == k && !x.backwards && d.rules.get(x.rule as usize).is_some_and(timed)))
+                || b.longer.iter().any(|x| x.edge == k && !x.backwards && timed(d.rule(b, x.rule))))
     }
 
     /// A way without the limits that single roads have.

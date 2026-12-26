@@ -135,7 +135,7 @@ pub struct RouteJob {
     ask: Request,
     /// What is different now.
     live: Option<Rc<Frame>>,
-    /// Whether both ends may be on islands: if there is no way between them, or only one is, on the mainland.
+    /// Whether both ends may be on islands: if there is no way between them, on the mainland.
     islands: bool,
     places: [Option<Place>; 2],
     ends: Option<[Option<End>; 2]>,
@@ -257,10 +257,6 @@ impl RouteJob {
             self.ends = Some([None, None]);
             return Ok(());
         };
-        if from.island != to.island {
-            self.islands = false;
-            return self.find_ends(s);
-        }
         if from.junction == to.junction {
             // a way from a junction to itself would lead around: only the roads next to the points count
             (from.junction, to.junction) = (None, None);
