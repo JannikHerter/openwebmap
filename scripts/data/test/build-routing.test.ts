@@ -214,6 +214,12 @@ describe("build-routing.sh", () => {
     expect(failed.out).toContain("WARNING: road.bounds stays plain");
     expect(readdirSync(folder)).toEqual(["road.bounds"]);
     expect(readFileSync(join(folder, "road.bounds"), "utf8")).toBe("bounds\n");
+    // (3: the plain file is damaged. The ones in use stay.)
+    writeFileSync(join(folder, "road.bounds"), "good\n");
+    const damaged = await buildRouting({ LOWER_BOUNDS_PACKED: "1", STUB_PACK_EXIT: "3" }, "bounds");
+    expect(damaged.code).not.toBe(0);
+    expect(readFileSync(join(folder, "road.bounds"), "utf8")).toBe("good\n");
+    expect(existsSync(`${folder}.building`)).toBe(false);
     const packed = await buildRouting({ LOWER_BOUNDS_PACKED: "1" }, "bounds");
     expect(packed.code, packed.out).toBe(0);
     expect(calls()).toContain(

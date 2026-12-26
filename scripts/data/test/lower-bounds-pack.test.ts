@@ -136,7 +136,7 @@ it("leaves the plain file and no half a one when something is wrong", () => {
     damaged[at + 4] = 0x10;
     writeFileSync(join(dir, "cut"), damaged);
     const refused = pack("cut", "c", ...options);
-    expect(refused.status, `${at}`).toBe(1);
+    expect(refused.status, `${at}`).toBe(3);
     expect(refused.stderr).toContain("is damaged");
   }
   // one arc read twice and another not at all: as many as there should be
@@ -144,6 +144,28 @@ it("leaves the plain file and no half a one when something is wrong", () => {
   for (const [i, start] of [0, 2, 1, 3, 9].entries()) twice.writeUInt32LE(start, 64 + 48 + i * 4);
   writeFileSync(join(dir, "cut"), twice);
   expect(pack("cut", "c").stderr).toContain("cut is damaged");
+  // the same in a packed group, and other numbers that packing never writes
+  const arc = (head: number): Arc => [head, 5, 6];
+  plain("cut", [0, 1, 2, 3], [[], [arc(0)], [arc(1)], [arc(2)]], []);
+  expect(pack("cut", "small").status).toBe(0);
+  const small = readFileSync(join(dir, "small"));
+  const nodes = 64 + 16 + 48 + 16;
+  const group = nodes + Number(small.readBigUInt64LE(64)) + 16;
+  expect([...small.subarray(group + 12, group + 14)]).toEqual([0b11100100, 0b11111111]); // ends 0 1 2 3, 3 …
+  for (const [at, ...bytes] of [
+    [group + 12, 0b10000100], // ends 0 1 0 2
+    [nodes + 4, 33], // a node's width
+    [nodes, 0xff, 0xff, 0xff, 0xff], // the least vertex
+    [group, 0xff, 0xff, 0xff, 0xff], // the least head
+    [group + 4, 0xff, 0xff, 0xff, 0xff], // the least cost
+  ] as const) {
+    const damaged = Buffer.from(small);
+    damaged.set(bytes, at);
+    writeFileSync(join(dir, "cut"), damaged);
+    const refused = pack("cut", "c", "--plain");
+    expect(refused.stderr, `${at}`).toContain("is damaged");
+    expect(refused.status).toBe(3);
+  }
   plain("closed", [0, 1], [[], [[0, NONE, NONE]]], []);
   expect(pack("closed", "c").stderr).toContain("closed both ways");
   expect(existsSync(join(dir, "c"))).toBe(false);

@@ -69,6 +69,10 @@ struct LowerBoundsFormat {
   static uint32_t Width(uint32_t value) {
     return value ? 32 - __builtin_clz(value) : 0;
   }
+  // (kNone if it doesn't fit, which only a damaged file has: not a small number again)
+  static uint32_t Sum(uint32_t least, uint32_t value) {
+    return static_cast<uint32_t>(std::min<uint64_t>(uint64_t{least} + value, kNone));
+  }
   // `bits` (up to 32) from bit `at` on
   static uint32_t Bits(const uint8_t* data, uint64_t at, uint32_t bits) {
     uint64_t word;
@@ -167,7 +171,7 @@ public:
       return kNone;
     }
     const auto value = Bits(data + sizeof(group), node % kGroup * group.bits, group.bits);
-    return value == (uint64_t{1} << group.bits) - 1 ? kNone : group.least + value;
+    return value == (uint64_t{1} << group.bits) - 1 ? kNone : Sum(group.least, value);
   }
 
   Span ArcIndex(uint32_t vertex) const {
@@ -214,10 +218,10 @@ public:
     }
     for (auto at = uint64_t{next} * arc_bits; next < end; ++next, at += arc_bits) {
       auto bit = at;
-      const auto head = group.least_head + Bits(data, bit, group.head_bits);
-      const auto cost = group.least_cost + Bits(data, bit += group.head_bits, group.cost_bits);
+      const auto head = Sum(group.least_head, Bits(data, bit, group.head_bits));
+      const auto cost = Sum(group.least_cost, Bits(data, bit += group.head_bits, group.cost_bits));
       const auto direction = Bits(data, bit += group.cost_bits, 2);
-      const auto other = cost + Bits(data, bit + 2, group.more_bits);
+      const auto other = Sum(cost, Bits(data, bit + 2, group.more_bits));
       use(Arc{head, direction == kOutLower || direction == kOnlyOut ? cost
                     : direction == kInLower                         ? other
                                                                     : kNone,

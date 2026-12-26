@@ -22,13 +22,16 @@ using Format = LowerBoundsFormat;
 
 namespace {
 
-[[noreturn]] void Fail(const std::string& what) {
+// (build-routing.sh keeps the plain file after a 1, but not after a kDamaged)
+constexpr int kDamaged = 3;
+
+[[noreturn]] void Fail(const std::string& what, int code = 1) {
   std::cerr << "Packing the lower bounds failed: " << what << "\n";
-  std::exit(1);
+  std::exit(code);
 }
 
 struct Mapped {
-  explicit Mapped(const std::string& path) {
+  explicit Mapped(const std::string& path, int if_damaged = 1) {
     const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     struct stat info {};
     if (file < 0 || fstat(file, &info) != 0 || info.st_size == 0) {
@@ -41,7 +44,7 @@ struct Mapped {
       Fail("can't map " + path);
     }
     if (const std::string problem = tables.Open(data, size); !problem.empty()) {
-      Fail(path + " " + problem);
+      Fail(path + " " + problem, if_damaged);
     }
   }
   ~Mapped() {
@@ -172,7 +175,7 @@ void PackArcs(const LowerBoundsTables& from, uint64_t first, uint64_t last, Byte
     from.Arcs(v, [&](const Format::Arc& arc) {
       const auto cost = std::min(arc.out, arc.in);
       if (cost == Format::kNone) {
-        Fail("an arc that is closed both ways");
+        Fail("the file is damaged: an arc that is closed both ways", kDamaged);
       }
       least_head = std::min(least_head, arc.head);
       most_head = std::max(most_head, arc.head);
@@ -239,6 +242,29 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
   }
 }
 
+// Is the packed file exactly what the plain one made of it would be packed to? Not if a width, an
+// end or a sum in it can't be, which reading alone passes over.
+void CompareGroups(const LowerBoundsTables& packed, const LowerBoundsTables& plain) {
+  Bytes bytes;
+  const auto same = [&](const LowerBoundsTables::Span& group) {
+    bytes.WholeByte();
+    if (group.bytes != bytes.data.size() + Format::kPadding ||
+        std::memcmp(group.from, bytes.data.data(), bytes.data.size()) != 0) {
+      Fail("the packed file is damaged", kDamaged);
+    }
+    bytes.data.clear();
+  };
+  const auto &nodes = packed.header->nodes, &vertices = packed.header->vertices;
+  for (uint64_t n = 0; n < nodes; n += Format::kGroup) {
+    PackNodes(plain, n, std::min<uint64_t>(n + Format::kGroup, nodes), bytes);
+    same(packed.NodeData(n));
+  }
+  for (uint64_t v = 0; v < vertices; v += Format::kGroup) {
+    PackArcs(plain, v, std::min<uint64_t>(v + Format::kGroup, vertices), bytes);
+    same(packed.ArcData(v));
+  }
+}
+
 void WritePacked(const LowerBoundsTables& from, Output& out) {
   auto header = *from.header;
   header.magic = Format::kPackedMagic;
@@ -274,7 +300,8 @@ void WritePlain(const LowerBoundsTables& from, Output& out) {
   }
   // (a group with a width that can't be reads as empty)
   if (end != header.arcs) {
-    Fail("the packed file is damaged: " + std::to_string(end) + " of " + std::to_string(header.arcs) + " arcs");
+    Fail("the packed file is damaged: " + std::to_string(end) + " of " + std::to_string(header.arcs) + " arcs",
+         kDamaged);
   }
   for (uint64_t v = 0; v < header.vertices; ++v) {
     from.Arcs(v, [&](const Format::Arc& arc) { out.Put(&arc, sizeof(arc)); });
@@ -291,18 +318,21 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string name = argv[argc - 2], to = argv[argc - 1], part = to + ".part";
-  const Mapped before(name);
+  const Mapped before(name, kDamaged);
   if (before.tables.packed != to_plain) {
     Fail(name + (to_plain ? " is plain already" : " is packed already"));
   }
   if (!before.tables.IndexesRise()) {
-    Fail(name + " is damaged");
+    Fail(name + " is damaged", kDamaged);
   }
   Output out(part);
   to_plain ? WritePlain(before.tables, out) : WritePacked(before.tables, out);
   out.Close();
   const Mapped after(part);
   Compare(before.tables, after.tables);
+  if (to_plain) {
+    CompareGroups(before.tables, after.tables);
+  }
   if (rename(part.c_str(), to.c_str()) != 0) {
     Fail("can't write " + to);
   }
