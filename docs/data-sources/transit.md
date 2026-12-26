@@ -250,8 +250,10 @@ it). The legal notices link to the page too.
 - **Departure boards.** DELFI sometimes lists the same regional train twice, with separate
   trip ids and destination names. At Berlin Hbf on 2026-12-15 the 10:25 RE 8 to Wismar
   (train 062013) had two listings with the same 42 stops and times. On `/v6/stoptimes`
-  the transit service matches train number, line, end stations, boarding station, scheduled
-  platform and scheduled arrival and departure. It drops only timetable copies within
+  the transit service matches train number, line, end stations, boarding station (within 500 m), scheduled
+  platform and scheduled arrival and departure. Often only one listing has the platform: at Berlin Hbf on
+  2026-12-26 the operator's RE 1, RE 8 and RB 10 have the station only, VBB's sometimes the platform. Then the train's number needs
+  three digits, and the listing with the platform stays. It drops only timetable copies within
   that response, keeping any live reports, cancellations and alerts. Both trips stay in
   MOTIS for routing and realtime matching.
 - **Trains that two countries' files have.** A train across a border is in both, in one of them often only
@@ -260,7 +262,9 @@ it). The legal notices link to the page too.
   have the same number and class (long-distance or regional) and leave the same station (within 500 m), or arrive there, within
   a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
-  the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none. With
+  the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none.
+  Both files may end a train at the border where people stay seated: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's "to Berlin" both end at Břeclav, and no row says which is
+  further. Then the other country's file names the destination, not the board's own: it has the train there only because it goes on into its country. If two other files disagree, nothing changes. With
   two live reports all listings stay. With the number twice in one file (two portions, or DELFI's copies below if one has a report) both of its
   rows stay and the other file's goes, if theirs go as far and it has no report of its own.
   **DELFI has many long-distance trains twice in its own file**: by name with the whole way ("RJ" 174 Štúrovo – Děčín, where people stay
