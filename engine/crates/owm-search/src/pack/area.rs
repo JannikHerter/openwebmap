@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{Addresses, Place, ROOM, Shared, addresses, places, string, string_after};
+use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after};
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
@@ -180,7 +180,7 @@ impl Header {
         let words = link(&mut r)?;
         let starts = link(&mut r)?;
         let mut buckets: Vec<Bucket> = Vec::new();
-        let mut room = ROOM;
+        let mut room = room(bytes.len());
         let mut first_id = area.first_id;
         for _ in 0..r.count()? {
             let from = string_after(&mut r, buckets.last().map_or("", |b| &b.from), &mut room)?;
@@ -326,7 +326,7 @@ impl Starts {
 pub fn vocabulary(bytes: &[u8]) -> Option<Vec<String>> {
     let mut r = Reader(bytes);
     let mut out: Vec<String> = Vec::new();
-    let mut room = ROOM;
+    let mut room = room(bytes.len());
     for _ in 0..r.count()? {
         let word = string_after(&mut r, out.last().map_or("", |w| w), &mut room)?;
         out.push(word);
