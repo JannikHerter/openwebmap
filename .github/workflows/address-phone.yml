@@ -1,0 +1,127 @@
+name: Trial - the phone's search and the server's
+# A part of Belgium cut for the phone: does its search rank addresses with the municipality as the server's does? The phone's
+# search runs in its own test server (OfflineEvalServer). Also with a file of main's index, which doesn't have the municipality:
+# there nothing may change. Leaves the small region of the phone's own test.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-phone.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  phone:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-municipality-phone, path: new, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v6
+        with:
+          path: data/photon
+          key: photon-belgium-2026-52
+      - run: |
+          set -o pipefail
+          mkdir -p out data/photon new/data; ln -s "$PWD/data/photon" new/data/photon
+          for v in main new; do echo "$v $(git -C $v rev-parse HEAD)"; done | tee out/versions.txt
+          (cd main/apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+          cd new/apps/geocoder; cargo build --release --locked 2>&1 | tail -1
+          cargo test --release --locked 2>&1 | grep -E "^test result|FAILED|panicked|error|left|right"
+      - name: The region of the phone's own test
+        run: |
+          F=new/apps/android/app/src/test/resources/fixtures/offline bin=new/apps/geocoder/target/release/geocoder
+          $bin build --out small --tmp small-tmp < $F/municipality.jsonl
+          $bin offline --index small --bbox 3,50,6,51.5 --region municipality --out $F/municipality.search.sqlite
+          sqlite3 $F/municipality.search.sqlite "PRAGMA page_size=4096; VACUUM;"; ls -l $F; cp $F/municipality.search.sqlite out/
+      - name: The phone's tests
+        run: |
+          set -o pipefail
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:testDebugUnitTest -Powm.quick --tests '*core.offline.search*' 2>&1 | tee ../../../out/gradle.txt | tail -60
+        working-directory: new/apps/android
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: phone-test-region, path: out/, retention-days: 7 }
+      - name: The indexes and what the phone gets of them
+        run: |
+          set -o pipefail
+          (cd new; OWM_COUNTRIES=be scripts/data/download.sh photon; scripts/data/download-addresses.sh be-wal be-vlg); ls -l data/photon new/data/addresses/jsonl
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' new/scripts/data/import-geocoder.sh)"
+          mkdir -p new/data/offline-search
+          for v in main new; do
+            zstd -dcq data/photon/belgium.jsonl.zst | $v/apps/geocoder/target/release/geocoder build --out index-$v --tmp tmp-$v --mem-mb 4000 --threads 4 \
+              --max-bad-ratio 0.001 --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+            /usr/bin/time -f "%E, peak %M KB: cut $v" -a -o out/times.txt $v/apps/geocoder/target/release/geocoder offline --index index-$v --bbox 4.0,50.1,6.1,51.1 --region be --out new/data/offline-search/$v.sqlite
+          done
+          ls -l new/data/offline-search | tee out/sizes.txt; cat out/times.txt
+      - name: The same questions to the server and to the phone
+        run: |
+          set -o pipefail
+          port=2401
+          for v in main new; do
+            $v/apps/geocoder/target/release/geocoder serve --index index-$v --listen 127.0.0.1:$port > out/$v.log 2>&1 &
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:$port/status; echo; port=$((port + 1))
+          done
+          cd new; eval=apps/geocoder/eval
+          node $eval/gen-europe.ts --dumps data/photon --files belgium --n 300 --seed 20261226 --out ../all.jsonl | tail -1
+          node $eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries be --n 200 --seed 20261226 --bbox 4.0,50.1,6.1,51.1 --out ../out/other-town.jsonl | tail -1
+          # (inside the region by some way: the phone doesn't know what is outside)
+          jq -c 'select(.expect.kind == "item") | select(.expect.place | .lon > 4.1 and .lon < 6.0 and .lat > 50.2 and .lat < 51.0)' ../all.jsonl > ../out/europe.jsonl
+          node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 4000 --seed 20261226 --samples ../all-registers.jsonl data/addresses/jsonl/*.jsonl > /dev/null
+          jq -c 'select(.lon > 4.1 and .lon < 6.0 and .lat > 50.2 and .lat < 51.0)' ../all-registers.jsonl > ../out/register-town.jsonl
+          jq -c '.city.default = (.loc // .city.default)' ../out/register-town.jsonl > ../out/register-post.jsonl; wc -l ../out/*.jsonl
+          phone() { # <region file>: starts the phone's search on 2403
+            rm -f data/offline-search/eval-server.stop data/offline-search/eval-server.out
+            printf 'index=data/offline-search/%s.sqlite\nport=2403\nminutes=60\n' "$1" > data/offline-search/eval-server.properties
+            (cd apps/android && OWM_EVAL_SERVER=1 ./gradlew -Dorg.gradle.jvmargs="-Xmx3g" :app:testDebugUnitTest -Powm.quick --tests '*OfflineEvalServer*' --rerun > ../../../out/gradle-$1.txt 2>&1) &
+            curl -sS --retry 90 --retry-delay 5 --retry-all-errors -o /dev/null "http://127.0.0.1:2403/api?q=Namur&limit=1"
+          }
+          for v in new main; do
+            phone $v; server=2402; [ $v = main ] && server=2401
+            for s in europe other-town; do
+              node $eval/run.ts --queries ../out/$s.jsonl --engine server=http://127.0.0.1:$server --engine phone=http://127.0.0.1:2403 --out ../out/$s-$v-report.json > ../out/$s-$v.txt; sed -n 1,45p ../out/$s-$v.txt
+            done
+            for s in town post; do
+              for e in server:$server phone:2403; do
+                echo "== registers $s, index of $v, ${e%:*}"; node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:${e#*:} --samples ../out/register-$s.jsonl --out ../out/register-$s-$v-${e%:*}.json
+              done
+            done | tee ../out/register-$v.txt
+            touch data/offline-search/eval-server.stop; wait %3 2>/dev/null || true; sleep 5
+          done
+          cat > ../two.py <<'P'
+          """Where one finds the address first and the other doesn't: two.py <a.json> <b.json>"""
+          import collections, json, sys
+          a, b = [collections.defaultdict(list) for _ in range(2)]
+          for d, p in ((a, sys.argv[1]), (b, sys.argv[2])):
+              for r in json.load(open(p))["results"]: d[r["src"], r["q"]].append(r)
+          pairs = [(x, y) for k in a for x, y in zip(a[k], b[k])]
+          only_a = [(x, y) for x, y in pairs if x["r1"] and not y["r1"]]; only_b = [(x, y) for x, y in pairs if y["r1"] and not x["r1"]]
+          print(sys.argv[1].split("/")[-1], "/", sys.argv[2].split("/")[-1], f"n {len(pairs)}, only the one {len(only_a)}, only the other {len(only_b)}")
+          for x, y in only_a[:12]: print("   one:  ", x["q"], "| the other:", y["top"])
+          for x, y in only_b[:12]: print("   other:", y["q"], "| the one:", x["top"])
+          P
+          cd ..
+          for s in town post; do
+            python3 -I two.py out/register-$s-new-phone.json out/register-$s-new-server.json; python3 -I two.py out/register-$s-new-phone.json out/register-$s-main-phone.json
+          done | tee out/pairs.txt
+          { echo '```'; cat out/{versions,times,sizes}.txt; sed -n 1,45p out/europe-new.txt; sed -n 1,45p out/europe-main.txt; sed -n 1,20p out/other-town-new.txt; cat out/register-*.txt out/pairs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: phone, path: out/, retention-days: 30 }
