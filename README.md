@@ -2,121 +2,63 @@
 
 # OpenWebMap
 
-An open-source, web-first alternative to Google Maps, built on OpenStreetMap, with
-**live traffic from public open data**.
+OpenWebMap is an open-source alternative to Google Maps for the web and Android.
+Find places, plan routes and get turn-by-turn directions **across Europe**. The map
+is built on OpenStreetMap. The router uses **live traffic from road authorities** to
+avoid closures and delays.
 
-**Try it at [openwebmap.org](https://openwebmap.org)** · Android app:
-[releases](https://github.com/JannikHerter/openwebmap/releases?q=apk)
+**[Open the map](https://openwebmap.org)** · [Download for Android](https://github.com/JannikHerter/openwebmap/releases?q=apk) · [Coverage by country](docs/data-sources/coverage.md)
 
-- **Map**: fast vector map (light/dark), self-hosted tiles, no tracking.
-- **Search**: addresses and places with autocomplete, categories ("cafés nearby"),
-  place details with opening hours ("open now · closes 18:00"), phone, website.
-- **Directions**: car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
-  e-bike) and walking (incl. a wheelchair option that avoids steps); alternative routes; stops with
-  "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
-  shareable links.
-- **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus, Estonia, Belgium and parts of seventeen more countries
-  (listed below).
-  Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
-  often fails to parse.
-- **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
-  routes along a GPX track.
-- **Reachable within**: the area you can reach from a place in 10–60 min, per mode.
-- **Live traffic**: closures, roadworks, jams and measured speeds from road authorities,
-  shown on the map *and used by the router*. Every report shows where it came from and how
-  old it is.
-- **Navigation**: turn-by-turn in the browser with voice prompts, automatic rerouting,
-  speed limit and speedometer, lane guidance and exit signs.
-- **Android app**: a native app with Android Auto and no Google Play Services; downloaded
-  regions keep map, search and routing working without a connection
-  ([docs/android.md](docs/android.md)).
-- **3D**: tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
-- **Map layers**: aerial photos from the official mapping agencies (8–40 cm, open data,
-  served through our own cache), terrain shading and contour lines.
-- **Place cards**: photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
-  (Mangrove: read and write, signed on your device, no account), air quality, street-level
-  pictures from Panoramax and free spaces in car parks.
-- **Weather**: rain radar (DWD; MeteoSwiss and GeoSphere Austria in Switzerland, Liechtenstein
-  and Austria; EUMETNET OPERA in the rest of Europe) and official weather warnings (DWD, KNMI,
-  GeoSphere Austria, MeteoLux; MeteoSwiss through EUMETNET's MeteoAlarm), also along your route,
-  and a forecast on every place card (DWD, and MET Norway where DWD has no station near). (KNMI
-  needs a free API key in production: the anonymous one's quota is shared.)
-- **EV charging**: live availability (NL, LU, DE, CH, FR, FI, LT, IE, GR), the German charger register, Belgium's
-  charge points and prices, filters for
-  plug type and fast charging, and charging stops planned on long drives.
-- **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
-  floor picker, historic aerial photos (NL), where street photos exist, and a globe view.
-- **Sharing**: combine public transport with
-  [shared bikes and scooters](docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs).
-- **Offline maps**: save an area; the map opens and draws without a connection.
-- **Live location sharing**: end-to-end encrypted link that expires; the relay can't read
-  the positions it passes on (map tiles still show the area being looked at, like any map;
-  see [ADR 0009](docs/decisions/0009-live-location-relay.md)).
-- **Plan ahead**: depart at / arrive by for car and public transport, with the roadworks
-  and closures scheduled for that time.
-- **Private by design**: no account; saved places and history stay in your browser (move
-  them to another device with a QR code). All map data, photos and feeds come through our
-  own servers, so your browser talks to no one else.
-- **Languages**: English, German, Dutch, French, Turkish, Arabic (right-to-left), Spanish,
-  Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
-  and Arabic.
+Map, search and directions by car, by bike or on foot work throughout the
+[European region](docs/rollout-europe.md#which-countries). Public transport, live traffic,
+aerial photos and other local data vary by country and sometimes by city.
 
-Current coverage: 49 countries of Europe, all but Belarus, Georgia, Russia and Ukraine
-([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
-routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein, Finland, Norway, Sweden, Denmark, Lithuania, Ireland, Cyprus, Estonia and Belgium, and parts of Austria (ÖBB's trains), France (not the local transport of
-Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
-buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Bulgaria (Sofia), Albania (Tirana), Latvia (trains), Iceland (Strætó), Spain (Renfe's trains, some cities), Portugal (Lisbon's region), Italy and Poland (some cities, no trains), Hungary and Greece ([which parts](docs/data-sources/transit.md)), and long-distance
-coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
-(Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
-**much better in the Netherlands than in Germany for now**, see below.
+## Features
+
+- **Search** for addresses, places and nearby businesses. Check opening hours, read or write
+  reviews and explore photos, Wikipedia articles and Wikivoyage guides.
+- **Plan a route** on foot or by bike, car, motorcycle, moped or truck. A wheelchair option
+  avoids steps. Compare alternatives, drag stops on the map, optimise their order and share a link. Set a departure
+  or arrival time to account for scheduled closures.
+- **Take public transport** by train, coach or local services. Check departures and live
+  delays where available. Include [shared bikes and scooters](docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs)
+  or [park and ride](docs/data-sources/transit.md#park-and-ride).
+- **Navigate** with voice prompts, lane guidance, exit signs, speed limits and automatic
+  rerouting. Tap a traffic report to see its source and age.
+- **Plan a day out** with a round trip of a chosen length, a GPX track or a meeting point
+  for several people. See how far you can travel in 10–60 minutes.
+- **Find fuel and chargers.** Check [fuel prices](docs/data-sources/fuel.md), filter chargers by
+  plug type and power, see live availability and [plan charging stops](docs/data-sources/charging.md#charging-stops-on-long-drives).
+- **Explore the map** in light or dark mode with 3D terrain and buildings, aerial photos,
+  hiking and cycling networks, indoor floor plans and street photos from Panoramax.
+- **Check the weather** with forecasts on place cards, rain radar and official warnings
+  along your route.
+- **Go offline.** Save a map area in your browser. The [Android app](docs/android.md#offline)
+  also lets you search and get directions within a downloaded region. It supports Android Auto
+  and runs without Google Play Services.
+- **Share your live location** with an [end-to-end encrypted link](docs/decisions/0009-live-location-relay.md)
+  that expires. The relay can't read the positions it passes on.
+
+No account or tracking. Saved places and history stay on your device. The browser gets
+map data, photos and feeds through OpenWebMap's own servers.
+
+The [interface](docs/i18n.md) supports 13 languages on the web and 11 on Android.
 
 ## How the traffic works
 
-There is no "network effect" to copy Google's traffic from. Instead, OpenWebMap collects
-what road authorities are legally required to publish (EU ITS Directive / Delegated
-Regulation 2022/670) and similar open feeds, matches every report onto the OSM road network
-with Valhalla's map matching, and writes the resulting speeds and closures straight into
-the routing engine's live traffic memory.
+Road authorities publish closures, roadworks, travel times and measured speeds. OpenWebMap
+uses Valhalla to match reports to roads on OpenStreetMap. It writes closures and speeds
+to the routing graph's live traffic file so the router can avoid a closed road or find
+a faster way around a queue.
 
-| Source | Country | What |
-|---|---|---|
-| Die Autobahn GmbH des Bundes | DE | Closures and roadworks on motorways (no formal licence: see [ADR 0010](docs/decisions/0010-autobahn-traffic-feed.md); INRIX jam warnings off by default) |
-| NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
-| NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
-| NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
-| NDW bridge openings | NL | Movable bridges open for shipping right now, every minute |
-| CITA | LU | Works, obstructions and closures on the motorways; measured speeds of ~250 motorway detectors every 5 minutes (CC0) |
-| Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways and regional roads |
-| Meten-in-Vlaanderen | BE (Flanders) | Measured speeds of ~1,250 loop detector cross-sections on the motorways, every minute (Modellicentie Gratis Hergebruik) |
-| GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
-| MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
-| Digitale Plattform Stadtverkehr Berlin (VIZ, Landesmeldestelle) | DE (Berlin) | Closures and roadworks in the city's streets (dl-de/by-2-0) |
-| Baustelleninformationssystem Sachsen | DE (Saxony) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
-| Landesbetrieb Straßenwesen Brandenburg | DE (Brandenburg) | Closures and roadworks on federal, state and some district roads (dl-de/by-2-0) |
-| LBV.SH | DE (Schleswig-Holstein) | Closures and roadworks on federal, state, district and municipal roads (CC BY 4.0) |
-| Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
-| Freie und Hansestadt Hamburg (BVM) | DE (Hamburg and the north) | Verkehrslage: the traffic state (four levels) of ~20,000 road segments every 5 minutes, Hamburg's streets and the motorways to Bremen, Hannover, Lübeck and Flensburg (dl-de/by-2-0) |
+What that means for a trip depends on the local feeds. In the Netherlands, the router
+can account for slow traffic on city streets and bridges currently open for shipping.
+In Germany, it knows about motorway closures nationwide. Live speed data is more local.
+Hamburg publishes traffic levels for city streets and nearby motorways.
 
-**What this means in practice:**
-
-| | 🇳🇱 Netherlands | 🇩🇪 Germany |
-|---|---|---|
-| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH); also other roads in Baden-Württemberg, Berlin, Brandenburg, Hamburg, Saxony and Schleswig-Holstein |
-| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities (2026-11-20) | ⚠️ traffic levels (four classes, km/h estimated) only for Hamburg and the motorways from it to Bremen, Hannover, Lübeck and Flensburg (~20,000 segments in the feed, 2026-12-06); jam reports from the police in Baden-Württemberg and Hamburg; no measured flow elsewhere yet (the few motorway jam warnings from INRIX are off by default, ADR 0010) |
-| City streets | ✅ travel times + municipal closures | ⚠️ Hamburg's traffic state; closures and police reports in Baden-Württemberg and Hamburg |
-
-Belgium (Flanders) and Luxembourg have measured speeds on their motorways (Meten-in-Vlaanderen,
-CITA) and closures from their road authorities.
-
-More German traffic data (jams with delay times on all motorways, flow in some cities and
-regions) is published as DATEX II on [Mobilithek](https://mobilithek.info), which needs an
-approved organisation and a client certificate. That is the main missing piece for German
-coverage (status in [docs/roadmap.md](docs/roadmap.md)).
-
-See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
-of sources we want to add next.
+See the [traffic sources](docs/data-sources/traffic.md) for what each publisher provides
+and the [live feed status](https://openwebmap.org/api/traffic/v1/sources) for the latest
+update and match counts.
 
 ## Architecture in one picture
 
@@ -124,7 +66,7 @@ of sources we want to add next.
  Browser (apps/web)  ──►  Gateway (Caddy)  ──►  /tiles   PMTiles basemap (Protomaps)
                                            ├──►  /api/search   geocoder (apps/geocoder)
                                            ├──►  /api/route    Valhalla (routing)
-                                           ├──►  /api/transit  MOTIS (public transport)
+                                           ├──►  /api/transit  Transit service + MOTIS (public transport)
                                            ├──►  /api/places   places service (apps/places):
                                            │                   photos, reviews, imagery, radar,
                                            │                   EV, air, live-location relay
@@ -160,15 +102,16 @@ It says first how much it will download, and stops when disk or memory are too s
 [scripts/data/regions.sh](scripts/data/regions.sh) works (`si`, `be`, …); add `--dry-run` to see only the sizes.
 Public transport isn't part of it ([what is, and how to go on](docs/development.md#one-country)).
 
-**All 49 countries** are more than 100 GB of downloads and several times that on the disk while the data
-is built: too much for most PCs. `scripts/data/download.sh` without `OWM_COUNTRIES` starts exactly that
-([several countries, step by step](docs/development.md#first-time-setup)).
+**The full European region** needs more than 100 GB of downloads and several times that on disk
+during the build. Without [`OWM_COUNTRIES`](docs/development.md#first-time-setup),
+`scripts/data/download.sh` downloads the whole region.
 
 Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 [docs/hosting.md](docs/hosting.md).
 
 ## Documentation
 
+- [Documentation index](docs/README.md)
 - [AGENTS.md](AGENTS.md): conventions and commands (for humans and coding agents)
 - [docs/architecture.md](docs/architecture.md): components and data flow
 - [docs/data-sources/traffic.md](docs/data-sources/traffic.md): traffic feeds and how they are mapped to OSM
