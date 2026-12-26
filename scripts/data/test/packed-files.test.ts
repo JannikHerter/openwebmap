@@ -486,7 +486,12 @@ case $(cat "${root}/image") in ${cases.join(" ")} esac
       const cut = spawnSync(
         "bash",
         ["-c", `echo $$ >"${root}/swap.pid"; exec bash "${script}" "${root}" transit`],
-        { env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: at } },
+        {
+          env: { ...env, STAGED: ".upload", TRANSIT_IMAGE: "new", STUB_CUT: at },
+          // With Node's socket as its input, `bash -c` takes itself for a remote shell and reads
+          // ~/.bashrc, which can put the real docker before the stub.
+          stdio: "ignore",
+        },
       );
       expect(cut.signal).toBe("SIGKILL");
       expect(text()).toBe("two");
