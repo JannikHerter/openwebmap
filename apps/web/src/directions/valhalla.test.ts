@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadPlan } from "../engine/core.ts";
 import { distanceM } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
@@ -34,6 +35,12 @@ import {
  */
 const asksThroughClosures = (init: RequestInit) =>
   String(init.body).includes('"ignore_closures":true');
+vi.mock("../engine/core.ts", async (original) => {
+  const real = await original<typeof import("../engine/core.ts")>();
+  return { ...real, loadPlan: vi.fn(real.loadPlan) };
+});
+// before a test has an answer of its own for every download
+beforeAll(async () => void (await loadPlan()));
 
 describe("truck dimensions", () => {
   const truck = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck" as const };
@@ -1008,7 +1015,7 @@ describe("fetchRoutes: returning to a mode", () => {
   });
 
   const valid = ["complete", "unnamed", "no other path"];
-  const missing = ["labels", "partial", "probe", "elevation", "instruction"];
+  const missing = ["labels", "partial", "probe", "shared code", "elevation", "instruction"];
   it.each([...valid, ...missing, "aborted", "driving"])(
     "only keeps a complete result after probing for other ways (%s)",
     async (problem) => {
@@ -1035,6 +1042,7 @@ describe("fetchRoutes: returning to a mode", () => {
         return Response.json({ edges: [{ names, length }] });
       });
       const onReusable = vi.fn();
+      if (problem === "shared code") vi.mocked(loadPlan).mockRejectedValueOnce(new TypeError());
       const shown = await fetchRoutes(
         points,
         problem === "driving" ? "auto" : problem === "aborted" ? "bicycle" : "pedestrian",

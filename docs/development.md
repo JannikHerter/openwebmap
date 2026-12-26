@@ -771,9 +771,13 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 ### Shared logic (`engine/`)
 
 What both apps work out the same way is moving into Rust, area by area
-([ADR 0025](decisions/0025-shared-logic-in-rust.md)). So far: opening hours (`engine/crates/owm-core/src/hours`).
-The web app loads it as WebAssembly (`apps/web/src/engine/core.ts`), the Android app as a native library
-(`core/engine/Core.kt`).
+([ADR 0025](decisions/0025-shared-logic-in-rust.md)). The web app loads a WebAssembly module per area when it
+first needs it (`apps/web/src/engine/core.ts`), the Android app has one native library (`core/engine/Core.kt`). So far:
+
+- **Opening hours** (`engine/crates/owm-core/src/hours`).
+- **Alternatives to a route** (`engine/crates/owm-core/src/alternatives.rs`): which spots of the best route to
+  exclude when asking the router again, and which answers are a real choice. The apps send the requests (web:
+  `directions/alternatives.ts` and `valhalla.ts`; Android: `core/api/Alternatives.kt` and `Router.kt`).
 
 You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
 `engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
@@ -789,7 +793,8 @@ node scripts/data/holidays.ts                # the holiday calendars, after an u
 
 The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
 what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
-each of them is larger than all of the logic. Watch the size: `web.core` in the [budgets](#performance-budgets).
+each of them is larger than all of the logic. Sine and cosine come from `geo.rs`, not from Rust's library (5 kB of
+the download). Watch the size: `web.core` and `web.plan` in the [budgets](#performance-budgets).
 
 ### The kinds of place the search knows
 
