@@ -215,16 +215,16 @@ index 3f73da6..c4d3801 100644
  
 diff --git a/test/rt/gtfsrt_day_test.cc b/test/rt/gtfsrt_day_test.cc
 new file mode 100644
-index 0000000..b793ac8
+index 0000000..974dd2d
 --- /dev/null
 +++ b/test/rt/gtfsrt_day_test.cc
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,248 @@
 +#include "gtest/gtest.h"
 +
 +#include "fmt/format.h"
 +
 +#include "nigiri/loader/gtfs/load_timetable.h"
-+#include "nigiri/loader/load.h"
++#include "nigiri/loader/init_finish.h"
 +#include "nigiri/rt/create_rt_timetable.h"
 +#include "nigiri/rt/frun.h"
 +#include "nigiri/rt/gtfsrt_resolve_run.h"
@@ -282,6 +282,15 @@ index 0000000..b793ac8
 +                                   timezone));
 +}
 +
++timetable load(mem_dir const& files, interval<date::sys_days> const& days) {
++  auto tt = timetable{};
++  tt.date_range_ = days;
++  register_special_stations(tt);
++  gtfs::load_timetable({}, source_idx_t{0}, files, tt);
++  finalize(tt);
++  return tt;
++}
++
 +struct update {
 +  std::string trip_id_;
 +  std::string date_{};
@@ -300,7 +309,7 @@ index 0000000..b793ac8
 +std::string changed_days(update const& u,
 +                         sys_seconds const feed_time,
 +                         std::string_view const timezone = "Europe/Warsaw") {
-+  auto const tt = loader::load(
++  auto const tt = load(
 +      test_files(timezone), {2026_y / December / 20, 2027_y / January / 5});
 +  auto rtt = rt::create_rt_timetable(tt, sys_days{2026_y / December / 25});
 +
@@ -460,14 +469,14 @@ index 0000000..b793ac8
 +}
 diff --git a/test/rt/gtfsrt_start_date_test.cc b/test/rt/gtfsrt_start_date_test.cc
 new file mode 100644
-index 0000000..0c33a22
+index 0000000..84412ef
 --- /dev/null
 +++ b/test/rt/gtfsrt_start_date_test.cc
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,181 @@
 +#include "gtest/gtest.h"
 +
 +#include "nigiri/loader/gtfs/load_timetable.h"
-+#include "nigiri/loader/load.h"
++#include "nigiri/loader/init_finish.h"
 +#include "nigiri/rt/create_rt_timetable.h"
 +#include "nigiri/rt/gtfsrt_resolve_run.h"
 +#include "nigiri/rt/gtfsrt_update.h"
@@ -526,6 +535,15 @@ index 0000000..0c33a22
 +)");
 +}
 +
++timetable load(mem_dir const& files, interval<date::sys_days> const& days) {
++  auto tt = timetable{};
++  tt.date_range_ = days;
++  register_special_stations(tt);
++  gtfs::load_timetable({}, source_idx_t{0}, files, tt);
++  finalize(tt);
++  return tt;
++}
++
 +using service_dates = std::vector<std::string>;
 +
 +// Applies one delay update to a trip and returns the service dates of the
@@ -535,7 +553,7 @@ index 0000000..0c33a22
 +                           date::sys_seconds const feed_time,
 +                           std::string const& start_date = "") {
 +  auto const tt =
-+      loader::load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
++      load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
 +  auto rtt = rt::create_rt_timetable(tt, date::sys_days{2019_y / May / 3});
 +
 +  auto msg = transit_realtime::FeedMessage{};
@@ -611,7 +629,7 @@ index 0000000..0c33a22
 +// The vehicle is seen at the last stop at 19:45 local on May 3.
 +TEST(rt, gtfsrt_no_start_date_vehicle_position) {
 +  auto const tt =
-+      loader::load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
++      load(test_files(), {2019_y / April / 28, 2019_y / May / 12});
 +  auto rtt = rt::create_rt_timetable(tt, date::sys_days{2019_y / May / 3});
 +  auto const seen = kMay1 + 3_days + 2h + 45min;
 +

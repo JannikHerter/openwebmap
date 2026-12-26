@@ -21,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # what the compiler made last time (only this branch)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: new/.home/.buildcache, key: "ts-days-${{ github.run_id }}", restore-keys: ts-days- }
       - name: Sources
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
@@ -34,7 +37,7 @@ jobs:
           S
           chmod +x run.sh
           ./run.sh new "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
-          ./run.sh new 'which clang-format; ls /usr/bin | grep clang-format; cd deps/nigiri && f=$(ls /usr/bin/clang-format* /opt/*/bin/clang-format* 2>/dev/null | head -1); [ -n "$f" ] && for x in src/rt/gtfsrt_update.cc test/rt/gtfsrt_day_test.cc test/rt/gtfsrt_start_date_test.cc; do $f $x | diff $x - ; done' || true
+          mkdir -p out; ./run.sh new 'cd deps/nigiri && git add -A -N && for x in test/rt/gtfsrt_day_test.cc test/rt/gtfsrt_start_date_test.cc src/rt/gtfsrt_update.cc; do clang-format-21 $x >/b/$(basename $x); done; ls -d /w/.home/.*; env | grep -i cache' || true
       - name: The data, meanwhile
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -44,6 +47,7 @@ jobs:
       - name: nigiri and its tests
         run: |
           ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
+          ls -d new/.home/.*; du -sh new/.home/.buildcache || true
           for i in 0 1 2 3; do ./run.sh new "cd deps/nigiri && GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ../../build/deps/nigiri/nigiri-test" >test-$i.log 2>&1 || touch bad & done; wait
           grep -ahE '^\[  (FAILED|PASSED)|tests ran|Failure' -A8 test-?.log | head -300; grep -ah 'gtfsrt_day\|start_date' test-?.log | grep OK; [[ ! -e bad ]]
       - name: Tools, new and without the patch
