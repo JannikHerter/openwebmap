@@ -49,7 +49,10 @@ the car route only describes the drive.
   only knows hikers’ and park-and-ride sites. An occupancy feed alone cannot show that
   visitors may park there. Require explicit public access and leave out restricted access,
   finite stay limits (we don't know how long the visit is), known clearances below 2 m,
-  unrecognised height limits and sites reported closed or full. Show known heights.
+  unrecognised height limits and, for immediate drives, sites reported closed or full.
+  For a planned drive a site closed now needs hours that explain the closure and
+  show it open at arrival.
+  Show known heights.
   The car profile has no height setting. Drivers still need to check the signs. An
   older index lacks some tags including height and maximum stay until the next import.
 - One parking box supplies operator reports. Two Valhalla matrices compare up to eight
@@ -75,18 +78,18 @@ exclude the original route and the directions after picking a site.
 
 | Destination (latitude, longitude) | Offers | With live counts | Requests | Matrix pairs | Router CPU (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ghent (51.054, 3.722) | 4 | 3 | 7 | 16 | 84 |
-| Utrecht (52.09, 5.12) | 4 | 1 | 5 | 14 | 92 |
-| Karlsruhe (49.009, 8.403) | 4 | 3 | 7 | 16 | 69 |
-| Bonn (50.735, 7.102) | 4 | 0 | 4 | 16 | 68 |
-| Eupen (50.63, 6.03) | 4 | 0 | 4 | 16 | 33 |
-| Valkenburg (50.864, 5.83) | 4 | 0 | 4 | 16 | 37 |
-| Monschau (50.55, 6.24) | 1 | 0 | 4 | 8 | 24 |
-| Bastogne (50, 5.715) | 3 | 0 | 4 | 6 | 25 |
-| Cochem (50.146, 7.166) | 4 | 0 | 4 | 10 | 27 |
-| Durbuy (50.352, 5.457) | 2 | 0 | 4 | 4 | 8 |
+| Ghent (51.054, 3.722) | 4 | 3 | 7 | 16 | 59 |
+| Utrecht (52.09, 5.12) | 4 | 1 | 5 | 16 | 95 |
+| Karlsruhe (49.009, 8.403) | 4 | 3 | 7 | 16 | 74 |
+| Bonn (50.735, 7.102) | 4 | 0 | 4 | 16 | 60 |
+| Eupen (50.63, 6.03) | 4 | 0 | 4 | 16 | 35 |
+| Valkenburg (50.864, 5.83) | 4 | 0 | 4 | 16 | 36 |
+| Monschau (50.55, 6.24) | 1 | 0 | 4 | 8 | 18 |
+| Bastogne (50, 5.715) | 3 | 0 | 4 | 6 | 26 |
+| Cochem (50.146, 7.166) | 4 | 0 | 4 | 10 | 25 |
+| Durbuy (50.352, 5.457) | 2 | 0 | 4 | 4 | 13 |
 | Thorn (51.161, 5.841) | 1 | 0 | 4 | 2 | 13 |
-| Wassenberg (51.10, 6.156) | 2 | 0 | 4 | 4 | 15 |
+| Wassenberg (51.10, 6.156) | 2 | 0 | 4 | 4 | 22 |
 
 All 12 centres had a routable answer, 7 of 37 offers had a live count, none had a
 usual value for the arrival hour. This measures the search on these feeds and this

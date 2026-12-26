@@ -51,7 +51,7 @@ const publicAccess = new Set(["yes", "public", "permissive"]);
 
 // The length of a visit isn't known. Don't propose a time-limited, reserved or
 // conditional site. A name or an operator count alone doesn't establish public access.
-export function candidates(places: Place[], sites: ParkingSite[], to: LngLat): Candidate[] {
+export function candidates(places: Place[], sites: ParkingSite[], planned: boolean): Candidate[] {
   const matches = assignSites(places, sites);
   const out: Candidate[] = [];
   for (const place of places) {
@@ -72,10 +72,9 @@ export function candidates(places: Place[], sites: ParkingSite[], to: LngLat): C
       (tags.parking &&
         !["surface", "underground", "multi-storey", "rooftop"].includes(tags.parking)) ||
       /kiss\W*(and|und|n|&|\+)?\W*ride/i.test(place.name) ||
-      site?.open === false ||
-      site?.full ||
-      site?.free === 0 ||
-      distanceM(to, place.lngLat) < 30
+      // A current closure needs positive evidence of opening at the planned hour below.
+      (site?.open === false && !(planned && tags.opening_hours)) ||
+      (!planned && (site?.full || site?.free === 0))
     )
       continue;
     const heights = [tags.maxheight, tags["maxheight:physical"]].flatMap((h) =>
@@ -110,7 +109,7 @@ export function rankParking(
     .flatMap((park, i) => {
       const drive = drives[i],
         walkS = walks[i];
-      if (drive == null || !(drive >= 0) || walkS == null || !(walkS > 0 && walkS <= 1200))
+      if (drive == null || !(drive >= 0) || walkS == null || !(walkS >= 0 && walkS <= 1200))
         return [];
       const driveS = trip.beforeS + drive;
       const at =
@@ -120,8 +119,11 @@ export function rankParking(
       const hours = park.place.tags?.opening_hours;
       if (hours) {
         const week = simpleSchedule(hours);
-        const local = placeNow(at, zoneAt(park.place.lngLat));
+        const zone = zoneAt(park.place.lngLat);
+        const local = placeNow(at, zone);
         if (!week || !openAt(week, local)) return [];
+        // The schedule fails to explain a reported closure (works, for example).
+        if (park.site?.open === false && openAt(week, placeNow(now, zone))) return [];
         const closes = nextChange(week, local);
         if (closes && +closes - +local <= 2 * walkS * 1000) return [];
       }
@@ -140,7 +142,11 @@ export async function parkWalk(
   const places = await nearbyPlaces(to, ["amenity:parking"], { signal });
   if (!places.length) return [];
   const { sites } = await fetchParking(nearbyBox(to, 1), signal).catch(() => ({ sites: [] }));
-  const parks = candidates(places, sites, to);
+  const parks = candidates(
+    places,
+    sites,
+    trip.departAt !== undefined || trip.arriveBy !== undefined,
+  );
   if (!parks.length) return [];
   const points = parks.map((p) => p.place.lngLat);
   const [drive, walk] = await Promise.all([

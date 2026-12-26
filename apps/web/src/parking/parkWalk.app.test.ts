@@ -39,7 +39,7 @@ const open = () =>
         ),
       },
       "/api/route/sources_to_targets": async (req: Request) => ({
-        sources_to_targets: [[{ time: (await bodyOf(req)).costing === "auto" ? 600 : 240 }]],
+        sources_to_targets: [[{ time: (await bodyOf(req)).costing === "auto" ? 625 : 265 }]],
       }),
     },
   });
@@ -73,6 +73,7 @@ test("compare only on demand, drive to parking, then walk from the actual pin to
     );
     expect(walk && stopsOf(walk)).toEqual([actual, end]);
   });
+  expect(location.search).not.toContain("50.94797");
   expect(JSON.parse(localStorage.getItem("owm:parking") ?? "null").lngLat).toEqual(actual);
 });
 

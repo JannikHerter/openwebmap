@@ -15,6 +15,8 @@ import { type Approach, approach, type ParkWalk, parkWalk } from "./parkWalk.ts"
 
 function Offer({ row, choose }: { row: ParkWalk; choose: () => void }) {
   const { place, driveS, walkS, site, usual, height, at } = row;
+  // Add the minutes people see. Ranking and the arrival clock still use seconds.
+  const minutes = (s: number) => Math.max(1, Math.round(s / 60));
   const tags = place.tags ?? {};
   const fee =
     tags["fee:conditional"] || tags["charge:conditional"]
@@ -28,7 +30,7 @@ function Offer({ row, choose }: { row: ParkWalk; choose: () => void }) {
       </strong>
       <p>
         {t("parkTotal", {
-          total: formatDuration(driveS + walkS),
+          total: formatDuration(60 * (minutes(driveS) + minutes(walkS))),
           drive: formatDuration(driveS),
           walk: formatDuration(walkS),
         })}
@@ -39,7 +41,13 @@ function Offer({ row, choose }: { row: ParkWalk; choose: () => void }) {
       </div>
       <div>
         {t("parkingLive")} ·{" "}
-        {site?.free != null ? tn("parkingFree", site.free) : t("surfaceUnknown")}
+        {site?.open === false
+          ? t("closedNow")
+          : site?.full || site?.free === 0
+            ? t("parkingFull")
+            : site?.free != null
+              ? tn("parkingFree", site.free)
+              : t("surfaceUnknown")}
       </div>
       {usual !== undefined ? (
         <div>
@@ -126,7 +134,11 @@ export function DestinationParking({
             dispatch({ type: "setTransitTime", time: { arriveBy: false } });
             dispatch({
               type: "openDirections",
-              from: parkedPlace(spot ?? { lngLat: here, at: new Date().toISOString() }),
+              // This is the current location. Keep it out of the share link.
+              from: {
+                ...parkedPlace(spot ?? { lngLat: here, at: new Date().toISOString() }),
+                isMyLocation: true,
+              },
               to: onward.destination,
             });
             dispatch({ type: "setMode", mode: "pedestrian" });

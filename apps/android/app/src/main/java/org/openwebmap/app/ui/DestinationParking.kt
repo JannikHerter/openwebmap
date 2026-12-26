@@ -43,6 +43,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.text.formatDuration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** One request per opening, disposed as soon as the car moves (web: DestinationParking.tsx). */
 @Composable
@@ -125,12 +126,16 @@ private fun ParkingOffer(vm: AppViewModel, row: ParkWalk) {
     }
     Text(place.name, style = MaterialTheme.typography.titleMedium)
     fun duration(seconds: Double) = formatDuration(seconds, vm.strings)
-    Text(stringResource(R.string.parkTotal, duration(row.driveS + row.walkS), duration(row.driveS), duration(row.walkS)))
+    fun minutes(seconds: Double) = maxOf(1, (seconds / 60).roundToInt())
+    val total = 60.0 * (minutes(row.driveS) + minutes(row.walkS))
+    Text(stringResource(R.string.parkTotal, duration(total), duration(row.driveS), duration(row.walkS)))
     Text(listOfNotNull(fee ?: stringResource(R.string.parkFeeUnknown), tags["opening_hours"] ?: stringResource(R.string.parkHoursUnknown),
         height?.let { "↕ $it m" }).joinToString(" · "))
-    val free = when (site?.free) {
-        null -> stringResource(R.string.surfaceUnknown)
-        1 -> stringResource(R.string.parkingFreeOne)
+    val free = when {
+        site?.open == false -> stringResource(R.string.closedNow)
+        site?.full == true || site?.free == 0 -> stringResource(R.string.parkingFull)
+        site?.free == null -> stringResource(R.string.surfaceUnknown)
+        site.free == 1 -> stringResource(R.string.parkingFreeOne)
         else -> stringResource(R.string.parkingFree, site.free.toString())
     }
     Text("${stringResource(R.string.parkingLive)} · $free")

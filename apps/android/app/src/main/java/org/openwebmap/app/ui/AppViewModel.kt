@@ -4917,7 +4917,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.navigation.stop(park = false)
         home()
         c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
-        openDirections(from, goal)
+        // The current location stays out of shared directions.
+        openDirections(from.copy(isMyLocation = true), goal)
         loadRoutes()
     }
 

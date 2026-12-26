@@ -1452,6 +1452,7 @@ open class AppFlowTest : AppTest() {
         assertEquals(goal, model.ui.value.to?.onward?.destination)
         tap("startButton")
         waitForTag("navFooter")
+        assertNull(app.container.places.places.value.recent.first().onward)
         val end = app.container.navigation.state.value!!.route.shape.last()
         runBlocking { (app.container.location as FakeLocation).moveTo(end) }
         waitForTag("parkWalk")
@@ -1460,6 +1461,7 @@ open class AppFlowTest : AppTest() {
         assertEquals(TravelMode.WALK, model.prefs.value.mode)
         assertEquals(goal, model.ui.value.to)
         assertEquals(end, model.ui.value.from?.lngLat)
+        assertTrue(model.ui.value.from?.isMyLocation == true)
         assertEquals(end, model.prefs.value.parked?.lngLat)
     }
 

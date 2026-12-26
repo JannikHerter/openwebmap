@@ -36,7 +36,7 @@ private val kissRide = Regex("""kiss\W*(and|und|n|&|\+)?\W*ride""", RegexOption.
 private val metres = Regex("""(\d+(?:[.,]\d+)?)\s*m?""")
 
 /** Don't infer access from a name or count. The length of a visit isn't known. */
-internal fun parkCandidates(places: List<Place>, sites: List<ParkingSite>, to: LngLat): List<ParkCandidate> {
+internal fun parkCandidates(places: List<Place>, sites: List<ParkingSite>, planned: Boolean): List<ParkCandidate> {
     val matches = assignSites(places.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)
     val out = mutableListOf<ParkCandidate>()
     for (place in places) {
@@ -48,8 +48,8 @@ internal fun parkCandidates(places: List<Place>, sites: List<ParkingSite>, to: L
             tags["maxstay"] !in listOf(null, "no", "unlimited") || "parking_space" in tags ||
             tags["park_ride"] !in listOf(null, "no") ||
             tags["parking"] !in listOf(null, "surface", "underground", "multi-storey", "rooftop") ||
-            kissRide.containsMatchIn(place.name) || site?.open == false || site?.full == true || site?.free == 0 ||
-            distanceM(to, place.lngLat) < 30
+            kissRide.containsMatchIn(place.name) || (site?.open == false && !(planned && "opening_hours" in tags)) ||
+            (!planned && (site?.full == true || site?.free == 0))
         ) continue
         val heights = listOfNotNull(tags["maxheight"], tags["maxheight:physical"]).filter { it != "none" }.map {
             metres.matchEntire(it.trim())?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
@@ -66,13 +66,15 @@ internal fun parkCandidates(places: List<Place>, sites: List<ParkingSite>, to: L
 internal fun rankParking(parks: List<ParkCandidate>, trip: ParkingApproach, drives: List<Double?>, walks: List<Double?>, now: Long) =
     parks.mapIndexedNotNull { i, park ->
         val drive = drives.getOrNull(i)?.takeIf { it >= 0 } ?: return@mapIndexedNotNull null
-        val walk = walks.getOrNull(i)?.takeIf { it > 0 && it <= 1200 } ?: return@mapIndexedNotNull null
+        val walk = walks.getOrNull(i)?.takeIf { it >= 0 && it <= 1200 } ?: return@mapIndexedNotNull null
         val driveS = trip.beforeS + drive
         val at = trip.arriveBy?.minus((walk * 1000).toLong()) ?: ((trip.departAt ?: now) + (driveS * 1000).toLong())
         park.place.tags["opening_hours"]?.let {
             val week = simpleSchedule(it) ?: return@mapIndexedNotNull null
-            val local = placeNow(zoneAt(park.place.lngLat), at)
+            val zone = zoneAt(park.place.lngLat)
+            val local = placeNow(zone, at)
             if (!openAt(week, local)) return@mapIndexedNotNull null
+            if (park.site?.open == false && openAt(week, placeNow(zone, now))) return@mapIndexedNotNull null
             val closes = nextChange(week, local)
             if (closes != null && closes - at <= 2 * walk * 1000) return@mapIndexedNotNull null
         }
@@ -82,7 +84,7 @@ internal fun rankParking(parks: List<ParkCandidate>, trip: ParkingApproach, driv
 suspend fun parkWalk(geocoder: Geocoder, parking: ParkingApi, router: Router, trip: ParkingApproach, to: LngLat, options: RouteOptions): List<ParkWalk> {
     val places = geocoder.nearby(to, listOf("amenity:parking"), 1.0, 50)
     if (places.isEmpty()) return emptyList()
-    val parks = parkCandidates(places, parking.inBox(boxAround(to, 1300.0)), to)
+    val parks = parkCandidates(places, parking.inBox(boxAround(to, 1300.0)), trip.departAt != null || trip.arriveBy != null)
     if (parks.isEmpty()) return emptyList()
     val points = parks.map { it.place.lngLat }
     return coroutineScope {
