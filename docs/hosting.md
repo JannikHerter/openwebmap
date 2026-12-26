@@ -813,7 +813,8 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   are listed in the report). On the box: the certificate (fails under 14 days left: Caddy
   renews at 30), disk use (fails from 85 %) and the compose containers (all running, none
   unhealthy). A failed check is tried again after 30 s before it counts (the daily timetable
-  swap restarts MOTIS for ~20 s). `check.sh dry` only prints. Every service in
+  swap restarts MOTIS for ~20 s). The report says how long each check took, and a
+  [slow answer](#slow-answers) fails. `check.sh dry` only prints. Every service in
   `infra/docker-compose.yml` has a Docker health check (Photon, the fallback, has none), so
   `docker ps` shows `(healthy)`/`(unhealthy)` for each of them. Each check asks the
   container's own port, never through the gateway: Valhalla `/status`, the geocoder `geocoder
@@ -835,6 +836,7 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   forecasts, traffic, transit delays, shared vehicles) are in the report and go to a check of
   their own, `FEEDS_PING_URL`: the site works without them, so they mustn't hide an outage. See
   [below](#feeds-that-are-too-old).
+- Switched on, it also [restarts a service that hangs](#restarting-what-hangs).
 
 Setup, as `owm` on the box: put the ping URLs into `~/.config/openwebmap/monitor.env`
 (`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`, `FEEDS_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
@@ -843,12 +845,73 @@ checks on healthchecks.io: the site with period 5 min and grace 5 min, the refre
 cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
 download can take ~25 min), the data and the feeds with period 1 day and grace 1 day each.
 
-What it doesn't see: problems only outside the box (its checks reach the site through
+What it doesn't see: problems only outside the box. Its checks reach the site through
 the public name, but over the box's own network stack, so a firewall rule or a routing
-problem that only hits visitors stays hidden), and slow answers. An external HTTP
-monitor (UptimeRobot or similar) would close that gap.
+problem that only hits visitors stays hidden. For that there is [a look from
+outside](#a-look-from-outside).
 
 On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
+
+### Slow answers
+
+A check that takes longer than 5 s fails, like one without an answer (`MONITOR_SLOW_S`; the transit
+plan 10 s, `MONITOR_SLOW_TRANSIT_S`). It has to be slow twice, 30 s apart. On openwebmap.org the
+answers took 0.05–0.2 s and the transit plan 0.7–1.3 s (2026-12-25, from a home connection), so the
+limits mean "something is wrong", not "a bit slower than yesterday". For that, look at the log, which has every
+run's times:
+
+```bash
+journalctl --user -t owm-monitor -o short-iso --since -7d | grep ' search '
+```
+
+It always asks the same few questions, whose data is in memory. How long *visitors* wait for other
+places isn't measured, on purpose: that would mean keeping what they ask for.
+
+### Restarting what hangs
+
+Docker starts a container again when it **ends** (`restart: unless-stopped`). One that still runs but no
+longer answers only becomes `unhealthy`, and stays so until somebody acts. With
+`MONITOR_RESTARTS=3` in `~/.config/openwebmap/monitor.env` the monitor does it
+(`scripts/monitor/restart.py`), before the checks, so that the report shows whether it helped:
+
+- **When**: two runs in a row (5 minutes) saw the same container unhealthy, and none of the health checks
+  between them passed. A service that is only busy passes one now and then.
+- **How often**: one service in a run, at most 3 restarts an hour for all services together (the number in
+  `MONITOR_RESTARTS`).
+- **Not**: a container that hasn't been seen healthy since its start (bad data or a bad version, where a
+  restart changes nothing: so one that didn't help isn't repeated); a stopped one; three or more
+  services at once, which means the box itself (memory, a full disk, Docker).
+- **Never during a data swap**: the swaps of map, routing and search hold `data/.region-stage.lock` alone, the
+  timetable jobs `data/transit/.lock`. The restart takes both, shared: it doesn't happen while a swap has one,
+  and a swap that begins meanwhile waits the few seconds. `region-update.sh graph-back` blocks it with its own file.
+  Downloads for the next swap don't. A timetable import on the box and the search import do, for as long as they run.
+- **Always reported**: a mail of its own, with the time, how long the service hung and the CPU and memory it used
+  then. That is the first hint at the cause: near 100 % CPU it was in a loop, at its memory limit it ran out,
+  near 0 % it waited for something. If the report can't be sent, the next run tells it again. Without
+  `MONITOR_PING_URL` nothing is restarted. The restarts of the last 24 h are in every report.
+
+A restart hides the symptom, not the bug: look at `docker logs <container>` (a restart keeps it). To switch it off,
+delete the line `MONITOR_RESTARTS`: the next run reads the file. The report then still says what it would have
+restarted. The memory of the runs is `~/.local/state/openwebmap/restarts.json`.
+
+### A look from outside
+
+The workflow [outside-check.yml](../.github/workflows/outside-check.yml) runs the visitor's part of the checks
+(`check.sh outside`) every half hour on one of GitHub's computers. It needs no new account and sends nothing but the
+same questions about Berlin. It is off until the repository has the variable:
+
+```bash
+gh variable set OUTSIDE_CHECK_SITE --body openwebmap.org     # on
+gh variable delete OUTSIDE_CHECK_SITE                        # off
+```
+
+- GitHub mails each failed run to whoever last changed the workflow's schedule. For one mail per outage, and one
+  when the runs stop, make another check on healthchecks.io (period 30 min, grace 3 h) and store its URL:
+  `gh secret set OUTSIDE_PING_URL`. GitHub's own mails about failed workflows can then be switched off in its settings.
+- GitHub starts scheduled runs late when it is busy, and leaves some out. It is there for the outage that the box
+  can't see, not for a quick alarm. Its computers have no IPv6, so a problem only there stays hidden.
+- By hand, from any computer with the checkout: `OWM_SITE=openwebmap.org scripts/monitor/check.sh outside`.
+- Services such as UptimeRobot look every 5 minutes and from several countries, but need an account with them.
 
 ### Feeds that are too old
 

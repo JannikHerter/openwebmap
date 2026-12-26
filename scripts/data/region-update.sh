@@ -415,6 +415,8 @@ graph_back() {
     echo "$generation $left" >"$WENT_BACK"
     touch "$BACK"
   fi
+  # (from $BACK on the monitor restarts nothing; a restart that has begun ends first)
+  flock -w 90 "$DATA/.region-stage.lock" true || log "going back next to a job that stages data"
   no_empty_graph
   [[ ! -d $PREVIOUS ]] || mv -T "$PREVIOUS" "$DATA/valhalla-old"
   if [[ -d $DATA/valhalla-old ]]; then
