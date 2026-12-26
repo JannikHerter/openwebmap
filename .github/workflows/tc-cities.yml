@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 120
     # drafts (the kept feeds, the trial's timetables) can't be read or written with less
     permissions: { contents: write, actions: read }
-    strategy: { fail-fast: false, matrix: { set: [ef] } }
+    strategy: { fail-fast: false, matrix: { set: [ef2] } }
     env: { TRANSIT_IMPORT_MEM: none, GH_TOKEN: "${{ github.token }}", SET: "${{ matrix.set }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +110,9 @@ jobs:
             for p in 8096 8095; do timeout 600 python3 -I trial/trippage.py $p "trial/zone-$z.json" 2026-12-29 2027-01-05 2027-01-10; done 2>&1 | tee "out/trips-$z.txt"
           done
           docker rm -f look now >/dev/null
+      # (a second look after a small fix to F: set ef, which others use, and its measurement stay)
       - name: Keep the timetable for the measurements (a draft release, never published)
+        if: false
         run: |
           tar -C kept -I 'zstd -T0 -6' -cf - "$SET" | split -b 1900M -d -a 1 - "set-$SET.tar.zst."; ls -la ./*.zst.* | tee -a out/summary.txt; gh release upload trial-transit-countries set-"$SET".tar.zst.* --clobber
       - if: ${{ !cancelled() }}
@@ -122,6 +124,7 @@ jobs:
   # its memory and search time against the set without the change, in the same night
   measure:
     needs: set
+    if: false
     permissions: { contents: write, actions: read }
     uses: ./.github/workflows/tc-measure2.yml
     with: { runs: "four:2.5:ef:2.5 four:3:ef:3" }
