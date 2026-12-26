@@ -446,7 +446,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
-        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
+        // (only its way: the times change every minute)
+        val followedLegs = vm.following.collectAsStateWithLifecycle().value?.trip?.legs
+        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved, followedLegs)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
@@ -1000,6 +1002,8 @@ private fun MapEffects(
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
     saved: org.openwebmap.app.data.Places,
+    /** The ways of the trip by public transport somebody is on. */
+    followedLegs: List<org.openwebmap.app.core.api.TransitLeg>?,
 ) {
     val c = controller ?: return
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
@@ -1039,10 +1043,9 @@ private fun MapEffects(
         }
     }
     // public transport: the trip somebody is on, the open connection, or the first of the list
-    val following by vm.following.collectAsStateWithLifecycle()
     val transitLegs = when {
         navigating -> emptyList()
-        ui.besideCard.panel == Panel.FOLLOWING -> following?.trip?.legs.orEmpty()
+        ui.besideCard.panel == Panel.FOLLOWING -> followedLegs.orEmpty()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
