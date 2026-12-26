@@ -448,7 +448,7 @@ What changed in the rules between the two: the town of the post, villages in a p
 
 **The judge changed too**, for both sides: it knows Slovenia's post towns now, and takes "Aaby" for "Åby". Slovenia's register names the post's
 town beside the village, and the judge had left it out, so that it counted the right town as wrong. With the old judge our
-second score there was 73.7 % (dump 92.0 %). It also raised "no false place" there: the dump's from 64.5 to 70.7 %, ours from 69.4 to 87.3 %.
+second score there was 73.7 % (dump 92.0 %). It also raised "no false place" there: the dump's from 64.5 to 70.7 %, ours from 69.4 to 87.3 % (with the written names, which came at the same time).
 
 The 15 are:
 
