@@ -13,6 +13,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../../scripts/data/duckdb.sh"
 install_duckdb "$here/../../data/bin"
 
+changed="$(curl -fsSI https://api.panoramax.xyz/data/geoparquet/panoramax.parquet |
+  sed -n 's/^last-modified: *//Ip' | tr -d '\r')"
+[[ $changed ]] || { echo "the dump's date is unknown" >&2; exit 1; }
 photos="$(mktemp "$here/../../data/signs.XXXXXX")" # (/tmp may be memory, a region is big)
 trap 'rm -f "$photos"' EXIT
 {
@@ -20,4 +23,5 @@ trap 'rm -f "$photos"' EXIT
   echo "set variable west = $1; set variable south = $2; set variable east = $3; set variable north = $4;"
   cat "$here/extract.sql"
 } | "$DUCKDB" -no-agent -bail >"$photos"
-node "$here/src/main.ts" "$photos" "$5" --valhalla "${VALHALLA_URL:-http://localhost:8002}"
+node "$here/src/main.ts" "$photos" "$5" --dump "$(date -ud "$changed" +%F)" \
+  --valhalla "${VALHALLA_URL:-http://localhost:8002}"
