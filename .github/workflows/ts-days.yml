@@ -39,6 +39,7 @@ jobs:
           ./run.sh new "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
           mkdir -p out; ./run.sh new 'cd deps/nigiri && git add -A -N && for x in test/rt/gtfsrt_day_test.cc test/rt/gtfsrt_start_date_test.cc src/rt/gtfsrt_update.cc; do clang-format-21 $x >/b/$(basename $x); done; ls -d /w/.home/.*; env | grep -i cache' || true
       - name: The data, meanwhile
+        if: "!contains(github.event.head_commit.message, 'only the tools')"
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir -p dl set rt/day rt/night; (gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p 'set-ef.tar.zst*' -D dl && cat dl/set-ef* | tar -C set --zstd -x --wildcards '*tt.bin' '*config.yml' && rm -r dl; find set -type f | xargs ls -l) >dl.log 2>&1 &
@@ -46,7 +47,7 @@ jobs:
           for d in day night; do find rt/$d -type f | head -2; find rt/$d -name '*.zst' -exec zstd -dq --rm {} +; mkdir rt/$d.f; find rt/$d -type f ! -name '*.head' ! -name '*.txt' -exec mv {} rt/$d.f/ \;; ls rt/$d.f | wc -l; done; wait; cat dl.log
       - name: nigiri and its tests
         run: |
-          ./run.sh new "cmake --build build --target nigiri-test nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
+          ./run.sh new "cmake --build build --target $(grep -q tests trial/days.run && echo nigiri-test) nigiri-benchmark -j5" >b1.log 2>&1 || { grep -A12 'error:\|FAILED' b1.log | head -120; tail -20 b1.log; exit 1; }
           ls -d new/.home/.*; du -sh new/.home/.buildcache || true
           [[ $(cat trial/days.run) == *tests* ]] || exit 0
           for i in 0 1 2 3; do ./run.sh new "cd deps/nigiri && GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ../../build/deps/nigiri/nigiri-test" >test-$i.log 2>&1 || touch bad & done; wait
@@ -54,7 +55,7 @@ jobs:
       - name: Tools, new and without the patch
         if: "!cancelled()"
         run: |
-          ./run.sh new "sh /t/tools.sh new apply convert" >t1.log 2>&1 || { grep -E 'error|undefined' -A5 t1.log | cut -c1-300 | head -60; tail -5 t1.log; exit 1; }
+          ./run.sh new "sh /t/tools.sh new apply convert look" >t1.log 2>&1 || { grep -E 'error|undefined' -A5 t1.log | cut -c1-300 | head -60; tail -5 t1.log; exit 1; }
           git -C new/motis/deps/nigiri apply -R "$PWD/scripts/data/transit-motis/nigiri-days.patch"
           ./run.sh new "cmake --build build --target nigiri-benchmark -j5" >b2.log 2>&1 || { tail -20 b2.log; exit 1; }
           ./run.sh new "sh /t/tools.sh old apply" >t2.log 2>&1 || { tail -20 t2.log; exit 1; }; ls -la bin
@@ -65,7 +66,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: new/.home/.buildcache, key: "ts-days-${{ github.run_id }}" }
       - name: Real copies, before and after
-        if: "!cancelled()"
+        if: "!cancelled() && !contains(github.event.head_commit.message, 'only the tools')"
         run: |
           tt=$(find set -name tt.bin); mkdir -p out
           python3 -c 'import sys, yaml; print(*yaml.safe_load(open(sys.argv[1]))["timetable"]["datasets"], sep="\n")' "$(find set -name config.yml | head -1)" >tags.txt; wc -l tags.txt; head -3 tags.txt
