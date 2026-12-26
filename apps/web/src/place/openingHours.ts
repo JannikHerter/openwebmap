@@ -166,7 +166,12 @@ async function withCountry(place: PlaceHours): Promise<PlaceHours> {
 }
 
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
+/** Of a clock on the wall: no day, so none where the clocks change. */
+const timeFmt = new Intl.DateTimeFormat(locale, {
+  hour: HOUR,
+  minute: "2-digit",
+  timeZone: "UTC",
+});
 
 /** So many minutes after the midnight `now`'s day began with. */
 function minutesInto(now: Date, minutes: number): Date {
@@ -192,7 +197,7 @@ export async function evaluateOpeningHours(
   if (!answer) return undefined;
   const now = placeNow(at, timeZone);
   const clock = (minutes: number) =>
-    minutes >= 24 * 60 ? "24:00" : timeFmt.format(minutesInto(now, minutes));
+    minutes >= 24 * 60 ? "24:00" : timeFmt.format(minutes * 60_000);
   return {
     state: answer.state,
     ...(answer.next !== undefined && { nextChange: minutesInto(now, answer.next) }),

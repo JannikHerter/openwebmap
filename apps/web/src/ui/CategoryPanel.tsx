@@ -1480,7 +1480,6 @@ export function CategoryPanel() {
       (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
         <p className="status error">{t("searchError")}</p>
       ) : null}
-      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&

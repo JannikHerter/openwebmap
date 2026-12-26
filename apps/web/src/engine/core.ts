@@ -19,6 +19,8 @@ export interface Core {
 }
 
 const utf8 = new TextEncoder();
+/** A download that takes longer won't come: whoever waits for it goes on without. */
+const LOAD_MS = 20_000;
 let loading: Promise<Core> | undefined;
 let loaded: Core | undefined;
 
@@ -41,7 +43,7 @@ export function loadCore(): Promise<Core> {
 }
 
 async function load(): Promise<Core> {
-  const response = await fetch(coreUrl);
+  const response = await fetch(coreUrl, { signal: AbortSignal.timeout(LOAD_MS) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
   const wasm = instance.exports as unknown as Exports;
