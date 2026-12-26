@@ -654,6 +654,10 @@ it("takes a release of the search index alone, and goes back, without touching t
   };
   expect(await offline(["offline"])).toBe(`offline-${newer}`);
   expect(await offline(["wait", "offline"], { GENERATION })).toBe(`offline-${newer}`);
+  // back, at first with a health check that fails: the index that stays live is still the newer one
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
   const back = await run(["wait", "search"], { GENERATION });
   expect(back.code, back.out).toBe(0);
   expect(read("geocoder/index/data")).toBe("new index");

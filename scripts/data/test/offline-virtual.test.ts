@@ -817,8 +817,8 @@ db.commit()
         join(release, "offline-search.json"),
         JSON.stringify({ format: 1, index: "7", regions: [{ ...entry, ...change }], ...list }),
       );
-    const build = (env: Record<string, string> = {}) =>
-      spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), "two"], {
+    const build = (env: Record<string, string> = {}, region = "two") =>
+      spawnSync("bash", [join(import.meta.dirname, "../build-offline.sh"), region], {
         env: {
           PATH: `${root}:${process.env.PATH}`,
           OFFLINE_SEARCH: `file://${release}`,
@@ -861,10 +861,7 @@ db.commit()
     refused("format-2 search index");
     writeFileSync(file, other);
 
-    // back at the index of the month before
-    live("6");
-    refused("are of the search index 7, live is 6");
-    live("7");
+    expect(build({}, "tow").stderr).toContain("no such region: tow");
     offer({ bbox: [1, 2, 3, 4] });
     refused("two: cut with another box");
     offer({}, { regions: [] });

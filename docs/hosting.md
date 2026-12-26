@@ -765,8 +765,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   import (`data/geocoder/index.v2`, docs/research/2026-12-search-index-size.md#rollout), or
   a new search import with the old image, with search down until it is swapped in. Before
   going back past the offline regions' recipes (ADR 0018), build the regions as files
-  (`OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404 for a
-  recipe. Before going back past the packed data files (ADR 0022), unpack them
+  (`OFFLINE_SEARCH= OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404
+  for a recipe. Before going back past the packed data files (ADR 0022), unpack them
   ([Packed data files](#packed-data-files)). And if a traffic service from before 2026-12 is killed in the middle of a write,
   swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
   would skip the tiles the old writer hadn't stamped yet

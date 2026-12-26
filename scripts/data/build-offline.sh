@@ -201,11 +201,14 @@ check_search_source() {
 }
 # what a run cut short left half written (no other run is writing now; a search-only run
 # writes only search indexes)
-if [[ $SEARCH_ONLY == 0 ]]; then
-  rm -f "$OUT"/*.part "$OUT"/.sources/*.part
-else
-  rm -f "$OUT"/*.search.sqlite.part
-fi
+clean_up() {
+  if [[ $SEARCH_ONLY == 0 ]]; then
+    rm -f "$OUT"/*.part "$OUT"/.sources/*.part
+  else
+    rm -f "$OUT"/*.search.sqlite.part
+  fi
+}
+[[ $SEARCH_ONLY == 0 ]] || clean_up # (else below, once it is sure that there is something to do)
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
@@ -364,9 +367,13 @@ region_bytes() {
 # (before any work: are there files for all regions, cut from the index that is live here?)
 search_files=""
 if [[ -n $OFFLINE_SEARCH ]]; then
+  for id in "$@"; do
+    grep -q "^$id"$'\t' <<<"$regions" || { echo "no such region: $id" >&2; exit 1; }
+  done
   wanted="$(awk -F'\t' -v asked=" $* " 'NF && (asked ~ /^ *$/ || index(asked, " " $1 " ")) { print $1 "\t" $3 }' <<<"$regions")"
   search_files="$(python3 -I "$scripts/offline-search-files.py" offered "$OFFLINE_SEARCH" data/geocoder/index/meta.json "$wanted")"
 fi
+clean_up
 
 # the main archives the builds are cut from, named after their size and time (the same name for
 # the same archive): the maps linked, the routing graph's tiles packed once

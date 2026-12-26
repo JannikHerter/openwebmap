@@ -220,8 +220,14 @@ wait_for_it() {
   return "$code"
 }
 
+# Which generation the live index is from, still known when the next one is staged and refused
+note_live_search() {
+  if ours geocoder/index.next geocoder/index; then cp "$(note geocoder/index.next)" "$(note geocoder/index)"; fi
+}
+
 search() {
   has_part search || { log "search: not part of $generation"; return 0; }
+  note_live_search
   if ! live_already geocoder/index.next geocoder/index; then
     # (cut before its health check passed: swap-staged.sh takes the index back out and swaps
     # it again, there is nothing to download)
@@ -473,7 +479,8 @@ basemap() {
 offline() {
   local site from=$generation
   site="$(setting OWM_SITE)"
-  if ours geocoder/index.next geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index.next)")"; fi
+  note_live_search
+  if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
   OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
     WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
     OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \

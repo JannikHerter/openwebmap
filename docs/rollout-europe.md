@@ -421,7 +421,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    ```bash
    gh workflow run offline-search.yml -f generation=<that release>   # publishes offline-<that release>, hours later
    systemctl --user stop owm-update
-   quiet offline      # on the server, once that is published (a new shell doesn't know `quiet`: step 4 has it)
+   quiet wait offline # on the server, once that is published (a new shell doesn't know `quiet`: step 4 has it)
    ```
 
    This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
