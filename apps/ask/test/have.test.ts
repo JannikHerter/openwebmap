@@ -962,3 +962,66 @@ it("holds no cappuccino's price against the cake", () => {
     expect(ask(both).left, both).toEqual(["6"]);
   expect(ask("Wochenendbrunch in Ulm").query).toEqual(ask("Brunch am Wochenende in Ulm").query);
 });
+
+it("never wishes for what a sentence says is missing", () => {
+  for (const [said, clause] of [
+    ["We have no wifi, where is a cafe with wifi?", "We have no wifi"],
+    ["We have no wifi, is there a cafe with wifi?", "We have no wifi"],
+    ["Wir haben kein WLAN und suchen ein Café mit WLAN", "Wir haben kein WLAN"],
+    ["We hebben geen wifi, waar is een café met wifi?", "We hebben geen wifi"],
+    ["L'hôtel n'a pas de wifi, où trouver un café avec wifi ?", "L'hôtel n'a pas de wifi"],
+    // (whatever stands between the two)
+    ["no wifi here, a cafe with wifi please", "no wifi"],
+  ] as const) {
+    const { query, left } = ask(said);
+    expect(left, said).toEqual([clause]);
+    expect(query?.stops[0], said).toMatchObject({
+      find: ["amenity=cafe"],
+      traits: [{ id: "wifi" }],
+    });
+  }
+  // (nor a café without breakfast)
+  expect(ask("Our hotel has no breakfast, is there a cafe in Ulm?")).toMatchObject({
+    left: ["Our hotel has no breakfast"],
+    query: { stops: [{ find: ["amenity=cafe"], traits: [] }] },
+  });
+  // (but a wish stays one, and the dog comes along)
+  expect(ask("Keine Kette, wo kann man in Ulm essen?")).toMatchObject({
+    left: [],
+    query: { stops: [{ traits: [{ id: "independent" }] }] },
+  });
+  expect(ask("Where is a cafe that has no wifi?")).toMatchObject({
+    left: [],
+    query: { stops: [{ traits: [{ id: "wifi", not: true }] }] },
+  });
+  expect(ask("We have a dog and no car, where can we eat?").query?.stops[0]?.traits).toEqual([
+    { id: "dogs" },
+  ]);
+});
+
+it("hands back 'near there', and reads 'a kiosk or a café nearby' as near the playground", () => {
+  for (const [then, there] of [
+    ["where can we eat near there?", "near there"],
+    ["wo gibt es dort in der Nähe ein Café?", "dort in der Nähe"],
+    ["où manger près de là ?", "près de là"],
+  ] as const)
+    expect(after("Museum in Ulm", then).left, then).toEqual([there]);
+  expect(ask("un café près de la gare").left).toEqual([]);
+  for (const [said, where] of [
+    ["Spielplatz mit Kiosk oder Café in der Nähe", "map"],
+    ["restaurant with a park or playground nearby", "map"],
+    ["Spielplatz mit Kiosk oder Café in meiner Nähe", "me"],
+  ] as const)
+    expect(ask(said), said).toMatchObject({ left: [], query: { where: { kind: where } } });
+});
+
+it("takes a pizza away, and a wheelchair along", () => {
+  const traits = (said: string) => ask(said).query?.stops[0]?.traits.map((t) => t.id);
+  expect(traits("Restaurant, in das man den Rollstuhl mitnehmen kann")).toEqual(["wheelchair"]);
+  expect(ask("Restaurant, in das ich meinen Kinderwagen mitnehmen kann")).toMatchObject({
+    left: ["meinen Kinderwagen mitnehmen"],
+    query: { stops: [{ traits: [] }], where: { kind: "map" } },
+  });
+  for (const food of ["Wo kann ich eine Pizza mitnehmen?", "Pizza zum Mitnehmen mit Rollstuhl"])
+    expect(traits(food), food).toContain("takeaway");
+});

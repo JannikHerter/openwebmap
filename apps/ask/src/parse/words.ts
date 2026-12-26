@@ -86,7 +86,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "leisure=playground",
-    "spielplatz|spielplätze|playground|playgrounds|speeltuin|speeltuinen|aire de jeux|aires de jeux",
+    "spielplatz|spielplätze|kinderspielplatz|kinderspielplätze|playground|playgrounds|speeltuin|speeltuinen|aire de jeux|aires de jeux",
   ],
   ["leisure=park", "park|parks|stadtpark|parc|parcs"],
   [

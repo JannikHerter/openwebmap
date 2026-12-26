@@ -689,10 +689,11 @@ const COFFEE =
 const COFFEE_WITH = (() => {
   const cake = "\\S*(kuchen|torten?|cakes?|gebak|taart|gateaux?|patisseries?)";
   const few = "((?!(danach|dann|then|afterwards|later|daarna|dan|puis|ensuite|apres) )\\S+ ){0,3}?";
+  const drunk = "( (trinken|drinken|drink))?";
   const and = "(und|and|en|et|plus)";
   const either = "(und|and|en|et|plus|mit|with|met|avec)";
   return new RegExp(
-    `(^| )(${COFFEE} ${either} ${few}${cake}|cafe ${and} ${few}${cake}|${cake} ${either} ${few}(${COFFEE}|cafe))( |$)`,
+    `(^| )(${COFFEE}${drunk} (${either} )?${few}${cake}|cafe ${and} ${few}${cake}|${cake} ${either} ${few}(${COFFEE}|cafe))( |$)`,
   );
 })();
 const POURED =
@@ -714,6 +715,13 @@ function isPlaceBehind(next?: Piece, behind?: Piece): boolean {
     !speaks(next) && !next.meanings.length && !/^(kunt|kan|kunnen|mag|mogen|wil|willen)$/.test(word)
   );
 }
+/** "Spielplatz mit einem Café in der Nähe": near the playground, and not near me. */
+const isItsNearby = (behind?: Piece) =>
+  !!has(behind, "nearMe") &&
+  !behind?.words[0]?.comma &&
+  /^(in der (ganz )?nahe|nearby|close by|in de buurt|dichtbij|a proximite)$/.test(
+    behind?.words.map((w) => w.text).join(" ") ?? "",
+  );
 const IN_THE_OPEN = /^(im freien|drau(ss|ß)en|outside|outdoors?|buiten|dehors|en plein air)$/;
 /** What one does at a table. */
 const AT_TABLES =
@@ -1224,6 +1232,7 @@ function readStop(
   before: string[],
 ) {
   const stop: AskStop = { find: [], traits: [], nearby: [] };
+  const denied = new Map<AskTrait, string>();
   const time: Partial<AskTime> = {};
   let open = false;
   let sort: AskQuery["sort"];
@@ -1336,6 +1345,7 @@ function readStop(
         const id = u.values[0] as TraitId;
         const { traits } = about(id, i);
         const wish: AskTrait = { id, not: true, ...(optional ? { optional } : {}) };
+        denied.set(wish, rawOf(parts.slice(i, u.to + 1)));
         if (NEVER_NOT.has(id) || traits.some((t) => t.id === id && !t.not))
           left.push(rawOf([p]), rawAt(u));
         else if (!traits.some((t) => t.id === id)) {
@@ -1598,10 +1608,7 @@ function readStop(
       nearAt = i;
       nearHas = false;
       // "… in der Nähe" right behind it belongs to it, but not "near a playground, near me"
-      const behind = parts[i + 1];
-      const its = /^(in der (ganz )?nahe|nearby|close by|in de buurt|dichtbij|a proximite)$/;
-      if (has(behind, "nearMe") && !behind?.words[0]?.comma)
-        if (its.test(behind?.words.map((w) => w.text).join(" ") ?? "")) i++;
+      if (isItsNearby(parts[i + 1])) i++;
       continue;
     }
     if (has(p, "route")) {
@@ -1861,6 +1868,12 @@ function readStop(
       }
       // (a dog is brought along, not taken away: "meinen Hund mitnehmen")
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
+      // ("No wifi here, a café with wifi please": nobody wants both)
+      const not = target.traits.find((t) => t.id === trait.id && t.not);
+      if (not) {
+        delete not.not;
+        left.push(denied.get(not) ?? word);
+      }
       if (!dog && !target.traits.some((t) => t.id === trait.id)) {
         // "Schwimmbad draußen": the water, not the tables
         const open = trait.id === "outdoorSeating" && target.find.includes("sport=swimming");
@@ -1900,9 +1913,11 @@ function readStop(
         if (poolOf(word) || target.traits.some((t) => t.id === "indoor" || t.id === "outdoor"))
           left.push(rawOf([p]));
         // ("Café mit WLAN oder Bar": what the bar needn't have, no query can say)
-        else if (has(parts[join.at], "kind")?.find.some((f) => target.find.includes(f)))
+        else if (has(parts[join.at], "kind")?.find.some((f) => target.find.includes(f))) {
           target.find = [...new Set([...target.find, ...kind.find])];
-        else left.push(rawOf([p]));
+          // ("playground with a kiosk or a café nearby")
+          if (!ofPlace && isItsNearby(next)) i++;
+        } else left.push(rawOf([p]));
       }
       // "essen beim Italiener", "ein Ausflug ins Museum": the second one says it better
       else if (VAGUE.has(stop.find.join())) {
@@ -2578,6 +2593,39 @@ const BACKGROUND = new RegExp(
   )})(?!\\p{L})[^,;.!?]*(?<!\\p{L})(?:kein(?:e[nrms]?|s)?|nicht|no|not|geen|niet|pas|(?:does|do|has|have|is|are)n['’]t)(?!\\p{L})[^,;.!?]*[,;.!]\\s*(?=(?:(?:und|and|en|et|also|so|dus|donc|alors)\\s+)?(?:wo|where|waar|où)(?!\\p{L}))`,
   "iu",
 );
+/** "Den Kinderwagen mitnehmen", "mijn rolstoel kan meenemen": brought along, and no takeaway. */
+const BROUGHT =
+  /(?<!\p{L})(?<thing>(?:(?:mein|unser|sein|ihr|ein)(?:e[mnrs]?)?\s+|(?:den|das|die|mijn|onze|ons|een|de|het)\s+)?(?:(?<chair>rollst[uü]hle?|rolstoel(?:en)?)|kinderwagen|buggy|rollator|babys?|kind(?:er|eren)?|fahrr[aä]d(?:er)?|(?:e-?)?bikes?|fiets(?:en)?|katzen?|kat|haustiere?|huisdier(?:en)?|gep[aä]ck|koffer|bagage))(?:(?:\s+(?:kann|darf|können|dürfen|kan|mag|kunnen|mogen|mit|auch|ook))*\s+)(?<take>mitnehmen|meenemen)(?!\p{L})/iu;
+/** "We have no wifi", "Das Restaurant ist nicht vegan": how things are, and not a wish. */
+const STATES =
+  /(?<!\p{L})(?:gibt|hat|habe|haben|ist|sind|bin|bietet|bieten|serviert|erlaubt|is|are|am|has|have|had|offers?|serves?|allows?|heeft|hebben|heb|zijn|n['’](?:a|ai|ont|avons|est|y)|(?:on|il|elle|y) a|j['’]ai|avons|ont|est|sont)(?!\p{L})|\p{L}['’](?:s|re|ve)(?!\p{L})/iu;
+const DENIES =
+  /(?<!\p{L})(?:kein(?:e[nrms]?|s)?|nicht|no|not|never|geen|niet|pas|\p{L}+n['’]t|cannot)(?!\p{L})/iu;
+/** "a place that has no music", "ein Lokal, das keine Kette ist" */
+const THAT_HAS =
+  /\S\s+(?:that|which|who|qui|dat|die)(?!\p{L})|,\s*(?:der|die|das|welche[rs]?)(?!\p{L})/iu;
+/** "We have a dog and no car, …": the dog is part of the wish. */
+const COMES_ALONG =
+  /(?<!\p{L})(?:mit|with|met|avec|have|haben|habe|hebben|heb|ai|avons|bring|sitzt|sitze|use|am|bin)\s+(?:(?:im|in|an?|einen?|einem|een|une?|my|our|meine[mn]?|unsere[mn]?|mijn|onze|mon|notre|the)\s+)*(?:hunde?|dogs?|honde?n?|chiens?|rollstuhl|wheelchair|rolstoel|fauteuil)(?!\p{L})/iu;
+/** Where the question begins: "where can …" and "wo gibt es …", but not "where dogs are welcome". */
+const ASKED = new RegExp(
+  `(?<!\\p{L})(?:${[
+    "(?:wo|where|waar|où)(?:['’]s|(?:\\s+(?:sonst|denn|dann|hier|else|here|then|anders|nog|(?:in|à|near|bei|around)\\s+\\S+))?\\s+(?:ist|sind|gibt|kann|können|könnten?|darf|dürfen|finden?|bekomm\\p{L}*|krieg\\p{L}*|gehen?|essen?|frühstücken|is|are|can|could|do|does|should|would|may|might|to|kan|kun|kunnen|mag|mogen|vind|vinden|krijg\\p{L}*|eten|est|sont|peut|peut-on|puis-je|pouvons|trouver|manger|boire|aller|prendre|déjeuner|dîner|dormir|acheter|y\\s+a)(?!\\p{L}))",
+    "(?:is|are)\\s+there(?!\\p{L})|gibt(?:\\s+es|['’]?s)(?!\\p{L})|(?:is|zijn)\\s+er(?!\\p{L})|(?:est-ce\\s+qu['’]\\s?il\\s+)?y\\s+a-t-il(?!\\p{L})",
+    "(?<=[,;.!]\\s*)(?:which|what|welche[rs]?|welke?|quel(?:le)?s?)\\s+\\p{L}+\\s+(?:has|have|is|are|offers?|hat|haben|ist|sind|bietet|bieten|heeft|hebben|zijn|a|ont|est|sont)(?!\\p{L})",
+    "(?:(?:wir|ich)\\s+)?(?:suchen?|brauchen?)(?!\\p{L})|(?:(?:we|i)(?:\\s+are|\\s+am|['’]re|['’]m)?\\s+)?(?:looking\\s+for|need)(?!\\p{L})|(?:we|ik)\\s+zoeken?(?!\\p{L})|(?:on|je|nous)\\s+cherch\\p{L}+",
+  ].join("|")})`,
+  "giu",
+);
+/** Where the question begins behind "We have no wifi, …": that wants no café without. */
+function askedAt(text: string): number | undefined {
+  for (const m of text.matchAll(ASKED)) {
+    const clause = text.slice(0, m.index);
+    if (DENIES.test(clause) && STATES.test(clause))
+      return THAT_HAS.test(clause) || COMES_ALONG.test(clause) ? undefined : m.index;
+  }
+  return undefined;
+}
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2591,10 +2639,25 @@ function reworded(asked: string, first: boolean) {
   while (phrase && text.includes(phrase)) put(phrase, "and");
   const meal = DINER.exec(text);
   if (meal?.[1] && DUTCH_OR_FRENCH_TIME.test(text)) put(meal[1], "dîner", meal.index);
-  const clause = BACKGROUND.exec(text)?.[0];
-  if (clause && pieces(tokensOf(text.slice(clause.length))).some(isWished)) {
-    left.push(clause.replace(/[,;.!]\s*$/, ""));
-    text = text.slice(clause.length);
+  const brought = BROUGHT.exec(text);
+  if (brought?.groups?.take) {
+    const { chair, take } = brought.groups;
+    if (!chair) left.push(brought[0]);
+    text = text.replace(brought[0], () => (chair ? brought[0].replace(take, "") : ""));
+    if (!chair) text = text.replace(/,\s*in (?:das|die|den) (?:ich|man|wir)(?!\p{L})/iu, "");
+  }
+  const at = askedAt(text);
+  const clause = at === undefined ? BACKGROUND.exec(text)?.[0] : text.slice(0, at);
+  if (clause) {
+    const wished = pieces(tokensOf(text.slice(clause.length))).some(isWished);
+    // ("In Ulm gibt es keinen Zoo, wo ist der nächste?": what is asked for stands in the clause)
+    if (wished || at !== undefined)
+      left.push(
+        clause
+          .replace(/(?:[,;.!]|(?<!\p{L})(?:und|and|en|et|also|so|dus|donc|but|aber))\s*$/iu, "")
+          .trim(),
+      );
+    if (wished) text = text.slice(clause.length);
   }
   // ("is there no live music?" misses it, "there is no live music" may be a wish)
   if (!/\?\s*$/.test(text)) text = text.replace(NO_LIVE, "$1");
@@ -3248,6 +3311,10 @@ function readSpoken(
         : (previous?.stops.at(-1)?.where ?? previous?.where)
       : undefined);
   if (back.back && aim?.kind !== "reach") left.push(back.words ?? back.back);
+  // ("where can we eat near there?" after a museum in Ulm: not anywhere in Ulm)
+  const nearIts = next ? undefined : NEAR_THERE.exec(question)?.[0];
+  if (nearIts && !left.some((said) => nearIts.includes(said) || said.includes(nearIts)))
+    left.push(nearIts);
   if (previous && next) {
     const { than: _than, ...earlier } = previous;
     // ("und danach?")
@@ -3364,6 +3431,8 @@ const FOR_MEAL =
 const RIGHT_THERE =
   /(?<!\p{L})(dort|daar|là[- ]?bas|sur place|(?<!(is|are|be|was) )there(?!['’]?s| is| are))(?!\p{L})/iu;
 
+const NEAR_THERE =
+  /(?<!\p{L})(?:(?:near|close to|around|next to) there|(?:dort|da)(?: ganz)? in der n[äa]he|in der n[äa]he (?:davon|von dort)|daar(?: vlak)? (?:in de buurt|bij)|in de buurt daarvan|(?:pr[èe]s|[àa] c[ôo]t[ée]) de (?:l[àa][- ]bas|là|la(?=\s*(?:[?!.,;]|$))))(?!\p{L})/iu;
 /** "und wo gibt es Pizza?" */
 const SOMEWHERE =
   /^((und|and|en|et|oder|or) )*(wo (gibt|kann|konnen|bekomm|krieg|find|ist|sind|essen)|where (can|could|do|is|s|are|to)|waar (kan|kunnen|is|vind)|ou (trouver|manger|prendre|acheter|peut|puis))/;

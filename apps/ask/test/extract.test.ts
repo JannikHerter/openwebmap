@@ -1263,6 +1263,12 @@ describe("traits", () => {
       ...["Brunch: Ostersonntag, 10-14 Uhr", "Brunch, Easter Sunday", "Brunch spécial Pâques"],
       ...["Karfreitag Brunch", "Christmas Day brunch buffet", "Brunch le 1er janvier"],
       ...["Brunch am Sonntag, 5. April 2026, 10-14 Uhr", "25. Dezember: Brunch"],
+      ...[
+        "Brunch am 26.12. von 10 bis 14 Uhr",
+        "Brunch 05.04.26, 10-14 Uhr",
+        "Brunch am 1. Advent",
+      ],
+      ...["Brunch an Christi Himmelfahrt", "Brunch op Hemelvaartsdag", "Bank Holiday brunch"],
     ])
       expect(traits(once), once).toEqual({});
     for (const daily of [
@@ -1272,6 +1278,25 @@ describe("traits", () => {
     ])
       expect(traits(daily), daily).toEqual({ breakfast: true });
     expect(traits("Brunch jeden Sonntag, Ostern: Brunch mit Lamm")).toEqual({ brunch: true });
+    // (a time or a price is no date)
+    for (const daily of [
+      "Frühstück 8.30 - 11.30.",
+      "Frühstück 24/7, 9.10 €",
+      "Frühstück (Stand 1.1.2026)",
+    ])
+      expect(traits(daily), daily).toEqual({ breakfast: true });
+    // (some of a chain's places are not this one)
+    for (const some of [
+      ...["Einige unserer Filialen bieten kostenloses WLAN", "Je nach Standort gibt es Frühstück"],
+      ...["Many of our restaurants offer free wifi", "Ausgewählte Filialen bieten Frühstück an"],
+      ...["In den meisten unserer Restaurants sind Hunde willkommen"],
+    ])
+      expect(traits(some), some).toEqual({});
+    for (const all of [
+      ...["In allen unseren Restaurants gibt es kostenloses WLAN"],
+      ...["One of the most popular restaurants in Ulm with free wifi"],
+    ])
+      expect(traits(all), all).toEqual({ wifi: true });
     for (const daily of [
       ...["Breakfast daily 8-11, Christmas: closed", "Ontbijt elke dag, Kerst: gesloten"],
       ...["Petit-déjeuner tous les jours, Noël : fermé"],

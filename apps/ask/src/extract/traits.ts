@@ -21,10 +21,10 @@ const WEBSITE =
 const MONTH =
   "(jan(uar|uary|uari|vier)|feb(ruar|ruary|ruari)|f[ée]vrier|m[äa]r(z|ch|s)|maart|a[pv]ril|mai|may|mei|jun[ie]|juin|jul[iy]|juillet|august(us)?|ao[ûu]t|septemb(er|re)|o[ck]tob(er|re)|novemb(er|re)|de[zc]emb(er|re)|d[ée]cembre)";
 /** A feast, or a day of one year: "5. April 2026", "le 1er janvier". */
-const FEAST = `(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|karfreitag|weihnacht(en|s(tag|feiertag|abend|morgen|zeit)\\p{L}*)|heilig(morgen|abend)|silvester(abend|tag)?|neujahr(s(tag|morgen))?|muttertag|vatertag|valentinstag|christmas( (day|eve|morning))?|boxing day|good friday|easter( (sun|mon|satur)day| weekend)?|new year(.?s (day|eve))?|(mother|father).?s day|no[ëe]l|jour de l.an|p[âa]ques|kerst(mis|dag(en)?|avond|ochtend)?|pasen|paas(dag(en)?|zondag|maandag|weekend)|goede vrijdag|nieuwjaar(sdag)?|pfingst(en|(sonn|mon)tag|feiertag\\p{L}*|wochenende)|pentec[ôo]te|pinkster(en|dag(en)?|maandag|zondag)|whitsun\\p{L}*|whit (sun|mon)day|moederdag|vaderdag|f[êe]te des (m|p)[èe]res|\\d{1,2}(\\.|st|nd|rd|th|er|e)? ?${MONTH}|${MONTH} \\d{1,2}(st|nd|rd|th)?|\\d{1,2}\\.\\d{1,2}\\.\\d{4})(?!\\p{L})`;
+const FEAST = `(ostern|oster(sonntag|montag|fest|feiertag|wochenende)\\p{L}*|karfreitag|weihnacht(en|s(tag|feiertag|abend|morgen|zeit)\\p{L}*)|heilig(morgen|abend)|silvester(abend|tag)?|neujahr(s(tag|morgen))?|muttertag|vatertag|valentinstag|christmas( (day|eve|morning))?|boxing day|good friday|easter( (sun|mon|satur)day| weekend)?|new year(.?s (day|eve))?|(mother|father).?s day|no[ëe]l|jour de l.an|p[âa]ques|kerst(mis|dag(en)?|avond|ochtend)?|pasen|paas(dag(en)?|zondag|maandag|weekend)|goede vrijdag|nieuwjaar(sdag)?|pfingst(en|(sonn|mon)tag|feiertag\\p{L}*|wochenende)|pentec[ôo]te|pinkster(en|dag(en)?|maandag|zondag)|whitsun\\p{L}*|whit (sun|mon)day|moederdag|vaderdag|f[êe]te des (m|p)[èe]res|(\\d\\.? ?)?advent(s?(sonntag|wochenende))?|(christi )?himmelfahrt(stag)?|tag der (arbeit|deutschen einheit)|maifeiertag|fronleichnam|allerheiligen|heilige drei k[öo]nige|dreik[öo]nig(stag)?|reformationstag|nikolaustag|rosenmontag|fasching|karneval|halloween|hemelvaart(sdag)?|koningsdag|bevrijdingsdag|sinterklaas|ascension|f[êe]te (du travail|nationale)|toussaint|assomption|mardi gras|bank holiday|thanksgiving|may day|labou?r day|\\d{1,2}/(0[1-9]|1[0-2])(/\\d{2,4})?|\\d{1,2}(\\.|st|nd|rd|th|er|e)? ?${MONTH}|${MONTH} \\d{1,2}(st|nd|rd|th)?|\\d{1,2}\\.(0?[1-9]|1[0-2])\\.(\\d{4}|\\d{2})?)(?![\\p{L}\\d])`;
 /** "Osterbrunch", "Christmas breakfast" */
 const COMPOUND =
-  "((oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|pfingst\\p{L}*|moederdag|vaderdag|valentins(tags)?)[- ]?|christmas |valentine.?s (day )?|easter ((sun|mon|satur)day |weekend )?|new year.?s (day |eve )?|(mother|father).?s day |kerst|paas|(whitsun\\p{L}*|whit (sun|mon)day|pinkster\\p{L}*) )";
+  "((oster|weihnachts|silvester|neujahrs|muttertags|vatertags|advents|himmelfahrts|fronleichnams|nikolaus|faschings|karnevals|halloween|pfingst\\p{L}*|moederdag|vaderdag|valentins(tags)?)[- ]?|christmas |valentine.?s (day )?|easter ((sun|mon|satur)day |weekend )?|new year.?s (day |eve )?|(mother|father).?s day |kerst|paas|(whitsun\\p{L}*|whit (sun|mon)day|pinkster\\p{L}*) )";
 /** "Jeden Sonntag Brunch": on other days, too. */
 const SERIES =
   "(täglich|daily|dagelijks|jede[nrs]? (\\S+ )?(tag|morgen|vormittag|wochenende|werktag|wochentag|(mon|diens|donners|frei|sams|sonn|feier)tag|mittwoch|sonnabend)|every ((?!easter|christmas)\\S+ )?(day|morning|weekend|weekday|(mon|tues|wednes|thurs|fri|satur|sun)day)|(tous les|chaque) (jours?|matins?|week-?ends?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?)|elke (dag|ochtend|werkdag|weekdag|(maan|dins|woens|donder|vrij|zater|zon)dag)|(mon|diens|donners|frei|sams|sonn)tags|mittwochs|(mon|tues|wednes|thurs|fri|satur|sun)days|le dimanche|(mo|mon|ma|lun)[.]?\\s*([-–]|bis|to|tot)\\s*\\p{L}+)";
@@ -39,7 +39,7 @@ const onceAYear = (meal: string) => {
   // ("jeden Sonntag Brunch, Osterbrunch mit Anmeldung")
   const start = `^(?!${weekly(meal)})`;
   const but =
-    "(auch|außer|immer|also|except|aussi|sauf|ook|behalve|ab|seit|bis|from|since|until|vanaf|sinds|tot|dès|depuis|jusqu.au)";
+    "(stand|as of|auch|außer|immer|also|except|aussi|sauf|ook|behalve|ab|seit|bis|from|since|until|vanaf|sinds|tot|dès|depuis|jusqu.au)";
   return [
     `${start}.*(${COMPOUND}(${meal})|(${meal})\\S* (de|du) la f[êe]te des)`,
     // ("auch an Ostern", "ab dem 1. Mai", "am Neujahrstag erst ab 10 Uhr")
@@ -318,9 +318,23 @@ export const sentences = (text: string): string[] =>
   // (not after "Mo.", "ca.", "z. B.": a sentence starts with a capital after two letters)
   text.split("\n").flatMap((line) => line.split(/(?<=\p{L}{3}[.!?])\s+(?=[\p{Lu}„"])/u));
 
+const BRANCHES =
+  "(standorten?|filialen|restaurants?|h[äa]usern?|hotels|betrieben?|m[äa]rkten?|caf[ée]s|backshops|locations|branches|stores|shops|outlets|vestigingen|locaties|winkels|zaken|[ée]tablissements|magasins)";
+/** "Einige unserer Filialen bieten …", "Je nach Standort …": nobody knows about this one. */
+const SOME_OF_THEM = new RegExp(
+  `(?<!\\p{L})(${[
+    `(einigen?|manchen?|vielen?|(die|den|der) meisten|fast allen?|ausgew[äa]hlten?|teilnehmenden?|nicht (in |an )?allen?|some|many|most|selected|participating|not all|sommige|veel|(de )?meeste|enkele|geselecteerde|deelnemende|niet (in )?alle|certains|la plupart des|quelques|pas (dans )?tous les) (\\S+-)?${BRANCHES}`,
+    `(einigen?|manchen?|vielen?|mehreren?|meisten|nicht (in )?allen?|zahlreichen?|verschiedenen?|einzelnen?|some|many|most|several|a few|not all|sommige|veel|meeste|enkele|verschillende|niet alle|certains|plusieurs|plupart|beaucoup|quelques-uns) ((von|of|van|de) )?(unser(er|en|e)|our|onze|nos) (\\S+ )?(\\S+-)?${BRANCHES}`,
+    `je nach (standort|filiale|restaurant|haus|betrieb|markt)|standortabh[äa]ngig`,
+    `(depending on|varies by|vary by) (the |your )?(location|restaurant|branch|store)`,
+    `afhankelijk van (de |het )?(locatie|vestiging|restaurant)`,
+    `(selon|suivant) (les? |l.)?(restaurant|[ée]tablissement|lieu|magasin)s?`,
+  ].join("|")})(?!\\p{L})`,
+  "iu",
+);
 /** Reviews quoted on a page, job offers, news of one evening. */
 const NOT_THE_PLACE =
-  /(einigen|ausgew[äa]hlten|teilnehmenden) (standorten|filialen|restaurants|h[äa]usern)|(some|selected|participating) (locations|restaurants|branches)|heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
+  /heilig ?abend|silvester|feiertag|stellenangebot|m\/w\/d|wir suchen|bewerb|mitarbeiter(in)?\b|cookie|datenschutz|newsletter|\bag gegr[üu]ndet/i;
 
 /** What was, will be, or is for some only is nothing that a guest finds there. */
 const NOT_NOW =
@@ -345,7 +359,7 @@ export function extractTraits(doc: Doc): Fact[] {
   for (const [i, s] of all.entries()) {
     // (an FAQ's question)
     const before = (all[i - 1] ?? "").slice(0, 600);
-    if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s)) continue;
+    if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s) || SOME_OF_THEM.test(s)) continue;
     const form = isForm(s);
     const following = (all[i + 1] ?? "").slice(0, 600);
     // both answers in lines of their own: nobody has ticked one yet, or we can't see which
