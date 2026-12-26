@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SignAnswered } from "./index.ts";
-import { answerTo, photoSignId, type SignPlace, sameSign } from "./signs.ts";
+import { answersTo, photoSignId, type SignPlace, sameSign } from "./signs.ts";
 
 const sign = (over: Partial<SignPlace> = {}): SignPlace => {
   const place = {
@@ -45,16 +45,31 @@ describe("sameSign", () => {
   });
 });
 
-describe("answerTo", () => {
+describe("answersTo", () => {
+  const said = (about: SignPlace, answer: SignAnswered["answer"]): SignAnswered => ({
+    ...about,
+    answer,
+    by: "photo",
+    on: "2026-12-26",
+  });
+  const drawn = (signs: SignPlace[], answers: SignAnswered[]) =>
+    [...answersTo(signs, answers)].map(([id, { answer }]) => [id, answer]);
+
   it("takes the last word about the sign itself", () => {
-    const said = (answer: SignAnswered["answer"], over: Partial<SignPlace> = {}): SignAnswered => ({
-      ...sign(over),
-      answer,
-      by: "photo",
-      on: "2026-12-26",
-    });
-    const answers = [said("wrong"), said("right"), said("unclear", { heading: 200 })];
-    expect(answerTo(sign(), answers)?.answer).toBe("right");
-    expect(answerTo(sign({ lngLat: north(90) }), answers)).toBeUndefined();
+    const across = sign({ heading: 200 });
+    const answers = [said(sign(), "wrong"), said(sign(), "right"), said(across, "unclear")];
+    expect(drawn([sign()], answers)).toEqual([[sign().id, "right"]]);
+    expect(drawn([sign({ lngLat: north(90) })], answers)).toEqual([]);
+  });
+
+  it("gives an answer to one sign: its own, or the only one it can be", () => {
+    // the photos' sign and the register's, 9 m apart on two ways of the street
+    const photos = sign();
+    const register = { ...sign({ way: 2, lngLat: north(9) }), id: "register" };
+    expect(drawn([register, photos], [said(photos, "right")])).toEqual([[photos.id, "right"]]);
+    // an older answer from between the two: nobody knows which
+    const older = said(sign({ lngLat: north(5) }), "right");
+    expect(drawn([register, photos], [older])).toEqual([]);
+    expect(drawn([photos], [older])).toEqual([[photos.id, "right"]]);
   });
 });

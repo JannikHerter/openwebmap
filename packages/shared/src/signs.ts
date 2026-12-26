@@ -31,7 +31,30 @@ export function sameSign(a: SignPlace, b: SignPlace): boolean {
   );
 }
 
-/** What a person said about a sign, if anything: the last word counts. */
-export function answerTo(sign: SignPlace, answers: SignAnswered[]): SignAnswered | undefined {
-  return answers.findLast((a) => sameSign(a, sign));
+/**
+ * Which of these signs an answer is about. Its own when it is there. Another one that could be the
+ * same only when there is just one: a photo's and a register's sign can stand side by side.
+ */
+export function signFinder<S extends SignPlace>(signs: readonly S[]) {
+  const byId = new Map(signs.map((sign) => [sign.id, sign]));
+  return (answer: SignPlace): S | undefined => {
+    const own = byId.get(answer.id);
+    if (own && sameSign(answer, own)) return own;
+    const like = signs.filter((sign) => sameSign(answer, sign));
+    return like.length === 1 ? like[0] : undefined;
+  };
+}
+
+/** What one person said, by the id of the sign in this list. The last word counts. */
+export function answersTo(
+  signs: readonly SignPlace[],
+  answers: readonly SignAnswered[],
+): ReadonlyMap<string, SignAnswered> {
+  const find = signFinder(signs);
+  const said = new Map<string, SignAnswered>();
+  for (const answer of answers) {
+    const sign = find(answer);
+    if (sign) said.set(sign.id, answer);
+  }
+  return said;
 }

@@ -1,14 +1,7 @@
 import type { SignAnswer, SignCheck } from "@openwebmap/shared";
+import { answersTo } from "@openwebmap/shared/signs";
 import { describe, expect, it } from "vitest";
-import {
-  nearestOpen,
-  roadArrow,
-  type Said,
-  saidAbout,
-  signCrop,
-  signFeatures,
-  signState,
-} from "./signs.ts";
+import { nearestOpen, roadArrow, type Said, signCrop, signFeatures, signState } from "./signs.ts";
 
 const sign = (way: number, over: Partial<SignCheck> = {}): SignCheck => ({
   id: `sign ${way}`,
@@ -22,7 +15,7 @@ const sign = (way: number, over: Partial<SignCheck> = {}): SignCheck => ({
   ...over,
 });
 const said = (...answers: Array<[SignCheck, SignAnswer]>): Said =>
-  saidAbout(
+  answersTo(
     answers.map(([s]) => s),
     answers.map(([s, answer]) => ({ ...s, answer, by: "photo", on: "2026-12-26" })),
   );
@@ -35,19 +28,6 @@ describe("signState", () => {
     expect(signState(sign(1), "unclear")).toBe("gone");
     expect(signState(confirmed, undefined)).toBe("confirmed");
     expect(signState(confirmed, "wrong")).toBe("gone");
-  });
-});
-
-describe("saidAbout", () => {
-  it("finds an answer's sign in a later list, and not another sign of the road", () => {
-    const answered = sign(1, { id: "30@50.00000,6.00100/0" });
-    const moved = sign(1, { id: "30@50.00002,6.00100/3", lngLat: [6.001, 50.00002], heading: 3 });
-    const across = sign(1, { id: "30@50.00000,6.00110/180", heading: 180 });
-    const later = saidAbout(
-      [moved, across],
-      [{ ...answered, answer: "right", by: "photo", on: "2026-12-26" }],
-    );
-    expect([...later.keys()]).toEqual([moved.id]);
   });
 });
 

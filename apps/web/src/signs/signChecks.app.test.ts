@@ -212,6 +212,64 @@ test("answers the browser has no room for aren't lost: a warning, and all of the
   full.mockRestore();
 });
 
+test("the warning about lost answers stays when the last question is answered", async () => {
+  const app = await open([near]);
+  await click(await screen.findByRole("button", { name: "Close" }));
+  const setItem = localStorage.setItem.bind(localStorage);
+  const full = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+    if (key === "owm:sign-opinions") throw new DOMException("full", "QuotaExceededError");
+    setItem(key, value);
+  });
+  const [feature] = app.map.data("owm-signs");
+  await act(async () => {
+    app.map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
+    app.map.pointer("click", near.lngLat);
+  });
+  await click(screen.getByRole("checkbox", { name: /I know this place/ }));
+  await click(button("No"));
+  expect(card().textContent).toContain("no room for your answers");
+  expect(button("Save answers (1)")).not.toBeNull();
+  full.mockRestore();
+});
+
+test("a tap that moves the parked car opens no sign", async () => {
+  const app = await openApp("/?parked=1", {
+    routes: routes(),
+    stored: {
+      "map-layers": { speedSigns: true },
+      parking: { lngLat: [6.101, 50.701], at: "2026-12-26T09:00:00Z" },
+    },
+  });
+  await waitFor(() => expect(drawn(app)).toHaveLength(3));
+  const parked = await screen.findByRole("article", { name: "Parked car" });
+  await click(within(parked).getByRole("button", { name: "Move" }));
+  const [feature] = app.map.data("owm-signs");
+  const tap = () =>
+    act(async () => {
+      app.map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
+      app.map.pointer("click", near.lngLat);
+    });
+  await tap();
+  expect(JSON.parse(localStorage.getItem("owm:parking") ?? "").lngLat).toEqual(near.lngLat);
+  expect(app.$(".sign-facts")).toBeNull();
+  await click(within(parked).getByRole("button", { name: "Done" }));
+  await tap();
+  expect(app.$(".sign-facts")).not.toBeNull();
+});
+
+test("one answer stays with one of two signs that look alike", async () => {
+  const beside: SignCheck = { ...near, id: "register-9", way: 9, lngLat: [6.1, 50.70008] };
+  const app = await open([near, beside]);
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await seePhoto();
+  await click(button("Yes"));
+  expect(drawn(app)).toEqual(["30 said", "30 open"]);
+  await seePhoto();
+  await click(button("Yes"));
+  expect(answers()).toHaveLength(2);
+  expect(drawn(app)).toEqual(["30 said", "30 said"]);
+});
+
 test("a dot on a measured road opens the sign, not the road's popup", async () => {
   const app = await open();
   await waitFor(() => expect(drawn(app)).toHaveLength(3));
@@ -298,7 +356,10 @@ test("the answers can be saved as a file", async () => {
   const files = catchDownloads();
   await click(await screen.findByRole("button", { name: "Save answers (1)" }));
   expect(files.map((f) => f.name)).toEqual(["sign-answers.json"]);
-  expect(JSON.parse((await files[0]?.blob.text()) ?? "")).toEqual(said(near, "right"));
+  const { saved, ...file } = JSON.parse((await files[0]?.blob.text()) ?? "");
+  expect(file).toEqual(said(near, "right"));
+  // which of a person's files is the newest
+  expect(Date.parse(saved)).toBeGreaterThan(0);
 });
 
 test("a list that can't be loaded says so, and is asked for again", async () => {

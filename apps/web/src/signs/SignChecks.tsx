@@ -6,6 +6,7 @@ import type {
   StreetPicture,
   StreetPictureResponse,
 } from "@openwebmap/shared";
+import { answersTo } from "@openwebmap/shared/signs";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { download } from "../lib/exchange.ts";
@@ -13,6 +14,7 @@ import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
+import { useMovingParked } from "../parking/parked.ts";
 import { useAppState } from "../state.tsx";
 import { StreetViewer } from "../street/StreetPhotosLayer.tsx";
 import { compassPoint } from "../street/walk.ts";
@@ -25,7 +27,6 @@ import {
   nearestOpen,
   roadArrow,
   type SignState,
-  saidAbout,
   signCrop,
   signFeatures,
   signState,
@@ -57,13 +58,15 @@ export function SignChecks() {
   const atHome = useRef(true);
   atHome.current = view === "home";
   const selecting = useRef(false);
-  selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
+  const movingParked = useMovingParked();
+  selecting.current =
+    Boolean(measure) || picking !== undefined || view === "addPlace" || movingParked;
   const [list, setList] = useState<SignList>();
   const signs = list?.signs;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { mine, lost, answer: keep } = useAnswers();
-  const said = useMemo(() => saidAbout(signs ?? [], mine.answers), [signs, mine]);
+  const said = useMemo(() => answersTo(signs ?? [], mine.answers), [signs, mine]);
   const [current, setCurrent] = useState<SignCheck>();
   /** Answered or skipped since the layer was opened, newest last, with the answer before: for "Undo". */
   const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswered }>>([]);
@@ -216,13 +219,13 @@ export function SignChecks() {
     const { id, way, name, sign: kph, lngLat, heading } = sign;
     const on = new Date().toISOString().slice(0, 10);
     const given = { id, way, name, sign: kph, lngLat, heading, answer: value, by, on };
-    keep(sign, given);
+    keep(signs ?? [], sign, given);
     goOn(sign, given);
   };
   const undo = () => {
     const last = done.at(-1);
     if (!last) return;
-    keep(last.sign, last.before);
+    keep(signs ?? [], last.sign, last.before);
     setDone(done.slice(0, -1));
     setPhotos(false);
     setCurrent(last.sign);
@@ -235,7 +238,11 @@ export function SignChecks() {
       type="button"
       className="link-button"
       onClick={() =>
-        download("sign-answers.json", JSON.stringify(mine, null, 1), "application/json")
+        download(
+          "sign-answers.json",
+          JSON.stringify({ ...mine, saved: new Date().toISOString() }, null, 1),
+          "application/json",
+        )
       }
     >
       {t("signsSave", { n: given })}
@@ -268,7 +275,15 @@ export function SignChecks() {
       </SignCard>
     );
 
-  if (away || view !== "home") return null;
+  if (away || view !== "home") {
+    // answers that are nowhere else: what keeps them stays in sight
+    return lost ? (
+      <section className="sign-card sign-start" aria-label={t("layerSpeedSigns")}>
+        {warning}
+        <div className="sign-more">{save}</div>
+      </section>
+    ) : null;
+  }
   const open = signs?.filter((s) => signState(s, said.get(s.id)?.answer) === "open").length ?? 0;
   return (
     <section className="sign-card sign-start" aria-label={t("layerSpeedSigns")}>

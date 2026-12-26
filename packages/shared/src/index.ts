@@ -579,11 +579,17 @@ export interface SignAnswered
   on: string;
 }
 
-/** One person's answers, as the web app keeps and saves them. */
+/** One person's answers, as the web app keeps them. */
 export interface SignAnswers {
   /** A random id: two files of one person are not two opinions. */
   person: string;
   answers: SignAnswered[];
+}
+
+/** All of a person's answers at one time. A newer file replaces an older one: some may be taken back. */
+export interface SignAnswersFile extends SignAnswers {
+  /** ISO time. */
+  saved: string;
 }
 
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------

@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import type { SignAnswer, SignAnswers, SignCheck, SignChecks } from "@openwebmap/shared";
+import type { SignAnswer, SignAnswersFile, SignCheck, SignChecks } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { answerTo, photoSignId, type SignPlace } from "@openwebmap/shared/signs";
+import { answersTo, photoSignId } from "@openwebmap/shared/signs";
 import type { feature as photoFeature } from "./main.ts";
 import type { feature as registerFeature } from "./register.ts";
 import { LICENSE } from "./sources.ts";
@@ -26,21 +26,22 @@ export interface Findings {
 const AGREE = 2;
 
 /** What everybody together says about a sign; undefined = still a question. */
-export function verdict(sign: SignPlace, files: SignAnswers[]): "right" | "wrong" | undefined {
-  // the files of one person are one opinion: the last word counts
-  const people = new Map<string, SignAnswers["answers"]>();
-  for (const { person, answers } of files) {
-    people.set(person, [...(people.get(person) ?? []), ...answers]);
-  }
-  const said = [...people.values()].map((answers) => {
-    const inOrder = answers.toSorted((a, b) => a.on.localeCompare(b.on));
-    return answerTo(sign, inOrder)?.answer;
-  });
+export function verdict(said: Array<SignAnswer | undefined>): "right" | "wrong" | undefined {
   const count = (answer: SignAnswer) => said.filter((s) => s === answer).length;
   const [right, wrong] = [count("right"), count("wrong")];
   if (right >= AGREE && !wrong) return "right";
   if (wrong >= AGREE && !right) return "wrong";
   return undefined;
+}
+
+/** Every person's newest file: it has all their answers, without those they took back. */
+function newestFiles(files: SignAnswersFile[]): SignAnswersFile[] {
+  const newest = new Map<string, SignAnswersFile>();
+  for (const file of files) {
+    const other = newest.get(file.person);
+    if (!other || Date.parse(file.saved) > Date.parse(other.saved)) newest.set(file.person, file);
+  }
+  return [...newest.values()];
 }
 
 export function signCheck({ geometry, properties: p }: Finding): SignCheck {
@@ -70,17 +71,22 @@ export function signCheck({ geometry, properties: p }: Finding): SignCheck {
   return check;
 }
 
-export function publish(lists: Findings[], files: SignAnswers[], made: string): SignChecks {
-  const signs = new Map<string, SignCheck>();
+export function publish(lists: Findings[], files: SignAnswersFile[], made: string): SignChecks {
+  const roads = new Map<string, SignCheck>();
   for (const finding of lists.flatMap((l) => l.features)) {
     const check = signCheck(finding);
     // one question per road and limit. Lists of neighbouring areas overlap: the first one's
     // stays, unless only the other has a photo
     const road = `${check.way} ${check.sign}`;
-    const said = verdict(check, files);
-    if (said === "wrong" || (signs.has(road) && (signs.get(road)?.photo || !check.photo))) continue;
-    signs.set(road, said === "right" ? { ...check, confirmed: true } : check);
+    if (roads.has(road) && (roads.get(road)?.photo || !check.photo)) continue;
+    roads.set(road, check);
   }
+  const listed = [...roads.values()];
+  const people = newestFiles(files).map((file) => answersTo(listed, file.answers));
+  const signs = listed.flatMap((sign) => {
+    const said = verdict(people.map((answers) => answers.get(sign.id)?.answer));
+    return said === "wrong" ? [] : said === "right" ? { ...sign, confirmed: true as const } : sign;
+  });
   const all = (of: (l: Findings) => string[] | undefined) =>
     [...new Set(lists.flatMap((l) => of(l) ?? []))].sort();
   return {
@@ -88,7 +94,7 @@ export function publish(lists: Findings[], files: SignAnswers[], made: string): 
     license: LICENSE,
     sources: all((l) => l.sources),
     photographers: all((l) => l.photographers),
-    signs: [...signs.values()],
+    signs,
   };
 }
 
@@ -103,9 +109,9 @@ async function main() {
   }
   const read = async (file: string) => JSON.parse(await readFile(file, "utf8"));
   const lists: Findings[] = await Promise.all(inputs.map(read));
-  const files: SignAnswers[] = await Promise.all(values.answers.map(read));
+  const files: SignAnswersFile[] = await Promise.all(values.answers.map(read));
   for (const [i, file] of files.entries()) {
-    if (!file.person || !Array.isArray(file.answers)) {
+    if (!file.person || !Array.isArray(file.answers) || Number.isNaN(Date.parse(file.saved))) {
       throw new Error(`${values.answers[i]} is no file of answers saved by the web app`);
     }
   }

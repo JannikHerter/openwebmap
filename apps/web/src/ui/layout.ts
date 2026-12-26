@@ -265,9 +265,9 @@ export function useTripRefit(
   }, [map, view, bounds]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
-    if (questionOpen()) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
+      if (questionOpen()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
       if (viewRef.current === "directions" && !kept) fit(300);
     }, 150);

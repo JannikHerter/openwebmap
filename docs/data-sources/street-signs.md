@@ -112,11 +112,13 @@ node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson 
   no room for them, the card says so, and the file still has all of them.
 - **An answer belongs to one sign** (`sameSign`, `packages/shared/src/signs.ts`): the same limit on
   the same road, at most 15 m away and for the same direction, and in a register the same entry.
-  So it finds its sign in a later list, and doesn't count for the sign across the road.
+  So it finds its sign in a later list, and doesn't count for the sign across the road. When two
+  signs of a list could be meant and neither is the very one, it counts for none, and both are asked again.
 - **One answer is an opinion.** The sign stays a question for everybody else. Only when two people
   say yes and nobody says no, it is shown to everybody as a speed sign; two people's no leaves it out. A
-  random id in the file (`person`) keeps two files of one person from counting twice. Whoever makes
-  the list has to know whom the files are from: the id proves nothing.
+  random id in the file (`person`) keeps two files of one person from counting twice: the newest (`saved`)
+  replaces the others, because an answer may have been taken back. Whoever makes the list has to know whom
+  the files are from: the id proves nothing.
 - **A confirmed sign is only drawn on the map.** Routes and the limit shown while driving still
   come from OpenStreetMap: the finding knows where the sign stands, not where its limit ends.
 - The photos and their credit come through `apps/places` (`/v1/street`), like the street photo

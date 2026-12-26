@@ -8,7 +8,7 @@ import type {
 } from "@openwebmap/shared";
 import { EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { sameSign } from "@openwebmap/shared/signs";
+import { signFinder } from "@openwebmap/shared/signs";
 import type { FeatureCollection, MultiLineString, Point } from "geojson";
 import { useState } from "react";
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
@@ -29,9 +29,10 @@ export function useAnswers() {
     mine,
     /** They are not stored: only a file keeps them. */
     lost: kept !== undefined,
-    /** Replaces what was said about `sign`; undefined takes it back. */
-    answer(sign: SignCheck, said: SignAnswered | undefined) {
-      const others = mine.answers.filter((a) => !sameSign(a, sign));
+    /** Replaces what was said about `sign`, one of `signs`; undefined takes it back. */
+    answer(signs: SignCheck[], sign: SignCheck, said: SignAnswered | undefined) {
+      const find = signFinder(signs);
+      const others = mine.answers.filter((a) => find(a) !== sign);
       const next = {
         person: mine.person || Math.random().toString(36).slice(2) + Date.now().toString(36),
         answers: said ? [...others, said] : others,
@@ -50,14 +51,6 @@ export async function loadSignChecks(signal?: AbortSignal): Promise<SignChecks |
 
 /** Answers by the id a sign has in this list. */
 export type Said = ReadonlyMap<string, SignAnswered>;
-
-export function saidAbout(signs: SignCheck[], answers: SignAnswered[]): Said {
-  const said = new Map<string, SignAnswered>();
-  for (const answer of answers) {
-    for (const sign of signs) if (sameSign(answer, sign)) said.set(sign.id, answer);
-  }
-  return said;
-}
 
 /**
  * open: a question. said: this person called it right, which is one opinion. confirmed: two
