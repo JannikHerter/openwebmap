@@ -74,10 +74,25 @@ Rules (`src/sources/ndw.ts`, `src/road-point.ts`):
 Mapping: the line is matched as a trace. Stretches over 20 km are left out (some 1,000 routes over whole
 motorways, up to 196 km: their mean says nothing about any place, and shorter ones cover the same
 roads). Some 75 lines cover only a part of their stretch, so a match is compared with the shorter of
-the line and `lengthAffected`. Travel
-times include waiting at junctions, which Valhalla models separately, so instead of writing
-the raw speed we scale Valhalla's own edge speed by `reference / current`. A stretch without a
-current time has `-1`.
+the line and `lengthAffected`. A stretch without a current time has `-1`.
+
+A stretch gets a live speed only when it is slower than usual (`reference / current` below 0.85).
+Its edges are then slowed by one factor, so that together they take the time measured. Until
+2026-12 the factor was `reference / current` itself, which counted the usual waits in town
+twice: Valhalla's speeds there are averages that already hold them. The time Valhalla adds for
+turns and crossings still comes on top. Where several stretches run over an edge, the one that covers most of
+it decides, slow or not: a stretch that ends at a light would otherwise slow the whole street behind it.
+
+The number plate cameras in Rotterdam, which routing doesn't use, judged both on 2026-12-24 (42 stretches, one to
+four minutes each, on a quiet morning; edge speeds only, without Valhalla's time for turns):
+
+| Our time against the cameras | Bias (median) | Typical miss (median) | Off by more than 25 % |
+|---|---|---|---|
+| Without live traffic | +3 % | 18 % | 40 % |
+| Scaled by `reference / current` | +24 % | 30 % | 52 % |
+| As long as measured, only when slower than usual | +6 % | 17 % | 38 % |
+
+So on a quiet morning live traffic hardly makes the time through a town better; a rush hour wasn't measured.
 
 **The old files.** Until 2026-12 we read the same data in DATEX II 2.3 (`measurement_current`,
 `trafficspeed`, `traveltime`), which NDW switches off on **9 February 2027**. Site ids, speeds and reference

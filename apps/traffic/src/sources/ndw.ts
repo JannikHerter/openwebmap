@@ -424,6 +424,17 @@ function travelTimeSites() {
   };
 }
 
+/** The mean speed Valhalla plans with over a match, NaN without one. */
+function plannedSpeedKph(match: MatchResult): number {
+  let lengthM = 0;
+  let pace = 0;
+  for (const edge of match.edges) {
+    lengthM += edge.lengthM;
+    pace += edge.lengthM / edge.speedKph;
+  }
+  return lengthM / pace;
+}
+
 export function createNdwTravelTimeSource(): TrafficSource {
   const loadSites = siteTable("reistijden_configuratie_meetlocaties.xml.gz", travelTimeSites);
   return {
@@ -447,6 +458,8 @@ export function createNdwTravelTimeSource(): TrafficSource {
       snapshot.itemCount = measurements.length;
       // Ignore very low-quality estimates
       const usable = measurements.filter((m) => m.quality === undefined || m.quality >= 25);
+      /** By edge: how much of it the stretch covers that decides about it, slow or not. */
+      const coveredM = new Map<number, number>();
 
       const matcher = {
         cached: (site: PreparedSite) => ctx.matcher.cached(site.req),
@@ -469,14 +482,26 @@ export function createNdwTravelTimeSource(): TrafficSource {
         for (const part of splitFlow(segment, connectedParts(match)))
           snapshot.flow.push(compactFlow(part));
 
-        // Travel times include waiting at junctions, which Valhalla models separately. So we
-        // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.
-        const ratio = m.referenceS ? m.referenceS / m.durationS : undefined;
-        if (ratio === undefined || ratio >= 0.85) return;
+        // Only a stretch that is slower than usual gets a live speed: then its edges together
+        // take the time measured. Valhalla's own speeds already hold the usual waits in town,
+        // so scaling them by reference / current would count those twice.
+        // (loops and cameras come without a usual time: they say nothing about that)
+        if (!m.referenceS) return;
+        const slower = m.referenceS / m.durationS < 0.85;
+        const measuredKph = (Math.max(site.lengthM, match.lengthM) / m.durationS) * 3.6;
+        const ratio = slower ? measuredKph / plannedSpeedKph(match) : 1;
         // Consecutive edges of this measurement often share a free-flow speed. They get
         // exactly the same slow-down and origin, so one immutable record serves the run.
         let speed: EdgeSpeed | undefined;
         for (const edge of match.edges) {
+          // a long edge isn't slowed by a stretch that waits at its end when another covers more
+          const most = coveredM.get(edge.id) ?? 0;
+          if (edge.lengthM < most) continue;
+          if (edge.lengthM > most) {
+            coveredM.set(edge.id, edge.lengthM);
+            snapshot.edgeSpeeds.delete(edge.id);
+          }
+          if (!(ratio < 1)) continue;
           if (!speed || !Object.is(speed.freeFlowKph, edge.speedKph)) {
             speed = {
               speedKph: Math.max(3, edge.speedKph * ratio),
