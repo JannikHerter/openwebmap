@@ -414,8 +414,13 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    tail -f data/transit/switch.log   # until "switched", or "rolling back"
    ```
 
-   It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off, run
-   it again, or the next daily run goes back (`data/transit/live.image` notes the image that ran). The previous timetable stays in
+   It gives MOTIS a new container and asks for a plan. If that fails, the old image and the old timetable are back. If it is cut off
+   (no "switched", no "rolling back"), look first how far it got: `$COMPOSE ps motis; ls data/transit/live.swapping`.
+   - MOTIS runs the image of this switch and there is no `live.swapping`: the switch is done, **only the last line is missing. Run just
+     that `docker tag`**, not the switch again. Until then any `up -d` starts the other image on this timetable, which it can't read.
+   - Anything else: run it again, or the next daily run goes back (`data/transit/live.image` notes the image that ran).
+
+   The previous timetable stays in
    `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
    before it would start the old image on the new timetable. The first `up -d` after it makes MOTIS' container once more, for the name.
 
@@ -428,6 +433,9 @@ four at a time (live, before, the upload and its checked copy).
 nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
   docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap && echo back' >data/transit/switch.log 2>&1 &
 ```
+
+If it is cut off, the same two cases as above. Here a second run would even switch forth again, with the wrong image, and only the check
+would bring it back.
 
 The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
 again. Once the new version has proved itself: `scripts/data/packed-files.sh drop data/transit/live.before`. A computer that imports for
