@@ -1484,8 +1484,8 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   is full, or when its status gets too old: usually some 35 minutes after the last plan near it. With room for
   16 MB of files, Oslo's five systems (13.6 MB) and Berlin's two (6.1 MB) pushed each other out, and each search in
   turn built them again: 0.1 to 0.3 s on a laptop, 0 to 10 ms when they are still there. So it is 32 MB since
-  2026-12-26. Measured with the cache full, three plans at once (as many as the service computes), a system
-  rebuilt every 0.3 s and the service's heap cap (256 MB), without its poller, twice each:
+  2026-12-26. Measured with the cache full, three plans with shared vehicles computed at once (`RentalPlanner`'s
+  limit; more wait), a system rebuilt every 0.3 s and the service's heap cap (256 MB), without its poller, twice each:
 
   | Room for files | 16 MB | 32 MB |
   | --- | ---: | ---: |
