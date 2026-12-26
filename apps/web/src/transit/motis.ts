@@ -815,30 +815,11 @@ export interface TransitQuery {
   missedChanges?: boolean;
   /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
   parkRide?: boolean;
+  bikeToStop?: boolean;
 }
 
 /** The parts of a plan the route options set (all the panels ask with the same ones). */
-export function optionsQuery(
-  o: Pick<
-    RouteOptions,
-    | "sharing"
-    | "wheelchair"
-    | "regionalOnly"
-    | "extraChangeMin"
-    | "excludedModes"
-    | "bikeOnBoard"
-    | "parkRide"
-  >,
-): Pick<
-  TransitQuery,
-  | "sharing"
-  | "wheelchair"
-  | "regionalOnly"
-  | "extraChangeMin"
-  | "excludedModes"
-  | "bike"
-  | "parkRide"
-> {
+export function optionsQuery(o: RouteOptions) {
   return {
     ...(o.sharing ? { sharing: true } : {}),
     ...(o.wheelchair ? { wheelchair: true } : {}),
@@ -848,6 +829,7 @@ export function optionsQuery(
     ...(o.bikeOnBoard ? { bike: true } : {}),
     // the walk from the car park isn't checked for steps: not in a wheelchair
     ...(o.parkRide && !o.wheelchair ? { parkRide: true } : {}),
+    ...(o.bikeToStop && !o.parkRide && !o.wheelchair && !o.bikeOnBoard ? { bikeToStop: true } : {}),
   };
 }
 
@@ -928,6 +910,9 @@ export function planUrl(query: TransitQuery): string {
   // the car stays at the car park: only at the start (shared vehicles stay at the end)
   if (q.parkRide && !q.wheelchair)
     params.set("preTransitModes", q.sharing ? "WALK,RENTAL,CAR" : "WALK,CAR");
+  // Only walking at the start on an older service, which ignores BIKE.
+  if (q.bikeToStop && !q.parkRide && !q.wheelchair && !q.bike)
+    params.set("preTransitModes", "WALK,BIKE");
   return `${BASE}/v6/plan?${params}`;
 }
 

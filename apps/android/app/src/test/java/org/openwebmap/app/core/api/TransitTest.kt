@@ -468,6 +468,18 @@ class TransitTest {
     }
 
     @Test
+    fun `leaves a personal bike at the start even when sharing is on`() {
+        val trip = TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2), arriveBy = true, bikeToStop = true)
+        val q = planQuery(trip.copy(sharing = true), "en").toMap()
+        assertEquals("WALK,BIKE", q["preTransitModes"])
+        assertEquals("WALK,RENTAL", q["postTransitModes"])
+        assertNull(q["requireBikeTransport"])
+        assertNull(planQuery(trip.copy(wheelchair = true), "en").toMap()["preTransitModes"])
+        assertNull(planQuery(trip.copy(bike = true), "en").toMap()["preTransitModes"])
+        assertEquals("WALK,CAR", planQuery(trip.copy(parkRide = true), "en").toMap()["preTransitModes"])
+    }
+
+    @Test
     fun `asks only for trips that carry bikes with a bike along, and then no shared ones`() {
         val from = LngLat(6.9583, 50.943)
         val to = LngLat(7.0982, 50.7323)

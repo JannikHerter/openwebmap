@@ -172,6 +172,7 @@ data class RouteOptions(
      * by public transport; docs/data-sources/transit.md#park-and-ride.
      */
     val parkRide: Boolean = false,
+    val bikeToStop: Boolean = false,
     val transitFilters: TransitFilters = TransitFilters(),
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in

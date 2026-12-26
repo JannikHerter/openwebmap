@@ -784,6 +784,7 @@ data class TransitQuery(
     val bike: Boolean = false,
     /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
     val parkRide: Boolean = false,
+    val bikeToStop: Boolean = false,
     /** What each missed change costs, and which connection to suggest (more work for the server). */
     val missedChanges: Boolean = false,
     val filters: TransitFilters = TransitFilters(),
@@ -900,7 +901,8 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         // park and ride: the car stays at the car park, so only at the start (not in a wheelchair:
         // the walk from the car park isn't checked for steps)
         val drive = q.parkRide && !q.wheelchair
-        if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
+        if (q.bikeToStop && !q.wheelchair && !q.bike && !drive) add("preTransitModes" to "WALK,BIKE")
+        else if (q.sharing || drive) add("preTransitModes" to listOfNotNull("WALK", "RENTAL".takeIf { q.sharing }, "CAR".takeIf { drive }).joinToString(","))
         if (q.sharing) add("postTransitModes" to "WALK,RENTAL")
         // we name the publisher on each rental leg (without this only those old apps name come)
         if (q.sharing) add("credits" to "1")

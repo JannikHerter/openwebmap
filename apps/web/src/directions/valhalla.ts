@@ -92,6 +92,8 @@ export interface RouteOptions {
    * by public transport; docs/data-sources/transit.md#park-and-ride.
    */
   parkRide: boolean;
+  /** Leave a personal bike at the first stop. */
+  bikeToStop: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Percent in its battery at the start: today's, so not remembered (`storeRouteOptions`). */
@@ -175,6 +177,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   excludedModes: [],
   bikeOnBoard: false,
   parkRide: false,
+  bikeToStop: false,
   evRangeKm: 0,
   evStartPct: 100,
   evReservePct: 20,

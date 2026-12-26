@@ -195,7 +195,13 @@ export async function designTour(
     to,
     time: at,
     arriveBy: by,
-    ...optionsQuery({ ...input.options, sharing: false, parkRide: false, bikeOnBoard: false }),
+    ...optionsQuery({
+      ...input.options,
+      sharing: false,
+      bikeToStop: false,
+      parkRide: false,
+      bikeOnBoard: false,
+    }),
   });
   const ask = (q: TransitQuery) =>
     settle(

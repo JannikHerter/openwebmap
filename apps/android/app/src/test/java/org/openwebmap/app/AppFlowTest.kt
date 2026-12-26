@@ -3589,6 +3589,8 @@ open class AppFlowTest : AppTest() {
         tap("mode-TRANSIT")
         waitForTag("itinerary-0")
         tap("optionsChip")
+        tap("bikeToStop")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.last()["preTransitModes"] == "WALK,BIKE" }
         tap("extraChange-5")
         compose.waitUntil(10_000) { fakeHttp().planQueries.last()["additionalTransferTime"] == "5" }
         tap("transitModes")

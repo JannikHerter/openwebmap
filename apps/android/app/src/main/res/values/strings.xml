@@ -1001,6 +1001,9 @@
     <string name="excludeMode">Exclude %1$s</string>
     <string name="allowMode">Allow %1$s</string>
     <string name="noTransitWithExclusions">No connection found with these exclusions. Try allowing a mode.</string>
+    <string name="bikeToStop">Cycle to the station</string>
+    <string name="bikeToStopNote">Leave your bike there. We prefer stops near mapped bike parking. Check availability and fees.</string>
+    <string name="bikeAndPark">Cycle to %1$s and park · %2$s</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>

@@ -540,6 +540,7 @@ export function routeRequestKey(state: AppState): string {
           excludedModes: options.excludedModes,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
+          bikeToStop: options.bikeToStop,
         }
       : street,
     mode === "transit"

@@ -194,7 +194,7 @@ async function transitLeg(
       to,
       time,
       arriveBy,
-      ...optionsQuery({ ...options, sharing: false }),
+      ...optionsQuery({ ...options, sharing: false, bikeToStop: false }),
     },
     signal,
     beforeLongWalk,

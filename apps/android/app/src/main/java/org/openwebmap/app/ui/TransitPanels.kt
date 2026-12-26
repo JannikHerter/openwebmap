@@ -550,6 +550,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                     when (leg.kind) {
                         LegKind.RENTAL -> duration(leg.durationS)
                         // park and ride: "Drive 6 min to P+R Mechernich"
+                        LegKind.BIKE -> stringResource(R.string.bikeAndPark, leg.to.name, duration(leg.durationS))
                         LegKind.CAR -> stringResource(R.string.driveTo, duration(leg.durationS), leg.to.name)
                         LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
                         else -> stringResource(R.string.rideLeg, duration(leg.durationS))

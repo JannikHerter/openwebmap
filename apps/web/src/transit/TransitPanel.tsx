@@ -333,6 +333,8 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const spoken = legs
     .map((l) => {
       const min = Math.round(l.durationS / 60);
+      if (l.kind === "bike")
+        return t("bikeAndPark", { place: l.to.name, duration: formatDuration(l.durationS) });
       if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
       return t(
         l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
@@ -360,13 +362,23 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
                 title={
                   l.kind === "rental"
                     ? (l.rental?.system ?? "")
-                    : l.kind === "car"
-                      ? t("car")
-                      : t("walk")
+                    : l.kind === "bike"
+                      ? t("bike")
+                      : l.kind === "car"
+                        ? t("car")
+                        : t("walk")
                 }
               >
                 <Icon
-                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
+                  name={
+                    l.kind === "rental"
+                      ? rentalIcon(l)
+                      : l.kind === "bike"
+                        ? "bike"
+                        : l.kind === "car"
+                          ? "car"
+                          : "walk"
+                  }
                   size={14}
                 />
                 <span>{Math.round(l.durationS / 60)}</span>
@@ -978,6 +990,21 @@ export function TransitOptions() {
         {t("transitBike")}
       </label>
       {options.bikeOnBoard ? <p className="dialog-note">{t("transitBikeNote")}</p> : null}
+      {!options.wheelchair && !options.bikeOnBoard && !options.parkRide ? (
+        <>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={options.bikeToStop}
+              onChange={(e) =>
+                dispatch({ type: "setOptions", options: { bikeToStop: e.target.checked } })
+              }
+            />
+            {t("bikeToStop")}
+          </label>
+          {options.bikeToStop ? <p className="dialog-note">{t("bikeToStopNote")}</p> : null}
+        </>
+      ) : null}
       {options.wheelchair ? null : (
         <label className="check-row">
           <input
@@ -1030,9 +1057,11 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
       <span>
-        {leg.kind === "car"
-          ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
-          : t("walkFor", { duration: formatDuration(leg.durationS) })}
+        {leg.kind === "bike"
+          ? t("bikeAndPark", { place: leg.to.name, duration: formatDuration(leg.durationS) })
+          : leg.kind === "car"
+            ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
+            : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
         {leg.nearbyExit ? (
           <span className="station-exit">

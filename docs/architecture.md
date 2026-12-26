@@ -475,6 +475,7 @@ their GBFS feeds while somebody plans near them, `src/gbfs/`), and gives MOTIS t
 - `src/departures.ts` removes duplicate DELFI trains from station boards for web and Android.
 - `src/plan.ts`: the plan endpoint (parameters, offsets, MOTIS call, legs back in).
 - `src/access.ts`, `src/tree.ts`: walking trees, placing stops on them, paths.
+- `src/bike-access.ts` adds rides to the first stop, with a parking allowance based on our OSM search index.
 - `src/rental.ts`: walk → vehicle → ride → return → walk, start side, destination side,
   whole trip.
 - `src/gbfs/`: GBFS v1–v3 parsers, poller (a worker thread), store with spatial queries and
