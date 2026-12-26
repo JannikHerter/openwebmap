@@ -309,6 +309,10 @@ pub fn junction_time(n: &Node, from: &Lane, onto: &Lane, came: &Arm, leaves: &Ar
     if n.kind == 1 && n.flags >> 4 & 1 == 0 {
         ms += 30_000;
     }
+    // a private gate or bollard
+    if [1, 2].contains(&n.kind) && n.flags >> 5 & 1 == 1 {
+        ms += 30_000;
+    }
     if n.kind == 3 || (onto.toll && !from.toll) {
         ms += 15_000;
     }

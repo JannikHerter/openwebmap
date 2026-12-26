@@ -2,6 +2,7 @@
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
 Not in the apps yet. It answers the fastest way by car without live traffic, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
+Only turn restrictions that count at certain hours are missing so far.
 
 | | |
 |---|---|
@@ -12,7 +13,7 @@ Not in the apps yet. It answers the fastest way by car without live traffic, and
 
 ## How a route is found
 
-A driver has to remember things: a turn restriction that has begun, or that streets for residents are only for the end of the way. So the search doesn't run on junctions but on
+One has to remember things on the way: a turn restriction that has begun, or, by bike and on foot, that streets that lead nowhere are only for the end of the way. So the search doesn't run on junctions but on
 **states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
 
 The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. For cars its costs are those of
@@ -36,7 +37,7 @@ top speed counts there too, but only the usual car's fast roads are compared. Wi
 
 Each vehicle has a hierarchy of its own over the same `graph.pack` (`vehicle.rs`): `car`, the four kinds of bikes the apps offer (`bike-city`, `bike-road`,
 `bike-mountain`, `bike-electric`), `foot` and `foot-wheelchair`. A device loads only the one it needs. `bike.rs` has Valhalla's costs for cyclists in whole numbers: their speed by slope and surface, traffic, cycle lanes, hills.
-For them a street for residents isn't closed but costs more, and a turn restriction that is only for other vehicles doesn't count.
+A turn restriction that is only for other vehicles doesn't count.
 
 `foot.rs` has those for walkers, with the options the apps use: footways and sidewalks are nicer than roads, stairs and crossings cost time, no-turn signs don't count. On foot it takes hiking paths up
 to T1, as the apps do unless one asks for a hike. A wheelchair keeps to surfaces up to fine gravel, also where the way begins and ends: Valhalla snaps to a dirt track there, and often finds no way from it.

@@ -200,6 +200,8 @@ fn town(seed: u64) -> Town {
                 to,
                 back,
                 reversed: s.reversed,
+                // those for residents lead nowhere too
+                not_thru: s.way % 4 == 2,
                 way: s.way,
                 length: s.length,
                 density: 3,
@@ -424,16 +426,13 @@ fn times_to_many_places_are_those_of_the_routes() {
                     one.cost,
                     one.work
                 );
-                // a way that breaks a rule has an hour more, so its time is less exact
-                if one.cost < 3_600_000 {
-                    assert!(
-                        trip.time.abs_diff(one.time) <= slack + one.time / 50,
-                        "{ask:?}: {trip:?} {}",
-                        one.time
-                    );
-                    some += 1;
-                    close += k % 2;
-                }
+                assert!(
+                    trip.time.abs_diff(one.time) <= slack + one.time / 50,
+                    "{ask:?}: {trip:?} {}",
+                    one.time
+                );
+                some += 1;
+                close += k % 2;
             }
         }
         println!("town {seed}: {some} times, {close} of them close");

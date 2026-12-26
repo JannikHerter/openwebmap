@@ -5,8 +5,8 @@
 //! What a road can be reached with ("state"):
 //! - a turn restriction over several roads that has begun (`carry`),
 //! - the first half of a U-turn on a short road inside a junction (`begun`),
-//! - roads only for residents, and streets that lead nowhere, may be used at the start and at the end of a way,
-//!   not in its middle ([`Phase`]). Breaking that rule costs [`LAST_RESORT`].
+//! - for bikes and walkers, streets that lead nowhere may be used at the start and at the end of a way, not in its
+//!   middle ([`Phase`], [`Mode::keeps_out`]). Breaking that rule costs [`LAST_RESORT`].
 
 use crate::cost::{Lane, Live};
 use crate::vehicle::{Mode, Vehicle};
@@ -18,14 +18,14 @@ use std::rc::Rc;
 pub const NONE: u32 = u32::MAX;
 /// No way: larger than any cost, small enough to add three of them.
 pub const INF: u32 = u32::MAX / 4;
-/// What it costs to use roads for residents or a dead end in the middle of a way, in milliseconds: some
+/// What it costs to use a dead end in the middle of a way, in milliseconds: some
 /// places can't be reached in any other way. (Valhalla searches a second time without these rules.)
 pub const LAST_RESORT: u32 = 3_600_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
     /// Out of the streets around the start and on. From here a way may not turn into a street that leads
-    /// nowhere, or one for residents, unless it is in one already.
+    /// nowhere, unless it is in one already.
     #[default]
     Out,
     /// Into the streets around the destination: what a search backwards from there allows. The other way round:
@@ -408,7 +408,8 @@ impl<'a> Graph<'a> {
         n
     }
 
-    /// The turns a state allows, by the rules of Valhalla's search (`bidirectional_astar.cc`). Nothing if the
+    /// The turns a state allows, by the rules of Valhalla's search (`unidirectional_astar.cc` for cars,
+    /// `bidirectional_astar.cc` for the others). Nothing if the
     /// block of the junction isn't here.
     pub fn turns(&mut self, s: u32, out: &mut Vec<u32>) {
         self.leave(s, |t, _| out.push(t));
@@ -442,8 +443,7 @@ impl<'a> Graph<'a> {
         let Some((at, came)) = r.end(s.road) else { return };
         let j = Junction::new(r, at);
         let first = r.road(at.0, at.1);
-        // (who may pass such roads anyway never leaves them)
-        let residents = !r.mode.keeps_out() || r.lane(s.road).destination_only;
+        let nowhere = |e: &Edge| e.not_thru && r.mode.keeps_out();
         // whether the way back leads nowhere: then we are on our way out of such a street
         let leaves = j.block.edges[j.node.first as usize + came].not_thru;
         let mut onward = false;
@@ -470,10 +470,9 @@ impl<'a> Graph<'a> {
                 self.banned += 1;
                 continue;
             };
-            let out = (!next.not_thru || e.not_thru) && (!onto.destination_only || residents);
+            let out = !nowhere(next) || e.not_thru;
             let opposite = || Some(self.r.opposite(road)).filter(|&o| o != NONE);
-            let into = (!leaves || opposite().is_some_and(|o| r.edge(o).1.not_thru))
-                && (!residents || !r.mode.keeps_out() || onto.destination_only);
+            let into = !leaves || opposite().is_some_and(|o| r.edge(o).1.not_thru);
             // where both phases go on, the first is the better one: it allows everything the second does
             let phase = match s.phase {
                 Phase::Out if !out => Phase::In,

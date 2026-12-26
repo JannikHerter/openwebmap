@@ -6,7 +6,7 @@ use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
-use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
+use owm_route::states::{Graph, INF, NONE, Phase, Roads};
 use owm_route::vehicle::{Mode, Vehicle};
 use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
@@ -184,7 +184,7 @@ fn main() {
 
     // right?
     let store = Memory(&roads);
-    let (mut same, mut worse, mut better, mut only, mut forced, mut bad) = (0, 0, 0, 0, 0, 0);
+    let (mut same, mut worse, mut better, mut only, mut bad) = (0, 0, 0, 0, 0);
     let mut work = lab::Work::default();
     for &(x, y) in &asked {
         let (from, to) = (begin(x, &Car::default(), &none), finish(y));
@@ -203,13 +203,11 @@ fn main() {
         if number("--yardstick", 1) == 0 {
             continue;
         }
-        let ask =
-            |relaxed| Search::new(&roads.d, &store, relaxed).run(named(x), named(y)).unwrap().map(|f| f.cost);
+        // (relaxed: what `Mode::keeps_out` says of cars)
+        let theirs = Search::new(&roads.d, &store, true).run(named(x), named(y)).unwrap();
         // where our rules leave the yardstick's way
         let explain = || {
-            let Some(f) = Search::new(&roads.d, &store, false).run(named(x), named(y)).unwrap() else {
-                return;
-            };
+            let Some(f) = &theirs else { return };
             let way: Vec<u32> =
                 f.roads.iter().map(|&(b, k)| roads.edges[roads.find(b).unwrap() as usize] + k).collect();
             let mut now: Vec<(u32, u32)> =
@@ -238,9 +236,7 @@ fn main() {
                         if r == roads.opposite(way[k - 1]) { "U-turn" } else { "" }
                     )
                 };
-                if next.is_empty()
-                    || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT)
-                {
+                if next.is_empty() {
                     println!(
                         "    turn {k} of {}: {} → {} (states before {:?})",
                         way.len(),
@@ -248,23 +244,13 @@ fn main() {
                         show(r),
                         now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>()
                     );
-                }
-                if next.is_empty() {
                     return;
                 }
                 now = next;
             }
             println!("    our price for its way: {:?} of {}", now.iter().map(|x| x.1).min(), f.cost);
         };
-        let mut theirs = ask(false);
-        let mut truth = truth;
-        if theirs.is_none() {
-            theirs = ask(true);
-            forced += usize::from(theirs.is_some());
-            truth = truth.map(|t| t % LAST_RESORT);
-            theirs = theirs.map(|t| t % LAST_RESORT);
-        }
-        match (theirs, truth) {
+        match (theirs.as_ref().map(|f| f.cost), truth) {
             (Some(a), Some(b)) if a == b => same += 1,
             (Some(a), Some(b)) => {
                 if a < b {
@@ -276,16 +262,16 @@ fn main() {
                 explain();
             }
             (None, None) => same += 1,
-            _ => {
+            (cost, _) => {
                 only += 1;
-                println!("  {x} → {y}: states {truth:?}, yardstick {theirs:?}");
+                println!("  {x} → {y}: states {truth:?}, yardstick {cost:?}");
                 explain();
             }
         }
     }
     println!("{n} routes: hierarchy against plain search on the states: {bad} wrong");
     println!(
-        "states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them; {forced} not possible by the strict rules"
+        "states against the yardstick: {same} the same, {worse} dearer, {better} cheaper, {only} only one of them"
     );
     println!("a query looks at {} states, {} arcs", work.nodes / n, work.arcs / n);
 

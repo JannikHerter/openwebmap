@@ -74,9 +74,11 @@ impl Mode {
         matches!(self, Mode::Car | Mode::Bike)
     }
 
-    /// Whether roads for residents are only for the start and the end of a way. (Otherwise they just cost more.)
+    /// Whether streets that lead nowhere are only for the start and the end of a way. The server has that rule in its
+    /// search from both ends. For cars the apps ask with a time of departure: that search begins at the start only,
+    /// and there these streets are like any other. Neither closes roads for residents: they cost more.
     pub fn keeps_out(self) -> bool {
-        self == Mode::Car
+        self != Mode::Car
     }
 
     /// See [`cost::begins_u_turn`]: the others may.

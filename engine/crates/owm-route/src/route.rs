@@ -90,6 +90,17 @@ pub(crate) struct End {
 }
 
 impl End {
+    /// [`Snap::sides`] in other blocks: those the search around this end had, so without the ones where nobody gets
+    /// to or away from.
+    fn on(&self, roads: &Roads, leaving: bool) -> Result<Vec<(u32, u32)>, Stop> {
+        let mut sides = self.snap.sides(roads, &BTreeMap::new(), leaving)?;
+        sides.retain(|x| {
+            let (b, k) = roads.place(x.0);
+            self.sides.iter().any(|s| s.0 == (roads.keys[b as usize], k))
+        });
+        Ok(sides)
+    }
+
     /// The blocks on the way between a state and this end.
     fn way(&self, state: u32, out: &mut BTreeSet<BlockKey>) {
         let mut v = state;
@@ -145,7 +156,7 @@ impl RouteJob {
     pub fn truth(&mut self, s: &Store, roads: &Roads) -> Result<Answer, Stop> {
         self.find_ends(s)?;
         match &self.ends {
-            Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), &from.snap, &to.snap),
+            Some([Some(from), Some(to)]) => self.finish(s, roads, &Middle::default(), from, to),
             _ => Ok(None),
         }
     }
@@ -262,7 +273,7 @@ impl RouteJob {
         }
         let roads = self.data.roads(s, &whole);
         let (fast, roads) = (fast?, roads?);
-        self.finish(s, &roads, &Middle::new(&roads, fast), &from.snap, &to.snap)
+        self.finish(s, &roads, &Middle::new(&roads, fast), from, to)
     }
 
     /// The best way that doesn't touch the hierarchy: its cost, and its last state in the search around the start.
@@ -581,14 +592,13 @@ impl RouteJob {
         s: &Store,
         roads: &Roads,
         middle: &Middle,
-        from: &Snap,
-        to: &Snap,
+        from: &End,
+        to: &End,
     ) -> Result<Answer, Stop> {
         let mut g = Graph::new(roads);
         // the states of the whole blocks have the numbers after those of the fast roads
         let whole = middle.count();
-        let none = BTreeMap::new();
-        let (first, last) = (from.sides(roads, &none, true)?, to.sides(roads, &none, false)?);
+        let (first, last) = (from.on(roads, true)?, to.on(roads, false)?);
         let ends = self.begin(&mut g, &last, false);
         let goal: HashMap<u32, u32> = ends.iter().map(|&(s, x)| (g.states[s as usize].road, x)).collect();
         let least = goal.values().copied().min().unwrap_or(0);
@@ -710,7 +720,7 @@ impl RouteJob {
             Some(j) => lines.position(j).ok_or(Stop::Damaged),
             None => Ok(s.at),
         };
-        let line = lines.draw(&places, place(from)?, place(to)?, driven)?;
+        let line = lines.draw(&places, place(&from.snap)?, place(&to.snap)?, driven)?;
         let mut work = self.work;
         work.blocks = roads.blocks.len();
         work.fast = middle.keys.len();
