@@ -778,6 +778,9 @@ first needs it (`apps/web/src/engine/core.ts`), the Android app has one native l
 - **Alternatives to a route** (`engine/crates/owm-core/src/alternatives.rs`): which spots of the best route to
   exclude when asking the router again, and which answers are a real choice. The apps send the requests (web:
   `directions/alternatives.ts` and `valhalla.ts`; Android: `core/api/Alternatives.kt` and `Router.kt`).
+- **What a connection by public transport costs** (`engine/crates/owm-core/src/fares.rs`): the rules and price
+  tables of [Fares](data-sources/transit.md#fares-and-every-n-min). The apps hand in the rides, with the country
+  each stop stands in and the length of each ride (web: `transit/fares.ts`; Android: `core/api/TransitFares.kt`).
 
 You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
 `engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in

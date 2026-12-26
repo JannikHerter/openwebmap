@@ -34,9 +34,9 @@
       "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
     },
     "web.plan": {
-      "budget": 12000,
+      "budget": 16000,
       "unit": "bytes",
-      "what": "Picking alternative routes, shared with the Android app, as WebAssembly, Brotli: loaded after the first route"
+      "what": "Picking alternative routes and the fares of public transport, shared with the Android app, as WebAssembly, Brotli: loaded after the first route or with the connections"
     },
     "web.embed.initial": {
       "budget": 434000,

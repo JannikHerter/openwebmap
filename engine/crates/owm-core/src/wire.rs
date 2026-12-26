@@ -40,10 +40,15 @@ impl<'a> Reader<'a> {
     }
 
     pub fn text(&mut self) -> Option<&'a str> {
+        self.bytes().and_then(|text| str::from_utf8(text).ok())
+    }
+
+    /// A text that is only compared: searching and cutting a `str` costs a module several kB.
+    pub fn bytes(&mut self) -> Option<&'a [u8]> {
         let len = self.count()?;
         let (text, rest) = self.0.split_at_checked(len)?;
         self.0 = rest;
-        str::from_utf8(text).ok()
+        Some(text)
     }
 }
 
@@ -66,5 +71,10 @@ impl Writer {
 
     pub fn count(&mut self, value: usize) {
         self.i32(value as i32);
+    }
+
+    pub fn text(&mut self, value: &str) {
+        self.count(value.len());
+        self.0.extend_from_slice(value.as_bytes());
     }
 }

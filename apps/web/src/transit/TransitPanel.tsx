@@ -14,7 +14,6 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import { language, t, tn } from "../lib/i18n.ts";
-import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
@@ -27,7 +26,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
-import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
+import { deutschlandticketCovers, type Fare, useFares } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
@@ -321,7 +320,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
-/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.ts says how far each goes). */
+/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.rs says how far each goes). */
 function fareLabel(fare: Fare): string {
   if (fare.kind === "free") return t("fareFree");
   if (fare.kind === "deutschlandticket") return t("fareDeutschlandticket");
@@ -400,16 +399,18 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
 function IfMissed({
   itinerary,
   leg,
+  fare,
   failure,
 }: {
   itinerary: TransitItinerary;
   leg: TransitLeg;
+  /** Of the whole trip. */
+  fare: Fare | undefined;
   /** This ride can't be taken any more. */
   failure: Failure | undefined;
 }) {
   const zoneAt = useZoneAt();
   const { options } = useAppState();
-  const countryAt = useCountryAt(true);
   if (!leg.ifMissed) return null;
   const line = leg.line ?? leg.headsign ?? leg.to.name;
   const { trip, stranded } = leg.ifMissed;
@@ -421,7 +422,7 @@ function IfMissed({
   const hints = (
     <>
       {trip && stranded === "midnight" ? <p>{t("ifMissedMidnight")}</p> : null}
-      {first && options.regionalOnly && deutschlandticketCovers(itinerary, countryAt) ? (
+      {first && options.regionalOnly && deutschlandticketCovers(fare) ? (
         <p>{t("ifMissedLongDistance")}</p>
       ) : null}
     </>
@@ -476,11 +477,13 @@ function IfMissed({
 
 function ItineraryOption({
   itinerary,
+  fare,
   everyMin,
   selected,
   onSelect,
 }: {
   itinerary: TransitItinerary;
+  fare: Fare | undefined;
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
@@ -490,7 +493,6 @@ function ItineraryOption({
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
   const ride = !first && itinerary.legs.find((l) => l.rental);
-  const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
     <button
       type="button"
@@ -981,9 +983,11 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
 /** `found`: the connection as the search found it, to mark what is different now. */
 function ItineraryDetails({
   itinerary,
+  fare,
   found,
 }: {
   itinerary: TransitItinerary;
+  fare: Fare | undefined;
   found: TransitItinerary;
 }) {
   const zoneAt = useZoneAt();
@@ -1025,7 +1029,7 @@ function ItineraryDetails({
                   <span>{t("transferMin", { min: transfer })}</span>
                 </li>
               ) : null}
-              <IfMissed itinerary={itinerary} leg={leg} failure={fails} />
+              <IfMissed itinerary={itinerary} leg={leg} fare={fare} failure={fails} />
               {leg.kind === "transit" ? (
                 <TransitLegView leg={leg} found={was} />
               ) : leg.kind === "rental" ? (
@@ -1238,14 +1242,14 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { known, retry } = useLiveTrips(found, transitRequestedAt);
   const live = found && (known.get(found) ?? asFound(found, transitRequestedAt));
   const selected = live?.trip;
-  const countryAt = useCountryAt(true);
+  const fareOf = useFares(itineraries);
   // (in the order of the search: a delay doesn't move them)
   const rows = rentals ? [...itineraries.entries()] : transitOrder(state);
   const groups = departureGroups(
     rows.map(([i, it]) => [i, known.get(it)?.trip ?? it]),
     selectedRoute,
     transitTime.arriveBy ? transitTime.time : undefined,
-    countryAt,
+    fareOf,
   );
   const current = groups.find((group) => group.index === selectedRoute);
   // A search for tomorrow can also find connections that leave tonight: then every day's
@@ -1265,7 +1269,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     preferredModes.length > 0 &&
     !itineraries.some((it) => usesPreferredMode(it, state));
   const every = frequencies(itineraries);
-  const fare = selected ? itineraryFare(selected, countryAt) : undefined;
+  const fare = selected && fareOf(selected);
   return (
     <div className="transit-results">
       {itineraries.length ? (
@@ -1287,6 +1291,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
                 {days[i] ? <h3 className="route-date">{days[i]}</h3> : null}
                 <ItineraryOption
                   itinerary={group.trip}
+                  fare={fareOf(group.trip)}
                   everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                   selected={group === current}
                   onSelect={() =>
@@ -1331,7 +1336,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </p>
           ) : null}
           {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
-          <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
+          <ItineraryDetails key={selected.id} itinerary={selected} fare={fare} found={found} />
         </div>
       ) : null}
       {actions}

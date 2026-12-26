@@ -136,7 +136,7 @@ private fun transfersText(n: Int): String = when (n) {
 private fun euros(cents: Int, locale: Locale): String =
     NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance("EUR") }.format(cents / 100.0)
 
-/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (TransitFares.kt says how far each goes). */
+/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.rs says how far each goes). */
 @Composable
 private fun fareText(fare: Fare, locale: Locale): String = when (fare) {
     Fare.Free -> stringResource(R.string.fareFree)
@@ -479,9 +479,10 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },
         )
-        remember(itinerary) { itineraryFare(itinerary) }?.let { fare ->
+        val fare = remember(itinerary) { itineraryFare(itinerary) }
+        fare?.let {
             Text(
-                "${fareText(fare, locale)} · ${fareNote(fare)}",
+                "${fareText(it, locale)} · ${fareNote(it)}",
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).testTag("transitFare"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -491,7 +492,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
         if (group != null && group.size > 1) {
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary) }
         }
-        val localTicket = remember(itinerary, regionalOnly) { regionalOnly && deutschlandticketCovers(itinerary) }
+        val localTicket = regionalOnly && deutschlandticketCovers(fare)
         itinerary.legs.forEachIndexed { i, leg ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
             val fails = failure?.takeIf { it.index == i }

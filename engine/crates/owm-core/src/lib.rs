@@ -3,6 +3,7 @@
 
 pub mod alternatives;
 pub mod calendar;
+pub mod fares;
 pub mod geo;
 pub mod hours;
 pub mod wire;
