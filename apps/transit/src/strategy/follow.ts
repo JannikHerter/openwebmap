@@ -43,6 +43,9 @@ export interface Followed {
 
 const MAX_RIDES = 12;
 
+/** Who is stranded is told of a walk to their destination up to this long. */
+const WALK_S = 1800;
+
 export function parseFollowed(text: string): Followed | undefined {
   let body: { query?: unknown; rides?: unknown; start?: unknown; said?: unknown; told?: unknown };
   try {
@@ -167,6 +170,7 @@ export async function follow(
   for (const p of ["arriveBy", "pageCursor", "directModes"]) params.delete(p);
   // (stranded, it may be near enough to walk)
   params.set("directModes", own || at.aboard ? "" : "WALK");
+  params.set("maxDirectTime", String(WALK_S));
   if (at.aboard) params.set("preTransitModes", "");
   // (a bike or a car is where it was left)
   else if (place) params.set("preTransitModes", "WALK");

@@ -304,12 +304,31 @@ test("somebody stranded a walk away from there walks", async () => {
     endTime: "2026-11-20T18:00:00Z",
   };
   const direct = [{ ...own, ...walk, duration: 360, legs: [{ ...walk, duration: 360 }] }];
-  const app = await follow(() => ({ rides: [toStay, ride(3)], own: false, way: null, direct }));
+  let way: object | null = null;
+  const app = await follow(() => ({ rides: [toStay, ride(3)], own: false, way, direct }));
   await tick(9 * MIN);
   await waitFor(() => expect(app.text(".follow-way")).toMatch(/does not stop.*Walk 6 min/));
   expect(app.text(".follow-way")).toMatch(/There at 7:00\sPM/);
   // (nothing to follow on it)
   expect(app.text(".follow-way")).not.toContain("Go this way");
+  expect(app.text(".follow-way")).not.toContain("No other way");
+  // next to a train, below it
+  way = other;
+  await tick(MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/ICE 104.*Go this way.*Walk 6 min/));
+});
+
+test("without a connection a better way goes when they have passed its stop", async () => {
+  const inIt = { ...own, legs: [own.legs[1], ...other.legs.filter((l) => l.tripId)] };
+  let down = false;
+  const app = await follow(() =>
+    down ? undefined : { rides: [ride(1), ride(3)], aboard: true, way: inIt, better: true },
+  );
+  await tick(8 * MIN);
+  await waitFor(() => expect(app.text(".follow-way")).toMatch(/better way now.*ICE 104/));
+  down = true;
+  await tick(4 * MIN);
+  expect(app.$(".follow-way")).toBeNull();
 });
 
 test("without a connection the way on stays when they have got off for it", async () => {

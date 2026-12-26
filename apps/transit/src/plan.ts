@@ -31,7 +31,7 @@ import type {
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
-import { type ChancesOf, chancesOf, SWITCH_MIN } from "./strategy/chances.ts";
+import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
 import { type Aboard, isSameTrip, staysOn } from "./strategy/underway.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
@@ -779,11 +779,7 @@ export async function plan(
           )
         : others),
     ];
-    if (rest) return [rest, ...ways.filter((it) => !isSameTrip(it, rest))];
-    // (who can walk there from where they are stranded needs no vehicle that is hardly sooner)
-    const walk = aboard ? undefined : usable.find((d) => d.legs.every((l) => l.mode === "WALK"));
-    const by = walk && Date.parse(walk.endTime) - SWITCH_MIN * 60_000;
-    return by === undefined ? ways : ways.filter((it) => Date.parse(it.endTime) < by);
+    return rest ? [rest, ...ways.filter((it) => !isSameTrip(it, rest))] : ways;
   };
   /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
   const withChancesId = async (found: MotisPlan): Promise<MotisPlan> => {
