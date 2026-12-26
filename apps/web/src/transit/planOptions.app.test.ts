@@ -115,3 +115,61 @@ test("a shared transit link restores mode and 'arrive by' time", async () => {
   expect(plans(before)[0]?.get("arriveBy")).not.toBe("true");
   await listed();
 });
+
+test("time to change and exclusions survive a reload, and a missing connection offers to lift just one", async () => {
+  const routes = {
+    ...driveRoutes,
+    [PLAN]: (_: Request, url: URL) => {
+      const modes = url.searchParams.get("transitModes")?.split(",");
+      return modes && !modes.includes("REGIONAL_RAIL")
+        ? { direct: [], itineraries: [] }
+        : connections;
+    },
+  };
+  const app = await openApp(KOELN_DUESSELDORF, { routes });
+  await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
+  await click(app.$(".options-toggle"));
+  await change(screen.getByLabelText(/Extra time per transfer/), "5 min");
+  await waitFor(() =>
+    expect(app.asked(PLAN).at(-1)?.searchParams.get("additionalTransferTime")).toBe("5"),
+  );
+  await click(app.$(".modes-toggle"));
+  await click(screen.getByRole("button", { name: "Bus" }));
+  await click(screen.getByRole("button", { name: "Exclude Bus" }));
+  expect(screen.getByRole("button", { name: "Bus" }).getAttribute("aria-pressed")).toBe("false");
+  await click(screen.getByRole("button", { name: "Exclude Train" }));
+  await waitFor(() => expect(screen.queryByText("Allow Train")).not.toBeNull());
+  const again = await openApp(KOELN_DUESSELDORF, { routes, keepStorage: true });
+  await waitFor(() => expect(screen.queryByText("Allow Train")).not.toBeNull());
+  for (const url of again.asked(PLAN)) {
+    expect(url.searchParams.get("additionalTransferTime")).toBe("5");
+    expect(url.searchParams.get("transitModes")).not.toMatch(/BUS|RAIL/);
+  }
+  await click(screen.getByText("Allow Train"));
+  await waitFor(() => expect(again.$(".itinerary-option")).not.toBeNull());
+  expect(again.$(".legs")?.textContent).toContain("Change: 4 min");
+  const modes = again.asked(PLAN).at(-1)?.searchParams.get("transitModes");
+  expect(modes).toContain("REGIONAL_RAIL");
+  expect(modes).not.toContain("BUS");
+});
+
+test("cycling to the first stop leaves the bike there and the ride includes parking time", async () => {
+  const bike = structuredClone(connections);
+  Object.assign(bike.itineraries[0]?.legs[0] ?? {}, { mode: "BIKE", duration: 600 });
+  const app = await openApp(KOELN_DUESSELDORF, {
+    routes: {
+      ...driveRoutes,
+      [PLAN]: (_, url) =>
+        url.searchParams.get("preTransitModes") === "WALK,BIKE" ? bike : connections,
+    },
+  });
+  await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
+  await click(app.$(".options-toggle"));
+  await click(screen.getByLabelText("Cycle to the station"));
+  await waitFor(() => expect(app.$(".legs")?.textContent).toContain("Cycle to Köln Hbf and park"));
+  await click(screen.getByLabelText("Take my bike along"));
+  expect(screen.queryByLabelText("Cycle to the station")).toBeNull();
+  await waitFor(() =>
+    expect(app.asked(PLAN).at(-1)?.searchParams.has("preTransitModes")).toBe(false),
+  );
+});

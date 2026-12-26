@@ -3,7 +3,7 @@
 
     transit-carparks.py IN.geojsonseq OUT.json
 
-IN is `osmium export -f geojsonseq` of the OSM objects tagged `park_ride=*` or `hiking=yes`
+IN is `osmium export -f geojsonseq` of the OSM objects tagged `park_ride=*`, `hiking=yes` or `amenity=bicycle_parking`
 (osmium's tags filter, run by build-overlays.sh). Of those, the car parks
 (`amenity=parking`) are written as one JSON array, ordered by id:
 
@@ -21,6 +21,7 @@ docs/data-sources/transit.md#park-and-ride.
 import json
 import os
 import re
+import struct
 import sys
 
 # "Kiss+Ride", "Kiss & Ride", "Kiss'n'Ride", not a town called Kissing
@@ -50,6 +51,7 @@ def middle(geometry: dict) -> tuple[float, float] | None:
 
 def main() -> int:
     src, out = sys.argv[1], sys.argv[2]
+    racks = set()
     seen: dict[str, dict] = {}
     with open(src, encoding="utf-8") as f:
         for line in f:
@@ -59,6 +61,12 @@ def main() -> int:
                 continue
             feature = json.loads(line)
             tags = feature.get("properties") or {}
+            if tags.get("amenity") == "bicycle_parking":
+                if tags.get("access") in (None, "yes", "public", "permissive"):
+                    at = middle(feature.get("geometry") or {})
+                    if at:
+                        racks.add(at)
+                continue
             if tags.get("amenity") != "parking":
                 continue
             # a "Kiss+Ride" is for dropping off, not parking (NL tags some park_ride=yes)
@@ -82,6 +90,16 @@ def main() -> int:
                 "parkRide": park_ride,
                 "hiking": hiking,
             }
+    # Latitude, longitude as little-endian floats in latitude order (bike-access.ts).
+    bikes = os.path.join(os.path.dirname(out), "bike-parking.bin")
+    part = os.path.join(os.path.dirname(out), ".bike-parking.bin.part")
+    with open(part, "wb") as f:
+        # A region without racks still needs a non-empty file to pass swap-staged.sh.
+        f.write(struct.pack("<I", len(racks)))
+        for point in sorted(racks):
+            f.write(struct.pack("<ff", *point))
+    os.replace(part, bikes)
+    print(f"    {len(racks)} bike parking locations")
     rows = [seen[k] for k in sorted(seen)]
     # a hidden name while it is written: the gateway serves data/tiles, but no dot files
     part = os.path.join(os.path.dirname(out), "." + os.path.basename(out) + ".part")

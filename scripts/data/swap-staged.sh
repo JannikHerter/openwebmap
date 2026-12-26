@@ -514,7 +514,7 @@ swap_staged_tiles() {
     return 1
   fi
   while read -r f identity; do
-    [[ $f =~ ^([a-z-]+\.(pmtiles|geojson|json)|lez\.geojson\.br|junctions/[a-z0-9-]+\.json)$ ]] || return 1
+    [[ $f =~ ^([a-z-]+\.(pmtiles|geojson|json)|bike-parking\.bin|lez\.geojson\.br|junctions/[a-z0-9-]+\.json)$ ]] || return 1
     file="$next/$f"
     [[ -f $file ]] || file="$DATA/tiles/$f"
     if [[ ! -s $file || $(stat -c '%i %s' "$file") != "$identity" ]]; then

@@ -423,14 +423,15 @@ internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        itinerary.legs.forEachIndexed { i, leg ->
+        itinerary.legs.forEachIndexed { i, original ->
+            val leg = itinerary.displayLeg(i, original) ?: return@forEachIndexed
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (leg.kind == LegKind.TRANSIT) {
                     LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OwmIcon(streetLegIcon(leg), null, size = 16.dp)
+                        OwmIcon(if (leg.isChange) R.drawable.ic_clock else streetLegIcon(leg), null, size = 16.dp)
                         Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -492,7 +493,8 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary) }
         }
         val localTicket = remember(itinerary, regionalOnly) { regionalOnly && deutschlandticketCovers(itinerary) }
-        itinerary.legs.forEachIndexed { i, leg ->
+        itinerary.legs.forEachIndexed { i, original ->
+            val leg = itinerary.displayLeg(i, original) ?: return@forEachIndexed
             HorizontalDivider(Modifier.padding(top = 12.dp))
             val fails = failure?.takeIf { it.index == i }
             if (fails?.why == FailureKind.MISSED) {
@@ -518,7 +520,22 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
 }
 
 /** A walk, a ride on one's own bike, a drive (park and ride), or a shared bike, scooter or car. */
+private val TransitLeg.isChange: Boolean
+    get() = kind == LegKind.WALK && from.stopId != null && to.stopId != null
+
+// The WALK between rides includes the minimum and the buffer. Show the wait too,
+// keeping the original duration for missed-change checks. A miss has its own warning.
+private fun TransitItinerary.displayLeg(i: Int, leg: TransitLeg): TransitLeg? {
+    if (!leg.isChange) return leg
+    val before = legs.getOrNull(i - 1) ?: return leg
+    val after = legs.getOrNull(i + 1) ?: return leg
+    if (before.kind != LegKind.TRANSIT || after.kind != LegKind.TRANSIT) return leg
+    val seconds = (after.start - before.end) / 1000.0
+    return if (seconds >= leg.durationS) leg.copy(durationS = seconds) else null
+}
+
 private fun streetLegIcon(leg: TransitLeg): Int = when {
+    leg.isChange && leg.from.stopId == leg.to.stopId -> R.drawable.ic_clock
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
     leg.kind == LegKind.CAR -> R.drawable.ic_car
     leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
@@ -550,8 +567,9 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                     when (leg.kind) {
                         LegKind.RENTAL -> duration(leg.durationS)
                         // park and ride: "Drive 6 min to P+R Mechernich"
+                        LegKind.BIKE -> stringResource(R.string.bikeAndPark, leg.to.name, duration(leg.durationS))
                         LegKind.CAR -> stringResource(R.string.driveTo, duration(leg.durationS), leg.to.name)
-                        LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
+                        LegKind.WALK -> stringResource(if (leg.isChange) R.string.changeTime else R.string.walkFor, duration(leg.durationS))
                         else -> stringResource(R.string.rideLeg, duration(leg.durationS))
                     },
                     leg.distanceM?.let { displayDistance(it, locale) },

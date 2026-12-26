@@ -94,10 +94,29 @@ it("refuses a Node without import.meta.main before it changes anything", () => {
 });
 
 it("builds single parts, each without the others' files", () => {
+  mkdirSync(join(root, "data/overlays"));
+  writeFileSync(
+    join(root, "data/overlays/carparks.geojsonseq"),
+    [
+      { lon: 7, lat: 51, access: "yes" },
+      { lon: 6, lat: 50, access: undefined },
+      { lon: 8, lat: 52, access: "private" },
+    ]
+      .map(({ lon, lat, access }) =>
+        JSON.stringify({
+          properties: { amenity: "bicycle_parking", access },
+          geometry: { type: "Point", coordinates: [lon, lat] },
+        }),
+      )
+      .join("\n"),
+  );
   const r = build("carparks", "boundaries");
   expect(r.code, r.out).toBe(0);
   expect(readFileSync(tiles("boundaries.pmtiles"), "utf8")).toBe("new\n");
   expect(existsSync(tiles("carparks.json"))).toBe(true);
+  const bikes = readFileSync(tiles("bike-parking.bin"));
+  expect(bikes.readUInt32LE()).toBe(2);
+  expect([4, 8, 12, 16].map((i) => bikes.readFloatLE(i))).toEqual([50, 6, 51, 7]);
   expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
   expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
 });

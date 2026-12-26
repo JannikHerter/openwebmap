@@ -405,9 +405,11 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
       options.wheelchair,
       options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      options.extraChangeMin,
       fewerTransfers,
       options.bikeOnBoard,
       options.parkRide && !options.wheelchair,
+      options.bikeToStop && !options.parkRide && !options.wheelchair && !options.bikeOnBoard,
     ].filter(Boolean).length;
   return [
     routeSpeed(mode, options) !== undefined,
@@ -526,7 +528,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         {chip("options", t("options"), count)}
         {tools
           ? chip("tools", t("tripTools"))
-          : chip("modes", t("transitModes"), preferredModes.length)}
+          : chip("modes", t("transitModes"), preferredModes.length + options.excludedModes.length)}
         {canRent ? (
           <button
             type="button"

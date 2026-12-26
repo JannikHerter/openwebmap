@@ -65,7 +65,10 @@ export function trackLabel(track: string, vehicle: VehicleKind | undefined): str
 type When = "now" | "depart" | "arrive";
 
 export function TransitModes() {
-  const { preferredModes } = useAppState();
+  const {
+    preferredModes,
+    options: { excludedModes },
+  } = useAppState();
   const dispatch = useDispatch();
   return (
     <>
@@ -79,6 +82,7 @@ export function TransitModes() {
               key={mode}
               className={active ? "chip-button active" : "chip-button"}
               aria-pressed={active}
+              disabled={excludedModes.includes(mode)}
               onClick={() => {
                 const modes = active
                   ? preferredModes.filter((m) => m !== mode)
@@ -93,7 +97,61 @@ export function TransitModes() {
           );
         })}
       </div>
+      <p>{t("neverBy")}</p>
+      <ModeExclusions />
     </>
+  );
+}
+
+const EXCLUSIONS = [
+  ...MODES,
+  ["ferry", "ptFerry"],
+  ["cable", "ptCable"],
+  ["plane", "ptPlane"],
+] as const;
+
+/** With no connection, offer to undo each exclusion without changing the others. */
+function ModeExclusions({ undo = false }: { undo?: boolean }) {
+  const {
+    preferredModes,
+    options: { excludedModes },
+  } = useAppState();
+  const dispatch = useDispatch();
+  return (
+    <div className="transit-modes">
+      {EXCLUSIONS.map(([mode, label]) => {
+        const active = excludedModes.includes(mode);
+        if (undo && !active) return null;
+        const name = t(undo ? "allowMode" : "excludeMode", { mode: t(label) });
+        return (
+          <button
+            type="button"
+            key={mode}
+            className={active && !undo ? "chip-button active" : "chip-button"}
+            aria-label={name}
+            aria-pressed={undo ? undefined : active}
+            onClick={() => {
+              if (!active && preferredModes.includes(mode)) {
+                const modes = preferredModes.filter((m) => m !== mode);
+                writeStored(MODE_KEY, modes);
+                dispatch({ type: "setPreferredModes", modes });
+              }
+              dispatch({
+                type: "setOptions",
+                options: {
+                  excludedModes: active
+                    ? excludedModes.filter((m) => m !== mode)
+                    : [...excludedModes, mode],
+                },
+              });
+            }}
+          >
+            <Icon name={VEHICLE_ICON[mode]} size={16} />
+            {undo ? name : t(label)}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -254,6 +312,25 @@ export function LineChip({
   );
 }
 
+// Between two stops MOTIS includes the minimum change time and any extra minutes in WALK.
+const isChange = (leg: TransitLeg) => leg.kind === "walk" && leg.from.stopId && leg.to.stopId;
+// For display include the wait too. Keep the original duration for missed-change checks.
+function displayLeg(leg: TransitLeg, i: number, legs: TransitLeg[]) {
+  if (!isChange(leg)) return leg;
+  const before = legs[i - 1];
+  const after = legs[i + 1];
+  if (before?.kind !== "transit" || after?.kind !== "transit") return leg;
+  const durationS = (after.start - before.end) / 1000;
+  if (durationS >= leg.durationS) return { ...leg, durationS };
+  // A missed change has its own warning.
+}
+
+function streetIcon(leg: TransitLeg) {
+  if (isChange(leg) && leg.from.stopId === leg.to.stopId) return "clock";
+  if (leg.kind === "rental") return rentalIcon(leg);
+  return leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk";
+}
+
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
@@ -261,6 +338,8 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
+    .map(displayLeg)
+    .filter((l) => l !== undefined)
     .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
     .filter(
       (l, i, all) =>
@@ -275,6 +354,9 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const spoken = legs
     .map((l) => {
       const min = Math.round(l.durationS / 60);
+      if (isChange(l)) return t("transferMin", { min });
+      if (l.kind === "bike")
+        return t("bikeAndPark", { place: l.to.name, duration: formatDuration(l.durationS) });
       if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
       return t(
         l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
@@ -300,17 +382,18 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
               <span
                 className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
                 title={
-                  l.kind === "rental"
-                    ? (l.rental?.system ?? "")
-                    : l.kind === "car"
-                      ? t("car")
-                      : t("walk")
+                  isChange(l)
+                    ? t("transferMin", { min: Math.round(l.durationS / 60) })
+                    : l.kind === "rental"
+                      ? (l.rental?.system ?? "")
+                      : l.kind === "bike"
+                        ? t("bike")
+                        : l.kind === "car"
+                          ? t("car")
+                          : t("walk")
                 }
               >
-                <Icon
-                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
-                  size={14}
-                />
+                <Icon name={isChange(l) ? "clock" : streetIcon(l)} size={14} />
                 <span>{Math.round(l.durationS / 60)}</span>
               </span>
             )}
@@ -884,6 +967,21 @@ export function TransitOptions() {
         {t("fewerTransfers")}
       </label>
       <label className="check-row">
+        {t("extraChangeTime")}
+        <select
+          value={options.extraChangeMin}
+          onChange={(e) =>
+            dispatch({ type: "setOptions", options: { extraChangeMin: Number(e.target.value) } })
+          }
+        >
+          {[0, 5, 10].map((n) => (
+            <option key={n} value={n}>
+              {t("minutesShort", { n })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.wheelchair}
@@ -905,6 +1003,21 @@ export function TransitOptions() {
         {t("transitBike")}
       </label>
       {options.bikeOnBoard ? <p className="dialog-note">{t("transitBikeNote")}</p> : null}
+      {!options.wheelchair && !options.bikeOnBoard && !options.parkRide ? (
+        <>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={options.bikeToStop}
+              onChange={(e) =>
+                dispatch({ type: "setOptions", options: { bikeToStop: e.target.checked } })
+              }
+            />
+            {t("bikeToStop")}
+          </label>
+          {options.bikeToStop ? <p className="dialog-note">{t("bikeToStopNote")}</p> : null}
+        </>
+      ) : null}
       {options.wheelchair ? null : (
         <label className="check-row">
           <input
@@ -955,11 +1068,15 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
     last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
   return (
     <li className="leg walk-leg">
-      <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
+      <Icon name={streetIcon(leg)} size={18} />
       <span>
-        {leg.kind === "car"
-          ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
-          : t("walkFor", { duration: formatDuration(leg.durationS) })}
+        {isChange(leg)
+          ? t("transferMin", { min: Math.round(leg.durationS / 60) })
+          : leg.kind === "bike"
+            ? t("bikeAndPark", { place: leg.to.name, duration: formatDuration(leg.durationS) })
+            : leg.kind === "car"
+              ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
+              : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
         {leg.nearbyExit ? (
           <span className="station-exit">
@@ -1001,7 +1118,8 @@ function ItineraryDetails({
         )}
       />
       <ol className="legs">
-        {itinerary.legs.map((leg, i) => {
+        {itinerary.legs.map(displayLeg).map((leg, i) => {
+          if (!leg) return null;
           const prev = itinerary.legs[i - 1];
           const was = found.legs[i] ?? leg;
           const fails = failure?.index === i ? failure : undefined;
@@ -1268,6 +1386,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
     <div className="transit-results">
+      {!rentals &&
+      state.options.excludedModes.length > 0 &&
+      (state.routeStatus === "no-route" ||
+        (state.routeStatus === "ready" && !itineraries.some(firstTransit))) ? (
+        <>
+          <p>{t("noTransitWithExclusions")}</p>
+          <ModeExclusions undo />
+        </>
+      ) : null}
       {itineraries.length ? (
         <>
           {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}

@@ -1,6 +1,7 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
+import { bikeAccess } from "./bike-access.ts";
 import { TtlCache } from "./cache.ts";
 import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
@@ -67,6 +68,8 @@ export interface PlanDeps {
   forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
   carParks?: CarParks;
+  /** OSM bike parking, sorted by latitude. */
+  bikeParking?: Buffer;
   /** Airports' terminals (airports.ts); none: a plan to an airport goes to the middle of it. */
   airports?: Airports;
   /**
@@ -700,7 +703,13 @@ async function planBetween(
   // CAR offsets and its CAR leg couldn't say which it is. Not in a wheelchair: the walk from
   // the car park isn't checked for steps (withoutSteps looks at the first and last leg)
   const parkRide = preModes.has("CAR") && !wheelchair && !!deps.carParks?.size;
-  if (parkRide) preModes.delete("RENTAL");
+  // Like shared bikes, one's own bike uses BIKE offsets. Only one can be at the start.
+  const cycle =
+    preModes.has("BIKE") &&
+    !wheelchair &&
+    !parkRide &&
+    params.get("requireBikeTransport") !== "true";
+  if (parkRide || cycle) preModes.delete("RENTAL");
   const sharing =
     !wheelchair && (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
   const rentalAny = sharing && !!deps.rental;
@@ -723,7 +732,7 @@ async function planBetween(
   const walkFromP =
     sharedFrom && signal ? raceAbort(sharedFrom, signal) : Promise.resolve(sharedFrom);
   const walkToP = sharedTo && signal ? raceAbort(sharedTo, signal) : Promise.resolve(sharedTo);
-  const [walkFrom, walkTo, walkDirect, rent, parked] = await Promise.all([
+  const [walkFrom, walkTo, walkDirect, rent, parked, cycled] = await Promise.all([
     walkFromP,
     walkToP,
     firstPage && directModes.has("WALK")
@@ -776,6 +785,7 @@ async function planBetween(
           return undefined;
         })
       : undefined,
+    cycle ? bikeAccess(deps, from, Math.min(preMax, deps.maxPrePostS), signal) : undefined,
   ]);
   const startSides: AccessSide[] = [];
   const destSides: AccessSide[] = [];
@@ -784,6 +794,7 @@ async function planBetween(
     destSides.push(walkSide(walkTo, wheelchair ? undefined : deps.stationExits));
   if (rent?.start) startSides.push(shorterRides(rent.start, rent.direct));
   if (parked) startSides.push(parked);
+  if (cycled) startSides.push(cycled);
   if (rent?.dest) destSides.push(shorterRides(rent.dest, rent.direct));
   let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
