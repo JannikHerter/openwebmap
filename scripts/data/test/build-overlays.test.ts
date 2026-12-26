@@ -79,6 +79,8 @@ it("writes the junction cells with the full files", () => {
     tile: "cycling-10-104",
     junctions: [],
   });
+  // a region without any junctions, routes or indoor maps
+  expect(joined()).toBe("pois.mbtiles");
 });
 
 it("goes on without cells, the previous build's included, when they can't be written", () => {
