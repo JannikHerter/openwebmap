@@ -62,17 +62,22 @@ countries; for other signs its codes are not reliable there.
 
 ### How good it is
 
-**About two of three findings are right.** We judged random findings by eye, from the photo and the map: is this limit for
-everybody, on the named road, and does the map say something else?
+**A bit less than two of three findings are right.** We judged random findings by eye, from the photo and
+the map: is this limit for everybody, on the named road, and does the map say something else?
 
 | Sample | Right | Wrong | Can't tell |
 |---|---|---|---|
-| Germany, December 2026, these rules | **28 of 42 (67 %, 95 % interval 51 to 79 %)** | 9 | 5 |
-| Germany, before the roadworks rule, two samples | 46 of 84 (55 %) | 29 | 9 |
+| All lists of December 2026 together, these rules | **26 of 42 (62 %, 95 % interval 47 to 75 %)** | 10 | 6 |
+| Germany, before the rules about junctions and service roads | 28 of 42 (67 %) | 9 | 5 |
+| Germany, also before the roadworks rule, two samples | 46 of 84 (55 %) | 29 | 9 |
 | Luxembourg City and seven French towns, an earlier version | 26 of 40 (65 %) | 9 | 5 |
 
-The German samples come from a rectangle around the country (83 of the 84 and 41 of the 42 are inside its borders).
-In it, 28,170 signs could be placed, 5,042 agree with the map, and 865 roads are left to look at, 771 of them in Germany.
+"All lists": rectangles around the Netherlands, Belgium, Germany, and Austria with Switzerland. They
+hold 4,047 findings on 3,846 roads, three quarters of them in the part of France that the rectangles
+cover. The one around Germany: 28,566 signs placed, 9,330 agree with the map, 2,518 findings on
+2,387 roads, 715 of them in Germany. A list depends on the router's map: signs in a country
+that isn't in its graph have no road.
+
 Where there is a register, prefer it ([Flanders](#flanders)).
 
 What goes wrong, and why a person has to look:
@@ -158,7 +163,8 @@ Quirks (`flanders.ts`):
   entered or replaced.
 - The value is somewhere in the free-form `parameters`. Signs whose parameters say anything we
   don't know are left out.
-- **How good it is:** 36 random findings of 2026, looked at on the map (not at the place): 31 name the right
-  road, 3 the wrong one (a sign just before a junction where its road ends), 2 are unclear.
+- **How good it is:** 36 random findings of 2026, looked at on the map (not at the place): 31 named the right
+  road, 3 the wrong one (a sign just before a junction where its road ends), 2 were unclear. The rules that
+  came after that drop those three. Signs put up in 2026: 1,102 findings on as many roads.
 - **Not used: the "derived speed regimes"** (`awv:Afgeleide_snelheidsregimes`), one value per
   road. Of 30 places where it differs from OSM it was right in 8, OSM in 16.
