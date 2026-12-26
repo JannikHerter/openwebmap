@@ -13,7 +13,7 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
-                                        but broke the import or couldn't be unpacked
+                                        but couldn't be read or unpacked, or broke the import
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
