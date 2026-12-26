@@ -914,8 +914,14 @@ export async function hikersCarParks(
     }));
 }
 
+/** The service would still answer with a walk or ride between two stops in the same closed area. */
+async function refuseClosed(from: LngLat, to: LngLat): Promise<void> {
+  if (await inClosedArea([from, to])) throw new TransitError("a stop is in a closed area", true);
+}
+
 /** Empty access modes skip timetable routing. The service still routes both walks. */
 export async function directRentals(from: LngLat, to: LngLat, signal: AbortSignal) {
+  await refuseClosed(from, to);
   const params = new URLSearchParams({
     fromPlace: latLon(from),
     toPlace: latLon(to),
@@ -933,9 +939,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
 
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
-  // (the service would still answer with the walk between two stops in the same area)
-  const closed = inClosedArea([q.from, q.to]);
-  if (closed && (await closed)) throw new TransitError("a stop is in a closed area", true);
+  await refuseClosed(q.from, q.to);
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   return parsePlan(
     await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
