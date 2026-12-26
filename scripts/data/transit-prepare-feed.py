@@ -464,18 +464,20 @@ def trips_in(z, other, keep, lo, hi, metres=None):
         if r.get("trip_id") and theirs.get(r.get("service_id")) and (near is None or r["trip_id"] in trains):
             running[r["trip_id"]] = theirs[r["service_id"]]
     # (at the last stop of the one trip the other one may wait: the arrival counts as well)
-    at = {}  # (stop, minute) → {trip: (boarding, leaving)}
+    at = {}  # (stop, minute) → {trip: (boarding, leaving, its arrival and departure)}
     for r in read_rows(other, "stop_times.txt"):
         if r.get("trip_id") in running:
             for t in times(r):
-                at.setdefault((r["stop_id"], t), {})[r["trip_id"]] = allows(r)
+                at.setdefault((r["stop_id"], t), {})[r["trip_id"]] = (*allows(r), times(r))
 
     def there(stop, minutes):
-        """The other file's trips at this stop in one of these minutes: {trip: (boarding, leaving)}."""
+        """The other file's trips at this stop in one of these minutes: {trip: (boarding, leaving)}. Not boarding
+        where it leaves earlier than ours, nor leaving where it arrives later: somebody would miss a connection."""
         found = {}
         for s in [stop] if near is None else near.get(stop, ()):
             for t in minutes:
-                for u, can in at.get((s, t), {}).items():
+                for u, (board, leave, its) in at.get((s, t), {}).items():
+                    can = board and max(its) >= max(minutes), leave and min(its) <= min(minutes)
                     # (two platforms near this one: whatever one of them allows)
                     found[u] = tuple(map(any, zip(can, found.get(u, can)))) if near is not None else found.get(u, can)
         return found
