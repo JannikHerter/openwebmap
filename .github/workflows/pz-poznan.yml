@@ -22,7 +22,7 @@ jobs:
           scripts/data/download-transit.sh 2>&1 | tail -5; python3 -I -c "import json; s=json.load(open('data/transit/feeds/state.json')); print({k:v for k,v in s['pl-poznan'].items() if k!='trips'})" | tee out/state.txt
           scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
           python3 -I scripts/data/transit-feeds.py report | tee out/report.md | head -30
-          docker run -d --name m -v "$PWD/data/transit/build/data:/data" -p 127.0.0.1:18201:8080 "$MOTIS_IMAGE" /motis server -d /data >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:18201/api/v1/health --timeout 120
+          docker run -d --name motis -v "$PWD/data/transit/build/data:/data" -p 127.0.0.1:18201:8080 "$MOTIS_IMAGE" /motis server -d /data >/dev/null; scripts/dev/wait-http.sh http://127.0.0.1:18201/api/v1/health --timeout 120
           python3 -I trial/trips.py trial/trips.txt 18201 | tee out/trips.txt
           # the same stops as on ZTM's own boards
           for s in "Most Teatralny" "Rondo Kaponiera" "Port Lotniczy Ławica" "Rondo Rataje" "Os. Sobieskiego"; do python3 -I - "$s" <<'P'
