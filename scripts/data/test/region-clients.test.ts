@@ -36,9 +36,16 @@ it("uses the chosen driving limit in the real Valhalla config and leaves other l
     writeFileSync(
       json,
       JSON.stringify({
-        service_limits: Object.fromEntries(modes.map((mode) => [mode, {}])),
+        service_limits: {
+          ...Object.fromEntries(modes.map((mode) => [mode, {}])),
+          hierarchy_limits: {
+            bidirectional_astar: { max_allowed_up_transitions: { "1": 400, "2": 100 } },
+          },
+        },
         meili: { customizable: [] },
-        thor: {},
+        thor: {
+          bidirectional_astar: { hierarchy_limits: { max_up_transitions: { "1": 400, "2": 100 } } },
+        },
       }),
     );
     execFileSync("bash", [script]);
@@ -55,6 +62,12 @@ it("uses the chosen driving limit in the real Valhalla config and leaves other l
       motorcycle: 1500000,
       bicycle: 300000,
     });
+    // both: Valhalla quietly takes the lower one
+    const up = { "1": 400, "2": 400 };
+    expect(
+      JSON.parse(updated).thor.bidirectional_astar.hierarchy_limits.max_up_transitions,
+    ).toEqual(up);
+    expect(limits.hierarchy_limits.bidirectional_astar.max_allowed_up_transitions).toEqual(up);
     expect(limits.trace.max_distance).toBe(200000);
     expect(JSON.parse(updated).meili.grid.cache_size).toBe(200);
     writeFileSync(config, "ROAD_ROUTE_LIMIT_M=-1\n");
