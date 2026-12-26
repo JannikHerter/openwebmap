@@ -1,0 +1,87 @@
+name: Trial - two versions of the search, Germany
+# main's search and a branch's with the Photon dump of Germany: the eval's questions and the registers' addresses.
+# Started at night (address-germany.yml.next -> .yml). To run it again: change `asked`.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-germany.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 150 }
+  # an address's other names have untranslated streets among them here, as in most countries
+  germany:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      # the main commit the branch is built on: another branch's change must not count for or against this one
+      - id: base
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: t3/search-municipality, path: new, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache@v6
+        with:
+          path: main/data/photon
+          key: photon-germany-2026-52
+      - run: |
+          cd main; mkdir -p ../out
+          OWM_COUNTRIES=de scripts/data/download.sh photon; ls -l data/photon
+          scripts/data/download-addresses.sh de-be de-sn de-rp; ls -l data/addresses/jsonl
+      - run: |
+          for v in main new; do git -C $v rev-parse HEAD; (cd $v/apps/geocoder && cargo build --release --locked 2>&1 | tail -1); done
+      - name: Two indexes
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' main/scripts/data/import-geocoder.sh)"
+          for v in main new; do
+            zstd -dcq main/data/photon/germany.jsonl.zst | /usr/bin/time -f "%E, %M KB: $v" -a -o out/times.txt \
+              $v/apps/geocoder/target/release/geocoder build --out "index-$v" --tmp "tmp-$v" --mem-mb 5000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tee "out/build-$v.log" | tail -1
+            grep -E "addresses of|address terms" "out/build-$v.log"; rm -rf "tmp-$v"
+          done
+          du -sb index-* | tee out/sizes.txt; cat out/times.txt
+      - name: The questions
+        run: |
+          engines=(); port=2401
+          for v in main new; do
+            $v/apps/geocoder/target/release/geocoder serve --index "index-$v" --listen "127.0.0.1:$port" > "out/$v.log" 2>&1 &
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$v=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          cd main
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files germany --n 300 --out ../out/europe.jsonl | tail -3
+          node apps/geocoder/eval/gen.ts --dumps data/photon --countries de --out ../out/four.jsonl | tail -3
+          node apps/geocoder/eval/gen-other-town.ts --url http://127.0.0.1:2401 --countries de --n 150 --out ../out/other-town.jsonl | tail -3
+          for s in europe four other-town; do
+            [ "$(wc -l < ../out/$s.jsonl)" -gt 20 ]
+            node apps/geocoder/eval/run.ts --queries "../out/$s.jsonl" "${engines[@]}" --out "../out/$s-report.json" | tee "../out/$s.txt"
+          done
+          node apps/geocoder/addresses/coverage.ts --engine http://127.0.0.1:2401 --per-source 4000 --samples ../out/register-town.jsonl data/addresses/jsonl/*.jsonl > /dev/null
+          jq -c '.city.default = (.loc // .city.default)' ../out/register-town.jsonl > ../out/register-post.jsonl
+          port=2401
+          for v in main new; do
+            for s in town post; do
+              echo "== $v, $s"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "../out/register-$s.jsonl" --out "../out/register-$s-$v.json"
+            done
+            port=$((port + 1))
+          done | tee ../out/register.txt
+          { echo '```'; cat ../out/{sizes,times,europe,four,other-town,register}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-ranking-germany
+          path: out/
+          retention-days: 30
