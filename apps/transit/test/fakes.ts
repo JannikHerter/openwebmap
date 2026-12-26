@@ -74,6 +74,27 @@ export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): Ex
   };
 }
 
+/** The same network with streets of at most `m` metres, one after the other, as real ones are. */
+export function inPieces({ features }: ExpansionGeoJson, m: number): ExpansionGeoJson {
+  let id = 1;
+  return {
+    features: features.flatMap(({ geometry, properties }) => {
+      const [a, b] = geometry.coordinates as [[number, number], [number, number]];
+      const n = Math.max(1, Math.ceil(properties.distance / m));
+      const at = (k: number) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      return Array.from({ length: n }, (_, k) => ({
+        geometry: { coordinates: [at(k), at(k + 1)] },
+        properties: {
+          duration: (properties.duration * (k + 1)) / n,
+          distance: (properties.distance * (k + 1)) / n,
+          edge_id: id++,
+          pred_edge_id: k ? id - 2 : properties.pred_edge_id,
+        },
+      }));
+    }),
+  };
+}
+
 /** That tree as Valhalla's protocol buffer (`format: "pbf"`), with fields we don't read. */
 export function expansionPbf({ features }: ExpansionGeoJson): Uint8Array<ArrayBuffer> {
   const varint = (v: number): number[] =>
@@ -140,8 +161,16 @@ export class FakeValhalla extends Valhalla {
     const pts = this.points.filter(
       (p) => distanceM(origin, p) / speed <= maxSeconds && distanceM(origin, p) > 0,
     );
-    return star(origin, pts, speed, reverse);
+    const network = starGeoJson(origin, pts, speed);
+    return new ExpansionTree(
+      compactFromGeoJson(this.streetM ? inPieces(network, this.streetM) : network),
+      origin,
+      reverse,
+      1.2,
+    );
   }
+  /** Cuts the streets into pieces of this length. */
+  streetM?: number;
   override async route(from: LatLon, to: LatLon, costing: Costing) {
     this.calls.push(`route ${costing}`);
     const d = distanceM(from, to);

@@ -1733,7 +1733,7 @@ parameters and answer format, so the app didn't change.
 
   A city has thousands of vehicles, and several fleets on the same corners. So near the destination
   only the ones that can still win are looked at: per stop the most promising first, until the rest
-  would be slower even in a straight line. The walks from the stops to the 32 vehicles most used are
+  can't be faster any more: the tree of rides knows how soon anything at a distance is reached. The walks from the stops to the 32 vehicles most used are
   computed exactly, each tree only as long as a walk still counts (mostly 2 to 8 min instead of 14).
   Where such a small tree ends more than 15 m from a stop and `/locate` knows a nearer street, the
   long tree is asked after all: the stop may be on the other side of a railway. Geofences are
