@@ -803,6 +803,8 @@ async function request(
     throughClosures?: boolean;
     /** Only walks with at most this many stretches of busy road (`busyRoads`). */
     maxBusyRoads?: number;
+    /** The direction the car drives in at the start. */
+    headingDeg?: number | undefined;
     /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
     speculative?: boolean;
   } = {},
@@ -825,6 +827,11 @@ async function request(
     locations: waypoints.map(([lon, lat], i) => ({
       lon,
       lat,
+      // a moving car: the road in its direction is preferred, so the route doesn't begin with a
+      // U-turn or on the opposite carriageway (as the Android app asks)
+      ...(i === 0 && extra.headingDeg !== undefined
+        ? { heading: Math.round(extra.headingDeg) % 360, heading_tolerance: 60 }
+        : {}),
       // stops are stops: a leg ends there (with its own arrival step), and turning round is
       // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
       // "break_through" makes the leg but forbids the U-turn
@@ -1459,6 +1466,8 @@ interface RouteUpdates {
   onReusable?: (routes: Route[]) => void;
   /** Opening the Bike tab shows the route its time came from. */
   openTab?: boolean;
+  /** Asked while driving: the car's direction of travel. */
+  headingDeg?: number | undefined;
 }
 
 export async function fetchThroughClosures(
@@ -1535,7 +1544,7 @@ export async function fetchRoutes(
   options: RouteOptions,
   signal?: AbortSignal,
   trip?: TripTime,
-  { onEnriched, findMore, onReusable, openTab }: RouteUpdates = {},
+  { onEnriched, findMore, onReusable, openTab, headingDeg }: RouteUpdates = {},
 ): Promise<Route[]> {
   const when =
     mode === "auto" && trip?.visits
@@ -1552,7 +1561,9 @@ export async function fetchRoutes(
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
   const ask = (cancel = signal) =>
-    request(waypoints, mode, options, !planned, "alternates", cancel, when);
+    request(waypoints, mode, options, !planned, "alternates", cancel, when, [], true, true, {
+      headingDeg,
+    });
   const ready =
     openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const main = exclude.length
@@ -1568,7 +1579,9 @@ export async function fetchRoutes(
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
-      ? request(waypoints, mode, options, false, "summary", signal, when).catch(() => undefined)
+      ? request(waypoints, mode, options, false, "summary", signal, when, [], true, true, {
+          headingDeg,
+        }).catch(() => undefined)
       : Promise.resolve(undefined);
   let live = await main;
   signal?.throwIfAborted();

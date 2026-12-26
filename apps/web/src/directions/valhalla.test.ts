@@ -653,6 +653,40 @@ describe("fetchRoutes: elevation distances", () => {
   });
 });
 
+describe("fetchRoutes: the car's direction of travel", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("goes with the first point only, in the comparison without traffic too", async () => {
+    const asked: Array<{ locations: Array<{ heading?: number; heading_tolerance?: number }> }> = [];
+    const trip = { legs: [{ shape: "", maneuvers: [] }], summary: { length: 1, time: 60 } };
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (input.endsWith("/route")) asked.push(JSON.parse(init.body as string));
+      return Response.json({ trip });
+    });
+    const ask = (headingDeg?: number) =>
+      fetchRoutes(
+        [
+          [13.4, 52.52],
+          [13.41, 52.52],
+        ],
+        "auto",
+        DEFAULT_ROUTE_OPTIONS,
+        undefined,
+        undefined,
+        { findMore: false, headingDeg },
+      );
+    await ask(359.7);
+    expect(asked.length).toBeGreaterThan(1);
+    for (const { locations } of asked) {
+      expect(locations[0]).toMatchObject({ heading: 0, heading_tolerance: 60 });
+      expect(locations[1]).not.toHaveProperty("heading");
+    }
+    asked.length = 0;
+    await ask();
+    expect(asked[0]?.locations[0]).not.toHaveProperty("heading");
+  });
+});
+
 describe("fetchRoutes: our own alternatives", () => {
   afterEach(() => vi.unstubAllGlobals());
   const geisingen: [number, number] = [9.402225, 48.234986];
