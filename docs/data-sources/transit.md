@@ -167,7 +167,7 @@ Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server 
 matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
-that starts on the day after. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
+that starts on the day after, which doesn't count as a failure while it waits. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
 In a trial import (a pull request's, a branch's) only the `required` feeds are watched.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
