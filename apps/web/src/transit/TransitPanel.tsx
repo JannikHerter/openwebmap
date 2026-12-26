@@ -314,8 +314,19 @@ export function LineChip({
 
 // Between two stops MOTIS includes the minimum change time and any extra minutes in WALK.
 const isChange = (leg: TransitLeg) => leg.kind === "walk" && leg.from.stopId && leg.to.stopId;
+// For display include the wait too. Keep the original duration for missed-change checks.
+function displayLeg(leg: TransitLeg, i: number, legs: TransitLeg[]) {
+  if (!isChange(leg)) return leg;
+  const before = legs[i - 1];
+  const after = legs[i + 1];
+  if (before?.kind !== "transit" || after?.kind !== "transit") return leg;
+  const durationS = (after.start - before.end) / 1000;
+  if (durationS >= leg.durationS) return { ...leg, durationS };
+  // A missed change has its own warning.
+}
+
 function streetIcon(leg: TransitLeg) {
-  if (isChange(leg)) return "clock";
+  if (isChange(leg) && leg.from.stopId === leg.to.stopId) return "clock";
   if (leg.kind === "rental") return rentalIcon(leg);
   return leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk";
 }
@@ -327,6 +338,8 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
+    .map(displayLeg)
+    .filter((l) => l !== undefined)
     .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
     .filter(
       (l, i, all) =>
@@ -1105,7 +1118,8 @@ function ItineraryDetails({
         )}
       />
       <ol className="legs">
-        {itinerary.legs.map((leg, i) => {
+        {itinerary.legs.map(displayLeg).map((leg, i) => {
+          if (!leg) return null;
           const prev = itinerary.legs[i - 1];
           const was = found.legs[i] ?? leg;
           const fails = failure?.index === i ? failure : undefined;

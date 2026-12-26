@@ -2071,8 +2071,8 @@ Both apps remember these choices on the device. Extra time per transfer adds 5 o
 to the time MOTIS already needs for each change (`additionalTransferTime`, in minutes).
 A minimum alone would do nothing at a station whose transfer already takes that long.
 The default sends nothing. A ride that continues under another number needs no change.
-MOTIS counts this allowance in the walk between two stops. Both apps show its duration
-as time to change and keep the distance when known.
+MOTIS counts this allowance in the walk between two stops. Both apps show the full time
+from arrival to departure, including waiting, and keep the walking distance when known.
 
 In Modes, the first row still sorts the results. The second excludes whole kinds of transport
 from the search. Both apps use the same groups as the departure boards (e.g. buses include
