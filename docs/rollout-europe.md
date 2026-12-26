@@ -374,6 +374,8 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
 4. Name the steps, and never `start`: that is another build on GitHub. After 07:00, with somebody watching the site check, and as a service of `owm` with a memory limit.
    What the script reads and writes then stays within 2 GB, page cache included (0.31 GB at most m, on a GitHub runner with the 48's search, layers and graph). Without it 27 GB of raw terrain and 55 GB of graph push out what search and routes need.
+   `basemap` comes closest: `pmtiles extract` needs 1.7 GB m to work out the size of the 49's box, and only because the scripts tell Go to clean up earlier
+   (`pmtiles_extract` in `regions.sh`). Without that it was killed at 2 GB (2026-12-26, on a PC): before its download, nothing deleted.
    `quiet` is a function of this shell: in a new one, hours or days later, define it again before the next step.
 
    ```bash

@@ -91,7 +91,7 @@ cd "$HOME" && exec bash -c "$*"
   );
   stub(
     join(serveData(), "bin/pmtiles"),
-    `echo "pmtiles $*" >>"${join(root, "pmtiles.log")}"
+    `echo "pmtiles $*\${GOGC:+ GOGC=$GOGC}\${GOMEMLIMIT:+ GOMEMLIMIT=$GOMEMLIMIT}" >>"${join(root, "pmtiles.log")}"
 case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
   *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
@@ -296,6 +296,10 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     ).toEqual([]);
     // the region of this checkout, sent along
     expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
+    // the dry runs too: with Go's own settings they don't fit into the update's 2 GB
+    const extracts = pmtilesCalls().match(/^pmtiles extract .*/gm) ?? [];
+    expect(extracts.some((call) => call.includes("--dry-run"))).toBe(true);
+    expect(extracts.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
   });
