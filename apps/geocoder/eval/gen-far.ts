@@ -73,7 +73,7 @@ async function nameIn(f: PhotonFeature, lang: string): Promise<string | undefine
   const { features } = (await (await fetch(`${url}/api?${p}`)).json()) as {
     features: PhotonFeature[];
   };
-  return features.find((x) => x.properties.osm_id === f.properties.osm_id)?.properties.name;
+  return features?.find((x) => x.properties.osm_id === f.properties.osm_id)?.properties.name;
 }
 
 const queries: Query[] = [];
