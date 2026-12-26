@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { config } from "./config.ts";
 import { EventsRecorder } from "./events.ts";
 import { FlowRecorder } from "./flow.ts";
@@ -90,8 +91,9 @@ server.listen(config.port, config.host, () =>
 
 async function shutdown() {
   server.close();
-  await Promise.all([stopTraffic(), stopTrips()]);
-  // one after another: they are written in a few seconds, Docker waits for 30 (stop_grace_period)
+  // Docker waits for 30 s (stop_grace_period): not for a service that doesn't answer (up to 60 s)
+  await Promise.race([Promise.all([stopTraffic(), stopTrips()]), setTimeout(10_000)]);
+  // one after another: they are written in a few seconds
   for (const [id, recorder] of trips)
     await recorder.stop(Date.now()).catch((e) => log(`trips/${id}: ${(e as Error).message}`));
   process.exit(0);

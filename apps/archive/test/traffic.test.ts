@@ -147,7 +147,10 @@ describe("EventsRecorder", () => {
 
   it("writes what is new or changed and what is gone, without the texts", async () => {
     const a = await archive();
-    let answer: [number, TrafficEvent[]] = [T0, [event("a"), event("b")]];
+    let answer: [number, TrafficEvent[]] = [
+      T0,
+      [event("a", { direction: "Eastbound, vehicle B-XY 123" }), event("b")],
+    ];
     const { service } = fakeService({
       "/internal/archive/events/s": () => ndjson({ at: answer[0] }, answer[1]),
     });

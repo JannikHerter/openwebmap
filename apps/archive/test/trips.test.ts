@@ -195,6 +195,29 @@ describe("TripsRecorder", () => {
     expect((await a.read("trips/x")).flat().at(-1)).toMatchObject({ seen: S0, ahead: [[0, 300]] });
   });
 
+  it("doesn't take a time for confirmed that the trip is older than, or that is uncertain", async () => {
+    const { recorder, round, lines } = await setup();
+    const stops: FakeStop[] = [
+      { id: "A", arr: [...at(1, 0), 60] },
+      { id: "B", arr: at(2, 0) },
+      { id: "C", arr: at(5, 0) },
+      { id: "D", arr: [...at(9, 0), 60] },
+    ];
+    // the feed is from minute 6, what it says of the trip from minute 3
+    await round(6, { trip: "1", said: S0 + 3 * 60, stops });
+    await recorder.stop(T0 + 7 * MIN);
+    expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 3 * 60, ahead: [[0, 0]] });
+  });
+
+  it("writes ended trips also when the feed has nothing new", async () => {
+    const { recorder, round, lines } = await setup();
+    await round(0, { trip: "1", stops: [{ id: "A", dep: at(1, 0) }] });
+    await round(20);
+    // (the same answer again)
+    await recorder.record(T0 + 40 * MIN);
+    expect((await lines()).filter((l) => "trip" in l)).toHaveLength(1);
+  });
+
   it("gives a trip without a date the UTC day of its feed", async () => {
     const { recorder, round, lines } = await setup();
     await round(0, { trip: "1", date: "", stops: [{ id: "A", dep: at(1, 0) }] });

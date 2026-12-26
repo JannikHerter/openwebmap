@@ -76,18 +76,19 @@ function message(fields: Field[]): number[] {
 export interface FakeStop {
   id?: string;
   seq?: number;
-  arr?: [time: number, delay: number];
+  arr?: [time: number, delay: number, uncertainty?: number];
   dep?: [time: number, delay: number];
   skipped?: true;
 }
 
 export function fakeFeed(
   at: number,
-  trips: Array<{ trip: string; date?: string; rel?: number; stops: FakeStop[] }>,
+  trips: Array<{ trip: string; date?: string; rel?: number; said?: number; stops: FakeStop[] }>,
 ): Buffer {
-  const event = ([time, delay]: [number, number]): Field[] => [
+  const event = ([time, delay, uncertainty]: [number, number, number?]): Field[] => [
     [1, delay],
     [2, time],
+    ...(uncertainty === undefined ? [] : [[3, uncertainty] as Field]),
   ];
   return Buffer.from(
     message([
@@ -99,7 +100,7 @@ export function fakeFeed(
         ],
       ],
       ...trips.map(
-        ({ trip, date = "20261224", rel = 0, stops }): Field => [
+        ({ trip, date = "20261224", rel = 0, said, stops }): Field => [
           2,
           [
             [1, `e-${trip}`],
@@ -127,6 +128,7 @@ export function fakeFeed(
                     ],
                   ],
                 ),
+                ...(said === undefined ? [] : [[4, said] as Field]),
                 // the vehicle, which mustn't end up in the archive
                 [
                   3,

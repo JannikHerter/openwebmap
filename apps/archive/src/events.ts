@@ -4,15 +4,21 @@ import { readItems, type Service } from "./service.ts";
 import type { StreamWriter } from "./writer.ts";
 
 /**
- * A report without its texts: nothing is learned from them, they are most of the bytes, and some
- * are written by the police.
+ * What is kept of a report: none of its texts (title, description, direction). Nothing is learned
+ * from them, they are most of the bytes, and somebody wrote them by hand, maybe about a person.
  */
-export type ArchivedEvent = Omit<TrafficEvent, "title" | "description" | "source">;
+const KEPT = [
+  ...["id", "kind", "road", "startsAt", "endsAt", "active", "blocking", "penalized", "notPlaced"],
+  ...["averageSpeedKph", "delayMinutes", "maxSpeedKph", "measure", "cause", "rampOnly", "advisory"],
+  ...["routable", "closedRoads", "geometry", "updatedAt"],
+];
 
-function withoutTexts(e: TrafficEvent): ArchivedEvent {
-  const { title: _title, description: _description, source: _source, ...rest } = e;
-  return rest;
-}
+export type ArchivedEvent = Omit<TrafficEvent, "title" | "description" | "direction" | "source">;
+
+const withoutTexts = (e: TrafficEvent) =>
+  Object.fromEntries(
+    Object.entries(e).filter(([k]) => KEPT.includes(k)),
+  ) as unknown as ArchivedEvent;
 
 /** A line of an `events` file: what is new or changed since the line before, and what is gone. */
 export interface EventsLine {

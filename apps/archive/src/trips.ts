@@ -20,8 +20,8 @@ export interface TripLine {
   /** The `PatternLine` with its stops. */
   pattern: number;
   /**
-   * Unix time (s) of its last change, by the feed's clock: a stop time after that is a forecast,
-   * one before it a fact, unless it is in `ahead`.
+   * Unix time (s) of its last change, by the trip's own time in the feed or else the feed's: a stop
+   * time after that is a forecast, one before it a fact, unless it is in `ahead`.
    */
   seen: number;
   /**
@@ -35,7 +35,8 @@ export interface TripLine {
   skip?: number[];
   /**
    * Times that were still ahead when their stop was last in the feed, so nobody confirmed them:
-   * the index into `t`, and how many seconds ahead they were.
+   * the index into `t`, and how many seconds ahead they were. 0 seconds: past, but the feed calls
+   * the time uncertain.
    */
   ahead?: Array<[index: number, seconds: number]>;
   /** The service stopped while the trip was running: a later line may have the rest. */
@@ -47,7 +48,7 @@ interface Open {
   /** The round it was last in the feed, and the last one that changed it (ms). */
   seenAt: number;
   changedAt: number;
-  /** The same two by the feed's clock (Unix s): a copy can be minutes older than its round. */
+  /** When the feed knew what it said in those two (Unix s): often long before the round. */
   saidAt: number;
   changeSaidAt: number;
   written: boolean;
@@ -121,22 +122,20 @@ export function mergeTrip(old: TripUpdate, next: TripUpdate, seenAt: number): Tr
     times,
     skipped: [...old.skipped.filter((i) => i < at), ...next.skipped.map((i) => i + at)],
     ahead: [
-      ...(aheadOf(old, at, seenAt) ?? []),
-      // (a trip that was read from the archive can have some of its own)
+      ...aheadOf(old, at, seenAt),
       ...(next.ahead ?? []).map(([i, s]): [number, number] => [i + at * 2, s]),
     ],
   };
 }
 
 /** `TripLine.ahead` of the first `stops` stops, which the feed had for the last time at `seenAt`. */
-function aheadOf(old: TripUpdate, stops: number, seenAt: number): TripUpdate["ahead"] {
-  const ahead = (old.ahead ?? []).filter(([i]) => i < stops * 2);
-  const known = new Set(ahead.map(([i]) => i));
+function aheadOf(old: TripUpdate, stops: number, seenAt: number): NonNullable<TripUpdate["ahead"]> {
+  const ahead = new Map((old.ahead ?? []).filter(([i]) => i < stops * 2));
   for (let i = 0; i < stops * 2; i++) {
     const seconds = (old.times[i * 2] as number) - seenAt;
-    if (seconds > 0 && !known.has(i)) ahead.push([i, seconds]);
+    if (seconds > 0 && !ahead.get(i)) ahead.set(i, seconds);
   }
-  return ahead;
+  return [...ahead];
 }
 
 /** Every second number from `from`, each as the difference to the known one before it. */
@@ -178,6 +177,16 @@ export class TripsRecorder {
   /** One round. True: the feed answered with something new. */
   async record(now: number): Promise<boolean> {
     this.writtenAt ??= now;
+    try {
+      return await this.read(now);
+    } finally {
+      // (also when the feed says nothing new)
+      if (this.ended.length >= WRITE_AT || now - this.writtenAt >= WRITE_EVERY_MS)
+        await this.write(now);
+    }
+  }
+
+  private async read(now: number): Promise<boolean> {
     const res = await this.transit.get(`/internal/gtfs-rt/${this.feed}`);
     if (!res) return false;
     const modified = res.headers.get("last-modified");
@@ -187,11 +196,12 @@ export class TripsRecorder {
     }
     const { timestamp, trips } = readTripUpdates(Buffer.from(await res.arrayBuffer()));
     this.lastModified = modified;
-    const said = Math.min(timestamp || Number.POSITIVE_INFINITY, Math.round(now / 1000));
-    const today = new Date(said * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+    const feedAt = timestamp || Math.round(now / 1000);
+    const today = new Date(feedAt * 1000).toISOString().slice(0, 10).replaceAll("-", "");
     for (const next of trips) {
       // as MOTIS takes it (docs/data-sources/transit.md#delays-on-the-wrong-day)
       next.date ||= today;
+      const said = Math.min(next.said || feedAt, feedAt, Math.round(now / 1000));
       const key = keyOf(next);
       const known = this.open.get(key);
       if (!known) {
@@ -226,8 +236,6 @@ export class TripsRecorder {
       }
       if (gone) this.open.delete(key);
     }
-    if (this.ended.length >= WRITE_AT || now - this.writtenAt >= WRITE_EVERY_MS)
-      await this.write(now);
     return true;
   }
 
@@ -254,6 +262,10 @@ export class TripsRecorder {
       }
       const t = differences(u.times, 0);
       const d = differences(u.times, 1);
+      const ahead = u.ahead?.filter(([i, seconds]) => {
+        const time = u.times[i * 2] as number;
+        return seconds > 0 || (time !== NONE && time <= changeSaidAt);
+      });
       lines.push({
         trip: u.trip,
         date: u.date,
@@ -264,7 +276,7 @@ export class TripsRecorder {
         ...(t && { t }),
         ...(d && { d }),
         ...(u.skipped.length && { skip: u.skipped }),
-        ...(u.ahead?.length && { ahead: u.ahead }),
+        ...(ahead?.length && { ahead }),
         ...(running && { open: 1 }),
       });
     }

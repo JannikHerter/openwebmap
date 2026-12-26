@@ -27,7 +27,7 @@ Looked at:
 - **History is keyed by the publisher's id of the measurement plus the road's shape**, never by
   Valhalla's edge ids, which change with every build. A shape can be matched to any later graph.
 - **Speeds** are kept as whole km/h per measurement and round, as differences to the round before.
-  **Reports** without their texts, when they change. **Trips** once, after they ended, with the last known arrival and
+  **Reports** when they change, without what somebody wrote by hand (title, description, direction). **Trips** once, after they ended, with the last known arrival and
   departure at each stop.
 - **Nothing about persons**: no vehicle ids, licence plates, positions, entity ids or trips added to the timetable. They are
   dropped before anything is written.

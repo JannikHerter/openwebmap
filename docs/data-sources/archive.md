@@ -37,8 +37,8 @@ switches it off without any effect on the other services.
 - `date` is the timetable's day. Many feeds leave it out (about 90 French networks, Sofia): then it is the feed's day in UTC, as MOTIS takes it.
   From midnight UTC to 5:00 the transit service passes on only the cancellations of those trips, and their `date` can be
   a day late ([transit.md](transit.md#delays-on-the-wrong-day)). (Empty in trips recorded before 26 December 2026, 10:15.)
-- A trip's time later than `seen` (the feed's clock, not ours) was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
-  leave out a stop shortly before or after the vehicle was there, and `ahead` says how many seconds before. (Trips recorded before
+- `seen` is when the feed knew it, by the trip's own time (SNCF's can be hours old) or else the feed's, not when we asked. A trip's time later than `seen` was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
+  leave out a stop shortly before or after the vehicle was there, and `ahead` says how many seconds before. 0 there: past, but the feed itself calls the time uncertain (16 French networks). (Trips recorded before
   26 December 2026, 10:00 don't have it: there a time of a stop that isn't the last one can be a forecast.) A trip that was running when the service
   stopped is there twice, and so is one that changed or stayed in its feed after it was written (cancelled ones stay for days):
   the key is `date`, `trip` and `start`. The line with the latest `seen` counts for the stops it has; those it no longer has are in
