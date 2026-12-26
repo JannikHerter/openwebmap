@@ -161,6 +161,12 @@ PASSED_ON = {
     # "umnožavanje (reproduciranje), distribuiranje, stavljanje na raspolaganje trećima te izmjene uz
     # obavezno navođenje izvora informacije" (Narodne novine 67/2017, article 4)
     "HR-OD-1.0": "whole",
+    # "Copiați, publicați, distribuiți informația", "Să adaptați informația", with the source named and nothing
+    # misrepresented (its summary, B and C)
+    "OGL-ROU-1.0": "whole",
+    # to "reproduce and Share the Licensed Material, in whole or in part" and "Adapted Material", with the
+    # source, the licence and what was changed (sections 2a1 and 3a1)
+    "CC-BY-4.0": "whole",
     # "udostępnianie przetworzonych danych innym podmiotom": processed data, so not the file itself
     "ZTM-Warszawa-open-data": "prepared",
 }
@@ -695,11 +701,14 @@ def fetch_from(address, feed, old, seconds, checks):
         confirmed = re.findall(r"^x-confirmed:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\s*$", headers, re.I | re.M)
         if served and confirmed:
             now = min(now, confirmed[0])
+        if served:  # (what our server saw when it made the file: Romania's converter)
+            said_there = re.findall(r"^x-notes:\s*(\S+)\s*$", headers, re.I | re.M)
+            notes = {"notes": json.loads(urllib.parse.unquote(said_there[0])) if said_there else []}
         good = {k: v for k, v in old.items() if k != "error"}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {r.stdout.decode()} without a file")
-            return {**good, "checked": now}, "not modified"
+            return {**good, "checked": now, **notes}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
         digest = sha256(part)
@@ -865,6 +874,10 @@ def serve():
                 if how == "whole":
                     shutil.copyfile(src, part)
                     changes = "none"
+                    if f["url"].startswith("ro-xml:"):
+                        by = "; ".join(f"{p['credit']} ({LICENCES[p['licence']][0]})" for p in f.get("positions", []))
+                        changes = ("converted from the publisher's XML to GTFS by OpenWebMap (scripts/data/transit-ro-gtfs.py), "
+                                   f"some trains left out; the stations' positions are by {by}")
                 else:
                     changed = pack(src, part, st["date"])
                     if not changed:
@@ -878,6 +891,8 @@ def serve():
                 "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
                 "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
                 "fileOf": st["date"], "confirmed": st["checked"],
+                # (the import's report names them: nobody reads this server's log)
+                **({"notes": st["notes"][:10]} if st.get("notes") else {}),
             }
             # (after each feed: one that takes all the time or memory doesn't stop the others')
             write_list()

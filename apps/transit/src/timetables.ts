@@ -23,6 +23,8 @@ export interface ServedFile {
   fileOf: string;
   /** When the publisher's server last had this file (ISO time). */
   confirmed: string;
+  /** What somebody should look at in it: for the import's report. */
+  notes?: string[];
 }
 
 /**
@@ -69,6 +71,7 @@ export async function servedTimetable(
     "x-confirmed": file.confirmed,
     // (and takes it only if this is still the address on its list)
     "x-source": file.source,
+    ...(file.notes?.length && { "x-notes": encodeURIComponent(JSON.stringify(file.notes)) }),
     link: `<${encodeURI(file.licenceUrl)}>; rel="license", <${file.id}.json>; rel="describedby"`,
   };
   if (request.headers.get("if-none-match") === etag)
