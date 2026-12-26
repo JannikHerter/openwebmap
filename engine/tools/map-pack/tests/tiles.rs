@@ -396,4 +396,13 @@ fn an_archive_comes_back() {
     std::fs::write(&tables, bytes).unwrap();
     assert!(check(&reader, &output, 2).is_err());
     assert!(open_mvt(&output).is_err());
+
+    // sea only, from zoom 12 on: zoom 13 has nothing but the end of a run, zoom 14 nothing but bytes met before
+    let entries = [(zoom_start(12), 1, 1), (zoom_start(13) - 2, 5, 0), (zoom_start(14) + 7, 1, 0)];
+    archive(&input, &tiles, &entries);
+    let reader = open_mvt(&input).unwrap();
+    let files = tables::train(&reader).unwrap();
+    assert_eq!(files.iter().map(|f| f.zooms).collect::<Vec<_>>(), [(0, 12), (13, 13), (14, 14)]);
+    pack(&reader, &output, &files, 2).unwrap();
+    assert_eq!(check(&reader, &output, 2).unwrap().0, 7);
 }

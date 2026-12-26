@@ -3,7 +3,7 @@
 //!
 //! ```json
 //! "openwebmap:tiles": {
-//!   "format": "owm-map 1",
+//!   "format": "owm-map 2",
 //!   "tables": [{ "minzoom": 0, "maxzoom": 12, "file": "z0-12.<hash>.tables" }, …]
 //! }
 //! ```
@@ -28,7 +28,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use tables::TableFile;
 
-const FORMAT: &str = "owm-map 1";
+const FORMAT: &str = "owm-map 2";
 const METADATA: &str = "openwebmap:tiles";
 /// In the header: not compressed, of a type that PMTiles doesn't know.
 const TILES: [u8; 2] = [1, 0];

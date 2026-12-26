@@ -234,7 +234,7 @@ where
 }
 
 /// The input's entries, a run that goes on into the next zoom as one per zoom.
-fn split_zooms(reader: &Reader) -> impl Iterator<Item = Result<Entry>> + Send + '_ {
+pub fn split_zooms(reader: &Reader) -> impl Iterator<Item = Result<Entry>> + Send + '_ {
     let mut entries = reader.entries();
     let mut rest: Option<Entry> = None;
     std::iter::from_fn(move || {

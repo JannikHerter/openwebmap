@@ -1,6 +1,6 @@
 //! The files with the tables: one for each group of zooms whose tiles are alike.
 
-use openwebmap_tiles::convert::Result;
+use openwebmap_tiles::convert::{Result, split_zooms};
 use openwebmap_tiles::pmtiles::{Entry, Reader, gunzip, zoom_of};
 use owm_map::Tables;
 use serde_json::Value;
@@ -109,14 +109,18 @@ pub fn train(reader: &Reader) -> Result<Vec<TableFile>> {
 /// Half of the sample are tiles drawn alike, and half by their bytes: small tiles are many, large ones the
 /// most of the archive.
 fn sample(reader: &Reader, zooms: (u8, u8)) -> Result<Vec<Vec<u8>>> {
-    // (bytes that many tiles share count once: they come after the first time they are stored)
+    // (bytes that many tiles share count once: they come after the first time they are stored. Once in each group:
+    // one that has only bytes of the zooms above needs tables too)
     let tiles = || {
         let mut end = 0;
-        reader.entries().filter(move |e| {
+        split_zooms(reader).filter(move |e| {
             let Ok(e) = e else { return true };
+            if !(zooms.0..=zooms.1).contains(&zoom_of(e.tile_id)) {
+                return false;
+            }
             let new = e.offset >= end;
             end = end.max(e.offset + u64::from(e.length));
-            new && (zooms.0..=zooms.1).contains(&zoom_of(e.tile_id))
+            new
         })
     };
     let (mut count, mut bytes) = (0u64, 0u64);
