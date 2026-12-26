@@ -275,7 +275,9 @@ def urlopen(req, timeout):
     asked.append(now)
     answer = answers.pop(0) if answers else {}
     if isinstance(answer, dict):
-        return io.BytesIO(json.dumps(answer).encode())
+        res = io.BytesIO(json.dumps(answer).encode())
+        res.headers = {"Retry-After": answer.get("retry")}
+        return res
     if isinstance(answer, Exception):
         raise answer
     raise urllib.error.HTTPError(req.full_url, 429, "Too many requests", {"Retry-After": answer}, None)
@@ -299,6 +301,33 @@ later = gaps(400)
 assert later[0] > 3 and later[-1] == 0.5
 assert gaps(1, {"error": {"code": "maxlag"}}) == [5]
 assert 0.9 < wiki.delay <= 1
+assert gaps(1, {"error": {"code": "maxlag"}, "retry": "40"}) == [40]
+# --fill waits for hours until they no longer lag, but not beyond its time, and not when refused
+lag = {"error": {"code": "maxlag"}}
+wiki.stop_at, wiki.max_refusals, wiki.refusals = now + 50_000, 12, 0
+long = gaps(1, *[lag] * 40, ConnectionResetError(), ConnectionResetError())
+assert len(long) == 42 and long[-1] == 300 and wiki.refusals == 0
+wiki.stop_at = now + 3000
+try:
+    gaps(1, *[lag] * 40)
+    raise SystemExit("asked on after its time")
+except wiki.OutOfTime:
+    assert asked[-1] < wiki.stop_at
+wiki.stop_at = now + 50_000
+try:
+    for _ in range(3):
+        gaps(1, *["1"] * 6)
+    raise SystemExit("asked on although refused")
+except RuntimeError:
+    assert wiki.refusals > 12
+# and without --fill it gives up in the end
+wiki.stop_at = wiki.max_refusals = float("inf")
+try:
+    gaps(1, *[lag] * 40)
+    raise SystemExit("waited for ever")
+except RuntimeError:
+    assert len(asked) == 8
+wiki.delay = 0.5
 # a dropped connection doesn't end a job of days
 assert gaps(1, ConnectionResetError(), wiki.http.client.IncompleteRead(b"")) == [5, 10]
 `;
