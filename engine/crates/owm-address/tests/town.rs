@@ -245,7 +245,7 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
 
     // a part of the city that is longer than its border here says; the line between two cities; an island
     let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
-    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=12, name=Au")), (true, true));
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
     let mut line = river(12_000.0, "");
     line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
     assert_eq!(is_in(8, &line), (false, false));
@@ -304,17 +304,39 @@ fn a_town_keeps_its_written_name() {
     let answer = |country: &str, more: &[Thing]| {
         let things = [&[town.clone(), house.clone()], more].concat();
         let answer = ask(country, &things, &[], &house);
-        (answer.town.unwrap().0, answer.parts.into_iter().map(|p| p.1).collect::<Vec<_>>())
+        (answer.town.unwrap().0, answer.town_place)
     };
-    let (written, mapped) = (Named::Text("Købing F".into()), Named::Object(Id::Node(1)));
+    let (written, mapped) = (Named::Text("Købing F".into()), Id::Node(1));
     for country in ["dk", "lu"] {
-        assert_eq!(answer(country, &[]), (written.clone(), vec![mapped.clone()]));
+        assert_eq!(answer(country, &[]), (written.clone(), Some(mapped)));
     }
     // where the town is the municipality, it is the one on the map
-    assert_eq!(answer("de", &[]), (mapped, vec![]));
-    // a farther place that shows the name is the one that is meant
-    let other = point(2, (4_000.0, 0.0), "place=village, name=Købing F");
-    assert_eq!(answer("dk", &[other]).0, Named::Object(Id::Node(2)));
+    assert_eq!(answer("de", &[]), (Named::Object(mapped), None));
+    // not a farm in another municipality that shows the name
+    let farm = point(2, (4_000.0, 0.0), "place=farm, name=Købing F");
+    let border = "boundary=administrative, admin_level=7, name=Kommune";
+    let municipality = area(Id::Relation(3), (-1_000.0, -1_000.0), (1_000.0, 1_000.0), border);
+    assert_eq!(answer("dk", &[farm, municipality]), (written, Some(mapped)));
+}
+
+/// Germany's smallest borders are villages in one state and statistical districts in another.
+#[test]
+fn a_border_of_level_11_counts_if_a_place_has_its_name() {
+    let border = |level: u8, name: &str| {
+        let what = format!("boundary=administrative, admin_level={level}, name={name}");
+        area(Id::Relation(level.into()), (-900.0, -900.0), (900.0, 900.0), &what)
+    };
+    let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Weg");
+    let is_part = |name: &str| {
+        let village = point(1, (100.0, 0.0), "place=village, name=Dorf");
+        let things = [border(8, "Stadt"), border(11, name), village, house.clone()];
+        let part = (Role::Neighbourhood, Named::Object(Id::Relation(11)));
+        ask("de", &things, &[], &house).parts.contains(&part)
+    };
+    assert!(is_part("Dorf") && !is_part("Statistischer Bezirk 3"));
+    // nor does it stand for a smaller one of its name
+    let (outer, inner) = (border(11, "Nord"), border(12, "Nord"));
+    assert_eq!(ask("de", &[outer, inner.clone()], &[], &inner).same_as, None);
 }
 
 #[test]

@@ -85,6 +85,13 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
+/// Whether borders of this level count only if a place of their name lies inside. Germany's 11: the wiki
+/// (https://wiki.openstreetmap.org/wiki/DE:Grenze) calls it a statistical division, and in Münster it is one. In Sachsen and
+/// Sachsen-Anhalt it also has villages: `docs/address-rules.md`.
+pub fn needs_place(country: &str, level: u8) -> bool {
+    (country, level) == ("de", 11)
+}
+
 /// Whether a border is a municipality or something in it, one that nobody writes in an address included.
 pub fn is_local(country: &str, level: u8) -> bool {
     (3..=level).any(|l| role(country, l) == Some(Role::Municipality))

@@ -243,15 +243,16 @@ impl Register {
 
     /// The fields of the places in a row that are another locality of the register.
     pub fn false_places(&self, row: &Row, witnesses: &[&Truth]) -> Vec<usize> {
-        let fine = |names: &[String]| {
-            witnesses
-                .iter()
-                .any(|w| [&w.place, &w.municipality, &w.post].iter().any(|t| same_place(names, t)))
+        let fine = |field: usize, names: &[String]| {
+            witnesses.iter().any(|w| {
+                let post = field == CITY && same_place(names, &w.post);
+                post || same_place(names, &w.place) || same_place(names, &w.municipality)
+            })
         };
         let known = |n: &String| self.places.contains(&*plain(n));
         // a place has its name in many languages: it is wrong when none of them is right
-        let wrong = |names: &[String]| names.iter().any(known) && !fine(names);
-        row.places.iter().filter(|(_, names)| wrong(names)).map(|(field, _)| *field).collect()
+        let wrong = |field: usize, names: &[String]| names.iter().any(known) && !fine(field, names);
+        row.places.iter().filter(|(field, names)| wrong(*field, names)).map(|(field, _)| *field).collect()
     }
 
     /// Right (`Ok`), wrong (`Err(false)`) or missing (`Err(true)`) for each of [`ASKED`]; `None` where the register
@@ -315,7 +316,8 @@ mod tests {
                             15.2\t46.0\t1\t\tLoka\tSevnica\t1434\tLoka\n\
                             15.4\t46.0\t1\t\tBlanca\tSevnica\t8283";
 
-    fn shows(town: &str) -> Verdict {
+    /// What the judge says about house 7 if this is its town, and this a part of the town.
+    fn shows(town: &str, part: &str) -> Verdict {
         let register = Register::read(VILLAGES.as_bytes()).unwrap();
         let mut row = Row {
             id: "N1".into(),
@@ -325,7 +327,7 @@ mod tests {
             number: Some("7".into()),
             postcode: None,
             parts: Default::default(),
-            places: vec![(CITY, vec![town.into()])],
+            places: vec![(CITY, vec![town.into()]), (CITY - 1, vec![part.into()])],
         };
         row.parts[CITY] = vec![town.into()];
         register.judge(&row, &register.witnesses(&row))
@@ -335,10 +337,13 @@ mod tests {
     fn the_town_shown_can_be_the_posts() {
         let (shown, no_false_place) = (4, 5);
         for town in ["Zgornji Log", "Sevnica", "Loka", "Loka-Polje"] {
-            assert_eq!([shows(town)[shown], shows(town)[no_false_place]], [Some(Ok(())); 2], "{town}");
+            let verdict = shows(town, "");
+            assert_eq!([verdict[shown], verdict[no_false_place]], [Some(Ok(())); 2], "{town}");
         }
         // the village is still another one
-        assert_eq!(shows("Loka")[3], Some(Err(false)));
-        assert_eq!([shows("Blanca")[shown], shows("Blanca")[no_false_place]], [Some(Err(false)); 2]);
+        assert_eq!(shows("Loka", "")[3], Some(Err(false)));
+        assert_eq!(shows("Loka", "Loka")[no_false_place], Some(Err(false)));
+        let verdict = shows("Blanca", "");
+        assert_eq!([verdict[shown], verdict[no_false_place]], [Some(Err(false)); 2]);
     }
 }
