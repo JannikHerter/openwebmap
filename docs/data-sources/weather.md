@@ -73,7 +73,7 @@ Many services warn for ordinary administrative areas, and OSM has their borders.
 means. **A wrong or too small outline says "no warning" where there is one**, so an area counts
 only if OSM has its official number, or if the warning names it exactly as OSM does. The one exception is
 Hungary's old number `HU10`, by its two successors (below). Everything else stays
-without an outline, and the map hatches the country.
+without an outline, and the map hatches the country, unless it is surely the sea or the coast (`coast` below).
 
 | | Codes | Area in OSM | Found by | Warnings placed, before → after |
 |---|---|---|---|---|
@@ -179,7 +179,7 @@ time only.
 
 - **Access:** the KNMI Open Data API lists the dataset's files, newest first
   (`/open-data/v1/datasets/KNMI-public-weather-warnings/versions/1.0/files`), then asks for
-  a temporary download URL of the newest `.json` file: three requests every 10 minutes.
+  a temporary download URL of the newest `.json` file: one request every 10 minutes, three when there is a new file.
   The older `waarschuwingen_nederland_48h` dataset stopped updating on 2026-11-02.
 - **Key:** without `KNMI_API_KEY` the service uses KNMI's published **anonymous key**
   (valid until 2027-08-01). Its quota (50 requests/min, 3000/h) is shared by everyone who
@@ -226,7 +226,7 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   the others' are from: the card adds that the warning holds for all of them. An area that several of the warnings share is sent once. From zoom 9 a tap opens the place there, whose card has the texts, and draws the
   exact areas the same way.
 - **Not available is not "no warning".** `gaps` names the countries whose warnings the map can't
-  show, or not all of them. They are hatched in grey, the legend names those in view, a tap says
+  show, or not all of them. They are hatched in grey (all but `coast`), the legend names those in view, a tap says
   why, and the layer doesn't say "nothing here" while one is in view:
 
   | `why` | When |
