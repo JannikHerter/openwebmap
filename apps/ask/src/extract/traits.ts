@@ -47,6 +47,17 @@ const onceAYear = (meal: string) => {
   ].join("|");
 };
 
+const GERMAN =
+  "(und|oder|der|die|das|den|mit|gibt|wir|auch|zum|für|ist|unser(e[nrms]?)?|im|bei|nur|alles)";
+/** "Coffee to go", "Frühstück to go", "eat in or to go", but not "a great place to go with friends". */
+const TO_GO = [
+  "to-go(?!\\p{L})",
+  "(?<!\\p{L})(\\S*(kaffee|coffee|café|koffie|tee|tea|cappuccino|espresso|latte|frühstück|breakfast|lunch|dinner|brunch|mittagstisch|mittagessen|food|essen|speisen?|gerichte?|dish(es)?|meals?|snacks?|drinks?|getränke?|cocktails?|pizz[ae]n?|pasta|burger|sandwich(es)?|salate?|salads?|sushi|döner|bowls?|suppen?|soups?|kuchen|cakes?|waffeln?|crêpes?|menüs?|menus?|wraps?|curry|nudeln|noodles|smoothies?|eis|ice cream|maaltijden|eten|fries|pommes|bestellung(en)?|takeaway)) to ?go(?! (to|out|for a walk)(?!\\p{L}))(?!\\p{L})",
+  "^\\P{L}*to go\\P{L}*$",
+  "(or|oder|und|and|&|/|auch|also|available|orders?|ou|of) to go(?!\\p{L})(?!\\s+\\p{L})",
+  `(?<=^(.*[^\\p{L}])?${GERMAN}(?!\\p{L}).*)(?<!(ready|good|places?|want|way|time|where|how|have|need|love|like|spots?|reasons?|nice|fun|easy|things?|made|born|free) )(?<!\\p{L})to go(?!\\p{L})(?! (to|for|with|out|and|on|in|there|the|a|by|after)(?!\\p{L}))`,
+].join("|");
+
 const RULES: Partial<Record<TraitId, Rule>> = {
   quiet: {
     yes: /ruhige[rnms]? (\S+ )?(lage|innenhof|hinterhof|garten|atmosph|ambiente|umgebung|seitenstra|zimmer|terrasse|athmosph|dinner|abendessen|essen|ecke|platz|pl[äa]tzchen)|ruhig gelegen|abseits (der|vom) (stra|trubel|l[äa]rm|hektik)|\bquiet (\S+ )?(location|courtyard|atmosphere|garden|street|room|place|spot)|quietly located|rustige (\S+ )?(ligging|tuin|sfeer|omgeving|plek)|endroit calme|cadre calme|cour calme/i,
@@ -167,7 +178,10 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     not: /garderobe/i,
   },
   takeaway: {
-    yes: /zum mitnehmen|to[- ]?go\b|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter/i,
+    yes: new RegExp(
+      `zum mitnehmen|${TO_GO}|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter`,
+      "iu",
+    ),
     no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
     not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien|fundsache/i,
   },
@@ -319,16 +333,31 @@ export const sentences = (text: string): string[] =>
   text.split("\n").flatMap((line) => line.split(/(?<=\p{L}{3}[.!?])\s+(?=[\p{Lu}„"])/u));
 
 const BRANCHES =
-  "(standorten?|filialen|restaurants?|h[äa]usern?|hotels|betrieben?|m[äa]rkten?|caf[ée]s|backshops|locations|branches|stores|shops|outlets|vestigingen|locaties|winkels|zaken|[ée]tablissements|magasins)";
+  "(standorten?|filialen|restaurants?|h[äa]usern?|hotels|betrieben?|m[äa]rkten?|caf[ée]s|backshops|b[äa]ckereien|l[äa]den|gesch[äa]ften?|lokalen?|gastst[äa]tten|bierg[äa]rten|studios|pubs|bars|locations|branches|stores|shops|outlets|venues|vestigingen|locaties|winkels|zaken|[ée]tablissements|magasins)";
+/** Words that can only mean the places of one firm. */
+const CHAINED = "(standorten?|filialen|backshops|locations|branches|outlets|vestigingen|locaties)";
+const HOW_MANY =
+  "(einigen?|manchen?|vielen?|mehreren?|meisten|nicht (in )?allen?|zahlreichen?|verschiedenen?|einzelnen?|bestimmten|ausgew[äa]hlten?|teilnehmenden?|(einem )?teil(en)?|some|many|most|several|certain|selected|participating|various|a few|not all|part|sommige|veel|meeste|enkele|verschillende|bepaalde|geselecteerde|deelnemende|niet (in )?alle|certains|plusieurs|plupart|beaucoup|quelques|quelques-uns|pas (dans )?tous)";
 /** "Einige unserer Filialen bieten …", "Je nach Standort …": nobody knows about this one. */
 const SOME_OF_THEM = new RegExp(
   `(?<!\\p{L})(${[
-    `(einigen?|manchen?|vielen?|(die|den|der) meisten|fast allen?|ausgew[äa]hlten?|teilnehmenden?|nicht (in |an )?allen?|some|many|most|selected|participating|not all|sommige|veel|(de )?meeste|enkele|geselecteerde|deelnemende|niet (in )?alle|certains|la plupart des|quelques|pas (dans )?tous les) (\\S+-)?${BRANCHES}`,
-    `(einigen?|manchen?|vielen?|mehreren?|meisten|nicht (in )?allen?|zahlreichen?|verschiedenen?|einzelnen?|some|many|most|several|a few|not all|sommige|veel|meeste|enkele|verschillende|niet alle|certains|plusieurs|plupart|beaucoup|quelques-uns) ((von|of|van|de) )?(unser(er|en|e)|our|onze|nos) (\\S+ )?(\\S+-)?${BRANCHES}`,
+    `${HOW_MANY} (\\S+-)?${CHAINED}`,
+    `(?<!(anders als|unlike|than|contrairement à|anders dan) (in |bei |die |den )?)(manchen?|die meisten|most|sommige|de meeste|certains|ausgew[äa]hlten?|teilnehmenden?|nicht (in |an )?allen?|selected|participating|not all|geselecteerde|deelnemende|niet (in )?alle|pas (dans )?tous les) (\\S+-)?${BRANCHES}`,
+    `${HOW_MANY} ((von|of|van|de) )?(unser(er|en|e)|our|onze|nos) (\\S+ )?(\\S+-)?${BRANCHES}`,
     `je nach (standort|filiale|restaurant|haus|betrieb|markt)|standortabh[äa]ngig`,
     `(depending on|varies by|vary by) (the |your )?(location|restaurant|branch|store)`,
     `afhankelijk van (de |het )?(locatie|vestiging|restaurant)`,
     `(selon|suivant) (les? |l.)?(restaurant|[ée]tablissement|lieu|magasin)s?`,
+  ].join("|")})(?!\\p{L})`,
+  "iu",
+);
+/** "Unser Schwesterhotel bietet …", "Nebenan im Café Müller gibt es …" */
+const NEXT_DOOR = new RegExp(
+  `(?<!\\p{L})(${[
+    "schwester-?(hotel|haus|restaurant|betrieb)\\p{L}*|partner-?(hotel|haus|restaurant|betrieb)\\p{L}*",
+    "(sister|partner) (hotel|restaurant|property|house)|zuster-?(hotel|restaurant)|h[ôo]tel (partenaire|voisin)",
+    "nebenan (im|in der|beim) \\p{Lu}\\p{L}+",
+    "(?:das|die|der|im|in der|the|het) (?!park|tief)\\p{L}+ (gegenüber|nebenan|across the (street|road)|next door|hiernaast|ertegenover)(?! (dem|der|des|vom|from|of|to|van)(?!\\p{L}))",
   ].join("|")})(?!\\p{L})`,
   "iu",
 );
@@ -359,7 +388,14 @@ export function extractTraits(doc: Doc): Fact[] {
   for (const [i, s] of all.entries()) {
     // (an FAQ's question)
     const before = (all[i - 1] ?? "").slice(0, 600);
-    if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s) || SOME_OF_THEM.test(s)) continue;
+    if (
+      s.length > 600 ||
+      s.length < 4 ||
+      NOT_THE_PLACE.test(s) ||
+      SOME_OF_THEM.test(s) ||
+      NEXT_DOOR.test(s)
+    )
+      continue;
     const form = isForm(s);
     const following = (all[i + 1] ?? "").slice(0, 600);
     // both answers in lines of their own: nobody has ticked one yet, or we can't see which

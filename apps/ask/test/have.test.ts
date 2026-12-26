@@ -1025,3 +1025,50 @@ it("takes a pizza away, and a wheelchair along", () => {
   for (const food of ["Wo kann ich eine Pizza mitnehmen?", "Pizza zum Mitnehmen mit Rollstuhl"])
     expect(traits(food), food).toContain("takeaway");
 });
+
+it("cuts nothing off a question that goes on with 'I need …'", () => {
+  for (const said of [
+    "Where is a cafe, not too loud, I need wifi",
+    "Wo ist ein Café, nicht zu laut, ich brauche WLAN",
+    "Y a-t-il un café, pas trop bruyant, je cherche du wifi",
+  ])
+    expect(ask(said), said).toMatchObject({
+      left: [],
+      query: { stops: [{ find: ["amenity=cafe"], traits: [{ id: "quiet" }, { id: "wifi" }] }] },
+    });
+  expect(ask("We are vegan and have no car, where can we eat?").query?.stops[0]?.traits).toEqual([
+    { id: "vegan" },
+  ]);
+  // (what is missing may be said behind the question, too)
+  expect(ask("Where is a cafe? We have no wifi.")).toMatchObject({
+    left: ["We have no wifi"],
+    query: { stops: [{ find: ["amenity=cafe"], traits: [] }] },
+  });
+});
+
+it("doesn't turn a no round because its reason names the thing again", () => {
+  for (const [said, id] of [
+    ["Restaurant without dogs please, I'm allergic to dogs", "dogs"],
+    ["Café ohne Hunde, meine Tochter hat Angst vor Hunden", "dogs"],
+    ["Hotel, ohne Frühstück, wir machen selbst Frühstück", "breakfast"],
+  ] as const) {
+    const { query, left } = ask(said);
+    expect(query?.stops[0]?.traits, said).toEqual([{ id, not: true }]);
+    expect(left.length, said).toBeGreaterThan(0);
+  }
+});
+
+it("knows where 'near there' is when the question says it", () => {
+  for (const said of [
+    "first a museum, then lunch near there",
+    "Café am Münster, gibt es dort in der Nähe einen Spielplatz?",
+  ])
+    expect(ask(said).left, said).toEqual([]);
+  // ("ein Café unter 3 €" and a cake: the coffee's price)
+  expect(ask("Coffee under €3 with cake")).toMatchObject({
+    left: [],
+    query: { stops: [{ price: { max: 3 } }] },
+  });
+  const kids = ask("Wo kann ich Pizza für die Kinder mitnehmen?").query?.stops[0]?.traits;
+  expect(kids).toEqual([{ id: "takeaway" }]);
+});

@@ -1278,6 +1278,17 @@ describe("traits", () => {
     ])
       expect(traits(daily), daily).toEqual({ breakfast: true });
     expect(traits("Brunch jeden Sonntag, Ostern: Brunch mit Lamm")).toEqual({ brunch: true });
+    // ("to go" is two things in English)
+    for (const go of [
+      ...["A great place to go with friends.", "We are ready to go!", "Kaffee aus Togo"],
+      ...["If you want to go for a walk, the river is close.", "The place to go after work"],
+    ])
+      expect(traits(go), go).toEqual({});
+    for (const go of [
+      ...["Coffee to go", "To go", "Alle Speisen auch to go", "Eat in or to go", "To-Go-Becher"],
+      ...["Viele nehmen ihr Essen to go mit", "All dishes are available to go."],
+    ])
+      expect(traits(go), go).toEqual({ takeaway: true });
     // (a time or a price is no date)
     for (const daily of [
       "Frühstück 8.30 - 11.30.",
@@ -1292,8 +1303,16 @@ describe("traits", () => {
       ...["In den meisten unserer Restaurants sind Hunde willkommen"],
     ])
       expect(traits(some), some).toEqual({});
+    for (const some of [
+      ...["In mehreren Filialen gibt es Frühstück", "Dogs are welcome at several locations"],
+      ...["Dogs welcome in some of our pubs", "Unser Schwesterhotel bietet kostenlose Parkplätze"],
+      ...["Nebenan im Café Müller gibt es Frühstück", "Das Museum gegenüber ist barrierefrei"],
+    ])
+      expect(traits(some), some).toEqual({});
     for (const all of [
       ...["In allen unseren Restaurants gibt es kostenloses WLAN"],
+      ...["Our hotel is close to many restaurants and offers free wifi."],
+      ...["Kostenloses WLAN, viele Restaurants in Laufnähe"],
       ...["One of the most popular restaurants in Ulm with free wifi"],
     ])
       expect(traits(all), all).toEqual({ wifi: true });
