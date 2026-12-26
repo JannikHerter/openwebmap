@@ -504,3 +504,4 @@ a temporary file of its own per build; the tool's lock file (it was out of date:
 - **What typing loads** (`europe/format7-loads.txt`): as format 6. With `details=0` and only every third letter: first letter 5 -> 3 round trips, a whole search 256 -> 161 requests and 2.67 -> 1.70 MB in the middle (95 %: 771 -> 508, 7.5 -> 4.6 MB).
   Still over the budgets for further letters at 95 % and for a pasted question (672 kB, 64 requests).
 - **Next:** a real phone. Then fewer requests for pasted questions and the slowest letters; CI for the tool.
+- **With main of 26 December, 16:30** (d52f43a2e): heads #884 2b1e3cdb0 … #1139 57514f9e1. Every level's tests pass (run 51969845051), module 218,009 bytes of 220,000. Main's server, #884's and #1139's give the same 39,157 answers (run 51969841487).
