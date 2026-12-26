@@ -10,6 +10,8 @@ import { loadStationExits } from "./exits.ts";
 import { loadFeedList } from "./gbfs/poller.ts";
 import { pollInWorker } from "./gbfs/polling.ts";
 import { GbfsStore } from "./gbfs/store.ts";
+import type { FeedConfig } from "./gbfs/types.ts";
+import { feedDomain } from "./gbfs/urls.ts";
 import { groundHeights } from "./heights.ts";
 import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
@@ -18,6 +20,7 @@ import { CarParks } from "./parkride.ts";
 import { copiesDir, loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { type AppDeps, createApp } from "./server.ts";
+import { sharingCredits, sharingPublishers } from "./sharing-credits.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -33,16 +36,18 @@ const valhalla = new Valhalla(
 );
 const motis = new Motis(config.motisUrl);
 
-// Shared vehicles: polled live, or (for comparisons) a frozen snapshot of the feeds
+// Shared vehicles, polled live
 let store: GbfsStore | undefined;
-if (config.gbfsSnapshot) {
-  store = await GbfsStore.fromSnapshot(config.gbfsSnapshot);
-  log(`GBFS snapshot ${config.gbfsSnapshot}`);
-} else if (existsSync(config.gbfsFeeds)) {
-  const feeds = await loadFeedList(config.gbfsFeeds);
+let sharingFeeds: FeedConfig[] = [];
+if (existsSync(config.gbfsFeeds)) {
+  sharingFeeds = await loadFeedList(config.gbfsFeeds, config.gbfsHeaders);
+  // (apart, so that a service from before the headers never asks these publishers without)
+  const withHeader = join(dirname(config.gbfsFeeds), "gbfs-header-feeds.json");
+  if (existsSync(withHeader))
+    sharingFeeds.push(...(await loadFeedList(withHeader, config.gbfsHeaders)));
   store = new GbfsStore();
-  pollInWorker({ feeds, store, userAgent: config.userAgent, log });
-  log(`GBFS: polling ${feeds.length} feeds`);
+  pollInWorker({ feeds: sharingFeeds, store, userAgent: config.userAgent, log });
+  log(`GBFS: ${sharingFeeds.length} feeds, polled while somebody plans near them`);
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
 // Park and ride: car parks from OSM (scripts/data/build-overlays.sh)
@@ -102,6 +107,9 @@ const deps: AppDeps = {
     ? {
         rental: new RentalPlanner(store, motis, valhalla),
         sharingStatus: () => store?.status() ?? [],
+        sharingHosts: new Map(sharingFeeds.map((f) => [f.id, feedDomain(f.url)])),
+        sharingCredits: sharingCredits(sharingFeeds),
+        sharingPublishers: () => sharingPublishers(sharingFeeds, store?.status() ?? []),
       }
     : {}),
   ...(realtime ? { realtime } : {}),

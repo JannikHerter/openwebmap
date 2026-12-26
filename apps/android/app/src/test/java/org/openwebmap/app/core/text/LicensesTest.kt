@@ -22,6 +22,9 @@ class LicensesTest {
     fun `knows the fuel prices' licences`() {
         val etalab = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to etalab), urls("prix-carburants.gouv.fr (Licence Ouverte 2.0)"))
+        // (an older text)
+        val v1 = "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf"
+        assertEquals(listOf("Licence Ouverte 1.0" to v1), urls("JCDecaux (Licence Ouverte 1.0)"))
         assertEquals(listOf("IODL 2.0" to "https://www.dati.gov.it/iodl/2.0/"), urls("Ministero delle Imprese (IODL 2.0)"))
     }
 
@@ -128,8 +131,9 @@ class LicensesTest {
     }
 
     @Test
-    fun `knows the licences of Serbia's, Iceland's and Madrid's timetables`() {
+    fun `knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables`() {
         assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
         assertEquals(listOf("Strætó open data" to "https://www.straeto.is/en/open-data"), urls("ASHB (Strætó open data)"))
     }

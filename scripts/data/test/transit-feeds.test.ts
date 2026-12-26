@@ -92,7 +92,13 @@ describe("transit-feeds.jsonl", () => {
 
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
-    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+    for (const f of [
+      "transit-feeds.sh",
+      "transit-feeds.jsonl",
+      "sharing-feeds.py",
+      "sharing-feeds.jsonl",
+      "regions.sh",
+    ]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
     }
     const sh = execFileSync(
@@ -109,24 +115,24 @@ describe("transit-feeds.jsonl", () => {
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
-      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk".split(" "),
+      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
         " ",
       ),
       ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
       ..."eu-blablacar-bus eu-flixbus".split(" "),
-      ..."fi hr-zagreb ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+      ..."fi hr-zagreb hu-bkk hu-mor ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
         " ",
       ),
       ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
-      ..."pl-gdansk pl-krakow-a pl-krakow-m pl-krakow-t".split(" "),
+      ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz".split(" "),
       ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
       ..."rs-nis se si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
-      ..."pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 290",
-      "prepare 348",
+      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
+      "merged 292",
+      "prepare 350",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -681,6 +687,38 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(ending.code).toBe(0);
     expect(ending.out).toMatch(/Files that end within 7 days.*: a \(2027-01-05\)/);
     expect((await report("2027-01-06")).code).toBe(1);
+  });
+
+  it("fails a pull request's import when a feed that is new in it didn't load", async () => {
+    const before = join(root, "before.txt");
+    list({ id: "a" }, { id: "b" });
+    writeFileSync(before, (await run(["shell"])).out);
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e", off: "no licence" });
+    files["/c.zip"] = files["/a.zip"];
+    files["/d.zip"] = { body: Buffer.from("<html>"), date: "2026-12-20" };
+    await run(["download"]); // b: 404, d: no zip
+    const bad = await run(["new", before]);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(
+      /^d is new or has a new address, and is not in the import: file: .*zip/m,
+    );
+    expect(bad.out).toContain("1 of 2 new feeds loaded");
+    expect(bad.out).not.toMatch(/^[bce] /m);
+    files["/d.zip"] = files["/a.zip"];
+    await run(["download"]);
+    expect(await run(["new", before])).toEqual({ code: 0, out: "2 of 2 new feeds loaded\n" });
+    // a feed that moved counts too: the old file hides that the new address doesn't work
+    writeFileSync(
+      before,
+      (await run(["shell"])).out.replace(/^(feed b\|)\S*?\|/m, "$1https://old/b.zip|"),
+    );
+    const moved = await run(["new", before]);
+    expect(moved.code).toBe(1);
+    expect(moved.out).toMatch(/^b is new or has a new address/m);
+    // nothing to compare with
+    writeFileSync(before, "");
+    expect((await run(["new", before])).code).not.toBe(0);
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {

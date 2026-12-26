@@ -16,6 +16,13 @@ describe("licenseParts", () => {
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );
+    // (an older text)
+    const v1 = "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf";
+    expect(licenseUrl("Licence Ouverte 1.0")).toBe(v1);
+    expect(licenseParts("JCDecaux (Licence Ouverte 1.0)")[1]).toEqual({
+      text: "Licence Ouverte 1.0",
+      url: v1,
+    });
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
@@ -138,8 +145,11 @@ describe("licenseParts", () => {
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
   });
 
-  it("knows the licences of Serbia's, Iceland's and Madrid's timetables", () => {
+  it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("ZTM open data")).toBe(
+      "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
+    );
     expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/terms/");
     expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
   });

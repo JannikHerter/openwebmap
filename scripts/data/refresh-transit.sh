@@ -48,19 +48,16 @@ MODE="${MODE:-import}"
 check_urls() {
   source "$ROOT/scripts/data/transit-feeds.sh"
   # (a region can have no realtime feed: then no "rt" line, not an empty one)
-  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
+  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf '%s\n' "${TRANSIT_RT_FEEDS[@]}"; } | cut -d'|' -f1,2 |
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
 # (id, url) of each feed, the ids as import-transit.sh writes them ("<feed>-<n>" for realtime)
-allowed, count = {"rt": set(), "gbfs": set()}, {}
+allowed, count = set(), {}
 for line in sys.stdin:
-    kind, rest = line.rstrip("\n").split(" ", 1)
-    name, url = rest.split("|")
-    if kind == "rt":
-        count[name] = count.get(name, 0) + 1
-        name = f"{name}-{count[name]}"
-    allowed[kind].add((name, url))
+    name, url = line.rstrip("\n").split("|")
+    count[name] = count.get(name, 0) + 1
+    allowed.add((f"{name}-{count[name]}", url))
 def relay_ok(u):
     return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
@@ -71,16 +68,17 @@ for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
         sys.exit(f"config.yml:{n}: not a plain key: value line")
     if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
         sys.exit(f"config.yml:{n}: {m[2]} is not the realtime relay")
-for name, kind in (("gbfs-feeds.json", "gbfs"), ("gtfsrt-feeds.json", "rt")):
-    feeds = json.load(open(f"{d}/{name}", encoding="utf-8"))
-    if not isinstance(feeds, list):
-        sys.exit(f"{name}: not a list")
-    for f in feeds:
-        if not isinstance(f, dict) or set(f) != {"id", "url"} or (f["id"], f["url"]) not in allowed[kind]:
-            sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
-    if len({f["id"] for f in feeds}) != len(feeds):
-        sys.exit(f"{name}: an id twice")
-' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
+name = "gtfsrt-feeds.json"
+feeds = json.load(open(f"{d}/{name}", encoding="utf-8"))
+if not isinstance(feeds, list):
+    sys.exit(f"{name}: not a list")
+for f in feeds:
+    if not isinstance(f, dict) or set(f) != {"id", "url"} or (f["id"], f["url"]) not in allowed:
+        sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
+if len({f["id"] for f in feeds}) != len(feeds):
+    sys.exit(f"{name}: an id twice")
+' "$1" "${TRANSIT_RT_RELAY_URL:-http://transit:8096}" &&
+    python3 -I "$ROOT/scripts/data/sharing-feeds.py" check "$1/gbfs-feeds.json" "$1/gbfs-header-feeds.json"
 }
 
 # "refresh-transit.sh check <data dir>": only these checks, on an import made elsewhere (the
