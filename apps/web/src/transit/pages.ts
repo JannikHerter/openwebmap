@@ -55,16 +55,17 @@ export async function askPage(
  */
 export function useSharedPages(state: AppState, dispatch: (action: Action) => void): void {
   const { sharing, itineraries } = state;
-  const page =
+  // (an object of its own for each time it was asked for: the next one starts after a failed one)
+  const asked =
     sharing?.status === "ready" && !itineraries.some(usesSharing)
-      ? sharing.behind?.find((p) => sharing.cursors?.[p])
+      ? sharing.behind?.find(({ page }) => sharing.cursors?.[page])
       : undefined;
-  // (more pages behind it don't start it again)
-  const next = page && `${pagedTrip(state)} ${page} ${sharing?.cursors?.[page]}`;
+  const trip = pagedTrip(state);
   const latest = useRef(state);
   latest.current = state;
   useEffect(() => {
-    if (!next || !page) return;
+    if (!asked || !trip) return;
+    const { page } = asked;
     const controller = new AbortController();
     const failed: Action = { type: "sharedPageFailed", page };
     askPage(latest.current, page, true, controller.signal)
@@ -73,5 +74,5 @@ export function useSharedPages(state: AppState, dispatch: (action: Action) => vo
         if (!controller.signal.aborted) dispatch(loaded ?? failed);
       });
     return () => controller.abort();
-  }, [next, page, dispatch]);
+  }, [asked, trip, dispatch]);
 }

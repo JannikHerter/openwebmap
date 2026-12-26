@@ -427,6 +427,53 @@ test("neither a place opened over the trip nor another page gives that search up
   await waitFor(() => expect(app.counts()).toEqual([3, 3]));
 });
 
+/** Two pages asked for while there are no trips with shared bikes yet; their pages wait. */
+async function openPaged() {
+  const held = [later(), later()];
+  let sent = 0;
+  let refused = false;
+  const app = await openTrip(SHARING, (url) => {
+    const page = url.searchParams.has("pageCursor");
+    if (page && asksForBikes(url)) return held[sent++]?.promise ?? withBikes();
+    if (refused) return Promise.reject(new Error("offline"));
+    return page ? { ...connections, itineraries: [] } : connections;
+  });
+  await waitFor(() => expect(app.line()).toContain("No trips found"));
+  await click(screen.getByText("Later connections"));
+  await waitFor(() => expect(sent).toBe(1));
+  await click(screen.getByText("Later connections"));
+  await act(async () => {});
+  return {
+    ...app,
+    held,
+    sent: () => sent,
+    refuse: () => {
+      refused = true;
+    },
+  };
+}
+
+test("after a page that failed the next one is asked for", async () => {
+  const app = await openPaged();
+  expect(app.sent()).toBe(1);
+  app.held[0]?.answer(Promise.reject(new Error("offline")));
+  await waitFor(() => expect(app.sent()).toBe(2));
+  app.held[1]?.answer(withBikes());
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+});
+
+test("a refresh that fails isn't followed by a page of the old list", async () => {
+  const app = await openPaged();
+  app.refuse();
+  await click(button("Refresh route"));
+  await waitFor(() => expect(app.lists()).toHaveLength(0));
+  for (const page of app.held) page.answer(withBikes());
+  await act(async () => {});
+  await act(async () => {});
+  expect(app.lists()).toHaveLength(0);
+  expect(app.sent()).toBe(1);
+});
+
 test("the second list changes nothing in the first: neither its dates nor its note", async () => {
   const { reply, answer } = later();
   const app = await openTrip(SHARING, reply, {

@@ -799,6 +799,7 @@ describe("fewer transfers", () => {
       type: "itinerariesLoaded",
       requestedAt: Date.parse("2026-11-20T18:09:45Z"),
       itineraries: itineraries.slice(1),
+      cursors: { earlier: "before" },
     });
     expect(loaded.selectedRoute).toBe(0);
     const paged = reducer(loaded, {

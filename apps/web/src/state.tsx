@@ -189,7 +189,7 @@ export interface AppState {
     status: "loading" | "ready" | "error";
     cursors?: TransitCursors;
     /** Pages of the first list still to be looked at for shared vehicles (transit/pages.ts). */
-    behind?: TransitPage[];
+    behind?: { page: TransitPage }[];
   };
   /**
    * Went from the line above the trips to that list: a page of its own, Back returns. How far the
@@ -1124,6 +1124,7 @@ export function reducer(state: AppState, action: Action): AppState {
               waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
             }
           : {}),
+        ...(state.sharing && { sharing: { ...state.sharing, behind: [] } }),
         routeAttempt: (state.routeAttempt ?? 0) + 1,
       };
     }
@@ -1166,6 +1167,10 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         // while navigating, the old route is better than nothing until a retry works
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
+        // (nor may a page of the old list still come in)
+        transitCursors: undefined,
+        sharing: undefined,
+        atSharing: undefined,
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
         tooFarM: action.limitM,
         tooManyRequests: action.tooMany,
@@ -1185,6 +1190,9 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "itinerariesLoaded": {
       if (action.page) {
+        // (the list it belongs to is gone)
+        if (!(action.sharing === "page" ? state.sharing?.cursors : state.transitCursors))
+          return state;
         // keep the selection on the same itinerary while the list grows
         const selected = state.itineraries[state.selectedRoute];
         const merged = mergeItineraries(state.itineraries, action.itineraries);
@@ -1201,7 +1209,10 @@ export function reducer(state: AppState, action: Action): AppState {
             : {
                 transitCursors: cursors,
                 ...(sharing && {
-                  sharing: { ...sharing, behind: [...(sharing.behind ?? []), action.page] },
+                  sharing: {
+                    ...sharing,
+                    behind: [...(sharing.behind ?? []), { page: action.page }],
+                  },
                 }),
               }),
           selectedRoute: Math.max(
@@ -1419,7 +1430,7 @@ function selectTransitDefault(state: AppState): AppState {
 /** One page less to be looked at for shared vehicles. */
 function withoutPage(sharing: NonNullable<AppState["sharing"]>, page: TransitPage) {
   const behind = [...(sharing.behind ?? [])];
-  const at = behind.indexOf(page);
+  const at = behind.findIndex((asked) => asked.page === page);
   if (at >= 0) behind.splice(at, 1);
   return { ...sharing, behind };
 }
