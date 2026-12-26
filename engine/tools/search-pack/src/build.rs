@@ -1378,13 +1378,15 @@ mod tests {
         for (i, tag) in tags.iter().chain([&"boundary:forest".to_string()]).enumerate() {
             let (k, v) = tag.split_once(':').unwrap();
             let at = [6.9 + (i % 20) as f64 * 0.001, 50.9 + (i / 20) as f64 * 0.001];
-            let place = serde_json::json!({ "type": "Place", "content": [{
+            let place = serde_json::json!({
                 "place_id": 1000 + i, "object_type": "N", "object_id": 1000 + i, "osm_key": k, "osm_value": v,
                 "categories": [format!("osm.{k}.{v}")], "address_type": "house", "importance": 0.1,
                 "name": { "name": format!("Nummer {i}") }, "address": { "city": "Köln" }, "postcode": "50667",
                 "country_code": "de", "centroid": at,
-            }] });
-            places += &format!("{place}\n");
+            });
+            // (the type comes first in a dump)
+            places += &format!(r#"{{"type":"Place","content":[{place}]}}"#);
+            places += "\n";
         }
         let dir = packed_of("kinds", &places);
         let e = Engine::open(&dir.join("index")).unwrap();
