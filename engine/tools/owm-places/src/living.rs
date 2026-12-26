@@ -1120,6 +1120,19 @@ pub fn complete(store: &Store) -> io::Result<()> {
     Err(io::Error::other(format!("{dir} has {what} records, not version {VERSION}: `owm-places records` makes them")))
 }
 
+/// The names of the countries whose borders are in these blocks of relations, by their code: a line for each border.
+fn named_countries(store: &Store, blocks: &[u64]) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let mut all: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for block in blocks {
+        for one in countries(store.relations(*block)?.values())["content"].as_array().into_iter().flatten() {
+            let line = json!({"type": "CountryInfo", "content": [one]});
+            let code = one["country_code"].as_str().unwrap_or_default();
+            all.entry(code.to_owned()).or_default().extend(format!("{line}\n").into_bytes());
+        }
+    }
+    Ok(all)
+}
+
 /// What is different in `now` from `before`, of which one began as a fork of the other.
 pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
     complete(before)?;
@@ -1136,13 +1149,18 @@ pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
         });
     }
     // the names of the countries, which no record has
-    for block in now.kv.may_differ(&before.kv, Section::Relations)? {
+    let blocks: Vec<u64> = now.kv.may_differ(&before.kv, Section::Relations)?.into_iter().collect();
+    let [old, new] = [before, now].map(|store| named_countries(store, &blocks));
+    let (old, new) = (old?, new?);
+    let codes: BTreeSet<&String> =
+        old.keys().chain(new.keys()).filter(|code| old.get(*code) != new.get(*code)).collect();
+    if !codes.is_empty() {
+        // two borders can have one code, and the other one be in a block that is as it was
         for (side, store) in [before, now].into_iter().enumerate() {
-            for one in countries(store.relations(block)?.values())["content"].as_array().into_iter().flatten() {
-                let line = json!({"type": "CountryInfo", "content": [one]}).to_string();
-                let id = format!("country {}", one["country_code"].as_str().unwrap_or_default());
-                note(&mut changes, id, side, line.as_bytes());
-            }
+            let blocks: Vec<u64> = store.kv.numbers(Section::Relations, 0, u64::MAX).into_iter().collect();
+            let mut all = named_countries(store, &blocks)?;
+            all.retain(|code, _| codes.contains(code));
+            all.into_iter().for_each(|(code, lines)| note(&mut changes, format!("country {code}"), side, &lines));
         }
     }
     // (something moved from one piece to another, and is else as it was)
@@ -1821,6 +1839,52 @@ mod tests {
         assert!(since(&mark.last().unwrap(), &now).unwrap().is_empty());
         assert!(complete(&inside).is_ok() && dir.join("20261223").is_dir());
 
+
+        // the program's `since`: a file that nobody has taken yet stays, and so does the mark
+        drop(store);
+        let set = |one| change(&mut Store::open(&at).unwrap(), vec![vec![Change::Set(one)]], &settings);
+        let (out, read) = (dir.join("out"), |file: &std::path::Path| std::fs::read_to_string(file).unwrap());
+        set(named("Paese"));
+        mark.since(&at, &out).unwrap();
+        let taken = read(&out);
+        assert!(taken.contains("Paese"));
+        set(named("Maa"));
+        for _ in 0..2 {
+            assert_eq!(mark.since(&at, &out).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(read(&out), taken);
+        }
+        // stopped after the file was there and before the mark was set: the next one has the same again
+        let before = std::fs::read_link(dir.join("last")).unwrap();
+        for file in ["first", "again"] {
+            mark.now(&mut Store::open(&at).unwrap()).unwrap();
+            assert_eq!(std::fs::read_link(dir.join("last")).unwrap(), before, "{file}");
+        }
+        std::fs::rename(&out, dir.join("taken")).unwrap();
+        mark.since(&at, &out).unwrap();
+        assert!(read(&out).contains("Maa") && std::fs::read_link(dir.join("last")).unwrap() != before);
+        std::fs::rename(&out, dir.join("taken")).unwrap();
+        mark.since(&at, &out).unwrap();
+        assert_eq!(read(&out), "");
+
+        // two borders with one code, far apart in the store: the file has both, whichever changed
+        let second = |name: &str| match named(name) {
+            Osm::Relation(r) => Osm::Relation(Relation { id: 9_000_000, ..r }),
+            other => other,
+        };
+        for (n, (one, names)) in
+            [(second("Zwei"), ["Maa", "Zwei"]), (named("Eins"), ["Eins", "Zwei"]), (second("Drei"), ["Eins", "Drei"])]
+                .into_iter()
+                .enumerate()
+        {
+            set(one);
+            let out = dir.join(format!("out-{n}"));
+            mark.since(&at, &out).unwrap();
+            let line: Value = serde_json::from_str(&read(&out)).unwrap();
+            let found: Vec<_> = line["records"].as_array().unwrap().iter().map(|r| &r["name"]["name"]).collect();
+            assert_eq!(found, names);
+        }
+
+        let mut store = Store::open(&at).unwrap();
         // a build that was stopped halfway: not everything is gone, nobody knows
         store.kv.records = None;
         store.kv.commit().unwrap();

@@ -33,11 +33,14 @@ if [[ ${RECORDS_VIEWS:-} == none ]]; then
 elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
   known=()
   [[ -s $views && -s $out/qrank.etag ]] && known=(--etag-compare "$out/qrank.etag")
-  if code=$(curl -fsSL --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" "${known[@]}" --etag-save "$out/qrank.etag.part" \
-      -w '%{http_code}' -o "$views.part" https://qrank.toolforge.org/download/qrank.csv.gz) && [[ $code == 304 ]]; then
+  # (left by a run that was cut off, they would count as this one's)
+  rm -f "$views.part" "$out/qrank.etag.part"
+  code=$(curl -fsSL --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" "${known[@]}" --etag-save "$out/qrank.etag.part" \
+      -w '%{http_code}' -o "$views.part" https://qrank.toolforge.org/download/qrank.csv.gz) || code=failed
+  if [[ $code == 304 ]]; then
     echo "no newer page views than those of $(date -r "$views" +%F)" >&2
     touch "$views"
-  elif gzip -t "$views.part" 2>/dev/null; then
+  elif [[ $code == 200 ]] && gzip -t "$views.part" 2>/dev/null; then
     mv "$views.part" "$views"
     mv "$out/qrank.etag.part" "$out/qrank.etag"
   elif [[ -s $views ]]; then
