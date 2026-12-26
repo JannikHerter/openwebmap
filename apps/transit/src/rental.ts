@@ -963,12 +963,13 @@ class TripPlan {
     const stops = await this.motis
       .stopsNear(walk.point, bikeRadiusM(maxS, this.valhalla.bikeSpeed), signal)
       .catch((e) => {
+        if (signal?.aborted) throw e;
         // (without a possible ride no stop is needed: the direct trips are still good)
         const possible = [...grid.values()].flat().some(({ pickup }) => {
           const r = rideOf(pickup);
           return r && r.restS < maxS;
         });
-        if (signal?.aborted || possible) throw e;
+        if (possible) throw e;
         return [];
       });
     const best = new Map<string, Chain>();
@@ -1115,7 +1116,11 @@ class TripPlan {
         // (once: a stop has this walk for every departure)
         let routed = late.get(stop.stopId);
         if (!routed) {
-          routed = this.valhalla.route(stop, c.pickup, "pedestrian", signal).catch(() => undefined);
+          routed = this.valhalla.route(stop, c.pickup, "pedestrian", signal).catch(() => {
+            // (the next departure may ask again)
+            late.delete(stop.stopId);
+            return undefined;
+          });
           late.set(stop.stopId, routed);
         }
         const r = await routed;
